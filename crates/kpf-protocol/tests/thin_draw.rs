@@ -4923,3 +4923,60 @@ fn a_called_shard_with_option_legs_is_stepped_applied_paid_and_ended() {
 }
 
 const NOTE_LEFT_TAG: i64 = kpf_protocol::reserve::NOTE_LEFT;
+
+// ----------------------------------------------------------------------------------------------------------------
+// 17.8j, C3 (review T18, W2): a note of an option leg that no leaf of the shard's tree takes is spent
+// (`KpfTLeftVoidD`).
+
+/// A shard's tree has the series of calls at 11, ten units written. A note of a call at 12 (no leaf of its key: the
+/// leaf before is shown), a note of twenty units at 11, and a note of two legs of six at 11 (twelve together) are
+/// spent, the shard as it is. A note the tree takes is not spent. A futures leg named is refused; the option leg of
+/// the same note named is taken. Books that are not the shard's, and another shard after, are refused.
+#[test]
+fn a_note_of_an_option_leg_that_no_leaf_takes_is_spent() {
+    use kpf_protocol::books::{Books, Key, OF_CALLS};
+    use kpf_protocol::reserve::Left;
+    let w = world();
+    let base = seeded(&w);
+    let h = w.head(0);
+    let scale = h.scale;
+    let day = 1_000_000;
+    let (p11, p12) = (P10 / 10 * 11, P10 / 10 * 12);
+    let k11 = Key { market: h.key.market, day, of: OF_CALLS, strike: p11 };
+    let f = [fund(xk(&w.f), 36)];
+    let opt = |units: i64, strike: i64| XLeg { committee: kpf_protocol::covered::leg_more(6_000, day, strike, KAS1 / 2), ..oleg(&w, 0, 4, units, strike, P10, day, KAS1 / 2) };
+    let long = kpf_protocol::covered::leg_entered(&fleg(&w, 0, 10, LONG, P10), 6_000);
+    let (s1, b1) = base.s.row_in(&Books::opened(), k11, scale, h.price_max, 0, 1, Some(2)).unwrap();
+    let s2 = s1.entered(&long, 0, 6_000).unwrap();
+    let (s3, b3) = Shard { expiry: 0, ..s2 }.entered_d(&b1, &opt(10, p11), 6_000).unwrap();
+    assert_eq!(b3.row(&k11).unwrap().gross, 10 * scale);
+    let shard = OLive { s: Shard { held: 50 * KAS1, ..s3 }, value: (50 * KAS1 + SHARD_CARRIER) as u64, ..base.clone() };
+    let script = w.script("KpfTLeftVoidD");
+    let note = |legs: Vec<XLeg>| Left { sid: shard.s.sid, legs, key: xk(&w.w), asked: 0 };
+    let void = |n: &Left, k: usize, books: &Books| left_void_d(&w.lib, &shard, books, &left_note(&shard, n, 7), n, n.hash(), NOTE_LEFT_TAG, 0, k, &script, w.payer(&w.f, &f));
+    // Spent: no leaf of the key; more units than the leaf; more units together.
+    let unlisted = note(vec![opt(10, p12)]);
+    for (what, n) in [("a call at 12, of no leaf", unlisted.clone()), ("twenty units where the leaf has ten", note(vec![opt(20, p11)])), ("two legs of six where the leaf has ten", note(vec![opt(6, p11), opt(6, p11)]))] {
+        assert_eq!(shard.s.gone_at_d(&b3, &n), Some(0), "{what}");
+        let b = void(&n, 0, &b3).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        signed(&format!("a note spent: {what}"), &b, &w.keys);
+        // (Another shard after: refused.)
+        let mut t = b.clone();
+        t.tx.outputs[0].script_public_key = hash_spk(&w.lib, &Shard { dgross: 0, ..shard.s }.hash());
+        assert!(!accepted(&t, &w.keys), "{what}: another shard after");
+    }
+    // A note the tree takes is not spent.
+    let good = note(vec![opt(10, p11)]);
+    assert_eq!(shard.s.gone_at_d(&b3, &good), None);
+    let t = void(&good, 0, &b3);
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a note the tree takes");
+    // A futures leg named: refused. The option leg of the same note named: spent.
+    let mixed = note(vec![long, opt(10, p12)]);
+    assert_eq!(shard.s.gone_at_d(&b3, &mixed), Some(1));
+    let t = void(&mixed, 0, &b3);
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a futures leg named");
+    signed("a note of a futures leg and an option leg of no leaf spent", &void(&mixed, 1, &b3).unwrap(), &w.keys);
+    // Books that are not the shard's: refused.
+    let t = void(&unlisted, 0, &b1);
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "books that are not the shard's");
+}

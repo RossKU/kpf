@@ -763,6 +763,31 @@ impl Shard {
         Ok((s, b, at, pay, (a1 > 0 || a2 > 0).then_some(Claim { sid: n.sid, key: n.key, amount1: a1, paid1: 0, amount2: a2, paid2: 0 })))
     }
 
+    /// `KpfTLeftVoidD` (docs 17.8j, C3; review T18, W2): the first option leg of a note that is no leg of the shard's
+    /// tree `books`: no leg at all (`book_of_option` refuses it); or no leaf is of its key; or its leaf is of
+    /// another scale or limit, or has fewer units than the note's legs of that series together. Such a note is
+    /// applied by nothing, and is spent, the shard as it is. `None`: every option leg is in the tree.
+    pub fn gone_at_d(&self, books: &crate::books::Books, n: &Left) -> Option<usize> {
+        n.legs.iter().position(|l| {
+            if crate::crow::option_of(l).is_none() {
+                return false;
+            }
+            let Ok((head, _, _)) = Shard::book_of_option(l) else { return true };
+            let Some(row) = books.row(&head.key) else { return true };
+            let units: i64 = n.legs.iter().filter(|x| x.size > 0 && crate::crow::option_of(x).is_some_and(|o| (x.market, o.day, o.strike, o.call, x.scale, x.price_max) == (l.market, head.key.day, head.key.strike, head.key.of == crate::books::OF_CALLS, l.scale, l.price_max))).map(|x| x.size).fold(0i64, |a, b| a.saturating_add(b));
+            (row.scale, row.price_max) != (head.scale, head.price_max) || row.gross < units
+        })
+    }
+
+    /// `KpfTLeftVoidD`: the shard once such a note is spent: as it is, holding what the note held for it.
+    pub fn voided_d(&self, books: &crate::books::Books, n: &Left, holds: i64) -> Result<Shard> {
+        if n.sid != self.sid || books.root() != self.root || self.gone_at_d(books, n).is_none() {
+            return Err(Error::Invalid("the note is not spent: it is to another shard, the books shown are not the shard's, or every option leg of it is in the shard's tree".into()));
+        }
+        let held = self.held.checked_add(held_for(n.asked, holds)).ok_or_else(|| Error::Invalid("the books are beyond what is counted".into()))?;
+        Ok(Shard { held, ..*self })
+    }
+
     /// The shard's committee is the leg's, for a leg that enters: the shard's id is the hash of `seed`, of that
     /// committee, and of the terms and periods of the accounts under it (`KpfTEnterS`; review 51, F80).
     pub fn of_committee(&self, seed: &[u8; 32], l: &XLeg) -> bool {

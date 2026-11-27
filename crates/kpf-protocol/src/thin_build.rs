@@ -3158,6 +3158,38 @@ pub fn unentered_void(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note
     left_void_of(lib, shard, note, &note.s.as_left(), note.s.hash(), crate::covered::NOTE_UNENTERED, 0, 0, script, p)
 }
 
+/// `KpfTLeftVoidD.void` (docs 17.8j, C3): a note one of whose option legs (`k`: `Shard::gone_at_d`) is no leg of the
+/// shard's tree `books` is spent, the shard as it is. Shown the leaf of the leg's key, or the leaf before where
+/// none stands. `tag`, `young` and the note's hash as it is (an account's own: 6, `Left::hash`; a call's step's: 9).
+#[allow(clippy::too_many_arguments)]
+pub fn left_void_d<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    use crate::books::Key;
+    let s = &shard.s;
+    if n.sid != s.sid || n.legs.is_empty() || n.legs.len() > 6 || k >= n.legs.len() {
+        return invalid("a note to this shard, of one to six legs, and one of them named");
+    }
+    let l = &n.legs[k];
+    // (The leaf of the leg's key; or, where none stands, the leaf before it; for a leg that is no leg, any.)
+    let key = crate::crow::option_of(l).map(|o| Key { market: l.market, day: o.day, of: if o.call { crate::books::OF_CALLS } else { crate::books::OF_PUTS }, strike: o.strike });
+    let shown = key.and_then(|k| books.shown(&k).or_else(|| books.before(&k).and_then(|r| books.shown(&r.key)))).or_else(|| books.shown(&Key::HEAD)).ok_or_else(|| Error::Invalid("the books have no leaf to show".into()))?;
+    let named = books.leaves.iter().flatten().find(|x| x.key != Key::HEAD && x.key.hash() == shown.row.next).map_or(Key::HEAD, |x| x.key);
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()),
+        bv(n.legs.iter().flat_map(crate::thin::leg_bytes).collect()), iv(k as i64), bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(young),
+        bv(leaf138(&shown.row)), iv(shown.place as i64), bv(beside192(&shown.beside)), bv(named.bytes()),
+    ];
+    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTLeftVoidD", "void", args, 0)?;
+    d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &nhash), "go", vec![iv(1), iv(1)], "note", 0);
+    let more = crate::reserve::held_for(n.asked, note.value as i64);
+    let next = s.voided_d(books, n, note.value as i64).unwrap_or(*s);
+    d.out(shard.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    keep(&mut d, script, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn left_void_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let s = &shard.s;

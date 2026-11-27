@@ -358,6 +358,13 @@
       "source": "contracts/KpfTLeftVoid.sil",
       "source_sha256": "9a8cc93a273a4eff2f5fb44a34e87f3e0b97c06cb5db0bdf09ace91c82d48d3d"
     },
+    "KpfTLeftVoidD": {
+      "artifact": "KpfTLeftVoidD.json",
+      "artifact_sha256": "ebfa85fdb86146945d821a5f22066b7592d963a6566f58f7a646a94c9057176a",
+      "script_len": 4169,
+      "source": "contracts/KpfTLeftVoidD.sil",
+      "source_sha256": "827b04565a30972594026b3d66d903c205c6b2be70f2d5259bd1512ba9b789c7"
+    },
     "KpfTLiq": {
       "artifact": "KpfTLiq.json",
       "artifact_sha256": "e8d675bc7494d94f10617759b017a50037e1d2953290e89ec66aa92a365e388b",

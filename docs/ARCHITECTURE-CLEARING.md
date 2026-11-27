@@ -5417,6 +5417,21 @@ written from the twins for a called shard with the dated branch of `KpfTLeftD` a
 - **Measured**: a step's note of a futures leg and an option leg applied to a called shard is **15,463 bytes**
   (the heaviest of the form: the last phase, with `KpfTLeftAllD`); of one option leg 5,326.
 
+**C3 as it is built: a note of an option leg that no leaf takes is spent** (the engine; `s530_c3_void_d.py`,
+written from `KpfTLeftVoid` as it stands after `s520`; review T18, W2; the library has 85 scripts; the whole
+workspace 823 tests, none failed, in one run).
+- **`KpfTLeftVoidD.void`** (4,169 bytes; `KpfTLeftVoid` 2,244): the named leg is an option leg. It is no leg of
+  the tree where it is no leg at all; or no leaf is of its key (shown the leaf before: its key below the leg's,
+  the key it names above it, or none); or the leaf of its key is of another scale or limit, or has fewer units
+  than the note's legs of that series together. The note is spent, the shard as it is, holding what the note
+  held for it. **The model**: `Shard::gone_at_d`, `voided_d`. **The builder**: `left_void_d`.
+- **At the engine** (`thin_draw.rs`, `a_note_of_an_option_leg_that_no_leaf_takes_is_spent`; the tree has ten
+  units of calls at 11): a note of a call at 12, of twenty units at 11, and of two legs of six at 11 are spent
+  (6,546 and 6,657 bytes); a note the tree takes is not; a futures leg named, books that are not the shard's
+  and another shard after are refused.
+- **Not tested at the engine**: the branch of a leg that is no leg at all (no scale, size, entry, day or
+  strike); a leaf of another scale or limit. For the review of step C.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts
