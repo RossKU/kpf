@@ -223,6 +223,10 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
         KIND_ACCOUNT_LIQ => "a step of a liquidation",
         KIND_ACCOUNT_LEAVE => "a leg leaves by its party's statement",
         KIND_DRAW => "a draw",
+        kpf_protocol::covered::KIND_C_TAKE => "a take of a covered account",
+        kpf_protocol::covered::KIND_C_LEAVE => "a leaving of a covered account",
+        kpf_protocol::covered::KIND_C_STEP => "a step of a covered account",
+        kpf_protocol::covered::KIND_C_ENTER => "an entry into a covered account",
         _ => "of no kind",
     };
     println!("  {kind}, stated by {} for the time {} with a bond of {} KAS; applied after {} DAA undisputed", p2pk_address(&st.claimer, net), st.t0, fmt_kas(st.bond as i128), st.window);
@@ -237,6 +241,7 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
                 println!("  side {}, amount {} KAS, leg that leaves: {}, prices {}", word(tk.side), fmt_kas(tk.amount as i128), if tk.skip == 0 { "none".to_string() } else { tk.skip.to_string() }, tk.rows.iter().map(|r| fmt_kas(r.a as i128)).collect::<Vec<_>>().join(" / "));
             }
         }
+        Host::Marked(m) => println!("  a leg enters: the account has {} with it", m.0.legs.len()),
     }
     for (i, o) in st.outs.list().iter().enumerate() {
         println!("  output {i}: {} KAS to {}", fmt_kas(o.value as i128), if o.key { p2pk_address(&o.to, net) } else if st.outs.is_note(i) { format!("a note {}", &to_hex(&o.to)[..16]) } else { format!("the object as {}", &to_hex(&o.to)[..16]) });
@@ -261,6 +266,7 @@ fn wrong_point(on: &Host, st: &Stated, said: &[u8], c: &[i64]) -> R<Option<i64>>
             }
             Ok(x.wrong_point_of(st.kind, &tk, &st.claimer, &st.outs, st.held, c))
         }
+        Host::Marked(_) => Err("the points of an entry are not judged by this command yet".into()),
     }
 }
 
@@ -290,6 +296,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
         let n = match on {
             Host::Shard(_) => SHARD_ROWS,
             Host::Account(x) => x.legs.len(),
+            Host::Marked(m) => m.0.legs.len(),
         };
         match wrong_point(on, st, said, &prices_of(a, n, "the statement")?)? {
             None => println!("at these prices the statement is the rule's"),
@@ -416,6 +423,47 @@ pub fn open_cmd(a: &Args) -> R<()> {
     adone(a, "acct-open", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(x)], &["KpfTOpenC"])
 }
 
+/// A covered account's own statement (docs 14.2): a take (7), a leaving (8) of the leg `skip`, a step (9). The funder
+/// is the claimer: the account's user for a take and a leaving, anyone for a step.
+#[allow(clippy::too_many_arguments)]
+fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoaded, x: Account, node: &mut N, net: Network) -> R<()> {
+    let p = prices_of(a, x.legs.len(), "the account")?;
+    let s = script_of(a, &l.lib, "KpfTChange", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let (b, st, said, _) = tb::c_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0_of(a)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = AObj::Stated { on: Host::Account(x), st, said: said.said() };
+    show(&o, net);
+    adone(a, title, &b, &keys, net, node, &l.lib, &[o], &["KpfTChange"])
+}
+
+/// `acct-enter`: the user (the funder) states that a futures leg enters its covered account `--account`: `--dir`
+/// long or short, `--units` of the market `--market`, from the price `--price`, with `--more` KAS added to its
+/// coins, at the prices `--prices` of the legs it has (one a leg) of the time `--t0`. The transaction spends the
+/// shard `--shard` (opened by `--seed`): its books have the leg from there. Applied after its dispute period
+/// (`stated-settle`), the account has the leg.
+pub fn enter_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let dir = match a.need("dir")? {
+        "long" => kpf_protocol::state::LONG,
+        "short" => kpf_protocol::state::SHORT,
+        _ => return Err("--dir is long or short".into()),
+    };
+    let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: int_or(a, "units", 0)?.checked_mul(m.p.scale).ok_or("--units is beyond what is counted")?, dir, entry: price(a, "price")? };
+    let p = if x.legs.is_empty() { vec![] } else { prices_of(a, x.legs.len(), "the account")? };
+    let seed = hex32(a.need("seed")?).map_err(e)?;
+    let s = script_of(a, &l.lib, "KpfTEnterS", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, st, said, marked, _, next) = tb::c_enter_state(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, price_or(a, "more", 0)?, &p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
+    show(&o, net);
+    adone(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterS"])
+}
+
 /// `acct-add`: the user (`--side a`, the default) adds `--amount` KAS to its coins in the covered account
 /// `--account`.
 pub fn add_cmd(a: &Args) -> R<()> {
@@ -441,7 +489,9 @@ pub fn take_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
-    uncovered(&x)?;
+    if x.shard.is_some() {
+        return c_state_cmd(a, "acct-take", kpf_protocol::covered::KIND_C_TAKE, price(a, "amount")?, 0, l, x, &mut node, net);
+    }
     let sd = side_of(a.need("side")?)?;
     let p = prices_of(a, x.legs.len(), "the account")?;
     let amount = if a.has("amount") { price(a, "amount")? } else { (x.take_max(sd, &p) - price_or(a, "keep", 0)?).max(0) };
@@ -460,7 +510,9 @@ pub fn leave_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
-    uncovered(&x)?;
+    if x.shard.is_some() {
+        return c_state_cmd(a, "acct-leave", kpf_protocol::covered::KIND_C_LEAVE, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
+    }
     let p = prices_of(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -542,6 +594,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         let n = match &on {
             Host::Shard(_) => SHARD_ROWS,
             Host::Account(x) => x.legs.len(),
+            Host::Marked(m) => m.0.legs.len(),
         };
         wrong_point(&on, &st, &said, &prices_of(a, n, "the statement")?)?.ok_or("REFUSED: at these prices the statement is the rule's: a dispute would be answered right and lose its bond")?
     };
@@ -571,6 +624,7 @@ fn host_obj(on: &Host) -> AObj {
     match on {
         Host::Account(x) => AObj::Account(x.clone()),
         Host::Shard(s) => AObj::Shard(*s),
+        Host::Marked(m) => AObj::Account(m.0.clone()),
     }
 }
 
@@ -611,6 +665,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, right, script) = match &on {
+        Host::Marked(_) => return Err("an entry is not answered by this command yet".into()),
         Host::Shard(sh) => {
             let d = kpf_protocol::reserve::Traced::read(&said).ok_or("the statement's bytes are not a draw's")?;
             if at == 0 {

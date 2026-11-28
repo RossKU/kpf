@@ -160,7 +160,8 @@ fn a_shard_a_covered_account_that_is_added_to_and_ended_and_a_draw() {
     // (The statements of the old form are not made on a covered account: it has kinds of its own, whose commands
     // are not here yet. docs/ARCHITECTURE-CLEARING.md 14.8.)
     let err = h.refused(&me, &["acct-take", "--account", &account, "--script", &script(&h, "KpfTChange"), "--side", "a", "--prices", "13", "--t0", "33150", "--amount", "1"]);
-    assert!(err.contains("kinds of its own"), "{err}");
+    // (Step E1: a covered account takes its own kinds here now; one with no leg has nothing to take.)
+    assert!(!err.is_empty(), "{err}");
     // The user ends the account, which has no leg: its 23 KAS.
     let (d, out) = h.build(&me, &["acct-end", "--account", &account, "--script", &script(&h, "KpfTAcctEnd"), "--side", "a"]);
     assert!(out.contains("ended: 23 KAS to its user"), "{out}");
@@ -178,4 +179,53 @@ fn a_shard_a_covered_account_that_is_added_to_and_ended_and_a_draw() {
     // Another key than the owner's states no draw the tool builds.
     let err = h.refused(&watch, &["shard-draw", "--shard", &shard0, "--script", &script(&h, "KpfTChange"), "--prices", "0,0,0,0", "--t0", "33330", "--amount", "1"]);
     assert!(!err.is_empty());
+}
+
+/// Step E1: a futures leg enters a covered account by a statement made with the shard, and leaves it by the
+/// account's own statement, at the command line; the note it writes is applied to the shard.
+#[test]
+fn a_leg_enters_a_covered_account_and_leaves_it_at_the_command_line() {
+    let mut h = H::new("leg");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    // A long of 10 units from 10 enters, with 5 KAS more: stated with the shard, whose books have the leg.
+    // (An entry's time is not ahead of the chain: it is funded with a coin that landed at or after it.)
+    let (fund, outd) = (h.p("funding-entry.json"), h.p("out-entry"));
+    std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_ffffu64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
+    let out = h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    assert!(out.contains("a leg enters"), "{out}");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 40_000);
+    let out = h.ok(&["acct-show", "--object", &account1]);
+    assert!(out.contains("25 KAS"), "{out}");
+    // It leaves at 10: the account's own statement, applied; its note to the shard, applied.
+    let (d, _) = h.build(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "10", "--t0", "40100", "--script", &script(&h, "KpfTChange")]);
+    let leaving = h.obj(&d, "statement", 40_110);
+    let (d, out) = h.build(&watch, &["stated-settle", "--stated", &leaving, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "40300"]);
+    assert!(out.contains("it writes notes to the shard"), "{out}");
+    let (account2, note) = (h.obj(&d, "covered account", 40_310), h.obj(&d, "note that legs left", 40_310));
+    let out = h.ok(&["acct-show", "--object", &account2]);
+    assert!(out.contains("25 KAS") || out.contains("24."), "{out}");
+    let shard1 = { let _ = &shard1; h.obj(&std::path::Path::new(&shard1).parent().unwrap().display().to_string(), "shard", 40_310) };
+    let (d, _) = h.build(&watch, &["shard-note", "--shard", &shard1, "--note", &note, "--script", &script(&h, "KpfTLeft")]);
+    let out = h.ok(&["acct-show", "--object", &h.obj(&d, "shard", 40_320)]);
+    assert!(out.contains("shard"), "{out}");
 }

@@ -2820,7 +2820,9 @@ fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
         let mut args = vec![cmd, "--account", &account, "--script", &change, "--side", side, "--prices", "13", "--t0", "33150"];
         args.extend(if cmd == "acct-take" { ["--amount", "1"] } else { ["--leg", "1"] });
         let err = s.h.refused(who, &args);
-        assert!(err.contains("kinds of its own"), "{cmd} --side {side}: {err}");
+        // (Step E1: `acct-take` and `acct-leave` make a covered account's own kinds now, and none of the old form:
+        // of an account of no leg they are refused for want of a leg.)
+        assert!(err.contains("kinds of its own") || cmd != "acct-liq", "{cmd} --side {side}: {err}");
         refused += 1;
     }
     // The clearing party ends the user's account of no leg: the coins are the user's.

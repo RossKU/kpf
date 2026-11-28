@@ -26,6 +26,8 @@ use crate::thin::{leg_bytes, ATake, Account, Outs, Pointed, Stated, KIND_ACCOUNT
 pub enum Host {
     Account(Account),
     Shard(Shard),
+    /// A covered account marked by an entry stated on it (docs 17.8e): the statement of a leg that enters.
+    Marked(crate::covered::Marked),
 }
 
 impl Host {
@@ -33,6 +35,7 @@ impl Host {
         match self {
             Host::Account(a) => a.hash(),
             Host::Shard(s) => s.hash(),
+            Host::Marked(m) => m.hash(),
         }
     }
 
@@ -40,6 +43,7 @@ impl Host {
         match self {
             Host::Account(a) => AObj::Account(a.clone()),
             Host::Shard(s) => AObj::Shard(*s),
+            Host::Marked(m) => AObj::Account(m.0.clone()),
         }
     }
 }
@@ -84,6 +88,13 @@ pub fn outcome(on: &Host, st: &Stated, said: &[u8]) -> Vec<AObj> {
                 v.extend(o.mark.map(AObj::Mark));
                 v.extend(o.ticket.map(AObj::Ticket));
                 v.extend(o.owed.map(AObj::Owed));
+            }
+        }
+        Host::Marked(m) => {
+            // (An entry: applied, the account has the leg, unmarked.)
+            let Some(s) = crate::covered::CEnterSaid::read(said) else { return v };
+            if let Some(Some((after, _))) = Account::c_enter_end(m, &s, &st.claimer, st.held, st.t0) {
+                v.push(AObj::Account(after));
             }
         }
         Host::Account(x) => {
@@ -213,7 +224,11 @@ fn shard_of(r: &mut Rd) -> Result<Shard> {
 }
 
 fn host_bytes(h: &Host) -> Vec<u8> {
-    let b = h.obj().encode();
+    // (A marked account is written as its account under a kind of its own, 32.)
+    let mut b = h.obj().encode();
+    if matches!(h, Host::Marked(_)) {
+        b[0] = 32;
+    }
     [&(b.len() as u16).to_le_bytes()[..], &b].concat()
 }
 
@@ -223,10 +238,18 @@ fn stated_bytes(on: &Host, st: &Stated, said: &[u8]) -> Vec<u8> {
 
 fn stated_of(r: &mut Rd) -> Result<(Host, Stated, Vec<u8>)> {
     let n = r.len2()?;
-    let on = match AObj::decode(r.take(n)?)? {
-        AObj::Account(a) => Host::Account(a),
-        AObj::Shard(s) => Host::Shard(s),
-        _ => return Err(bad("a statement is on an account or a shard")),
+    let hb = r.take(n)?;
+    let on = if hb.first() == Some(&32) {
+        match AObj::decode(&[&[20u8][..], &hb[1..]].concat())? {
+            AObj::Account(a) => Host::Marked(crate::covered::Marked(a)),
+            _ => return Err(bad("a marked account")),
+        }
+    } else {
+        match AObj::decode(hb)? {
+            AObj::Account(a) => Host::Account(a),
+            AObj::Shard(s) => Host::Shard(s),
+            _ => return Err(bad("a statement is on an account or a shard")),
+        }
     };
     let (window, late, kind, t0, bond, held) = (r.int()?, r.int()?, r.int()?, r.int()?, r.int()?, r.int()?);
     let claimer = r.key()?;
@@ -239,6 +262,7 @@ fn stated_of(r: &mut Rd) -> Result<(Host, Stated, Vec<u8>)> {
         (Host::Shard(_), KIND_DRAW) => Draw::read(&said).is_some(),
         (Host::Account(x), KIND_ACCOUNT_TAKE..=KIND_ACCOUNT_LEAVE) => x.shard.is_none() && ATake::read(&said).is_some(),
         (Host::Account(x), k) if crate::covered::c_kind(k) => x.shard.is_some() && CSaid::read(&said).is_some(),
+        (Host::Marked(_), crate::covered::KIND_C_ENTER) => crate::covered::CEnterSaid::read(&said).is_some(),
         _ => false,
     };
     if !of_kind {

@@ -5542,6 +5542,19 @@ the defect as it stood, set aside with `#[ignore]` until its reviewer turns them
 **No option enters on a chain before the fixes of the second and third rounds and of X9 and X10 are read once
 more by a reviewer, with step E.**
 
+**Step E1: a covered account at the command line** (`s555` to `s557`). Until here the command line opened a
+covered account, added to it and ended it, and no more. Now: **`acct-enter`** (a futures leg enters: the
+statement on the account marked, in the transaction that spends the shard; the user funds it with a coin of
+the entry's time and the shard's owner signs beside), and **`acct-take`, `acct-leave`** of a covered account
+(its own kinds, by `c_state`); `stated-settle` applies them and `shard-note` the note a leaving writes. The
+command line's object of a statement stands on a marked account as well (`aobj::Host::Marked`). At the command
+line (`clearing_cli.rs`, `a_leg_enters_a_covered_account_and_leaves_it_at_the_command_line`): a long of ten
+enters with 5 KAS more, is applied, leaves at its price, is applied, and its note is applied to the shard.
+**Not at the command line yet**: a dispute and its answers for these statements; a step (`acct-liq`); a mark, a
+split, tokens; the options (a row put in, an entry, a day's leaf, an ended leg, the shard's tree kept in a
+file); a call; a hand-over, orders and the Executor of accounts. The positions' family leaves the library
+after those (review T18, W1: the user's word of 28 November 2026).
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts
