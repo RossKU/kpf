@@ -16,6 +16,7 @@
 //! write no partly signed file.
 
 use kpf_protocol::aobj::{outcome, AObj, Host};
+use kpf_protocol::books::{Books, Key};
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::XLeg;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
@@ -98,6 +99,27 @@ fn stated_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, Host, Stated, 
 /// are found in the transaction's outputs by their scripts.
 #[allow(clippy::too_many_arguments)]
 fn adone(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str]) -> R<()> {
+    adone_with(a, title, b, keys, net, node, lib, objs, scripts, None)
+}
+
+/// The books of the file `--flag` of a shard: the leaves of its tree of dated rows (docs 17.6), which the shard's
+/// state holds the root of. Every command that writes a shard writes them into its file.
+fn books_of(a: &Args, flag: &str, shard: &Shard) -> R<Books> {
+    let v = read_json(a.need(flag)?)?;
+    let b = match v.get("books").and_then(|x| x.as_str()) {
+        Some(h) => Books::read(&from_hex(h).map_err(e)?).ok_or("the file's `books` are not the leaves of a tree")?,
+        None => Books::opened(),
+    };
+    if b.root() != shard.root {
+        return Err("REFUSED: the shard's file has not the leaves of its tree of dated rows (`books`): they are kept in the file each command writes of the shard".into());
+    }
+    Ok(b)
+}
+
+/// As `adone`, with the books of the shard it writes (where none is given, those of the file `--shard`, if the
+/// tree is as it was).
+#[allow(clippy::too_many_arguments)]
+fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str], books: Option<&Books>) -> R<()> {
     if a.has("partial") {
         return Err(format!("{title} is not written partly signed: give both keys here (--key twice)"));
     }
@@ -125,6 +147,12 @@ fn adone(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &
             v["clearing"] = Value::from(to_hex(&obj.encode()));
             v["library"] = Value::from(to_hex(lib));
             v["state"] = Value::from(format!("{obj:?}"));
+            if let AObj::Shard(sh) = obj {
+                let kept = || a.get("shard").and_then(|p| read_json(p).ok()).and_then(|f| f.get("books").and_then(|x| x.as_str()).and_then(|h| from_hex(h).ok())).and_then(|x| Books::read(&x));
+                if let Some(bk) = books.cloned().or_else(kept).filter(|x| x.root() == sh.root) {
+                    v["books"] = Value::from(to_hex(&bk.bytes()));
+                }
+            }
             let p = dir.join(format!("{tag}-out{i}-{}.json", obj.kind().replace(' ', "-")));
             write_json(&p, &v)?;
             println!("written: {}", p.display());
@@ -442,26 +470,131 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoa
 /// shard `--shard` (opened by `--seed`): its books have the leg from there. Applied after its dispute period
 /// (`stated-settle`), the account has the leg.
 pub fn enter_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script"])?;
+    only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script", "kind", "side", "day", "strike", "premium"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
     let m = cmarket_from(a.need("market")?)?.0;
-    let dir = match a.need("dir")? {
-        "long" => kpf_protocol::state::LONG,
-        "short" => kpf_protocol::state::SHORT,
-        _ => return Err("--dir is long or short".into()),
+    // (An option leg: `--kind` call or put, `--side` held or written, of the day `--day`, at the strike `--strike`,
+    // for the premium `--premium` a unit. Its entry, `--price`, is the market's price where it enters.)
+    let option = a.has("kind");
+    let dir = if option {
+        match (a.need("kind")?, a.need("side")?) {
+            ("call", "held") => 3,
+            ("call", "written") => 4,
+            ("put", "held") => 5,
+            ("put", "written") => 6,
+            _ => return Err("--kind is call or put, and --side held or written".into()),
+        }
+    } else {
+        match a.need("dir")? {
+            "long" => kpf_protocol::state::LONG,
+            "short" => kpf_protocol::state::SHORT,
+            _ => return Err("--dir is long or short".into()),
+        }
     };
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: int_or(a, "units", 0)?.checked_mul(m.p.scale).ok_or("--units is beyond what is counted")?, dir, entry: price(a, "price")? };
     let p = if x.legs.is_empty() { vec![] } else { prices_of(a, x.legs.len(), "the account")? };
     let seed = hex32(a.need("seed")?).map_err(e)?;
-    let s = script_of(a, &l.lib, "KpfTEnterS", &mut node, net)?;
+    let s = script_of(a, &l.lib, if option { "KpfTEnterSD" } else { "KpfTEnterS" }, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if option {
+        let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0_of(a)?, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
+        let books = books_of(a, "shard", &shard)?;
+        let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &books, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
+        show(&o, net);
+        return adone_with(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterSD"], Some(&after));
+    }
     let (b, st, said, marked, _, next) = tb::c_enter_state(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, price_or(a, "more", 0)?, &p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
     show(&o, net);
     adone(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterS"])
+}
+
+/// The series `--market`, `--day`, `--kind` (call or put), `--strike`.
+fn series_of(a: &Args) -> R<(kpf_protocol::cmarket::CMarket, Key)> {
+    let m = cmarket_from(a.need("market")?)?.0;
+    let of = match a.need("kind")? {
+        "call" => kpf_protocol::books::OF_CALLS,
+        "put" => kpf_protocol::books::OF_PUTS,
+        _ => return Err("--kind is call or put".into()),
+    };
+    let key = Key { market: m.id(), day: int_or(a, "day", 0)?, of, strike: price(a, "strike")? };
+    Ok((m, key))
+}
+
+/// `shard-row`: the shard's owner (the funder) puts the series `--market`, `--day`, `--kind`, `--strike` into the
+/// books of `--shard`: a dated row, and its day's leaf where none stands. With `--remove`: the row, of no unit, is
+/// taken out, by the owner, or by anyone `--by day` (its day's leaf is written) or `--by called`.
+pub fn shard_row_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "market", "day", "kind", "strike", "script", "remove", "by"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, shard) = shard_of(a, &mut node, net)?;
+    let books = books_of(a, "shard", &shard)?;
+    let (m, key) = series_of(a)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    if a.has("remove") {
+        let by = match a.get("by") {
+            Some("day") => kpf_protocol::reserve::RowOutBy::DayWritten,
+            Some("called") => kpf_protocol::reserve::RowOutBy::Called,
+            _ => kpf_protocol::reserve::RowOutBy::Owner,
+        };
+        let s = script_of(a, &l.lib, "KpfTRowOut", &mut node, net)?;
+        let (b, next, after) = tb::row_out(&l.lib, &alive(&l, shard, false)?, &books, &s, &key, by, p).map_err(e)?;
+        return adone_with(a, "shard-row", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTRowOut"], Some(&after));
+    }
+    let head = kpf_protocol::reserve::RowHead::of(&XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 });
+    let r = shard.row_for(&head).ok_or("the shard has no row for the series' market: its four are other markets'")?;
+    let free: Vec<usize> = (0..books.leaves.len()).filter(|i| books.leaves[*i].is_none()).collect();
+    if free.len() < 2 {
+        return Err("the shard's tree has no place left".into());
+    }
+    let stands = books.row(&Key::day_of(key.market, key.day)).is_some();
+    let s = script_of(a, &l.lib, "KpfTRowIn", &mut node, net)?;
+    let (b, next, after) = tb::row_in(&l.lib, &alive(&l, shard, false)?, &books, &s, key, m.p.scale, m.p.price_max, r, free[0], (!stands).then_some(free[1]), p).map_err(e)?;
+    println!("the series is listed: {} dated rows and days' leaves in the shard's tree", after.leaves.iter().flatten().count() - 1);
+    adone_with(a, "shard-row", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTRowIn"], Some(&after))
+}
+
+/// `shard-day`: anyone (the funder) writes the leaf of the day `--day` of `--market` in the books of `--shard`
+/// with "none": the day's price was not written, and the funder's coin landed at or after the fallback's time.
+/// (With the committee's price of the day: the next part of step E2.)
+pub fn shard_day_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "market", "day", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, shard) = shard_of(a, &mut node, net)?;
+    let books = books_of(a, "shard", &shard)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let day = int_or(a, "day", 0)?;
+    let s = script_of(a, &l.lib, "KpfTDayIn", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    println!("none is written from the time {}: the funder's first coin landed at or after it", shard.day_fallback(day).unwrap_or(i64::MAX));
+    let (b, next, after, _) = tb::day_in(&l.lib, &alive(&l, shard, false)?, &books, &s, m.id(), day, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    adone_with(a, "shard-day", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTDayIn"], Some(&after))
+}
+
+/// `acct-day-end`: anyone (the funder) ends the option leg `--leg` (1, 2, ...) of `--account`, whose day's leaf is
+/// written in the books of `--shard`: it leaves the account and its row at its day's price (docs 17.8j, D3).
+pub fn day_end_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "shard", "leg", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let books = books_of(a, "shard", &shard)?;
+    let k = usize::try_from(int_or(a, "leg", 1)? - 1).map_err(|_| "--leg is 1, 2, ...")?;
+    let s = script_of(a, &l.lib, "KpfTDayLeg", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next, after, acct, delta, claim) = tb::day_end(&l.lib, &alive(&ls, shard, false)?, &books, &alive(&l, x, true)?, k, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the leg leaves at its day's price: the account's coins change by {} KAS{}", fmt_kas(delta as i128), claim.map_or(String::new(), |c| format!("; a note of the rest of {} KAS to its user's key", fmt_kas(c.amount1 as i128))));
+    let mut objs = vec![AObj::Shard(next), AObj::Account(acct)];
+    objs.extend(claim.map(|c| AObj::Rest(kpf_protocol::reserve::Rest { sid: c.sid, key: c.key, amount: c.amount1 })));
+    adone_with(a, "acct-day-end", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTDayLeg"], Some(&after))
 }
 
 /// `acct-add`: the user (`--side a`, the default) adds `--amount` KAS to its coins in the covered account

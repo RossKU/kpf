@@ -5555,6 +5555,17 @@ split, tokens; the options (a row put in, an entry, a day's leaf, an ended leg, 
 file); a call; a hand-over, orders and the Executor of accounts. The positions' family leaves the library
 after those (review T18, W1: the user's word of 28 November 2026).
 
+**Step E2, the first part: options at the command line** (`s559`, `s560`; the whole workspace 836 tests passed,
+none failed, two set aside). The leaves of a shard's tree are kept in the shard's file (`books`; `Books::bytes`,
+`Books::read`), written by every command that writes a shard and held to the shard's root where they are read.
+**`shard-row`** (a series put in by the owner, or taken out), **`acct-enter`** of an option leg (`--kind`,
+`--side` held or written, `--day`, `--strike`, `--premium`), **`shard-day`** (a day's leaf written "none" from
+the fallback's time), **`acct-day-end`** (an ended option leg leaves its account, with the note of the rest
+where one is written). At the command line (`clearing_cli.rs`,
+`an_option_is_listed_entered_and_ended_at_its_day_at_the_command_line`): a series is listed, a held call
+enters and is applied, is not ended before its leaf is written, "none" is written, and the leg is ended.
+**Not yet**: a day's leaf written with the committee's price (the committee's note of a day has no command).
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts

@@ -210,6 +210,50 @@ pub struct Books {
     pub leaves: Vec<Option<Row>>,
 }
 
+impl Books {
+    /// The leaves as a file keeps them: a place a leaf, `0` where none stands, else `1`, the key, the six numbers
+    /// and the key the leaf names.
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut b = vec![];
+        for l in &self.leaves {
+            match l {
+                None => b.push(0),
+                Some(r) => {
+                    b.push(1);
+                    b.extend(r.key.market);
+                    for x in [r.key.day, r.key.of, r.key.strike, r.scale, r.price_max, r.net, r.gross, r.entered] {
+                        b.extend(x.to_le_bytes());
+                    }
+                    b.extend(r.next);
+                }
+            }
+        }
+        b
+    }
+
+    /// Reads `bytes` back: as many places as a tree has, and nothing after.
+    pub fn read(b: &[u8]) -> Option<Books> {
+        let places = Books::opened().leaves.len();
+        let (mut at, mut leaves) = (0usize, vec![]);
+        while leaves.len() < places {
+            match *b.get(at)? {
+                0 => {
+                    leaves.push(None);
+                    at += 1;
+                }
+                1 => {
+                    let r = b.get(at + 1..at + 129)?;
+                    let n = |i: usize| i64::from_le_bytes(r[32 + 8 * i..40 + 8 * i].try_into().expect("eight bytes"));
+                    leaves.push(Some(Row { key: Key { market: r[..32].try_into().ok()?, day: n(0), of: n(1), strike: n(2) }, scale: n(3), price_max: n(4), net: n(5), gross: n(6), entered: n(7), next: r[96..128].try_into().ok()? }));
+                    at += 129;
+                }
+                _ => return None,
+            }
+        }
+        (at == b.len()).then_some(Books { leaves })
+    }
+}
+
 impl Default for Books {
     fn default() -> Self {
         Books::opened()

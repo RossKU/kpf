@@ -229,3 +229,67 @@ fn a_leg_enters_a_covered_account_and_leaves_it_at_the_command_line() {
     let out = h.ok(&["acct-show", "--object", &h.obj(&d, "shard", 40_320)]);
     assert!(out.contains("shard"), "{out}");
 }
+
+/// Step E2: an option at the command line. Its series is put into the shard's books (kept in the shard's file), a
+/// held call enters a covered account, its day's leaf is written "none" from the fallback's time, and the leg is
+/// ended: it leaves the account and its row.
+#[test]
+fn an_option_is_listed_entered_and_ended_at_its_day_at_the_command_line() {
+    let mut h = H::new("option");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    // (A coin that landed at a time: an entry's time is not ahead of the chain, and "none" waits for its time.)
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_f000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    // The owner lists the series: calls at 11 of the day 40,000. The file of the shard has its books.
+    let series = ["--market", &market, "--day", "40000", "--kind", "call", "--strike", "11"];
+    let mut v = vec!["shard-row", "--shard", &shard0, "--script"];
+    let row_in = script(&h, "KpfTRowIn");
+    v.push(&row_in);
+    v.extend(series);
+    let (d, out) = h.build(&exec, &v);
+    assert!(out.contains("2 dated rows and days' leaves"), "{out}");
+    let shard1 = h.obj(&d, "shard", 33_120);
+    assert!(read(&shard1)["books"].as_str().is_some_and(|b| b.len() > 200), "the shard's file keeps the leaves of its tree");
+    // A held call of ten units enters, for a premium of half a KAS a unit.
+    let outd = h.p("out-entry");
+    let out = h.ok(&["acct-enter", "--account", &account0, "--shard", &shard1, "--seed", &seed, "--market", &market, "--kind", "call", "--side", "held", "--day", "40000", "--strike", "11", "--premium", "0.5", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterSD"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    assert!(out.contains("a leg enters"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (entry, shard2) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // Before its day's leaf is written the leg is not ended.
+    let err = h.refused(&watch, &["acct-day-end", "--account", &account1, "--shard", &shard2, "--leg", "1", "--script", &script(&h, "KpfTDayLeg")]);
+    assert!(err.contains("its day's leaf is not written"), "{err}");
+    // "None" is written from the fallback's time, by anyone.
+    let outd = h.p("out-day");
+    let out = h.ok(&["shard-day", "--shard", &shard2, "--market", &market, "--day", "40000", "--script", &script(&h, "KpfTDayIn"), "--funder", &watch, "--funding", &coin(&h, "day", 200_000), "--out-dir", &outd]);
+    assert!(out.contains("none is written from the time"), "{out}");
+    let shard3 = h.obj(&format!("{outd}/dry-run"), "shard", 200_010);
+    // The leg is ended: by none nothing moves, and the account has no leg.
+    let (d, out) = h.build(&watch, &["acct-day-end", "--account", &account1, "--shard", &shard3, "--leg", "1", "--script", &script(&h, "KpfTDayLeg")]);
+    assert!(out.contains("the account's coins change by 0 KAS"), "{out}");
+    let out = h.ok(&["acct-show", "--object", &h.obj(&d, "covered account", 200_020)]);
+    assert!(out.contains("25 KAS"), "{out}");
+    assert!(read(&h.obj(&d, "shard", 200_020))["books"].as_str().is_some());
+}
