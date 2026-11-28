@@ -4824,10 +4824,10 @@ fn a_calls_step_takes_an_option_leg_at_what_it_is_worth_exercised() {
         }
         said.push(format!("{what}: {} asked, {} of the young; {} bytes", step.note.asked, step.young, sg.mass.size));
     }
-    // An option whose day is at or before the call's time: no step of its account here.
+    // An option whose day is at or before the call's time: stepped at the call's price as any (D4).
     for d in [ctime, ctime - 1] {
         let acct = cov(&w, &base, &[long, opt(3, P10 / 10 * 11, 6_000, d)], 60 * KAS1);
-        assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_err(), "an option of the day {d} under a call of {ctime}");
+        assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_ok_and(|(b, s)| s.note.asked == 30 * KAS1 && accepted(&b, &w.keys)), "an option of the day {d} under a call of {ctime}");
     }
     let acct = cov(&w, &base, &[long, opt(3, P10 / 10 * 11, 6_000, ctime + 1)], 60 * KAS1);
     assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_ok_and(|(b, _)| accepted(&b, &w.keys)), "an option of the day after the call's time");
@@ -5092,9 +5092,10 @@ fn a_dated_row_of_an_ended_day_is_counted_by_its_days_leaf() {
             // (The head's leaf, the row, the day's leaf.)
             assert_eq!(t.dated.len(), 3);
             let (head, row) = (t.dated[0], t.dated[1]);
+            // (A call counts it as a row of a day to come, whatever its leaf says: D4.)
             match adds {
-                Some(a) => assert_eq!((row.sn - head.sn, row.wg - head.wg, row.ro, row.at), (a, 0, 0, 0), "{what}"),
-                None => assert!(call && row.wg > head.wg, "{what}: a call counts it as a row of a day to come"),
+                Some(a) if !call => assert_eq!((row.sn - head.sn, row.wg - head.wg, row.ro, row.at), (a, 0, 0, 0), "{what}"),
+                _ => assert!(call && row.wg > head.wg, "{what}: a call counts it as a row of a day to come"),
             }
             let st = Stated { arg: t.arg(), ..st0 };
             let live = w.stated(&shard, &st, &t.said());

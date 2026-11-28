@@ -5499,6 +5499,19 @@ time, in its file).
   moves. Refused: a leaf not written, a futures leg named, a KAS more in the account, the leg still in it, the
   shard holding what it held, the row as it was, the leg at another price than the leaf.
 
+**D4 as it is built: an ended leg under a call** (`s544` to `s546`; 826 tests: 817 in the one run, and the nine
+that measure `KpfTCStep`, 72 bytes less, in their files).
+- **Not as the second writing has it (11), and to be read by the review of C and D.** There a call step takes
+  an ended leg at its day price by the shard note. Built instead, in a line of each: **under a call every option
+  leg, ended or not, is stepped at the call price** (`KpfTCStep` asks nothing of its day; 6,297 bytes), **and a
+  call trace counts every dated row as of a day to come, whatever its day leaf says** (`KpfTShardRowD`: the leaf
+  is read for a draw alone). The two agree, a step is shown no note, and a called shard with ended legs is
+  stepped to its end (the rest of review T18, U3).
+- **What it gives up, said**: a leg that has ended and was not taken out at its day price (`KpfTDayLeg`, which
+  takes none out of a called shard) before its shard is called leaves at the call price and pays no premium, as
+  every leg under a call. Whoever would have it otherwise ends the leg first: anyone can, from the writing of
+  the leaf.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts
