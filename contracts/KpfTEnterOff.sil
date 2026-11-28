@@ -1,45 +1,47 @@
 pragma silverscript ^0.1.0;
 
-// An entry into a covered account (docs/ARCHITECTURE-CLEARING.md 14.3; kind 10 of a stated change). A covered
-// account is its user's coins and up to six legs, counted; its shard's books have every leg from the transaction
-// that states its entry. That transaction spends the account and the shard, and writes the shard with the leg and
-// the statement, on the account MARKED: the leg at the end of its chain, the coins added, a leg more counted, and
-// its moving part a push longer (180 bytes: no script that takes an account takes it). The statement is disputed
-// a point at a time as a covered account's are (rows: KpfTCRow; prices: KpfTStepPrice; the end: KpfTCEnter),
-// applied by KpfTChangeSettle (the account with the leg, unmarked), or ended by the scripts that end a statement
-// (the marked account again), and then undone by KpfTEnterOff (the account without the leg, and a note to the
-// shard that the leg did not enter, which takes it out of the books at its entry). Until an entry is settled a
-// draw of its shard is ended by showing it (KpfTDrawEntry).
-// What is said of an entry: the coins the user adds and the shard's row the leg takes, 8 bytes each; the leg, 111
-// bytes; then the account's trace, a row of 120 bytes a leg, the leg that enters last.
+// KpfTEnterOff undoes an entry that ended. An entry ends by being answered
+// wrong, by lapsing or by being late, and it leaves the account marked. The
+// account is written without the leg, unmarked, with a leg fewer counted and
+// the coins added staying. A note to the shard says that the leg did not
+// enter. Applied to the shard, it takes the leg out of its row and out of
+// what the legs were entered at.
 //
-// KpfTEnterOff: an entry that ended (answered wrong, lapsed, late) left the marked account. Anyone undoes it, for
-// the terms' least fee of a keeper out of the account's coins (as far as they go above a note's least): the
-// account without the leg, unmarked, a leg fewer counted, the coins added staying; and the note that the leg did
-// not enter (a note that a leg left, asking nothing, of a kind of its own: 8), a note's least in it: applied to
-// the shard, it takes the leg out of its row and out of what the legs were entered at.
-//   off(who, ageb, slotLen, terms, root, leg, moving)      anyone; `root`: the chain before the leg. A written
-//   option's premium returns to the shard's owner in the last output (docs 17.8j, B2). (The fee is no
-//   output: the account holds it less, and what the transaction leaves is whoever undoes it's. Beside the
-//   account and the note a block takes no small payment: review 51, F83.)
+// Entries:
+//   off(who, ageb, slotLen, terms, root, leg, moving)
+//       Anyone undoes it, and no key signs. `root` is the chain before the
+//       leg. Whoever undoes it has the terms' least fee of a keeper out of the
+//       account's coins, as far as they go above a note's least. A written
+//       option's premium returns to the shard's owner in the last output. The
+//       note is of kind 8: push8(12), push(sid), push8(8), push(blake2b(32
+//       zero bytes + leg)), push(the user's key), push8(0).
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: a marked covered account. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 14.3, 17.8j.
+// Rationale: docs/spec/scripts/KpfTEnterS.md.
 contract KpfTEnterOff(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
-    // The object named at place 0 of `who` (and at the other two places): its script, shown at the end of its
-    // signature script.
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -52,15 +54,19 @@ contract KpfTEnterOff(int init_version) {
         return rs;
     }
 
-    // A stated change: the position it is of, its kind, the time its statement prices at, the hash of what the kind
-    // states, the hash of what the position becomes, the bond, who stated it, and the position's dispute period and
-    // lateness as they were (so that no later script is shown the position), and what the object held when it was
-    // stated (an answer counts from that: what the object holds since is anybody's to add to).
+    // The hash of a stated change. It holds the position the change is of, its
+    // kind, the time its statement prices at, the hash of what the kind states,
+    // the hash of what the position becomes, the bond, and who stated it. It
+    // holds the position's dispute period and lateness as they were, so that no
+    // later script is shown the position. It holds what the object held when it
+    // was stated. An answer counts from that, and what the object holds since
+    // is anybody's to add to.
     function changeHash(byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held) : byte[32] {
         return blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(claimer) + i9(window) + i9(late) + i9(held));
     }
 
-    // The single output of the object's id: its own script with another state's hash, holding at least v.
+    // The object's id has one output. It has the same script with the hash of
+    // another state, and it holds at least v.
     function becomes(int j, byte[] rs, int slotLen, byte[32] h, int v) {
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
@@ -70,6 +76,8 @@ contract KpfTEnterOff(int init_version) {
         require(tx.outputs[c].value >= v);
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -87,33 +95,37 @@ contract KpfTEnterOff(int init_version) {
     int constant LATE_AT = 94;
     int constant DISPUTE_AT = 103;
     int constant BOND_AT = 112;
-    // The kinds a statement can be of: each has scripts that answer its dispute. 1: a take on a position (KpfTTake).
-    // 2: a take on an account of any number of legs, answered a point at a time (KpfTPoint, KpfTStepRow,
-    // KpfTStepPrice, KpfTStepEnd). 3: a step of a liquidation of an account; 4: a leg that leaves an account by
-    // its party's own statement (the same, and KpfTStepLiq). 5: a draw from a shard by its owner (KpfTShardEnd,
-    // KpfTShardPrice, KpfTDrawNote).
-    // 7 to 9: a covered account's own (a take, a leaving, a step of a liquidation: KpfTCRow, KpfTCEnd). Kind 10, a
-    // leg that enters a covered account, is stated by KpfTEnterS alone; kind 6 is no kind any more.
+    // The kinds a statement can be of. Each has scripts that answer its
+    // dispute. Kind 10, a leg that enters a covered account, is stated by
+    // KpfTEnterS alone. The kinds: docs/spec/scripts/KpfTEnterS.md.
     int constant KINDS = 9;
-    // A call (kind 11) is stated on a shard by anyone: its bond is the shard's, no more than a hundred times the
-    // terms' least fee of a keeper, and no less than a note's least (a shard that holds nothing is called still).
+    // A call (kind 11) is stated on a shard by anyone. Its bond is the shard's,
+    // at most a hundred times the terms' least fee of a keeper and at least a
+    // note's least. A shard that holds nothing is called still.
     int constant CALL_FEE_AT = 37;
     int constant CALL_BOND_MIN = 20000000;
-    // A draw's bond is a KAS at the least: what a round of a draw that is not the rule's costs its owner is half
-    // of it, and no age holds a draw (a third party makes a shard's output young at will). Review 56, F101.
+    // A draw's bond is a KAS at the least. A round of a draw that is not the
+    // rule's costs its owner half of it, and no age holds a draw, because a
+    // third party makes a shard's output young at will.
     int constant DRAW_BOND_MIN = 100000000;
 
+    // The number of 8 bytes at `at`.
     function iAt(byte[] b, int at) : int {
         return int(byte[8](b.slice(at, at + 8)));
     }
     int constant NOTE_TAG = 12;
+    // The least a note holds.
     int constant NOTE_MIN = 20000000;
+    // The kind of the note that says a leg did not enter.
     int constant UNENTERED = 8;
+    // Where the terms hold the least fee of a keeper.
     int constant KEEPER_AT = 37;
 
     entry off(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[111] leg, byte[180] moving) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
@@ -122,14 +134,19 @@ contract KpfTEnterOff(int init_version) {
         byte[] tb = byte[](terms);
         byte[] lg = byte[](leg);
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
-        // The marked account: the leg at the end of its chain, and the mark.
+
+        // The marked account. The leg is at the end of its chain, and the mark
+        // is on the moving part.
         require(blake2b(p33(blake2b(tb + p33(blake2b(byte[](root) + lg)))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(mv.slice(171, 180) == i9(1));
         int coins = iAt(mv, AMARGIN_AT);
-        // The premium of an option the user wrote (its way 4 or 6) was added with its entry, by the shard's owner
-        // (KpfTEnterSD holds what such an entry adds to it): it returns to the account's second key, which is its
-        // shard's owner's, in the last output (by this script's input), before the keeper's fee. Less than a note's least stays in the
-        // account. Docs 17.8j, B2; review T16, Z9.
+
+        // The premium. The premium of an option the user wrote, its way 4 or 6,
+        // was added with its entry by the shard's owner. KpfTEnterSD holds what
+        // such an entry adds to it. The premium goes back to the account's
+        // second key, which is its shard's owner's, before the keeper's fee.
+        // Less than a note's least stays in the account. See
+        // docs/ARCHITECTURE-CLEARING.md, 17.8j.
         int back = 0;
         if (iAt(lg, 94) == 4 || iAt(lg, 94) == 6) {
             int psz = iAt(lg, 85);
@@ -140,38 +157,61 @@ contract KpfTEnterOff(int init_version) {
             if (back > coins - NOTE_MIN) { back = coins - NOTE_MIN; }
             if (back < NOTE_MIN) { back = 0; }
         }
+
+        // The premium's payment. The second key is paid in the last output, at
+        // the place every script pays a key at by its own input, so that no
+        // output serves two.
         if (back > 0) {
-            // (At the place every script pays a key at, by its own input: no output serves two. Review T18, U2.)
             int po = tx.outputs.length - 1 - 4 * j;
             require(po >= tx.inputs.length);
             require(tx.outputs[po].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(34, 66))))));
             require(tx.outputs[po].value >= back);
         }
+
+        // The fee. Whoever undoes it has the terms' least fee of a keeper, as
+        // far as the coins go above a note's least. The fee is no output. The
+        // account holds it less, and what the transaction leaves is whoever
+        // undoes it's. A block takes no small payment beside the account and
+        // the note.
         coins = coins - back;
         int fee = iAt(tb, KEEPER_AT);
         if (fee > coins - NOTE_MIN) { fee = coins - NOTE_MIN; }
         if (fee < 0) { fee = 0; }
+
+        // Two outputs. The account is the one object of its id here, and the
+        // account and the note are the two outputs that have it.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 2);
+
+        // The account. It is written unmarked, with the chain before the leg, a
+        // leg fewer counted, and the coins less the premium returned and the
+        // fee.
         int c0 = OpCovOutputIdx(id, 0);
         require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(root))) + mv.slice(0, 67) + byte[]((coins - fee) as byte[8]) + mv.slice(75, 121) + byte[]((iAt(mv, 121) - 1) as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c0].value >= tx.inputs[j].value - back - fee);
+
+        // The note. It says that the leg did not enter. It is a note that a leg
+        // left, asking nothing, of a kind of its own, and it holds a note's
+        // least.
         int c1 = OpCovOutputIdx(id, 1);
         require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(UNENTERED) + p33(blake2b(z32 + lg)) + mv.slice(0, 33) + i9(0))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c1].value >= NOTE_MIN);
+
+        // The copy. It goes on and gains the fee.
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

@@ -1,48 +1,49 @@
 pragma silverscript ^0.1.0;
 
-// The forms (docs/ARCHITECTURE-CLEARING.md, 6a). A covered account and a shard are accounts (4b) whose moving part
-// is 171 bytes: the 138 of a position, then push(sid).
-//   moving     push(A key) push(B key) A margin, B margin, lease, lateness, dispute period, bond rate, A's ask, B's ask
-//              (each 8 bytes after 0x08), then push(sid)
-//   account    fixed = blake2b(terms(90) + push(root)), root the chain of its legs (32 zero bytes: no leg);
-//              side B is the clearing party, sid the shard that covers it
-//   shard      fixed = blake2b(terms(90) + push(blake2b(rows))), rows four of 102 bytes: push(market)
-//              push(committee) scale, price limit, net, gross; A is its owner, B's key 32 zero bytes, A's margin
-//              what it holds, sid its own id
-//   note       an object whose state is blake2b(push8(12) + push(sid) + push8(kind) + head(84) + push8(net) +
-//              push8(gross) + push(key) + push8(amount)); head: a leg's market, committee, scale and price limit as
-//              they stand in it (for kind 4: push(side B's key) and nothing more); kinds: 1 a leg entered, 2 a leg
-//              left, 3 a deposit, 4 what a user is owed
-// The scripts of a position are typed for 138 bytes and do not open these: a covered account is opened, changed and
-// ended by scripts that write the note of what they did.
+// KpfTOpenC opens a covered account through an anchor of the registry. Its
+// two parties open it, with its user's coins and no leg.
 //
-// KpfTOpenC: a covered account is opened through an anchor of the registry by its two parties, with its user's
-// coins and no leg (a leg enters by a statement with the shard: KpfTEnterS). Nothing is asked of the shard it
-// names: a leg is counted there only if the shard's owner is the account's B.
-//   open(who, ageb, slotLen, terms, moving, sa, sb)    both sign.
+// Entries:
+//   open(who, ageb, slotLen, terms, moving, seed, committee, sa, sb)
+//       Both parties sign (sa, sb). The anchor goes on as it is, and the
+//       account stands under its id. A leg enters later, by a statement with
+//       the shard (KpfTEnterS).
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// State: a covered account, written under the id of an anchor. Nothing is
+// asked of the shard the account names. A leg is counted there only if the
+// shard's owner is the account's B.
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a.
 contract KpfTOpenC(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
-    // still an output a block takes.
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -55,6 +56,8 @@ contract KpfTOpenC(int init_version) {
         return rs;
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -64,6 +67,7 @@ contract KpfTOpenC(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
+    // A signature of the whole transaction by `key`.
     function signedBy(sig s, byte[] key) {
         byte[] sb = byte[](s);
         require(sb.length == 65);
@@ -71,7 +75,9 @@ contract KpfTOpenC(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
-    // Through an anchor of the registry: the anchor goes on as it is, and one object more stands under its id.
+    // The anchor takes the account. An anchor is a slot whose state is the hash
+    // of the number 7. It goes on as it is, and one object more stands under
+    // its id. That object holds at least v.
     function enters(int j, byte[] rs, int slotLen, byte[32] h, int v) {
         require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(7)));
         byte[32] id = OpInputCovenantId(j);
@@ -89,46 +95,74 @@ contract KpfTOpenC(int init_version) {
     entry open(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[171] moving, byte[32] seed, byte[32] committee, sig sa, sig sb) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The anchor. Its slot is the input j. `enters` holds it to be an
+        // anchor.
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
+
+        // Who signs. The user (A) and the clearing party (B) both sign.
         signedBy(sa, mv.slice(1, 33));
         signedBy(sb, mv.slice(34, 66));
+
+        // The shard. The account's sid is a push of 32 bytes. The shard it
+        // names is one whose terms and periods the account has. The shard's id
+        // is the hash of its opening (seed), its committee, and the ten terms,
+        // lateness, dispute period and bond rate of every account under it. An
+        // account with a dispute period of its own would settle what nobody had
+        // the time to dispute. An account with terms of its own would be
+        // answered within them.
         require(mv.slice(138, 139) == byte[](0x20));
-        // The shard the account names is one whose terms and periods the account has: the shard's id is the hash of
-        // its opening, of its committee, and of the ten terms, lateness, dispute period and bond rate of every
-        // account under it. An account of a dispute period of its own would settle what nobody had the time to
-        // dispute, and one of terms of its own would be answered within them (reviews 39 and 40, F62 and F64).
         require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + byte[](committee) + byte[](terms) + mv.slice(93, 120))));
+
+        // The coins. The user's margin is not below zero and at most
+        // MARGIN_MAX.
         int am = int(byte[8](mv.slice(67, 75)));
         int bm = int(byte[8](mv.slice(76, 84)));
         require(am >= 0);
         require(am <= MARGIN_MAX);
-        // A covered account has nothing of a second party's (docs 14.2; review 47, F74): the bytes of nothing.
+
+        // Nothing owed. A covered account has nothing of a second party's, so
+        // B's margin is the bytes of zero (docs/ARCHITECTURE-CLEARING.md,
+        // 14.2).
         require(mv.slice(76, 84) == byte[](0 as byte[8]));
-        // (And no time before which nothing is done on it at will: where a position has its lease.)
+
+        // No wait. The time before which nothing is done on the account at will
+        // is zero. A position has its lease in these bytes.
         require(mv.slice(85, 93) == byte[](0 as byte[8]));
-        // Where a position has its asks a covered account counts its legs and keeps the time before which its
-        // user states nothing again: none and none at its opening. (The bytes: an account opened with a count
-        // below zero took legs without end. Review 49, R6.)
+
+        // Asks at zero. Where a position has its asks, a covered account counts
+        // its legs and keeps the time before which its user states nothing
+        // again. Both are zero at its opening. A count below zero would let the
+        // account take legs without end.
         require(mv.slice(121, 129) == byte[](0 as byte[8]));
         require(mv.slice(130, 138) == byte[](0 as byte[8]));
+
+        // The account. It is written with no leg, so its chain of legs is 32
+        // zero bytes. The output holds the user's coins, and they are more than
+        // zero.
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + byte[](0x20) + z32)) + mv), am + bm);
+
+        // The copy goes on.
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

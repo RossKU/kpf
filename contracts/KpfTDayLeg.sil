@@ -1,93 +1,65 @@
 pragma silverscript ^0.1.0;
 
-// The forms (docs/ARCHITECTURE-CLEARING.md, 6a). A covered account and a shard are accounts (4b) whose moving part
-// is 171 bytes: the 138 of a position, then push(sid).
-//   moving     push(A key) push(B key) A margin, B margin, lease, lateness, dispute period, bond rate, A's ask, B's ask
-//              (each 8 bytes after 0x08), then push(sid)
-//   account    fixed = blake2b(terms(90) + push(root)), root the chain of its legs (32 zero bytes: no leg);
-//              side B is the clearing party, sid the shard that covers it
-//   shard      fixed = blake2b(terms(90) + push(blake2b(rows))), rows four of 102 bytes: push(market)
-//              push(committee) scale, price limit, net, gross; A is its owner, B's key 32 zero bytes, A's margin
-//              what it holds, sid its own id
-//   note       an object whose state is blake2b(push8(12) + push(sid) + push8(kind) + head(84) + push8(net) +
-//              push8(gross) + push(key) + push8(amount)); head: a leg's market, committee, scale and price limit as
-//              they stand in it (for kind 4: push(side B's key) and nothing more); kinds: 1 a leg entered, 2 a leg
-//              left, 3 a deposit, 4 what a user is owed
-// The scripts of a position are typed for 138 bytes and do not open these: a covered account is opened, changed and
-// ended by scripts that write the note of what they did.
+// KpfTDayLeg ends an option leg of a covered account at its day's price. The
+// leg leaves the account's chain and the shard's row, with no statement. The
+// transaction spends the account as it stands and its shard, which are under
+// one id. It is shown the leg's dated row and its day's leaf, written, by their
+// paths in the shard's tree.
 //
-// The note that legs left a covered account is applied to its shard (docs/ARCHITECTURE-CLEARING.md 13, 14.2).
-// A covered account holds its user's coins and its legs, six at most, and nothing of the clearing side: the other
-// side is the shard's books (its rows of net and gross units, and what its legs were entered at, one number where a
-// position has an ask). Where legs leave (one, or all an account has), the statement's settlement writes this note:
-//   blake2b(push8(12) + push(sid) + push8(6) + push(the chain of the legs that left) + push(the user's key)
-//           + push8(what the shard is asked for them))
-// the chain as an account's is (g_0 = 32 zero bytes, g_i = blake2b(g_(i-1) + leg_i)): for all an account's legs
-// it is the account's own. What is asked is below zero where the account paid the shard (the legs lost): the note
-// holds those coins.
-// It is applied whole, by anyone, in one transaction: each leg is taken out of its row (the row named for it,
-// which must be its market's) and out of what the legs were entered at (by its units and its entry: a leg's entry
-// does not move in a covered account); what is asked is paid to the user's key as far as the shard holds, and what
-// the shard does not hold goes on as a note of the rest:
-//   blake2b(push8(12) + push(sid) + push8(7) + push(the user's key) + push8(the rest))
-// or, below zero, what the note holds is added to what the shard holds. (Applied a leg at a time, the books
-// between two legs were neither those before nor those after: review 48, F76.)
-// What the shard does not pay it owes: the rest is counted in what the shard owes (one number, where a position has
-// side B's margin) when the note of the rest is written, and uncounted as the note is paid. While the shard is
-// called nothing is paid by this script: all that is asked is the note of the rest, counted, and the call's own
-// script pays every such note at one share once no row has a unit (docs 14.6; counted when written, so that a
-// note written before a call has its share whenever it is shown: review 54, F94).
-// KpfTLeft: a note of one leg. (A note of the rest is paid by a script of its own, KpfTRest: an operation a script,
-// docs 17.8e.)
-//   apply(who, ageb, slotLen, terms, rows, gbook, moving, leg, r, key, asked, tag, young)    anyone; `r`: the leg's
-//                               row; `tag`: 6, or 8 for the note that a leg did not enter (KpfTEnterOff writes it), or 9.
-// KpfTDayLeg: an ended option leg leaves its account, at its day's price (docs/ARCHITECTURE-CLEARING.md 17.8j, D3).
-// One transaction of anyone's, with no statement: it spends the account as it stands and its shard (they are under
-// one id), and is shown the leg's dated row and its day's leaf, written, by their paths in the shard's tree.
-// The leg leaves the account's chain and its row. What it gained from its entry to the day's price, exercised (a
-// written one: lost), less a held option's premium (a written option's is its user's; by "none" nothing is gained
-// or lost and every premium is its user's): above nothing, set against what the account owes and the rest paid by
-// the shard into the account's coins as far as the shard holds, what it does not hold a note of the rest to the
-// user's key as KpfTLeftD writes one (review T19, X2); below, paid by the account's coins to
-// the shard as far as they go above a note's least, what it lost first, and what they do not pay of a loss is owed.
-// A called shard as well: under a call an ended leg leaves so, at its day's price, and by no step (review T19, X1):
-// a leg of a day at or before the call's time (one of a later day is stepped: X7), once every other leg of its
-// account is one that a step leaves (a token leg, an ended option leg: the account is stepped first, and what its
-// other legs lost beyond its coins it owes, which is set off here: X8); and a called shard pays nothing: what the
-// leg gained is a note of the rest, a claim of the first class (X6). Where the shard is not called, the rest goes
-// to a note only where every other leg is such a leg (X8).
-//   end(who, ageb, slotLen, terms, rows, gbook, moving, aterms, legs, amoving, k, leaf, pl, beside, leafd, pd,
-//       besided)     anyone. The shard at the first place of `who`, the account at the second; `k`: the leg.
+// Entries:
+//   end(who, ageb, slotLen, terms, rows, gbook, moving, aterms, legs, amoving,
+//       k, leaf, pl, beside, leafd, pd, besided)
+//       Anyone ends it, and no key signs. The shard is at the first place of
+//       `who` and the account at the second. `k` names the leg. What the leg
+//       gained or lost is settled between the account and the shard. A note of
+//       the rest, of kind 7, holds what the shard owes the user: push8(12),
+//       push(sid), push8(7), push(the user's key), push8(the rest), and three
+//       push8(0).
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: a shard and a covered account. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 17.8j (D3), 13, 14.2 and 14.6.
+// Rationale: docs/spec/scripts/KpfTDayLeg.md.
 contract KpfTDayLeg(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
-    // (The tree of dated rows, docs 17.6: a leaf is the hash of a row under one tag, a node of its halves under another.)
+    // A leaf of the tree of dated rows is the hash of a row under one tag, and
+    // a node is the hash of its halves under another. See
+    // docs/ARCHITECTURE-CLEARING.md, 17.6.
     int constant LEAF_TAG = 20;
     int constant NODE_TAG = 21;
     int constant STATE_AT = 2;
     int constant NOTE_TAG = 12;
+    // The kinds of the note that legs left a covered account, and of the note
+    // of the rest.
     int constant LEFT = 6;
     int constant REST = 7;
     int constant DIR_LONG = 1;
     int constant DIR_SHORT = 2;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
-    // still an output a block takes.
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -100,6 +72,8 @@ contract KpfTDayLeg(int init_version) {
         return rs;
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -109,9 +83,11 @@ contract KpfTDayLeg(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    // The root of the books with the leaf `a` at a place, and the root with `b` there, by the six hashes beside the
-    // place's way: 64 bytes. (A leaf of no bytes is the empty one; else a row's 138 bytes, hashed under the leaf's
-    // tag. A place is one of sixty-four: a place of 64 and more would open what a place below it opens.)
+    // The root of the tree with the leaf `a` at a place, and the root with `b`
+    // there, by the six hashes beside the place's way. The two roots are 64
+    // bytes. A leaf of no bytes is the empty one. Otherwise a leaf is a row's
+    // 138 bytes, hashed under the leaf's tag. A place is one of sixty-four,
+    // because a place of 64 and more would open what a place below it opens.
     function both(byte[] a, byte[] b, int place, byte[] beside) : byte[] {
         require(place >= 0);
         require(place <= 63);
@@ -129,8 +105,9 @@ contract KpfTDayLeg(int init_version) {
         }
         int bp0 = place;
         for (bd0, 0, 6, 6) {
-            // (The half beside is on the right where the place's bit is nothing, on the left otherwise: the 64
-            // bytes from 0, or from 32, of the hash, the half beside, the hash.)
+            // The half beside is on the right where the place's bit is nothing,
+            // and on the left otherwise. The 64 bytes are taken from 0 or from
+            // 32 of the hash, the half beside, the hash.
             bx0 = byte[](blake2b(bn0 + (bx0 + beside.slice(32 * bd0, 32 * bd0 + 32) + bx0).slice(32 * (bp0 % 2), 32 * (bp0 % 2) + 64)));
             by0 = byte[](blake2b(bn0 + (by0 + beside.slice(32 * bd0, 32 * bd0 + 32) + by0).slice(32 * (bp0 % 2), 32 * (bp0 % 2) + 64)));
             bp0 = bp0 / 2;
@@ -138,7 +115,8 @@ contract KpfTDayLeg(int init_version) {
         return bx0 + by0;
     }
 
-    // The root of the books with the leaf `a` at a place: 32 bytes (as `both`, of one leaf).
+    // The root of the tree with the leaf `a` at a place. It is 32 bytes, as
+    // `both` gives for one leaf.
     function up(byte[] a, int place, byte[] beside) : byte[] {
         require(place >= 0);
         require(place <= 63);
@@ -157,8 +135,10 @@ contract KpfTDayLeg(int init_version) {
         return ux0;
     }
 
-    // Whether a key is below another in the order of the books: the key of nothing is below every other, by rule;
-    // the others by their seven numbers (the market's 32 bytes as four, the day, the kind, the strike).
+    // Whether the key `a` is below the key `b` in the order of the books. The
+    // key of nothing is below every other, by rule. The others go by their
+    // seven numbers: the market's 32 bytes as four, the day, the kind and the
+    // strike.
     function below(byte[] a, byte[] b) : int {
         byte[] wz8 = byte[](0 as byte[8]);
         byte[] wh = byte[](0x20) + wz8 + wz8 + wz8 + wz8 + byte[](0x08) + wz8 + byte[](0x08) + wz8 + byte[](0x08) + wz8;
@@ -189,6 +169,9 @@ contract KpfTDayLeg(int init_version) {
     entry end(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, byte[90] aterms, byte[] legs, byte[171] amoving, int k, byte[138] leaf, int pl, byte[192] beside, byte[138] leafd, int pd, byte[192] besided) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // Two objects. The first place of `who` names the shard and the second
+        // names the account. The third place repeats the second.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
@@ -200,13 +183,17 @@ contract KpfTDayLeg(int init_version) {
         byte[] rw = byte[](rows);
         byte[] gb = byte[](gbook);
         byte[] am = byte[](amoving);
-        // The shard, called or not.
+
+        // The shard. Its state is the one its slot carries, whether it is
+        // called or not. It has no second key.
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[] z9 = byte[](0x08) + z8;
         require(mv.slice(34, 66) == z32);
-        // The account, of that shard, as it stands: its legs, and the chain without the leg named.
+
+        // The account. It is of that shard, and it has one leg to six. `legs`
+        // shows them, 111 bytes each, and `k` names one.
         require(am.slice(138, 171) == mv.slice(138, 171));
         int count = int(byte[8](am.slice(121, 129)));
         require(count >= 1);
@@ -214,14 +201,19 @@ contract KpfTDayLeg(int init_version) {
         require(legs.length == 111 * count);
         require(k >= 0);
         require(k < count);
-        // (The time: the call's, or where the account's output landed. A leg that stays: a token leg, or an option
-        // leg of a day at or before it.)
+
+        // The time. It is the call's, or where the account's output landed.
         int called = int(byte[8](mv.slice(130, 138)));
         int now = called;
         if (called == 0) { now = OpTxInputDaaScore(n); }
+
+        // The other legs. `live` counts the other legs that are neither a token
+        // leg nor an option leg of a day at or before the time. `others` counts
+        // the option legs of such a day, and `fresh` those among them whose day
+        // is less than a lateness old. The chain is built with the leg and
+        // without it.
         int live = 0;
         int others = 0;
-        // (The other ended option legs whose day is less than a lateness old: T20, Y13.)
         int fresh = 0;
         int lateA = int(byte[8](byte[](amoving).slice(94, 102)));
         byte[32] g = byte[32](z32);
@@ -244,8 +236,13 @@ contract KpfTDayLeg(int init_version) {
                 }
             }
         }
+
+        // The account's chain. The chain of all its legs is the one its slot
+        // carries.
         require(blake2b(p33(blake2b(byte[](aterms) + p33(g))) + am) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
-        // The leg: an option leg.
+
+        // The leg. It is an option leg, and its scale, size and entry are
+        // positive.
         byte[] lg = legs.slice(111 * k, 111 * k + 111);
         int sc = int(byte[8](lg.slice(67, 75)));
         int size = int(byte[8](lg.slice(85, 93)));
@@ -259,18 +256,28 @@ contract KpfTDayLeg(int init_version) {
         int strike = int(byte[8](lg.slice(50, 58)));
         int of = 1;
         if (dir >= 5) { of = 2; }
-        // Its day's leaf stands in the shard's tree, written: a price, or "none".
+
+        // The day's leaf. It is the leaf of the leg's market and day, with kind
+        // 3 and a strike of nothing, and it stands in the shard's tree. It is
+        // written: a price, or "none".
         byte[] ld = byte[](leafd);
         require(ld.slice(0, 60) == lg.slice(0, 33) + i9(int(byte[8](lg.slice(42, 50)))) + i9(3) + z9);
         require(up(ld, pd, byte[](besided)) == gb.slice(37, 69));
         int none = int(byte[8](ld.slice(79, 87)));
         int dp = int(byte[8](ld.slice(97, 105)));
         require(none == 1 || dp > 0);
+
+        // Under a call. The leg's day is at or before the call's time, and no
+        // other leg is live.
         if (called != 0) {
             require(int(byte[8](lg.slice(42, 50))) <= called);
             require(live == 0);
         }
-        // Its row loses it (as KpfTLeftD).
+
+        // The row. It loses the leg, as in KpfTLeftD. The leg's key is its
+        // market, its day, its kind and its strike, and the row has the leg's
+        // scale and limit. The leaf opens the shard's tree, and the shard goes
+        // on with the root that has the row without the leg.
         byte[] lf = byte[](leaf);
         require(lf.slice(0, 60) == lg.slice(0, 33) + i9(int(byte[8](lg.slice(42, 50)))) + i9(of) + i9(strike));
         require(lf.slice(60, 78) == lg.slice(66, 84));
@@ -295,7 +302,9 @@ contract KpfTDayLeg(int init_version) {
         byte[] rr = both(lf, lf.slice(0, 78) + i9(rn) + i9(rg) + i9(en) + lf.slice(105, 138), pl, byte[](beside));
         require(rr.slice(0, 32) == gb.slice(37, 69));
         gb = byte[](0x08) + byte[]((int(byte[8](gb.slice(1, 9))) - size) as byte[8]) + gb.slice(9, 36) + byte[](0x20) + rr.slice(32, 64);
-        // What it gained to the day's price, and the premium a held one pays.
+
+        // The gain. It is what the leg gained from its entry to the day's
+        // price, and the premium that a held option pays.
         int d = 0;
         int po = 0;
         if (none != 1) {
@@ -310,14 +319,17 @@ contract KpfTDayLeg(int init_version) {
                 po = (size / sc) * pr + (size % sc) * (pr / sc) + ((size % sc) * (pr % sc)) / sc;
             }
         }
+
         int held = int(byte[8](mv.slice(67, 75)));
         int vs = tx.inputs[j].value;
         int va = tx.inputs[n].value;
         int margin = int(byte[8](am.slice(67, 75)));
         int owes = int(byte[8](am.slice(76, 84)));
         int qt = int(byte[8](am.slice(130, 138)));
-        // (What the account owes; or, below nothing, what the shard owes it of ended legs that gained while
-        // another ended option leg was left in it. Review T19, X9.)
+
+        // What the account owes is `owes`. Below nothing, it is what the shard
+        // owes the account of ended legs that gained while another ended option
+        // leg was left in it, and `credit` has it.
         int credit = 0;
         if (owes < 0) {
             credit = 0 - owes;
@@ -326,6 +338,10 @@ contract KpfTDayLeg(int init_version) {
         int net = d - po;
         int a1 = 0;
         int back = 0;
+
+        // A gain. It is set against what the account owes. The shard pays the
+        // rest into the account's coins as far as it holds, and under a call it
+        // pays nothing. What it does not pay is owed to the account.
         if (net > 0) {
             int setoff = net;
             if (setoff > owes) { setoff = owes; }
@@ -338,10 +354,9 @@ contract KpfTDayLeg(int init_version) {
             a1 = net - paid;
             if (a1 > 0) {
                 require(live == 0);
-                // (Of a shard that is not called it is held in the account, while another ended option leg is
-                // left, only where each such leg's day is a lateness old: a call that lands later is of a time at
-                // or after their days, and they are ended under it too. The leg waits a lateness at the most.
-                // T20, Y2, Y9, Y13.)
+                // A rest is owed only where no other leg is live. Where the
+                // shard is not called and another ended option leg is left, no
+                // such leg's day is less than a lateness old.
                 if (called == 0 && others > 0) { require(fresh == 0); }
             }
             held = held - paid;
@@ -350,8 +365,10 @@ contract KpfTDayLeg(int init_version) {
             va = va + paid;
             credit = credit + a1;
         } else {
+            // A loss. What the shard owes the account pays first. The account's
+            // coins pay the rest to the shard, as far as they go above a note's
+            // least. What they do not pay is owed.
             int need = 0 - net;
-            // What the shard owes the account pays first.
             back = need;
             if (back > credit) { back = credit; }
             credit = credit - back;
@@ -362,11 +379,15 @@ contract KpfTDayLeg(int init_version) {
             if (room < 0) { room = 0; }
             int pay = need;
             if (pay > room) { pay = room; }
-            // (Under a call, while another ended option leg is left in the account, no coin is taken: what the leg
-            // lost is owed, whole, and set off against what the other gains, whichever leaves first. Review T20, Y3.)
-            // It is owed whole, its premium as well, called or not, whichever leg is the last (Y8, Y12).
+            // Under a call, while another ended option leg is left in the
+            // account, no coin is taken. What the leg lost is owed whole, and
+            // set off against what the other gains, whichever leaves first. It
+            // is owed whole, its premium as well, called or not, whichever leg
+            // is the last.
             int due = need + back;
             if (called != 0 && others > 0) { pay = 0; }
+            // What is not paid is owed. The account's time is set a lateness
+            // and a dispute period after its output landed, if it is not later.
             if (pay + back < due) {
                 owes = owes + due - pay - back;
                 int grace = OpTxInputDaaScore(n) + int(byte[8](am.slice(94, 102))) + int(byte[8](am.slice(103, 111)));
@@ -377,8 +398,11 @@ contract KpfTDayLeg(int init_version) {
             margin = margin - pay;
             va = va - pay;
         }
-        // (An account left with no leg pays what it holds above a note's least against what it owes: X10. And under
-        // a call the last ended option leg of an account: what the legs before it lost was owed. Y3.)
+
+        // Settling. An account left with no leg pays what it holds above a
+        // note's least against what it owes. So does the last ended option leg
+        // of an account under a call, because what the legs before it lost was
+        // owed.
         int settles = 0;
         if (count == 1) { settles = 1; }
         if (called != 0) {
@@ -387,7 +411,8 @@ contract KpfTDayLeg(int init_version) {
         if (settles == 1 && owes > 0) {
             int r2 = margin;
             if (r2 > va) { r2 = va; }
-            // (An account that goes on with other legs keeps a KAS, as a call's step leaves it.)
+            // An account that goes on with other legs keeps a KAS, as a call's
+            // step leaves it.
             int keep = NOTE_MIN;
             if (count != 1) { keep = 100000000; }
             r2 = r2 - keep;
@@ -399,8 +424,10 @@ contract KpfTDayLeg(int init_version) {
             margin = margin - r2;
             va = va - r2;
         }
-        // What the shard owes the account: the note of the rest where no other ended option leg is left in it;
-        // else it stays in the account, written below nothing where what it owes is written.
+
+        // The note of the rest. What the shard owes the account is a note where
+        // no other ended option leg is left in it. Otherwise it stays in the
+        // account, written below nothing as what the account owes.
         int noted = 0;
         if (others == 0) {
             noted = credit;
@@ -409,14 +436,16 @@ contract KpfTDayLeg(int init_version) {
         int owes2 = owes;
         if (credit > 0) { owes2 = 0 - credit; }
         int sowed = int(byte[8](mv.slice(76, 84))) + a1 - back;
-        // The shard and the account go on, under their id.
+
+        // The outputs. The shard and the account go on, under their id, and the
+        // note of the rest is a third output where there is one.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
         int c = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
         if (noted > 0) {
-            // The note of the rest: what the shard owes the user's key.
+            // The note of the rest is what the shard owes the user's key.
             require(OpCovOutputCount(id) == 3);
             int c2 = OpCovOutputIdx(id, 2);
             require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(REST) + am.slice(0, 33) + i9(noted) + i9(0) + i9(0) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));
@@ -424,22 +453,35 @@ contract KpfTDayLeg(int init_version) {
         } else {
             require(OpCovOutputCount(id) == 2);
         }
+
+        // The shard goes on. Its output has the books without the leg, the
+        // coins it holds, what it owes, and what the legs were entered at. It
+        // holds at least its input's value, moved by what was paid between the
+        // shard and the account.
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](sowed as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= vs);
+
+        // The account goes on. Its output has the chain without the leg, a leg
+        // fewer counted, its coins, what it owes and its time. It holds at
+        // least its input's value, moved by what was paid between the account
+        // and the shard.
         require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(byte[](aterms) + p33(g2))) + am.slice(0, 67) + byte[](margin as byte[8]) + am.slice(75, 76) + byte[](owes2 as byte[8]) + am.slice(84, 121) + byte[]((count - 1) as byte[8]) + am.slice(129, 130) + byte[](qt as byte[8]) + am.slice(138, 171))) + ns.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c1].value >= va);
+
+        // The copy. It goes on and gains the fee.
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

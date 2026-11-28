@@ -1,17 +1,33 @@
 pragma silverscript ^0.1.0;
 
-// An entry under a call (docs/ARCHITECTURE-CLEARING.md 14.6). No leg enters a called shard's books; an entry that
-// was stated (kind 10, on the account marked) and landed at or after the call's time (by the time of the output
-// in the chain), standing or disputed, is ended by anyone who shows the call: the marked account again, the
-// bonds back, at nobody's cost (a bond of less than a note's least is not asked: beside the account and the call
-// a block takes no smaller payment, and it is whoever ends it's). The leg is then undone as any that did not
-// enter (KpfTEnterOff). An entry that landed before the call's time stands, as any statement.
-//   end(who, ageb, slotLen, efixed, emoving, t0, arg, outs, bond, claimer, window, late, held, form, dkey, point,
-//       ctime, body)       anyone; form: 1 the statement, 2 disputed; body: the hash of the call's rows and prices.
+// KpfTCallEnter ends an entry that landed at or after a call's time. No leg
+// enters a called shard's books. An entry that was stated, as kind 10 on the
+// account marked, and landed at or after the call's time is ended by anyone who
+// shows the call. The entry may stand or be disputed. The leg is then undone as
+// any that did not enter (KpfTEnterOff). An entry that landed before the call's
+// time stands, as any statement.
+//
+// Entries:
+//   end(who, ageb, slotLen, efixed, emoving, t0, arg, outs, bond, claimer,
+//       window, late, held, form, dkey, point, ctime, body)
+//       Anyone ends it, and nobody signs. The value `form` is 1 for the
+//       statement and 2 for the statement disputed at `point`. The call is
+//       shown by `ctime` and `body`, the hash of its rows and prices. The
+//       marked account is written again and the bonds go back, at nobody's
+//       cost.
+//
+// A bond of less than a note's least is not asked. Beside the account and the
+// call a block takes no smaller payment, and the bond is whoever ends the
+// entry's.
+//
+// Reads: an entry of a marked account, and the call of its shard.
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 14.6.
 contract KpfTCallEnter(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
@@ -19,31 +35,37 @@ contract KpfTCallEnter(int init_version) {
     int constant NOTE_TAG = 12;
     int constant CALL = 11;
     int constant KEEPER_AT = 37;
-    // What is less than this is not paid by an output of its own: beside a note and the call a block takes no smaller.
+    // A payment of less than this has no output of its own. Beside a note and
+    // the call, a block takes no smaller.
     int constant PAY_MIN = 20000000;
     int constant LEFT = 6;
     int constant REST = 7;
-    // The lateness of a statement that stands again after a point of it was answered right.
+    // The mark in the lateness of a statement that stands again after a point
+    // of it is answered right.
     int constant LATE_AGAIN = 499999999999;
     int constant FUTURES_TAG = 14;
     int constant DIR_LONG = 1;
     int constant DIR_SHORT = 2;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
-    // still an output a block takes.
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -56,6 +78,8 @@ contract KpfTCallEnter(int init_version) {
         return rs;
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -68,6 +92,9 @@ contract KpfTCallEnter(int init_version) {
     entry end(byte[24] who, byte[8] ageb, int slotLen, byte[32] efixed, byte[180] emoving, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, int form, byte[32] dkey, int point, int ctime, byte[32] body) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // Two objects. The entry is at place 0, and the call at places 1 and 2.
+        // They are different inputs.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
@@ -75,36 +102,58 @@ contract KpfTCallEnter(int init_version) {
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(n, slotLen);
         byte[] em = byte[](emoving);
-        // The account marked (the mark after its shard's id), and the call of its shard.
+
+        // The marked account. The mark follows its shard's id. The call at
+        // input n is the call of that shard.
         require(em.slice(171, 180) == i9(1));
         byte[32] position = blake2b(p33(efixed) + em);
         require(blake2b(i9(NOTE_TAG) + em.slice(138, 171) + i9(CALL) + i9(ctime) + p33(body)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // The entry. It is a statement of kind 10 on the marked account. It
+        // stands as form 1, or is disputed at `point` as form 2, and the slot
+        // at input j holds it.
         byte[32] c0 = blake2b(i9(CHANGE_TAG) + p33(position) + i9(10) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(claimer) + i9(window) + i9(late) + i9(held));
         require(form == 1 || form == 2);
         if (form == 2) {
             c0 = blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point));
         }
         require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-        // (Of the call's time or after, as a step reads it: review 54, F90.)
+
+        // After the call. The entry's time is the call's or after it, as a step
+        // reads it. For a statement that has not stood again, the time its
+        // object landed counts as well.
         int after = 0;
         if (t0 >= ctime) { after = 1; }
         if (form == 1 && late < LATE_AGAIN) {
             if (OpTxInputDaaScore(j) >= ctime) { after = 1; }
         }
         require(after == 1);
+
+        // Two objects of one id. The entry and the call are the only inputs of
+        // their id, and two outputs of it stand.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
         require(OpCovOutputCount(id) == 2);
         int c = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
+
+        // The bonds. The entry's object holds the claimer's bond, and the
+        // disputer's too where it is disputed.
         int v = tx.inputs[j].value;
         require(bond > 0);
         require(v >= form * bond);
+
+        // The account again. The marked account is written again as it is,
+        // without the bonds. The call goes on as it is.
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v - form * bond);
         require(tx.outputs[c1].scriptPubKey == tx.inputs[n].scriptPubKey);
         require(tx.outputs[c1].value >= tx.inputs[n].value);
+
+        // The bonds back. The claimer has its bond at the last payment m, and
+        // the disputer has its bond at the one before. A bond below PAY_MIN is
+        // not paid out.
         if (bond >= PAY_MIN) {
             int m = tx.outputs.length - 1 - 4 * j;
             require(m - (form - 1) >= tx.inputs.length);
@@ -118,15 +167,16 @@ contract KpfTCallEnter(int init_version) {
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

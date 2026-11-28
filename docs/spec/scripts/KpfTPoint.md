@@ -1,0 +1,167 @@
+# KpfTPoint
+
+The text that the headers and comments of `contracts/KpfTPoint.sil`, `contracts/KpfTStepRow.sil`,
+`contracts/KpfTStepPrice.sil`, `contracts/KpfTStepEnd.sil` and `contracts/KpfTStepLiq.sil` shared
+before the comments were rewritten to `contracts/README.md`. The five scripts are one family: a
+statement on an account is disputed one point of its trace at a time, and a point is answered by
+one of the KpfTStep scripts.
+
+## An account
+
+An account is a position of any number of legs (docs/ARCHITECTURE-CLEARING.md, 4b). Its state is a
+position's, with another fixed part: the hash of the ten terms (90 bytes) and the root of its legs,
+a chain
+
+    g_0 = 32 zero bytes, g_i = blake2b(g_(i-1) + leg_i)      (a leg: 111 bytes, as a position's)
+
+so that every script that is shown a position's fixed part as its hash serves an account as it is
+(KpfTOpen, KpfTAdd, KpfTBoth, KpfTChange and what applies, disputes or ends a statement).
+
+## The trace
+
+A take on an account (kind 2 of KpfTChange) is stated with a trace, a row of 112 bytes a leg:
+
+    a_i    the price stated for leg i
+    G_i    A's gain over the legs 1..i at the prices stated
+    WA_i   the worth side A is asked the maintenance of: the futures legs', and the underlyings' of
+           the options A wrote
+    WB_i   the same of side B
+    EA_i   what side A keeps whole beside its maintenance: what the options it holds were counted
+           at (it cannot lose more than that by them, and does not take it out before it
+           exercises)
+    EB_i   the same of side B
+    g_i    the chain of the legs up to i                          h_i    the same chain with each
+                                                                  entry at its a
+
+What it states is the side, the amount and the leg left out (0: none), 8 bytes each, then the rows:
+shown whole when it is stated, as every statement is, so that whoever watches has the trace. A step
+of a liquidation (kind 3) is stated the same way: skip is the leg that leaves the account (the
+second chain passes it by), amount the liquidator's fee. Nobody computes the whole: a dispute names
+one point of the trace (KpfTPoint), and the answer is of that point alone:
+
+    point 2i - 1   row i follows from row i - 1 and the leg (KpfTStepRow)
+    point 2i       the price of row i is within the tolerance of the committee's (KpfTStepPrice,
+                   one citation)
+    point 0        the last row is the account's, and the statement keeps its kind's rule
+                   (KpfTStepEnd for a take, KpfTStepLiq for a step of a liquidation)
+
+## A leg and an option
+
+A leg is a futures leg or an option on its market, said in its direction's place: 1, A is long; 3 to
+6 in the last three bits of a number from 3 on, an option whose strike stands above those bits (3 a
+call A holds, 4 a call A wrote, 5 a put A holds, 6 a put A wrote); anything else, A is short. An
+option's entry is the price it was last counted at: its row adds to A's gain what the option is
+worth if exercised at the price stated less what it was worth at its entry (the other way where A
+wrote it); its underlying's worth is added to the worth of whoever wrote it alone, and what it is
+worth exercised at the price stated to what its holder keeps whole. So a take moves an option's gain
+as it moves a futures leg's, once; the maintenance of the underlying covers whoever wrote it (an
+option moves by no more than its underlying); and its holder is asked no maintenance for it.
+
+## The answer of a point
+
+The text above `ends`, in each of KpfTStepRow, KpfTStepPrice, KpfTStepEnd and KpfTStepLiq.
+
+The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its
+dispute period begins again; another point of it may be disputed until the last time to dispute; it
+is not held to its time again), and the disputer's bond is lost: a quarter to the claimer (the last
+output), a quarter to whoever answered (the one before), half to this script's copy (a claimer that
+answers its own other key's dispute loses half a bond a round: docs 14.1). The point is wrong (0):
+the position again, the disputer's bond back (the output before the last) and half of the claimer's
+to whoever answered (the last). The other half of the bond lost stays in this script's copy.
+
+Above the quarter's test (`bond / 4 >= 10000000`): "(Two outputs of less than this fit in no
+transaction: where a quarter is no payable amount the claimer has half, in one output, and nobody is
+paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)"
+
+## Standing again
+
+The text above `LATE_AGAIN`: the lateness of a statement that stands again after a point of it was
+answered right: it was held to its time when it was disputed, and is not held to it again.
+
+The text above the `again` of the answers: "(A statement that stands again keeps its lateness,
+beside the mark that it does: the last time to dispute it is counted from its time by it.)"
+
+## KpfTPoint
+
+The header said: KpfTPoint: anyone disputes one point of a stated take on an account, with a bond as
+large as the claimer's. A point nobody answers within the dispute period lapses: the position again,
+and both bonds back; but of an entry (kind 6) and of a draw (kind 5) the claimer's bond is lost to
+the disputer: their prices are the claimer's to show.
+
+The text above the claimer's loss in `lapse`: "A point of an entry, or of a draw, that nobody
+answered: the prices of a leg that enters, and of a shard's rows where it draws, are the claimer's
+to show (a market nobody prices would else let a leg in at any price, or count a row as equity at
+any price, for a bond that comes back: reviews 38 and 45). The statement is ended; the disputer has
+its bond and half of the claimer's, and the other half stays in this script's copy."
+
+The text above `kind >= 5 && kind != 10` in `lapse`: "(An entry of the new form, kind 10, is two
+parties' trade: a price of it that nobody answers ends it at nobody's cost, both bonds back. With a
+committee that answers, whoever wants it to stand answers.)"
+
+The text above `dismiss`: "A dispute that landed after the last time to dispute (the statement's
+time, its lateness and a dispute period; a script cannot hold a transaction to "no later than", so
+the landing is read here): anyone dismisses it at once. The statement stands again; the disputer's
+bond is lost, a quarter to the claimer (the last output), a quarter to whoever dismissed it (the one
+before), half to this script's copy."
+
+## KpfTStepRow
+
+The header said: the answer of a point 2i - 1. Row i is right when, for the leg the trace has there,
+its price is above zero and within the market's limit, its sums are the sums before with the leg's
+gain and worth at that price, and its second chain is the one before with the leg at that entry (or
+the one before as it is, where the statement leaves that leg out). A point beyond the trace, odd or
+even, is of nothing: it is answered right here, without a leg, and its disputer loses its bond.
+
+## KpfTStepPrice
+
+The header said: the answer of a point 2i. The price of row i is right when it is within the
+account's tolerance g of the committee's price for the leg's market at the statement's time, which
+is read in a citation: at place 1 of `who` stands a copy of KpfTCite spent by `cite` (held to its
+script and to that entry by the head of its signature script).
+
+The text above the citation's checks: "The committee's price: input u is a copy of KpfTCite spent by
+`cite` for the leg's committee and market and the statement's time (the head of its signature
+script: the chain block, the committee, the market, the time, the price, the spread, the note's
+writer)."
+
+## KpfTStepEnd
+
+The header said: the answer of the point 0. The end is right when the last row's chain is the
+account's legs', the claimer is the side's key, the amount is not below zero, no margin falls below
+zero once A's gain at the prices stated has moved to it, the side keeps its floor there (the
+maintenance of the worth it is asked it of and the tolerance g of it, since the prices are only near
+the committee's, and what the options it holds were counted at; or what the other party asked of it,
+where that is more; or all it is owed, where that is less), and `outs` is exactly that: the account
+with the entries at the prices stated and those margins, holding the amount less, and the amount to
+the claimer.
+
+## KpfTStepLiq
+
+The header said: the answer of the point 0 of a step of a liquidation (kind 3) and of a leg that
+leaves by its party's own statement (kind 4: no fee; the claimer is the side's key; the side stands
+at its maintenance at any price within the tolerance, or the other party below its own). On a
+covered account the outputs carry the note that the leg left, and the note of what A is owed where
+the entries at the prices stated leave it more than the pot: less twice the tolerance of the legs'
+worth, which prices that are only near the committee's could have made.
+
+For kind 3: Anyone states that `side` stands below its maintenance at the prices stated and that
+the leg `skip` leaves the account, for a fee. The end is right when the last row's chain is the
+account's legs', `skip` is one of them, and, the entries standing at the prices stated (A's gain
+there moved to A's margin, neither margin below zero nor above the pot):
+
+- the side's margin is below the maintenance of the worth it is asked it of, counted at the
+  maintenance rate less the tolerance g (the prices are only near the committee's: the side is
+  below at any price within it), and what the options it holds were counted at;
+- the fee is the liquidation rate of the worth of the leg that leaves, or all the side's margin
+  where that is less;
+- `outs` is exactly that: the account without that leg, the other entries at the prices stated, the
+  side's margin the fee less, holding the fee less; and the fee to the claimer (where there is one).
+
+A step takes one leg: whoever liquidates states the next once this one is applied, while the side
+is still below.
+
+The text above the shard's share (`band`): "What the shard is asked to pay is what is owed at any
+price within the tolerance. The prices of a statement are only near the committee's, where a leg
+entered and here: of the legs' worth, twice the tolerance can be owed to the prices alone, to
+whoever enters at the one end and leaves at the other (review 40, F65). It is not asked of the
+shard. (A futures leg is in both sides' worth: counted twice.)"

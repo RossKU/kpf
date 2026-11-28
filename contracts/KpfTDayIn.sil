@@ -1,48 +1,78 @@
 pragma silverscript ^0.1.0;
 
-// KpfTDayIn: a shard's price of a day is written into its books, once (docs/ARCHITECTURE-CLEARING.md 17.8g, B;
-// 17.8j, 10; D1). The day's leaf of a market and a day, which says "not written", is written again with the
-// committee's price of that day (the lower of it and the market's limit), or with "none"; and the shard's note of
-// the day is written, an object in the fee pool's form under the library's id, of the state
-//   blake2b(push8(23) + push(sid) + push(market) + push8(day) + push8(price or nothing) + push8(1 where none))
-// which is all the end of a leg reads. A called shard as well. The tree and a leaf's 138 bytes: KpfTRowIn.
-//   price(who, ageb, slotLen, terms, moving, rows, gbook, leaf, pl, beside, r, seed, cmt, dprice, spread, n, m)
-//       anyone. Beside the committee's note of the market and the day (KpfTDay's; named at the second place of
-//       `who`), held to the shard's committee, its spread four times within the terms' tolerance; it goes on as
-//       it is at output `n`. `r`: the market's futures row, whose limit the price is held to. Output `m`: the
-//       shard's note.
-//   none(who, ageb, slotLen, terms, moving, rows, gbook, leaf, pl, beside, f, m)
-//       anyone, with no note: input `f` landed at or after the day and the fallback's time (twice what a call's
-//       claims wait: the late period and three dispute periods). Whichever is written first is the day's.
+// KpfTDayIn writes a shard's price of a day into its books, once. The day's
+// leaf of a market and a day says "not written". It is written again with the
+// committee's price of that day, the lower of it and the market's limit, or
+// with "none". The shard's note of the day is written too, an object in the
+// fee pool's form under the library's id. A called shard is written as well.
+// The tree and a leaf's 138 bytes are those of KpfTRowIn. The note's state is
+//   blake2b(push8(23) + push(sid) + push(market) + push8(day)
+//           + push8(price or nothing) + push8(1 where none))
+// and it is all the end of a leg reads.
+//
+// Entries:
+//   price(who, ageb, slotLen, terms, moving, rows, gbook, leaf, pl, beside, r,
+//         seed, cmt, dprice, spread, n, m)
+//       Anyone calls it, and no key signs. The committee's note of the market
+//       and the day, KpfTDay's, is named at the second place of `who`. It is
+//       held to the shard's committee, and its spread four times is within the
+//       terms' tolerance. It goes on as it is at output `n`. `r` is the
+//       market's futures row, whose limit the price is held to. The shard's
+//       note is output `m`.
+//   none(who, ageb, slotLen, terms, moving, rows, gbook, leaf, pl, beside, f,
+//        m)
+//       Anyone calls it, with no note. Input `f` landed at or after the day
+//       and the fallback's time, twice what a call's claims wait: the late
+//       period and three dispute periods. Whichever is written first is the
+//       day's.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: a shard and its books. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 17.8g (B), 17.8j (10) and D1.
 contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
+    // DAY_PRE and DAY_SUF are the bytes before and after the state hash in the
+    // redeem script of a note of a day.
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
+    // The least that the shard's note of a day holds.
     int constant DAY_MIN = 20000000;
+    // The tag of the committee's note of a day.
     int constant CDAY_TAG = 22;
+    // The tag of the shard's note of a day.
     int constant SDAY_TAG = 23;
+    // Where the terms hold the tolerance.
     int constant G_AT = 19;
+    // The spread of a note is held four times within the tolerance.
     int constant SPREAD_MARGIN = 4;
     int constant STATE_AT = 2;
-    // (The books' tree, docs 17.6: a leaf is the hash of a row under one tag, a node of its two halves under another.)
+    // A leaf of the books' tree is the hash of a row under one tag, and a node
+    // is the hash of its two halves under another. See
+    // docs/ARCHITECTURE-CLEARING.md, 17.6.
     int constant LEAF_TAG = 20;
     int constant NODE_TAG = 21;
     int constant SCALE_MAX = 1000000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
-    // The root of the books with the leaf `a` at a place, and the root with `b` there, by the six hashes beside the
-    // place's way: 64 bytes. (A leaf of no bytes is the empty one; else a row's 138 bytes, hashed under the leaf's
-    // tag. A place is one of sixty-four: a place of 64 and more would open what a place below it opens.)
+    // The root of the tree with the leaf `a` at a place, and the root with `b`
+    // there, by the six hashes beside the place's way. The two roots are 64
+    // bytes. A leaf of no bytes is the empty one. Otherwise a leaf is a row's
+    // 138 bytes, hashed under the leaf's tag. A place is one of sixty-four,
+    // because a place of 64 and more would open what a place below it opens.
     function both(byte[] a, byte[] b, int place, byte[] beside) : byte[] {
         require(place >= 0);
         require(place <= 63);
@@ -60,8 +90,9 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         }
         int bp0 = place;
         for (bd0, 0, 6, 6) {
-            // (The half beside is on the right where the place's bit is nothing, on the left otherwise: the 64
-            // bytes from 0, or from 32, of the hash, the half beside, the hash.)
+            // The half beside is on the right where the place's bit is nothing,
+            // and on the left otherwise. The 64 bytes are taken from 0 or from
+            // 32 of the hash, the half beside, the hash.
             bx0 = byte[](blake2b(bn0 + (bx0 + beside.slice(32 * bd0, 32 * bd0 + 32) + bx0).slice(32 * (bp0 % 2), 32 * (bp0 % 2) + 64)));
             by0 = byte[](blake2b(bn0 + (by0 + beside.slice(32 * bd0, 32 * bd0 + 32) + by0).slice(32 * (bp0 % 2), 32 * (bp0 % 2) + 64)));
             bp0 = bp0 / 2;
@@ -69,7 +100,8 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         return bx0 + by0;
     }
 
-    // The root of the books with the leaf `a` at a place: 32 bytes (as `both`, of one leaf).
+    // The root of the tree with the leaf `a` at a place. It is 32 bytes, as
+    // `both` gives for one leaf.
     function up(byte[] a, int place, byte[] beside) : byte[] {
         require(place >= 0);
         require(place <= 63);
@@ -88,8 +120,10 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         return ux0;
     }
 
-    // Whether a key is below another in the order of the books: the key of nothing is below every other, by rule;
-    // the others by their seven numbers (the market's 32 bytes as four, the day, the kind, the strike).
+    // Whether the key `a` is below the key `b` in the order of the books. The
+    // key of nothing is below every other, by rule. The others go by their
+    // seven numbers: the market's 32 bytes as four, the day, the kind and the
+    // strike.
     function below(byte[] a, byte[] b) : int {
         byte[] wz8 = byte[](0 as byte[8]);
         byte[] wh = byte[](0x20) + wz8 + wz8 + wz8 + wz8 + byte[](0x08) + wz8 + byte[](0x08) + wz8 + byte[](0x08) + wz8;
@@ -117,6 +151,8 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         return wlt;
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -132,6 +168,9 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
     entry price(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[171] moving, byte[420] rows, byte[69] gbook, byte[138] leaf, int pl, byte[192] beside, int r, byte[32] seed, byte[32] cmt, int dprice, int spread, int n, int m) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // The shard. It is the input at the first place of `who`, and it has no
+        // second key. The third place repeats the first.
         int self = this.activeInputIndex;
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(16, 24) == who.slice(0, 8));
@@ -145,14 +184,21 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         byte[] z9 = byte[](0x08) + z8;
         require(mv.slice(34, 66) == z32);
         byte[32] lib = OpInputCovenantId(self);
-        // The leaf: a day's leaf (the last key of its market and day), which says "not written".
+
+        // The leaf. It is a day's leaf, the last key of its market and day,
+        // with kind 3 and a strike of nothing. It says "not written".
         byte[] lf = byte[](leaf);
         require(lf.slice(1, 33) != z32);
         require(lf.slice(42, 60) == i9(3) + z9);
         require(lf.slice(78, 87) == z9);
         require(lf.slice(96, 105) == z9);
-        // The committee's note of the leaf's market and day: of the library, of the shard's committee (the shard's
-        // id is the hash of its opening, its committee, and the terms and periods), its spread within the tolerance.
+
+        // The committee's note. It is the input at the second place of `who`,
+        // of the library, and it is neither the copy nor the shard. The shard's
+        // id is the hash of its opening, its committee, and the terms and
+        // periods, and the note is of that committee. It says a price and a
+        // spread for the leaf's market and day. The spread four times is within
+        // the tolerance.
         int dn = int(byte[8](who.slice(8, 16)));
         require(dn >= 0);
         require(dn < tx.inputs.length);
@@ -165,7 +211,10 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         require(spread * SPREAD_MARGIN <= int(byte[8](tb.slice(G_AT, G_AT + 8))));
         byte[] nspk = byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](DAY_PRE) + byte[](blake2b(i9(CDAY_TAG) + p33(cmt) + lf.slice(0, 42) + i9(dprice) + i9(spread))) + byte[](DAY_SUF)));
         require(tx.inputs[dn].scriptPubKey == nspk);
-        // It goes on as it is.
+
+        // The note goes on. Output `n` is the note as it is, under the
+        // library's id, and it holds at least what the note held. It is
+        // neither the copy's output nor `m`.
         require(n >= 0);
         require(n < tx.outputs.length);
         require(n != self);
@@ -173,7 +222,9 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         require(OpOutputCovenantId(n) == lib);
         require(tx.outputs[n].scriptPubKey == nspk);
         require(tx.outputs[n].value >= tx.inputs[dn].value);
-        // The lower of the price and the limit of the market's row among the four.
+
+        // The price. It is the lower of the committee's price and the limit of
+        // the market's futures row, which is one of the four. It is positive.
         require(r >= 0);
         require(r <= 3);
         byte[] row = rw.slice(105 * r, 105 * r + 105);
@@ -183,23 +234,33 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         require(p > 0);
         byte[] nl = lf.slice(0, 96) + i9(p) + lf.slice(105, 138);
         byte[] said = i9(p) + z9;
-        // The leaf opens the shard's books at its place, and is written there.
+
+        // The books. The leaf opens the shard's books at its place `pl`, and
+        // the shard's state is the one its slot carries with that root.
         byte[] r1 = both(lf, nl, pl, byte[](beside));
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + p33(byte[32](r1.slice(0, 32))) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The shard goes on. It is the one object of its id, and its output has
+        // the root with the written leaf and holds at least what it held.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + p33(byte[32](r1.slice(32, 64))) + p33(blake2b(gb.slice(9, 36))))))) + mv)) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value);
-        // The shard's note of the day.
+
+        // The shard's note of the day. It is output `m`, of the library, and it
+        // says the price written. It holds at least DAY_MIN.
         require(m >= 0);
         require(m < tx.outputs.length);
         require(m != self);
         require(OpOutputCovenantId(m) == lib);
         require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](DAY_PRE) + byte[](blake2b(i9(SDAY_TAG) + mv.slice(138, 171) + lf.slice(0, 42) + said)) + byte[](DAY_SUF))));
         require(tx.outputs[m].value >= DAY_MIN);
-        // The copy goes on.
+
+        // The copy goes on. The library has two inputs, the copy and the
+        // committee's note, and three outputs, the copy, the note and the
+        // shard's note.
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
         require(OpOutputCovenantId(self) == lib);
         require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
@@ -210,6 +271,9 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
     entry none(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[171] moving, byte[420] rows, byte[69] gbook, byte[138] leaf, int pl, byte[192] beside, int f, int m) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // The shard. It is the input at the first place of `who`, and it has no
+        // second key. The third place repeats the first.
         int self = this.activeInputIndex;
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(16, 24) == who.slice(0, 8));
@@ -223,36 +287,55 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         byte[] z9 = byte[](0x08) + z8;
         require(mv.slice(34, 66) == z32);
         byte[32] lib = OpInputCovenantId(self);
-        // The leaf: a day's leaf (the last key of its market and day), which says "not written".
+
+        // The leaf. It is a day's leaf, the last key of its market and day,
+        // with kind 3 and a strike of nothing. It says "not written".
         byte[] lf = byte[](leaf);
         require(lf.slice(1, 33) != z32);
         require(lf.slice(42, 60) == i9(3) + z9);
         require(lf.slice(78, 87) == z9);
         require(lf.slice(96, 105) == z9);
+
+        // The places. No note is named, so the second place repeats the first.
         require(who.slice(8, 16) == who.slice(0, 8));
-        // An input landed at or after the day and the fallback's time.
+
+        // The time. Input `f` landed at or after the day and the fallback's
+        // time. That is twice what a call's claims wait: the late period and
+        // three dispute periods.
         require(f >= 0);
         require(f < tx.inputs.length);
         require(OpTxInputDaaScore(f) >= int(byte[8](lf.slice(34, 42))) + 2 * (int(byte[8](mv.slice(94, 102))) + 3 * int(byte[8](mv.slice(103, 111)))));
+
+        // The written leaf. It is the leaf with the flag of none set, and the
+        // note says none.
         byte[] nl = lf.slice(0, 78) + i9(1) + lf.slice(87, 138);
         byte[] said = z9 + i9(1);
-        // The leaf opens the shard's books at its place, and is written there.
+
+        // The books. The leaf opens the shard's books at its place `pl`, and
+        // the shard's state is the one its slot carries with that root.
         byte[] r1 = both(lf, nl, pl, byte[](beside));
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + p33(byte[32](r1.slice(0, 32))) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The shard goes on. It is the one object of its id, and its output has
+        // the root with the written leaf and holds at least what it held.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + p33(byte[32](r1.slice(32, 64))) + p33(blake2b(gb.slice(9, 36))))))) + mv)) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value);
-        // The shard's note of the day.
+
+        // The shard's note of the day. It is output `m`, of the library, and it
+        // says none. It holds at least DAY_MIN.
         require(m >= 0);
         require(m < tx.outputs.length);
         require(m != self);
         require(OpOutputCovenantId(m) == lib);
         require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](DAY_PRE) + byte[](blake2b(i9(SDAY_TAG) + mv.slice(138, 171) + lf.slice(0, 42) + said)) + byte[](DAY_SUF))));
         require(tx.outputs[m].value >= DAY_MIN);
-        // The copy goes on.
+
+        // The copy goes on. It is the library's one input, and the copy and the
+        // shard's note are its two outputs.
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
         require(OpOutputCovenantId(self) == lib);
         require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
@@ -260,15 +343,16 @@ contract KpfTDayIn(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
         require(OpCovOutputCount(lib) == 2);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

@@ -1,28 +1,46 @@
 pragma silverscript ^0.1.0;
 
-// KpfTDay: the committee's price of a day written as a note that stays (docs/ARCHITECTURE-CLEARING.md, 17.8g, A), as a
-// script under the library's id. It is KpfTNote's twin: spent beside an epoch table of the committee spent by its
-// attest for a market and a time, it writes one object under the library's id whose state says the committee, the
+// KpfTDay writes the committee's price of a day as a note that stays, under
+// the library's id. It is KpfTNote's twin. It is spent beside an epoch table of
+// the committee, which is spent by its attest for a market and a time. It
+// writes one object under the library's id. Its state says the committee, the
 // market, the time (the day), the price the committee signed and its spread:
-//   blake2b(push8(22) + push(committee) + push(market) + push8(day) + push8(price) + push8(spread))
-// The object is in the fee pool's form (KpfFeePool's script with that state: a script of the library cannot hold the
-// library's id, as KpfSlot does). It has no owner: nobody takes it back, and it leaves its place only named by a
-// script of the library, which holds it to its state and writes it again.
-// DESIGN: a price note's signatures are public: whoever has them writes a day's note from them while a table of the
-// day's window lives. Two notes of one day may differ within the committee's spread (the attest takes its price from
-// whoever builds it): a day's note is the committee's word, not the one price of a day. A shard writes one into its
-// books, once (17.8g, B).
-//   write(u, n, rid, mkt, t0)    anyone. u: the epoch table's input; n: the note's output.
+//   blake2b(push8(22) + push(committee) + push(market) + push8(day)
+//           + push8(price) + push8(spread))
+// The object is in the fee pool's form, KpfFeePool's script with that state. A
+// script of the library cannot hold the library's id, as KpfSlot does. The
+// object has no owner. Nobody takes it back, and it leaves its place only
+// named by a script of the library, which holds it to its state and writes it
+// again.
+//
+// A price note's signatures are public. Whoever has them writes a day's note
+// from them while a table of the day's window lives. Two notes of one day may
+// differ within the committee's spread, because the attest takes its price from
+// whoever builds it. So a day's note is the committee's word, not the one price
+// of a day. A shard writes one into its books, once.
+//
+// Entries:
+//   write(u, n, rid, mkt, t0)
+//       Anyone writes it, and no key signs. `u` is the epoch table's input and
+//       `n` is the note's output.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: an epoch table of the committee (KpfEpochTable), shown by its attest.
+// Design: docs/ARCHITECTURE-CLEARING.md, 17.8g (A and B).
 contract KpfTDay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_SUF, byte[4] ATTEST_TAG, byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
-    // The least a day's note holds (a note's least: below what a copy of a script keeps, so that no sweep moves it).
+    // The least a day's note holds. It is a note's least, below what a copy of
+    // a script keeps, so that no sweep moves it.
     int constant DAY_MIN = 20000000;
     int constant DAY_TAG = 22;
 
-    // The epoch table (KpfEpochTable) and the signature script of its attest, as KpfCrossC reads them.
+    // The epoch table (KpfEpochTable) and the signature script of its attest,
+    // as KpfCrossC reads them.
     int constant EPOCH_TABLE_STATE_LEN = 648;
     int constant ATTEST_T0_AT = 33;
     int constant ATTEST_P_AT = 42;
@@ -32,18 +50,21 @@ contract KpfTDay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_
     int constant ATTEST_TAG_AT = 1145;
     int constant ATTEST_HEAD = 1153;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
-    // Input u is an epoch table of the committee `rid` spent by its `attest` for the market `mkt` and the time t0 (the
-    // epoch table's script is the pinned template, its signature script shows the entry's arguments, and its own
-    // script checks the members' signatures and that it goes on). Held here: that it is so. The price and the spread
-    // are read by the entry.
+    // Input u is an epoch table of the committee `rid`, spent by its `attest`
+    // for the market `mkt` and the time t0. The table's script is the pinned
+    // template, its signature script shows the entry's arguments, and its own
+    // script checks the members' signatures and that it goes on. This function
+    // holds that it is so. The price and the spread are read by the entry.
     function attested(int u, int t0, byte[32] mkt, byte[32] rid) {
         require(u >= 0);
         require(u < tx.inputs.length);
@@ -69,15 +90,24 @@ contract KpfTDay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_
     entry write(int u, int n, byte[32] rid, byte[32] mkt, int t0) {
         int self = this.activeInputIndex;
         require(version == 1);
+
+        // The attest. Input `u` is the committee's epoch table, spent by its
+        // attest for the market and the time.
         attested(u, t0, mkt, rid);
-        // A day's price is above nothing: a leg is not ended at a price of nothing.
+
+        // The price. It is above nothing, because a leg is not ended at a price
+        // of nothing.
         int price = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_P_AT + 1, ATTEST_BITS_AT)));
         require(price > 0);
-        // The committee's spread: the last value of the epoch table's state.
+
+        // The spread. It is the last value of the epoch table's state, and it
+        // is not negative.
         int sz = EPOCH_TABLE_PRE + EPOCH_TABLE_STATE_LEN;
         int spread = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_HEAD + sz - 8, ATTEST_HEAD + sz)));
         require(spread >= 0);
-        // The note: one output of the library's id beside what goes on, with that state and nothing else in it.
+
+        // The note. It is one output of the library's id beside what goes on,
+        // with that state and nothing else in it. It holds at least DAY_MIN.
         byte[32] h = blake2b(i9(DAY_TAG) + p33(rid) + p33(mkt) + i9(t0) + i9(price) + i9(spread));
         byte[32] lib = OpInputCovenantId(self);
         require(n >= 0);
@@ -85,23 +115,28 @@ contract KpfTDay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_
         require(OpOutputCovenantId(n) == lib);
         require(tx.outputs[n].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](DAY_PRE) + byte[](h) + byte[](DAY_SUF))));
         require(tx.outputs[n].value >= DAY_MIN);
+
+        // The copy. It goes on and gains the fee.
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
         require(OpOutputCovenantId(self) == lib);
         require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
-        // Nothing else of the library is in the transaction: this copy and the note are all it writes under the id.
+
+        // The library. Nothing else of it is in the transaction. This copy and
+        // the note are all it writes under the id.
         require(OpCovInputCount(lib) == 1);
         require(OpCovOutputCount(lib) == 2);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

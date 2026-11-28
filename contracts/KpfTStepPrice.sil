@@ -1,50 +1,36 @@
 pragma silverscript ^0.1.0;
 
-// An account is a position of any number of legs (docs/ARCHITECTURE-CLEARING.md, 4b). Its state is a position's, with
-// another fixed part: the hash of the ten terms (90 bytes) and the root of its legs, a chain
-//   g_0 = 32 zero bytes, g_i = blake2b(g_(i-1) + leg_i)      (a leg: 111 bytes, as a position's)
-// so that every script that is shown a position's fixed part as its hash serves an account as it is (KpfTOpen,
-// KpfTAdd, KpfTBoth, KpfTChange and what applies, disputes or ends a statement).
-// A take on an account (kind 2 of KpfTChange) is stated with a trace, a row of 112 bytes a leg:
-//   a_i    the price stated for leg i
-//   G_i    A's gain over the legs 1..i at the prices stated
-//   WA_i   the worth side A is asked the maintenance of: the futures legs', and the underlyings' of the options A wrote
-//   WB_i   the same of side B
-//   EA_i   what side A keeps whole beside its maintenance: what the options it holds were counted at (it cannot lose
-//          more than that by them, and does not take it out before it exercises)
-//   EB_i   the same of side B
-//   g_i    the chain of the legs up to i                          h_i    the same chain with each entry at its a
-// and what it states is the side, the amount and the leg left out (0: none), 8 bytes each, then the rows: shown
-// whole when it is stated, as every statement is, so that whoever watches has the trace. A step of a
-// liquidation (kind 3) is stated the same way: skip is the leg that leaves the account (the second chain passes it
-// by), amount the liquidator's fee. Nobody computes the whole: a dispute
-// names one point of the trace (KpfTPoint), and the answer is of that point alone:
-//   point 2i - 1   row i follows from row i - 1 and the leg (KpfTStepRow)
-//   point 2i       the price of row i is within the tolerance of the committee's (KpfTStepPrice, one citation)
-//   point 0        the last row is the account's, and the statement keeps its kind's rule (KpfTStepEnd for a take,
-//                  KpfTStepLiq for a step of a liquidation)
-// A leg is a futures leg or an option on its market, said in its direction's place: 1, A is long; 3 to 6 in the last
-// three bits of a number from 3 on, an option whose strike stands above those bits (3 a call A holds, 4 a call A
-// wrote, 5 a put A holds, 6 a put A wrote); anything else, A is short. An option's entry is the price it was last
-// counted at: its row adds to A's gain what the option is worth if exercised at the price stated less what it was
-// worth at its entry (the other way where A wrote it); its underlying's worth is added to the worth of whoever wrote
-// it alone, and what it is worth exercised at the price stated to what its holder keeps whole. So a take moves an
-// option's gain as it moves a futures leg's, once; the maintenance of the underlying covers whoever wrote it (an
-// option moves by no more than its underlying); and its holder is asked no maintenance for it.
+// KpfTStepPrice answers a point 2i: the price of row i is right when it is
+// within the account's tolerance g of the committee's price for the leg's
+// market at the statement's time. The committee's price is read in a citation.
+// At place 1 of `who` stands a copy of KpfTCite spent by `cite`, held to its
+// script and to that entry by the head of its signature script.
 //
-// KpfTStepPrice: the answer of a point 2i. The price of row i is right when it is within the account's tolerance g
-// of the committee's price for the leg's market at the statement's time, which is read in a citation: at place 1 of
-// `who` stands a copy of KpfTCite spent by `cite` (held to its script and to that entry by the head of its signature
-// script).
-//   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond, claimer, dkey,
-//          point, at, rkey, verdict, prev, leg)                                                                              anyone.
+// Entries:
+//   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
+//          claimer, window, late, held, dkey, point, at, rkey, verdict, prev,
+//          leg, seed)
+//       Anyone, and nobody signs. `at` is the point answered, `prev` the chain
+//       before row i and `leg` the leg of row i. `seed` is read for a covered
+//       account. The verdict is 1 where the price is right and 0 where it is
+//       wrong. The dispute ends as `ends` says.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// State: a change with a point disputed (KpfTPoint).
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 4b.
+// Rationale: docs/spec/scripts/KpfTPoint.md.
 contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
     int version = init_version;
 
     int constant BPS = 10000;
+    // The spread of a citation, times this, is at most the tolerance g.
     int constant SPREAD_MARGIN = 4;
+    // Where the terms hold the tolerance g.
     int constant G_AT = 19;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
@@ -52,18 +38,24 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // The lateness of a statement that stands again after a point of it was answered right: it was held to its time
-    // when it was disputed, and is not held to it again.
+    // A lateness of this or more marks a statement that stands again after a
+    // point of it was answered right. It was held to its time when it was
+    // disputed, and it is not held to it again. The lateness itself is what
+    // is above the mark.
     int constant LATE_AGAIN = 499999999999;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -76,31 +68,37 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
         return rs;
     }
 
-    // The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its dispute
-    // period begins again; another point of it may be disputed until the last time to dispute; it is not held to
-    // its time again), and the disputer's bond is lost: a quarter to the claimer (the last output), a quarter to
-    // whoever answered (the one before), half to this script's copy (a claimer that answers its own other key's
-    // dispute loses half a bond a round: docs 14.1).
-    // The point is wrong (0): the position again, the disputer's bond back (the output before the last) and half of
-    // the claimer's to whoever answered (the last). The other half of the bond lost stays in this script's copy.
+    // The end of an answer. A right point (verdict 1) leaves the statement
+    // standing again as c0 and loses the disputer's bond. A wrong point
+    // (verdict 0) leaves the position again and gives the disputer's bond back.
+    // How the bonds are shared is in docs/spec/scripts/KpfTPoint.md.
     function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] claimer, byte[32] dkey, byte[32] rkey) {
+        // The bonds. The object holds the claimer's bond and the disputer's.
+        // Half of one is paid out, and the rest stays in the copy.
         require(verdict == 0 || verdict == 1);
         require(bond > 0);
         int v = tx.inputs[j].value;
         require(v >= bond + bond);
         int half = bond / 2;
         int kept = bond - half;
+
+        // One object of this id. The id has one input and one output.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
         int m = tx.outputs.length - 1 - 4 * j;
         if (verdict == 1) {
+            // Right. The object is the statement again as c0, and it holds the
+            // claimer's bond. The disputer's bond is lost. A quarter goes to
+            // the claimer at the last output, and a quarter to whoever answered
+            // at the one before. Half stays in the copy.
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond);
             require(m >= tx.inputs.length);
-            // (Two outputs of less than this fit in no transaction: where a quarter is no payable amount the
-            // claimer has half, in one output, and nobody is paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)
+
+            // A quarter below 0.1 KAS is no payable amount. Then the claimer
+            // has half, in one output, and nobody is paid for the answer.
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -110,16 +108,26 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
             }
             rkey = claimer;
         } else {
+            // Wrong. The object is the position again, holding both bonds less.
+            // The disputer's bond goes back at the one before the last output,
+            // and half of the claimer's goes to whoever answered at the last.
+            // The rest stays in the copy.
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond - bond);
             require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
             require(tx.outputs[m - 1].value >= bond);
         }
+
+        // The last output. It pays `half` to whoever answered, or to the
+        // claimer where the point is right.
         if (half > 0) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
             require(tx.outputs[m].value >= half);
         }
+
+        // The copy keeps the rest. The copy goes on, and it gains the fee and
+        // the part of the bonds that is not paid out.
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
@@ -129,38 +137,57 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
     }
 
     entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[32] prev, byte[111] leg, byte[32] seed) {
+        // The account. Its moving part is 138 bytes, 171 bytes for a covered
+        // account, or 180 bytes, which is 171 and a push, for the marked
+        // account that an entry (kind 10) is stated on. The position is hashed
+        // from the terms, the root and the moving part.
         byte[] mv = moving;
-        // (171 bytes and a push: the marked account an entry of the new form is stated on.)
         require(mv.length == 138 || mv.length == 171 || mv.length == 180);
         byte[32] position = blake2b(p33(blake2b(byte[](terms) + p33(root))) + mv);
+
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // The object. The first place of `who` names the input that holds it.
         int j = int(byte[8](who.slice(0, 8)));
         byte[] rs = slotOf(j, slotLen);
-        // What was stated, as it was shown: the side, the amount and the leg left out, 8 bytes each; that leg's market
-        // (its first 84 bytes) and side B's units in it, for the note of a leg that leaves a covered account; then the
-        // trace.
+
+        // What is stated. `said` is shown as it was stated: the side, the
+        // amount and the leg left out, 8 bytes each. Then come that leg's
+        // market (its first 84 bytes) and side B's units in it, for the note of
+        // a leg that leaves a covered account. Then comes the trace.
         int at0 = 116;
-        // (A covered account's own kinds, 7 to 9, say two numbers and a chain before their rows.)
+        // A covered account's own kinds, 7 and up, say two numbers, a chain and
+        // a head before their rows.
         if (kind >= 7) { at0 = 80; }
-        // (An entry of the new form, kind 10: the coins added, the row and the leg whole before its rows.)
+        // An entry, kind 10, says the coins added, the row, the leg whole, the
+        // head and the place before its rows.
         if (kind == 10) { at0 = 167; }
         require(said.length >= at0);
         int side = int(byte[8](said.slice(0, 8)));
         int amount = int(byte[8](said.slice(8, 16)));
         int skip = int(byte[8](said.slice(16, 24)));
         byte[] rows = said.slice(at0, said.length);
+
+        // The change. `pre` is the change without its lateness. c0 is the
+        // change as it stands. c1 is the change as it stands again, with the
+        // mark beside its lateness. The last time to dispute is counted from
+        // the statement's time by that lateness.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(claimer) + i9(window);
         byte[32] c0 = blake2b(pre + i9(late) + i9(held));
-        // (A statement that stands again keeps its lateness, beside the mark that it does: the last time to dispute
-        // it is counted from its time by it.)
         int again = late;
         if (late < LATE_AGAIN) { again = LATE_AGAIN + late; }
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The point. The object holds the change with a point disputed by dkey.
+        // The point answered is the one disputed, or any other where the answer
+        // is that it is wrong, because a statement with a wrong point is not
+        // kept by a dispute of a point nobody can answer.
         require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-        // The point answered is the one disputed; or any other, where the answer is that it is wrong (a statement
-        // with a wrong point is not kept by a dispute of a point nobody can answer).
         require(at == point || verdict == 0);
+
+        // The rows. A row is 112 bytes, or 256 bytes in a covered account of
+        // kind 7 and up. Its chain g begins at byte 48, or at byte 192.
         int rl = 112;
         int ga = 48;
         if (kind >= 7) {
@@ -169,13 +196,19 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
         }
         int n = rows.length / rl;
         require(rows.length == rl * n);
+
+        // The kind. It is 2 to 4, 6 to 10, or 12 to 15.
         require(kind >= 2);
         require(kind <= 4 || kind >= 6);
         require(kind <= 10 || kind == 12 || kind == 13 || kind == 14 || kind == 15);
+
+        // The point. An even point, 2i, is the price of row i.
         require(at >= 2);
         require(at % 2 == 0);
         int i = at / 2;
-        // Row i and the chain before it (row 0 is nothing: zero sums, zero chains).
+
+        // Row i. It is a row of the trace. The row before it is row i - 1, or
+        // zeros for the first row.
         require(i >= 1);
         require(i <= n);
         byte[] row = rows.slice(rl * (i - 1), rl * i);
@@ -184,15 +217,24 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
         if (i > 1) {
             before = rows.slice(rl * (i - 2), rl * (i - 1));
         }
-        // The row's chain is opened: a chain before it and a leg that hash to it (where that chain is not the row
-        // before's, the row is wrong whatever its price).
+
+        // The leg. The chain of the row is opened: a chain before it and a leg
+        // hash to it. Where that chain is not the row before's, the row is
+        // wrong whatever its price.
         byte[] lg = byte[](leg);
         require(blake2b(byte[](prev) + lg) == byte[32](row.slice(ga, ga + 32)));
+
+        // The price stated. a is the price of row i, and g is the tolerance in
+        // the account's terms.
         int a = int(byte[8](row.slice(0, 8)));
         int g = int(byte[8](byte[](terms).slice(G_AT, G_AT + 8)));
-        // The committee's price: input u is a copy of KpfTCite spent by `cite` for the leg's committee and market and
-        // the statement's time (the head of its signature script: the chain block, the committee, the market, the
-        // time, the price, the spread, the note's writer).
+
+        // The citation. Place 1 of `who` names input u, a copy of KpfTCite
+        // spent by `cite`. It pays to CITE_SPK, it is of the same library as
+        // this script, and its signature script begins with a push of 32 bytes.
+        // The head of that script holds the chain block, the committee, the
+        // market, the time, the price, the spread and the note's writer. Places
+        // 1 and 2 are the same.
         int u = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
         require(u >= 0);
@@ -202,17 +244,27 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
         require(tx.inputs[u].scriptPubKey == byte[](CITE_SPK));
         require(OpInputCovenantId(u) == OpInputCovenantId(this.activeInputIndex));
         require(OpTxInputScriptSigSubstr(u, 0, 1) == byte[](0x20));
+
+        // The market. The citation is of the committee and the market of the
+        // leg.
         if (kind >= 7) {
-            // (A leg of a covered account: its committee is its shard's, whose id is the hash of a seed, the
-            // committee, the terms and the periods; the citation is of that committee and of the leg's market.
-            // The leg's second push says the time it entered, or names a token leg's vault: docs 17.2.)
+            // A leg of a covered account has the committee of its shard. The
+            // shard's id is the hash of a seed, the committee, the terms and
+            // the periods. The leg's second push says the time it entered, or
+            // names a token leg's vault (docs 17.2).
             require(mv.length >= 171);
             require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + OpTxInputScriptSigSubstr(u, 34, 66) + byte[](terms) + mv.slice(93, 120))));
             require(OpTxInputScriptSigSubstr(u, 66, 99) == lg.slice(0, 33));
         } else {
+            // An account has the committee and the market of the leg.
             require(OpTxInputScriptSigSubstr(u, 33, 99) == lg.slice(33, 66) + lg.slice(0, 33));
         }
+
+        // The time. The citation is of the statement's time t0.
         require(OpTxInputScriptSigSubstr(u, 99, 108) == i9(t0));
+
+        // The committee's price. The price c and the spread are not below zero,
+        // and the spread times SPREAD_MARGIN is at most g.
         require(OpTxInputScriptSigSubstr(u, 108, 109) == byte[](0x08));
         int c = int(byte[8](OpTxInputScriptSigSubstr(u, 109, 117)));
         require(c >= 0);
@@ -221,10 +273,18 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
         require(spread >= 0);
         require(spread * SPREAD_MARGIN <= g);
         require(OpTxInputScriptSigSubstr(u, 126, 127) == byte[](0x20));
+
+        // The limits. The price c is held to the market's price limit pm. hi is
+        // c plus the tolerance g, rounded up, and held to pm.
         int pm = int(byte[8](lg.slice(76, 84)));
         if (c > pm) { c = pm; }
         int hi = (c * (BPS + g) + BPS - 1) / BPS;
         if (hi > pm) { hi = pm; }
+
+        // The answer. The price stated is right when the chain before is the
+        // row before's, the price is above zero, and it is within the tolerance
+        // g of c: not below c less g, and not above hi. The verdict stated is
+        // the one found here.
         int ok = 1;
         if (byte[](prev) != before.slice(ga, ga + 32)) { ok = 0; }
         if (a <= 0) { ok = 0; }
@@ -234,15 +294,16 @@ contract KpfTStepPrice(byte[37] CITE_SPK, int init_version) {
         ends(j, rs, slotLen, verdict, c1, position, bond, claimer, dkey, rkey);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

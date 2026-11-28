@@ -1,22 +1,22 @@
 pragma silverscript ^0.1.0;
 
-// A draw (kind 5 of KpfTChange) is stated on a shard by its owner: 40 bytes, an amount and a price a row. It is
-// within the rule when the claimer is the shard's owner, the amount is above zero, each row that has a market has a
-// price above zero and within the market's limit, the shard is not called, the amount is of coins it holds, and
-// its equity then (what it holds, and what its net units are worth at those prices, less what its legs were
-// entered at) is at least its requirement at its upper level: the maintenance rate of the worth of every row's net
-// units and the rate on the gross (half the maintenance rate less three times the tolerance) of the worth of every
-// row's gross units, each counted the tolerance more. A dispute names one point:
-//   point 0        the end: the rule above, and the outputs (the shard holding the amount less, the amount to its
-//                  owner): KpfTShardEnd computes it over the four rows
-//   point r, 1..4  the price of row r is within the tolerance of the committee's (KpfTShardPrice, one citation; a
-//                  row with no market, and a point beyond the fourth, are answered right)
-// And whatever was disputed or not: a note to the shard that landed before the statement and is not applied ends it
-// (KpfTDrawNote): what the shard holds and what its rows say is not what it will, once the note is applied.
+// KpfTShardEnd answers point 0 of a draw. A draw is stated on a shard by its
+// owner. Point 0 is its end. It asks for the rule of the draw and for the
+// outputs the draw writes, and the script computes both over the four rows of
+// the trace.
 //
-// KpfTShardEnd: the answer of the point 0 of a draw.
-//   answer(who, ageb, slotLen, terms, rows, moving, t0, said, outs, bond, claimer, window, late, held, dkey, point,
-//          at, rkey, verdict)                                                                         anyone.
+// Entries:
+//   answer(who, ageb, slotLen, terms, books, moving, t0, said, outs, bond,
+//          claimer, window, late, held, dkey, point, at, rkey, verdict)
+//       Anyone answers, and nobody signs. The dispute of `point` and the
+//       statement it disputes are shown. The verdict is what the rule gives.
+//       The dispute is written again as the statement or as the position, and
+//       the bonds are paid.
+//
+// Reads: a dispute of a draw and the shard it is of.
+// Layouts: docs/spec/forms.md.
+// Rationale: docs/spec/scripts/KpfTShardEnd.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 14.1, 14.5, 17.8b, 17.8h, 17.8j.
 contract KpfTShardEnd(int init_version) {
     int version = init_version;
 
@@ -24,7 +24,8 @@ contract KpfTShardEnd(int init_version) {
     int constant MMR_AT = 10;
     int constant G_AT = 19;
     int constant LIQFEE_AT = 28;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
@@ -32,18 +33,23 @@ contract KpfTShardEnd(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // The lateness of a statement that stands again after a point of it was answered right: it was held to its time
-    // when it was disputed, and is not held to it again.
+    // The mark in the lateness of a statement that stands again after a point
+    // of it is answered right. The statement has been held to its time and is
+    // not held to it again.
     int constant LATE_AGAIN = 499999999999;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -56,31 +62,44 @@ contract KpfTShardEnd(int init_version) {
         return rs;
     }
 
-    // The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its dispute
-    // period begins again; another point of it may be disputed until the last time to dispute; it is not held to
-    // its time again), and the disputer's bond is lost: a quarter to the claimer (the last output), a quarter to
-    // whoever answered (the one before), half to this script's copy (a claimer that answers its own other key's
-    // dispute loses half a bond a round: docs 14.1).
-    // The point is wrong (0): the position again, the disputer's bond back (the output before the last) and half of
-    // the claimer's to whoever answered (the last). The other half of the bond lost stays in this script's copy.
+    // The outputs of an answer. The verdict says what the object of the dispute
+    // is written as, and who is paid from the bonds.
     function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] claimer, byte[32] dkey, byte[32] rkey) {
+        // The bonds. The object holds two bonds, the claimer's and the
+        // disputer's. The verdict is right (1) or wrong (0).
         require(verdict == 0 || verdict == 1);
         require(bond > 0);
         int v = tx.inputs[j].value;
         require(v >= bond + bond);
         int half = bond / 2;
         int kept = bond - half;
+
+        // One object. The object is the only input of its id, and one output of
+        // that id is written in its place.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
+
+        // The payments. Output m is the last payment. It is counted from the
+        // end of the outputs, four back for each unit of the input index j.
         int m = tx.outputs.length - 1 - 4 * j;
+
         if (verdict == 1) {
+            // The statement again. The point is right. The object is written
+            // again as the statement that stands again, and the disputer's bond
+            // leaves it.
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond);
+
+            // The shares. The disputer's bond is lost. A quarter goes to
+            // whoever answered at m - 1, and a quarter to the claimer at m.
+            // Half stays in the copy. A quarter of less than 0.1 KAS is no
+            // payable amount, and two outputs of less than that fit in no
+            // transaction. Then the claimer has half at m, in one output, and
+            // nobody is paid for the answer (docs/ARCHITECTURE-CLEARING.md,
+            // 17.8h).
             require(m >= tx.inputs.length);
-            // (Two outputs of less than this fit in no transaction: where a quarter is no payable amount the
-            // claimer has half, in one output, and nobody is paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -90,16 +109,31 @@ contract KpfTShardEnd(int init_version) {
             }
             rkey = claimer;
         } else {
+            // The position again. The point is wrong. The object is written
+            // again as the position, and both bonds leave it.
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond - bond);
+
+            // The shares. The disputer has its bond back at m - 1. Whoever
+            // answered has half of the claimer's bond at m. The other half
+            // stays in the copy.
             require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
             require(tx.outputs[m - 1].value >= bond);
         }
+
+        // The last payment. The key `rkey` has `half` at m. It is whoever
+        // answered where the point is wrong, and the claimer where it is right.
         if (half > 0) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
             require(tx.outputs[m].value >= half);
         }
+
+        // The copy goes on. It keeps its script and the library's id, it gains
+        // the fee and what is kept, and the library has as many outputs as
+        // inputs. What is kept is half of the bond lost. So a claimer that
+        // answers the dispute of its own other key loses half a bond a round
+        // (docs/ARCHITECTURE-CLEARING.md, 14.1).
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
@@ -111,9 +145,17 @@ contract KpfTShardEnd(int init_version) {
     entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] books, byte[171] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The statement. The slot at input j holds a dispute. The position is
+        // the shard's state, from its terms, its books' hash and its moving
+        // part. The statement is the position with the kind of change, its
+        // time, what it says, its outputs, its bond, its claimer and window,
+        // its lateness and what the shard's output holds.
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
@@ -121,34 +163,56 @@ contract KpfTShardEnd(int init_version) {
         byte[32] position = blake2b(p33(blake2b(tb + p33(books))) + mv);
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(5) + i9(t0) + p33(blake2b(sd)) + p33(outs) + i9(bond) + p33(claimer) + i9(window);
         byte[32] c0 = blake2b(pre + i9(late) + i9(held));
-        // (A statement that stands again keeps its lateness, beside the mark that it does: the last time to dispute
-        // it is counted from its time by it.)
+
+        // Standing again. A statement that stands again keeps its lateness,
+        // beside the mark that it does. The last time to dispute it is counted
+        // from its time by the lateness.
         int again = late;
         if (late < LATE_AGAIN) { again = LATE_AGAIN + late; }
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The dispute. The slot holds the dispute of the point `point` by
+        // `dkey` on this statement.
         require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The point. The answer is of the point disputed, unless the verdict is
+        // wrong (0). The point is 0, the end of the draw.
         require(at == point || verdict == 0);
         require(at == 0);
+
+        // The draw. The value `ok` stays 1 while the draw is within the rule.
+        // The claimer is the shard's owner, which is side A of `moving`, and
+        // the amount is above zero.
         int amount = int(byte[8](sd.slice(0, 8)));
         int ok = 1;
         if (mv.slice(1, 33) != byte[](claimer)) { ok = 0; }
         if (amount <= 0) { ok = 0; }
-        // (What is said is a trace: docs 17.8b. Its length was held where it was stated.)
+
+        // The trace. What is said is a trace (docs/ARCHITECTURE-CLEARING.md,
+        // 17.8b). Its length is held where it is stated. The list of prices has
+        // at most four entries.
         require(sd.length >= 184);
         int ne = (sd.length - 184) / 56;
         int odd = (sd.length - 184) % 2;
         if (odd == 1) {
-            // (With dated rows after the four: the list's count as it is written. Docs 17.8j, 6.)
+            // With dated rows after the four rows, the list's count is as it is
+            // written (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6).
             ne = int(byte[8](sd.slice(8, 16)));
             require(ne >= 0);
         } else {
             require((sd.length - 184) % 56 == 0);
         }
         require(ne <= 4);
-        // The counts as they are written: the list's, and four rows. No row is read: the sums are the last row's.
+
+        // The counts. The list's count and the rows' count, which is four, are
+        // as they are written. No row is read, because the sums are the last
+        // row's.
         if (int(byte[8](sd.slice(8, 16))) != ne) { ok = 0; }
         if (int(byte[8](sd.slice(16 + 56 * ne, 24 + 56 * ne))) != 4) { ok = 0; }
-        // (The last row's sums: of the last dated row where the trace has any, with what the dated rows are asked.)
+
+        // The sums. They are the last row's. Where the trace has dated rows
+        // they are the last dated row's, and that row also gives what the dated
+        // rows are asked.
         int tail = sd.length;
         int ro = 0;
         if (odd == 1) {
@@ -158,44 +222,63 @@ contract KpfTShardEnd(int init_version) {
         int wn = int(byte[8](sd.slice(tail - 24, tail - 16)));
         int wg = int(byte[8](sd.slice(tail - 16, tail - 8)));
         int sn = int(byte[8](sd.slice(tail - 8, tail)));
-        // The requirement at its upper level: the maintenance rate of the net's worth and the rate on the gross of
-        // the gross's (half the maintenance rate less three times the tolerance: what a book that is set off keeps
-        // for the time between one side's leaving and a call), each counted the tolerance more.
+
+        // The requirement. It is at its upper level. It is the maintenance rate
+        // of the net's worth and the rate on the gross of the gross's, each
+        // counted the tolerance more. What the dated rows are asked is added.
+        // The rate on the gross is the maintenance rate less three times the
+        // tolerance, halved. It is what a book that is set off keeps for the
+        // time between one side's leaving and a call.
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
         int rn = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
         int rg = (int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) - 3 * g) / 2;
         if (rg < 0) { rg = 0; }
         rg = rg + g;
         int need = (wn / BPS) * rn + ((wn % BPS) * rn + BPS - 1) / BPS + (wg / BPS) * rg + ((wg % BPS) * rg + BPS - 1) / BPS + ro;
-        // A draw is of coins the shard holds, leaves its equity (what it holds, and what its net units are worth,
-        // less what its legs were entered at) at that level, and is not made while the shard is called.
+
+        // The equity. The amount is of coins the shard holds. The shard's
+        // equity is what it holds then and what its net units are worth, less
+        // what its legs were entered at. It is at least the requirement, and
+        // the shard is not called.
         int has = int(byte[8](mv.slice(67, 75))) - amount;
         if (has < 0) { ok = 0; }
         if (int(byte[8](mv.slice(130, 138))) != 0) { ok = 0; }
         if (has + sn - int(byte[8](mv.slice(121, 129))) < need) { ok = 0; }
-        // A shard is not held under draws (docs 14.5): where a position has its expiry a shard says a time before
-        // which no draw is stated again, and a draw writes its own time and twice the longest a statement lives
-        // (the lateness and two dispute periods). Between two draws the shard is free for at least as long as it
-        // was held: notes are applied, a call is stated.
+
+        // The pause. A shard is not held under draws
+        // (docs/ARCHITECTURE-CLEARING.md, 14.5). Where a position has its
+        // expiry, a shard says a time before which no draw is stated again.
+        // This draw is not before it, and it writes its own time plus twice the
+        // longest a statement lives, the lateness and two dispute periods. So
+        // the shard is free between two draws for at least as long as it was
+        // held, and notes are applied and a call is stated.
         if (t0 < int(byte[8](mv.slice(85, 93)))) { ok = 0; }
         int next = t0 + 2 * (int(byte[8](mv.slice(94, 102))) + 2 * int(byte[8](mv.slice(103, 111))));
+
+        // The outputs. Where the draw is within the rule, they are the shard
+        // again, holding the amount less, and the amount to the claimer. Their
+        // hash is `outs`.
         if (ok == 1) {
             byte[] due2 = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + p33(books))) + mv.slice(0, 67) + byte[](has as byte[8]) + mv.slice(75, 85) + byte[](next as byte[8]) + mv.slice(93, 171))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](claimer) + byte[](amount as byte[8]);
             if (blake2b(due2) != outs) { ok = 0; }
         }
+
+        // The verdict. It is what the checks gave. The object and the bonds
+        // follow it, in `ends`.
         require(ok == verdict);
         ends(j, rs, slotLen, verdict, c1, position, bond, claimer, dkey, rkey);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

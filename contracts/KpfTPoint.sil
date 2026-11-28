@@ -1,47 +1,34 @@
 pragma silverscript ^0.1.0;
 
-// An account is a position of any number of legs (docs/ARCHITECTURE-CLEARING.md, 4b). Its state is a position's, with
-// another fixed part: the hash of the ten terms (90 bytes) and the root of its legs, a chain
-//   g_0 = 32 zero bytes, g_i = blake2b(g_(i-1) + leg_i)      (a leg: 111 bytes, as a position's)
-// so that every script that is shown a position's fixed part as its hash serves an account as it is (KpfTOpen,
-// KpfTAdd, KpfTBoth, KpfTChange and what applies, disputes or ends a statement).
-// A take on an account (kind 2 of KpfTChange) is stated with a trace, a row of 112 bytes a leg:
-//   a_i    the price stated for leg i
-//   G_i    A's gain over the legs 1..i at the prices stated
-//   WA_i   the worth side A is asked the maintenance of: the futures legs', and the underlyings' of the options A wrote
-//   WB_i   the same of side B
-//   EA_i   what side A keeps whole beside its maintenance: what the options it holds were counted at (it cannot lose
-//          more than that by them, and does not take it out before it exercises)
-//   EB_i   the same of side B
-//   g_i    the chain of the legs up to i                          h_i    the same chain with each entry at its a
-// and what it states is the side, the amount and the leg left out (0: none), 8 bytes each, then the rows: shown
-// whole when it is stated, as every statement is, so that whoever watches has the trace. A step of a
-// liquidation (kind 3) is stated the same way: skip is the leg that leaves the account (the second chain passes it
-// by), amount the liquidator's fee. Nobody computes the whole: a dispute
-// names one point of the trace (KpfTPoint), and the answer is of that point alone:
-//   point 2i - 1   row i follows from row i - 1 and the leg (KpfTStepRow)
-//   point 2i       the price of row i is within the tolerance of the committee's (KpfTStepPrice, one citation)
-//   point 0        the last row is the account's, and the statement keeps its kind's rule (KpfTStepEnd for a take,
-//                  KpfTStepLiq for a step of a liquidation)
-// A leg is a futures leg or an option on its market, said in its direction's place: 1, A is long; 3 to 6 in the last
-// three bits of a number from 3 on, an option whose strike stands above those bits (3 a call A holds, 4 a call A
-// wrote, 5 a put A holds, 6 a put A wrote); anything else, A is short. An option's entry is the price it was last
-// counted at: its row adds to A's gain what the option is worth if exercised at the price stated less what it was
-// worth at its entry (the other way where A wrote it); its underlying's worth is added to the worth of whoever wrote
-// it alone, and what it is worth exercised at the price stated to what its holder keeps whole. So a take moves an
-// option's gain as it moves a futures leg's, once; the maintenance of the underlying covers whoever wrote it (an
-// option moves by no more than its underlying); and its holder is asked no maintenance for it.
+// KpfTPoint disputes one point of a statement that is answered a point at a
+// time, and ends a point that nobody answers or that came too late. A point is
+// one place of the trace the statement shows, and one of the KpfTStep scripts
+// answers it. The account and its trace are in docs/spec/scripts/KpfTPoint.md.
 //
-// KpfTPoint: anyone disputes one point of a stated take on an account, with a bond as large as the claimer's. A
-// point nobody answers within the dispute period lapses: the position again, and both bonds back; but of an entry
-// (kind 6) and of a draw (kind 5) the claimer's bond is lost to the disputer: their prices are the claimer's to show.
-//   dispute(who, ageb, slotLen, position, kind, t0, arg, outs, bond, claimer, window, late, held, dkey, point)   anyone.
-//   lapse(the same)                                                                                      anyone, after.
-//   dismiss(the same, rkey)                                  anyone: a dispute that landed after the last time to dispute.
+// Entries:
+//   dispute(who, ageb, slotLen, position, kind, t0, arg, outs, bond, claimer,
+//           window, late, held, dkey, point)
+//       Anyone, with a bond as large as the claimer's, no later than the last
+//       time to dispute. The object keeps dkey and the point beside the hash of
+//       the change.
+//   lapse(the same)
+//       Anyone, after the dispute period. The position is again, and both bonds
+//       go back. Of a kind 5 and up other than 10, the disputer has its bond
+//       and half of the claimer's, as the prices are the claimer's to show.
+//   dismiss(the same, rkey)
+//       Anyone, for a dispute that landed after the last time to dispute. The
+//       statement stands again, and the disputer's bond is lost.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// State: a stated change, as KpfTChange writes it, or a point of it disputed.
+// Design: docs/ARCHITECTURE-CLEARING.md, 4b.
+// Rationale: docs/spec/scripts/KpfTPoint.md.
 contract KpfTPoint(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
@@ -49,18 +36,24 @@ contract KpfTPoint(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // The lateness of a statement that stands again after a point of it was answered right: it was held to its time
-    // when it was disputed, and is not held to it again.
+    // A lateness of this or more marks a statement that stands again after a
+    // point of it was answered right. It was held to its time when it was
+    // disputed, and it is not held to it again. The lateness itself is what
+    // is above the mark.
     int constant LATE_AGAIN = 499999999999;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -73,10 +66,18 @@ contract KpfTPoint(int init_version) {
         return rs;
     }
 
+    // The state of an object that holds a stated change. It binds the position,
+    // the kind, the time t0, the hash of what the kind states, the hash of what
+    // the position becomes, the bond and the claimer. It binds the position's
+    // dispute period and lateness, so that no later script is shown the
+    // position. It binds `held`, what the object held when it was stated, and
+    // an answer counts from that, because anybody may add to the object later.
     function changeHash(byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held) : byte[32] {
         return blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(claimer) + i9(window) + i9(late) + i9(held));
     }
 
+    // The object's id has one input and one output. The output has the
+    // object's own script with the state hash h, and holds at least v.
     function becomes(int j, byte[] rs, int slotLen, byte[32] h, int v) {
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
@@ -86,6 +87,8 @@ contract KpfTPoint(int init_version) {
         require(tx.outputs[c].value >= v);
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -97,25 +100,41 @@ contract KpfTPoint(int init_version) {
 
     entry dispute(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point) {
         require(version == 1);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The statement. The object holds the stated change that the arguments
+        // name.
         byte[] rs = slotOf(j, slotLen);
         byte[32] c0 = changeHash(position, kind, t0, arg, outs, bond, claimer, window, late, held);
         require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The kind. A point is disputed of a kind from 2 to 15, and kind 6 is
+        // not a kind. The point is not below zero.
         require(kind >= 2);
         require(kind <= 15);
-        // (Kind 6, a leg that entered by the old form, is no kind any more.)
         require(kind != 6);
         require(point >= 0);
+
+        // In time. The statement landed at its time t0 or later, and within the
+        // position's lateness of it.
         int landed = OpTxInputDaaScore(j);
         require(landed >= t0);
         require(landed - t0 <= late);
-        // (A statement written at or after the last time to dispute it is disputed by nothing that could land in
-        // time: no dispute of it is made.)
+
+        // Last time. A statement written at or after the last time to dispute
+        // it is disputed by nothing that could land in time, so no dispute of
+        // it is made. That time is the statement's time t0 plus its lateness
+        // and a dispute period.
         int lateness = late;
         if (late >= LATE_AGAIN) { lateness = late - LATE_AGAIN; }
         require(landed < t0 + lateness + window);
+
+        // The dispute. The object goes on under the hash of the point disputed
+        // by dkey, and it holds the bond more.
         require(bond > 0);
         becomes(j, rs, slotLen, blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)), tx.inputs[j].value + bond);
         require(int(ageb) >= 0);
@@ -124,29 +143,39 @@ contract KpfTPoint(int init_version) {
 
     entry lapse(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point) {
         require(version == 1);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The dispute. The object holds the change with the point disputed by
+        // dkey.
         byte[] rs = slotOf(j, slotLen);
         require(blake2b(i9(POINT_TAG) + p33(changeHash(position, kind, t0, arg, outs, bond, claimer, window, late, held)) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // A dispute period. Nobody answered within it.
         require(int(ageb) >= window);
-        // (A dispute that landed after the last time to dispute is no dispute: it is dismissed, and lapses nothing.)
+
+        // In time. A dispute that landed after the last time to dispute is no
+        // dispute. It is dismissed, and it lapses nothing.
         int lateness = late;
         if (late >= LATE_AGAIN) { lateness = late - LATE_AGAIN; }
         require(OpTxInputDaaScore(j) <= t0 + lateness + window);
+
+        // The position again. The object is the position, holding both bonds
+        // less.
         int v = tx.inputs[j].value;
         require(bond > 0);
         require(v >= bond + bond);
         becomes(j, rs, slotLen, position, v - bond - bond);
         int m = tx.outputs.length - 1 - 4 * j;
-        // (An entry of the new form, kind 10, is two parties' trade: a price of it that nobody answers ends it at
-        // nobody's cost, both bonds back. With a committee that answers, whoever wants it to stand answers.)
+
+        // Whose bond. Of a kind 5 and up other than 10 the prices are the
+        // claimer's to show, so an unanswered point costs the claimer. The
+        // disputer has its bond and half of the claimer's, and the other half
+        // stays in the copy. The reason is in docs/spec/scripts/KpfTPoint.md.
         if (kind >= 5 && kind != 10) {
-            // A point of an entry, or of a draw, that nobody answered: the prices of a leg that enters, and of a
-            // shard's rows where it draws, are the claimer's to show (a market nobody prices would else let a leg
-            // in at any price, or count a row as equity at any price, for a bond that comes back: reviews 38 and
-            // 45). The statement is ended; the disputer has its bond and half of the claimer's, and the other half
-            // stays in this script's copy.
             int half = bond / 2;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
@@ -154,6 +183,11 @@ contract KpfTPoint(int init_version) {
             int self = this.activeInputIndex;
             require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + bond - half);
         } else {
+            // Both bonds back. A kind 10 is two parties' trade, so a price of
+            // it that nobody answers ends it at nobody's cost. With a committee
+            // that answers, whoever wants it to stand answers. The disputer is
+            // paid its bond at the last output, and the claimer at the one
+            // before.
             require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
             require(tx.outputs[m].value >= bond);
@@ -163,18 +197,24 @@ contract KpfTPoint(int init_version) {
         goesOn();
     }
 
-    // A dispute that landed after the last time to dispute (the statement's time, its lateness and a dispute
-    // period; a script cannot hold a transaction to "no later than", so the landing is read here): anyone
-    // dismisses it at once. The statement stands again; the disputer's bond is lost, a quarter to the claimer (the
-    // last output), a quarter to whoever dismissed it (the one before), half to this script's copy.
     entry dismiss(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point, byte[32] rkey) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The dispute. The object holds the change with the point disputed by
+        // dkey.
         byte[] rs = slotOf(j, slotLen);
         require(blake2b(i9(POINT_TAG) + p33(changeHash(position, kind, t0, arg, outs, bond, claimer, window, late, held)) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // Too late. The dispute landed after the last time to dispute, which is
+        // the statement's time t0 plus its lateness and a dispute period. A
+        // script cannot hold a transaction to no later than, so the landing is
+        // read here.
         int lateness = late;
         int again = late;
         if (late >= LATE_AGAIN) {
@@ -183,11 +223,19 @@ contract KpfTPoint(int init_version) {
             again = LATE_AGAIN + late;
         }
         require(OpTxInputDaaScore(j) > t0 + lateness + window);
+
+        // The statement stands again. The object goes on as the change with the
+        // mark that it stands again, and it holds the disputer's bond less.
         int v = tx.inputs[j].value;
         require(bond > 0);
         require(v >= bond + bond);
         becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, claimer, window, again, held), v - bond);
-        // (As a right answer pays: a quarter each where a quarter is a payable amount; else half to the claimer.)
+
+        // The lost bond. A quarter is paid to the claimer at the last output
+        // and a quarter to whoever dismissed it at the one before. A quarter
+        // below 0.1 KAS is no payable amount. Then the claimer has half, in one
+        // output, and nobody is paid for dismissing it. The rest stays in the
+        // copy.
         int part = bond / 2;
         int kept = bond - part;
         int m = tx.outputs.length - 1 - 4 * j;
@@ -203,20 +251,24 @@ contract KpfTPoint(int init_version) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
             require(tx.outputs[m].value >= part);
         }
+
+        // The copy keeps the rest. The copy goes on, and it gains the fee and
+        // the part of the bond that is not paid out.
         int self = this.activeInputIndex;
         require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + kept);
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

@@ -1,32 +1,30 @@
 pragma silverscript ^0.1.0;
 
-// A covered account (docs/ARCHITECTURE-CLEARING.md 13): its user's coins and its legs, and nothing of the clearing
-// side: the other side is its shard's books. A leg's entry stays. Three kinds of statement are stated on it
-// (KpfTChange): the user takes coins out (7), legs leave by the user's statement (8), a step of the user's
-// liquidation (9). What is stated: the amount (a take's; a step's fee) and the leg that leaves (0 none, -1 every
-// leg), 8 bytes each; the chain of the leg that leaves alone (blake2b(32 zero bytes + the leg): what its note names
-// it by); then the head (the rate, the tolerance, T and the lines, 8 bytes each: docs 17.8h) and a trace, a row of
-// 256 bytes a leg (the price, six sums, a step's price, sixteen numbers more, two chains; the model is crow.rs):
-//   a_i    the price stated for leg i
-//   G_i    what the legs 1..i gained or lost at the prices stated            (the user's standing is of this net)
-//   W_i    what they are worth
-//   WS_i   what those of them that stay are worth
-//   LS_i   what those that stay have lost, each counted alone                (a gain of a leg that stays is no coin)
-//   GL_i   what those that leave gained or lost
-//   g_i    the chain of the legs up to i          h_i    the chain of those that stay, their entries as they are
-// A dispute names one point (KpfTPoint): 2i - 1 row i (KpfTCRow), 2i the price of row i (KpfTStepPrice), 0 the end
-// (KpfTCEnd). A point nobody answers costs the claimer its bond: the prices are the claimer's to show.
+// KpfTCRow answers a point 2i - 1 of a dispute on a statement of a covered
+// account. The point is row i of the statement's trace, and this script says
+// whether it is right. The trace has a row of 256 bytes for each leg.
 //
-// KpfTCRow: the answer of a point 2i - 1. Row i is right when, for the leg the trace has there (a futures or a
-// token leg), its price is above zero and within the market's limit, a step's second price is within the lower
-// rate of it (any other statement's is the same), a leg of the market of the leg before says that row's prices
-// and a leg of another closes the group (the leg before is shown, and held to the row before's chain), its sums
-// are the sums before with the leg's at those prices (what it gains to the two ends of a move of the rate among
-// them: crow.rs), its
-// second chain is the one before with the leg (or as it is, where the leg leaves), and, where the leg leaves alone,
-// it is the leg the statement names by its chain. A point beyond the trace is of nothing: answered right here.
-//   answer(who, ageb, slotLen, position, kind, t0, said, outs, bond, claimer, window, late, held, dkey,
-//          point, at, rkey, verdict, prev, leg)                                                                 anyone.
+// Entries:
+//   answer(who, ageb, slotLen, position, kind, t0, said, outs, bond, claimer,
+//          window, late, held, dkey, point, at, rkey, verdict, prev, leg, legb)
+//       Anyone answers, and nobody signs. The statement is shown with what it
+//       said (`said`), and the slot holds it as disputed at `point`. The
+//       answer is the verdict at the point `at`, 1 where the row is right and
+//       0 where it is wrong. The row's leg is shown with the chain before it
+//       (`prev`), and so is the leg before it (`legb`). A point beyond the
+//       trace is of nothing, and it is answered right here.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// A row is right when its price is above zero and within the market's limit,
+// and its sums are the sums before with the leg's at those prices. Its second
+// chain is the one before with the leg, or as it is where the leg leaves.
+// Where the leg leaves alone, it is the leg the statement names by its chain.
+//
+// Reads: a statement of a covered account, disputed at a point. The trace and
+// the rest of the rule are in the rationale. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 13, 17.8h.
+// Rationale: docs/spec/scripts/KpfTCRow.md.
 contract KpfTCRow(int init_version) {
     int version = init_version;
 
@@ -37,27 +35,36 @@ contract KpfTCRow(int init_version) {
     int constant FUTURES_TAG = 14;
     int constant SCALE_MAX = 1000000000;
     int constant MARGIN_MAX = 1152921504606846975;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
+    // What starts the state of a statement.
     int constant CHANGE_TAG = 10;
+    // What starts the state of a statement that is disputed.
     int constant POINT_TAG = 11;
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // The lateness of a statement that stands again after a point of it was answered right: it was held to its time
-    // when it was disputed, and is not held to it again.
+    // The lateness of a statement that stands again after a point of it was
+    // answered right. It was held to its time when it was disputed, and it is
+    // not held to it again.
     int constant LATE_AGAIN = 499999999999;
+    // One whole, for a rate in basis points.
     int constant BPS = 10000;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -70,19 +77,25 @@ contract KpfTCRow(int init_version) {
         return rs;
     }
 
+    // The worth of a size n at a price r, for a scale sc. It is n * r / sc,
+    // found in parts.
     function quoteAt(int n, int sc, int r) : int {
         int m = n % sc;
         int q = n / sc;
         return q * r + m * (r / sc) + (m * (r % sc)) / sc;
     }
 
-    // The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its dispute
-    // period begins again; another point of it may be disputed until the last time to dispute; it is not held to
-    // its time again), and the disputer's bond is lost: a quarter to the claimer (the last output), a quarter to
-    // whoever answered (the one before), half to this script's copy (a claimer that answers its own other key's
-    // dispute loses half a bond a round: docs 14.1).
-    // The point is wrong (0): the position again, the disputer's bond back (the output before the last) and half of
-    // the claimer's to whoever answered (the last). The other half of the bond lost stays in this script's copy.
+    // The outputs of an answer. The verdict is 1 where the point is right and
+    // 0 where it is wrong.
+    // Right. The statement stands again, and the disputer's bond is lost. A
+    // quarter goes to the claimer, as the last output, and a quarter to
+    // whoever answered, as the one before. Half stays in this script's copy,
+    // so a claimer that answers the dispute of its own other key loses half a
+    // bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1).
+    // Wrong. The account is as it was before the statement. The disputer's
+    // bond goes back, as the output before the last. Half of the claimer's goes
+    // to whoever answered, as the last. The other half stays in the copy.
+    // Rationale: docs/spec/scripts/KpfTCRow.md.
     function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] claimer, byte[32] dkey, byte[32] rkey) {
         require(verdict == 0 || verdict == 1);
         require(bond > 0);
@@ -99,8 +112,10 @@ contract KpfTCRow(int init_version) {
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond);
             require(m >= tx.inputs.length);
-            // (Two outputs of less than this fit in no transaction: where a quarter is no payable amount the
-            // claimer has half, in one output, and nobody is paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)
+            // Two outputs of less than 0.1 KAS fit in no transaction. Where a
+            // quarter of the bond is less than that, the claimer has half, in
+            // one output, and nobody is paid for the answer
+            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -131,10 +146,14 @@ contract KpfTCRow(int init_version) {
     entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[32] prev, byte[111] leg, byte[] legb) {
         require(version == 1);
         require(int(ageb) >= 0);
+
         int j = int(byte[8](who.slice(0, 8)));
         byte[] rs = slotOf(j, slotLen);
-        // (A statement says two numbers and a chain, then its head, then its rows. An entry, kind 10, says the coins
-        // added, the row and the leg whole, then its head and the place; nothing leaves.)
+
+        // The statement's layout. A statement says two numbers and a chain,
+        // then its head, then its rows. An entry, kind 10, says the coins
+        // added, the row and the leg whole, then its head and the place.
+        // Nothing leaves.
         int at0 = 80;
         int hd = 48;
         int skip = int(byte[8](said.slice(8, 16)));
@@ -145,35 +164,61 @@ contract KpfTCRow(int init_version) {
         }
         require(said.length >= at0);
         byte[] rows = said.slice(at0, said.length);
+
+        // The statement's state. `c0` is its state as it stands, and `c1` is
+        // its state where it stands again.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(claimer) + i9(window);
         byte[32] c0 = blake2b(pre + i9(late) + i9(held));
-        // (A statement that stands again keeps its lateness, beside the mark that it does: the last time to dispute
-        // it is counted from its time by it.)
+        // A statement that stands again keeps its lateness, beside the mark
+        // that it does. The last time to dispute it is counted from its time by
+        // it.
         int again = late;
         if (late < LATE_AGAIN) { again = LATE_AGAIN + late; }
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The dispute. The slot holds the statement as it stands, disputed at
+        // `point`.
         require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-        // The point answered is the one disputed; or any other, where the answer is that it is wrong.
+
+        // The point. The one answered is the one disputed. Any other is
+        // answered only with the verdict that it is wrong.
         require(at == point || verdict == 0);
+
+        // The rows. The trace is whole rows of 256 bytes.
         int n = rows.length / 256;
         require(rows.length == 256 * n);
+
+        // The kind. It is 7 to 10 or 12 to 15. A split (12) has the rows of a
+        // leaving of one leg. A mark (13) names a leg that stays, at the entry
+        // the statement says. Kinds 14 and 15 are a token leg that leaves or is
+        // sold, and it is the leg named.
         require(kind >= 7);
-        // (12, a split: its rows are a leaving's of one leg.)
-        // (13, a mark: the leg named stays, at the entry the statement says.)
-        // (14, 15: a token leg leaves, or is sold: it is the leg named.)
         require(kind <= 10 || kind == 12 || kind == 13 || kind == 14 || kind == 15);
+
+        // One object. The three places name the same input.
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The row. The point 0 is the end, and another script answers it. The
+        // point 2i - 1 is row i.
         require(at >= 1);
         int i = (at + 1) / 2;
+
+        // The verdict. A point beyond the trace is of nothing, and it is
+        // answered right here.
         int ok = 1;
         if (i <= n) {
+            // A point of a row of the trace is odd. The price of a row, the
+            // point 2i, is answered by KpfTStepPrice.
             require(at % 2 == 1);
+
+            // Row i. It is row i of the trace. The row before it is zero for
+            // the first row. The chain two rows before is what the row before's
+            // chain is opened from.
             byte[] z8 = byte[](0 as byte[8]);
             byte[] z32 = z8 + z8 + z8 + z8;
             byte[] row = rows.slice(256 * (i - 1), 256 * i);
             byte[] before = z32 + z32 + z32 + z32 + z32 + z32 + z32 + z32;
-            // (The chain two rows before: what the row before's chain is opened from.)
             byte[] g2 = z32;
             if (i > 1) {
                 before = rows.slice(256 * (i - 2), 256 * (i - 1));
@@ -181,9 +226,11 @@ contract KpfTCRow(int init_version) {
             if (i > 2) {
                 g2 = rows.slice(256 * (i - 3) + 192, 256 * (i - 3) + 224);
             }
-            // The row's chain is opened: a chain before it and a leg that hash to it. Where that chain is not the
-            // row before's, the row is wrong. (A chain of 32 zero bytes is the seed of every chain and of no leg:
-            // a row that carries it is wrong, with no leg shown.)
+
+            // The chain. The row's chain is opened: a chain before it and a leg
+            // hash to it. Where that chain is not the row before's, the row is
+            // wrong. A chain of 32 zero bytes is the seed of every chain and of
+            // no leg, so a row that carries it is wrong, with no leg shown.
             byte[] lg = byte[](leg);
             if (row.slice(192, 224) == z32) {
                 ok = 0;
@@ -191,9 +238,13 @@ contract KpfTCRow(int init_version) {
                 require(blake2b(byte[](prev) + lg) == byte[32](row.slice(192, 224)));
             }
             if (byte[](prev) != before.slice(192, 224)) { ok = 0; }
-            // The leg before, shown: the row before's chain opened from the chain two rows before (asked, not
-            // judged: a false leg shown would make a right row wrong). A leg of its market goes on with its group
-            // and says its two prices; a leg of another closes the group (docs 17.4, 17.8h).
+
+            // The leg before. It is shown, and the row before's chain is opened
+            // from the chain two rows before. It is asked and not judged,
+            // because a false leg shown would make a right row wrong. A leg of
+            // the market of the leg before goes on with its group and says its
+            // two prices. A leg of another market closes the group
+            // (docs/ARCHITECTURE-CLEARING.md, 17.4, 17.8h).
             int same = 0;
             if (i > 1) {
                 if (ok == 1) {
@@ -202,6 +253,11 @@ contract KpfTCRow(int init_version) {
                     if (legb.slice(0, 33) == lg.slice(0, 33)) { same = 1; }
                 }
             }
+
+            // The prices. The row's price is above zero and within the market's
+            // limit. A leg of the market of the leg before says the same two
+            // prices as the row before. The rate and the tolerance of the head
+            // are between zero and one whole.
             int a = int(byte[8](row.slice(0, 8)));
             int q = int(byte[8](row.slice(56, 64)));
             int rate = int(byte[8](said.slice(hd, hd + 8)));
@@ -213,29 +269,42 @@ contract KpfTCRow(int init_version) {
             }
             if (a <= 0) { ok = 0; }
             if (a > int(byte[8](lg.slice(76, 84)))) { ok = 0; }
-            // A futures leg (1 long, 2 short), an option leg (3 a call held, 4 a call written, 5 a put held, 6 a put
-            // written: docs 17.8i), or a token leg (7: docs 16.12): a covered account has no other.
+
+            // The way. A futures leg is 1 long or 2 short. An option leg is 3 a
+            // call held, 4 a call written, 5 a put held or 6 a put written
+            // (docs/ARCHITECTURE-CLEARING.md, 17.8i). A token leg is 7
+            // (docs/ARCHITECTURE-CLEARING.md, 16.12). A covered account has no
+            // other.
             int dir = int(byte[8](lg.slice(94, 102)));
             if (dir < 1 || dir > 7) { ok = 0; }
-            // (The head's lines: a bit a leg, none below nothing.)
+
+            // The head's lines. They are a bit a leg, and none is below
+            // nothing.
             if (int(byte[8](said.slice(hd + 24, hd + 32))) < 0) { ok = 0; }
+
+            // What leaves. Every leg leaves where skip is -1.
             int leaves = 0;
             if (skip == 0 - 1) { leaves = 1; }
             if (skip == i) {
-                // The leg that leaves alone is the one the statement names: its note is of that chain.
+                // The leg that leaves alone is the one the statement names. Its
+                // note is of that chain.
                 leaves = 1;
                 if (blake2b(z32 + lg) != byte[32](said.slice(16, 48))) { ok = 0; }
             }
+
+            // An entry. The last row of an entry is of the leg said, at its
+            // entry. It gains nothing as it enters.
             if (kind == 10) {
                 if (i == n) {
-                    // The last row of an entry is of the leg said, at its entry: it gains nothing as it enters.
                     if (lg != said.slice(16, 127)) { ok = 0; }
                     if (int(byte[8](lg.slice(103, 111))) != a) { ok = 0; }
                 }
             }
+
+            // A token leg. It is named by no statement of the other kinds,
+            // because its tokens leave by kinds of their own, and it enters by
+            // no entry.
             if (dir == 7) {
-                // A token leg is named by no statement of these kinds (its tokens leave by kinds of their own), and
-                // enters by no entry.
                 if (leaves == 1) {
                     if (kind != 14 && kind != 15) { ok = 0; }
                 }
@@ -243,15 +312,19 @@ contract KpfTCRow(int init_version) {
                     if (i == n) { ok = 0; }
                 }
             }
+
+            // Kinds 14 and 15. Tokens leave, or are sold. One leg is named, and
+            // it is a token leg.
             if (kind == 14 || kind == 15) {
-                // (Tokens leave, or are sold: one leg is named, and it is a token leg.)
                 if (skip == 0 - 1) { ok = 0; }
                 if (leaves == 1) {
                     if (dir != 7) { ok = 0; }
                 }
             }
-            // The two ends of a move of the rate from the row's price; a step's price within the lower rate of it,
-            // and of any other statement the row's price.
+
+            // The ends. They are the two ends of a move of the rate from the
+            // row's price. For a step the second price is within the lower rate
+            // of it. For any other statement it is the row's price.
             int lo = 0;
             int up = 0;
             if (ok == 1) {
@@ -271,8 +344,9 @@ contract KpfTCRow(int init_version) {
             if (ok == 1) {
                 int scale = int(byte[8](lg.slice(67, 75)));
                 int size = int(byte[8](lg.slice(85, 93)));
-                // (A token leg adds nothing to what is asked: its worth is counted at its row's price alone, whatever
-                // it is at the ends. Review T13, W9.)
+
+                // A token leg adds nothing to what is asked. Its worth is
+                // counted at its row's price alone, whatever it is at the ends.
                 if (dir == 7) {
                     lo = a;
                     up = a;
@@ -280,7 +354,9 @@ contract KpfTCRow(int init_version) {
                 }
                 int worth = quoteAt(size, scale, a);
                 int d = worth - quoteAt(size, scale, int(byte[8](lg.slice(103, 111))));
-                // (What the leg gains from the row's price to each end, and to the step's price.)
+
+                // What the leg gains from the row's price to each end, and to
+                // the step's price.
                 int dl = quoteAt(size, scale, lo) - worth;
                 int du = quoteAt(size, scale, up) - worth;
                 int mq = quoteAt(size, scale, q) - worth;
@@ -290,8 +366,11 @@ contract KpfTCRow(int init_version) {
                     du = 0 - du;
                     mq = 0 - mq;
                 }
-                // (Its band where it leaves alone: twice the tolerance of its worth. Its entry's part: the tolerance
-                // of its worth. What it gains to the two ends of a move of the tolerance. Docs 17.8i.)
+
+                // Its band where it leaves alone is twice the tolerance of its
+                // worth. Its entry's part is the tolerance of its worth. It
+                // also gains something to the two ends of a move of the
+                // tolerance (docs/ARCHITECTURE-CLEARING.md, 17.8i).
                 int bd = (worth / BPS) * (tol + tol) + ((worth % BPS) * (tol + tol) + BPS - 1) / BPS;
                 int be = (worth / BPS) * tol + ((worth % BPS) * tol + BPS - 1) / BPS;
                 int dt = (a / BPS) * tol + ((a % BPS) * tol + BPS - 1) / BPS;
@@ -307,9 +386,12 @@ contract KpfTCRow(int init_version) {
                     dlb = 0 - dlb;
                     dub = 0 - dub;
                 }
-                // An option leg (docs 17.2, 17.8i). Its 32 bytes say, after the time it entered, its day, its strike
-                // and its premium a unit. What it is worth exercised at a price, to its user: `sg` times the larger
-                // of nothing and `cs` times the worth there less the worth at the strike.
+
+                // An option leg (docs/ARCHITECTURE-CLEARING.md, 17.2, 17.8i).
+                // Its 32 bytes say, after the time it entered, its day, its
+                // strike and its premium a unit. What it is worth exercised at
+                // a price, to its user, is `sg` times the larger of nothing and
+                // `cs` times the worth there less the worth at the strike.
                 int prem = 0;
                 int pod = 0;
                 int nsd = 1;
@@ -318,18 +400,22 @@ contract KpfTCRow(int init_version) {
                     int strike = int(byte[8](lg.slice(50, 58)));
                     int pu = int(byte[8](lg.slice(58, 66)));
                     int day = int(byte[8](lg.slice(42, 50)));
-                    // Wrong, before anything: a strike out of its market's range, a premium below nothing, an
-                    // ended leg (it leaves by the day's transaction), a leaving or a mark that names it (nobody
-                    // exercises before the day), and the leg an entry says where its time is not the statement's or
-                    // its day is within T of it.
+                    // Wrong, before anything. A strike out of its market's
+                    // range, a premium below nothing, and an ended leg are
+                    // wrong. An ended leg leaves by the day's transaction. A
+                    // leaving or a mark that names the leg is wrong, because
+                    // nobody exercises before the day. The leg an entry says is
+                    // wrong where its time is not the statement's or its day is
+                    // within T of it.
                     if (strike <= 0 || strike > int(byte[8](lg.slice(76, 84))) || pu < 0 || pu > int(byte[8](lg.slice(76, 84))) || day <= t0) { ok = 0; }
                     if (leaves == 1) {
                         if (kind == 8 || kind == 13) { ok = 0; }
                     }
                     if (kind == 10) {
                         if (i == n) {
-                            // (The leg that enters: of the statement's time, its day more than T after it. Docs
-                            // 17.8j, 8.)
+                            // The leg that enters is of the statement's time,
+                            // and its day is more than T after it
+                            // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 8).
                             if (lg.slice(34, 42) != byte[](t0 as byte[8])) { ok = 0; }
                             if (day - t0 <= int(byte[8](said.slice(hd + 16, hd + 24)))) { ok = 0; }
                         }
@@ -347,9 +433,11 @@ contract KpfTCRow(int init_version) {
                         if (ve < 0) { ve = 0; }
                         ve = sg * ve;
                         d = va - ve;
-                        // The two sums: exact; a held option whose strike is between the ends, along its line (in
-                        // a step the line of nothing; else the head's bit of its place); within T of its day,
-                        // each no more than nothing.
+                        // The two sums are exact. A held option whose strike is
+                        // between the ends is along its line. In a step the
+                        // line is of nothing, and otherwise it is the head's
+                        // bit of its place. Within T of its day, each is no
+                        // more than nothing.
                         dl = cs * (quoteAt(size, scale, lo) - wk);
                         du = cs * (quoteAt(size, scale, up) - wk);
                         int line = 0;
@@ -383,8 +471,9 @@ contract KpfTCRow(int init_version) {
                             if (du > 0) { du = 0; }
                             if (mq > 0) { mq = 0; }
                         }
-                        // Its entry's part: what it is worth exercised changes by where its entry is a tolerance
-                        // off for the user.
+
+                        // Its entry's part. What it is worth exercised changes
+                        // by where its entry is a tolerance off for the user.
                         int en = int(byte[8](lg.slice(103, 111)));
                         int et = (en / BPS) * tol + ((en % BPS) * tol + BPS - 1) / BPS;
                         int el = en - et;
@@ -396,8 +485,11 @@ contract KpfTCRow(int init_version) {
                         be = sg * el - ve;
                         if (sg * et - ve > be) { be = sg * et - ve; }
                         if (be < 0) { be = 0; }
-                        // The band's ends: what it gains to them (the line of nothing where its strike is between
-                        // them); and its band where it leaves alone: its entry's part and what it loses there.
+
+                        // The band's ends. They are what it gains to them, with
+                        // the line of nothing where its strike is between them.
+                        // Its band where it leaves alone is its entry's part
+                        // and what it loses there.
                         int lb = a - dt;
                         if (lb < 0) { lb = 0; }
                         dlb = cs * (quoteAt(size, scale, lb) - wk);
@@ -414,8 +506,11 @@ contract KpfTCRow(int init_version) {
                             dlb = 0 - va;
                             dub = 0 - va;
                         }
-                        // Its premium; what its leaving pays of it (a holder's, whole; a writer's, less what it
-                        // lost); a held option is not counted among the legs that stay.
+
+                        // Its premium, and what its leaving pays of it. A
+                        // holder's is whole, and a writer's is less what it
+                        // lost. A held option is not counted among the legs
+                        // that stay.
                         prem = quoteAt(size, scale, pu);
                         pod = prem;
                         if (sg == 1) {
@@ -424,18 +519,22 @@ contract KpfTCRow(int init_version) {
                             if (d < 0) { pod = prem + d; }
                             if (pod < 0) { pod = 0; }
                         }
-                        // (An option adds nothing to the legs' worth.)
+                        // An option adds nothing to the legs' worth.
                         wo = 0;
                     }
                 }
-                // (The band of all the legs, the open group's two sums at the tolerance, and how many of the legs
-                // that stay are not held options.)
+
+                // These are the band of all the legs, the open group's two sums
+                // at the tolerance, and how many of the legs that stay are not
+                // held options.
                 int ba = int(byte[8](before.slice(72, 80)));
                 int tdd = int(byte[8](before.slice(168, 176)));
                 int tdu = int(byte[8](before.slice(176, 184)));
                 int ns = int(byte[8](before.slice(184, 192)));
-                // The two sums of the group that is open and R of the groups closed: of all the legs, and of those
-                // that stay. A leg of another market than the leg before's closes the group.
+
+                // The two sums of the group that is open, and R of the groups
+                // closed. They are of all the legs, and of those that stay. A
+                // leg of another market than the leg before's closes the group.
                 int dda = int(byte[8](before.slice(88, 96)));
                 int dua = int(byte[8](before.slice(96, 104)));
                 int rall = int(byte[8](before.slice(104, 112)));
@@ -461,20 +560,26 @@ contract KpfTCRow(int init_version) {
                 int ws = 0;
                 int ls = 0;
                 int gl = 0;
-                // (What the row's first sum takes: what the leg gained or lost; of a mark, see below.)
+
+                // What the row's first sum takes. It is what the leg gained or
+                // lost. Of a mark, see below.
                 int dg = d;
-                // (What the second sum takes: the leg's worth; a token leg's and an option's are not counted there.)
+                // What the second sum takes. It is the leg's worth. A token
+                // leg's and an option's are not counted there.
                 int dw = wo;
                 int tkd = 0;
-                // (The band of a leg that leaves; what it can lose alone; whether it adds to the sums of what stays.)
+                // The band of a leg that leaves, what it can lose alone, and
+                // whether it adds to the sums of what stays.
                 int dbl = 0;
                 int drl = 0;
                 int stays = 0;
                 byte[32] h = byte[32](before.slice(224, 256));
                 if (dir == 7) {
-                    // A token leg that stays: nothing for the legs' worth, for what they gained or for what is
-                    // asked; what it counts, as coins, is its worth at the price stated less its discount (in basis
-                    // points, where a futures leg has its entry), rounded down, and a sompi.
+                    // A token leg that stays adds nothing to the legs' worth,
+                    // to what they gained or to what is asked. What it counts,
+                    // as coins, is its worth at the price stated less its
+                    // discount, rounded down, and a sompi. The discount is in
+                    // basis points, where a futures leg has its entry.
                     int disc = int(byte[8](lg.slice(103, 111)));
                     dg = 0;
                     dw = 0;
@@ -490,9 +595,10 @@ contract KpfTCRow(int init_version) {
                         tkd = (worth / 10000) * (10000 - disc) + ((worth % 10000) * (10000 - disc)) / 10000 + 1;
                     }
                     if (leaves == 1) {
-                        // (The token leg named, kinds 14 and 15: it leaves the chain; its worth whole is the fifth
-                        // sum; and it counts in the sixth only where it is sold, 15: a step is due by the account
-                        // as it stands before the sale.)
+                        // The token leg named, kinds 14 and 15. It leaves the
+                        // chain. Its worth whole is the fifth sum. It counts in
+                        // the sixth only where it is sold, 15, because a step
+                        // is due by the account as it stands before the sale.
                         h = byte[32](before.slice(224, 256));
                         gl = worth;
                         tkd = 0;
@@ -503,11 +609,13 @@ contract KpfTCRow(int init_version) {
                     if (du < dl) { drl = 0 - du; } else { drl = 0 - dl; }
                     if (drl < 0) { drl = 0; }
                     if (kind == 13) {
-                        // A mark: the leg stays, entered from now at the price the statement says where a take
-                        // has its amount. What it gained up to there is what the shard is asked (the fifth
-                        // sum); what it has beyond, unrealized at the price of its row, is the first sum, which
-                        // no other leg of a mark adds to; and its worth is not among the worth of the others,
-                        // so that the end has it apart.
+                        // A mark. The leg stays, entered from now at the price
+                        // the statement says where a take has its amount. What
+                        // it gained up to there is what the shard is asked, the
+                        // fifth sum. What it has beyond, unrealized at the
+                        // price of its row, is the first sum, which no other
+                        // leg of a mark adds to. Its worth is not among the
+                        // worth of the others, so that the end has it apart.
                         int ne = int(byte[8](said.slice(0, 8)));
                         drl = 0;
                         if (ne <= 0 || ne > int(byte[8](lg.slice(76, 84)))) {
@@ -537,20 +645,28 @@ contract KpfTCRow(int init_version) {
                     dus = dus + du;
                     ns = ns + nsd;
                 }
-                // (A held option that leaves is counted in the same number, by 256: an end is not shown the leg.)
+
+                // A held option that leaves is counted in the same number, by
+                // 256, because an end is not shown the leg.
                 if (leaves == 1) {
                     if (dir == 3 || dir == 5) { ns = ns + 256; }
                 }
                 ba = ba + be;
                 tdd = tdd + dlb;
                 tdu = tdu + dub;
-                // The row is the row before with the leg's numbers: today's six sums; then what the legs gain to
-                // the step's price, the bands, the two sums and R twice, what the legs that leave can lose alone;
-                // and the options' numbers as they were (docs 17.8h: nothing, before the option leg).
+
+                // The row is the row before with the leg's numbers. First come
+                // today's six sums. Then come what the legs gain to the step's
+                // price, the bands, the two sums and R twice, and what the legs
+                // that leave can lose alone. The options' numbers stand as they
+                // were (docs/ARCHITECTURE-CLEARING.md, 17.8h). Before the
+                // option leg they are nothing.
                 if (row.slice(8, 56) != byte[]((int(byte[8](before.slice(8, 16))) + dg) as byte[8]) + byte[]((int(byte[8](before.slice(16, 24))) + dw) as byte[8]) + byte[]((int(byte[8](before.slice(24, 32))) + ws) as byte[8]) + byte[]((int(byte[8](before.slice(32, 40))) + ls) as byte[8]) + byte[]((int(byte[8](before.slice(40, 48))) + gl) as byte[8]) + byte[]((int(byte[8](before.slice(48, 56))) + tkd) as byte[8])) { ok = 0; }
                 if (row.slice(64, 144) != byte[]((int(byte[8](before.slice(64, 72))) + mq) as byte[8]) + byte[](ba as byte[8]) + byte[]((int(byte[8](before.slice(80, 88))) + dbl) as byte[8]) + byte[](dda as byte[8]) + byte[](dua as byte[8]) + byte[](rall as byte[8]) + byte[](dds as byte[8]) + byte[](dus as byte[8]) + byte[](rst as byte[8]) + byte[]((int(byte[8](before.slice(136, 144))) + drl) as byte[8])) { ok = 0; }
-                // (The premiums of all the option legs and of those that stay; what the option legs pay of theirs
-                // where they leave, all of them: a step that names one leg may take every leg.)
+
+                // The premiums of all the option legs and of those that stay,
+                // and what the option legs pay of theirs where they leave, all
+                // of them. A step that names one leg may take every leg.
                 int ps = int(byte[8](before.slice(152, 160)));
                 if (stays == 1) { ps = ps + prem; }
                 if (row.slice(144, 168) != byte[]((int(byte[8](before.slice(144, 152))) + prem) as byte[8]) + byte[](ps as byte[8]) + byte[]((int(byte[8](before.slice(160, 168))) + pod) as byte[8])) { ok = 0; }
@@ -562,15 +678,16 @@ contract KpfTCRow(int init_version) {
         ends(j, rs, slotLen, verdict, c1, position, bond, claimer, dkey, rkey);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

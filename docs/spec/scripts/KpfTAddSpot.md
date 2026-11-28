@@ -1,0 +1,73 @@
+# KpfTAddSpot
+
+The reasons behind `contracts/KpfTAddSpot.sil` and `contracts/KpfTVaultPay.sil`. The old headers of
+both scripts opened with the same text. Section numbers are of `docs/ARCHITECTURE-CLEARING.md`.
+
+## Spot tokens as margin
+
+Design 16.12. A token (KCC-20) moves where its owner allows. An owner that is a covenant id
+(scheme 4) allows it wherever an input under that id is spent, and says nothing of where the tokens
+go.
+
+So tokens held for a covered account are owned by the id of a VAULT. A vault is an object under a
+covenant id of its own, born by a genesis output, whose script is the slot every object has. It is
+spent only where a script of the library names it. In every transaction that spends a vault, a
+script of the library pins where the tokens go.
+
+The token's program is no constant in these scripts. A token input of the transaction shows it (its
+redeem script ends its signature script), it is held to the template's hash, and an output's script
+is rebuilt from it.
+
+## The layouts
+
+The vault's state:
+
+```
+blake2b(push8(12) + push8(16) + push(the id its account's objects are under)
+        + push(the token's id) + push(the hash of its program's template)
+        + push8(prefix length) + push8(suffix length) + push(its extension commitment)
+        + push8(the amount))
+```
+
+A token leg:
+
+```
+push(market) push(the vault's id) scale, price limit, the amount, 7, the discount
+market = blake2b(push8(18) + push(the token's id) + push(the template's hash)
+                 + push(the extension commitment)): no token is priced as another.
+```
+
+A token's state, 112 bytes, between the program's prefix and suffix:
+
+```
+push8(amount) push(owner) push1(owner scheme) push1(borrow scheme) push(borrow guard)
+push(extension commitment)
+```
+
+## KpfTAddSpot
+
+Tokens enter a covered account. There is no statement, because more margin is safe at once. The
+user and the shard's owner sign. The owner signs for the amount and the discount, and by it that
+its shard takes this token.
+
+One transaction: the account with the token leg appended (a leg more counted; six at the most; it
+owes nothing), the vault born here, and the tokens owned by that id with the vault's amount and
+borrowing off. The vault's id is read of its output and recomputed as the id of a genesis of that
+one output: it is new, and nothing else is under it.
+
+The discount is at least the liquidation fee's rate and the tolerance twice. It is done at will, by
+the account's own time, which it writes.
+
+## KpfTVaultPay
+
+A ticket is paid. A ticket (KpfTCTok writes it where a token leg leaves its account or is sold) is
+a note under the account's id:
+
+```
+blake2b(push8(12) + push8(14) + push(the chain of the leg alone) + push(a key))
+```
+
+Anyone pays it, with the vault the leg names, the ticket (an input under the id the vault says: an
+object of another id that says the same is no ticket), and the vault's tokens (owned by the vault's
+id, of its amount). The tokens go to the ticket's key, whole, owned by that key. Nothing goes on
+under the vault's id: the vault ends, and the ticket is spent.

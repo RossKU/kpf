@@ -1,31 +1,42 @@
 pragma silverscript ^0.1.0;
 
-// A bid as an object (docs/ARCHITECTURE-CLEARING.md 15.14): coins that wait for an account. A bid stands under the
-// registry's id (it is opened through an anchor, as an account is), holds its coins, and says: the shard's id, the
-// bidder's key, a template (the hash of an account's terms, the market of its leg, the leg's scale and its
-// price's limit), the way of the leg it takes (1 long, 2 short), a price a unit, the units it still takes, the
-// most coins a unit an account may hold, and the least an account must be worth a unit at the price. Its hash:
-// the note's tag, the shard's id, the kind 25, and those. An account of one futures leg of that description is
-// handed to the bidder's key by its user's signature alone (the bid is the bidder's leave: review 55, N11), and
-// its user is paid what the account is worth at the bid's price: its coins and what the leg gained there. No
-// price is read. The shard is not shown.
-//   open(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, v)   through an anchor: the anchor
-//                                                                again, and the bid, holding v.
-//   fill(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax, floor, f, s)
-//                                                                the account at who[0], the bid at who[1]; the
-//                                                                account's user signs (s); f: an input that landed
-//                                                                at or after the account's time.
-//   off(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, s)    the bidder signs: the bid is spent.
-//   part(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax, floor, units, f, s)
-//                                                                as fill, of whole units of the account, fewer
-//                                                                than all: the part, with its coins in the units'
-//                                                                proportion, goes to the bidder; the rest stays.
+// KpfTBid is a bid as an object: coins that wait for an account. It stands
+// under the registry's id, is opened through an anchor and holds its coins. No
+// price is read, and the shard is not shown. The bidder does not sign a fill,
+// as the bid is its leave.
+// Its state is blake2b of the note's tag 12, the shard's id, the kind 25 and:
+//   - the bidder's key
+//   - the template: the hash of the terms, the leg's market, scale and limit
+//   - the way of the leg it takes (1 long, 2 short) and a price a unit
+//   - left, the units it still takes
+//   - cmax, the most coins a unit an account may hold
+//   - floor, the least an account must be worth a unit at the price
+//
+// Entries:
+//   open(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, v)
+//       No signature is asked. The anchor is written again, and the bid.
+//   fill(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax,
+//        floor, f, s)
+//       The user signs (s). The account is at who[0] and the bid at who[1].
+//       An input f landed at or after the account's time. The account goes to
+//       the bidder, and the user is paid.
+//   off(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, s)
+//       The bidder signs (s). The bid is spent, and nothing is written.
+//   part(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax,
+//        floor, units, f, s)
+//       As fill, for whole units and fewer than all. The rest stays its user's.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: a covered account and a bid. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 15.14.
 contract KpfTBid(int init_version) {
     int version = init_version;
 
     int constant SIDE_A = 1;
     int constant SIDE_B = 2;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant NOTE_TAG = 12;
@@ -33,20 +44,24 @@ contract KpfTBid(int init_version) {
     int constant NOTE_BID = 25;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
-    // still an output a block takes.
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -59,6 +74,8 @@ contract KpfTBid(int init_version) {
         return rs;
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -68,6 +85,7 @@ contract KpfTBid(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
+    // A signature of the whole transaction by `key`.
     function signedBy(sig s, byte[] key) {
         byte[] sb = byte[](s);
         require(sb.length == 65);
@@ -75,13 +93,17 @@ contract KpfTBid(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
+    // The script of the slot `rs` with the state hash `h` in place of its own.
     function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
         return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
     }
 
-    // A covered account as it stands, which owes its shard nothing (docs 16.18), at the place `j`; and the time
-    // it writes: the later of its own and of a lateness after its output landed, an input `f` having landed at
-    // or after its own.
+    // Opens the covered account at input j and holds it to its slot's state. It
+    // owes its shard nothing (docs/ARCHITECTURE-CLEARING.md, 16.18). Its
+    // clearing party's key is not zero, so it is an account and not a shard. An
+    // input f landed at or after the time the account next allows an action at
+    // will. Returns the time the account writes next. It is the later of the
+    // account's own and a lateness after its output landed.
     function timeOf(byte[] rs, byte[32] fixed, byte[] mv, int j, int f) : int {
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(mv.slice(76, 84) == byte[](0 as byte[8]));
@@ -95,8 +117,9 @@ contract KpfTBid(int init_version) {
         return wt;
     }
 
-    // An account of one leg as `mv` and `lg` say it, with other units and coins, the key `kb` (a push of 32 bytes)
-    // and the time `wt`: its state's hash.
+    // The state hash of the account of one leg `lg` and moving part `mv`, with
+    // the units, the coins, the key `kb` (a push of 32 bytes) and the time `wt`
+    // in place of theirs.
     function partOf(byte[] tb, byte[] lg, byte[] mv, int units, int coins, byte[] kb, int wt) : byte[32] {
         byte[] z8 = byte[](0 as byte[8]);
         return blake2b(p33(blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg.slice(0, 85) + byte[](units as byte[8]) + lg.slice(93, 111))))) + kb + mv.slice(33, 67) + byte[](coins as byte[8]) + mv.slice(75, 85) + byte[](wt as byte[8]) + mv.slice(93, 171));
@@ -105,12 +128,20 @@ contract KpfTBid(int init_version) {
     entry open(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, int v) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The anchor. The slot at j is an anchor of the registry. Its state is
+        // the hash of a push of the number 7.
         byte[] rs = slotOf(j, slotLen);
-        // (Through an anchor of the registry: the anchor goes on as it is, and one object more stands under its id.)
         require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(7)));
+
+        // The fields. The way is 1 or 2, and the price and the units left are
+        // above 0. The price, the units, cmax and floor are at most MARGIN_MAX,
+        // and cmax and floor are not negative.
         require(way == 1 || way == 2);
         require(price > 0);
         require(price <= MARGIN_MAX);
@@ -120,15 +151,24 @@ contract KpfTBid(int init_version) {
         require(cmax <= MARGIN_MAX);
         require(floor >= 0);
         require(floor <= MARGIN_MAX);
+
+        // Two outputs. The anchor is the one object of its id spent here, and
+        // two stay under its id.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 2);
         int o0 = OpCovOutputIdx(id, 0);
         int o1 = OpCovOutputIdx(id, 1);
+
+        // The bid. Its state names the shard, the kind 25 and the fields shown.
+        // v is what it holds, as whoever opens it says, and it is at least
+        // twice a note's least.
         require(tx.outputs[o0].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)), slotLen));
-        // (What it holds, as whoever opens it says: twice a note's least at the least.)
         require(v >= 2 * NOTE_MIN);
         require(tx.outputs[o0].value >= v);
+
+        // The anchor again. It keeps its script and holds at least what it
+        // held.
         require(tx.outputs[o1].scriptPubKey == tx.inputs[j].scriptPubKey);
         require(tx.outputs[o1].value >= tx.inputs[j].value);
         goesOn();
@@ -137,25 +177,39 @@ contract KpfTBid(int init_version) {
     entry fill(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // Two objects. The first place names the account and the second names
+        // the bid. The third repeats the second.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
         require(n != j);
+
+        // The slots. The account's slot and the bid's slot are shown, with the
+        // account's moving part and its one leg.
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(n, slotLen);
         byte[] mv = byte[](moving);
         byte[] lg = byte[](leg);
         byte[] z8 = byte[](0 as byte[8]);
-        // The account as it stands: of one leg, the one shown (its chain is of that leg alone).
+
+        // The account. It is held to its slot's state with the one leg shown,
+        // so its chain is of that leg alone. It has one leg.
         byte[32] fixed = blake2b(byte[](terms) + p33(blake2b(z8 + z8 + z8 + z8 + lg)));
         int wt = timeOf(rs, fixed, mv, j, f);
         require(int(byte[8](mv.slice(121, 129))) == 1);
-        // The bid, under the account's id, of the account's shard and of its leg's template.
+
+        // The bid. It is under the account's id, and the account and the bid
+        // are the two inputs of that id. Its state is the bid of the account's
+        // shard and of its leg's template.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
         require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
-        // The leg: a futures leg of the bid's way, of no more units than the bid still takes.
+
+        // The leg. It is a futures leg of the bid's way, of no more units than
+        // the bid still takes. The bid's price is at most the leg's price
+        // limit.
         require(way == 1 || way == 2);
         require(int(byte[8](lg.slice(94, 102))) == way);
         int size = int(byte[8](lg.slice(85, 93)));
@@ -166,29 +220,51 @@ contract KpfTBid(int init_version) {
         require(sc > 0);
         require(price > 0);
         require(price <= int(byte[8](lg.slice(76, 84))));
-        // What it is worth at the bid's price: its coins, and what the leg gained there.
+
+        // The coins. The account's output holds the coins its state says, so
+        // that what is paid for is there.
         int coins = int(byte[8](mv.slice(67, 75)));
-        // (The account's output holds the coins its state says: what is paid for is there. Review T21, Z1.)
         require(tx.inputs[j].value >= coins);
+
+        // What it is worth. At the bid's price the account is worth its coins
+        // and what the leg gained there. For a long that is the units' worth at
+        // the price less their worth at the entry, and for a short it is the
+        // other way.
         int wp = (size / sc) * price + (size % sc) * (price / sc) + ((size % sc) * (price % sc)) / sc;
         int we = (size / sc) * xe + (size % sc) * (xe / sc) + ((size % sc) * (xe % sc)) / sc;
         int pay = coins + wp - we;
         if (way == 2) { pay = coins + we - wp; }
+
+        // The bounds. The coins are at most the units' worth at cmax. What is
+        // paid is at least the units' worth at floor and a note's least. It is
+        // at most what the bid holds above a note's least.
         require(coins <= (size / sc) * cmax + (size % sc) * (cmax / sc) + ((size % sc) * (cmax % sc)) / sc);
         require(pay >= (size / sc) * floor + (size % sc) * (floor / sc) + ((size % sc) * (floor % sc)) / sc);
         require(pay >= NOTE_MIN);
         require(pay <= tx.inputs[n].value - NOTE_MIN);
+
+        // Who signs. The account's user signs.
         signedBy(s, mv.slice(1, 33));
+
+        // Two outputs. The account and the bid both stay under the id.
         require(OpCovOutputCount(id) == 2);
         int c0 = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
-        // The account, in the bidder's hands: nothing else of it changed but its time.
+
+        // The account, in the bidder's hands. The bidder's key is in the user's
+        // place, its time is wt, and nothing else of it changes. It holds at
+        // least what it held.
         require(tx.outputs[c0].scriptPubKey == spkOf(rs, blake2b(p33(fixed) + mv.slice(0, 1) + byte[](key) + mv.slice(33, 85) + byte[](wt as byte[8]) + mv.slice(93, 171)), slotLen));
         require(tx.outputs[c0].value >= tx.inputs[j].value);
-        // The bid again: the units less, holding what it held less what is paid.
+
+        // The bid again. Its units left are fewer by the leg's size, and it
+        // holds what it held less what is paid.
         require(tx.outputs[c1].scriptPubKey == spkOf(ns, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left - size) + i9(cmax) + i9(floor)), slotLen));
         require(tx.outputs[c1].value >= tx.inputs[n].value - pay);
-        // The user is paid at the place of the account from the end (as every script pays).
+
+        // The payment. The user's key is paid what the account is worth, at the
+        // place of the account counted from the end, as every script pays. One
+        // output is not two payments.
         int m = tx.outputs.length - 1 - 4 * j;
         require(m >= tx.inputs.length);
         require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
@@ -199,18 +275,32 @@ contract KpfTBid(int init_version) {
     entry part(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int units, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // Two objects. The first place names the account and the second names
+        // the bid. The third repeats the second.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
         require(n != j);
+
+        // The slots. The account's slot and the bid's slot are shown, with the
+        // terms, the moving part and the leg.
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(n, slotLen);
         byte[] mv = byte[](moving);
         byte[] lg = byte[](leg);
         byte[] tb = byte[](terms);
         byte[] z8 = byte[](0 as byte[8]);
+
+        // The account. It is held to its slot's state with the one leg shown.
+        // It has one leg.
         int wt = timeOf(rs, blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg))), mv, j, f);
         require(int(byte[8](mv.slice(121, 129))) == 1);
+
+        // The bid. It is under the account's id, and the account and the bid
+        // are the two inputs of that id. Its state is the bid of the account's
+        // shard and of its leg's template. The way is 1 or 2, and the leg is of
+        // it.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
@@ -218,7 +308,11 @@ contract KpfTBid(int init_version) {
         require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
         require(way == 1 || way == 2);
         require(int(byte[8](lg.slice(94, 102))) == way);
-        // Whole units, fewer than all the account has (all of it is handed over by `fill`), no more than are left.
+
+        // Whole units. The units are above 0, fewer than the leg has and a
+        // multiple of its scale. All of it is handed over by `fill`. They are
+        // at most the units the bid has left, and the bid's price is at most
+        // the leg's price limit.
         int size = int(byte[8](lg.slice(85, 93)));
         int sc = int(byte[8](lg.slice(67, 75)));
         int xe = int(byte[8](lg.slice(103, 111)));
@@ -229,13 +323,21 @@ contract KpfTBid(int init_version) {
         require(units <= left);
         require(price > 0);
         require(price <= int(byte[8](lg.slice(76, 84))));
-        // The coins of the part, in the units' proportion, rounded down; and what the part is worth at the price.
+
+        // The coins of the part. The account's output holds the coins its state
+        // says, so that what is paid for is there. The part's coins are in the
+        // units' proportion, rounded down. The part and the rest each hold at
+        // least a note's least.
         int coins = int(byte[8](mv.slice(67, 75)));
-        // (The account's output holds the coins its state says: what is paid for is there. Review T21, Z1.)
         require(tx.inputs[j].value >= coins);
         int c1 = (coins / size) * units + ((coins % size) * units) / size;
         require(c1 >= NOTE_MIN);
         require(coins - c1 >= NOTE_MIN);
+
+        // What is paid. The part is worth its coins and what its units gained
+        // at the bid's price. The part's coins are at most the units' worth at
+        // cmax. What is paid is at least the units' worth at floor and a note's
+        // least. It is at most what the bid holds above a note's least.
         int u = units / sc;
         int pay = c1 + u * price - u * xe;
         if (way == 2) { pay = c1 + u * xe - u * price; }
@@ -243,17 +345,36 @@ contract KpfTBid(int init_version) {
         require(pay >= u * floor);
         require(pay >= NOTE_MIN);
         require(pay <= tx.inputs[n].value - NOTE_MIN);
+
+        // Who signs. The account's user signs.
         signedBy(s, mv.slice(1, 33));
+
+        // Three outputs. The account and the bid are spent, and three stay
+        // under the id.
         require(OpCovOutputCount(id) == 3);
         int c0 = OpCovOutputIdx(id, 0);
         int c1o = OpCovOutputIdx(id, 1);
         int c2 = OpCovOutputIdx(id, 2);
+
+        // The part. It is the account of the part's units and coins, with the
+        // bidder's key in the user's place. It holds at least the part's coins.
         require(tx.outputs[c0].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, units, c1, mv.slice(0, 1) + byte[](key), wt), slotLen));
         require(tx.outputs[c0].value >= c1);
+
+        // The rest. It is the account of the other units and coins, in the
+        // user's hands. It holds at least what the account held less the part's
+        // coins.
         require(tx.outputs[c1o].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt), slotLen));
         require(tx.outputs[c1o].value >= tx.inputs[j].value - c1);
+
+        // The bid again. It takes the units that remain after the part, and it
+        // holds what it held less what is paid.
         require(tx.outputs[c2].scriptPubKey == spkOf(ns, blake2b(bh + i9(left - units) + i9(cmax) + i9(floor)), slotLen));
         require(tx.outputs[c2].value >= tx.inputs[n].value - pay);
+
+        // The payment. The user's key is paid what the part is worth, at the
+        // place of the account counted from the end, as every script pays. One
+        // output is not two payments.
         int m = tx.outputs.length - 1 - 4 * j;
         require(m >= tx.inputs.length);
         require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
@@ -264,27 +385,38 @@ contract KpfTBid(int init_version) {
     entry off(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int n = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The bid. Its state is built from the shard's push and the fields
+        // shown.
         byte[] ns = slotOf(n, slotLen);
         require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
+
+        // Who signs. The bidder signs, with the key of the bid.
         signedBy(s, byte[](key));
+
+        // The end. The bid is the one object of its id here, and none stays
+        // under it.
         byte[32] id = OpInputCovenantId(n);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 0);
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

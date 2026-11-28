@@ -1,29 +1,45 @@
 pragma silverscript ^0.1.0;
 
-// KpfTChangeLate: a stated change that landed before the time it prices at, or more than the position's lateness
-// after it, ends (KpfTChange): the position again; half of the bond to whoever ends it, and half stays in this
-// script's copy. (A statement is of a time: one that waits for the price to turn before it lands is not a
-// statement of now. And the bond is not whoever ends it's whole: a claimer that stated a time ahead and ended it
-// by a key of its own had the object out of everybody's hands for two fees. Review 58, F105.)
-//   late(who, ageb, slotLen, position, kind, t0, arg, outs, bond, claimer, window, late, ender)    anyone.
+// KpfTChangeLate ends a stated change (KpfTChange) that landed before the time
+// it prices at, or more than the position's lateness after it. The position is
+// again. Half of the bond goes to whoever ends it, and half stays in this
+// script's copy. A statement is of a time, and one that waits for the price to
+// turn before it lands is not a statement of its time. Whoever ends it is paid
+// half and not all, because a claimer could else state a time ahead, end the
+// statement by a key of its own, and keep the object out of everybody's hands
+// for two fees.
+//
+// Entries:
+//   late(who, ageb, slotLen, position, kind, t0, arg, outs, bond, claimer,
+//        window, late, held, ender)
+//       Anyone, and nobody signs. The object is the position again, holding the
+//       bond less. The ender is paid half of the bond.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// State: a stated change, as KpfTChange writes it.
+// Design: as KpfTChange.
 contract KpfTChangeLate(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
-    // The object named at place 0 of `who` (and at the other two places): its script, shown at the end of its
-    // signature script.
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -36,15 +52,18 @@ contract KpfTChangeLate(int init_version) {
         return rs;
     }
 
-    // A stated change: the position it is of, its kind, the time its statement prices at, the hash of what the kind
-    // states, the hash of what the position becomes, the bond, who stated it, and the position's dispute period and
-    // lateness as they were (so that no later script is shown the position), and what the object held when it was
-    // stated (an answer counts from that: what the object holds since is anybody's to add to).
+    // The state of an object that holds a stated change. It binds the position,
+    // the kind, the time t0, the hash of what the kind states, the hash of what
+    // the position becomes, the bond and the claimer. It binds the position's
+    // dispute period and lateness, so that no later script is shown the
+    // position. It binds `held`, what the object held when it was stated, and
+    // an answer counts from that, because anybody may add to the object later.
     function changeHash(byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held) : byte[32] {
         return blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(claimer) + i9(window) + i9(late) + i9(held));
     }
 
-    // The single output of the object's id: its own script with another state's hash, holding at least v.
+    // The object's id has one input and one output. The output has the
+    // object's own script with the state hash h, and holds at least v.
     function becomes(int j, byte[] rs, int slotLen, byte[32] h, int v) {
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
@@ -54,6 +73,8 @@ contract KpfTChangeLate(int init_version) {
         require(tx.outputs[c].value >= v);
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -65,18 +86,32 @@ contract KpfTChangeLate(int init_version) {
 
     entry late(byte[24] who, byte[8] ageb, int slotLen, byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] ender) {
         require(version == 1);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The statement. The object holds the stated change that the arguments
+        // name.
         byte[] rs = slotOf(j, slotLen);
         require(changeHash(position, kind, t0, arg, outs, bond, claimer, window, late, held) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // Out of time. The statement landed before its time t0, or more than
+        // the position's lateness after it.
         int landed = OpTxInputDaaScore(j);
         require(landed >= 0);
         require(landed < t0 || landed - t0 > late);
+
+        // The position again. The object is the position, holding the bond
+        // less.
         int v = tx.inputs[j].value;
         require(bond > 0);
         require(v >= bond);
         becomes(j, rs, slotLen, position, v - bond);
+
+        // The ender. Whoever ends it is paid half of the bond, at the last
+        // output.
         int half = bond / 2;
         if (half > 0) {
             int m = tx.outputs.length - 1 - 4 * j;
@@ -84,6 +119,9 @@ contract KpfTChangeLate(int init_version) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
             require(tx.outputs[m].value >= half);
         }
+
+        // The copy keeps the rest. The copy goes on, and it gains the fee and
+        // the part of the bond that is not paid out.
         require(int(ageb) >= 0);
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -93,15 +131,16 @@ contract KpfTChangeLate(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

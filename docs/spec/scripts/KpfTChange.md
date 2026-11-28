@@ -1,0 +1,76 @@
+# KpfTChange
+
+The text of the comments of `contracts/KpfTChange.sil` that were longer than a few lines, as they
+stood before the comments were rewritten to `contracts/README.md`.
+
+## The kinds
+
+The kinds a statement can be of: each has scripts that answer its dispute.
+
+- 1: a take on a position (KpfTTake).
+- 2: a take on an account of any number of legs, answered a point at a time (KpfTPoint,
+  KpfTStepRow, KpfTStepPrice, KpfTStepEnd).
+- 3: a step of a liquidation of an account.
+- 4: a leg that leaves an account by its party's own statement (the same, and KpfTStepLiq).
+- 5: a draw from a shard by its owner (KpfTShardEnd, KpfTShardPrice, KpfTDrawNote).
+- 7 to 9: a covered account's own (a take, a leaving, a step of a liquidation: KpfTCRow, KpfTCEnd).
+- 11: a call, stated on a shard by anyone.
+- 12: a covered account made two (docs 16.2).
+- 13: a leg of a covered account marked at a price (docs 16.3).
+- 14 and 15: tokens leave a covered account, or are sold in a step (docs 16.12).
+
+Kind 10, a leg that enters a covered account, is stated by KpfTEnterS alone. Kind 6 is no kind any
+more.
+
+## The bond
+
+A call (kind 11) is stated on a shard by anyone: its bond is the shard's, no more than a hundred
+times the terms' least fee of a keeper, and no less than a note's least (a shard that holds nothing
+is called still). The cap where it is a number: terms of a fee beyond anything cap nothing (review
+54, F91).
+
+A draw's bond is a KAS at the least: what a round of a draw that is not the rule's costs its owner
+is half of it, and no age holds a draw (a third party makes a shard's output young at will) (review
+56, F101).
+
+Where no age can be asked the bond is the price. A statement that is not the rule's, disputed and
+answered wrong by its maker's other key, gives the object back for half a bond, and keeps it from
+everybody meanwhile: a draw has a bond of a KAS at the least, a call and a covered account's
+statements of a note's least. Reviews 54 and 56: F88, F100, F101. And half of such a bond is an
+amount a transaction pays: F102.
+
+A sale's bond is no less than a hundredth of what it pays: one that is never applied holds the
+account meanwhile (review 63, F111).
+
+## The pot of a covered account
+
+A covered account's own kinds: its second number is what it owes its shard, no coin of its pot. And
+of an account that owes, a step and a sale are stated, and nothing else (docs 16.18).
+
+## Lateness
+
+A lateness of the mark of a statement that stands again, or more, is no lateness: a statement with
+one would be read as standing again and applied at once (review 50, F79).
+
+## What is shown
+
+What is stated and what the position becomes are shown as they are and hashed here: whoever watches
+reads them on the chain (a statement that could not be checked could only be disputed blind). What
+is stated has its kind's length, so that the kind's answer can open it: four numbers for a take on a
+position (which a covered account is not); three numbers, 92 bytes of the leg that leaves and rows
+of 112 bytes on an account. A shard is the object of 171 bytes with no second key: it takes a draw,
+and no other kind (a take or a leg's leaving stated on one would have an end and no row anybody
+could open).
+
+A draw and a call say a trace: 184 bytes and 56 a price of its list, four at the most (docs 17.8b).
+With dated rows after the four, the head's leaf first: one byte, a count, 80 bytes a row,
+sixty-four at the most; the list's count as it is written (docs 17.8j, 6).
+
+A row is 112 bytes; of a covered account 256, after a head of 80 (docs 17.8h, 17.8i). A covered
+account's own kinds say two numbers and a chain before their rows.
+
+## The flags of `outs`
+
+Their flags are those the settlement knows: the first the object as it goes on (0) or a payment (1),
+the others payments (1) or notes to a shard (2: objects under the same id). A flag the settlement
+took for a payment and no reader knew was a statement nobody saw.

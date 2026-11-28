@@ -1,20 +1,33 @@
 pragma silverscript ^0.1.0;
 
-// Legs made one (docs/ARCHITECTURE-CLEARING.md 15.15): two futures legs of a covered account that are the same in
-// market, scale, limit and way become one, by the account's user, at will. The units are summed; the entry is the
-// price at which the sum is worth what the two were worth at theirs, rounded against the user (for a long the
-// least such price, for a short the greatest); the leg's time is the later of the two. The coins, the other legs
-// and the shard are as they were, and the shard is not shown: its rows count the same units, and what its legs
-// were entered at reads, once the leg has left, lower by the rounding and never higher.
-//   merge(who, ageb, slotLen, terms, legs, moving, ia, ib, entry, f, s)   the legs at ia < ib; `entry` the merged
-//                                                               leg's, which the script holds to the rounding;
-//                                                               the user signs (s).
+// KpfTLegMerge makes two futures legs of a covered account one. The legs are
+// the same in market, scale, limit and way, and the account's user does it at
+// will. The units are summed. The entry is the price at which the sum is worth
+// what the two legs are worth at their own entries, rounded against the user.
+// That is the least such price for a long and the greatest for a short. The
+// leg's time is the later of the two. The coins, the other legs and the shard
+// stay as they are.
+// The shard is not shown. Its rows count the same units. The entry prices of
+// its legs read lower by the rounding after the leg has left, never higher.
+//
+// Entries:
+//   merge(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f, s)
+//       The user signs (s). The legs at ia < ib of the legs shown are merged.
+//       `ep` is the merged leg's entry, which the script holds to the
+//       rounding. An input f landed at or after the account's time. The account
+//       is written again with one leg fewer.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: a covered account. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 15.15.
 contract KpfTLegMerge(int init_version) {
     int version = init_version;
 
     int constant SIDE_A = 1;
     int constant SIDE_B = 2;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant NOTE_TAG = 12;
@@ -22,20 +35,24 @@ contract KpfTLegMerge(int init_version) {
     int constant NOTE_OFFER = 24;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
-    // still an output a block takes.
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -48,6 +65,8 @@ contract KpfTLegMerge(int init_version) {
         return rs;
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -57,6 +76,7 @@ contract KpfTLegMerge(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
+    // A signature of the whole transaction by `key`.
     function signedBy(sig s, byte[] key) {
         byte[] sb = byte[](s);
         require(sb.length == 65);
@@ -64,13 +84,17 @@ contract KpfTLegMerge(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
+    // The script of the slot `rs` with the state hash `h` in place of its own.
     function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
         return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
     }
 
-    // A covered account as it stands, which owes its shard nothing (docs 16.18), at the place `j`; and the time
-    // it writes: the later of its own and of a lateness after its output landed, an input `f` having landed at
-    // or after its own.
+    // Opens the covered account at input j and holds it to its slot's state. It
+    // owes its shard nothing (docs/ARCHITECTURE-CLEARING.md, 16.18). Its
+    // clearing party's key is not zero, so it is an account and not a shard. An
+    // input f landed at or after the time the account next allows an action at
+    // will. Returns the time the account writes next. It is the later of the
+    // account's own and a lateness after its output landed.
     function timeOf(byte[] rs, byte[32] fixed, byte[] mv, int j, int f) : int {
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(mv.slice(76, 84) == byte[](0 as byte[8]));
@@ -87,9 +111,15 @@ contract KpfTLegMerge(int init_version) {
     entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, byte[171] moving, int ia, int ib, int ep, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The legs shown. The account has between two and six legs, and the
+        // legs shown are all of them, 111 bytes each. `ia` and `ib` name two of
+        // them, the first before the second.
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
@@ -102,7 +132,10 @@ contract KpfTLegMerge(int init_version) {
         require(ib < count);
         byte[] la = legs.slice(111 * ia, 111 * ia + 111);
         byte[] lb = legs.slice(111 * ib, 111 * ib + 111);
-        // The same market, scale, limit and way: futures legs.
+
+        // The pair. The two legs are the same in market, scale, limit and way.
+        // The way is 1 or 2, so they are futures legs. The scale and the limit
+        // are above 0.
         require(la.slice(0, 33) == lb.slice(0, 33));
         require(la.slice(66, 84) == lb.slice(66, 84));
         require(la.slice(93, 102) == lb.slice(93, 102));
@@ -116,13 +149,21 @@ contract KpfTLegMerge(int init_version) {
         int eb = int(byte[8](lb.slice(103, 111)));
         require(sc > 0);
         require(lim > 0);
+
+        // The bounds. The merged size is held to the bound a leg that enters is
+        // held to, so that what it is worth at its limit is computed. The entry
+        // is above 0 and at most the limit.
         int size = sa + sb;
-        // (The bound a leg that enters is held to: what it is worth at its limit is computed.)
         require(size <= MARGIN_MAX);
         require(size / sc <= MARGIN_MAX / lim - 1);
         require(ep > 0);
         require(ep <= lim);
-        // What the two were worth at their entries; and the sum at the ep said, held to the rounding.
+
+        // The entry. `w` is what the two legs are worth at their entries, and
+        // `we` what the sum is worth at `ep`. For a long, `we` is at least `w`
+        // and one less than `ep` is worth less than `w`, so `ep` is the least
+        // such price. For a short it is the other way, and `ep` is the
+        // greatest.
         int w = (sa / sc) * ea + (sa % sc) * (ea / sc) + ((sa % sc) * (ea % sc)) / sc + (sb / sc) * eb + (sb % sc) * (eb / sc) + ((sb % sc) * (eb % sc)) / sc;
         int we = (size / sc) * ep + (size % sc) * (ep / sc) + ((size % sc) * (ep % sc)) / sc;
         if (way == 1) {
@@ -134,12 +175,17 @@ contract KpfTLegMerge(int init_version) {
             require(we <= w);
             require((size / sc) * hi + (size % sc) * (hi / sc) + ((size % sc) * (hi % sc)) / sc > w);
         }
-        // The leg's time: the later of the two.
+
+        // The merged leg. It has the first leg's fields, with the later of the
+        // two times, the two sizes summed and the entry `ep`.
         int tm = int(byte[8](la.slice(34, 42)));
         int tk = int(byte[8](lb.slice(34, 42)));
         if (tk > tm) { tm = tk; }
         byte[] lm = la.slice(0, 34) + byte[](tm as byte[8]) + la.slice(42, 85) + byte[](size as byte[8]) + la.slice(93, 103) + byte[](ep as byte[8]);
-        // The chain of the legs as they stand, and of the legs after: the merged one where the first was.
+
+        // The chains. `g` is the chain of the legs as they stand, and `g2` the
+        // chain of the legs after. The merged leg stands in the first leg's
+        // place, and the second is left out.
         byte[] z8 = byte[](0 as byte[8]);
         byte[32] g = byte[32](z8 + z8 + z8 + z8);
         byte[32] g2 = byte[32](z8 + z8 + z8 + z8);
@@ -151,26 +197,39 @@ contract KpfTLegMerge(int init_version) {
                 if (x != ia && x != ib) { g2 = blake2b(byte[](g2) + lx); }
             }
         }
+
+        // The account. It is held to its slot's state with the chain `g`, so
+        // the legs shown are its legs.
         int wt = timeOf(rs, blake2b(tb + p33(g)), mv, j, f);
+
+        // Who signs. The account's user signs.
         signedBy(s, mv.slice(1, 33));
+
+        // One output. The account is the one object of its id spent here, and
+        // one stays under its id.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
+
+        // The account again. Its chain is `g2`, its time is wt and its count of
+        // legs is one less. Nothing else of it changes. It holds at least what
+        // it held.
         require(tx.outputs[c].scriptPubKey == spkOf(rs, blake2b(p33(blake2b(tb + p33(g2))) + mv.slice(0, 85) + byte[](wt as byte[8]) + mv.slice(93, 121) + byte[]((count - 1) as byte[8]) + mv.slice(129, 171)), slotLen));
         require(tx.outputs[c].value >= tx.inputs[j].value);
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

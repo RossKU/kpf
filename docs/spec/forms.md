@@ -34,7 +34,7 @@ A number is 8 bytes after `0x08`.
 | Object | `fixed` |
 |---|---|
 | A covered account | `blake2b(terms(90) + push(root))`. `root` is the chain of its legs, 32 zero bytes with no leg |
-| A shard | `blake2b(terms(90) + push(blake2b(rows)))`. `rows` is four rows of 102 bytes |
+| A shard | `blake2b(terms(90) + push(blake2b(rows)))`. `rows` is four rows of 105 bytes |
 
 A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 
@@ -48,8 +48,9 @@ A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 | 93..102 | the way: 1 long, 2 short, 3 to 6 an option, 7 a token |
 | 102..111 | the entry price |
 
-A row of a shard is 102 bytes: `push(market)`, `push(committee)`, the scale, the price limit,
-the net and the gross.
+A row of a shard is 105 bytes: `push(market)`, `push(committee)`, the scale, the price limit,
+the clearing party's net units, the sum of the legs' sizes, and what the legs were entered at
+(kept in a row with a day; nothing in a futures row).
 
 ## A note
 

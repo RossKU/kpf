@@ -1,22 +1,38 @@
 pragma silverscript ^0.1.0;
 
-// What a covered account owes its shard (docs/ARCHITECTURE-CLEARING.md 16.18). An account that holds token legs is
-// not taken whole where its coins do not pay what a leg lost: the leg leaves, and the account owes the rest, a
-// number where a position has side B's margin (bytes 76 to 84 of its moving part). While it owes it does nothing
-// but be stepped, have a token leg sold (KpfTCTok: what the claimer pays goes to the shard first), or be paid for:
-//   pay: anyone pays what an account owes, all of it or a KAS or more of it: the account owes that much less, and
-//     a note to its shard holds the coins:
-//       blake2b(push8(12) + push(sid) + push8(15) + push8(the amount))
-//     which holds a note's least and the amount. (The same note a sale writes.)
-//   apply: anyone applies such a note to its shard: the shard holds what the note's output holds above a note's
-//     least, and no more than the note says. Called or not: under a call it is what the claims are paid from.
-// KpfTOwed:
-//   pay(who, ageb, slotLen, fixed, moving, amount)                          anyone.
-//   apply(who, ageb, slotLen, terms, rowsHash, moving, amount)              anyone.
+// KpfTOwed pays what a covered account owes its shard, and applies that
+// payment to the shard.
+//
+// An account that holds token legs is not taken whole where its coins do not
+// pay what a leg lost. The leg leaves, and the account owes the rest. The debt
+// is a number where a position has side B's margin, bytes 76 to 84 of the
+// moving part. While it owes, the account does nothing but be stepped, have a
+// token leg sold (KpfTCTok, where what the claimer pays goes to the shard
+// first), or be paid for.
+//
+// Entries:
+//   pay(who, ageb, slotLen, fixed, moving, amount)
+//       Anyone pays. The account owes that much less, and a note to its shard
+//       holds the coins. The amount is all of what it owes, or a KAS or more.
+//       The note's state is
+//       blake2b(push8(12) + push(sid) + push8(15) + push8(amount)).
+//       It holds a note's least and the amount. A sale writes the same note.
+//   apply(who, ageb, slotLen, terms, rowsHash, moving, amount)
+//       Anyone applies such a note to its shard. The shard holds what the
+//       note's output holds above a note's least, and no more than the note
+//       says. The shard may be called or not. Under a call it is what the
+//       claims are paid from.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: a covered account (pay), a shard and a note (apply).
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 16.18.
 contract KpfTOwed(int init_version) {
     int version = init_version;
 
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant NOTE_TAG = 12;
@@ -27,20 +43,24 @@ contract KpfTOwed(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
-    // still an output a block takes.
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -53,6 +73,8 @@ contract KpfTOwed(int init_version) {
         return rs;
     }
 
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
     function goesOn() {
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
@@ -65,21 +87,34 @@ contract KpfTOwed(int init_version) {
     entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, int amount) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The account. Its state is the one the slot carries.
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
-        // An account (a shard has no second key), that owes.
+
+        // An account that owes. It has a second key, since a shard has none,
+        // and it owes more than nothing.
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         require(mv.slice(34, 66) != z32);
         int owes = int(byte[8](mv.slice(76, 84)));
         require(owes > 0);
+
+        // The amount. It is more than nothing and no more than the account
+        // owes. It is all of that, or a KAS or more. A payment of a sompi a
+        // block would keep the account from every sale.
         require(amount > 0);
         require(amount <= owes);
-        // (All of it, or a KAS or more: a payment of a sompi a block would keep the account from every sale.)
         require(amount == owes || amount >= 100000000);
+
+        // The outputs. The account is written again, owing less by the amount.
+        // A note to its shard stands beside it, and it holds a note's least and
+        // the amount.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 2);
@@ -89,31 +124,49 @@ contract KpfTOwed(int init_version) {
         require(tx.outputs[c].value >= tx.inputs[j].value);
         require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(15) + i9(amount))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c1].value >= NOTE_MIN + amount);
+
+        // The copy goes on.
         goesOn();
     }
 
     entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] rowsHash, byte[171] moving, int amount) {
         require(version == 1);
         require(int(ageb) >= 0);
+
+        // Two objects. The shard is at input j and the note at input n. Two of
+        // the three places name the note.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
         require(n != j);
+
+        // The slots. Each object is the slot at its input. The terms and the
+        // moving part are shown.
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(n, slotLen);
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
-        // The shard (an object with no second key).
+
+        // The shard. Its state is the one its slot carries, and it has no
+        // second key.
         require(blake2b(p33(blake2b(tb + p33(rowsHash))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         require(mv.slice(34, 66) == z32);
+
+        // The note. It is the note of this amount to this shard, of kind 15.
         require(amount > 0);
         require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(15) + i9(amount)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
-        // (What the note's output holds above a note's least, and no more than the note says.)
+
+        // The coins. The shard holds what the note's output holds above a
+        // note's least, and no more than the note says.
         int more = tx.inputs[n].value - NOTE_MIN;
         if (more < 0) { more = 0; }
         if (more > amount) { more = amount; }
         int held = int(byte[8](mv.slice(67, 75))) + more;
+
+        // The shard goes on. The shard and the note are of one id, and the two
+        // are spent. The shard is written again, holding the coins, and its
+        // output holds them besides what it held.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
@@ -121,18 +174,21 @@ contract KpfTOwed(int init_version) {
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(rowsHash))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value + more);
+
+        // The copy goes on.
         goesOn();
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

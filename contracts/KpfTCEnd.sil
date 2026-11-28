@@ -1,83 +1,74 @@
 pragma silverscript ^0.1.0;
 
-// A covered account (docs/ARCHITECTURE-CLEARING.md 13): its user's coins and its legs, and nothing of the clearing
-// side: the other side is its shard's books. A leg's entry stays. Three kinds of statement are stated on it
-// (KpfTChange): the user takes coins out (7), legs leave by the user's statement (8), a step of the user's
-// liquidation (9). What is stated: the amount (a take's; a step's fee) and the leg that leaves (0 none, -1 every
-// leg), 8 bytes each; the chain of the leg that leaves alone (blake2b(32 zero bytes + the leg): what its note names
-// it by); then a trace, a row of 120 bytes a leg (the price, six sums, two chains):
-//   a_i    the price stated for leg i
-//   G_i    what the legs 1..i gained or lost at the prices stated            (the user's standing is of this net)
-//   W_i    what they are worth
-//   WS_i   what those of them that stay are worth
-//   LS_i   what those that stay have lost, each counted alone                (a gain of a leg that stays is no coin)
-//   GL_i   what those that leave gained or lost
-//   g_i    the chain of the legs up to i          h_i    the chain of those that stay, their entries as they are
-// A dispute names one point (KpfTPoint): 2i - 1 row i (KpfTCRow), 2i the price of row i (KpfTStepPrice), 0 the end
-// (KpfTCEnd). A point nobody answers costs the claimer its bond: the prices are the claimer's to show.
+// KpfTCEnd answers the point 0 of a dispute on a statement of a covered
+// account. The point 0 is the end of the statement, and this script says
+// whether the end is right. The statement is a take (7), a leaving (8) or a
+// step (9), with a trace of one row of 256 bytes for each leg.
 //
-// KpfTCEnd: the answer of the point 0. The end is right when the last row's chain is the account's legs', the
-// account has nothing of a second party's, and by the last row's sums (m: the user's coins less a note's least,
-// which stays with the user whatever happens and is no coin of the account's in any test; up: the maintenance
-// rate and the tolerance; the band: twice the tolerance of what the legs that leave are worth; R: what the legs can
-// lose by a move of `up`, legs of one market next to one another counted together, of all the legs and of those that
-// stay, the last group closed here: docs 17.4, 17.8h). The statement's head (the rate, the tolerance, T) is held to
-// the terms and the account's times.
-// The account's moving part has, where a position has its asks, the legs counted and the time before which its
-// user states nothing again. A take and a leaving are stated at or after that time, and write their own time and
-// twice the longest a statement lives; a step is held to no time and writes none (docs 14.2).
-//   7, a take (the user's key; no leg leaves): the coins that stay are at R and at LS. (Of an account of
-//      no leg: stated with no row.) outs: the account with the amount less; the amount to the user.
-//   8, a leaving (the user's key). Of every leg (-1): the account ends. Of one leg that gained: the coins are at
-//      R of what stays and at LS. Of one that lost: the coins pay what it lost, and with G they are at R of what
-//      stays (the level of an entry). (The account's only leg leaving alone leaves an account of no leg.)
-//   9, a step (anyone; the fee is stated): due by the prices its rows say, each within the lower rate of its row's:
-//      the coins and what a step would leave of G and of what the legs gain to those prices (less the band where
-//      it is above nothing) are below nothing. The leg named lost: it leaves alone where the account lacks less
-//      without it (R and what it has, before and after) and the coins pay it, its fee no more than the coins hold
-//      beyond what it lost and what the legs that stay lost together (review 47); an account that holds tokens
-//      is not taken whole: the leg leaves alone, owing what the coins do not pay. The leg named gained: wrong
-//      where a leg that stays lost; else it leaves alone where the account lacks less after it (or holds
-//      tokens). Else every leg leaves; the fee of that is of what is asked (R by the fee's rate over the rate),
-//      and its band the tolerance of what the legs are worth (the entries') and R by the tolerance over the
-//      rate (the leaving's): reviews T13, W3, and T14, O1; of what is left when the loss is paid.
-// Where one leg leaves: the account without it (the second chain), its coins less what the leg lost and the fee;
-// the fee to the claimer; and the note that the leg left: what the shard is asked (what it gained beyond the band;
-// below zero what it lost, and the note holds those coins).
-// Where every leg leaves: G >= 0, the shard is asked G beyond the band; G < 0, the coins pay what was lost as far
-// as they go, a note's least staying with the user. Then the fee, of what is left. outs: what the account held,
-// less those, to the user; the fee; the note, of the account's own chain.
-//   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond, claimer, window, late, held, dkey,
-//          point, at, rkey, verdict)                                                                           anyone.
+// Entries:
+//   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
+//          bond, claimer, window, late, held, dkey, point, at, rkey, verdict)
+//       Anyone answers, and nobody signs. The account is shown, and the slot
+//       holds the statement as disputed at `point`. The point `at` is 0. The
+//       verdict is 1 where the end is right and 0 where it is wrong. `outs`
+//       is the hash of what the statement pays when it is applied.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// The end is right when the last row's chain is the account's legs', the
+// account has nothing of a second party's, and the last row's sums pass the
+// test of the kind. The head of the statement is held to the terms and to the
+// account's times.
+// A take (7) and a leaving (8) are the user's. A step (9) is anyone's, and its
+// fee is stated. A take and a leaving are stated at or after the account's
+// time, and write their own time and twice the longest a statement lives. A
+// step is held to no time and writes none.
+//
+// Reads: a statement of a covered account, disputed at the point 0.
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 13, 14.2, 17.4, 17.8h.
+// Rationale: docs/spec/scripts/KpfTCEnd.md.
 contract KpfTCEnd(int init_version) {
     int version = init_version;
 
     int constant SIDE_A = 1;
     int constant SIDE_B = 2;
+    // One whole, for a rate in basis points.
     int constant BPS = 10000;
+    // Where the terms hold the maintenance rate.
     int constant MMR_AT = 10;
+    // Where the terms hold the tolerance.
     int constant G_AT = 19;
+    // Where the terms hold the liquidation fee's rate.
     int constant LIQFEE_AT = 28;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
+    // What starts the state of a statement.
     int constant CHANGE_TAG = 10;
+    // What starts the state of a statement that is disputed.
     int constant POINT_TAG = 11;
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // The lateness of a statement that stands again after a point of it was answered right: it was held to its time
-    // when it was disputed, and is not held to it again.
+    // The lateness of a statement that stands again after a point of it was
+    // answered right. It was held to its time when it was disputed, and it is
+    // not held to it again.
     int constant LATE_AGAIN = 499999999999;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -90,13 +81,17 @@ contract KpfTCEnd(int init_version) {
         return rs;
     }
 
-    // The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its dispute
-    // period begins again; another point of it may be disputed until the last time to dispute; it is not held to
-    // its time again), and the disputer's bond is lost: a quarter to the claimer (the last output), a quarter to
-    // whoever answered (the one before), half to this script's copy (a claimer that answers its own other key's
-    // dispute loses half a bond a round: docs 14.1).
-    // The point is wrong (0): the position again, the disputer's bond back (the output before the last) and half of
-    // the claimer's to whoever answered (the last). The other half of the bond lost stays in this script's copy.
+    // The outputs of an answer. The verdict is 1 where the point is right and
+    // 0 where it is wrong.
+    // Right. The statement stands again, and the disputer's bond is lost. A
+    // quarter goes to the claimer, as the last output, and a quarter to
+    // whoever answered, as the one before. Half stays in this script's copy,
+    // so a claimer that answers the dispute of its own other key loses half a
+    // bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1).
+    // Wrong. The account is as it was before the statement. The disputer's
+    // bond goes back, as the output before the last. Half of the claimer's goes
+    // to whoever answered, as the last. The other half stays in the copy.
+    // Rationale: docs/spec/scripts/KpfTCRow.md.
     function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] claimer, byte[32] dkey, byte[32] rkey) {
         require(verdict == 0 || verdict == 1);
         require(bond > 0);
@@ -113,8 +108,10 @@ contract KpfTCEnd(int init_version) {
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond);
             require(m >= tx.inputs.length);
-            // (Two outputs of less than this fit in no transaction: where a quarter is no payable amount the
-            // claimer has half, in one output, and nobody is paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)
+            // Two outputs of less than 0.1 KAS fit in no transaction. Where a
+            // quarter of the bond is less than that, the claimer has half, in
+            // one output, and nobody is paid for the answer
+            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -143,33 +140,60 @@ contract KpfTCEnd(int init_version) {
     }
 
     entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[171] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+        // The account. Its position is the hash of its terms, its root, which
+        // is the chain of its legs, and its moving part.
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
         byte[32] position = blake2b(p33(blake2b(tb + p33(root))) + mv);
         require(version == 1);
         require(int(ageb) >= 0);
+
         int j = int(byte[8](who.slice(0, 8)));
         byte[] rs = slotOf(j, slotLen);
+
+        // The statement's layout. It says the amount, the leg that leaves and
+        // the chain of that leg alone, then its head, then its rows.
         require(said.length >= 80);
         int amount = int(byte[8](said.slice(0, 8)));
         int skip = int(byte[8](said.slice(8, 16)));
         byte[] rows = said.slice(80, said.length);
+
+        // The statement's state. `c0` is its state as it stands, and `c1` is
+        // its state where it stands again.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(claimer) + i9(window);
         byte[32] c0 = blake2b(pre + i9(late) + i9(held));
-        // (A statement that stands again keeps its lateness, beside the mark that it does: the last time to dispute
-        // it is counted from its time by it.)
+        // A statement that stands again keeps its lateness, beside the mark
+        // that it does. The last time to dispute it is counted from its time by
+        // it.
         int again = late;
         if (late < LATE_AGAIN) { again = LATE_AGAIN + late; }
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The dispute. The slot holds the statement as it stands, disputed at
+        // `point`.
         require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The point. The one answered is the one disputed. Any other is
+        // answered only with the verdict that it is wrong.
         require(at == point || verdict == 0);
+
+        // The rows. The trace is whole rows of 256 bytes.
         int n = rows.length / 256;
         require(rows.length == 256 * n);
+
+        // The end. The point answered is 0, the end of the statement.
         require(at == 0);
+
+        // One object. The three places name the same input.
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The kind. It is a take (7), a leaving (8) or a step (9).
         require(kind >= 7);
         require(kind <= 9);
+
+        // The last row. A trace of no row has a row of zeros. Its sums are G
+        // (`gain`), W (`w`), WS (`ws`), LS (`ls`) and GL (`gl`).
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         byte[] row = z32 + z32 + z32 + z32 + z32 + z32 + z32 + z32;
         if (n >= 1) {
@@ -182,36 +206,53 @@ contract KpfTCEnd(int init_version) {
         int gl = int(byte[8](row.slice(40, 48)));
         int ok = 1;
         if (n < 1) {
-            // (An account of no leg takes a take, stated with no row.)
+            // An account of no leg takes a take, stated with no row.
             if (kind != 7) { ok = 0; }
         }
+
+        // The row's chain and sums. Its chain is the account's legs'. W, WS and
+        // LS are not below nothing, and WS is no more than W.
         if (byte[32](row.slice(192, 224)) != root) { ok = 0; }
         if (w < 0) { ok = 0; }
         if (ws < 0) { ok = 0; }
         if (ws > w) { ok = 0; }
         if (ls < 0) { ok = 0; }
-        // (What the token legs that stay count, as coins: docs 16.12.)
+
+        // The tokens. What the token legs that stay count, as coins, is not
+        // below nothing (docs/ARCHITECTURE-CLEARING.md, 16.12).
         int tk = int(byte[8](row.slice(48, 56)));
         if (tk < 0) { ok = 0; }
-        // The user's coins, and nothing of a second party's. A note's least of them is no coin of the account's:
-        // it stays with the user where every leg leaves (`m` is the coins less it).
+
+        // The coins. They are the user's coins, and nothing of a second
+        // party's. A note's least of them is no coin of the account's, because
+        // it stays with the user where every leg leaves. `m` is the coins less
+        // it.
         int coins = int(byte[8](mv.slice(67, 75)));
         int m = coins - NOTE_MIN;
-        // (What the account owes its shard, where a position has side B's margin: docs 16.18. An account that owes
-        // takes a step, and nothing else of these kinds.)
+
+        // What is owed. The account owes its shard where a position has side
+        // B's margin (docs/ARCHITECTURE-CLEARING.md, 16.18). An account that
+        // owes takes a step, and nothing else of these kinds.
         int owes = int(byte[8](mv.slice(76, 84)));
         if (owes < 0) { ok = 0; }
         if (owes != 0) {
             if (kind != 9) { ok = 0; }
         }
+
+        // The terms. The tolerance is `g`, and `up` is the maintenance rate and
+        // the tolerance.
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
         int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
-        // The head of the statement (docs 17.8h): the rate, the tolerance and T that its rows computed with are the
-        // terms' and the account's, or the end is wrong.
+
+        // The head of the statement (docs/ARCHITECTURE-CLEARING.md, 17.8h). The
+        // rate, the tolerance and T that its rows computed with are the terms'
+        // and the account's, or the end is wrong.
         if (int(byte[8](said.slice(48, 56))) != up) { ok = 0; }
         if (int(byte[8](said.slice(56, 64))) != g) { ok = 0; }
         if (int(byte[8](said.slice(64, 72))) != 2 * (int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))))) { ok = 0; }
-        // What is asked: R of the groups that are closed, and of the last what the larger of its two sums lost.
+
+        // What is asked. It is R of the groups that are closed, and of the last
+        // what the larger of its two sums lost.
         int rall = int(byte[8](row.slice(104, 112)));
         if (0 - int(byte[8](row.slice(88, 96))) > 0 - int(byte[8](row.slice(96, 104)))) {
             if (int(byte[8](row.slice(88, 96))) < 0) { rall = rall - int(byte[8](row.slice(88, 96))); }
@@ -224,26 +265,34 @@ contract KpfTCEnd(int init_version) {
         } else {
             if (int(byte[8](row.slice(120, 128))) < 0) { rst = rst - int(byte[8](row.slice(120, 128))); }
         }
-        // The band of every leg leaving (docs 17.8i): each leg's entry's part and what the groups that are closed
-        // lose by a move of the tolerance, the row's ninth number; and of the open group what the larger of its two
-        // sums at the tolerance lost.
+
+        // The band of every leg leaving (docs/ARCHITECTURE-CLEARING.md, 17.8i).
+        // It is each leg's entry's part and what the groups that are closed
+        // lose by a move of the tolerance, the row's ninth number. Of the open
+        // group it is what the larger of its two sums at the tolerance lost.
         int band = int(byte[8](row.slice(72, 80)));
         if (0 - int(byte[8](row.slice(168, 176))) > 0 - int(byte[8](row.slice(176, 184)))) {
             if (int(byte[8](row.slice(168, 176))) < 0) { band = band - int(byte[8](row.slice(168, 176))); }
         } else {
             if (int(byte[8](row.slice(176, 184))) < 0) { band = band - int(byte[8](row.slice(176, 184))); }
         }
-        // The premiums of all the option legs and of those that stay; what the option legs that leave pay of theirs;
-        // what the legs that leave can lose, each alone; how many legs that stay are not held options and, by 256,
-        // how many held options leave (docs 17.8i).
+
+        // The premiums of all the option legs and of those that stay. What the
+        // option legs that leave pay of theirs. What the legs that leave can
+        // lose, each alone. How many legs that stay are not held options and,
+        // by 256, how many held options leave (docs/ARCHITECTURE-CLEARING.md,
+        // 17.8i).
         int pa = int(byte[8](row.slice(144, 152)));
         int ps = int(byte[8](row.slice(152, 160)));
         int po = int(byte[8](row.slice(160, 168)));
         int ns = int(byte[8](row.slice(184, 192)));
         if (pa < 0 || ps < 0 || ps > pa || po < 0 || ns < 0) { ok = 0; }
-        // Where a position has its asks: the legs counted, and the time before which the user states nothing
-        // again. A statement of the user's writes its own time and twice the longest a statement lives (the
-        // lateness and two dispute periods): between two of them the account is free for a step.
+
+        // The times. Where a position has its asks, the account has the legs
+        // counted and the time before which the user states nothing again. A
+        // statement of the user's writes its own time and twice the longest a
+        // statement lives, the lateness and two dispute periods. Between two of
+        // them the account is free for a step.
         int count = int(byte[8](mv.slice(121, 129)));
         int quiet = int(byte[8](mv.slice(130, 138)));
         int next = t0 + 2 * (int(byte[8](mv.slice(94, 102))) + 2 * int(byte[8](mv.slice(103, 111))));
@@ -252,27 +301,40 @@ contract KpfTCEnd(int init_version) {
             if (t0 < quiet) { ok = 0; }
             when = next;
         }
+
+        // What is due. It is what the statement pays when it is applied, and
+        // `outs` is its hash.
         byte[] due = byte[](0x00);
         if (kind == 7) {
+            // A take. It is the user's, no leg leaves, and the amount is more
+            // than nothing.
             if (skip != 0) { ok = 0; }
             if (byte[](claimer) != mv.slice(1, 33)) { ok = 0; }
             if (amount <= 0) { ok = 0; }
             if (ok == 1) {
-                // (No more than the coins: what a token leg counts leaves no coin that is not there.)
+                // No more than the coins. What a token leg counts leaves no
+                // coin that is not there.
                 if (m - amount < 0) { ok = 0; }
                 if (m - amount + tk < rall + pa + ls) { ok = 0; }
-                // (Tokens stand for no premium: the coins hold the premiums. Review T15, Y1.)
+                // Tokens stand for no premium. The coins hold the premiums.
                 if (m - amount < pa) { ok = 0; }
             }
+
+            // The take's payment. The account again with the amount less, and
+            // the amount to the user.
             if (ok == 1) {
                 due = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + p33(root))) + mv.slice(0, 67) + byte[]((coins - amount) as byte[8]) + mv.slice(75, 130) + byte[](when as byte[8]) + mv.slice(138, 171))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](claimer) + byte[](amount as byte[8]);
             }
         } else {
+            // The leg named. Skip is -1 for every leg, or the place of one leg
+            // of the trace.
             int all = 0;
             if (skip == 0 - 1) { all = 1; }
             if (skip == 0) { ok = 0; }
             if (skip < 0 - 1) { ok = 0; }
             if (skip > n) { ok = 0; }
+
+            // Who states it. A leaving is the user's. A step names one leg.
             if (kind == 8) {
                 if (byte[](claimer) != mv.slice(1, 33)) { ok = 0; }
             } else {
@@ -280,20 +342,28 @@ contract KpfTCEnd(int init_version) {
             }
             int fee = 0;
             int owing = 0;
-            // (Of the premiums the legs that leave pay: what the coins pay, and what is set against what they gained.)
+
+            // Of the premiums the legs that leave pay, what the coins pay and
+            // what is set against what they gained.
             int prem = 0;
             int sof = 0;
-            // (What the leg named pays of its premium where it leaves alone: an option's premium is PA less PS; a
-            // holder's whole (a held option that leaves is counted in NS by 256), a writer's less what it lost.)
+            // What the leg named pays of its premium where it leaves alone. An
+            // option's premium is PA less PS. A holder's is whole, and a
+            // writer's is less what it lost. A held option that leaves is
+            // counted in NS by 256.
             int pol = 0;
-            // (What the coins do not pay of it: with no token held the leg does not leave alone then, review T15, Y3;
-            // beside tokens the account owes it, Y1.)
+            // What the coins do not pay of it. With no token held the leg does
+            // not leave alone then. Beside tokens the account owes it.
             int shp = 0;
             int setoff = 0;
             int wl = 0;
             int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
             if (ok == 1) {
                 wl = w - ws;
+                // A leaving. Of every leg (-1) the account ends, and nothing is
+                // held to a test here. Of one leg that gained, the coins are at
+                // R of what stays and at LS. Of one that lost, the coins pay
+                // what it lost, and with G they are at R of what stays.
                 if (kind == 8) {
                     if (all == 0) {
                         if (gl >= 0) {
@@ -301,33 +371,43 @@ contract KpfTCEnd(int init_version) {
                             if (m < ps) { ok = 0; }
                         } else {
                             if (m + gl < 0) { ok = 0; }
-                            // (What stays is at the level of an entry: without the leg it may be asked more.
-                            // docs 17.4, N65.)
+                            // What stays is at the level of an entry. Without
+                            // the leg it may be asked more
+                            // (docs/ARCHITECTURE-CLEARING.md, 17.4).
                             if (m + gain + tk < rst + ps) { ok = 0; }
                             if (m + gl < ps) { ok = 0; }
                         }
                     }
                 } else {
-                    // Due by the prices the rows say (each within the lower rate of its row's): what a step would
-                    // leave the account is below nothing. What the legs gained to those prices counts less the
-                    // band where it is above nothing, and no less than nothing (docs 17.8g, D).
-                    // (The band of every leg leaving: the entries' part, the tolerance of what the legs are worth
-                    // (each entered at a price of its own statement); and the leaving's part, the tolerance of the
-                    // net: R by the tolerance over the rate. Review T13, W3; review T14, O1.)
+                    // Due. A step is due by the prices its rows say, each
+                    // within the lower rate of its row's. What a step would
+                    // leave the account is below nothing. What the legs gained
+                    // to those prices counts less the band where it is above
+                    // nothing, and no less than nothing
+                    // (docs/ARCHITECTURE-CLEARING.md, 17.8g).
+
+                    // The band of every leg leaving. It is the entries' part,
+                    // the tolerance of what the legs are worth, each entered at
+                    // a price of its own statement. And it is the leaving's
+                    // part, the tolerance of the net, which is R by the
+                    // tolerance over the rate.
                     int sx = gain + int(byte[8](row.slice(64, 72)));
                     if (sx >= 0) {
                         sx = sx - band;
                         if (sx < 0) { sx = 0; }
                     }
-                    // (Due: below the premiums.)
+
+                    // Due is below the premiums.
                     if (m + tk - owes + sx >= pa) { ok = 0; }
                 }
             }
             if (ok == 1) {
                 if (kind == 9) {
                     if (all == 0) {
-                        // The fee of the leg named: of its worth; of an option (it adds nothing to the legs' worth),
-                        // of what it can lose alone and its premium, by the fee's rate over the rate.
+                        // The fee of the leg named is of its worth. Of an
+                        // option, which adds nothing to the legs' worth, it is
+                        // of what it can lose alone and its premium, by the
+                        // fee's rate over the rate.
                         fee = (wl / BPS) * liq + ((wl % BPS) * liq) / BPS;
                         if (wl == 0) {
                             fee = int(byte[8](row.slice(136, 144))) + pa - ps;
@@ -341,15 +421,21 @@ contract KpfTCEnd(int init_version) {
                             }
                         }
                         if (ns >= 256 && ns % 256 != 0 && tk == 0) {
-                            // A held option is named alone only where every leg that stays is a held option
-                            // (review T12, E13): else every leg leaves. (Not beside tokens: an account that holds
-                            // them is not taken whole, and the option leaves alone. Review T15, Y2.)
+                            // A held option is named alone only where every leg
+                            // that stays is a held option. Else every leg
+                            // leaves. Beside tokens an option leaves alone,
+                            // because an account that holds them is not taken
+                            // whole.
                             all = 1;
                         } else if (gl < 0) {
-                            // The leg named lost: the coins pay what it lost, then of its premium what they can;
-                            // it leaves alone where the account lacks less after it than before (docs 17.4;
-                            // counted before the fee), its fee no more than the coins hold beyond those, what
-                            // the legs that stay lost together and the premiums that stay.
+                            // The leg named lost. The coins pay what it lost,
+                            // then of its premium what they can. It leaves
+                            // alone where the account lacks less after it than
+                            // before, counted before the fee
+                            // (docs/ARCHITECTURE-CLEARING.md, 17.4). Its fee is
+                            // no more than the coins hold beyond those, what
+                            // the legs that stay lost together and the premiums
+                            // that stay.
                             prem = m + gl;
                             if (prem < 0) { prem = 0; }
                             if (prem > pol) { prem = pol; }
@@ -363,20 +449,26 @@ contract KpfTCEnd(int init_version) {
                             if (af < 0) { af = 0; }
                             shp = pol - prem;
                             if (tk != 0) {
-                                // (An account that holds tokens is not taken whole: the leg named leaves alone,
-                                // and the account owes what the coins do not pay. docs 16.18; review T13, W1.)
+                                // An account that holds tokens is not taken
+                                // whole. The leg named leaves alone, and the
+                                // account owes what the coins do not pay
+                                // (docs/ARCHITECTURE-CLEARING.md, 16.18).
                                 if (m + gl < 0 || shp > 0) { owing = 1; }
                             } else if (af >= bf || m + gl < 0 || shp > 0) {
-                                // (The account does not lack less without the leg, or the coins do not pay it,
-                                // or its premium.)
+                                // The account does not lack less without the
+                                // leg, or the coins do not pay it, or its
+                                // premium.
                                 all = 1;
                             }
                         } else {
-                            // The leg named gained: only where no leg that stays has lost (each alone: review
-                            // T14, O2). Its premium is set against what it gained beyond its band, and the coins
-                            // pay the rest of it. An account that holds tokens is not taken whole; with none, it
-                            // leaves alone where the account lacks less after it and the coins hold the premiums
-                            // that stay (O3), and else every leg leaves.
+                            // The leg named gained. This is right only where no
+                            // leg that stays has lost, each alone. Its premium
+                            // is set against what it gained beyond its band,
+                            // and the coins pay the rest of it. An account that
+                            // holds tokens is not taken whole. With none, it
+                            // leaves alone where the account lacks less after
+                            // it and the coins hold the premiums that stay, and
+                            // else every leg leaves.
                             if (ls != 0) { ok = 0; }
                             sof = gl - int(byte[8](row.slice(80, 88)));
                             if (sof < 0) { sof = 0; }
@@ -399,14 +491,16 @@ contract KpfTCEnd(int init_version) {
                         }
                     }
                     if (all == 1) {
-                        // (The fee of a step of every leg is of what is asked, R and the premiums, by the fee's
-                        // rate over the rate.)
+                        // The fee of a step of every leg is of what is asked, R
+                        // and the premiums, by the fee's rate over the rate.
                         fee = 0;
                         if (up > 0) { fee = ((rall + pa) / up) * liq + (((rall + pa) % up) * liq) / up; }
                     }
                 }
             }
-            // (Not every leg while the account holds a token leg: its tokens leave, or are sold, first.)
+
+            // Not every leg while the account holds a token leg. Its tokens
+            // leave, or are sold, first.
             if (all == 1) {
                 if (tk != 0) { ok = 0; }
             }
@@ -416,10 +510,13 @@ contract KpfTCEnd(int init_version) {
                 if (all == 1) {
                     int room = m;
                     if (room < 0) { room = 0; }
-                    // In the order loss, premium, fee: the coins pay what the legs lost together; what the legs
-                    // that leave pay of their premiums is set against what they gained beyond the band, and the
-                    // coins pay the rest of it as far as they go (the rest is not owed: 17.3); then the fee. What
-                    // is asked is below nothing by what the coins pay, of loss and of premium.
+                    // In the order loss, premium, fee. The coins pay what the
+                    // legs lost together. What the legs that leave pay of their
+                    // premiums is set against what they gained beyond the band,
+                    // and the coins pay the rest of it as far as they go. The
+                    // rest is not owed (docs/ARCHITECTURE-CLEARING.md, 17.3).
+                    // Then comes the fee. What is asked is below nothing by
+                    // what the coins pay, of loss and of premium.
                     if (gain < 0) {
                         pay = 0 - gain;
                         if (pay > room) { pay = room; }
@@ -432,7 +529,8 @@ contract KpfTCEnd(int init_version) {
                     prem = po - sof;
                     if (prem > room - pay) { prem = room - pay; }
                     asked = asked - sof;
-                    // (What the account owes its shard is set against what its legs ask of it: review 64, F112.)
+                    // What the account owes its shard is set against what its
+                    // legs ask of it.
                     if (asked > owes) { asked = asked - owes; } else { asked = 0; }
                     asked = asked - pay - prem;
                     if (fee > room - pay - prem) { fee = room - pay - prem; }
@@ -447,20 +545,23 @@ contract KpfTCEnd(int init_version) {
                         pay = 0 - gl;
                         asked = gl;
                     } else {
-                        // (The band of a leg that leaves alone: the row's.)
+                        // The band of a leg that leaves alone is the row's.
                         asked = gl - int(byte[8](row.slice(80, 88)));
                         if (asked < 0) { asked = 0; }
-                        // (Its premium is set against what it gained beyond its band.)
+                        // Its premium is set against what it gained beyond its
+                        // band.
                         asked = asked - sof;
-                        // (What the account owes its shard is set against what the leg asks of it: the account
-                        // owes that much less. Review 64, F112.)
+                        // What the account owes its shard is set against what
+                        // the leg asks of it. The account owes that much less.
                         setoff = asked;
                         if (setoff > owes) { setoff = owes; }
                         asked = asked - setoff;
                     }
-                    // An account that holds tokens and whose coins do not pay the leg: the coins pay what they can
-                    // of what it lost, then of the fee, and the account owes the rest. It writes the account's
-                    // time: a sale of what it holds is stated at or after it.
+                    // An account that holds tokens and whose coins do not pay
+                    // the leg. The coins pay what they can of what it lost,
+                    // then of the fee, and the account owes the rest. It writes
+                    // the account's time, and a sale of what it holds is stated
+                    // at or after it.
                     int more = 0;
                     more = 0 - setoff;
                     int room1 = m;
@@ -473,9 +574,11 @@ contract KpfTCEnd(int init_version) {
                         int grace = t0 + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111)));
                         if (when < grace) { when = grace; }
                     }
-                    // (Beside tokens the account owes what the coins do not pay of the leg's premium.)
+                    // Beside tokens the account owes what the coins do not pay
+                    // of the leg's premium.
                     more = more + shp;
-                    // (The coins pay of the leg's premium what the rule found: with what it lost, in the note.)
+                    // The coins pay of the leg's premium what the rule found.
+                    // It goes with what it lost, in the note.
                     asked = asked - prem;
                     pay = pay + prem;
                     if (fee > room1 - pay) { fee = room1 - pay; }
@@ -485,9 +588,13 @@ contract KpfTCEnd(int init_version) {
                     }
                     due = due + byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(6) + byte[](0x20) + said.slice(16, 48) + mv.slice(0, 33) + i9(asked))) + byte[]((NOTE_MIN + pay) as byte[8]);
                 }
+
+                // The amount stated is the fee, which is nothing for a leaving.
                 if (amount != fee) { ok = 0; }
             }
         }
+
+        // The outs. What the statement pays is the one `outs` hashes.
         if (ok == 1) {
             if (blake2b(due) != outs) { ok = 0; }
         }
@@ -495,15 +602,16 @@ contract KpfTCEnd(int init_version) {
         ends(j, rs, slotLen, verdict, c1, position, bond, claimer, dkey, rkey);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));

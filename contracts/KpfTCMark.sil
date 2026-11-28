@@ -1,57 +1,74 @@
 pragma silverscript ^0.1.0;
 
-// A gain taken out of a leg that stays (docs/ARCHITECTURE-CLEARING.md 16.3): the user of a covered account states
-// (kind 13 of KpfTChange) that leg `skip` is from now entered at a price it says, between the leg's entry and the
-// price stated for its row. What the leg gained up to that new entry is asked of the shard. What it has beyond,
-// unrealized at the price of its row, is at the least the tolerance twice of what the leg is worth there: the band
-// a leaving takes, which is so taken once over the mark and the leaving, and not at all by the mark. No unit
-// moves: the leg stays, in the same market, with the same size.
-// What is stated is a leaving's: the new entry where a take has its amount, the leg, the chain of that leg alone
-// as it was, and the trace, a row a leg. KpfTCRow answers the rows, and of a mark their sums are: W, what all legs
-// are worth; WS, what the others are worth (so that W less WS is the marked leg's worth); LS, what the others have
-// lost, each counted alone; GL, what the marked leg gained up to its new entry; and, in the first sum, what the
-// marked leg has unrealized beyond it. The prices are answered by KpfTStepPrice.
-// The end is right where the statement is the user's, at or after the account's time; the new entry is something
-// and GL is; the first sum is at least the tolerance twice of the marked leg's worth; and the account passes the
-// test of a take: its coins, less a note's least, are at least the maintenance and the tolerance of W, and LS.
-// Applied, it writes the account with the leg at its new entry (the coins as they were, the time a statement of
-// the user's writes), and a note to the shard that a leg was marked:
-//   blake2b(push8(12) + push(sid) + push8(13) + push(the chain of the leg as it was) + push8(its new entry)
-//           + push(the user's key) + push8(what the shard is asked))
-// which holds a note's least (KpfTMarkNote applies it).
+// KpfTCMark answers the point 0 of a mark, a gain taken out of a leg that
+// stays. The user of a covered account states (kind 13 of KpfTChange) that
+// the leg `skip` is from now entered at a price it says. No unit moves: the
+// leg stays, in the same market, with the same size.
 //
-// KpfTCMark: the answer of the point 0 of a mark.
-//   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond, claimer, window, late, held, dkey,
-//          point, at, rkey, verdict)                                                                           anyone.
+// Entries:
+//   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
+//          claimer, window, late, held, dkey, point, at, rkey, verdict)
+//       Anyone answers, and nobody signs. The statement says the new entry
+//       where a take has its amount, the leg, the chain of that leg alone as
+//       it was, and the trace, a row a leg. KpfTCRow answers the rows and
+//       KpfTStepPrice the prices. `outs` is the hash of the account and the
+//       note it writes.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// What the leg gained up to the new entry is asked of the shard. The end is
+// right where the statement is the user's, at or after the account's time,
+// the new entry is something and GL is, the first sum is at least the
+// tolerance twice of the marked leg's worth, and the account passes the test
+// of a take. Applied, it writes the account with the leg at its new entry,
+// and a note to the shard that a leg was marked. The note holds a note's least
+// (KpfTMarkNote applies it).
+//
+// Reads: a statement of a covered account, disputed at the point 0.
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 16.3.
+// Rationale: docs/spec/scripts/KpfTCMark.md.
 contract KpfTCMark(int init_version) {
     int version = init_version;
 
     int constant SIDE_A = 1;
     int constant SIDE_B = 2;
+    // One whole, for a rate in basis points.
     int constant BPS = 10000;
+    // Where the terms hold the maintenance rate.
     int constant MMR_AT = 10;
+    // Where the terms hold the tolerance.
     int constant G_AT = 19;
+    // Where the terms hold the liquidation fee's rate.
     int constant LIQFEE_AT = 28;
-    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
+    // What starts the state of a statement.
     int constant CHANGE_TAG = 10;
+    // What starts the state of a statement that is disputed.
     int constant POINT_TAG = 11;
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // The lateness of a statement that stands again after a point of it was answered right: it was held to its time
-    // when it was disputed, and is not held to it again.
+    // The lateness of a statement that stands again after a point of it was
+    // answered right. It was held to its time when it was disputed, and it is
+    // not held to it again.
     int constant LATE_AGAIN = 499999999999;
 
+    // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
         return byte[](0x20) + byte[](h);
     }
 
+    // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
     }
 
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
         require(j >= 0);
         require(j < tx.inputs.length);
@@ -64,13 +81,17 @@ contract KpfTCMark(int init_version) {
         return rs;
     }
 
-    // The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its dispute
-    // period begins again; another point of it may be disputed until the last time to dispute; it is not held to
-    // its time again), and the disputer's bond is lost: a quarter to the claimer (the last output), a quarter to
-    // whoever answered (the one before), half to this script's copy (a claimer that answers its own other key's
-    // dispute loses half a bond a round: docs 14.1).
-    // The point is wrong (0): the position again, the disputer's bond back (the output before the last) and half of
-    // the claimer's to whoever answered (the last). The other half of the bond lost stays in this script's copy.
+    // The outputs of an answer. The verdict is 1 where the point is right and
+    // 0 where it is wrong.
+    // Right. The statement stands again, and the disputer's bond is lost. A
+    // quarter goes to the claimer, as the last output, and a quarter to
+    // whoever answered, as the one before. Half stays in this script's copy,
+    // so a claimer that answers the dispute of its own other key loses half a
+    // bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1).
+    // Wrong. The account is as it was before the statement. The disputer's
+    // bond goes back, as the output before the last. Half of the claimer's goes
+    // to whoever answered, as the last. The other half stays in the copy.
+    // Rationale: docs/spec/scripts/KpfTCRow.md.
     function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] claimer, byte[32] dkey, byte[32] rkey) {
         require(verdict == 0 || verdict == 1);
         require(bond > 0);
@@ -87,8 +108,10 @@ contract KpfTCMark(int init_version) {
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= v - bond);
             require(m >= tx.inputs.length);
-            // (Two outputs of less than this fit in no transaction: where a quarter is no payable amount the
-            // claimer has half, in one output, and nobody is paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)
+            // Two outputs of less than 0.1 KAS fit in no transaction. Where a
+            // quarter of the bond is less than that, the claimer has half, in
+            // one output, and nobody is paid for the answer
+            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -117,29 +140,56 @@ contract KpfTCMark(int init_version) {
     }
 
     entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[171] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+        // The account. Its position is the hash of its terms, its root, which
+        // is the chain of its legs, and its moving part.
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
         byte[32] position = blake2b(p33(blake2b(tb + p33(root))) + mv);
         require(version == 1);
         require(int(ageb) >= 0);
+
         int j = int(byte[8](who.slice(0, 8)));
         byte[] rs = slotOf(j, slotLen);
+
+        // The statement's layout. It says the new entry in the place of the
+        // amount, the leg named, and the chain of that leg alone as it was.
+        // Then come its head and its rows.
         require(said.length >= 80);
         int amount = int(byte[8](said.slice(0, 8)));
         int skip = int(byte[8](said.slice(8, 16)));
         byte[] rows = said.slice(80, said.length);
+
+        // The statement's state. It is a mark, kind 13. `c0` is its state as it
+        // stands, and `c1` is its state where it stands again.
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(13) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(claimer) + i9(window);
         byte[32] c0 = blake2b(pre + i9(late) + i9(held));
+        // A statement that stands again keeps its lateness, beside the mark
+        // that it does. The last time to dispute it is counted from its time by
+        // it.
         int again = late;
         if (late < LATE_AGAIN) { again = LATE_AGAIN + late; }
         byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The dispute. The slot holds the statement as it stands, disputed at
+        // `point`.
         require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The point. The one answered is the one disputed. Any other is
+        // answered only with the verdict that it is wrong.
         require(at == point || verdict == 0);
+
+        // The rows. The trace is whole rows of 256 bytes.
         int n = rows.length / 256;
         require(rows.length == 256 * n);
+
+        // The end. The point answered is 0, the end of the statement.
         require(at == 0);
+
+        // One object. The three places name the same input.
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The last row. A mark has at least one row.
         int ok = 1;
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         byte[] row = z32 + z32 + z32 + z32 + z32 + z32 + z32 + z32;
@@ -148,40 +198,64 @@ contract KpfTCMark(int init_version) {
         } else {
             ok = 0;
         }
-        // (Of a mark the first sum is what the marked leg has unrealized beyond its new entry.)
+
+        // The sums. Of a mark the first sum is what the marked leg has
+        // unrealized beyond its new entry.
         int kept = int(byte[8](row.slice(8, 16)));
         int w = int(byte[8](row.slice(16, 24)));
         int ws = int(byte[8](row.slice(24, 32)));
         int ls = int(byte[8](row.slice(32, 40)));
         int gl = int(byte[8](row.slice(40, 48)));
+
+        // The row's chain and sums. Its chain is the account's legs'. W, WS and
+        // LS are not below nothing, and WS is no more than W.
         if (byte[32](row.slice(192, 224)) != root) { ok = 0; }
         if (w < 0) { ok = 0; }
         if (ws < 0) { ok = 0; }
         if (ws > w) { ok = 0; }
         if (ls < 0) { ok = 0; }
-        // (What the token legs that stay count, as coins: docs 16.12.)
+
+        // The tokens. What the token legs that stay count, as coins, is not
+        // below nothing (docs/ARCHITECTURE-CLEARING.md, 16.12).
         int tk = int(byte[8](row.slice(48, 56)));
         if (tk < 0) { ok = 0; }
+
+        // The coins. They are the user's coins. An account that owes is not
+        // marked, because its second margin is not zero.
         int coins = int(byte[8](mv.slice(67, 75)));
         if (int(byte[8](mv.slice(76, 84))) != 0) { ok = 0; }
+
+        // The terms. The tolerance is `g`, and `up` is the maintenance rate and
+        // the tolerance.
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
         int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
-        // The head of the statement (docs 17.8h): the rate, the tolerance and T that its rows computed with are the
-        // terms' and the account's, or the end is wrong.
+
+        // The head of the statement (docs/ARCHITECTURE-CLEARING.md, 17.8h). The
+        // rate, the tolerance and T that its rows computed with are the terms'
+        // and the account's, or the end is wrong.
         if (int(byte[8](said.slice(48, 56))) != up) { ok = 0; }
         if (int(byte[8](said.slice(56, 64))) != g) { ok = 0; }
         if (int(byte[8](said.slice(64, 72))) != 2 * (int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))))) { ok = 0; }
-        // What is asked: R of the groups that are closed, and of the last what the larger of its two sums lost.
+
+        // What is asked. It is R of the groups that are closed, and of the last
+        // what the larger of its two sums lost.
         int rall = int(byte[8](row.slice(104, 112)));
         if (0 - int(byte[8](row.slice(88, 96))) > 0 - int(byte[8](row.slice(96, 104)))) {
             if (int(byte[8](row.slice(88, 96))) < 0) { rall = rall - int(byte[8](row.slice(88, 96))); }
         } else {
             if (int(byte[8](row.slice(96, 104))) < 0) { rall = rall - int(byte[8](row.slice(96, 104))); }
         }
+
+        // The times. Where a position has its asks, the account has the legs
+        // counted and the time before which the user states nothing again. A
+        // statement of the user's writes its own time and twice the longest a
+        // statement lives, the lateness and two dispute periods.
         int quiet = int(byte[8](mv.slice(130, 138)));
         int when = t0 + 2 * (int(byte[8](mv.slice(94, 102))) + 2 * int(byte[8](mv.slice(103, 111))));
-        // The user's, at or after the account's time; one leg of the trace, a new entry, and something gained up
-        // to it.
+
+        // The statement. It is the user's, at or after the account's time. It
+        // names one leg of the trace, a new entry, and something gained up to
+        // it.
         if (byte[](claimer) != mv.slice(1, 33)) { ok = 0; }
         if (t0 < quiet) { ok = 0; }
         if (amount <= 0) { ok = 0; }
@@ -189,13 +263,23 @@ contract KpfTCMark(int init_version) {
         if (skip > n) { ok = 0; }
         if (gl <= 0) { ok = 0; }
         if (ok == 1) {
-            // What the leg keeps unrealized: the band a leaving of it alone takes, at the least (the row's).
+            // The band. What the leg keeps unrealized is at least the band a
+            // leaving of it alone takes, the row's.
             if (kept < int(byte[8](row.slice(80, 88)))) { ok = 0; }
-            // The account stands, as after a take.
+
+            // The account stands. Its coins, less a note's least, with what its
+            // token legs count, are at least R, its premiums and LS, as after a
+            // take.
             if (coins - NOTE_MIN + tk < rall + int(byte[8](row.slice(144, 152))) + ls) { ok = 0; }
-            // (Tokens stand for no premium. Review T15, Y1.)
+
+            // Tokens stand for no premium. The coins hold the premiums.
             if (coins - NOTE_MIN < int(byte[8](row.slice(144, 152)))) { ok = 0; }
         }
+
+        // What is written. The account with the leg at its new entry, the coins
+        // as they were and the time a statement of the user's writes. And a
+        // note to the shard that a leg was marked, which holds a note's least.
+        // `outs` is the hash of the two.
         if (ok == 1) {
             byte[] due = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(224, 256))) + mv.slice(0, 130) + byte[](when as byte[8]) + mv.slice(138, 171))) + byte[](held as byte[8]);
             due = due + byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(13) + byte[](0x20) + said.slice(16, 48) + byte[](0x08) + said.slice(0, 8) + mv.slice(0, 33) + i9(gl))) + byte[](NOTE_MIN as byte[8]);
@@ -205,15 +289,16 @@ contract KpfTCMark(int init_version) {
         ends(j, rs, slotLen, verdict, c1, position, bond, claimer, dkey, rkey);
     }
 
-    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
-    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
-    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
-    // on as it is, under the library's id, with what a copy keeps.
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
+    // names: every other entry holds what it names to the hash of an object's
+    // state. KpfTSweep asks that the copy goes on as it is.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);
         require(k <= 2);
-        // (An input that is not there has no id: the engine refuses the index.)
+        // An input that is not there has no id. The engine refuses the index.
         require(OpInputCovenantId(l) == OpInputCovenantId(self));
         require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
         require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
