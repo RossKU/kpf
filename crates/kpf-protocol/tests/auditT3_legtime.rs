@@ -1830,5 +1830,5 @@ fn t3r2_a_script_that_carries_the_32_bytes_unopened_cannot_tell_the_old_form() {
     // (Review T5, docs 17.8b: `KpfTShardEnd` and `KpfTCallEnd` read no row and left this list; `KpfTShardRow` is new.)
     // (17.8e: `KpfTRest`, which was `KpfTLeft.rest`, is a script of its own.)
     // (17.8j, D1: `KpfTDayIn` writes a leaf and no row: the rows as they are, beside the root before and after.)
-    assert_eq!(opens, vec!["KpfTCallPay", "KpfTDayIn", "KpfTEnterS", "KpfTEnterSD", "KpfTLeft", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftAllD", "KpfTLeftAllDC", "KpfTLeftC", "KpfTLeftD", "KpfTLeftDC", "KpfTLeftVoid", "KpfTLeftVoidD", "KpfTRest", "KpfTRowIn", "KpfTRowOut", "KpfTShardPrice", "KpfTShardRow", "KpfTShardRowD"]);
+    assert_eq!(opens, vec!["KpfTCallPay", "KpfTDayIn", "KpfTDayLeg", "KpfTEnterS", "KpfTEnterSD", "KpfTLeft", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftAllD", "KpfTLeftAllDC", "KpfTLeftC", "KpfTLeftD", "KpfTLeftDC", "KpfTLeftVoid", "KpfTLeftVoidD", "KpfTRest", "KpfTRowIn", "KpfTRowOut", "KpfTShardPrice", "KpfTShardRow", "KpfTShardRowD"]);
 }

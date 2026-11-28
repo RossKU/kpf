@@ -5469,6 +5469,36 @@ the two that held what stood before, a call with no verdict and no trace, in the
   10: 30 KAS against the shard; "none": the 5 KAS entered; every point of a draw and of a call answered right
   and wrong by nobody; a KAS more wrong at the row; a draw over a leaf not written answered wrong.
 
+**D3 as it is built: an ended option leg leaves its account by one transaction of anyone** (`s541`, `s543`; the
+library has 87 scripts; 826 tests: 825 in the one run, and the audit list of the scripts that read a count or a
+time, in its file).
+- **Not as the second writing has it (10), and to be read by the review of C and D.** There an ended leg is
+  passed by a row of every statement at its day price, answered at a price point by the shard note
+  (`KpfTDayPrice`), and leaves by its user leaving or a step (ZZ1 to ZZ4, ZZ8): `KpfTCRow`, `KpfTStepPrice`, the
+  ends and a twin, each rewritten. Built instead: **`KpfTDayLeg.end`** (3,641 bytes; from `KpfTLeftD`), with no
+  statement and no period. It spends the account as it stands and its shard (they are under one id), shown the
+  leg dated row and its day leaf, written, by their paths. The leg leaves the account chain and its row. What
+  it gained from its entry to the day price, exercised (a written one: lost), less a held option premium (a
+  written option premium is its user own; by "none" nothing is gained or lost and no premium is paid): above
+  nothing, set against what the account owes and the rest paid by the shard into the account coins; below, paid
+  by the account coins to the shard as far as they go above a note least, the loss first, and what they do not
+  pay of a loss is owed (16.18), with the time of grace a step gives. The first writing failed on a credit that
+  stood in no number of the shard (Z1): here the shard is spent, the row loses the leg and the coins move at
+  once, so there is no credit.
+- **What it gives up, said**: (1) between its day and the writing of the leaf an account with an ended leg
+  states nothing (`KpfTCRow` says its row wrong, as before) and is stepped by nothing: anyone writes the leaf
+  (D1), and then anyone ends the leg. (2) A leg that gained is not ended while the shard does not hold what it
+  gained: the shard is then due for a call. (3) The transaction spends the shard: one a block and shard, as an
+  entry does. (4) ZZ1 is met by this (anyone ends a leg that lost, and one that gained); ZZ2 and ZZ3 do not
+  arise (no row of an ended leg); ZZ4 as said above; ZZ8 the second half (an account that owes is paid by
+  set-off).
+- **The model**: `Shard::day_end`. **The builder**: `day_end`, `day_end_as`. **At the engine** (`thin_draw.rs`,
+  `an_ended_option_leg_leaves_its_account_at_its_days_price`; a call at 11 of ten units, entries at 10, a premium
+  of 5 KAS, the day at 12): held beside a long: the shard pays 5 KAS into the account, which keeps its long
+  (6,719 bytes); written: its coins pay 10 (6,608); an account of 5 KAS pays 4.8 and owes 5.2; by none nothing
+  moves. Refused: a leaf not written, a futures leg named, a KAS more in the account, the leg still in it, the
+  shard holding what it held, the row as it was, the leg at another price than the leaf.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts

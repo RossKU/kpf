@@ -837,6 +837,68 @@ impl Shard {
         }
     }
 
+    /// `KpfTDayLeg.end` (docs 17.8j, D3): the option leg `k` of the account `a`, whose day's leaf is written, leaves
+    /// the account and its row at the day's price. The shard, its books and the account after, and what the
+    /// account's output holds more (what the shard paid into it), or less (what it paid the shard). `value` and
+    /// `daa`: what the account's output holds, and where it landed.
+    pub fn day_end(&self, books: &crate::books::Books, a: &crate::thin::Account, k: usize, value: i64, daa: i64) -> Result<(Shard, crate::books::Books, crate::thin::Account, i64)> {
+        use crate::books::DaySaid;
+        let no = |why: &str| Err(Error::Invalid(format!("no ended leg leaves its account: {why}")));
+        let beyond = || Error::Invalid("the books are beyond what is counted".into());
+        if a.shard != Some(self.sid) || self.called != 0 || books.root() != self.root || a.b_margin < 0 {
+            return no("the account is of another shard, the shard is called, or the books shown are not the shard's");
+        }
+        let Some(l) = a.legs.get(k) else { return no("the account has no such leg") };
+        let Some(o) = crate::crow::option_of(l) else { return no("the leg named is no option leg") };
+        let (d, po) = match books.row(&Key::day_of(l.market, o.day)).and_then(|r| r.day_said()) {
+            Some(DaySaid::Price(p)) => {
+                let ex = |x: i64| if o.call { x.checked_sub(o.strike) } else { o.strike.checked_sub(x) }.map(|v| v.max(0));
+                let wq = worth(l.size, l.scale, ex(p).ok_or_else(beyond)?).ok_or_else(beyond)?;
+                let we = worth(l.size, l.scale, ex(l.entry).ok_or_else(beyond)?).ok_or_else(beyond)?;
+                if o.held { (wq - we, worth(l.size, l.scale, o.premium).ok_or_else(beyond)?) } else { (we - wq, 0) }
+            }
+            Some(DaySaid::None) => (0, 0),
+            _ => return no("its day's leaf is not written"),
+        };
+        let (head, units, basis) = Shard::book_of_option(l)?;
+        let Some(row) = books.row(&head.key) else { return no("the leg is in no row of the shard's tree") };
+        if (row.scale, row.price_max) != (head.scale, head.price_max) || row.gross < l.size {
+            return no("the leg's row is of another scale or limit, or has fewer units than the leg");
+        }
+        let b = books.moved(&head.key, units.checked_neg().ok_or_else(beyond)?, -l.size, basis.checked_neg().ok_or_else(beyond)?)?;
+        let mut s = *self;
+        s.basis = s.basis.checked_sub(basis).ok_or_else(beyond)?;
+        s.dgross -= l.size;
+        s.root = b.root();
+        let mut acct = a.clone();
+        acct.legs.remove(k);
+        acct.a_min_counter -= 1;
+        let net = d - po;
+        let delta = if net > 0 {
+            let setoff = net.min(a.b_margin);
+            acct.b_margin -= setoff;
+            let paid = net - setoff;
+            if s.held < paid {
+                return no("the shard does not hold what the leg gained");
+            }
+            s.held -= paid;
+            acct.a_margin += paid;
+            paid
+        } else {
+            let room = (a.a_margin.min(value) - NOTE_MIN).max(0);
+            let loss = (-d).max(0);
+            let pay = (-net).min(room);
+            if pay < loss {
+                acct.b_margin += loss - pay;
+                acct.b_min_counter = acct.b_min_counter.max(daa + a.t.late_daa + a.dispute_daa);
+            }
+            s.held += pay;
+            acct.a_margin -= pay;
+            -pay
+        };
+        Ok((s, b, acct, delta))
+    }
+
     /// The shard's committee is the leg's, for a leg that enters: the shard's id is the hash of `seed`, of that
     /// committee, and of the terms and periods of the accounts under it (`KpfTEnterS`; review 51, F80).
     pub fn of_committee(&self, seed: &[u8; 32], l: &XLeg) -> bool {

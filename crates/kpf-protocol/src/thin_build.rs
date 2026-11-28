@@ -2496,6 +2496,46 @@ pub fn day_in_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &c
     d.finish()
 }
 
+/// `KpfTDayLeg.end` (docs 17.8j, D3): the ended option leg `k` of an account leaves it and its row of the shard's
+/// tree `books`, at the day's price, in one transaction that spends both. Output 0 the shard, 1 the script, 2 the
+/// account.
+#[allow(clippy::type_complexity)]
+pub fn day_end(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, Account, i64)> {
+    let (next, after, acct, delta) = shard.s.day_end(books, &account.s, k, account.value as i64, account.daa as i64)?;
+    Ok((day_end_as(lib, shard, books, account, k, next, &acct, delta, script, p)?, next, after, acct, delta))
+}
+
+/// As `day_end`, the shard and the account after and what moves said (for whoever tests what the script refuses).
+#[allow(clippy::too_many_arguments)]
+pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, next: crate::reserve::Shard, acct: &Account, delta: i64, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    use crate::books::Key;
+    let (s, a) = (&shard.s, &account.s);
+    let l = a.legs.get(k).ok_or_else(|| Error::Invalid("the account has no such leg".into()))?;
+    let (day, strike, of) = match crate::crow::option_of(l) {
+        Some(o) => (o.day, o.strike, if o.call { crate::books::OF_CALLS } else { crate::books::OF_PUTS }),
+        None => (0, 0, crate::books::OF_CALLS),
+    };
+    let nothing = || (vec![0u8; 138], 0i64, vec![0u8; 192]);
+    let show = |key: Key| books.shown(&key).map_or_else(nothing, |x| (leaf138(&x.row), x.place as i64, beside192(&x.beside)));
+    let (leaf, pl, beside) = show(Key { market: l.market, day, of, strike });
+    let (leafd, pd, besided) = show(Key::day_of(l.market, day));
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()),
+        bv(a.terms()), bv(a.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(a.moving()), iv(k as i64),
+        bv(leaf), iv(pl), bv(beside), bv(leafd), iv(pd), bv(besided),
+    ];
+    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTDayLeg", "end", args, 0)?;
+    d.contract(account, OWhich::T(SLOT), pinned::kit().object(lib, &a.hash()), "go", vec![iv(1), iv(1)], "account", 0);
+    let moved = |v: u64, by: i64| u64::try_from(v as i64 + by).map_err(|_| Error::Invalid("what an output would hold is below nothing".into()));
+    d.out(moved(shard.value, -delta)?, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    keep(&mut d, script, lid)?;
+    d.out(moved(account.value, delta)?, hash_spk(lib, &acct.hash()), Some((0, id)), "account", None);
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
 /// `KpfTAddC`: a party of a covered account adds `delta` to its margin.
 pub fn account_add(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Account)> {
     let a = &account.s;
