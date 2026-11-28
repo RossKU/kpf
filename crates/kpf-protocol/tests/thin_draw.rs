@@ -5233,3 +5233,90 @@ fn an_ended_option_leg_leaves_its_account_at_its_days_price() {
     signed("an ended held call leaves by none", &b, &w.keys);
     assert_eq!((delta_n, acct_n.a_margin, acct_n.legs.len(), next_n.held), (0, 60 * KAS1, 0, 50 * KAS1));
 }
+
+// ---------------------------------------------------------------- an order as an object (docs 15.13)
+
+/// A covered account is offered by its user for a price: the account again, its time a lateness after, and the
+/// note of the offer, which is of that state. Whoever pays the price takes it, a lateness after, and signs; the
+/// user is paid the price and what the note held. The key of a note spends it. A note is of one state of one
+/// account: of the account changed, nobody takes it.
+#[test]
+fn an_account_is_offered_and_taken_or_its_offer_is_spent() {
+    use kpf_protocol::covered::Offer;
+    let w = world();
+    let base = seeded(&w);
+    let l1 = fleg(&w, 0, 10, LONG, P10);
+    let shard = OLive { s: base.s.booked(&l1).unwrap(), ..base.clone() };
+    let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
+    let late = a1.s.t.late_daa;
+    let script = w.script("KpfTOffer");
+    let ff = [fund(xk(&w.f), 36)];
+    let mut only_f = KeySet::new();
+    only_f.add_keypair(w.f);
+    // The user offers it for 7 KAS (anyone funds; the user signs).
+    let (b, offered, offer) = account_offer(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let sg = signed("an account offered", &b, &w.keys);
+    assert_eq!(offered, Account { expiry: a1.daa as i64 + late, ..a1.s.clone() });
+    assert_eq!(offer, Offer { sid: shard.s.sid, account: offered.hash(), key: xk(&w.w), price: 7 * KAS1 });
+    assert_eq!((sg.tx.outputs[0].value, sg.tx.outputs[2].value), (a1.value, NOTE_MIN as u64));
+    for (what, other) in [("another price", Offer { price: 6 * KAS1, ..offer }), ("of the account as it was", Offer { account: a1.s.hash(), ..offer }), ("another key", Offer { key: xk(&w.f), ..offer }), ("another shard", Offer { sid: [0x44; 32], ..offer })] {
+        let mut t = b.clone();
+        t.tx.outputs[2].script_public_key = hash_spk(&w.lib, &other.hash());
+        assert!(!accepted(&t, &w.keys), "a note of {what}");
+    }
+    for (what, other) in [("handed over", Account { a_key: xk(&w.f), ..offered.clone() }), ("with no time written", a1.s.clone()), ("with a coin more", Account { a_margin: offered.a_margin + 1, ..offered.clone() })] {
+        let mut t = b.clone();
+        t.tx.outputs[0].script_public_key = hash_spk(&w.lib, &other.hash());
+        assert!(!accepted(&t, &w.keys), "the account {what} by an offer");
+    }
+    let mut t = b.clone();
+    t.tx.outputs[2].value -= 1;
+    assert!(!accepted(&t, &w.keys), "a note that holds less than a note's least");
+    assert!(b.sign(&only_f).is_err() || !accepted(&b, &only_f), "offered without its user's signature");
+    assert!(account_offer(&w.lib, &a1, &script, NOTE_MIN - 1, w.payer(&w.f, &ff)).is_err(), "a price no output pays");
+    // Taken: not in the block of the offer; a lateness after, by whoever signs and pays.
+    let landed = a1.daa + 10;
+    let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
+    let old = [KeyUtxo { daa: landed, ..fund(xk(&w.f), 37) }];
+    assert!(offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &old)).is_err(), "taken before the account's time");
+    let new = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
+    let (b, mine) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &new)).unwrap();
+    let sg2 = signed("an offered account taken", &b, &w.keys);
+    assert_eq!(mine, Account { a_key: xk(&w.f), expiry: offered.expiry.max(landed as i64 + late), ..offered.clone() });
+    assert_eq!((sg2.tx.outputs[0].value, &sg2.tx.outputs[0].script_public_key), (a1.value, &hash_spk(&w.lib, &mine.hash())));
+    assert!(pays(&sg2, &xk(&w.w), 7 * KAS1 + NOTE_MIN), "the user is paid the price and what the note held");
+    let last = b.tx.outputs.len() - 1;
+    let mut t = b.clone();
+    t.tx.outputs[last].value -= 1;
+    assert!(!accepted(&t, &w.keys), "the user paid a sompi less");
+    let mut t = b.clone();
+    t.tx.outputs[last].script_public_key = t.tx.outputs[2].script_public_key.clone();
+    assert!(!accepted(&t, &w.keys), "the price paid to another key");
+    for (what, other) in [("a coin more in it", Account { a_margin: mine.a_margin + 1, ..mine.clone() }), ("no time written", Account { expiry: offered.expiry - 1, ..mine.clone() }), ("its user's key still", offered.clone())] {
+        let mut t = b.clone();
+        t.tx.outputs[0].script_public_key = hash_spk(&w.lib, &other.hash());
+        assert!(!accepted(&t, &w.keys), "taken, {what}");
+    }
+    let mut t = b.clone();
+    t.tx.outputs[0].value -= 1;
+    assert!(!accepted(&t, &w.keys), "the account holds a sompi less");
+    // (The same transaction with the taker's coin a block older: refused at the engine.)
+    let mut t = b.clone();
+    for e in t.entries.iter_mut().skip(3).take(1) {
+        e.block_daa_score = offered.expiry as u64 - 1;
+    }
+    assert!(!accepted(&t, &w.keys), "the taker's coin landed before the account's time");
+    // Whoever takes it signs: the user's key and a coin of the user's take it for nobody else.
+    let fw = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.w), 39) }];
+    let mut only_w = KeySet::new();
+    only_w.add_keypair(w.w);
+    let (t, _) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.w, &fw)).unwrap();
+    assert!(t.sign(&only_w).is_err() || !accepted(&t, &only_w), "taken for a key that did not sign");
+    // The account changed (an addition): the note is of no account, and nobody takes it.
+    let changed = OLive { s: Account { a_margin: offered.a_margin + KAS1, ..offered.clone() }, ..acct.clone() };
+    assert!(offer_take(&w.lib, &changed, &note, &script, xk(&w.f), w.payer(&w.f, &new)).is_err());
+    // The key of the note spends it; another key does not.
+    let b = offer_off(&w.lib, &note, &script, w.payer(&w.f, &ff)).unwrap();
+    signed("an offer spent by its key", &b, &w.keys);
+    assert!(b.sign(&only_f).is_err() || !accepted(&b, &only_f), "an offer spent without its key's signature");
+}

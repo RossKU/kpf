@@ -3669,6 +3669,62 @@ pub fn account_pass(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript
     Ok((d.finish()?, next))
 }
 
+/// `KpfTOffer.offer` (docs 15.13): a covered account's user offers it for `price`: the account again, its time a
+/// lateness after, and the note of the offer (output 2). The funder's first coin, or the account's output, landed
+/// at or after the account's time.
+pub fn account_offer(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, price: i64, p: Payer) -> Result<(OBuilt, Account, crate::covered::Offer)> {
+    let a = &account.s;
+    let (next, offer) = a.offered(price, account.daa as i64)?;
+    let f = at_will_input(a.expiry, account.daa, p.funds)?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut args = slot_head();
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(price), iv(f), Arg::Sig(a.a_key)]);
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "offer", args, 0)?;
+    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    keep(&mut d, script, lid)?;
+    d.out(offer.value() as u64, hash_spk(lib, &offer.hash()), Some((0, id)), "offer", None);
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, next, offer))
+}
+
+/// `KpfTOffer.take`: whoever takes the account the offer `note` is of (the key `to`, which signs) pays its user
+/// the price, and what the note held, in the last output. Input 0 the account, input 2 the note. The funder's
+/// first coin (input 3), the account or the note landed at or after the account's time.
+pub fn offer_take(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::covered::Offer>, script: &LibScript, to: [u8; 32], p: Payer) -> Result<(OBuilt, Account)> {
+    let a = &account.s;
+    let next = a.taken_by(&note.s, to, account.daa as i64)?;
+    let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
+        3
+    } else if account.daa as i64 >= a.expiry {
+        0
+    } else {
+        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
+    };
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(note.s.price), bv(to.to_vec()), iv(f), Arg::Sig(to)];
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "take", args, 0)?;
+    d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(1)], "offer", 0);
+    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    keep(&mut d, script, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.last(note.s.price + note.value as i64, &a.a_key, "the price, to the account's user", &p.change_to);
+    Ok((d.finish()?, next))
+}
+
+/// `KpfTOffer.off`: the key of an offer's note spends it (the offer is withdrawn, or its account changed). What
+/// the note held is in the transaction's change: the key signs the whole of it, and no script says where it goes.
+pub fn offer_off(lib: &[u8; 32], note: &OLive<crate::covered::Offer>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let o = &note.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut args = slot_head();
+    args.extend([bv([&[0x20u8][..], &o.sid[..]].concat()), bv(o.account.to_vec()), bv(o.key.to_vec()), iv(o.price), Arg::Sig(o.key)]);
+    let (_, lid) = enter_hash(&mut d, lib, note, &o.hash(), "offer", script, "KpfTOffer", "off", args, 0)?;
+    d.fund(p.funds, &p.change_to);
+    keep(&mut d, script, lid)?;
+    d.finish()
+}
+
 /// `KpfTJoinC.join`: two covered accounts of one user under one shard become one (docs 15.2), by the user's
 /// signature. The shard is shown and written again as it is (it is not called), and every object has stood a
 /// lateness.

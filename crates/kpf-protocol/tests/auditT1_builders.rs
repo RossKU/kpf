@@ -10139,7 +10139,7 @@ fn t1b_r51_the_time_of_a_shard_a_draw_is_held_to_and_writes() {
         }
     }
     readers.sort();
-    assert_eq!(readers, vec!["KpfTAddC", "KpfTAddSpot", "KpfTEnterS", "KpfTEnterSD", "KpfTJoinC", "KpfTOpenC", "KpfTPass", "KpfTShardEnd"], "the scripts that read the place of the expiry in a moving part (a shard's: an entry and a draw; round 58, an account's: an addition, a hand-over, a join, the opening)");
+    assert_eq!(readers, vec!["KpfTAddC", "KpfTAddSpot", "KpfTEnterS", "KpfTEnterSD", "KpfTJoinC", "KpfTOffer", "KpfTOpenC", "KpfTPass", "KpfTShardEnd"], "the scripts that read the place of the expiry in a moving part (a shard's: an entry and a draw; round 58, an account's: an addition, a hand-over, a join, the opening)");
     // A time after its landing.
     let shard = shard51(&w, &legs, 500 * KAS1, 0);
     let fb = [fund(xk(&w.b), 55, 1_000)];
@@ -10718,7 +10718,7 @@ fn t1b_fixed_f78_no_script_reads_a_covered_accounts_time_as_coins() {
     let w = ow();
     let gone = ["KpfTLegAdd", "KpfTEnter", "KpfTStepEnter", "KpfTLegOut", "KpfTLegMove", "KpfTHand", "KpfTNoteApply"];
     // (Review T5, docs 17.8b: 71, with `KpfTShardRow`, the answer of a row of a trace. Every count of the scripts in this file is 71 since.)
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87, "(57, the four of the call, the two of section 15, the split of 16.2, the two of a mark, 16.3, the end of kinds 14 and 15, what is owed, paid, and the row of a trace, 17.8b)");
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88, "(57, the four of the call, the two of section 15, the split of 16.2, the two of a mark, 16.3, the end of kinds 14 and 15, what is owed, paid, and the row of a trace, 17.8b)");
     for n in gone {
         assert!(!kpf_protocol::thin_artifacts::SCRIPTS.contains(&n) && w.scripts.iter().all(|s| s.s != n) && kpf_protocol::thin_artifacts::kit().script(n).is_none(), "F78 is open: {n} is in the library");
     }
@@ -12372,7 +12372,7 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTChange", "KpfTPoint", "KpfTShardPrice", "KpfTLeft", "KpfTLeftAll", "KpfTLeftVoid"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R54 sizes of the scripts: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     let ff = [fund(xk(&w.f), 72, 1_000)];
     let mut rows = vec![];
     let mut see = |what: &str, b: kpf_protocol::Result<OBuilt>| match b {
@@ -13068,7 +13068,7 @@ fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTDrawNote", "KpfTDrawEntry", "KpfTChange", "KpfTCStep", "KpfTCallEnter", "KpfTCallPay", "KpfTLeft", "KpfTLeftAll", "KpfTEnterOff"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R55 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTEnterOff", 964)]);
 }
@@ -13187,7 +13187,8 @@ fn t1b_fixed_f85_nothing_of_the_old_form_is_left_in_the_five_scripts() {
             let tag = part.split(')').next().unwrap().to_string();
             // (Round 60: 13, the note that a leg was marked. Review T7, docs 17.8c: 9, the note of a call's step,
             // which says two amounts; `KpfTCStep` writes it and no other script does.)
-            if !["6", "7", "8", "9", "LEFT", "REST", "UNENTERED", "tag", "11", "CALL", "13", "15"].contains(&tag.as_str()) {
+            // (Docs 15.13: 24, the note of an offer; `KpfTOffer` writes it and no other script does.)
+            if !["6", "7", "8", "9", "LEFT", "REST", "UNENTERED", "tag", "11", "CALL", "13", "15", "NOTE_OFFER"].contains(&tag.as_str()) {
                 notes.push((name.to_string(), tag));
             }
         }
@@ -13495,7 +13496,7 @@ fn t1b_r56_what_a_block_takes_of_a_hand_over_and_a_join_and_the_sizes_of_the_scr
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTPass", "KpfTJoinC", "KpfTAddC", "KpfTChange", "KpfTDrawNote", "KpfTLeft", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTAcctEnd"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R56 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     let ff = [fund(xk(&w.f), 72, 1_000)];
     let fa = [fund(xk(&w.a), 44, 1_000)];
     let legs: Vec<XLeg> = (0..6).map(|i| w.fut(i % 4, 1, if i % 2 == 0 { LONG } else { SHORT }, P10)).collect();
@@ -13866,7 +13867,7 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize, usize)> = [("KpfTAddC", 528), ("KpfTChange", 1571), ("KpfTJoinC", 1550), ("KpfTEnterS", 2282), ("KpfTEnterOff", 719)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R57 sizes (the script, bytes, bytes before): {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1886, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3039, 2282), ("KpfTEnterOff", 964, 719)]);
@@ -14161,7 +14162,7 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize, usize)> = [("KpfTAddC", 563), ("KpfTPass", 537), ("KpfTJoinC", 1565), ("KpfTEnterS", 2309), ("KpfTOpenC", 672)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R58 sizes (the script, bytes, bytes before): {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTAddC", 630), ("KpfTPass", 614), ("KpfTJoinC", 1625), ("KpfTEnterS", 3039), ("KpfTOpenC", 684)]);
 }
@@ -14609,7 +14610,7 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize, usize)> = [("KpfTChangeLate", 708), ("KpfTEnterS", 2293), ("KpfTChange", 1571), ("KpfTCRow", 2239), ("KpfTStepPrice", 1687), ("KpfTCStep", 3239), ("KpfTPoint", 2589), ("KpfTCSplit", 0)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R59 sizes (the script, bytes, bytes before): {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 725), ("KpfTEnterS", 3039), ("KpfTChange", 1886), ("KpfTCRow", 7778), ("KpfTStepPrice", 1838), ("KpfTCStep", 6_543), ("KpfTPoint", 2589), ("KpfTCSplit", 2716)]);
 }
@@ -15004,7 +15005,7 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTCMark", "KpfTMarkNote", "KpfTCRow", "KpfTChange", "KpfTCStep", "KpfTStepPrice", "KpfTPoint"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R60 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1188), ("KpfTCRow", 7778), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTStepPrice", 1838), ("KpfTPoint", 2589)]);
 }
@@ -15068,7 +15069,7 @@ fn t1b_fixed_f108_a_note_of_a_mark_that_is_not_applied_ends_a_draw() {
 /// Round 61: `KpfTDrawNote`, in bytes, and what it was.
 #[test]
 fn t1b_r61_the_size_of_the_script_that_changed() {
-    assert_eq!((kpf_protocol::thin_artifacts::kit().script("KpfTDrawNote").unwrap().len(), kpf_protocol::thin_artifacts::SCRIPTS.len()), (1_742, 87), "(it was 1,406; 1,700 before the claim of four numbers: review T6)");
+    assert_eq!((kpf_protocol::thin_artifacts::kit().script("KpfTDrawNote").unwrap().len(), kpf_protocol::thin_artifacts::SCRIPTS.len()), (1_742, 88), "(it was 1,406; 1,700 before the claim of four numbers: review T6)");
 }
 
 // ================================================================================================================
@@ -15365,7 +15366,7 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTCTok", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCEnter", "KpfTStepPrice", "KpfTChange", "KpfTCStep", "KpfTEnterS", "KpfTPoint"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R62 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 7778), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTEnterS", 3039), ("KpfTPoint", 2589)]);
 }
@@ -15499,7 +15500,7 @@ fn t1b_r64_a_step_makes_an_account_owe_and_what_an_account_that_owes_does() {
 fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTOwed", "KpfTCStep", "KpfTCEnd", "KpfTCTok", "KpfTChange", "KpfTCRow", "KpfTAddC", "KpfTPass"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 87);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 88);
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 6_543), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 1886), ("KpfTCRow", 7778), ("KpfTAddC", 630), ("KpfTPass", 614)]);
 }

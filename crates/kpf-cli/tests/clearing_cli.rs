@@ -614,3 +614,64 @@ fn an_account_is_joined_and_handed_over_at_the_command_line() {
     // A key that is not its user's hands nothing over.
     h.fail(&["acct-pass", "--account", &back, "--to", &watch, "--script", &script(&h, "KpfTPass"), "--key", &you, "--funder", &watch, "--funding", &coin(&h, "not", 70_000), "--out-dir", &h.p("out-not")]);
 }
+
+/// Step E5, the second part: an order as an object at the command line (docs 15.13). The user of an account of a
+/// leg offers it for 7 KAS; another key takes it a lateness after, paying its user; the taker offers it again and
+/// spends its offer; and a note of the account as it was takes nothing.
+#[test]
+fn an_account_is_offered_and_taken_at_the_command_line() {
+    let mut h = H::new("offer");
+    let funder = h.key("funder");
+    let (me, you, exec, watch) = (h.key("me"), h.key("you"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_a000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    let entry = h.obj(&format!("{outd}/dry-run"), "statement", 33_160);
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    let offer_s = script(&h, "KpfTOffer");
+    // The user offers it for 7 KAS: the account goes on, with the note of the offer beside it.
+    let outd = h.p("out-offer");
+    let out = h.ok(&["acct-offer", "--account", &account1, "--price", "7", "--script", &offer_s, "--funder", &me, "--funding", &coin(&h, "offer", 50_000), "--out-dir", &outd]);
+    assert!(out.contains("offered for 7 KAS"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    assert!(h.ok(&["acct-show", "--object", &note]).contains("is taken by whoever pays 7 KAS"));
+    // Whoever pays takes it (at once: the account stood a lateness before it was offered).
+    let outd = h.p("out-take");
+    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
+    assert!(out.contains("taken for 7 KAS"), "{out}");
+    let d = format!("{outd}/dry-run");
+    assert_eq!(paid(&d, &me), 7 * KAS + KAS / 5, "the price, and what the note held");
+    let taken = h.obj(&d, "covered account", 60_010);
+    assert!(h.ok(&["acct-show", "--object", &taken]).contains("25 KAS"));
+    // The note is of the account as it was: of the account in other hands it takes nothing.
+    h.fail(&["offer-take", "--account", &taken, "--offer", &note, "--script", &offer_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
+    // The taker offers it again, and spends its offer.
+    let outd = h.p("out-offer2");
+    h.ok(&["acct-offer", "--account", &taken, "--price", "8", "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "offer2", 70_000), "--out-dir", &outd]);
+    let note2 = h.obj(&format!("{outd}/dry-run"), "offer", 70_010);
+    h.fail(&["offer-off", "--offer", &note2, "--script", &offer_s, "--funder", &watch, "--funding", &coin(&h, "notmine", 70_020), "--out-dir", &h.p("out-notmine")]);
+    let (_, out) = h.build(&you, &["offer-off", "--offer", &note2, "--script", &offer_s]);
+    assert!(out.contains("the offer is spent"), "{out}");
+}

@@ -395,6 +395,67 @@ pub fn pass_cmd(a: &Args) -> R<()> {
     adone_by(a, "acct-pass", &mk, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTPass"], &[AObj::Account(x.clone())])
 }
 
+/// `acct-offer`: the user of the covered account `--account` offers it for `--price` KAS (docs 15.13): an order as
+/// an object. The account goes on as it is (it is stepped, called and stated on as any), with the note of the
+/// offer beside it: whoever pays the price takes it (`offer-take`). An offer has no last day: it
+/// stands until it is taken, its account changes, or its note is spent (`offer-off`). The user's key is `--key`
+/// (or the funder's).
+pub fn offer_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "price", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next, offer) = tb::account_offer(&l.lib, &alive(&l, x, false)?, &s, price(a, "price")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("offered for {} KAS: taken from the time {} by whoever pays it", fmt_kas(offer.price as i128), next.expiry);
+    adone(a, "acct-offer", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Offer(offer)], &["KpfTOffer"])
+}
+
+/// The note of an offer of the file `--offer`.
+fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::covered::Offer)> {
+    let l = aload(a, "offer", node, net)?;
+    match l.obj {
+        AObj::Offer(o) => Ok((l, o)),
+        ref o => Err(format!("--offer is a {}, not the note of an offer", o.kind())),
+    }
+}
+
+/// `offer-take`: the funder takes the account `--account` that the offer `--offer` is of: it pays the account's
+/// user the offer's price (and what the note held) and has the account, its legs and its coins as they are. The
+/// funder's first coin landed at or after the account's time. What the account is worth, and what its shard is
+/// good for, is the taker's to judge (docs 15.1): no script reads a price.
+pub fn offer_take_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "offer", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let (ol, o) = offer_of(a, &mut node, net)?;
+    if ol.lib != l.lib {
+        return Err("--offer is of another library than the account".into());
+    }
+    let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next) = tb::offer_take(&l.lib, &alive(&l, x, false)?, &alive(&ol, o, false)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("taken for {} KAS, paid to its user {}", fmt_kas(o.price as i128), p2pk_address(&o.key, net));
+    show(&AObj::Account(next.clone()), net);
+    adone(a, "offer-take", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTOffer"])
+}
+
+/// `offer-off`: the key of the offer `--offer` (the funder, or `--key`) spends its note: the offer is withdrawn,
+/// or its account changed and the note is of none.
+pub fn offer_off_cmd(a: &Args) -> R<()> {
+    only(a, &["offer", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (ol, o) = offer_of(a, &mut node, net)?;
+    let s = script_of(a, &ol.lib, "KpfTOffer", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let b = tb::offer_off(&ol.lib, &alive(&ol, o, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the offer is spent: nobody takes the account by it");
+    adone(a, "offer-off", &b, &keys, net, &mut node, &ol.lib, &[], &["KpfTOffer"])
+}
+
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
 /// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
 /// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.
@@ -471,6 +532,7 @@ fn show(o: &AObj, net: Network) {
                 println!("    {}", leg_line(l));
             }
         }
+        AObj::Offer(o) => println!("  of the shard {}: the account of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.account), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
         AObj::Called(c) => println!("  the call of the shard {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
         AObj::Claim(c) => println!("  on the called shard {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
         AObj::Stated { on, st, said } => show_stated(on, st, said, None, net),

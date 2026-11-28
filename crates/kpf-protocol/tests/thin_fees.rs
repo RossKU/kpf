@@ -18,7 +18,8 @@ const T0: i64 = 6_500;
 // (What a copy of a library of two copies holds at the least: `lib_copy_least(2)`, with 70 scripts.)
 // (17.8j, B3: 14 KAS with a library of 81 scripts. A genesis writes a copy of every script in one transaction, and an
 // output weighs more the less it holds: 13 KAS a copy did for 80.)
-const FLOOR: i64 = 14 * KAS1;
+// (15 KAS a copy with a library of 88 scripts: at 14 the genesis of two copies is above a block's storage mass.)
+const FLOOR: i64 = 15 * KAS1;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

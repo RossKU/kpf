@@ -449,6 +449,13 @@
       "source": "contracts/KpfTNovate.sil",
       "source_sha256": "777b338b5927edb9252898526e66a3dd67e4b071e681d4bedd2f7b9b778ce4b6"
     },
+    "KpfTOffer": {
+      "artifact": "KpfTOffer.json",
+      "artifact_sha256": "31201c27dac23e3eaf6d52ceb21885ec76d4e5bdae2ecdaebce221f4c27179b6",
+      "script_len": 1812,
+      "source": "contracts/KpfTOffer.sil",
+      "source_sha256": "83afe3c4fee48804a23c907b0a1dddec0553941c96535e75558c256fd30354df"
+    },
     "KpfTOpen": {
       "artifact": "KpfTOpen.json",
       "artifact_sha256": "a2e7f93d6b9745118da139a7101b33e3419410d7a6bf290201f5704c2ede08f5",

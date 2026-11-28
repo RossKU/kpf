@@ -1,0 +1,174 @@
+pragma silverscript ^0.1.0;
+
+// An order as an object (docs/ARCHITECTURE-CLEARING.md 15.13): a covered account is offered for a price by its
+// user, and taken by whoever pays it. The offer is a note under the account's id: the hash of the note's tag, the
+// shard's id, the kind 24, the hash of the account's state as the offer writes it, the user's key and the price.
+// The account stays the account: it is stepped, called and stated on as any, and whatever changes it leaves the
+// note of no account. No price is read: what the account is worth is the taker's to judge, as at a hand-over
+// (15.1), and the taker signs (N11). Both are made at will and for no bond: each shows an input that landed at or
+// after the account's time and writes a lateness after its own landing (review 55, N1).
+//   offer(who, ageb, slotLen, fixed, moving, price, f, s)       the user signs (s); output: the account, its time
+//                                                               moved, and the note.
+//   take(who, ageb, slotLen, fixed, moving, price, to, f, t)    whoever takes it signs (t); the account at who[0],
+//                                                               the note at who[1]; the last output pays the user
+//                                                               the price and what the note held.
+//   off(who, ageb, slotLen, sidb, h, key, price, s)             the key of the note signs (s): the note is spent.
+contract KpfTOffer(int init_version) {
+    int version = init_version;
+
+    int constant SIDE_A = 1;
+    int constant SIDE_B = 2;
+    // What every operation leaves in the copy it used, for whoever the prices are from (KpfTSweep, KpfTPay).
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The kind of the note of an offer.
+    int constant NOTE_OFFER = 24;
+    // The least a note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a shard's output holds beside what the shard holds for its users: a shard that paid everything out is
+    // still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
+        return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
+    }
+
+    // A covered account as it stands, which owes its shard nothing (docs 16.18), at the place `j`; and the time
+    // it writes: the later of its own and of a lateness after its output landed, an input `f` having landed at
+    // or after its own.
+    function timeOf(byte[] rs, byte[32] fixed, byte[] mv, int j, int f) : int {
+        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        require(mv.slice(76, 84) == byte[](0 as byte[8]));
+        require(mv.slice(34, 66) != byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        int wt = int(byte[8](mv.slice(85, 93)));
+        require(OpTxInputDaaScore(f) >= wt);
+        int w = OpTxInputDaaScore(j) + int(byte[8](mv.slice(94, 102)));
+        if (w > wt) { wt = w; }
+        return wt;
+    }
+
+    entry offer(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, int price, int f, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        int wt = timeOf(rs, fixed, mv, j, f);
+        // (A price is paid in an output a block takes.)
+        require(price >= NOTE_MIN);
+        require(price <= MARGIN_MAX);
+        signedBy(s, mv.slice(1, 33));
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 2);
+        int c0 = OpCovOutputIdx(id, 0);
+        int c1 = OpCovOutputIdx(id, 1);
+        byte[32] h = blake2b(p33(fixed) + mv.slice(0, 85) + byte[](wt as byte[8]) + mv.slice(93, 171));
+        require(tx.outputs[c0].scriptPubKey == spkOf(rs, h, slotLen));
+        require(tx.outputs[c0].value >= tx.inputs[j].value);
+        require(tx.outputs[c1].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h) + mv.slice(0, 33) + i9(price)), slotLen));
+        require(tx.outputs[c1].value >= NOTE_MIN);
+        goesOn();
+    }
+
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, int price, byte[32] to, int f, sig t) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] mv = byte[](moving);
+        int wt = timeOf(rs, fixed, mv, j, f);
+        // (The note is of this account as it stands, under its id.)
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(price)));
+        signedBy(t, byte[](to));
+        require(OpCovInputCount(id) == 2);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == spkOf(rs, blake2b(p33(fixed) + mv.slice(0, 1) + byte[](to) + mv.slice(33, 85) + byte[](wt as byte[8]) + mv.slice(93, 171)), slotLen));
+        require(tx.outputs[c].value >= tx.inputs[j].value);
+        // The user is paid the price, and what the note held, in the last output.
+        int m = tx.outputs.length - 1;
+        require(m >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
+        require(tx.outputs[m].value >= price + tx.inputs[n].value);
+        goesOn();
+    }
+
+    entry off(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] h, byte[32] key, int price, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+        int n = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] ns = slotOf(n, slotLen);
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_OFFER) + p33(h) + p33(key) + i9(price)));
+        signedBy(s, byte[](key));
+        byte[32] id = OpInputCovenantId(n);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 0);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it: a script of the library names it at a place, as an object is named
+    // (KpfSlot.go asks no more), and answers for the rest. Only KpfTSweep's entry passes with a copy at a place it
+    // names (every other entry holds what it names to the hash of an object's state), and it asks that the copy goes
+    // on as it is, under the library's id, with what a copy keeps.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // (An input that is not there has no id: the engine refuses the index.)
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

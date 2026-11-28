@@ -1168,6 +1168,29 @@ impl Account {
         ((pot / BPS) * self.bond_bps + ((pot % BPS) * self.bond_bps) / BPS).max(NOTE_MIN)
     }
 
+    /// `KpfTOffer.offer` (docs 15.13): this covered account offered by its user for `price`, in a transaction whose
+    /// account's output landed at `landed`: the account again, its time a lateness after, and the note of the
+    /// offer, which is of that state.
+    pub fn offered(&self, price: i64, landed: i64) -> Result<(Account, Offer)> {
+        self.c_check()?;
+        self.owes_nothing()?;
+        let sid = self.shard.ok_or_else(|| Error::Invalid("an account no shard covers is not offered".into()))?;
+        if !(NOTE_MIN..=crate::cross::MARGIN_MAX).contains(&price) {
+            return Err(Error::Invalid("an offer's price is paid in an output a block takes: a note's least, at the least".into()));
+        }
+        let next = Account { expiry: self.at_will(landed), ..self.clone() };
+        let offer = Offer { sid, account: next.hash(), key: self.a_key, price };
+        Ok((next, offer))
+    }
+
+    /// `KpfTOffer.take`: this account, which `offer` is of, in the hands of `to`.
+    pub fn taken_by(&self, offer: &Offer, to: [u8; 32], landed: i64) -> Result<Account> {
+        if offer.account != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.shard {
+            return Err(Error::Invalid("the offer is not of this account as it stands: the account changed since, and the note is spent by its key (off)".into()));
+        }
+        self.passed(to, landed)
+    }
+
     /// `KpfTPass`: this covered account in another user's hands: the key `to` where its user's was, and nothing
     /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its shard's books are as they were.
     pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Account> {
@@ -1459,6 +1482,29 @@ impl Marked {
         let legs = a.legs[..a.legs.len() - 1].to_vec();
         let after = Account { legs, a_margin: sub(coins, fee)?, a_min_counter: sub(a.a_min_counter, 1)?, ..a.clone() };
         Some((after, fee, Unentered { sid: a.shard?, leg: l, key: a.a_key }, back))
+    }
+}
+
+/// The kind of the note of an offer.
+pub const NOTE_OFFER: i64 = 24;
+
+/// The note of an offer (docs 15.13): the account of the state `account`, of the shard `sid`, is taken by whoever
+/// pays `price` to `key`, its user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub sid: [u8; 32],
+    pub account: [u8; 32],
+    pub key: [u8; 32],
+    pub price: i64,
+}
+
+impl Offer {
+    pub fn hash(&self) -> [u8; 32] {
+        blake2b(&[i9(12), p33(&self.sid), i9(NOTE_OFFER), p33(&self.account), p33(&self.key), i9(self.price)].concat())
+    }
+
+    pub fn value(&self) -> i64 {
+        NOTE_MIN
     }
 }
 

@@ -2045,6 +2045,50 @@ tests, 169 seconds; with the features 1,295, 894 seconds; none failed. Sizes: `K
 - **F106** is said in 15.1's list of what a taker checks: the time the account will say (when its output landed,
   and a lateness) against the chain's, before it signs.
 
+### 15.13 An order as an object: an account offered and taken (`KpfTOffer`; 28 November 2026; built at the engine and the command line, read by no reviewer yet)
+
+15.3 left the order as an object to the commands. A hand-over needs two signatures on one transaction: an offer
+to take is a partly signed hand-over (step E5, the first part), which names the taker. An offer **anyone** may
+take cannot be a signature: it is an object.
+
+**The form.** The user of an account writes, beside the account, **the note of an offer**: the hash of the
+note's tag (12), the shard's id, the kind 24, **the hash of the account's state as the offer writes it**, the
+user's key and a price. It is an output under the account's id, which only a script of the library writes.
+Three entries of one script:
+
+| Entry | Spends | By | Writes |
+|---|---|---|---|
+| `offer` | the account | its user's signature; an input that landed at or after the account's time (as a hand-over: it is made at will and for no bond) | the account again, its time a lateness after; the note |
+| `take` | the account and the note of its state | the taker's signature (N11); an input that landed at or after the account's time | the account with the taker's key, its time a lateness after; the price and what the note held, to the user's key, in the last output |
+| `off` | the note | the signature of the key it says | nothing under the id |
+
+- **The account stays the account.** It is stepped, called and stated on as any: an offer keeps it from nothing.
+  Whatever changes it (a step, a statement applied, an addition, a hand-over, another offer) changes its hash,
+  and the note is of no account: `off` spends it. A statement that ends leaves the account as it was, and the
+  offer stands again: it is the same account.
+- **No price is read.** What the account is worth (its coins, what its legs gained at the price the taker
+  believes, what its shard is good for: 15.1, N2) is the taker's to judge, as at a hand-over. The user says a
+  number.
+- **No last day.** A script cannot hold "no later than" (15.1): an offer stands until it is taken or its account
+  changes. A user that no longer means it changes the account (an addition of nothing is not one: it offers
+  again at another price, or hands it to a key of its own) or spends the note; whichever lands first stands.
+- **Taken at once.** An offer and a taking are made at will, as a hand-over is (15.10): each shows an input that
+  landed at or after the account's time, and writes a lateness after the landing of the output it spends. An
+  account that stood a lateness before it was offered is taken in the next block; no more than two things are
+  done at will on an account within a lateness.
+- **Both ways with one object.** A user that wants out offers its account; a clearing party (or anyone) takes
+  it. A clearing party offers its stock, long and short, of round sizes; a user that wants in takes one. An
+  offer to take (coins waiting for an account of a description) would need a script that reads the account's
+  legs against the description: not built; a user that finds no offer asks for one (the first form).
+- **Whole accounts** (15.3): no part of an offer is taken.
+- **An Executor** watches the notes under the registry's ids, values each account at its own price and takes
+  what is offered below it, to a limit it must be given (`--take-max`, as in the position family: no script
+  holds an Executor to anything). Built with the commands, after this.
+
+**What a reviewer should try** (nobody has): a note of one account spent with another; a note of an account
+that changed; the price paid to another key or short of what the note held; `take` in the block of `offer`; a
+note written by another script under the id; an offer of an account that owes, or of a shard.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
