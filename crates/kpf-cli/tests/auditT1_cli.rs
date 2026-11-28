@@ -2795,7 +2795,8 @@ fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
     // (84 with `KpfTLeftDC` and `KpfTLeftAllDC`: docs 17.8j, C2.)
     // (85 with `KpfTLeftVoidD`: docs 17.8j, C3.)
     // (88 with `KpfTOffer`: docs 15.13.)
-    assert_eq!(names.len(), 88, "{names:?}");
+    // (89 with `KpfTBid`: docs 15.14.)
+    assert_eq!(names.len(), 89, "{names:?}");
     assert!(names.iter().any(|n| n == "KpfTShardRow"), "{names:?}");
     assert!(gone.iter().all(|g| !names.iter().any(|n| n == g)), "{names:?}");
     for cmd in ["acct-leg", "acct-out"] {

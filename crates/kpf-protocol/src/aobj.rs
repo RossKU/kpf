@@ -75,6 +75,8 @@ pub enum AObj {
     Claim(crate::reserve::Claim),
     /// The note of an offer of an account (docs 15.13).
     Offer(crate::covered::Offer),
+    /// A bid: coins that wait for an account (docs 15.14).
+    Bid(crate::covered::Bid),
     Stated { on: Host, st: Stated, said: Vec<u8> },
     Pointed { on: Host, q: Pointed, said: Vec<u8> },
 }
@@ -309,6 +311,7 @@ impl AObj {
             AObj::Called(c) => c.hash(),
             AObj::Claim(c) => c.hash(),
             AObj::Offer(o) => o.hash(),
+            AObj::Bid(b) => b.hash(),
             AObj::Stated { st, .. } => st.hash(),
             AObj::Pointed { q, .. } => q.hash(),
         }
@@ -329,6 +332,7 @@ impl AObj {
             AObj::Called(_) => "call",
             AObj::Claim(_) => "claim",
             AObj::Offer(_) => "offer",
+            AObj::Bid(_) => "bid",
             AObj::Stated { on: Host::Shard(_), st, .. } if st.kind == crate::reserve::KIND_CALL => "stated call",
             AObj::Pointed { on: Host::Shard(_), q, .. } if q.st.kind == crate::reserve::KIND_CALL => "disputed call",
             AObj::Stated { on: Host::Shard(_), .. } => "stated draw",
@@ -357,6 +361,7 @@ impl AObj {
             AObj::Called(c) => c.value(),
             AObj::Claim(c) => c.value(),
             AObj::Offer(o) => o.value(),
+            AObj::Bid(b) => b.value(),
             AObj::Stated { st, .. } => st.held + st.bond,
             AObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
         }
@@ -384,6 +389,7 @@ impl AObj {
             AObj::Stepped { note: n, young } => [vec![34], n.sid.to_vec(), vec![n.legs.len() as u8], n.legs.iter().flat_map(leg_bytes).collect(), n.key.to_vec(), i9(n.asked), i9(*young)].concat(),
             // (A call: the heads of the four rows, and their prices.)
             AObj::Called(c) => [vec![35], c.sid.to_vec(), i9(c.time), c.heads.iter().take(SHARD_ROWS).flat_map(|h| [h.key.market.to_vec(), i9(h.key.day), i9(h.key.of), i9(h.key.strike), i9(h.scale), i9(h.price_max)].concat()).collect(), c.prices.iter().take(SHARD_ROWS).flat_map(|x| i9(*x)).collect()].concat(),
+            AObj::Bid(b) => [vec![38], b.sid.to_vec(), b.key.to_vec(), b.tpl.to_vec(), i9(b.way), i9(b.price), i9(b.left), i9(b.cmax), i9(b.floor)].concat(),
             AObj::Offer(o) => [vec![37], o.sid.to_vec(), o.account.to_vec(), o.key.to_vec(), i9(o.price)].concat(),
             AObj::Claim(c) => [vec![36], c.sid.to_vec(), c.key.to_vec(), i9(c.amount1), i9(c.paid1), i9(c.amount2), i9(c.paid2)].concat(),
             AObj::Stated { on, st, said } => [vec![23], stated_bytes(on, st, said)].concat(),
@@ -440,6 +446,7 @@ impl AObj {
                 }
                 AObj::Called(crate::reserve::Called { sid, time, heads: heads.into(), prices: prices.into() })
             }
+            38 => AObj::Bid(crate::covered::Bid { sid: r.key()?, key: r.key()?, tpl: r.key()?, way: r.int()?, price: r.int()?, left: r.int()?, cmax: r.int()?, floor: r.int()? }),
             37 => AObj::Offer(crate::covered::Offer { sid: r.key()?, account: r.key()?, key: r.key()?, price: r.int()? }),
             36 => AObj::Claim(crate::reserve::Claim { sid: r.key()?, key: r.key()?, amount1: r.int()?, paid1: r.int()?, amount2: r.int()?, paid2: r.int()? }),
             33 => AObj::Unentered(crate::covered::Unentered { sid: r.key()?, leg: leg_of(&mut r)?, key: r.key()? }),

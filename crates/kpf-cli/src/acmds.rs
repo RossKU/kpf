@@ -254,6 +254,7 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
             AObj::Unentered(n) => Some(n.key),
             AObj::Claim(n) => Some(n.key),
             AObj::Offer(n) => Some(n.key),
+            AObj::Bid(n) => Some(n.key),
             AObj::Stated { st, .. } => Some(st.claimer),
             AObj::Pointed { q, .. } => Some(q.st.claimer),
             AObj::Owed(_) | AObj::Called(_) => None,
@@ -421,13 +422,21 @@ pub fn pass_cmd(a: &Args) -> R<()> {
 /// stands until it is taken, its account changes, or its note is spent (`offer-off`). The user's key is `--key`
 /// (or the funder's).
 pub fn offer_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "price", "script"])?;
+    only(a, &["account", "price", "unit-price", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
+    // (`--unit-price`: of an account of one futures leg, the price a unit the offer is on the board at: what is
+    // asked is the account's coins and what the leg gained there. Docs 15.14.)
+    let asked = if a.has("unit-price") {
+        let [leg] = x.legs.as_slice() else { return Err("--unit-price is of an account of one leg: say what is asked for the account (--price)".into()) };
+        x.a_margin.checked_add(kpf_protocol::thin::leg_gain_at(leg, price(a, "unit-price")?)).ok_or("beyond what is counted")?
+    } else {
+        price(a, "price")?
+    };
     let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next, offer) = tb::account_offer(&l.lib, &alive(&l, x, false)?, &s, price(a, "price")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, next, offer) = tb::account_offer(&l.lib, &alive(&l, x, false)?, &s, asked, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("offered for {} KAS: taken from the time {} by whoever pays it", fmt_kas(offer.price as i128), next.expiry);
     adone(a, "acct-offer", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Offer(offer)], &["KpfTOffer"])
 }
@@ -612,6 +621,156 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
+/// `bid-open`: the funder opens a bid (docs 15.14): coins that wait for accounts of one futures leg of the market
+/// `--market` under the shard `--shard`, of the way `--way` (long or short), `--units` in all, at the price a unit
+/// `--price`. Whoever hands such an account over (`bid-fill`) is paid its coins and what its leg gained at that
+/// price, out of the `--coins` KAS the bid holds. `--coins-a-unit`: the most coins a unit an account may hold
+/// (default: half the price). `--floor-a-unit`: the least an account must be worth a unit at the price (default:
+/// nothing). Through an anchor of the shard's registry (`--anchor`). The bid is in the funder's key, which has
+/// every account it takes and spends it (`bid-off`). On the board a bid for longs is a bid, and one for shorts an
+/// ask.
+pub fn bid_open_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "market", "way", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "anchor", "script", "registry", "registry-unchecked"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, shard) = shard_of(a, &mut node, net)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let way = match a.need("way")? {
+        "long" => kpf_protocol::state::LONG,
+        "short" => kpf_protocol::state::SHORT,
+        _ => return Err("--way is long or short: the leg of the accounts the bid takes".into()),
+    };
+    let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: way, entry: 1 };
+    let p = price(a, "price")?;
+    let anchor = anchor_of(a, &l.lib, &mut node, net)?;
+    if anchor.id.is_none() || anchor.id != (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id) {
+        return Err("REFUSED: --anchor is not of the registry the shard's file stands under: a bid under another id takes no account of this shard".into());
+    }
+    let s = script_of(a, &l.lib, "KpfTBid", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let bid = kpf_protocol::covered::Bid {
+        sid: shard.sid,
+        key: fk,
+        tpl: kpf_protocol::covered::Bid::template(&shard.terms(), &leg),
+        way,
+        price: p,
+        left: int_or(a, "units", 0)?.checked_mul(m.p.scale).ok_or("--units is beyond what is counted")?,
+        cmax: price_or(a, "coins-a-unit", p / 2)?,
+        floor: price_or(a, "floor-a-unit", 0)?,
+    };
+    let b = tb::bid_open(&l.lib, &anchor, &s, &bid, price(a, "coins")? as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    show(&AObj::Bid(bid), net);
+    adone(a, "bid-open", &b, &keys, net, &mut node, &l.lib, &[AObj::Bid(bid)], &["KpfTBid"])
+}
+
+/// The bid of the file `--bid`.
+fn bid_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::covered::Bid)> {
+    let l = aload(a, "bid", node, net)?;
+    match l.obj {
+        AObj::Bid(b) => Ok((l, b)),
+        ref o => Err(format!("--bid is a {}, not a bid", o.kind())),
+    }
+}
+
+/// `bid-fill`: the user (the funder) of the account `--account`, of one futures leg, hands it to the bid `--bid`
+/// and is paid its coins and what the leg gained at the bid's price: out at once, by its own signature alone.
+pub fn bid_fill_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "bid", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let (bl, bid) = bid_of(a, &mut node, net)?;
+    if bl.lib != l.lib {
+        return Err("--bid is of another library than the account".into());
+    }
+    let s = script_of(a, &l.lib, "KpfTBid", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next, after, pay) = tb::bid_fill(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("handed to the bid at {} KAS a unit: its user is paid {} KAS; the bid still takes {} unit(s)", fmt_kas(bid.price as i128), fmt_kas(pay as i128), crate::args::fmt_units(after.left as i128, next.legs[0].scale as i128));
+    adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"])
+}
+
+/// `bid-off`: the bidder (the funder, or `--key`) spends its bid `--bid`: what it holds returns in the change.
+pub fn bid_off_cmd(a: &Args) -> R<()> {
+    only(a, &["bid", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (bl, bid) = bid_of(a, &mut node, net)?;
+    let s = script_of(a, &bl.lib, "KpfTBid", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let b = tb::bid_off(&bl.lib, &alive(&bl, bid, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the bid is spent: it takes no account");
+    adone(a, "bid-off", &b, &keys, net, &mut node, &bl.lib, &[], &["KpfTBid"])
+}
+
+/// `book`: the board of the market `--market` under the shard `--shard`, read from the files of the folder `--dir`
+/// (docs 15.14, 15.16): the offers of accounts of one futures leg and the bids, each at its price a unit. An
+/// offered long is an ask and an offered short a bid (whoever takes it has the leg); a bid for longs is a bid and
+/// one for shorts an ask (whoever hands its account over is out). What is not under the id of the shard's file is
+/// not listed. No price is read from the chain: the board is the files'.
+pub fn book_cmd(a: &Args) -> R<()> {
+    only(a, &["dir", "shard", "market"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 };
+    let tpl = kpf_protocol::covered::Bid::template(&shard.terms(), &leg);
+    let mut loaded = vec![];
+    for en in std::fs::read_dir(a.need("dir")?).map_err(e)?.flatten() {
+        let path = en.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("json") {
+            if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
+                if under(&ls, &l) {
+                    loaded.push(l);
+                }
+            }
+        }
+    }
+    // (side: true an ask. The price a unit, the units, and what taking it is.)
+    let mut rows: Vec<(bool, i128, i64, String)> = vec![];
+    let mut aside = vec![];
+    for l in &loaded {
+        match &l.obj {
+            AObj::Offer(o) => {
+                let Some(x) = loaded.iter().find_map(|y| match &y.obj {
+                    AObj::Account(x) if x.hash() == o.account => Some(x),
+                    _ => None,
+                }) else { continue };
+                match x.legs.as_slice() {
+                    [g] if x.shard == Some(shard.sid) && g.market == m.id() && g.size > 0 && (g.dir == kpf_protocol::state::LONG || g.dir == kpf_protocol::state::SHORT) => {
+                        let over = (o.price as i128 - x.a_margin as i128) * g.scale as i128 / g.size as i128;
+                        let long = g.dir == kpf_protocol::state::LONG;
+                        let unit = if long { g.entry as i128 + over } else { g.entry as i128 - over };
+                        rows.push((long, unit, g.size, format!("an offered account: take it for {} KAS (it holds {} KAS of coins) and have the {}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" })));
+                    }
+                    _ => aside.push(format!("an offered account of {} leg(s) for {} KAS: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
+                }
+            }
+            AObj::Bid(b) if b.sid == shard.sid && b.tpl == tpl && b.left > 0 => {
+                let long = b.way == kpf_protocol::state::LONG;
+                rows.push((!long, b.price as i128, b.left, format!("a bid holding {} KAS: hand an account of a {} of one leg to it and be out", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" })));
+            }
+            _ => {}
+        }
+    }
+    let side = |ask: bool| {
+        let mut v: Vec<&(bool, i128, i64, String)> = rows.iter().filter(|r| r.0 == ask).collect();
+        v.sort_by_key(|r| std::cmp::Reverse(r.1));
+        for r in v {
+            println!("  {:>14} KAS  {:>10} unit(s)  {}", fmt_kas(r.1), crate::args::fmt_units(r.2 as i128, m.p.scale as i128), r.3);
+        }
+    };
+    println!("ASKS (to buy: to have a long, or to be out of a short)");
+    side(true);
+    println!("BIDS (to sell: to have a short, or to be out of a long)");
+    side(false);
+    for x in aside {
+        println!("beside the board: {x}");
+    }
+    Ok(())
+}
+
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
 /// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
 /// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.
@@ -689,6 +848,7 @@ fn show(o: &AObj, net: Network) {
             }
         }
         AObj::Offer(o) => println!("  of the shard {}: the account of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.account), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
+        AObj::Bid(b) => println!("  of the shard {}: {} takes accounts of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least)", to_hex(&b.sid), p2pk_address(&b.key, net), if b.way == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128)),
         AObj::Called(c) => println!("  the call of the shard {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
         AObj::Claim(c) => println!("  on the called shard {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
         AObj::Stated { on, st, said } => show_stated(on, st, said, None, net),

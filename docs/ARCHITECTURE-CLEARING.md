@@ -2097,7 +2097,7 @@ Three entries of one script:
 that changed; the price paid to another key or short of what the note held; `take` in the block of `offer`; a
 note written by another script under the id; an offer of an account that owes, or of a shard.
 
-### 15.14 A board: a bid as an object (`KpfTBid`; 28 November 2026; on paper, nothing built, read by no reviewer)
+### 15.14 A board: a bid as an object (`KpfTBid`; 28 November 2026; built at the engine and the command line, read by no reviewer)
 
 **What was asked** (28 November 2026): that an order feels as one on a perpetual's board: a price and a size, both
 ways, resting or at once. What 15.13 gives is one side of it: an account for sale, whole. A user that wants in
@@ -2132,7 +2132,7 @@ stands (no statement, no mark), of the shard the bid says, under the id the bid 
 is owed nothing; it has **one leg**, a futures leg of the bid's way, whose terms, market, scale and limit make
 `T`; the leg's units are no more than `left`; its coins are no more than the units' worth at `cmax`.
 **What is paid**: `P = c + g`, where `g` is what the leg gained at `p` (for a long the units' worth at `p` less at
-`e`; for a short the other way), each worth rounded as every script rounds it, `P` rounded against the user. `P`
+`e`; for a short the other way), each worth rounded down as every script rounds it. `P`
 is no less than the units' worth at `floor`, no less than a note's least, and no more than the bid holds above a
 note's least.
 
@@ -2201,7 +2201,22 @@ merge between a statement and its end; the shard's `basis` after every leg of a 
   template: a loop over the chain needs the states, which the files carry today (whoever offers gives the file).
   The form that publishes a state in its transaction is the next step after this.
 
-**The order of building** (decided with the user on 28 November 2026: the basic orders first, every kind of
+**Built** (`s590` to `s596`): `KpfTBid` (2,503 bytes compiled; `open` is told what the bid holds, twice a note's
+least at the least), `Bid`, `Account::filled`, `bid_open` / `bid_fill` / `bid_off`, the object in files (kind
+38); the library has 89 scripts. At the engine (`a_bid_is_opened_filled_part_by_part_and_spent`): what each entry
+refuses, output by output, and what a bid does not take. At the command line (`bid-open`, `bid-fill`, `bid-off`,
+`book`, `acct-offer --unit-price`; `a_board_of_an_offer_and_a_bid_at_the_command_line`): a bid for fifteen longs
+at 12, an offer of a long of ten at 13 a unit, the board of the two, the user out at once into the bid for 45 KAS,
+the bid going on with five units.
+
+**What the user said after** (28 November 2026): a part of an order filled, outputs made one, and the other side
+replaced without anyone's hand are the least a board needs, not what comes after: without them the depth is no
+depth and what is left over fills the board. So, before testnet: **a part of an account taken or handed over**
+(the account divided in the proportion of its units, its coins with them: no price is read, and nothing waits),
+**legs made one** (15.15), `buy` and `sell`, and **the Executor's loop over the chain**. The order below is of
+before that.
+
+**The order of building** (first said on 28 November 2026 as the basic orders first, every kind of
 order after): 15.14 (script, model, builders, command line), 15.16's `book`, then `buy` and `sell` over accounts
 of one leg (a position is then a bundle of accounts of round sizes: what one gains is no margin of another).
 **After**: 15.15; a part of an account; orders with a condition (a stop, a limit that takes or dies); the loop

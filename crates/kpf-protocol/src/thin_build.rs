@@ -3725,6 +3725,63 @@ pub fn offer_off(lib: &[u8; 32], note: &OLive<crate::covered::Offer>, script: &L
     d.finish()
 }
 
+/// `KpfTBid.open` (docs 15.14): a bid opened through an anchor of the registry, holding `coins`.
+pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate::covered::Bid, coins: u64, p: Payer) -> Result<OBuilt> {
+    if !bid.opens() || (coins as i64) < bid.value() {
+        return invalid("a bid has a way (long or short), a price and units above nothing, and holds twice a note's least at the least");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut args = slot_head();
+    args.extend([bv([&[0x20u8][..], &bid.sid[..]].concat()), bv(bid.key.to_vec()), bv(bid.tpl.to_vec()), iv(bid.way), iv(bid.price), iv(bid.left), iv(bid.cmax), iv(bid.floor), iv(coins as i64)]);
+    enters_hash(&mut d, lib, anchor, script, "KpfTBid", "open", args, &bid.hash(), coins, "bid")?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// `KpfTBid.fill`: the user of an account of one futures leg hands it to the bid's key and is paid what it is
+/// worth at the bid's price, in the last output. Input 0 the account, input 2 the bid; output 0 the account in the
+/// bidder's hands, output 2 the bid again. The funder's first coin (input 3) or the account landed at or after the
+/// account's time. Returns also the account and the bid after, and what is paid.
+pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, script: &LibScript, p: Payer) -> Result<(OBuilt, Account, crate::covered::Bid, i64)> {
+    let a = &account.s;
+    let (next, after, pay) = a.filled(&bid.s, bid.value as i64, account.daa as i64)?;
+    let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
+        3
+    } else if account.daa as i64 >= a.expiry {
+        0
+    } else {
+        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
+    };
+    let b = &bid.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
+        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(f), Arg::Sig(a.a_key),
+    ];
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBid", "fill", args, 0)?;
+    d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
+    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    keep(&mut d, script, lid)?;
+    d.out(bid.value - pay as u64, hash_spk(lib, &after.hash()), Some((0, id)), "bid", None);
+    d.fund(p.funds, &p.change_to);
+    d.last(pay, &a.a_key, "what the bid pays the account's user", &p.change_to);
+    Ok((d.finish()?, next, after, pay))
+}
+
+/// `KpfTBid.off`: the bidder spends its bid. What it held is in the transaction's change: the key signs the whole
+/// of it.
+pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let b = &bid.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut args = slot_head();
+    args.extend([bv([&[0x20u8][..], &b.sid[..]].concat()), bv(b.key.to_vec()), bv(b.tpl.to_vec()), iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), Arg::Sig(b.key)]);
+    let (_, lid) = enter_hash(&mut d, lib, bid, &b.hash(), "bid", script, "KpfTBid", "off", args, 0)?;
+    d.fund(p.funds, &p.change_to);
+    keep(&mut d, script, lid)?;
+    d.finish()
+}
+
 /// `KpfTJoinC.join`: two covered accounts of one user under one shard become one (docs 15.2), by the user's
 /// signature. The shard is shown and written again as it is (it is not called), and every object has stood a
 /// lateness.

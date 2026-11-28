@@ -50,6 +50,13 @@
       "source": "contracts/KpfTAddSpot.sil",
       "source_sha256": "bd50d95dbae35a0ce6a2c7872740a6cec930b43cc5fd11ad167975e4395ae613"
     },
+    "KpfTBid": {
+      "artifact": "KpfTBid.json",
+      "artifact_sha256": "e3562ea1753debe8ef1e81932df160c71961c2a9c1fac97b41f944d1bef357a5",
+      "script_len": 2519,
+      "source": "contracts/KpfTBid.sil",
+      "source_sha256": "200c9740e938a58961046f69bf654b0ca68a31c7b467cf57e8ebe8bb2c8db6c6"
+    },
     "KpfTBoth": {
       "artifact": "KpfTBoth.json",
       "artifact_sha256": "a8cb888097b67d03ed2bf6899a0eb4415b1745bbf01770279fc286e6bef57138",

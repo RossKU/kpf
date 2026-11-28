@@ -11,6 +11,84 @@ use serde_json::{json, Value};
 
 // (Review T20's test of the command line: a file of its own, run as a part of this one, since every test file of
 // this crate is listed in its Cargo.toml and the review adds none there.)
+
+/// The board at the command line (docs 15.14, 15.16). A clearing party opens a bid for longs at 12; a user offers
+/// its long of ten at 13 a unit; the board shows the ask and the bid; the user sells at once into the bid and is
+/// paid its coins and what the leg gained at 12; the bid goes on with five units, and is spent.
+#[test]
+fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
+    let mut h = H::new("board");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "3"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_9000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // The clearing party's bid: longs, fifteen units at 12, a hundred KAS in it.
+    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    assert!(out.contains("takes accounts of one long leg"), "{out}");
+    let bid = h.obj(&d, "bid", 40_000);
+    // The user offers its long at 13 a unit: its coins, 25, and what the leg gained there, 30.
+    let outd = h.p("out-offer");
+    let out = h.ok(&["acct-offer", "--account", &account1, "--unit-price", "13", "--script", &script(&h, "KpfTOffer"), "--funder", &me, "--funding", &coin(&h, "offer", 50_000), "--out-dir", &outd]);
+    assert!(out.contains("offered for 55 KAS"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    // The board: the files of one folder.
+    let board = h.p("board");
+    std::fs::create_dir_all(&board).unwrap();
+    let put = |f: &str, name: &str| std::fs::copy(f, format!("{board}/{name}.json")).unwrap();
+    put(&offered, "offered");
+    put(&note, "note");
+    put(&bid, "bid");
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market]);
+    let (asks, bids) = out.split_once("BIDS").expect("two sides");
+    assert!(asks.contains("13 KAS") && asks.contains("10 unit(s)") && asks.contains("have the long"), "{out}");
+    assert!(bids.contains("12 KAS") && bids.contains("15 unit(s)") && bids.contains("be out"), "{out}");
+    // The user sells at once: its account goes to the bid, and it is paid 25 and the 20 the leg gained at 12.
+    let outd = h.p("out-fill");
+    let out = h.ok(&["bid-fill", "--account", &offered, "--bid", &bid, "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill", 60_000), "--out-dir", &outd]);
+    assert!(out.contains("its user is paid 45 KAS; the bid still takes 5 unit(s)"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (handed, bid2) = (h.obj(&d, "covered account", 60_010), h.obj(&d, "bid", 60_010));
+    assert!(h.ok(&["acct-show", "--object", &handed]).contains("25 KAS"));
+    // The board after: the offer's account is no more as the note says; the bid has five units.
+    std::fs::remove_file(format!("{board}/offered.json")).unwrap();
+    put(&handed, "handed");
+    put(&bid2, "bid");
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market]);
+    let (asks, bids) = out.split_once("BIDS").expect("two sides");
+    assert!(!asks.contains("unit(s)") && bids.contains("12 KAS") && bids.contains("5 unit(s)"), "{out}");
+    // The same account fills no bid twice, and the bidder alone spends the bid.
+    h.fail(&["bid-fill", "--account", &offered, "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "again", 70_000), "--out-dir", &h.p("out-again")]);
+    h.fail(&["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "notmine", 70_001), "--out-dir", &h.p("out-notmine")]);
+    let (_, out) = h.build(&exec, &["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid")]);
+    assert!(out.contains("the bid is spent"), "{out}");
+}
+
 #[path = "auditT20_cli.rs"]
 mod audit_t20;
 

@@ -1191,6 +1191,39 @@ impl Account {
         self.passed(to, landed)
     }
 
+    /// `KpfTBid.fill` (docs 15.14): this covered account of one futures leg handed to the bid's key, the bid
+    /// holding `held`: the account in the bidder's hands, the bid after, and what the account's user is paid: the
+    /// account's coins and what its leg gained at the bid's price.
+    pub fn filled(&self, bid: &Bid, held: i64, landed: i64) -> Result<(Account, Bid, i64)> {
+        let no = |why: &str| Err(Error::Invalid(format!("the bid does not take this account: {why}")));
+        let [l] = self.legs.as_slice() else { return no("a bid takes an account of one leg") };
+        if Some(bid.sid) != self.shard || self.b_margin != 0 {
+            return no("it is of another shard, or it owes or is owed");
+        }
+        if (l.dir != LONG && l.dir != SHORT) || l.dir != bid.way || Bid::template(&self.terms(), l) != bid.tpl {
+            return no("its leg is not a futures leg of the bid's way, market, scale and limit, or its terms are not the bid's");
+        }
+        if l.size <= 0 || l.size > bid.left || bid.price <= 0 || bid.price > l.price_max {
+            return no("its units are more than the bid still takes, or the bid's price is beyond the leg's limit");
+        }
+        let beyond = || Error::Invalid("the bid's numbers are beyond what is counted".into());
+        let w = |x: i64| worth(l.size, l.scale, x).ok_or_else(beyond);
+        let (wp, we) = (w(bid.price)?, w(l.entry)?);
+        let gain = if l.dir == LONG { wp - we } else { we - wp };
+        let pay = self.a_margin.checked_add(gain).ok_or_else(beyond)?;
+        if self.a_margin > w(bid.cmax)? {
+            return no("it holds more coins a unit than the bid takes: its user takes them out first");
+        }
+        if pay < w(bid.floor)? || pay < NOTE_MIN {
+            return no("at the bid's price it is worth less than the bid's floor, or than an output a block takes");
+        }
+        if pay > held - NOTE_MIN {
+            return no("the bid does not hold what the account is worth at its price");
+        }
+        let next = self.passed(bid.key, landed)?;
+        Ok((next, Bid { left: bid.left - l.size, ..*bid }, pay))
+    }
+
     /// `KpfTPass`: this covered account in another user's hands: the key `to` where its user's was, and nothing
     /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its shard's books are as they were.
     pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Account> {
@@ -1482,6 +1515,48 @@ impl Marked {
         let legs = a.legs[..a.legs.len() - 1].to_vec();
         let after = Account { legs, a_margin: sub(coins, fee)?, a_min_counter: sub(a.a_min_counter, 1)?, ..a.clone() };
         Some((after, fee, Unentered { sid: a.shard?, leg: l, key: a.a_key }, back))
+    }
+}
+
+/// The kind of a bid.
+pub const NOTE_BID: i64 = 25;
+
+/// A bid (docs 15.14): coins that wait for an account of one futures leg of the shard `sid`, of the template `tpl`
+/// (an account's terms, its leg's market, scale and limit) and the way `way`. `key`, the bidder, has the account;
+/// its user is paid its coins and what the leg gained at `price`. `left`: the units it still takes. `cmax`: the
+/// most coins a unit an account may hold. `floor`: the least an account must be worth a unit at the price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bid {
+    pub sid: [u8; 32],
+    pub key: [u8; 32],
+    pub tpl: [u8; 32],
+    pub way: i64,
+    pub price: i64,
+    pub left: i64,
+    pub cmax: i64,
+    pub floor: i64,
+}
+
+impl Bid {
+    pub fn hash(&self) -> [u8; 32] {
+        blake2b(&[i9(12), p33(&self.sid), i9(NOTE_BID), p33(&self.key), p33(&self.tpl), i9(self.way), i9(self.price), i9(self.left), i9(self.cmax), i9(self.floor)].concat())
+    }
+
+    /// The template of an account's terms and a leg: the terms, the leg's market, its scale and its limit.
+    pub fn template(terms: &[u8], l: &XLeg) -> [u8; 32] {
+        let b = crate::thin::leg_bytes(l);
+        blake2b(&[terms, &b[0..33], &b[66..84]].concat())
+    }
+
+    /// The least a bid's output holds: what it pays is above a note's least, and a note's least stays.
+    pub fn value(&self) -> i64 {
+        2 * NOTE_MIN
+    }
+
+    /// Whether `KpfTBid.open` writes it.
+    pub fn opens(&self) -> bool {
+        let m = crate::cross::MARGIN_MAX;
+        (self.way == LONG || self.way == SHORT) && self.price > 0 && self.price <= m && self.left > 0 && self.left <= m && (0..=m).contains(&self.cmax) && (0..=m).contains(&self.floor)
     }
 }
 
