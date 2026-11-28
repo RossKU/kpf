@@ -109,6 +109,56 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("the bid is spent"), "{out}");
 }
 
+/// Legs made one at the command line (docs 15.15): an account that entered a long of ten from 10 and then a long of
+/// three from 13 makes them one leg of thirteen, by its user alone and at once.
+#[test]
+fn two_legs_are_made_one_at_the_command_line() {
+    let mut h = H::new("legmerge");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "40", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_8000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry1");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "0", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e1", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    let outd = h.p("out-entry2");
+    h.ok(&["acct-enter", "--account", &account1, "--shard", &shard1, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "3", "--price", "13", "--more", "0", "--prices", "13", "--t0", "39900", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e2", 39_905), "--out-dir", &outd]);
+    let entry = h.obj(&format!("{outd}/dry-run"), "statement", 39_910);
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "40100"]);
+    let account2 = h.obj(&d, "covered account", 40_110);
+    assert!(h.ok(&["acct-show", "--object", &account2]).contains("leg 2"));
+    // The two legs become one: thirteen units, from 139 KAS over thirteen, rounded up.
+    let outd = h.p("out-merge");
+    let out = h.ok(&["acct-merge", "--account", &account2, "--leg", "1", "--with", "2", "--script", &script(&h, "KpfTLegMerge"), "--funder", &me, "--funding", &coin(&h, "merge", 50_000), "--out-dir", &outd]);
+    assert!(out.contains("made one: the account has 1 leg(s)") && out.contains("long 13 units") && out.contains("from 10.6923077 KAS") && !out.contains("leg 2"), "{out}");
+    let one = h.obj(&format!("{outd}/dry-run"), "covered account", 50_010);
+    assert!(h.ok(&["acct-show", "--object", &one]).contains("40 KAS"));
+    // Its user alone: another key makes nothing one.
+    h.fail(&["acct-merge", "--account", &account2, "--leg", "1", "--with", "2", "--script", &script(&h, "KpfTLegMerge"), "--funder", &watch, "--funding", &coin(&h, "not", 50_001), "--out-dir", &h.p("out-not")]);
+}
+
 #[path = "auditT20_cli.rs"]
 mod audit_t20;
 

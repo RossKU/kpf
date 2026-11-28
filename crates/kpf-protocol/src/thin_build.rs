@@ -3844,6 +3844,29 @@ pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate
     Ok((d.finish()?, part, rest, after, pay))
 }
 
+/// `KpfTLegMerge.merge` (docs 15.15): the user of a covered account makes its futures legs `i` < `k`, of one market
+/// and way, one. The funder's first coin, or the account's output, landed at or after the account's time.
+pub fn account_merge(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, i: usize, k: usize, p: Payer) -> Result<(OBuilt, Account)> {
+    let next = account.s.merged(i, k, account.daa as i64)?;
+    Ok((account_merge_as(lib, account, script, i, k, &next, p)?, next))
+}
+
+/// As `account_merge`, with the account after given (a test writes one the rule does not make): the entry of its
+/// leg `i` is what the script is told.
+pub fn account_merge_as(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, i: usize, k: usize, next: &Account, p: Payer) -> Result<OBuilt> {
+    let a = &account.s;
+    let Some(told) = next.legs.get(i).map(|l| l.entry) else { return invalid("the account after has no such leg") };
+    let f = at_will_input(a.expiry, account.daa, p.funds)?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut args = slot_head();
+    args.extend([bv(a.terms()), bv(a.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(a.moving()), iv(i as i64), iv(k as i64), iv(told), iv(f), Arg::Sig(a.a_key)]);
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTLegMerge", "merge", args, 0)?;
+    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    keep(&mut d, script, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
 /// `KpfTJoinC.join`: two covered accounts of one user under one shard become one (docs 15.2), by the user's
 /// signature. The shard is shown and written again as it is (it is not called), and every object has stood a
 /// lateness.

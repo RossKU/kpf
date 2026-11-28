@@ -789,6 +789,28 @@ pub fn book_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
+/// `acct-merge`: the user (the funder) of the covered account `--account` makes its legs `--leg` and `--with` (1,
+/// 2, ...; futures legs of one market and one way) one (docs 15.15): the units summed, the entry the price at
+/// which the sum is worth what the two were worth at theirs, rounded against the user by under a sompi a unit.
+/// No price is read, the shard is not shown, and nothing waits.
+pub fn merge_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "leg", "with", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let (i, k) = (int_or(a, "leg", 1)?, int_or(a, "with", 2)?);
+    if i < 1 || k < 1 || i == k {
+        return Err("--leg and --with name two legs of the account (1, 2, ...)".into());
+    }
+    let (i, k) = ((i.min(k) - 1) as usize, (i.max(k) - 1) as usize);
+    let s = script_of(a, &l.lib, "KpfTLegMerge", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next) = tb::account_merge(&l.lib, &alive(&l, x, false)?, &s, i, k, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("made one: the account has {} leg(s)", next.legs.len());
+    show(&AObj::Account(next.clone()), net);
+    adone(a, "acct-merge", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTLegMerge"])
+}
+
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
 /// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
 /// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.

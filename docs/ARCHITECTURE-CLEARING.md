@@ -2159,7 +2159,7 @@ at the limit and units at the largest (the products); `left` passed below nothin
 transaction, two bids for one account; `fill` with the bid at the account's place; an `open` that writes a bid
 of a `left` or a price no `fill` can meet; a bid's coins taken by a `fill` that pays `P` to another key.
 
-### 15.15 Sizes: legs of one market and one way made one (`KpfTMerge`; on paper, nothing built)
+### 15.15 Sizes: legs of one market and one way made one (`KpfTLegMerge`; built at the engine and the command line, read by no reviewer)
 
 A user that wants 37 units takes accounts of 20, 10, 5 and 2 (offers of a clearing party's stock) and joins them
 (15.2): four legs of its six, and a bid takes accounts of one leg. 15.3 (N7) said how the count goes back to one.
@@ -2180,6 +2180,15 @@ young as its youngest part). The coins, the other legs, the shard: as they were.
 - **What it costs the user**: under a sompi a unit, once.
 - **It is no way round a band or a time**: the leg's time is the younger; what a leg gained is as it was but for
   the rounding.
+
+**Built** (`s602` to `s606`; 861 tests passed, none failed, two set aside): `KpfTLegMerge` (1,791 bytes compiled;
+the name `KpfTMerge` is a script of the position family's), `Account::merged`, `account_merge`, `acct-merge`;
+the library has 90 scripts (two copies in one genesis: 17 KAS a copy, 3,060 KAS). The script is told the merged
+entry and holds it to the rounding: for a long the least price at which the sum is worth no less than the two
+were, for a short the greatest at which it is worth no more; a sompi either way is refused. **Read at the engine
+before it was built**: no script and no model asks that a shard's `basis` is nothing where no leg is left. Run:
+the shard's rows count the same units, and the clearing side's number of the one leg is lower than of the two by
+under a sompi a unit, for a long and for a short.
 
 **What a reviewer should try**: the rounding at the largest units and the limit price; legs of two ways, of two
 scales, an option, a token leg; a merge that changes the count wrong; a merged leg under a call's young band; a

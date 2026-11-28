@@ -171,7 +171,8 @@ fn world() -> World {
     for k in [&a, &b, &w, &f] {
         keys.add_keypair(*k);
     }
-    let funds = vec![fund(xk(&f), 200, 3_000)];
+    // (A library of 90 scripts in two copies, at the least a copy holds, is above 3,000 KAS.)
+    let funds = vec![fund(xk(&f), 200, 3_500)];
     // (63 scripts in two copies at 10 KAS weigh 504,002 grams of storage mass, above a block's 500,000: 11 KAS a copy.)
     let (g, lib) = lib_genesis(2, lib_copy_least(2), Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = signed("library genesis (11 scripts, 2 copies)", &g, &keys);

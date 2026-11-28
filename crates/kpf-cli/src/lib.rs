@@ -538,6 +538,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "acct-call-step" => acmds::call_step_cmd(&a),
         "acct-pass" => acmds::pass_cmd(&a),
         "acct-join" => acmds::join_cmd(&a),
+        "acct-merge" => acmds::merge_cmd(&a),
         "acct-offer" => acmds::offer_cmd(&a),
         "offer-take" => acmds::offer_take_cmd(&a),
         "offer-off" => acmds::offer_off_cmd(&a),

@@ -5528,3 +5528,78 @@ fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
     let rest2 = nth(&sg3, 2, left, landed + 40);
     assert!(offer_take(&w.lib, &rest2, &note2_live, &offer_s, xk(&w.f), w.payer(&w.f, &coin(42, time2, xk(&w.f)))).is_err());
 }
+
+/// Legs made one (docs 15.15): two futures legs of an account, of one market and one way, become one by its user:
+/// the units summed, the entry the price at which the sum is worth what the two were, rounded against the user,
+/// the time the later of the two. The shard is not shown: its rows count the same units, and what its legs were
+/// entered at reads lower by the rounding, under a sompi a unit, and never higher.
+#[test]
+fn two_legs_of_one_market_and_way_are_made_one() {
+    let w = world();
+    let base = seeded(&w);
+    let at = |l: XLeg, t0: i64| kpf_protocol::covered::leg_entered(&l, t0);
+    let (la, lb, lc) = (at(fleg(&w, 0, 10, LONG, P10), 6_000), at(fleg(&w, 0, 3, LONG, P10 / 10 * 13), 6_050), at(fleg(&w, 1, 5, SHORT, P10), 6_020));
+    let shard = OLive { s: base.s.booked(&la).unwrap().booked(&lb).unwrap().booked(&lc).unwrap(), ..base.clone() };
+    let a1 = cov(&w, &shard, &[la, lc, lb], 40 * KAS1);
+    let late = a1.s.t.late_daa;
+    let script = w.script("KpfTLegMerge");
+    let fw = [fund(xk(&w.w), 36)];
+    let ff = [fund(xk(&w.f), 37)];
+    let mut only_f = KeySet::new();
+    only_f.add_keypair(w.f);
+    // Ten from 10 and three from 13: 139 KAS over thirteen units, a long: the entry rounded up.
+    let (b, next) = account_merge(&w.lib, &a1, &script, 0, 2, w.payer(&w.w, &fw)).unwrap();
+    let sg = signed("two legs made one", &b, &w.keys);
+    let entry = (10 * P10 + 3 * (P10 / 10 * 13) + 12) / 13;
+    let merged = XLeg { committee: kpf_protocol::covered::leg_more(6_050, 0, 0, 0), size: 13 * la.scale, entry, ..la };
+    assert_eq!(next, Account { legs: vec![merged, lc], a_min_counter: 2, expiry: a1.daa as i64 + late, ..a1.s.clone() });
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (a1.value, &hash_spk(&w.lib, &next.hash())));
+    // The shard's books: the same units; what the legs were entered at, lower by under a sompi a unit.
+    let (two, one) = (base.s.booked(&la).unwrap().booked(&lb).unwrap(), base.s.booked(&merged).unwrap());
+    assert_eq!((one.rows[0].net, one.rows[0].gross), (two.rows[0].net, two.rows[0].gross));
+    assert!((0..13).contains(&(two.basis - one.basis)), "the clearing side's number of the one is lower than of the two by {} sompi", two.basis - one.basis);
+    // Not: an entry a sompi better or worse than the rounding, an earlier time, the count as it was, a coin more.
+    let other = |f: &dyn Fn(&mut Account)| {
+        let mut x = next.clone();
+        f(&mut x);
+        account_merge_as(&w.lib, &a1, &script, 0, 2, &x, w.payer(&w.w, &fw))
+    };
+    for (what, t) in [
+        ("an entry a sompi lower", other(&|x| x.legs[0].entry -= 1)),
+        ("an entry a sompi higher", other(&|x| x.legs[0].entry += 1)),
+        ("the earlier of the two times", other(&|x| x.legs[0].committee = la.committee)),
+        ("a unit more", other(&|x| x.legs[0].size += la.scale)),
+        ("the count of legs as it was", other(&|x| x.a_min_counter = 3)),
+        ("a coin more", other(&|x| x.a_margin += 1)),
+        ("no time written", other(&|x| x.expiry = 0)),
+        ("the other leg gone with it", other(&|x| x.legs.truncate(1))),
+    ] {
+        assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "{what}");
+    }
+    let mut t = b.clone();
+    t.tx.outputs[0].value -= 1;
+    assert!(!accepted(&t, &w.keys), "the account holds a sompi less");
+    let (t, _) = account_merge(&w.lib, &a1, &script, 0, 2, w.payer(&w.f, &ff)).unwrap();
+    assert!(t.sign(&only_f).is_err() || !accepted(&t, &only_f), "made one without its user's signature");
+    // What is not made one.
+    let no = |a: &OLive<Account>, i: usize, k: usize| account_merge(&w.lib, a, &script, i, k, w.payer(&w.w, &fw)).is_err();
+    assert!(no(&a1, 0, 1) && no(&a1, 1, 2), "legs of two markets");
+    assert!(no(&a1, 2, 0) && no(&a1, 0, 0) && no(&a1, 0, 3), "the first named first, and legs the account has");
+    assert!(no(&cov(&w, &shard, &[la, at(fleg(&w, 0, 3, SHORT, P10), 6_050)], 40 * KAS1), 0, 1), "a long and a short");
+    assert!(no(&OLive { s: Account { b_margin: 1, ..a1.s.clone() }, ..a1.clone() }, 0, 2), "an account that owes");
+    // Two shorts: seven from 10 and three from 11 (103 KAS over ten units): the entry rounded down.
+    let (sa, sb) = (at(fleg(&w, 0, 7, SHORT, P10), 6_000), at(fleg(&w, 0, 3, SHORT, P10 / 10 * 11 + 1), 5_900));
+    let a2 = cov(&w, &shard, &[sa, sb], 40 * KAS1);
+    let (b, short) = account_merge(&w.lib, &a2, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
+    signed("two shorts made one", &b, &w.keys);
+    let want = (7 * P10 + 3 * (P10 / 10 * 11 + 1)) / 10;
+    assert_eq!((short.legs.len(), short.legs[0].entry, short.legs[0].size, kpf_protocol::covered::leg_time(&short.legs[0])), (1, want, 10 * sa.scale, 6_000));
+    let (two, one) = (base.s.booked(&sa).unwrap().booked(&sb).unwrap(), base.s.booked(&short.legs[0]).unwrap());
+    assert!((0..10).contains(&(two.basis - one.basis)), "the clearing side's number of the one is lower than of the two by {} sompi", two.basis - one.basis);
+    for d in [-1i64, 1] {
+        let mut x = short.clone();
+        x.legs[0].entry += d;
+        let t = account_merge_as(&w.lib, &a2, &script, 0, 1, &x, w.payer(&w.w, &fw));
+        assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a short's entry {d} from the rounding");
+    }
+}

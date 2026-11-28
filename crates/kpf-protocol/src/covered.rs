@@ -1273,6 +1273,51 @@ impl Account {
         Ok((taken, Account { expiry: self.at_will(landed), ..rest }, after, pay))
     }
 
+    /// `KpfTLegMerge.merge` (docs 15.15): the futures legs `i` < `k` of this account, the same in market, scale, limit
+    /// and way, made one where the first was: the units summed; the entry the price at which the sum is worth what
+    /// the two were worth at theirs, rounded against the user (for a long the least such price, for a short the
+    /// greatest); the time the later of the two. Nothing else of the account changes but its time.
+    pub fn merged(&self, i: usize, k: usize, landed: i64) -> Result<Account> {
+        let no = |why: &str| Err(Error::Invalid(format!("the legs are not made one: {why}")));
+        self.c_check()?;
+        if self.shard.is_none() || self.b_margin != 0 {
+            return no("the account is covered by no shard, or it owes or is owed");
+        }
+        let (Some(a), Some(b)) = (self.legs.get(i), self.legs.get(k)) else { return no("the account has no such legs") };
+        if i >= k || a.market != b.market || a.scale != b.scale || a.price_max != b.price_max || a.dir != b.dir || (a.dir != LONG && a.dir != SHORT) {
+            return no("two futures legs of one market, scale, limit and way, the first named first");
+        }
+        let beyond = || Error::Invalid("the legs together are beyond what is counted".into());
+        let size = a.size.checked_add(b.size).ok_or_else(beyond)?;
+        let at = |e: i64| worth(size, a.scale, e);
+        let w = worth(a.size, a.scale, a.entry).zip(worth(b.size, b.scale, b.entry)).and_then(|(x, y)| x.checked_add(y)).ok_or_else(beyond)?;
+        // (From the quotient, a step or two to the price the rounding asks.)
+        let mut entry = ((w as i128 * a.scale as i128) / size as i128) as i64;
+        if a.dir == LONG {
+            while at(entry).ok_or_else(beyond)? < w {
+                entry += 1;
+            }
+            while entry > 1 && at(entry - 1).ok_or_else(beyond)? >= w {
+                entry -= 1;
+            }
+        } else {
+            while entry > 0 && at(entry).ok_or_else(beyond)? > w {
+                entry -= 1;
+            }
+            while at(entry + 1).ok_or_else(beyond)? <= w {
+                entry += 1;
+            }
+        }
+        let leg = XLeg { committee: leg_more(leg_time(a).max(leg_time(b)), 0, 0, 0), size, entry, ..*a };
+        if entry <= 0 || entry > a.price_max || !crate::thin::leg_size_ok(&leg) {
+            return no("the merged leg's entry is out of its market's limit, or its size beyond what is computed");
+        }
+        let mut legs = self.legs.clone();
+        legs[i] = leg;
+        legs.remove(k);
+        Ok(Account { legs, a_min_counter: self.a_min_counter - 1, expiry: self.at_will(landed), ..self.clone() })
+    }
+
     /// `KpfTPass`: this covered account in another user's hands: the key `to` where its user's was, and nothing
     /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its shard's books are as they were.
     pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Account> {
