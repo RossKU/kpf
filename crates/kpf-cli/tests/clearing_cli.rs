@@ -222,6 +222,66 @@ fn a_gain_is_marked_and_a_leg_is_split_off_at_the_command_line() {
     assert!(shown.iter().any(|s| s.contains("long 3 units") && !s.contains("leg 2")) && shown.iter().any(|s| s.contains("long 10 units") && !s.contains("leg 2")), "{shown:?}");
 }
 
+/// Under a call, an entry that was not settled is ended at the command line: the marked account is left, the entry
+/// is undone, its note takes the leg out of the called shard's books, and the account is stepped.
+#[test]
+fn an_entry_that_was_not_settled_is_ended_under_a_call_at_the_command_line() {
+    let mut h = H::new("callenter");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "30", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_6000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry1");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "0", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e1", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // A second entry, stated and not settled when the shard is called at its time.
+    let outd = h.p("out-entry2");
+    h.ok(&["acct-enter", "--account", &account1, "--shard", &shard1, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "3", "--price", "10", "--more", "0", "--prices", "10", "--t0", "33985", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e2", 33_990), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry2, shard2) = (h.obj(&d, "statement", 33_995), h.obj(&d, "shard", 33_995));
+    let (d, _) = h.build(&watch, &["shard-call", "--shard", &shard2, "--prices", "14.5,0,0,0", "--t0", "33985", "--script", &script(&h, "KpfTChange")]);
+    let stated = h.obj(&d, "stated call", 34_010);
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &stated, "--shard", &shard2, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "34100"]);
+    let (called, call) = (h.obj(&d, "shard", 34_110), h.obj(&d, "call", 34_110));
+    // The entry is ended under the call; the marked account is undone; its note takes the leg out of the books.
+    let (d, out) = h.build(&watch, &["acct-call-step", "--account", &entry2, "--call", &call, "--script", &script(&h, "KpfTCallEnter")]);
+    assert!(out.contains("the entry is ended under the call"), "{out}");
+    let (marked, call) = (h.obj(&d, "marked account", 34_120), h.obj(&d, "call", 34_120));
+    let (d, out) = h.build(&watch, &["acct-enter-off", "--account", &marked, "--script", &script(&h, "KpfTEnterOff")]);
+    assert!(out.contains("the account has 1 leg(s) again"), "{out}");
+    let (account2, note) = (h.obj(&d, "covered account", 34_130), h.obj(&d, "note that a leg did not enter", 34_130));
+    let (d, _) = h.build(&watch, &["shard-note", "--shard", &called, "--note", &note, "--script", &script(&h, "KpfTLeftC")]);
+    let called2 = h.obj(&d, "shard", 34_140);
+    // The account is stepped under the call, and its note applied: the ten units gained 45 KAS.
+    let (d, out) = h.build(&watch, &["acct-call-step", "--account", &account2, "--call", &call, "--script", &script(&h, "KpfTCStep")]);
+    assert!(out.contains("its legs gained 45 KAS"), "{out}");
+    let step = h.obj(&d, "steps note", 34_150);
+    let (_, out) = h.build(&watch, &["shard-note", "--shard", &called2, "--note", &step, "--script", &script(&h, "KpfTLeftC")]);
+    assert!(out.contains("a claim on the called shard: 45 KAS of the first class"), "{out}");
+}
+
 #[path = "auditT20_cli.rs"]
 mod audit_t20;
 

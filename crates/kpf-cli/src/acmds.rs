@@ -1124,7 +1124,7 @@ pub fn shard_draw_cmd(a: &Args) -> R<()> {
 /// did not enter, or what a user is owed (a note of the rest, or a claim on a called shard: the shard pays it, as
 /// far as it holds; a claim once no row has a unit and the funder's coin landed at the time of the claims).
 pub fn shard_note_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "note", "script"])?;
+    only(a, &["shard", "note", "script", "void"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
@@ -1135,6 +1135,35 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let live = alive(&l, shard, false)?;
+    // (`--void K`: the leg K of the note is a leg of no row of the shard (a statement that was not the rule's,
+    // and that nobody disputed, wrote it): the note is spent, and the shard holds what the note held for it.)
+    if a.has("void") {
+        let k = usize::try_from(int_or(a, "void", 1)? - 1).map_err(|_| "--void names a leg of the note: 1, 2, ...".to_string())?;
+        let (note, tag, young, nhash) = match nl.obj.clone() {
+            AObj::Left(n) => { let h = n.hash(); (n, kpf_protocol::reserve::NOTE_LEFT, 0, h) }
+            AObj::Stepped { note, young } => { let h = note.hash_step(young); (note, kpf_protocol::reserve::NOTE_STEP, young, h) }
+            AObj::Unentered(u) => (u.as_left(), 8, 0, u.hash()),
+            other => return Err(format!("--note is a {}: a note that legs left, or that a leg did not enter, is spent so", other.kind())),
+        };
+        let Some(leg) = note.legs.get(k) else { return Err("--void names a leg the note has not".into()) };
+        let holds = nl.f.amount as i64;
+        let (name, b, next) = if kpf_protocol::thin::option_of(leg).is_some() {
+            let bk = books_of(a, "shard", &shard)?;
+            let s = script_of(a, &l.lib, "KpfTLeftVoidD", &mut node, net)?;
+            let b = tb::left_void_d(&l.lib, &live, &bk, &alive(&nl, note.clone(), false)?, &note, nhash, tag, young, k, &s, payer).map_err(e)?;
+            ("KpfTLeftVoidD", b, shard.voided_d(&bk, &note, holds).unwrap_or(shard))
+        } else {
+            let s = script_of(a, &l.lib, "KpfTLeftVoid", &mut node, net)?;
+            let b = match nl.obj.clone() {
+                AObj::Unentered(u) => tb::unentered_void(&l.lib, &live, &alive(&nl, u, false)?, &s, payer),
+                _ => tb::left_void_c(&l.lib, &live, &alive(&nl, note.clone(), false)?, tag, young, k, &s, payer),
+            }
+            .map_err(e)?;
+            ("KpfTLeftVoid", b, shard.voided_holding(&note, holds).unwrap_or(shard))
+        };
+        println!("the note is spent: its leg {} is of no row of the shard", k + 1);
+        return adone(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &[name]);
+    }
     let called = shard.called != 0;
     let dated = |legs: &[XLeg]| legs.iter().any(|x| kpf_protocol::thin::option_of(x).is_some());
     let mut books = None;
@@ -1279,6 +1308,25 @@ pub fn call_step_cmd(a: &Args) -> R<()> {
     let cl = aload(a, "call", &mut node, net)?;
     let AObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
     let call = alive(&cl, c, false)?;
+    // (An entry that was not settled when the call landed: it is ended, and the marked account is left, which
+    // `acct-enter-off` undoes; the account is stepped after.)
+    let entry = match l.obj.clone() {
+        AObj::Stated { on: Host::Marked(m), st, .. } => Some((m, st, None)),
+        AObj::Pointed { on: Host::Marked(m), q, .. } => Some((m, q.st, Some((q.disputer, q.point)))),
+        _ => None,
+    };
+    if let Some((m, st, pointed)) = entry {
+        let s = script_of(a, &l.lib, "KpfTCallEnter", &mut node, net)?;
+        let (fk, keys, fu) = funding(a, net, &mut node)?;
+        let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+        let b = match pointed {
+            None => tb::call_enter_end(&l.lib, &alive(&l, st, true)?, &st, None, &m, &call, &s, p),
+            Some((disputer, point)) => tb::call_enter_end(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &st, pointed, &m, &call, &s, p),
+        }
+        .map_err(e)?;
+        println!("the entry is ended under the call: the marked account is left (`kpf acct-enter-off` undoes it), and its bonds return");
+        return adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &[AObj::Marked(m), AObj::Called(call.s)], &["KpfTCallEnter"]);
+    }
     let s = script_of(a, &l.lib, "KpfTCStep", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
