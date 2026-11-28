@@ -845,7 +845,8 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
     // (17.8j, D3: 99 and 85 with `KpfTDayLeg.end` and its `release`.)
     // (15.13: 102 and 86 with `KpfTOffer`'s three entries and its `release`.)
     // (15.14: 105 and 87 with `KpfTBid`'s three entries and its `release`.)
-    assert_eq!((entries, releases), (105, 87));
+    // (15.14, a part: 107 with `KpfTOffer.part` and `KpfTBid.part`.)
+    assert_eq!((entries, releases), (107, 87));
     // Review T5. The new script is an answer of a point as `KpfTShardEnd` is: what the loop above holds of its one
     // entry (it goes on by `ends`, the copy kept with the fee and half a bond, the counts tied; `version == 1`;
     // named by `who`; `release` the six lines; ORACLE_FEE read twice). And, of the parts the loop reads only for

@@ -10745,8 +10745,9 @@ fn t1b_fixed_f78_no_script_reads_a_covered_accounts_time_as_coins() {
     // (Round 56, F85 taken out: KpfTStepEnd takes 138 bytes alone, and is no reader of a covered account's places.)
     // (17.8j, A2: KpfTRowIn and KpfTRowOut read a shard's call.)
     // (17.8j, D3: KpfTDayLeg reads a shard basis and call, and an account count and time, as a count and a time.)
-    // (15.14: KpfTBid reads an account's count of legs, as a count: a bid takes an account of one.)
-    assert_eq!(readers, vec!["KpfTAddSpot", "KpfTBid", "KpfTCEnd", "KpfTCMark", "KpfTCSplit", "KpfTCStep", "KpfTCTok", "KpfTCallEnd", "KpfTCallPay", "KpfTDayLeg", "KpfTEnterOff", "KpfTEnterS", "KpfTEnterSD", "KpfTLeft", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftAllD", "KpfTLeftAllDC", "KpfTLeftC", "KpfTLeftD", "KpfTLeftDC", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTOpenC", "KpfTRest", "KpfTRowIn", "KpfTRowOut", "KpfTShardEnd", "KpfTShardOpen"]);
+    // (15.14: KpfTBid reads an account's count of legs, as a count: a bid takes an account of one. And KpfTOffer,
+    // where a part of an offered account is taken: of an account of one leg.)
+    assert_eq!(readers, vec!["KpfTAddSpot", "KpfTBid", "KpfTCEnd", "KpfTCMark", "KpfTCSplit", "KpfTCStep", "KpfTCTok", "KpfTCallEnd", "KpfTCallPay", "KpfTDayLeg", "KpfTEnterOff", "KpfTEnterS", "KpfTEnterSD", "KpfTLeft", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftAllD", "KpfTLeftAllDC", "KpfTLeftC", "KpfTLeftD", "KpfTLeftDC", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTOffer", "KpfTOpenC", "KpfTRest", "KpfTRowIn", "KpfTRowOut", "KpfTShardEnd", "KpfTShardOpen"]);
 }
 
 /// Rounds 45 and 47, F68 (High), closed by the removal: a leg is in a shard's rows and in its basis by one

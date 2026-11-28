@@ -5418,3 +5418,113 @@ fn a_bid_is_opened_filled_part_by_part_and_spent() {
     let t = bid_off(&w.lib, &spent, &script, w.payer(&w.w, &fw)).unwrap();
     assert!(t.sign(&only_w).is_err() || !accepted(&t, &only_w), "a bid spent without its key's signature");
 }
+
+/// A part of an account (docs 15.14): whole units of an offered account of one futures leg are taken, with its
+/// coins and its price in their proportion, and the rest stays its user's, offered for the rest; whole units of an
+/// account are handed to a bid, and the rest stays. The shard's books are to the sompi what they were.
+#[test]
+fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
+    use kpf_protocol::covered::{Bid, Offer};
+    let w = world();
+    let base = seeded(&w);
+    let l1 = fleg(&w, 0, 10, LONG, P10);
+    let shard = OLive { s: base.s.booked(&l1).unwrap(), ..base.clone() };
+    let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
+    let late = a1.s.t.late_daa;
+    let (offer_s, bid_s) = (w.script("KpfTOffer"), w.script("KpfTBid"));
+    let ff = [fund(xk(&w.f), 36)];
+    let (mut only_w, mut only_f) = (KeySet::new(), KeySet::new());
+    only_w.add_keypair(w.w);
+    only_f.add_keypair(w.f);
+    let units = |n: i64| n * l1.scale;
+    // Offered for 40 KAS: 12 a unit on the board.
+    let (b, offered, offer) = account_offer(&w.lib, &a1, &offer_s, 40 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let sg = signed("an account offered", &b, &w.keys);
+    let landed = a1.daa + 10;
+    let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
+    let coin = |n: u8, daa: i64, k: [u8; 32]| [KeyUtxo { daa: daa as u64, ..fund(k, n) }];
+    let c1 = coin(38, offered.expiry, xk(&w.f));
+    // Three units of the ten: 6 KAS of its coins go with them, and 12 KAS are paid.
+    let (b, part, rest, note2, paid) = offer_take_part(&w.lib, &acct, &note, &offer_s, units(3), xk(&w.f), w.payer(&w.f, &c1)).unwrap();
+    let sg2 = signed("a part of an offered account taken", &b, &w.keys);
+    let time = offered.expiry.max(landed as i64 + late);
+    assert_eq!(paid, 12 * KAS1);
+    assert_eq!(part, Account { legs: vec![XLeg { size: units(3), ..l1 }], a_margin: 6 * KAS1, a_key: xk(&w.f), expiry: time, ..offered.clone() });
+    assert_eq!(rest, Account { legs: vec![XLeg { size: units(7), ..l1 }], a_margin: 14 * KAS1, expiry: time, ..offered.clone() });
+    assert_eq!(note2, Offer { account: rest.hash(), price: 28 * KAS1, ..offer });
+    assert_eq!((sg2.tx.outputs[0].value, sg2.tx.outputs[2].value, sg2.tx.outputs[3].value), (6 * KAS1 as u64, 14 * KAS1 as u64, NOTE_MIN as u64));
+    assert!(pays(&sg2, &xk(&w.w), 12 * KAS1), "the user is paid the part's price");
+    assert_eq!(base.s.booked(&part.legs[0]).unwrap().booked(&rest.legs[0]).unwrap(), shard.s, "the two legs are to the shard's books what the one was");
+    let last = b.tx.outputs.len() - 1;
+    let of = |a: &Account, n: i64, coins: i64| Account { legs: vec![XLeg { size: units(n), ..l1 }], a_margin: coins, ..a.clone() };
+    let tampered: Vec<(&str, usize, [u8; 32])> = vec![
+        ("the part of four units", 0, of(&part, 4, 6 * KAS1).hash()),
+        ("the part with a coin more", 0, of(&part, 3, 6 * KAS1 + 1).hash()),
+        ("the part still its user's", 0, Account { a_key: xk(&w.w), ..part.clone() }.hash()),
+        ("the rest of eight units", 2, of(&rest, 8, 14 * KAS1).hash()),
+        ("the rest with a coin more", 2, of(&rest, 7, 14 * KAS1 + 1).hash()),
+        ("the rest in the taker's hands", 2, Account { a_key: xk(&w.f), ..rest.clone() }.hash()),
+        ("the rest offered for a sompi less", 3, Offer { price: note2.price - 1, ..note2 }.hash()),
+        ("the note of the account as it was", 3, Offer { price: note2.price, ..offer }.hash()),
+        ("the note in the taker's name", 3, Offer { key: xk(&w.f), ..note2 }.hash()),
+    ];
+    for (what, at, h) in &tampered {
+        let mut t = b.clone();
+        t.tx.outputs[*at].script_public_key = hash_spk(&w.lib, h);
+        assert!(!accepted(&t, &w.keys), "{what}");
+    }
+    for (what, at) in [("the part holding a sompi less", 0), ("the rest holding a sompi less", 2), ("the note holding a sompi less", 3), ("the user paid a sompi less", last)] {
+        let mut t = b.clone();
+        t.tx.outputs[at].value -= 1;
+        assert!(!accepted(&t, &w.keys), "{what}");
+    }
+    let (t, ..) = offer_take_part(&w.lib, &acct, &note, &offer_s, units(3), xk(&w.f), w.payer(&w.w, &coin(39, offered.expiry, xk(&w.w)))).unwrap();
+    assert!(t.sign(&only_w).is_err() || !accepted(&t, &only_w), "a part taken for a key that did not sign");
+    let no = |n: i64| offer_take_part(&w.lib, &acct, &note, &offer_s, n, xk(&w.f), w.payer(&w.f, &c1)).is_err();
+    assert!(no(units(3) + 1) && no(units(10)) && no(0) && no(units(11)), "a part is of whole units, fewer than all");
+    // The rest, seven units and 14 KAS, its note of 28: five of them go to a bid for longs at 12 a unit. The rest
+    // of the rest stays its user's, and the note of 28 is of no account.
+    let (rest_live, note2_live) = (nth(&sg2, 2, rest.clone(), landed + 20), nth(&sg2, 3, note2, landed + 20));
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: units(5), cmax: 3 * KAS1, floor: KAS1 };
+    let anchor: Anchor = OLive { s: (), value: KAS1 as u64, id: shard.id, op: op(81), daa: 6_000 };
+    let b = bid_open(&w.lib, &anchor, &bid_s, &bid, 100 * KAS1 as u64, w.payer(&w.f, &ff)).unwrap();
+    let sgb = signed("a bid opened", &b, &w.keys);
+    let at = sgb.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &bid.hash())).expect("the bid");
+    let live_bid = nth(&sgb, at, bid, 6_010);
+    let cw = coin(40, rest.expiry, xk(&w.w));
+    let (b, mine, left, after, pay) = bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(5), w.payer(&w.w, &cw)).unwrap();
+    let sg3 = signed("a part of an account handed to a bid", &b, &w.keys);
+    assert!(accepted(&b, &only_w), "the bidder does not sign");
+    let time2 = rest.expiry.max(landed as i64 + 20 + late);
+    assert_eq!((pay, after), (20 * KAS1, Bid { left: 0, ..bid }));
+    assert_eq!(mine, Account { legs: vec![XLeg { size: units(5), ..l1 }], a_margin: 10 * KAS1, a_key: xk(&w.f), expiry: time2, ..rest.clone() });
+    assert_eq!(left, Account { legs: vec![XLeg { size: units(2), ..l1 }], a_margin: 4 * KAS1, expiry: time2, ..rest.clone() });
+    assert_eq!((sg3.tx.outputs[0].value, sg3.tx.outputs[2].value, sg3.tx.outputs[3].value), (10 * KAS1 as u64, 4 * KAS1 as u64, 80 * KAS1 as u64));
+    assert!(pays(&sg3, &xk(&w.w), 20 * KAS1), "the user is paid the part's coins and what its units gained at the bid's price");
+    let last = b.tx.outputs.len() - 1;
+    let tampered: Vec<(&str, usize, [u8; 32])> = vec![
+        ("the part of six units", 0, of(&mine, 6, 10 * KAS1).hash()),
+        ("the part still its user's", 0, Account { a_key: xk(&w.w), ..mine.clone() }.hash()),
+        ("the rest with a coin more", 2, of(&left, 2, 4 * KAS1 + 1).hash()),
+        ("the rest in the bidder's hands", 2, Account { a_key: xk(&w.f), ..left.clone() }.hash()),
+        ("the bid with its units as they were", 3, bid.hash()),
+        ("the bid at another price", 3, Bid { price: bid.price - 1, ..after }.hash()),
+    ];
+    for (what, at, h) in &tampered {
+        let mut t = b.clone();
+        t.tx.outputs[*at].script_public_key = hash_spk(&w.lib, h);
+        assert!(!accepted(&t, &w.keys), "{what}");
+    }
+    for (what, at) in [("the part holding a sompi less", 0), ("the rest holding a sompi less", 2), ("the bid holding a sompi less", 3), ("the user paid a sompi less", last)] {
+        let mut t = b.clone();
+        t.tx.outputs[at].value -= 1;
+        assert!(!accepted(&t, &w.keys), "{what}");
+    }
+    let (t, ..) = bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(5), w.payer(&w.f, &coin(41, rest.expiry, xk(&w.f)))).unwrap();
+    assert!(t.sign(&only_f).is_err() || !accepted(&t, &only_f), "a part handed to a bid without its user's signature");
+    assert!(bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(6), w.payer(&w.w, &cw)).is_err(), "more units than the bid still takes");
+    assert!(bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(7), w.payer(&w.w, &cw)).is_err(), "all of it is handed over whole");
+    // (The note of the rest was of the rest as it stood: of two units it takes nothing.)
+    let rest2 = nth(&sg3, 2, left, landed + 40);
+    assert!(offer_take(&w.lib, &rest2, &note2_live, &offer_s, xk(&w.f), w.payer(&w.f, &coin(42, time2, xk(&w.f)))).is_err());
+}

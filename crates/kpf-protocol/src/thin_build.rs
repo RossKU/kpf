@@ -3782,6 +3782,68 @@ pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScr
     d.finish()
 }
 
+/// The input that shows the account's time has come where a note or a bid stands at input 2: the funder's first
+/// coin (input 3), or the account itself.
+fn at_will_beside(a: &Account, account_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
+    if funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
+        Ok(3)
+    } else if account_daa as i64 >= a.expiry {
+        Ok(0)
+    } else {
+        invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it")
+    }
+}
+
+/// `KpfTOffer.part` (docs 15.14): `units` of an offered account of one futures leg taken by `to`, which signs and
+/// pays the price's part in the last output. Output 0 the part, output 2 the rest (its user's), output 3 the note
+/// of the rest. Returns also the part, the rest, the note and what is paid.
+#[allow(clippy::type_complexity)]
+pub fn offer_take_part(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::covered::Offer>, script: &LibScript, units: i64, to: [u8; 32], p: Payer) -> Result<(OBuilt, Account, Account, crate::covered::Offer, i64)> {
+    let a = &account.s;
+    let (part, rest, next, paid) = a.taken_part(&note.s, units, to, account.daa as i64)?;
+    let f = at_will_beside(a, account.daa, p.funds)?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), iv(note.s.price), iv(units), bv(to.to_vec()), iv(f), Arg::Sig(to),
+    ];
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "part", args, 0)?;
+    d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(1)], "offer", 0);
+    d.out(part.a_margin as u64, hash_spk(lib, &part.hash()), Some((0, id)), "the part", None);
+    keep(&mut d, script, lid)?;
+    d.out(account.value - part.a_margin as u64, hash_spk(lib, &rest.hash()), Some((0, id)), "the rest", None);
+    d.out(note.value, hash_spk(lib, &next.hash()), Some((0, id)), "offer of the rest", None);
+    d.fund(p.funds, &p.change_to);
+    d.last(paid, &a.a_key, "the part's price, to the account's user", &p.change_to);
+    Ok((d.finish()?, part, rest, next, paid))
+}
+
+/// `KpfTBid.part`: `units` of an account of one futures leg handed to a bid by its user's signature. Output 0 the
+/// part (the bidder's), output 2 the rest (its user's), output 3 the bid again. Returns also the part, the rest,
+/// the bid after and what the user is paid.
+#[allow(clippy::type_complexity)]
+pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, script: &LibScript, units: i64, p: Payer) -> Result<(OBuilt, Account, Account, crate::covered::Bid, i64)> {
+    let a = &account.s;
+    let (part, rest, after, pay) = a.filled_part(&bid.s, bid.value as i64, units, account.daa as i64)?;
+    let f = at_will_beside(a, account.daa, p.funds)?;
+    let b = &bid.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
+        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(units), iv(f), Arg::Sig(a.a_key),
+    ];
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBid", "part", args, 0)?;
+    d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
+    d.out(part.a_margin as u64, hash_spk(lib, &part.hash()), Some((0, id)), "the part", None);
+    keep(&mut d, script, lid)?;
+    d.out(account.value - part.a_margin as u64, hash_spk(lib, &rest.hash()), Some((0, id)), "the rest", None);
+    d.out(bid.value - pay as u64, hash_spk(lib, &after.hash()), Some((0, id)), "bid", None);
+    d.fund(p.funds, &p.change_to);
+    d.last(pay, &a.a_key, "what the bid pays the account's user", &p.change_to);
+    Ok((d.finish()?, part, rest, after, pay))
+}
+
 /// `KpfTJoinC.join`: two covered accounts of one user under one shard become one (docs 15.2), by the user's
 /// signature. The shard is shown and written again as it is (it is not called), and every object has stood a
 /// lateness.

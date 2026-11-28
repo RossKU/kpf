@@ -68,23 +68,43 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
     assert!(asks.contains("13 KAS") && asks.contains("10 unit(s)") && asks.contains("have the long"), "{out}");
     assert!(bids.contains("12 KAS") && bids.contains("15 unit(s)") && bids.contains("be out"), "{out}");
-    // The user sells at once: its account goes to the bid, and it is paid 25 and the 20 the leg gained at 12.
-    let outd = h.p("out-fill");
-    let out = h.ok(&["bid-fill", "--account", &offered, "--bid", &bid, "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill", 60_000), "--out-dir", &outd]);
-    assert!(out.contains("its user is paid 45 KAS; the bid still takes 5 unit(s)"), "{out}");
+    // Another user takes three units of the ten (a part): 7.5 KAS of its coins go with them, and 16.5 KAS are paid.
+    let outd = h.p("out-part");
+    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &shard1, "--registry", &registry, "--script", &script(&h, "KpfTOffer"), "--funder", &watch, "--funding", &coin(&h, "part", 60_000), "--out-dir", &outd]);
+    assert!(out.contains("3 unit(s) of it taken for 16.5 KAS") && out.contains("the rest stays offered for 38.5 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
-    let (handed, bid2) = (h.obj(&d, "covered account", 60_010), h.obj(&d, "bid", 60_010));
-    assert!(h.ok(&["acct-show", "--object", &handed]).contains("25 KAS"));
-    // The board after: the offer's account is no more as the note says; the bid has five units.
+    // (The part is output 0 and the rest, which stays its user's, output 2.)
+    let mine = |h: &H, d: &str, _key: &str, daa: u64| -> String { h.objs(d, "covered account", daa).into_iter().find(|f| f.contains("-out2-")).expect("the rest") };
+    let (rest, note2) = (mine(&h, &d, &me, 60_010), h.obj(&d, "offer", 60_010));
     std::fs::remove_file(format!("{board}/offered.json")).unwrap();
+    put(&rest, "rest");
+    put(&note2, "note");
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market]);
+    let (asks, _) = out.split_once("BIDS").expect("two sides");
+    assert!(asks.contains("13 KAS") && asks.contains("7 unit(s)"), "{out}");
+    // The user sells five of its seven at once into the bid: 12.5 KAS of coins and the 10 they gained at 12.
+    let outd = h.p("out-fill");
+    let out = h.ok(&["bid-fill", "--account", &rest, "--bid", &bid, "--units", "5", "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
+    assert!(out.contains("its user is paid 22.5 KAS and keeps 2 unit(s); the bid still takes 10 unit(s)"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (rest2, bid1) = (mine(&h, &d, &me, 70_010), h.obj(&d, "bid", 70_010));
+    // And the last two, whole: 5 KAS of coins and the 4 they gained.
+    let outd = h.p("out-fill2");
+    let out = h.ok(&["bid-fill", "--account", &rest2, "--bid", &bid1, "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill2", 80_000), "--out-dir", &outd]);
+    assert!(out.contains("its user is paid 9 KAS; the bid still takes 8 unit(s)"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (handed, bid2) = (h.obj(&d, "covered account", 80_010), h.obj(&d, "bid", 80_010));
+    assert!(h.ok(&["acct-show", "--object", &handed]).contains("5 KAS"));
+    // The board after: the offer's account is no more as its note says; the bid has eight units.
+    std::fs::remove_file(format!("{board}/rest.json")).unwrap();
     put(&handed, "handed");
     put(&bid2, "bid");
     let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market]);
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
-    assert!(!asks.contains("unit(s)") && bids.contains("12 KAS") && bids.contains("5 unit(s)"), "{out}");
+    assert!(!asks.contains("unit(s)") && bids.contains("12 KAS") && bids.contains("8 unit(s)"), "{out}");
     // The same account fills no bid twice, and the bidder alone spends the bid.
-    h.fail(&["bid-fill", "--account", &offered, "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "again", 70_000), "--out-dir", &h.p("out-again")]);
-    h.fail(&["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "notmine", 70_001), "--out-dir", &h.p("out-notmine")]);
+    h.fail(&["bid-fill", "--account", &rest2, "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "again", 90_000), "--out-dir", &h.p("out-again")]);
+    h.fail(&["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "notmine", 90_001), "--out-dir", &h.p("out-notmine")]);
     let (_, out) = h.build(&exec, &["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid")]);
     assert!(out.contains("the bid is spent"), "{out}");
 }

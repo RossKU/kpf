@@ -16,6 +16,10 @@ pragma silverscript ^0.1.0;
 //                                                                account's user signs (s); f: an input that landed
 //                                                                at or after the account's time.
 //   off(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, s)    the bidder signs: the bid is spent.
+//   part(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax, floor, units, f, s)
+//                                                                as fill, of whole units of the account, fewer
+//                                                                than all: the part, with its coins in the units'
+//                                                                proportion, goes to the bidder; the rest stays.
 contract KpfTBid(int init_version) {
     int version = init_version;
 
@@ -89,6 +93,13 @@ contract KpfTBid(int init_version) {
         int w = OpTxInputDaaScore(j) + int(byte[8](mv.slice(94, 102)));
         if (w > wt) { wt = w; }
         return wt;
+    }
+
+    // An account of one leg as `mv` and `lg` say it, with other units and coins, the key `kb` (a push of 32 bytes)
+    // and the time `wt`: its state's hash.
+    function partOf(byte[] tb, byte[] lg, byte[] mv, int units, int coins, byte[] kb, int wt) : byte[32] {
+        byte[] z8 = byte[](0 as byte[8]);
+        return blake2b(p33(blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg.slice(0, 85) + byte[](units as byte[8]) + lg.slice(93, 111))))) + kb + mv.slice(33, 67) + byte[](coins as byte[8]) + mv.slice(75, 85) + byte[](wt as byte[8]) + mv.slice(93, 171));
     }
 
     entry open(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, int v) {
@@ -176,6 +187,69 @@ contract KpfTBid(int init_version) {
         require(tx.outputs[c1].scriptPubKey == spkOf(ns, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left - size) + i9(cmax) + i9(floor)), slotLen));
         require(tx.outputs[c1].value >= tx.inputs[n].value - pay);
         // The user is paid at the place of the account from the end (as every script pays).
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
+        require(tx.outputs[m].value >= pay);
+        goesOn();
+    }
+
+    entry part(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int units, int f, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] lg = byte[](leg);
+        byte[] tb = byte[](terms);
+        byte[] z8 = byte[](0 as byte[8]);
+        int wt = timeOf(rs, blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg))), mv, j, f);
+        require(int(byte[8](mv.slice(121, 129))) == 1);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+        byte[] bh = i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price);
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
+        require(way == 1 || way == 2);
+        require(int(byte[8](lg.slice(94, 102))) == way);
+        // Whole units, fewer than all the account has (all of it is handed over by `fill`), no more than are left.
+        int size = int(byte[8](lg.slice(85, 93)));
+        int sc = int(byte[8](lg.slice(67, 75)));
+        int xe = int(byte[8](lg.slice(103, 111)));
+        require(sc > 0);
+        require(units > 0);
+        require(units < size);
+        require(units % sc == 0);
+        require(units <= left);
+        require(price > 0);
+        require(price <= int(byte[8](lg.slice(76, 84))));
+        // The coins of the part, in the units' proportion, rounded down; and what the part is worth at the price.
+        int coins = int(byte[8](mv.slice(67, 75)));
+        int c1 = (coins / size) * units + ((coins % size) * units) / size;
+        require(c1 >= NOTE_MIN);
+        require(coins - c1 >= NOTE_MIN);
+        int u = units / sc;
+        int pay = c1 + u * price - u * xe;
+        if (way == 2) { pay = c1 + u * xe - u * price; }
+        require(c1 <= u * cmax);
+        require(pay >= u * floor);
+        require(pay >= NOTE_MIN);
+        require(pay <= tx.inputs[n].value - NOTE_MIN);
+        signedBy(s, mv.slice(1, 33));
+        require(OpCovOutputCount(id) == 3);
+        int c0 = OpCovOutputIdx(id, 0);
+        int c1o = OpCovOutputIdx(id, 1);
+        int c2 = OpCovOutputIdx(id, 2);
+        require(tx.outputs[c0].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, units, c1, mv.slice(0, 1) + byte[](key), wt), slotLen));
+        require(tx.outputs[c0].value >= c1);
+        require(tx.outputs[c1o].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt), slotLen));
+        require(tx.outputs[c1o].value >= tx.inputs[j].value - c1);
+        require(tx.outputs[c2].scriptPubKey == spkOf(ns, blake2b(bh + i9(left - units) + i9(cmax) + i9(floor)), slotLen));
+        require(tx.outputs[c2].value >= tx.inputs[n].value - pay);
         int m = tx.outputs.length - 1 - 4 * j;
         require(m >= tx.inputs.length);
         require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));

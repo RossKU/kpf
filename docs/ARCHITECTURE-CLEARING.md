@@ -2216,6 +2216,24 @@ depth and what is left over fills the board. So, before testnet: **a part of an 
 **legs made one** (15.15), `buy` and `sell`, and **the Executor's loop over the chain**. The order below is of
 before that.
 
+**A part of an account, built** (`s597` to `s600`; `KpfTOffer.part`, `KpfTBid.part`; the scripts 3,181 and 4,051
+bytes compiled; read by no reviewer). An account of **one futures leg** is divided where it is taken or handed
+over: **whole units, fewer than all**; its coins in the units' proportion, rounded down (the part and the rest
+each a note's least at the least); of an offer, the price in the same proportion, rounded up, and the rest stays
+its user's, **offered for the rest** by a note of its own; of a bid, the part is paid for as an account of those
+units and coins is. Three outputs under the id where there was one account: the part, the rest, the note or the
+bid. **No price is read and the shard is not shown**: a whole number of units is worth the same in two parts as
+in one, to the sompi, at any price, so that the shard's rows and what its legs were entered at are as they were
+(run at the engine: the shard with the two legs is the shard with the one). Both parts are written with the
+account's time moved, as a hand-over's. At the engine
+(`a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid`): what each entry refuses, output by output.
+At the command line: `offer-take --units N`, `bid-fill --units N`; the board's test takes three units of an
+offered ten, hands five of the seven to the bid and then the last two.
+**What a reviewer should try**: units not whole, all, none, more than left; the coins' and the price's rounding
+at the largest sizes (the products); a part that leaves the rest below a note's least; the rest's note of a
+price the rest is not offered at; the part written with the user's key, the rest with the taker's; a part of an
+account of two legs, of an option; two parts of one account in one transaction.
+
 **The order of building** (first said on 28 November 2026 as the basic orders first, every kind of
 order after): 15.14 (script, model, builders, command line), 15.16's `book`, then `buy` and `sell` over accounts
 of one leg (a position is then a bundle of accounts of round sizes: what one gains is no margin of another).

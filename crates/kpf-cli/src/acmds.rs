@@ -481,7 +481,7 @@ fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::c
 /// good for, is the taker's to judge (docs 15.1): no script reads a price. `--shard FILE` is the shard the taker
 /// knows: the account is its shard's, under its id, and it is not called (or `--shard-unchecked`).
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "offer", "script", "shard", "shard-unchecked", "registry", "registry-unchecked"])?;
+    only(a, &["account", "offer", "script", "shard", "shard-unchecked", "registry", "registry-unchecked", "units"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -502,6 +502,16 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     }
     let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    // (`--units N`: a part of it, whole units and fewer than all: its coins and its price in their proportion.
+    // The rest stays its user's, offered for the rest.)
+    if a.has("units") {
+        let scale = x.legs.first().map_or(1, |g| g.scale);
+        let units = int_or(a, "units", 0)?.checked_mul(scale).ok_or("--units is beyond what is counted")?;
+        let (b, part, rest, note, paid) = tb::offer_take_part(&l.lib, &alive(&l, x, false)?, &alive(&ol, o, false)?, &s, units, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        println!("{} unit(s) of it taken for {} KAS, paid to its user {}; the rest stays offered for {} KAS", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(paid as i128), p2pk_address(&o.key, net), fmt_kas(note.price as i128));
+        show(&AObj::Account(part.clone()), net);
+        return adone(a, "offer-take", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &["KpfTOffer"]);
+    }
     let (b, next) = tb::offer_take(&l.lib, &alive(&l, x, false)?, &alive(&ol, o, false)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("taken for {} KAS, paid to its user {}", fmt_kas(o.price as i128), p2pk_address(&o.key, net));
     show(&AObj::Account(next.clone()), net);
@@ -675,7 +685,7 @@ fn bid_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::cov
 /// `bid-fill`: the user (the funder) of the account `--account`, of one futures leg, hands it to the bid `--bid`
 /// and is paid its coins and what the leg gained at the bid's price: out at once, by its own signature alone.
 pub fn bid_fill_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "bid", "script"])?;
+    only(a, &["account", "bid", "script", "units"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -685,6 +695,14 @@ pub fn bid_fill_cmd(a: &Args) -> R<()> {
     }
     let s = script_of(a, &l.lib, "KpfTBid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    // (`--units N`: a part of it, whole units and fewer than all; the rest stays its user's.)
+    if a.has("units") {
+        let scale = x.legs.first().map_or(1, |g| g.scale);
+        let units = int_or(a, "units", 0)?.checked_mul(scale).ok_or("--units is beyond what is counted")?;
+        let (b, part, rest, after, pay) = tb::bid_fill_part(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &s, units, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        println!("{} unit(s) of it handed to the bid at {} KAS a unit: its user is paid {} KAS and keeps {} unit(s); the bid still takes {} unit(s)", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(bid.price as i128), fmt_kas(pay as i128), crate::args::fmt_units(rest.legs[0].size as i128, scale as i128), crate::args::fmt_units(after.left as i128, scale as i128));
+        return adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
+    }
     let (b, next, after, pay) = tb::bid_fill(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("handed to the bid at {} KAS a unit: its user is paid {} KAS; the bid still takes {} unit(s)", fmt_kas(bid.price as i128), fmt_kas(pay as i128), crate::args::fmt_units(after.left as i128, next.legs[0].scale as i128));
     adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"])

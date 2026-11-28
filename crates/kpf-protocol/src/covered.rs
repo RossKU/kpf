@@ -1224,6 +1224,55 @@ impl Account {
         Ok((next, Bid { left: bid.left - l.size, ..*bid }, pay))
     }
 
+    /// A part of this covered account of one futures leg (docs 15.14): `units` of its leg, whole units and fewer
+    /// than all, with its coins in their proportion (rounded down); and the rest. Both as the account is in
+    /// everything else. No price is read: a whole number of units is worth the same in two parts as in one.
+    pub fn parted(&self, units: i64) -> Result<(Account, Account)> {
+        let no = |why: &str| Err(Error::Invalid(format!("no part of this account: {why}")));
+        self.c_check()?;
+        let [l] = self.legs.as_slice() else { return no("it is not an account of one leg") };
+        if (l.dir != LONG && l.dir != SHORT) || self.b_margin != 0 || self.shard.is_none() {
+            return no("its leg is no futures leg, or it owes or is owed");
+        }
+        if units <= 0 || units >= l.size || units % l.scale != 0 {
+            return no("a part is of whole units, fewer than all");
+        }
+        let c1 = ((self.a_margin as i128 * units as i128) / l.size as i128) as i64;
+        if c1 < NOTE_MIN || self.a_margin - c1 < NOTE_MIN {
+            return no("a part and the rest each hold a note's least of coins");
+        }
+        let of = |size: i64, coins: i64| Account { legs: vec![XLeg { size, ..*l }], a_margin: coins, ..self.clone() };
+        Ok((of(units, c1), of(l.size - units, self.a_margin - c1)))
+    }
+
+    /// `KpfTOffer.part`: `units` of this offered account in the hands of `to`, for the price's part (rounded up);
+    /// the rest its user's, offered for the rest of the price. The part, the rest, the rest's note, what is paid.
+    pub fn taken_part(&self, offer: &Offer, units: i64, to: [u8; 32], landed: i64) -> Result<(Account, Account, Offer, i64)> {
+        if offer.account != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.shard {
+            return Err(Error::Invalid("the offer is not of this account as it stands".into()));
+        }
+        let (part, rest) = self.parted(units)?;
+        let size = self.legs[0].size as i128;
+        let p1 = ((offer.price as i128 * units as i128 + size - 1) / size) as i64;
+        if p1 < NOTE_MIN || offer.price - p1 < NOTE_MIN {
+            return Err(Error::Invalid("the part's price and the rest's are each paid in an output a block takes".into()));
+        }
+        let time = self.at_will(landed);
+        let part = Account { a_key: to, expiry: time, ..part };
+        let rest = Account { expiry: time, ..rest };
+        let note = Offer { account: rest.hash(), price: offer.price - p1, ..*offer };
+        Ok((part, rest, note, p1))
+    }
+
+    /// `KpfTBid.part`: `units` of this account handed to the bid's key. The part, the rest, the bid after, what
+    /// the account's user is paid: the part's coins and what its units gained at the bid's price.
+    pub fn filled_part(&self, bid: &Bid, held: i64, units: i64, landed: i64) -> Result<(Account, Account, Bid, i64)> {
+        let (part, rest) = self.parted(units)?;
+        // (The part is an account the bid takes whole: the same rule, of its units and its coins.)
+        let (taken, after, pay) = part.filled(bid, held, landed)?;
+        Ok((taken, Account { expiry: self.at_will(landed), ..rest }, after, pay))
+    }
+
     /// `KpfTPass`: this covered account in another user's hands: the key `to` where its user's was, and nothing
     /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its shard's books are as they were.
     pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Account> {
