@@ -5432,6 +5432,30 @@ workspace 823 tests, none failed, in one run).
 - **Not tested at the engine**: the branch of a leg that is no leg at all (no scale, size, entry, day or
   strike); a leaf of another scale or limit. For the review of step C.
 
+**Step D, as it is built** (the user asked for the least of tokens: no list apart; each part is written here as
+it is built, from the second writing's 10 and 11 and ZZ1 to ZZ4 and ZZ8, and C and D are reviewed together).
+
+**D1 as it is built: a shard's price of a day** (`s534`, `s536`, `s537`; the library has 86 scripts; 824 tests:
+819 in the one run, and the five that failed, the audits' lists and two tests at the command line, in their
+files).
+- **`KpfTDayIn`** (3,838 bytes; from `KpfTRowOut`; its constructor the fee pool's script around a state, as
+  `KpfTDay`'s). `price`: a day's leaf that says "not written" is written with the committee's price, beside the
+  committee's note of the market and the day (of the library's id, of the shard's committee by the seed, four
+  times its spread within the tolerance), which goes on as it is; the lower of the price and the limit of the
+  market's row. `none`: with no note, an input landed at or after the day and the fallback's time. Either
+  writes **the shard's note of the day** (tag 23, in the fee pool's form under the library's id, a note's
+  least). A called shard as well. **The model**: `Shard::day_in`, `day_fallback`, `DayNote`. **The builder**:
+  `day_in`, `day_in_as`, `day_note_spk`.
+- **The fallback's time, chosen here**: the day and twice what a call's claims wait (the late period and three
+  dispute periods). To be chosen again with the rates (the last phase): it is to be no less than two epochs of
+  the committee.
+- **At the engine** (`thin_draw.rs`, `a_days_leaf_is_written_once_by_the_committees_note_or_none`): written with
+  the price (6,186 bytes) and with none (5,826); a price above the limit written as the limit; refused: another
+  committee's note, another day's, a spread beyond the tolerance, another price in the leaf or in the shard's
+  note, a leaf that is written, none before the fallback's time.
+- **A library of 86 scripts in one copy needs 13.9 KAS a copy** for its genesis to fit a block's storage mass
+  (7 KAS with 75). With W1 (fifteen scripts out) it is less.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts

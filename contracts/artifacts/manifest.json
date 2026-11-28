@@ -190,6 +190,13 @@
       "source": "contracts/KpfTDay.sil",
       "source_sha256": "f1fdca017653d81e347d7a892f6f8968dfb0c898447b7f979ef497eb019cf98f"
     },
+    "KpfTDayIn": {
+      "artifact": "KpfTDayIn.json",
+      "artifact_sha256": "1881dffd47889852f8af264811cedfd7cc4cff74395543bf7302564a738ec774",
+      "script_len": 3838,
+      "source": "contracts/KpfTDayIn.sil",
+      "source_sha256": "882fbc15daedf1a74a47347f852611e05700fb08d2d7691d3f7e9026b5330d0f"
+    },
     "KpfTDispute": {
       "artifact": "KpfTDispute.json",
       "artifact_sha256": "c7f994ec18c623733df02028d5dff5640703d5df7097257772d56a9820ca3905",

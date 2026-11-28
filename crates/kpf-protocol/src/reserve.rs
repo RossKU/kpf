@@ -788,6 +788,38 @@ impl Shard {
         Ok(Shard { held, ..*self })
     }
 
+    /// `KpfTDayIn` (docs 17.8g, B; 17.8j, 10; D1): the day's leaf of a market and a day, which says "not written", is
+    /// written once: with the committee's price of the day (the lower of it and the market's limit), or, with no
+    /// price, "none". The shard, its books, and the shard's note of the day.
+    pub fn day_in(&self, books: &crate::books::Books, market: [u8; 32], day: i64, price: Option<i64>) -> Result<(Shard, crate::books::Books, DayNote)> {
+        use crate::books::DaySaid;
+        let no = |why: &str| Err(Error::Invalid(format!("the day's leaf is not written: {why}")));
+        if books.root() != self.root {
+            return no("the books shown are not the shard's");
+        }
+        let key = Key::day_of(market, day);
+        if books.row(&key).and_then(|l| l.day_said()) != Some(DaySaid::NotWritten) {
+            return no("no leaf of the market and the day stands, or it is written");
+        }
+        let (next, note) = match price {
+            Some(p) => {
+                let Some(row) = self.rows.iter().take(SHARD_ROWS).find(|x| x.key == Key::futures(market) && !x.no_market()) else { return no("its market has no row among the four") };
+                let p = p.min(row.price_max);
+                if p <= 0 {
+                    return no("a day's price is above nothing");
+                }
+                (books.moved(&key, 0, 0, p)?, DayNote { sid: self.sid, market, day, price: p, none: false })
+            }
+            None => (books.moved(&key, 1, 0, 0)?, DayNote { sid: self.sid, market, day, price: 0, none: true }),
+        };
+        Ok((Shard { root: next.root(), ..*self }, next, note))
+    }
+
+    /// The time from which "none" is written for a day (`KpfTDayIn.none`): twice what a call's claims wait.
+    pub fn day_fallback(&self, day: i64) -> Option<i64> {
+        day.checked_add(self.t.late_daa.checked_add(self.dispute_daa.checked_mul(3)?)?.checked_mul(2)?)
+    }
+
     /// The shard's committee is the leg's, for a leg that enters: the shard's id is the hash of `seed`, of that
     /// committee, and of the terms and periods of the accounts under it (`KpfTEnterS`; review 51, F80).
     pub fn of_committee(&self, seed: &[u8; 32], l: &XLeg) -> bool {
@@ -2192,5 +2224,24 @@ mod trace_tests {
         }
         println!("{right} right, {wrong} wrong, {none} of no verdict; {lies} numbers moved, each wrong at its row");
         assert!(right > 2_000 && wrong > 2_000 && none > 100);
+    }
+}
+
+/// The shard's note of a day (docs 17.8g, B; written by `KpfTDayIn`): the one price of a market and a day for every
+/// leg of the shard, or "none". An object in the fee pool's form under the library's id, with no owner.
+pub const NOTE_DAY: i64 = 23;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayNote {
+    pub sid: [u8; 32],
+    pub market: [u8; 32],
+    pub day: i64,
+    pub price: i64,
+    pub none: bool,
+}
+
+impl DayNote {
+    pub fn hash(&self) -> [u8; 32] {
+        blake2b(&[i9(NOTE_DAY), p33(&self.sid), p33(&self.market), i9(self.day), i9(self.price), i9(self.none as i64)].concat())
     }
 }

@@ -4980,3 +4980,70 @@ fn a_note_of_an_option_leg_that_no_leaf_takes_is_spent() {
     let t = void(&unlisted, 0, &b1);
     assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "books that are not the shard's");
 }
+
+// ----------------------------------------------------------------------------------------------------------------
+// 17.8j, D1: a shard's price of a day is written into its books, once (`KpfTDayIn`).
+
+/// A shard's tree has a series of the day 7,000 and its day's leaf, not written. Beside the committee's note of the
+/// market and the day the leaf is written with the price, and the shard's note of the day is written; a price
+/// above the market's limit is written as the limit. Refused: a note of another committee, of another day, of a
+/// spread beyond the tolerance; another price in the leaf; a leaf that is written. "None" is written with no note
+/// by an input of the fallback's time, and not by one of the block before.
+#[test]
+fn a_days_leaf_is_written_once_by_the_committees_note_or_none() {
+    use kpf_protocol::books::{Books, DaySaid, Key, OF_CALLS};
+    use kpf_protocol::thin::{Day, DAY_MIN};
+    let w = world();
+    let base = seeded(&w);
+    let h = w.head(0);
+    let day = 7_000;
+    let market = h.key.market;
+    let kd = Key::day_of(market, day);
+    let f = [fund(xk(&w.f), 36)];
+    let (s1, b1) = base.s.row_in(&Books::opened(), Key { market, day, of: OF_CALLS, strike: P10 / 10 * 11 }, h.scale, h.price_max, 0, 1, Some(2)).unwrap();
+    assert_eq!(b1.row(&kd).unwrap().day_said(), Some(DaySaid::NotWritten));
+    let shard = OLive { s: s1, ..base.clone() };
+    let script = w.script("KpfTDayIn");
+    let committee = w.markets[0].committee_id;
+    let lid = Some(kaspa_hashes::Hash::from_bytes(w.lib));
+    let cnote = |c: [u8; 32], d: i64, price: i64, spread: i64| OLive { s: Day { committee: c, market, day: d, price, spread_bps: spread }, value: DAY_MIN as u64, id: lid, op: op(95), daa: 7_100 };
+    // The price.
+    let n = cnote(committee, day, P10 / 10 * 12, 0);
+    let (b, next, after, note) = day_in(&w.lib, &shard, &b1, &script, market, day, Some((&n, SEED)), w.payer(&w.f, &f)).unwrap();
+    let sg = signed("a day's leaf written with the committee's price", &b, &w.keys);
+    assert_eq!((after.row(&kd).unwrap().day_said(), note.price, note.none, next.root), (Some(DaySaid::Price(P10 / 10 * 12)), P10 / 10 * 12, false, after.root()));
+    assert_eq!(sg.tx.outputs[3].script_public_key, day_note_spk(&note));
+    // (Another price in the leaf, and in the shard's note: refused.)
+    let (wn, wb, wnote) = shard.s.day_in(&b1, market, day, Some(P10)).map(|(s, b, n)| (s, b, n)).unwrap();
+    let _ = wb;
+    for (what, t) in [("another price in the leaf", day_in_as(&w.lib, &shard, &b1, &script, market, day, Some((&n, SEED)), wn, note, w.payer(&w.f, &f))), ("another price in the shard's note", day_in_as(&w.lib, &shard, &b1, &script, market, day, Some((&n, SEED)), next, wnote, w.payer(&w.f, &f)))] {
+        assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "{what}");
+    }
+    // A price above the market's limit: the limit.
+    let high = cnote(committee, day, h.price_max + 5, 0);
+    let (b, _, after_h, note_h) = day_in(&w.lib, &shard, &b1, &script, market, day, Some((&high, SEED)), w.payer(&w.f, &f)).unwrap();
+    signed("a day's price above the market's limit written as the limit", &b, &w.keys);
+    assert_eq!((after_h.row(&kd).unwrap().day_said(), note_h.price), (Some(DaySaid::Price(h.price_max)), h.price_max));
+    // Refused: another committee's note; a note of another day; a spread beyond the tolerance.
+    for (what, bad) in [("another committee's note", cnote([0x77; 32], day, P10, 0)), ("a note of another day", cnote(committee, day + 1, P10, 0)), ("a spread beyond the tolerance", cnote(committee, day, P10, shard.s.t.g_bps))] {
+        let (nx, _, nt) = shard.s.day_in(&b1, market, day, Some(bad.s.price)).unwrap();
+        let t = day_in_as(&w.lib, &shard, &b1, &script, market, day, Some((&bad, SEED)), nx, nt, w.payer(&w.f, &f));
+        assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "{what}");
+    }
+    // Written once: neither a price nor "none" after.
+    let shard2 = nth(&sg, 0, next, 7_200);
+    assert!(day_in(&w.lib, &shard2, &after, &script, market, day, Some((&n, SEED)), w.payer(&w.f, &f)).is_err());
+    assert!(day_in(&w.lib, &shard2, &after, &script, market, day, None, w.payer(&w.f, &f)).is_err());
+    let (nx, _, nt) = shard.s.day_in(&b1, market, day, None).unwrap();
+    let t = day_in_as(&w.lib, &shard2, &after, &script, market, day, None, Shard { root: nx.root, ..shard2.s }, nt, w.payer(&w.f, &f));
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "none over a price");
+    // "None": by an input of the fallback's time, not of the block before.
+    let at = shard.s.day_fallback(day).unwrap() as u64;
+    let late = [KeyUtxo { daa: at, ..fund(xk(&w.f), 37) }];
+    let (b, next_n, after_n, note_n) = day_in(&w.lib, &shard, &b1, &script, market, day, None, w.payer(&w.f, &late)).unwrap();
+    signed("a day's leaf written with none", &b, &w.keys);
+    assert_eq!((after_n.row(&kd).unwrap().day_said(), note_n.none, note_n.price, next_n.root), (Some(DaySaid::None), true, 0, after_n.root()));
+    let early = [KeyUtxo { daa: at - 1, ..fund(xk(&w.f), 37) }];
+    let (b, _, _, _) = day_in(&w.lib, &shard, &b1, &script, market, day, None, w.payer(&w.f, &early)).unwrap();
+    assert!(!accepted(&b, &w.keys), "none before the fallback's time");
+}

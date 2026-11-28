@@ -2450,6 +2450,52 @@ pub fn row_out(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &cra
     Ok((d.finish()?, next, after))
 }
 
+/// The address of a shard's note of a day: the fee pool's script with the note's state (under the library's id).
+pub fn day_note_spk(n: &crate::reserve::DayNote) -> ScriptPublicKey {
+    pay_to_script_hash_script(&pinned::kit().fee_pool(&n.hash()))
+}
+
+/// `KpfTDayIn` (docs 17.8j, D1): the day's leaf of a market and a day is written. `by`: the committee's note of the
+/// day and the shard's seed (`price`); or nothing (`none`: the payer's first coin landed at or after the fallback's
+/// time). Output 0 the shard, 1 the script; then the committee's note as it is (`price`), and the shard's note.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn day_in(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, market: [u8; 32], day: i64, by: Option<(&OLive<crate::thin::Day>, [u8; 32])>, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, crate::reserve::DayNote)> {
+    let (next, after, note) = shard.s.day_in(books, market, day, by.map(|(n, _)| n.s.price))?;
+    Ok((day_in_as(lib, shard, books, script, market, day, by, next, note, p)?, next, after, note))
+}
+
+/// As `day_in`, the shard after and the note said (for whoever tests what the script refuses).
+#[allow(clippy::too_many_arguments)]
+pub fn day_in_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, market: [u8; 32], day: i64, by: Option<(&OLive<crate::thin::Day>, [u8; 32])>, next: crate::reserve::Shard, note: crate::reserve::DayNote, p: Payer) -> Result<OBuilt> {
+    use crate::books::Key;
+    let s = &shard.s;
+    let sl = books.shown(&Key::day_of(market, day)).ok_or_else(|| Error::Invalid("no leaf of the market and the day".into()))?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, if by.is_some() { 2 } else { 0 }, 0].iter().flat_map(|w| sm8(*w)).collect();
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.moving()), bv(s.rows_bytes()), bv(s.books_head()), bv(leaf138(&sl.row)), iv(sl.place as i64), bv(beside192(&sl.beside))];
+    match by {
+        Some((n, seed)) => {
+            let r = s.rows.iter().position(|x| x.key == Key::futures(market)).unwrap_or(0);
+            args.extend([iv(r as i64), bv(seed.to_vec()), bv(n.s.committee.to_vec()), iv(n.s.price), iv(n.s.spread_bps), iv(2), iv(3)]);
+            let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTDayIn", "price", args, 0)?;
+            d.contract(n, OWhich::T(FEE_POOL), day_script(&n.s), "go", vec![iv(1), iv(1)], "day's note", 0);
+            d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+            keep(&mut d, script, lid)?;
+            d.out(n.value, day_spk(&n.s), Some((1, lid)), "day's note", None);
+            d.out(crate::thin::DAY_MIN as u64, day_note_spk(&note), Some((1, lid)), "shard's note of the day", None);
+        }
+        None => {
+            args.extend([iv(2), iv(2)]);
+            let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTDayIn", "none", args, 0)?;
+            d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+            keep(&mut d, script, lid)?;
+            d.out(crate::thin::DAY_MIN as u64, day_note_spk(&note), Some((1, lid)), "shard's note of the day", None);
+        }
+    }
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
 /// `KpfTAddC`: a party of a covered account adds `delta` to its margin.
 pub fn account_add(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Account)> {
     let a = &account.s;
