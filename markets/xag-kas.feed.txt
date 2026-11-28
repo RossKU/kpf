@@ -1,0 +1,6 @@
+kpf feed definition v1
+quantity: silver (XAG), one lot of 0.01 troy ounce
+unit: KAS per lot
+sources: for each of Binance USD-M futures (XAGUSDT, KASUSDT) and Hyperliquid (xyz:SILVER, KAS): the silver perpetual's price in USD over the KAS perpetual's price in USD; the middle of the venues that answer
+time: the price at the DAA score t0, mapped to the accepting block's timestamp
+sessions: always open; the sources are perpetual contracts, not spot: they carry a basis to spot silver, and from Friday 21:00 UTC to Sunday 22:00 UTC, when spot silver is closed, their books are thin

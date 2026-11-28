@@ -45,6 +45,8 @@ const chart = LightweightCharts.createChart(document.getElementById('chart'), {
 const candles = chart.addCandlestickSeries({ upColor: css('--up'), downColor: css('--down'), wickUpColor: css('--up'), wickDownColor: css('--down'), borderVisible: false });
 const volume = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', color: css('--mute') });
 volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+// (The feed's price, where `oracle.json` is beside the candles: `tools/feed/xag_kas.py` writes it.)
+const feed = chart.addLineSeries({ color: css('--mute'), lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: 'feed' });
 let iv = q.get('iv') || '5m';
 async function get(name) { const r = await fetch(dir + '/' + name, { cache: 'no-store' }); if (!r.ok) throw new Error(name + ': ' + r.status); return r.json(); }
 async function draw() {
@@ -56,6 +58,7 @@ async function draw() {
     const last = rows[rows.length - 1];
     document.getElementById('last').textContent = last ? 'last ' + last.c + ' KAS' : '';
     note.textContent = rows.length ? rows.length + ' candle(s) of ' + iv + '; times are counted from DAA scores' : 'no trade yet';
+    try { const o = await get('oracle.json'); const seen = new Set(); feed.setData(o.map(x => ({ time: Math.floor(x.t / 1000), value: +x.p })).filter(x => !seen.has(x.time) && seen.add(x.time))); } catch (e) { feed.setData([]); }
     const t = await get('trades.json');
     document.getElementById('trades').innerHTML = '<tr><th>time</th><th>side</th><th>price (KAS)</th><th>units</th></tr>' +
       t.slice(0, 20).map(x => '<tr><td>' + new Date(x.t).toLocaleString() + '</td><td>' + x.side + '</td><td>' + x.price + '</td><td>' + x.units + '</td></tr>').join('');
