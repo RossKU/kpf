@@ -768,6 +768,23 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     let late = h.obj(&std::path::Path::new(&entry).parent().unwrap().display().to_string(), "statement", 33_300);
     let (out, _) = round(&mut h, &[&late, &shard1], "33400", "10");
     assert!(out.contains("KEPT: stated-late") && !out.contains("KEPT: stated-settle"), "{out}");
+    // The loop knows its shard by the id it read where it began (live run 23): the file given is the folder's
+    // own, and is gone from it before the second round (as where a round's own transaction spent it and the
+    // folder moved it away); the shard's file of now is another, and the second round keeps house by it.
+    h.n += 1;
+    let folder = h.p(&format!("xdir{}", h.n));
+    std::fs::create_dir_all(&folder).unwrap();
+    let given = std::path::Path::new(&folder).join("given-shard.json");
+    std::fs::copy(&shard1, &given).unwrap();
+    std::fs::copy(&shard1, std::path::Path::new(&folder).join("now-shard.json")).unwrap();
+    std::fs::copy(&entry, std::path::Path::new(&folder).join("entry-statement.json")).unwrap();
+    let (fund, out) = (h.funding(100_000), h.p("keep-two"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kpf")).args(["exec-accounts", "--do", "late", "--dir", &folder, "--shard", &given.display().to_string(), "--rounds", "2", "--every", "10", "--now", "33400", "--daa", "33400", "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().expect("run kpf");
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    std::fs::remove_file(&given).unwrap();
+    let o = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(o.status.success() && text.matches("KEPT: stated-late").count() == 2 && !text.contains("keeps no house"), "{text}\n{}", String::from_utf8_lossy(&o.stderr));
     // `--do` of an unknown word is refused, and a round that does not take asks for no limit.
     let err = h.fail(&["exec-accounts", "--do", "sweep", "--dir", &h.p("xdir1"), "--shard", &shard1, "--rounds", "1"]);
     assert!(err.contains("--do `sweep`"), "{err}");

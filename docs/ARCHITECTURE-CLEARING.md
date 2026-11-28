@@ -2363,7 +2363,9 @@ takes. With no node: `--now DAA` and `--scripts DIR`
 after its time ended as late and not applied).
 
 Every test of the default build passes (740); the position family's, in the build with `legacy`
-(387 in the files this changed). Not reviewed; not run against a node yet.
+(387 in the files this changed). Not reviewed. Run on testnet-10 with a new library of 64 scripts
+(`docs/LIVE-23.md`): an entry, a leg that left, a late statement and a step, each applied by the loop with no
+command by hand; the loop now knows its shard by its id (it lost it where the file given was the folder's own).
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

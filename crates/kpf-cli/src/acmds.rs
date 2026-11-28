@@ -336,11 +336,15 @@ pub fn read_cmd(a: &Args) -> R<()> {
 
 /// The file in the folder `dir` of the shard the file `given` is of (the same id), where the folder has one; else
 /// the file given.
-fn shard_as_in(dir: &str, given: &str) -> String {
-    let sid = |p: &str| read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None });
-    let Some(want) = sid(given) else { return given.to_string() };
+fn shard_as_in(dir: &str, given: &str, known: Option<[u8; 32]>) -> String {
+    let Some(want) = known.or_else(|| shard_sid(given)) else { return given.to_string() };
     let Ok(rd) = std::fs::read_dir(dir) else { return given.to_string() };
-    rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
+    rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| shard_sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
+}
+
+/// The id of the shard whose file `p` is, if it is a shard's.
+fn shard_sid(p: &str) -> Option<[u8; 32]> {
+    read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None })
 }
 
 /// What a round of `exec-accounts` does, by `--do` (docs 15.17).
@@ -488,6 +492,9 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     let every = int_or(a, "every", 10)?.max(10) as u64;
     let rounds = int_or(a, "rounds", 0)?;
     let dir = a.need("dir")?.to_string();
+    // (Which shard: read once. The file given may be the folder's own, which a round of this loop spends and the
+    // folder then moves away. Live run 23.)
+    let sid = shard_sid(a.need("shard")?);
     let mut n = 0;
     loop {
         n += 1;
@@ -500,7 +507,7 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
         let mut b = a.with_only(&["dir", "registry", "registry-unchecked", "node", "network", "market", "spread-bps", "take-max", "script", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "no-publish"]);
         // (`--shard FILE` says which shard; the round uses the file of that shard as the folder has it now, where
         // it has one. Review T21, Z5.)
-        let shard: R<String> = Ok(shard_as_in(&dir, a.need("shard")?));
+        let shard: R<String> = Ok(shard_as_in(&dir, a.need("shard")?, sid));
         let price_now = match a.get("price-file") {
             Some(f) => std::fs::read_to_string(f).map(|s| s.trim().to_string()).map_err(|x| format!("{f}: {x}")),
             None => a.need("price").map(str::to_string),
