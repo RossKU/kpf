@@ -52,10 +52,10 @@
     },
     "KpfTBid": {
       "artifact": "KpfTBid.json",
-      "artifact_sha256": "51fec3f65bd8628e8262347f50dfc7c868ae706cc03bf8237a6bd0b44fb2e61c",
-      "script_len": 4156,
+      "artifact_sha256": "fef5d8a207f1777123eba27c2819af3524d7f10c3abef241bfecb8ddf320cd78",
+      "script_len": 4170,
       "source": "contracts/KpfTBid.sil",
-      "source_sha256": "bf58a53d2be275788bacb764aff53259a0c48def272208b86229f97b0e8b6ec6"
+      "source_sha256": "eb27e548e4ccc47d359f4063a923dcd4fef0f267eb14ea51d5682c97dff5e349"
     },
     "KpfTBoth": {
       "artifact": "KpfTBoth.json",

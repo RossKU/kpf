@@ -2284,6 +2284,22 @@ account of two legs, of an option; two parts of one account in one transaction.
   **Not run**: the reading of a node (testnet). **Not in the loop**: bids filled, statements applied and notes
   to the shard (the keeper's part), more than one market, options.
 
+**Review T21** (`docs/audit/REVIEW-T21-board.md`; 29 November 2026; one round, a reviewer of its own): the bid, a
+part of an account, legs made one, the rule of an ended leg after T20's third round, and the command line's
+money paths. Nothing high. T20's Y12 and Y13 are closed (its two tests turned round). What held, by test: a bid or
+an account under another id; a part of an account whose size is no whole number of units (the books exact, the
+rounding's directions, the outputs' order); the merge's rounding on 4,000 random pairs and at four places of six
+legs; an ended leg's order over 240 cases by 6 orders, called and not; 20,000 payloads read without a fault.
+
+| | Severity | What | Done (`s619` to `s622`; the reviewer has not read the fixes: its three tests of them are turned round by the author) |
+|---|---|---|---|
+| Z1 | Low | `KpfTBid.fill` paid the coins an account's state says, whatever its output held | `fill` and `part` hold the account's input to its coins |
+| Z2 | Medium (the tool) | `buy`/`sell --account` stopped at the best bid where it did not take the account: a bid of 0.4 KAS at a better price blocked the way out | the bid is passed over for the next |
+| Z3 | Low | `open` writes bids no `fill` can meet (a price above the market's limit; numbers beyond what is counted) | `bid-open` refuses them; the script is as it was (a bid is its funder's coins, which `off` returns) |
+| Z4 | Low | the rule's "a lateness old" is counted from where the account's output landed: an account that landed before the day, with two legs that gained and a shard short of coins, waits until it is landed again | **open**: an addition to the account lands it again (not run) |
+| Z5 | Medium (the tool) | `exec-accounts` took "the one shard in the folder": another's shard under the registry stopped every round | the loop is told its shard (`--shard`, required) and uses that shard's file as the folder has it |
+| Z6 | Low | `buy` to open bounded the price a unit and not what is paid for an account's coins | `--pay-max`; with none, no more coins than the units are worth at the limit |
+
 **The order of building** (first said on 28 November 2026 as the basic orders first, every kind of
 order after): 15.14 (script, model, builders, command line), 15.16's `book`, then `buy` and `sell` over accounts
 of one leg (a position is then a bundle of accounts of round sizes: what one gains is no margin of another).

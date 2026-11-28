@@ -3744,6 +3744,9 @@ pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate
 /// account's time. Returns also the account and the bid after, and what is paid.
 pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, script: &LibScript, p: Payer) -> Result<(OBuilt, Account, crate::covered::Bid, i64)> {
     let a = &account.s;
+    if (account.value as i64) < a.a_margin {
+        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+    }
     let (next, after, pay) = a.filled(&bid.s, bid.value as i64, account.daa as i64)?;
     let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
         3
@@ -3824,6 +3827,9 @@ pub fn offer_take_part(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<cr
 #[allow(clippy::type_complexity)]
 pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, script: &LibScript, units: i64, p: Payer) -> Result<(OBuilt, Account, Account, crate::covered::Bid, i64)> {
     let a = &account.s;
+    if (account.value as i64) < a.a_margin {
+        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+    }
     let (part, rest, after, pay) = a.filled_part(&bid.s, bid.value as i64, units, account.daa as i64)?;
     let f = at_will_beside(a, account.daa, p.funds)?;
     let b = &bid.s;

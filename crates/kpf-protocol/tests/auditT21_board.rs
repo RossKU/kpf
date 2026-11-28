@@ -157,12 +157,17 @@ fn t21_z1_a_bid_pays_the_coins_an_account_says_and_its_output_does_not_hold() {
     let live_bid = opened(&w, &shard, &bid, 100 * KAS1, 36);
     let thin = OLive { value: NOTE_MIN as u64, ..a1.clone() };
     let fw = [fund(xk(&w.w), 37)];
-    let (b, mine, _, pay) = bid_fill(&w.lib, &thin, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).unwrap();
+    // (Turned round by the author after `s619`; not read by the reviewer. The builder refuses the account, and the
+    // script refuses the same transaction where the account's input is made to hold less than its coins.)
+    assert!(bid_fill(&w.lib, &thin, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).is_err(), "Z1 is closed: no bid is filled by an account whose output holds less than it says");
+    let (mut b, mine, _, pay) = bid_fill(&w.lib, &a1, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).unwrap();
     let mut only_w = KeySet::new();
     only_w.add_keypair(w.w);
-    let sg = signed("an account that holds less than it says, handed to a bid", &b, &only_w);
-    assert_eq!((pay, mine.a_margin, sg.tx.outputs[0].value), (40 * KAS1, 20 * KAS1, NOTE_MIN as u64), "Z1 is open: the bid paid 20 KAS for coins and 20 for the gain, and the account's output holds 0.2 KAS");
-    assert_eq!(sg.tx.outputs[2].value, 60 * KAS1 as u64);
+    signed("an account that holds what it says, handed to a bid", &b, &only_w);
+    assert_eq!((pay, mine.a_margin), (40 * KAS1, 20 * KAS1));
+    b.entries[0].amount = NOTE_MIN as u64;
+    b.tx.outputs[0].value = NOTE_MIN as u64;
+    assert!(!b.sign(&only_w).is_ok_and(|sg| kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok()), "Z1 is closed: the script holds the account's input to the coins its state says");
 }
 
 /// Z3, open, low (engine for the openings, the model for the fills). `open` writes bids that no `fill` meets: a

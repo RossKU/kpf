@@ -168,6 +168,8 @@ contract KpfTBid(int init_version) {
         require(price <= int(byte[8](lg.slice(76, 84))));
         // What it is worth at the bid's price: its coins, and what the leg gained there.
         int coins = int(byte[8](mv.slice(67, 75)));
+        // (The account's output holds the coins its state says: what is paid for is there. Review T21, Z1.)
+        require(tx.inputs[j].value >= coins);
         int wp = (size / sc) * price + (size % sc) * (price / sc) + ((size % sc) * (price % sc)) / sc;
         int we = (size / sc) * xe + (size % sc) * (xe / sc) + ((size % sc) * (xe % sc)) / sc;
         int pay = coins + wp - we;
@@ -229,6 +231,8 @@ contract KpfTBid(int init_version) {
         require(price <= int(byte[8](lg.slice(76, 84))));
         // The coins of the part, in the units' proportion, rounded down; and what the part is worth at the price.
         int coins = int(byte[8](mv.slice(67, 75)));
+        // (The account's output holds the coins its state says: what is paid for is there. Review T21, Z1.)
+        require(tx.inputs[j].value >= coins);
         int c1 = (coins / size) * units + ((coins % size) * units) / size;
         require(c1 >= NOTE_MIN);
         require(coins - c1 >= NOTE_MIN);

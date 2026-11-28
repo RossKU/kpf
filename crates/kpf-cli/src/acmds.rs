@@ -222,33 +222,28 @@ pub fn read_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// The file of the shard in the folder `dir`, where there is one alone.
-fn shard_in(dir: &str) -> R<String> {
-    let mut found = vec![];
-    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
-        let path = en.path();
-        if path.extension().and_then(|x| x.to_str()) == Some("json") && read_json(&path.display().to_string()).ok().is_some_and(|v| v["kind"] == "shard") {
-            found.push(path.display().to_string());
-        }
-    }
-    match found.as_slice() {
-        [one] => Ok(one.clone()),
-        [] => Err(format!("no shard's file in {dir}: give --shard FILE")),
-        _ => Err(format!("more than one shard's file in {dir}: give --shard FILE")),
-    }
+/// The file in the folder `dir` of the shard the file `given` is of (the same id), where the folder has one; else
+/// the file given.
+fn shard_as_in(dir: &str, given: &str) -> String {
+    let sid = |p: &str| read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None });
+    let Some(want) = sid(given) else { return given.to_string() };
+    let Ok(rd) = std::fs::read_dir(dir) else { return given.to_string() };
+    rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
 }
 
 /// `exec-accounts`: an Executor's loop over the accounts of the registry `--registry` (docs 15.16), its folder
 /// `--dir`. Each round (`--every` seconds, 10 at least; `--rounds N` and it stops) the folder is brought to the
 /// present from the chain (`registry-sync`: the files of the accounts, offers and bids that were published), and
 /// a round of `exec-offers` runs over it: the price is read from the file `--price-file` (a number of KAS, which
-/// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. The shard is `--shard`, or the
-/// one in the folder. Without `--submit` each round shows what it would send.
+/// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. `--shard FILE` says the shard the
+/// Executor serves (any file of it: the round uses the one the folder has now); another's shard under the registry
+/// is none of its business (review T21, Z5). Without `--submit` each round shows what it would send.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish"])?;
     if !a.has("take-max") {
         return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
     }
+    a.need("shard").map_err(|_| "--shard FILE is required: a file of the shard this Executor serves (the folder has every shard of the registry)".to_string())?;
     let every = int_or(a, "every", 10)?.max(10) as u64;
     let rounds = int_or(a, "rounds", 0)?;
     let dir = a.need("dir")?.to_string();
@@ -262,10 +257,9 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
             }
         }
         let mut b = a.with_only(&["dir", "registry", "registry-unchecked", "node", "network", "market", "spread-bps", "take-max", "script", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "no-publish"]);
-        let shard = match a.get("shard") {
-            Some(s) => Ok(s.to_string()),
-            None => shard_in(&dir),
-        };
+        // (`--shard FILE` says which shard; the round uses the file of that shard as the folder has it now, where
+        // it has one. Review T21, Z5.)
+        let shard: R<String> = Ok(shard_as_in(&dir, a.need("shard")?));
         let price_now = match a.get("price-file") {
             Some(f) => std::fs::read_to_string(f).map(|s| s.trim().to_string()).map_err(|x| format!("{f}: {x}")),
             None => a.need("price").map(str::to_string),
@@ -761,6 +755,11 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
         }
     }
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    // (A round with nothing to take asks for no script and no coin.)
+    if found.is_empty() {
+        println!("nothing is taken this round");
+        return Ok(());
+    }
     let s = script_of(a, &ls.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     for (left, ol, al, o, x) in found {
@@ -802,6 +801,12 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
     };
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: way, entry: 1 };
     let p = price(a, "price")?;
+    // (A bid no fill can meet is refused here: review T21, Z3.)
+    let whole = int_or(a, "units", 0)?;
+    let most = p.max(price_or(a, "coins-a-unit", p / 2)?).max(price_or(a, "floor-a-unit", 0)?);
+    if p > m.p.price_max || whole <= 0 || whole.checked_mul(most).is_none() {
+        return Err("REFUSED: the bid's price is above the market's limit, or it has no unit, or its numbers by its units are beyond what is counted: no account would fill it".into());
+    }
     let anchor = anchor_of(a, &l.lib, &mut node, net)?;
     if anchor.id.is_none() || anchor.id != (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id) {
         return Err("REFUSED: --anchor is not of the registry the shard's file stands under: a bid under another id takes no account of this shard".into());
@@ -1099,7 +1104,7 @@ fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<AL
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
 /// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    only(a, &["dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script"])?;
+    only(a, &["dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
@@ -1127,22 +1132,37 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             _ => None,
         }).collect();
         bids.sort_by_key(|(_, b)| if buy { b.price } else { -b.price });
-        let Some((bl, bid)) = bids.first() else {
+        if bids.is_empty() {
             println!("no bid on the board crosses {} KAS a unit: to rest, offer the account at a price a unit (`kpf acct-offer --account FILE --unit-price {}`)", fmt_kas(limit as i128), fmt_kas(limit as i128));
             return Ok(());
-        };
-        let units = want.min(g.size).min(bid.left / scale * scale);
+        }
         let s = script_of(a, &l.lib, "KpfTBid", &mut node, net)?;
         let (fk, keys, fu) = funding(a, net, &mut node)?;
-        let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-        if units == g.size {
-            let (b, next, after, pay) = tb::bid_fill(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, p).map_err(e)?;
-            println!("{word} {} unit(s) at {} KAS a unit: the account is handed to the bid, and its user is paid {} KAS{}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), left_of(units));
-            return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"]);
+        // (The best bid that takes the account: one that does not (its template, its coins a unit, its floor, what
+        // it holds) is passed over for the next. Review T21, Z2.)
+        for (bl, bid) in &bids {
+            let units = want.min(g.size).min(bid.left / scale * scale);
+            let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+            if units == g.size {
+                match tb::bid_fill(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, p) {
+                    Ok((b, next, after, pay)) => {
+                        println!("{word} {} unit(s) at {} KAS a unit: the account is handed to the bid, and its user is paid {} KAS{}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), left_of(units));
+                        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"]);
+                    }
+                    Err(x) => println!("the bid at {} KAS a unit is passed over: {x}", fmt_kas(bid.price as i128)),
+                }
+            } else {
+                match tb::bid_fill_part(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, units, p) {
+                    Ok((b, part, rest, after, pay)) => {
+                        println!("{word} {} unit(s) at {} KAS a unit: that part of the account is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
+                        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
+                    }
+                    Err(x) => println!("the bid at {} KAS a unit is passed over: {x}", fmt_kas(bid.price as i128)),
+                }
+            }
         }
-        let (b, part, rest, after, pay) = tb::bid_fill_part(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, units, p).map_err(e)?;
-        println!("{word} {} unit(s) at {} KAS a unit: that part of the account is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
-        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
+        println!("no bid on the board that crosses {} KAS a unit takes this account", fmt_kas(limit as i128));
+        return Ok(());
     }
     // To open: the best offered account of the way that crosses the limit, at its price a unit.
     let way = if buy { long } else { short };
@@ -1170,6 +1190,15 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     };
     let size = x.legs[0].size;
     let units = want.min(size) / scale * scale;
+    // (What is paid is the account's coins as well as its leg: no more than `--pay-max`, and without it no more
+    // coins than the units are worth at the limit. Review T21, Z6.)
+    let total = if units == size { o.price as i128 } else { (o.price as i128 * units as i128 + size as i128 - 1) / size as i128 };
+    let coins = x.a_margin as i128 * units as i128 / size as i128;
+    let cap = if a.has("pay-max") { price(a, "pay-max")? as i128 } else { i128::MAX };
+    if total > cap || (!a.has("pay-max") && coins > (units / scale) as i128 * limit as i128) {
+        println!("the best offer asks {} KAS for {} unit(s), {} KAS of it for the account's coins: above --pay-max, or (with none given) more coins than the units are worth at the limit. Give --pay-max KAS to take it", fmt_kas(total), units_of(units), fmt_kas(coins));
+        return Ok(());
+    }
     let s = script_of(a, &ls.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };

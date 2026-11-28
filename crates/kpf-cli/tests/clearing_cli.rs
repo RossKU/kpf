@@ -189,7 +189,8 @@ fn t21_z2_a_bid_that_takes_nothing_stands_first_on_the_board_and_sell_fails_on_i
         h.run(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &bs, "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &account1])
     };
     let (ok, out, err) = sell(&h, "a");
-    assert!(!ok && err.contains("the bid does not"), "Z2 is open: with a bid of 0.4 KAS at 13 on the board, `sell` at a limit of 12 fails on it and does not reach the bid at 12:\n{out}\n{err}");
+    // (Turned round by the author after `s619`; not read by the reviewer.)
+    assert!(ok && out.contains("the bid at 13 KAS a unit is passed over") && out.contains("sold 10 unit(s) at 12 KAS a unit"), "Z2 is closed: the bid that takes nothing is passed over, and the order reaches the bid at 12:\n{out}\n{err}");
     std::fs::remove_file(format!("{board}/empty.json")).unwrap();
     let (ok, out, err) = sell(&h, "b");
     assert!(ok && out.contains("sold 10 unit(s) at 12 KAS a unit"), "without that bid's file the same order sells:\n{out}\n{err}");
@@ -225,7 +226,7 @@ fn t21_z5_a_second_shard_under_the_registry_stops_the_executors_loop() {
     let round = |h: &H, tag: &str| {
         let f = h.p(&format!("funding-loop{tag}.json"));
         std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_a000u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 60_000 }])).unwrap()).unwrap();
-        h.run(&["exec-accounts", "--dir", &dir, "--registry", &registry, "--market", &market, "--price", "12", "--take-max", "1", "--rounds", "1", "--funder", &exec, "--funding", &f, "--out-dir", &h.p(&format!("out-loop{tag}"))])
+        h.run(&["exec-accounts", "--dir", &dir, "--registry", &registry, "--shard", &h.obj(&d1, "shard", 33_100), "--market", &market, "--price", "12", "--take-max", "1", "--rounds", "1", "--funder", &exec, "--funding", &f, "--out-dir", &h.p(&format!("out-loop{tag}"))])
     };
     h.ok(&["acct-read", "--tx", &tx_file(&d1), "--dir", &dir, "--lib", &genesis, "--registry", &registry, "--daa", "33100"]);
     assert_eq!(shards(&dir), 1);
@@ -234,7 +235,9 @@ fn t21_z5_a_second_shard_under_the_registry_stops_the_executors_loop() {
     h.ok(&["acct-read", "--tx", &tx_file(&d2), "--dir", &dir, "--lib", &genesis, "--registry", &registry, "--daa", "33200"]);
     assert_eq!(shards(&dir), 2, "the file of another key's shard is written into the folder");
     let (_, out, err) = round(&h, "b");
-    assert!(out.contains("the round takes nothing: more than one shard's file"), "Z5 is open: a shard that another key opens under the registry stops every round of the loop:\n{out}\n{err}");
+    // (Turned round by the author after `s619` and `s620`; not read by the reviewer. The loop is told its shard:
+    // another's shard in the folder stops nothing.)
+    assert!(out.contains("nothing is taken this round") && !out.contains("the round takes nothing"), "Z5 is closed: a shard that another key opens under the registry stops no round of the loop:\n{out}\n{err}");
 }
 
 /// Legs made one at the command line (docs 15.15): an account that entered a long of ten from 10 and then a long of
