@@ -109,6 +109,12 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("its user is paid 22.5 KAS and keeps 2 unit(s); the bid still takes 10 unit(s)"), "{out}");
     let d = format!("{outd}/dry-run");
     let (rest2, bid1) = (mine(&h, &d, &me, 70_010), h.obj(&d, "bid", 70_010));
+    // (The indexer: a folder that has the bid's file and not the account's writes the trade all the same.)
+    let seen = h.p("seen");
+    std::fs::create_dir_all(&seen).unwrap();
+    std::fs::copy(&bid, format!("{seen}/bid.json")).unwrap();
+    let out = h.ok(&["acct-read", "--tx", &tx_file(&d), "--dir", &seen, "--lib", &genesis, "--registry", &registry, "--daa", "70010"]);
+    assert!(out.contains("trade: sell 5 unit(s) at 12 KAS a unit (part)"), "{out}");
     // And the last two, whole: 5 KAS of coins and the 4 they gained.
     let outd = h.p("out-fill2");
     let out = h.ok(&["bid-fill", "--account", &rest2, "--bid", &bid1, "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill2", 80_000), "--out-dir", &outd]);

@@ -222,6 +222,21 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
 /// sale), and what it was. `None`: no trade (an offer or a bid spent by its key, or anything else).
 fn trade_of(gone: &[AObj], made: &[AObj]) -> Option<(String, i128, i64, i64, &'static str, &'static str)> {
     let (long, short) = (kpf_protocol::state::LONG, kpf_protocol::state::SHORT);
+    // (A bid filled: of the bid spent and of what the transaction publishes alone: the bid again, with the units
+    // less, and the account in the bidder's hands, whose leg says the market and the way.)
+    if let Some(b) = gone.iter().find_map(|o| if let AObj::Bid(b) = o { Some(b) } else { None }) {
+        let left = made.iter().find_map(|m| if let AObj::Bid(n) = m { Some(n.left) } else { None })?;
+        let g = made.iter().find_map(|m| match m {
+            AObj::Account(y) if y.a_key == b.key && y.legs.len() == 1 && y.legs[0].dir == b.way => Some(y.legs[0]),
+            _ => None,
+        })?;
+        let units = b.left - left;
+        if units <= 0 || units != g.size || g.scale <= 0 || (g.dir != long && g.dir != short) {
+            return None;
+        }
+        let whole = !made.iter().any(|m| matches!(m, AObj::Account(y) if y.a_key != b.key && y.legs.len() == 1 && y.legs[0].market == g.market));
+        return Some((to_hex(&g.market), b.price as i128, units, g.scale, if g.dir == long { "sell" } else { "buy" }, if whole { "fill" } else { "part" }));
+    }
     let x = gone.iter().find_map(|o| if let AObj::Account(x) = o { Some(x) } else { None })?;
     let [g] = x.legs.as_slice() else { return None };
     if (g.dir != long && g.dir != short) || g.size <= 0 || g.scale <= 0 {
@@ -238,10 +253,8 @@ fn trade_of(gone: &[AObj], made: &[AObj]) -> Option<(String, i128, i64, i64, &'s
         let rest = made.iter().find_map(|m| if let AObj::Offer(n) = m { made.iter().find_map(|y| match y { AObj::Account(r) if r.hash() == n.account => r.legs.first().map(|l| l.size), _ => None }) } else { None }).unwrap_or(0);
         return (g.size > rest).then_some((market, unit, g.size - rest, g.scale, if g.dir == long { "buy" } else { "sell" }, if rest > 0 { "part" } else { "take" }));
     }
-    let b = gone.iter().find_map(|o| if let AObj::Bid(b) = o { Some(b) } else { None })?;
-    let left = made.iter().find_map(|m| if let AObj::Bid(n) = m { Some(n.left) } else { None })?;
-    let units = b.left - left;
-    (units > 0).then_some((market, b.price as i128, units, g.scale, if g.dir == long { "sell" } else { "buy" }, if units < g.size { "part" } else { "fill" }))
+    let _ = market;
+    None
 }
 
 /// `candles`: the trades of the folder `--dir` (`trades.jsonl`, which `registry-sync` and `acct-read` write) of
