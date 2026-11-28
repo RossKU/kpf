@@ -1346,6 +1346,22 @@ fn t0_of(a: &Args) -> R<i64> {
     a.need("t0")?.parse::<i64>().map_err(|_| "--t0 is the DAA score the statement prices at, an integer".to_string())
 }
 
+/// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
+/// funder's first coin landed) is of that coin's time, no later; it lands within a lateness of it, so a coin that
+/// landed long ago makes no entry: the funder sends itself one. Any other statement is of ten DAA ago.
+fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
+    if a.has("t0") {
+        return t0_of(a);
+    }
+    let n = node.as_mut().ok_or("--t0 is the DAA score the statement prices at (or --node URL: the chain's time is taken)")?;
+    let now = n.t_call("getBlockDagInfo")?.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("the node did not say the chain's DAA score")? as i64;
+    match coin {
+        None => Ok(now - 10),
+        Some(c) if now - (c as i64) <= 60 => Ok((c as i64).min(now)),
+        Some(c) => Err(format!("REFUSED: the funder's first coin landed {} DAA ago. An entry is of a time no later than that coin and lands within 100 DAA of it: send yourself a coin (`kpf send --to OWN-ADDRESS --amount 1`), wait a few seconds, and run this again (or say --t0)", now - c as i64)),
+    }
+}
+
 fn leg_line(l: &XLeg) -> String {
     let (units, market) = (crate::args::fmt_units(l.size as i128, l.scale as i128), &to_hex(&l.market)[..8]);
     match kpf_protocol::thin::option_of(l) {
@@ -1750,7 +1766,7 @@ pub fn shard_call_cmd(a: &Args) -> R<()> {
     let p: [i64; SHARD_ROWS] = prices_of(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, t0_of(a)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, t0_auto(a, &mut node, None)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Shard(shard), st, said: t.said() };
     show(&o, net);
     adone(a, "shard-call", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
@@ -1853,7 +1869,7 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoa
     let p = prices_of(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
-    let (b, st, said, _) = tb::c_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0_of(a)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, said, _) = tb::c_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0_auto(a, node, None)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Account(x), st, said: said.said() };
     show(&o, net);
     adone(a, title, &b, &keys, net, node, &l.lib, &[o], &["KpfTChange"])
@@ -1894,15 +1910,16 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     let seed = hex32(a.need("seed")?).map_err(e)?;
     let s = script_of(a, &l.lib, if option { "KpfTEnterSD" } else { "KpfTEnterS" }, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa))?;
     if option {
-        let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0_of(a)?, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
+        let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
         let books = books_of(a, "shard", &shard)?;
-        let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &books, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &books, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
         show(&o, net);
         return adone_with(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterSD"], Some(&after));
     }
-    let (b, st, said, marked, _, next) = tb::c_enter_state(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, price_or(a, "more", 0)?, &p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, said, marked, _, next) = tb::c_enter_state(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
     show(&o, net);
     adone(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterS"])
