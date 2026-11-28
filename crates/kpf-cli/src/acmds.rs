@@ -923,6 +923,116 @@ pub fn vault_pay_cmd(a: &Args) -> R<()> {
     r
 }
 
+/// The objects of the files of `dir` that stand under the id of the shard's file `ls`, in its library.
+fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<ALoaded>> {
+    let mut v = vec![];
+    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
+        let path = en.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("json") {
+            if let Ok(l) = aload_at(&path.display().to_string(), node, net) {
+                if under(ls, &l) {
+                    v.push(l);
+                }
+            }
+        }
+    }
+    Ok(v)
+}
+
+/// `buy` and `sell`: an order of `--units` at the limit `--limit` (KAS a unit) against the board of the folder
+/// `--dir` (the market `--market` under the shard `--shard`, of the registry `--registry`), by the funder. One
+/// transaction an invocation, against the best row that crosses the limit:
+///   to open (no `--account`): `buy` takes an offered long, `sell` an offered short: whole, or the part the order
+///     asks (whole units; the rest stays offered);
+///   to close (`--account FILE`, the funder's own account of one leg): `buy` hands a short to a bid for shorts,
+///     `sell` a long to a bid for longs: whole, or the part the bid still takes or the order asks.
+/// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
+/// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
+pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
+    only(a, &["dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (ls, shard) = shard_of(a, &mut node, net)?;
+    registry_holds(a, &ls)?;
+    if shard.called != 0 {
+        return Err("REFUSED: the shard is called: nothing is taken or handed over on its board".into());
+    }
+    let m = cmarket_from(a.need("market")?)?.0;
+    let (limit, scale) = (price(a, "limit")?, m.p.scale);
+    let want = int_or(a, "units", 0)?.checked_mul(scale).filter(|u| *u > 0).ok_or("--units: the units of the order, above nothing")?;
+    let (long, short) = (kpf_protocol::state::LONG, kpf_protocol::state::SHORT);
+    let word = if buy { "bought" } else { "sold" };
+    let loaded = folder_under(a.need("dir")?, &ls, &mut node, net)?;
+    let units_of = |u: i64| crate::args::fmt_units(u as i128, scale as i128);
+    let left_of = |done: i64| if done < want { format!("; {} unit(s) of the order are left: the same command again takes the next row", units_of(want - done)) } else { String::new() };
+    if a.has("account") {
+        // To close: the funder's own account goes to the best bid of its way that crosses the limit.
+        let (l, x) = account_of(a, &mut node, net)?;
+        let [g] = x.legs.as_slice() else { return Err("--account is of one leg where it is handed to a bid: make its legs one (`acct-merge`) or split it (`acct-split`)".into()) };
+        if g.dir != if buy { short } else { long } || g.market != m.id() {
+            return Err(format!("to {} is to hand over a {} of this market: --account holds another leg", if buy { "buy" } else { "sell" }, if buy { "short" } else { "long" }));
+        }
+        let mut bids: Vec<(&ALoaded, kpf_protocol::covered::Bid)> = loaded.iter().filter_map(|b| match &b.obj {
+            AObj::Bid(bid) if bid.sid == shard.sid && bid.way == g.dir && bid.left >= scale && if buy { bid.price <= limit } else { bid.price >= limit } => Some((b, *bid)),
+            _ => None,
+        }).collect();
+        bids.sort_by_key(|(_, b)| if buy { b.price } else { -b.price });
+        let Some((bl, bid)) = bids.first() else {
+            println!("no bid on the board crosses {} KAS a unit: to rest, offer the account at a price a unit (`kpf acct-offer --account FILE --unit-price {}`)", fmt_kas(limit as i128), fmt_kas(limit as i128));
+            return Ok(());
+        };
+        let units = want.min(g.size).min(bid.left / scale * scale);
+        let s = script_of(a, &l.lib, "KpfTBid", &mut node, net)?;
+        let (fk, keys, fu) = funding(a, net, &mut node)?;
+        let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+        if units == g.size {
+            let (b, next, after, pay) = tb::bid_fill(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, p).map_err(e)?;
+            println!("{word} {} unit(s) at {} KAS a unit: the account is handed to the bid, and its user is paid {} KAS{}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), left_of(units));
+            return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"]);
+        }
+        let (b, part, rest, after, pay) = tb::bid_fill_part(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, units, p).map_err(e)?;
+        println!("{word} {} unit(s) at {} KAS a unit: that part of the account is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
+        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
+    }
+    // To open: the best offered account of the way that crosses the limit, at its price a unit.
+    let way = if buy { long } else { short };
+    let mut rows = vec![];
+    for ol in &loaded {
+        let AObj::Offer(o) = &ol.obj else { continue };
+        let Some((al, x)) = loaded.iter().find_map(|y| match &y.obj {
+            AObj::Account(x) if x.hash() == o.account => Some((y, x)),
+            _ => None,
+        }) else { continue };
+        let [g] = x.legs.as_slice() else { continue };
+        if x.shard != Some(shard.sid) || g.market != m.id() || g.dir != way || g.size < scale {
+            continue;
+        }
+        let over = (o.price as i128 - x.a_margin as i128) * g.scale as i128 / g.size as i128;
+        let unit = if buy { g.entry as i128 + over } else { g.entry as i128 - over };
+        if if buy { unit <= limit as i128 } else { unit >= limit as i128 } {
+            rows.push((unit, ol, al, *o, x.clone()));
+        }
+    }
+    rows.sort_by_key(|r| if buy { r.0 } else { -r.0 });
+    let Some((unit, ol, al, o, x)) = rows.into_iter().next() else {
+        println!("no offer on the board crosses {} KAS a unit: to rest, open a bid (`kpf bid-open --way {} --price {} --units {} --coins KAS ...`)", fmt_kas(limit as i128), if buy { "long" } else { "short" }, fmt_kas(limit as i128), units_of(want));
+        return Ok(());
+    };
+    let size = x.legs[0].size;
+    let units = want.min(size) / scale * scale;
+    let s = script_of(a, &ls.lib, "KpfTOffer", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    if units == size {
+        let (b, next) = tb::offer_take(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, fk, p).map_err(e)?;
+        println!("{word} {} unit(s) at {} KAS a unit: the offered account is taken for {} KAS{}", units_of(units), fmt_kas(unit), fmt_kas(o.price as i128), left_of(units));
+        return adone(a, word, &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"]);
+    }
+    let (b, part, rest, note, paid) = tb::offer_take_part(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, units, fk, p).map_err(e)?;
+    println!("{word} {} unit(s) at {} KAS a unit: that part of the offered account is taken for {} KAS; the rest stays offered{}", units_of(units), fmt_kas(unit), fmt_kas(paid as i128), left_of(units));
+    adone(a, word, &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &["KpfTOffer"])
+}
+
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
 /// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
 /// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.

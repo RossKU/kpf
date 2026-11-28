@@ -554,6 +554,8 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "bid-fill" => acmds::bid_fill_cmd(&a),
         "bid-off" => acmds::bid_off_cmd(&a),
         "book" => acmds::book_cmd(&a),
+        "buy" => acmds::trade_cmd(&a, true),
+        "sell" => acmds::trade_cmd(&a, false),
         "acct-open" => acmds::open_cmd(&a),
         "acct-add" => acmds::add_cmd(&a),
         "acct-take" => acmds::take_cmd(&a),

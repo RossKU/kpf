@@ -68,6 +68,27 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
     assert!(asks.contains("13 KAS") && asks.contains("10 unit(s)") && asks.contains("have the long"), "{out}");
     assert!(bids.contains("12 KAS") && bids.contains("15 unit(s)") && bids.contains("be out"), "{out}");
+    // `buy` and `sell`, an order of units at a limit: nothing crosses 12.5; four units are bought at 13 (a part of
+    // the offered ten), and the same account would be sold into the bid at 12.
+    let order = |h: &H, cmd: &str, units: &str, limit: &str, more: &[&str], tag: &str, script: &str| -> String {
+        let (f, o) = (coin(h, &format!("order{tag}"), 60_000), h.p(&format!("out-order{tag}")));
+        let mut v = vec![cmd, "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", units, "--limit", limit, "--script", script, "--funding", &f, "--out-dir", &o];
+        v.extend(more);
+        h.ok(&v)
+    };
+    let (os, bs) = (script(&h, "KpfTOffer"), script(&h, "KpfTBid"));
+    let out = order(&h, "buy", "4", "12.5", &["--funder", &watch], "a", &os);
+    assert!(out.contains("no offer on the board crosses 12.5 KAS a unit"), "{out}");
+    let out = order(&h, "buy", "4", "13", &["--funder", &watch], "b", &os);
+    assert!(out.contains("bought 4 unit(s) at 13 KAS a unit") && out.contains("the rest stays offered"), "{out}");
+    let out = order(&h, "buy", "14", "13", &["--funder", &watch], "c", &os);
+    assert!(out.contains("bought 10 unit(s) at 13 KAS a unit") && out.contains("4 unit(s) of the order are left"), "{out}");
+    let out = order(&h, "sell", "10", "12", &["--funder", &me, "--account", &offered], "d", &bs);
+    assert!(out.contains("sold 10 unit(s) at 12 KAS a unit") && out.contains("its user is paid 45 KAS"), "{out}");
+    let out = order(&h, "sell", "3", "12", &["--funder", &me, "--account", &offered], "e", &bs);
+    assert!(out.contains("sold 3 unit(s) at 12 KAS a unit") && out.contains("keeps 7 unit(s)"), "{out}");
+    let out = order(&h, "sell", "3", "12.5", &["--funder", &me, "--account", &offered], "f", &bs);
+    assert!(out.contains("no bid on the board crosses 12.5 KAS a unit"), "{out}");
     // Another user takes three units of the ten (a part): 7.5 KAS of its coins go with them, and 16.5 KAS are paid.
     let outd = h.p("out-part");
     let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &shard1, "--registry", &registry, "--script", &script(&h, "KpfTOffer"), "--funder", &watch, "--funding", &coin(&h, "part", 60_000), "--out-dir", &outd]);
