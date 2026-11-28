@@ -83,6 +83,39 @@ pub enum AObj {
     Pointed { on: Host, q: Pointed, said: Vec<u8> },
 }
 
+/// What a transaction publishes of the objects it makes (docs 15.16): in its payload, the word `KPFA1` and each
+/// object's state as it is written in a file, its length before it. A state is a claim: whoever reads it holds it
+/// to the script of an output of the transaction (`AObj::hash`), and to nothing else.
+pub const PUBLISHED: &[u8; 5] = b"KPFA1";
+
+pub fn publish(objs: &[AObj]) -> Vec<u8> {
+    let mut b = PUBLISHED.to_vec();
+    for o in objs {
+        let e = o.encode();
+        b.extend((e.len() as u16).to_le_bytes());
+        b.extend(e);
+    }
+    b
+}
+
+/// The states a payload publishes: those that are written as an object writes itself. A payload of another word,
+/// or cut short, publishes what stands before the cut.
+pub fn published(payload: &[u8]) -> Vec<AObj> {
+    let mut v = vec![];
+    let Some(mut rest) = payload.strip_prefix(&PUBLISHED[..]) else { return v };
+    while rest.len() >= 2 {
+        let n = u16::from_le_bytes([rest[0], rest[1]]) as usize;
+        if rest.len() < 2 + n {
+            break;
+        }
+        if let Ok(o) = AObj::decode(&rest[2..2 + n]) {
+            v.push(o);
+        }
+        rest = &rest[2 + n..];
+    }
+    v
+}
+
 /// What a statement's outputs make where it is the rule's: the object it was stated on as it goes on, and the notes
 /// it writes. Each is one of the statement's outputs (by its hash); of a statement that is not the rule's, the
 /// outputs that are nobody's model are not here.

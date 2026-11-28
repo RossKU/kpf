@@ -2211,7 +2211,7 @@ them; these are commands, and nothing of a script changed.
 beside `KpfTAddSpot`; not run at the engine either); `acct-token-sold` in a step; the answer of a dated row of a
 draw's or a call's trace (`KpfTShardRowD`); an answer of a price (it reads a citation at a node: at testnet).
 
-### 15.16 The board in the tool (on paper; no script)
+### 15.16 The board in the tool (no script; built at the command line, 29 November 2026; the loop's reading of a node not run)
 
 - **`book`**: over a folder of files (the offers and the accounts they are of, the bids) of one shard and one
   market, the two sides by price a unit (15.14's table), with the units and what taking each asks of the user.
@@ -2259,6 +2259,30 @@ offered ten, hands five of the seven to the bid and then the last two.
 at the largest sizes (the products); a part that leaves the rest below a note's least; the rest's note of a
 price the rest is not offered at; the part written with the user's key, the rest with the taker's; a part of an
 account of two legs, of an option; two parts of one account in one transaction.
+
+**Built** (`s615` to `s618`; 864 tests passed, none failed, two set aside; no script changed):
+
+- **`buy` and `sell`**: an order of units at a limit a unit against the board of a folder, one transaction an
+  invocation. To open, the best offered account of the way is taken, whole or the part the order asks. To close
+  (`--account`), the funder's own account of one leg is handed to the best bid of its way, whole or a part.
+  What is left of the order is said; where nothing crosses, the command that would make it rest. Not: several
+  rows in one invocation (each transaction spends the copy of a script the one before wrote), and the order
+  resting by itself.
+- **What a transaction publishes.** A transaction of an account's command carries in its payload the states of
+  the objects it makes (`aobj::publish`: the word `KPFA1`, and each state as a file has it), unless
+  `--no-publish`. **A state so read is a claim**: `chain_apply` writes the file of one only where an output of
+  the transaction, under the registry's id (a vault under an id of its own), has the script of that state's
+  hash and holds what the state says at the least. The files of what the transaction spends go to `spent/`. A
+  shard written with its tree as it was keeps the leaves of the file it spends; **the leaves of a tree that
+  changed are not published**: an Executor's folder has them only from the files of whoever changed it.
+- **`registry-sync`** reads the accounts' objects so, beside the positions'; **`acct-read`** does it of one
+  transaction's file, offline.
+- **`exec-accounts`**: the loop. Each round the folder is brought to the present (`registry-sync`) and a round
+  of `exec-offers` runs: the price from `--price-file` (which whoever runs the loop keeps written) or
+  `--price`; `--take-max` required. Run offline: an offer's transaction read into an empty folder, the offer
+  taken from it by a round, the taking read back (the two spent, the one written), and nothing left to take.
+  **Not run**: the reading of a node (testnet). **Not in the loop**: bids filled, statements applied and notes
+  to the shard (the keeper's part), more than one market, options.
 
 **The order of building** (first said on 28 November 2026 as the basic orders first, every kind of
 order after): 15.14 (script, model, builders, command line), 15.16's `book`, then `buy` and `sell` over accounts

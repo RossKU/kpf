@@ -1039,6 +1039,25 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     assert!(!ok && err.contains("a call is due on it at this price"), "{err}");
     let (ok, out, _) = round(&h, "10", Some("30"), "e");
     assert!(ok && out.contains("for 7 KAS, which leaves 18 KAS at this price") && out.contains("not submitted"), "{out}");
+    // An Executor that was not there reads the offer's transaction as the chain gives it: what it publishes is
+    // written to a folder of its own, each state held to the script of its output; and a round of its loop takes
+    // the offer from that folder.
+    let mirror = h.p("mirror");
+    let out = h.ok(&["acct-read", "--tx", &tx_file(&d), "--dir", &mirror, "--lib", &genesis, "--registry", &registry, "--daa", "50010"]);
+    assert_eq!(out.matches("written:").count(), 2, "{out}");
+    assert_eq!((read(&h.obj(&mirror, "covered account", 50_010))["clearing"].clone(), read(&h.obj(&mirror, "offer", 50_010))["clearing"].clone()), (read(&offered)["clearing"].clone(), read(&note)["clearing"].clone()));
+    let (f, o) = (coin(&h, "loop", 60_000), h.p("out-loop"));
+    let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
+    assert!(out.contains("== round 1") && out.contains("TAKEN: the account") && out.contains("for 7 KAS"), "{out}");
+    // The taking's transaction, read into the folder: the offered account and its note are spent, and the account
+    // in the taker's hands is written.
+    let out = h.ok(&["acct-read", "--tx", &tx_file(&format!("{o}/dry-run")), "--dir", &mirror, "--lib", &genesis, "--registry", &registry, "--daa", "60010"]);
+    assert_eq!((out.matches("spent:").count(), out.matches("written:").count()), (2, 1), "{out}");
+    assert!(std::path::Path::new(&mirror).join("spent").read_dir().unwrap().count() == 2);
+    let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
+    assert!(out.contains("nothing is taken this round"), "{out}");
+    let err = h.fail(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--rounds", "1", "--funder", &watch, "--funding", &f]);
+    assert!(err.contains("--take-max KAS is required"), "{err}");
     // Whoever pays takes it (at once: the account stood a lateness before it was offered).
     let outd = h.p("out-take");
     let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);

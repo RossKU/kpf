@@ -482,7 +482,7 @@ pub(crate) fn out_dir(a: &Args, dry: bool) -> PathBuf {
     }
 }
 
-const BUILD: &[&str] = &["funder", "funding", "key", "node", "fee-rate", "out-dir", "no-save", "submit", "daa", "partial"];
+const BUILD: &[&str] = &["funder", "funding", "key", "node", "fee-rate", "out-dir", "no-save", "submit", "daa", "partial", "no-publish"];
 
 pub(crate) fn only(a: &Args, extra: &[&str]) -> R<()> {
     let mut v: Vec<&str> = BUILD.to_vec();

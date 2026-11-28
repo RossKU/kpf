@@ -56,6 +56,11 @@ impl Args {
         self.flags.contains_key(name)
     }
 
+    /// These arguments with the options named alone (a command that runs another's).
+    pub fn with_only(&self, names: &[&str]) -> Args {
+        Args { command: self.command.clone(), flags: self.flags.iter().filter(|(k, _)| names.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(), positional: self.positional.clone() }
+    }
+
     /// Sets a flag to one value (a command that fixes an option of the commands it runs).
     pub fn set(&mut self, name: &str, value: &str) {
         self.flags.insert(name.to_string(), vec![value.to_string()]);

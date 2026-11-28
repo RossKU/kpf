@@ -444,6 +444,8 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, stood: &HashSet<
             values.insert(TransactionOutpoint { transaction_id: t.id, index: j as u32 }, o.value);
         }
         out.lines.extend(registry.apply(t)?);
+        // (The accounts' objects, which a transaction publishes: docs 15.16.)
+        out.lines.extend(crate::acmds::chain_apply(&registry.dir, &registry.lib, &registry.id, registry.net, t.id, Some(t.daa), &t.tx)?);
     }
     Ok(())
 }
@@ -489,6 +491,11 @@ const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from
 /// this, with nobody sending it.
 pub fn registry_sync_cmd(a: &Args) -> R<()> {
     a.only(SYNC)?;
+    sync_of(a)
+}
+
+/// `registry-sync`, of arguments another command held to its own.
+pub(crate) fn sync_of(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     if node.is_none() {

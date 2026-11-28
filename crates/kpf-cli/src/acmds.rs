@@ -127,6 +127,12 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     if a.has("partial") {
         return Err(format!("{title} is not written partly signed: give both keys here (--key twice)"));
     }
+    // (The states of the objects it makes, in its payload: whoever reads the chain writes their files from it,
+    // each held to the script of its output. `--no-publish`: not said; the files of this machine are all there is.)
+    let mut b = b.clone();
+    if b.tx.payload.is_empty() && !objs.is_empty() && !a.has("no-publish") {
+        b.tx.payload = kpf_protocol::aobj::publish(objs);
+    }
     let sg = b.sign(keys).map_err(e)?;
     let submit = a.has("submit");
     let r = finish_signed(a, title, &sg, net, node, submit);
@@ -135,6 +141,150 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     }
     asave(a, &sg.tx, !(submit && r.is_ok()), net, lib, objs, scripts, books)?;
     r
+}
+
+/// What a transaction of the chain makes of a folder (docs 15.16): the files of the accounts' objects it spends
+/// go to `spent/`, and the file of each object it publishes is written, held to the script of an output under the
+/// registry's id `rid` (a vault under an id of its own). A shard written with its tree as it was keeps the leaves
+/// of the file it spends. Returns a line for each.
+pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32], net: Network, id: kaspa_consensus_core::tx::TransactionId, daa: Option<u64>, tx: &kaspa_consensus_core::tx::Transaction) -> R<Vec<String>> {
+    let mut lines = vec![];
+    let mut books: Option<(Books, [u8; 32])> = None;
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for en in rd.flatten() {
+            let path = en.path();
+            if path.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(v) = read_json(&path.display().to_string()) else { continue };
+            if v.get("clearing").is_none() {
+                continue;
+            }
+            let Ok(f) = ObjFile::from_json(&v) else { continue };
+            if tx.inputs.iter().any(|i| i.previous_outpoint == f.op) {
+                if let (Some(h), Some(AObj::Shard(s))) = (v.get("books").and_then(|x| x.as_str()), v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| AObj::decode(&c).ok())) {
+                    books = from_hex(h).ok().and_then(|x| Books::read(&x)).map(|b| (b, s.root));
+                }
+                let spent = dir.join("spent");
+                std::fs::create_dir_all(&spent).map_err(e)?;
+                if let Some(name) = path.file_name() {
+                    std::fs::rename(&path, spent.join(name)).map_err(e)?;
+                    lines.push(format!("spent: {}", path.display()));
+                }
+            }
+        }
+    }
+    let tag: String = id.to_string().chars().take(8).collect();
+    let mut used = vec![];
+    for obj in kpf_protocol::aobj::published(&tx.payload) {
+        let spk = tb::hash_spk(lib, &obj.hash());
+        let Some(i) = (0..tx.outputs.len()).find(|i| !used.contains(i) && tx.outputs[*i].script_public_key == spk) else { continue };
+        let under = tx.outputs[i].covenant.map(|c| c.covenant_id.as_bytes());
+        if under != Some(*rid) && !(matches!(obj, AObj::Vault(_)) && under.is_some()) {
+            continue;
+        }
+        if (tx.outputs[i].value as i64) < obj.least_value() {
+            continue;
+        }
+        used.push(i);
+        let mut v = file_of(id, daa, tx, i, pinned::kit().object(lib, &obj.hash()), net);
+        v["kind"] = Value::from(obj.kind());
+        v["clearing"] = Value::from(to_hex(&obj.encode()));
+        v["library"] = Value::from(to_hex(lib));
+        v["state"] = Value::from(format!("{obj:?}"));
+        if let (AObj::Shard(sh), Some((bk, root))) = (&obj, &books) {
+            if sh.root == *root {
+                v["books"] = Value::from(to_hex(&bk.bytes()));
+            }
+        }
+        let p = dir.join(format!("{tag}-out{i}-{}.json", obj.kind().replace(' ', "-")));
+        write_json(&p, &v)?;
+        lines.push(format!("written: {}", p.display()));
+    }
+    Ok(lines)
+}
+
+/// `acct-read`: the folder `--dir` after the transaction of the file `--tx` (as a command writes one: `…-tx.json`),
+/// read as `registry-sync` reads a transaction of the chain: the files of what it spends go to `spent/`, and the
+/// file of each object it publishes, under the registry `--registry`, is written. `--daa N`: where it landed.
+pub fn read_cmd(a: &Args) -> R<()> {
+    a.only(&["tx", "dir", "lib", "lib-unchecked", "registry", "daa", "network"])?;
+    let net = network(a)?;
+    let lib = lib_of(a)?;
+    let rid = tb::registry_check(&crate::tcmds::tx_file(a.need("registry")?)?, &lib).map_err(e)?;
+    let tx = crate::tcmds::tx_file(a.need("tx")?)?;
+    let dir = std::path::PathBuf::from(a.need("dir")?);
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let daa = a.get("daa").map(|x| x.parse::<u64>().map_err(|_| "--daa is a DAA score".to_string())).transpose()?;
+    for l in chain_apply(&dir, &lib, &rid, net, tx.id(), daa, &tx)? {
+        println!("{l}");
+    }
+    Ok(())
+}
+
+/// The file of the shard in the folder `dir`, where there is one alone.
+fn shard_in(dir: &str) -> R<String> {
+    let mut found = vec![];
+    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
+        let path = en.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("json") && read_json(&path.display().to_string()).ok().is_some_and(|v| v["kind"] == "shard") {
+            found.push(path.display().to_string());
+        }
+    }
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err(format!("no shard's file in {dir}: give --shard FILE")),
+        _ => Err(format!("more than one shard's file in {dir}: give --shard FILE")),
+    }
+}
+
+/// `exec-accounts`: an Executor's loop over the accounts of the registry `--registry` (docs 15.16), its folder
+/// `--dir`. Each round (`--every` seconds, 10 at least; `--rounds N` and it stops) the folder is brought to the
+/// present from the chain (`registry-sync`: the files of the accounts, offers and bids that were published), and
+/// a round of `exec-offers` runs over it: the price is read from the file `--price-file` (a number of KAS, which
+/// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. The shard is `--shard`, or the
+/// one in the folder. Without `--submit` each round shows what it would send.
+pub fn exec_accounts_cmd(a: &Args) -> R<()> {
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish"])?;
+    if !a.has("take-max") {
+        return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
+    }
+    let every = int_or(a, "every", 10)?.max(10) as u64;
+    let rounds = int_or(a, "rounds", 0)?;
+    let dir = a.need("dir")?.to_string();
+    let mut n = 0;
+    loop {
+        n += 1;
+        println!("== round {n}");
+        if a.has("node") {
+            if let Err(x) = crate::xcmds::sync_of(&a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"])) {
+                println!("the folder is not brought to the present: {x}");
+            }
+        }
+        let mut b = a.with_only(&["dir", "registry", "registry-unchecked", "node", "network", "market", "spread-bps", "take-max", "script", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "no-publish"]);
+        let shard = match a.get("shard") {
+            Some(s) => Ok(s.to_string()),
+            None => shard_in(&dir),
+        };
+        let price_now = match a.get("price-file") {
+            Some(f) => std::fs::read_to_string(f).map(|s| s.trim().to_string()).map_err(|x| format!("{f}: {x}")),
+            None => a.need("price").map(str::to_string),
+        };
+        match (shard, price_now) {
+            (Ok(s), Ok(p)) => {
+                b.set("shard", &s);
+                b.set("price", &p);
+                if let Err(x) = exec_offers_cmd(&b) {
+                    println!("the round takes nothing: {x}");
+                }
+            }
+            (Err(x), _) | (_, Err(x)) => println!("the round takes nothing: {x}"),
+        }
+        if rounds > 0 && n >= rounds {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(every));
+    }
 }
 
 /// The files of what the transaction `tx` made (under `dry-run/` where `dry`): see `adone`.
