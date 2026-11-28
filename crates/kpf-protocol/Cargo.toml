@@ -249,3 +249,7 @@ path = "tests/thin_option.rs"
 [[test]]
 name = "thin_proof"
 path = "tests/thin_proof.rs"
+
+[[test]]
+name = "auditT19_options_call_day"
+path = "tests/auditT19_options_call_day.rs"
