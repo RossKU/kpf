@@ -9,6 +9,11 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
+// (Review T20's test of the command line: a file of its own, run as a part of this one, since every test file of
+// this crate is listed in its Cargo.toml and the review adds none there.)
+#[path = "auditT20_cli.rs"]
+mod audit_t20;
+
 struct H {
     dir: PathBuf,
     n: usize,

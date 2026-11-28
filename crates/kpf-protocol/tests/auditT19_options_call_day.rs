@@ -3,7 +3,8 @@
 //! attack refused or the loss gone ("XN is closed:"). The helpers are `thin_draw.rs`'s. Every transaction named
 //! "engine" is built, signed and run through `verify::verify`; what is said of the model alone is marked so.
 //! Second round: X1 to X3 are turned to their fixes (D4 taken back; the note of the rest; no draw over an ended
-//! row with a unit), and X6 to X8 are of the fix.
+//! row with a unit), and X6 to X8 are of the fix. X9 and X10 were turned to their fixes by review T20
+//! (`auditT20_offer.rs`, `docs/audit/REVIEW-T20-offer-and-step-E.md`).
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
@@ -356,8 +357,11 @@ fn t19_x6_an_ended_leg_of_a_called_shard_is_paid_whole_ahead_of_the_calls_claims
 /// gained 35 net, the written one (entered at 10) lost 50. Whoever ends the held leg first has its 35 KAS as a note
 /// to the user's key (nothing is owed yet, so nothing is set off); then the written leg takes the account's 25.8
 /// and 24.2 are owed by an account of no leg. Ended in the other order the note is of 10.8 KAS.
+/// Turned round by review T20 (engine): closed as it was stated. The held leg first: no note, its 35 KAS are held
+/// in the account (its owed below nothing) and counted in what the shard owes; the outcome as it stood, a note of
+/// 35 to the key, is refused. Then the written leg: the 35 pay first, the coins 15, nothing is owed and the shard
+/// owes nothing more than before. What is left is T20's Y3: the other order leaves 0.2 KAS and a claim of 10.8.
 #[test]
-#[ignore = "the fix of this finding is built (s553); the test asserts the defect as it stood and waits for the reviewer to turn it round"]
 fn t19_x9_of_two_ended_legs_of_one_account_the_gain_is_noted_before_the_loss_is_owed() {
     let w = world();
     let base = seeded(&w);
@@ -377,17 +381,21 @@ fn t19_x9_of_two_ended_legs_of_one_account_the_gain_is_noted_before_the_loss_is_
     // The held leg first: all it gained a note to the key.
     let (b, n1, bk1, a1, d1, c1) = day_end(&w.lib, &shard, &b5, &acct, 0, &script, w.payer(&w.f, &f)).unwrap();
     signed("X9: the held call of the spread ended first", &b, &w.keys);
-    let c1 = c1.expect("a note of the rest");
-    assert_eq!((d1, a1.a_margin, a1.b_margin, c1.amount1, c1.key), (0, 26 * KAS1, 0, 35 * KAS1, xk(&w.w)));
-    // Then the written leg: the account's coins, and the rest owed by an account of no leg.
+    assert_eq!((d1, a1.a_margin, a1.b_margin, c1, n1.owed - s5.owed), (0, 26 * KAS1, -35 * KAS1, None, 35 * KAS1), "X9 is closed: what the held leg gained is held in the account and counted in what the shard owes; no note leaves");
+    // (The outcome as it stood, the 35 KAS a note of the rest to the key and the account owing nothing, is refused.)
+    let noted = kpf_protocol::reserve::Claim { sid: s5.sid, key: xk(&w.w), amount1: 35 * KAS1, paid1: 0, amount2: 0, paid2: 0 };
+    let old = day_end_as(&w.lib, &shard, &b5, &acct, 0, n1, &Account { b_margin: 0, ..a1.clone() }, 0, Some(noted), &script, w.payer(&w.f, &f));
+    assert!(old.is_err() || !accepted(&old.unwrap(), &w.keys), "X9 is closed: the gain noted to the key while another ended leg is left is refused");
+    // Then the written leg: the credit pays first, then the coins; nothing is owed either way.
     let acct1 = OLive { s: a1.clone(), value: a1.a_margin as u64, id: shard.id, op: op(81), daa: 6_600 };
     let (b, n2, _, a2, d2, c2) = day_end(&w.lib, &live(&base, n1), &bk1, &acct1, 0, &script, w.payer(&w.f, &f)).unwrap();
     signed("X9: the written call of the spread ended after", &b, &w.keys);
-    assert_eq!((d2, a2.legs.len(), a2.b_margin, n2.owed, c2), (-(26 * KAS1 - NOTE_MIN), 0, 24 * KAS1 + NOTE_MIN, 35 * KAS1, None), "X9 is open: the user's key is owed 35 KAS while its account owes 24.2 that no leg is left to pay");
-    // (The model.) The other order: the loss first, and the gain set off against what is owed.
+    assert_eq!((d2, a2.legs.len(), a2.a_margin, a2.b_margin, n2.owed - s5.owed, c2), (-15 * KAS1, 0, 11 * KAS1, 0, 0, None), "X9 is closed: the 35 KAS pay the loss first, the coins 15; the key is owed nothing and the account owes nothing");
+    // (The model.) The other order: the loss first, and the gain set off against what is owed. (T20, Y3: the user
+    // is then left 0.2 KAS of coins and a claim of 10.8 on the called shard, where the first order leaves 11 KAS.)
     let (m1, mb1, ma1, _, _) = s5.day_end(&b5, &acct.s, 1, acct.value as i64, acct.daa as i64).unwrap();
     let (m2, _, ma2, _, mc) = m1.day_end(&mb1, &ma1, 0, ma1.a_margin, 6_600).unwrap();
-    assert_eq!((mc.map(|c| c.amount1), ma2.b_margin, m2.owed), (Some(11 * KAS1 - NOTE_MIN), 0, 11 * KAS1 - NOTE_MIN), "the other order: a note of 10.8 KAS");
+    assert_eq!((mc.map(|c| c.amount1), ma2.a_margin, ma2.b_margin, m2.owed - s5.owed), (Some(11 * KAS1 - NOTE_MIN), NOTE_MIN, 0, 11 * KAS1 - NOTE_MIN), "the other order: a note of 10.8 KAS");
 }
 
 /// X7, open (engine). The call's time is 6,390, the option's day 6,400: the day falls in the call. The call's price
@@ -466,8 +474,9 @@ fn t19_x8_the_note_of_the_rest_takes_a_gain_out_of_an_account_whose_other_leg_lo
 /// long: it lost 80, the coins pay 4.8, and a KAS is kept back for the leg that stays (as for a token leg, which is
 /// sold: an ended option is not). The ended leg leaves with nothing gained or lost. What is left: an account of no
 /// leg that owes 75.2 KAS and holds the KAS, which neither its user (it owes) nor a step (no leg) takes.
+/// Turned round by review T20 (engine): closed. The ended leg's leaving pays what the account holds above a note's
+/// least against what it owes (0.8 of the KAS kept back), and the outcome as it stood is refused.
 #[test]
-#[ignore = "the fix of this finding is built (s553); the test asserts the defect as it stood and waits for the reviewer to turn it round"]
 fn t19_x10_the_kas_kept_back_for_an_ended_leg_stays_in_an_account_that_owes() {
     let w = world();
     let base = seeded(&w);
@@ -486,10 +495,14 @@ fn t19_x10_the_kas_kept_back_for_an_ended_leg_stays_in_an_account_that_owes() {
     let after = step.after.clone().expect("the account goes on with the leg that stays");
     assert_eq!((step.pay, after.legs.clone(), after.b_margin), (5 * KAS1 - NOTE_MIN, vec![written_call], 75 * KAS1 + NOTE_MIN), "the step takes the long, the ended leg stays, and what the coins did not pay is owed");
     let acct1 = OLive { s: after.clone(), value: (after.a_margin.max(KAS1)) as u64, id: shard.id, op: op(81), daa: 6_600 };
-    let (b, _, _, a2, d2, claim) = day_end(&w.lib, &shard, &b5, &acct1, 0, &w.script("KpfTDayLeg"), w.payer(&w.f, &f)).unwrap();
+    let (b, n2, _, a2, d2, claim) = day_end(&w.lib, &shard, &b5, &acct1, 0, &w.script("KpfTDayLeg"), w.payer(&w.f, &f)).unwrap();
     signed("X10: the ended written call leaves after the step", &b, &w.keys);
     println!("X10: after the step the account holds {} sompi; after the end {} sompi, owing {}", after.a_margin, a2.a_margin, a2.b_margin);
-    assert!(d2 == 0 && claim.is_none() && a2.legs.is_empty() && a2.b_margin == 75 * KAS1 + NOTE_MIN && a2.a_margin + NOTE_MIN >= KAS1, "X10 is open: an account of no leg owes 75.2 KAS and keeps the KAS that was kept back");
+    let more = after.a_margin - NOTE_MIN;
+    assert!(more > 0 && d2 == -more && claim.is_none() && a2.legs.is_empty() && a2.a_margin == NOTE_MIN && a2.b_margin == after.b_margin - more && n2.held == shard.s.held + more, "X10 is closed: the account left with no leg pays what it holds above a note's least against what it owes");
+    // (The outcome as it stood, the KAS kept in an account of no leg that owes 75.2, is refused.)
+    let old = day_end_as(&w.lib, &shard, &b5, &acct1, 0, Shard { held: n2.held - more, ..n2 }, &Account { a_margin: after.a_margin, b_margin: after.b_margin, ..a2.clone() }, 0, None, &w.script("KpfTDayLeg"), w.payer(&w.f, &f));
+    assert!(old.is_err() || !accepted(&old.unwrap(), &w.keys), "X10 is closed: the KAS kept back in an account of no leg that owes is refused");
 }
 
 /// Held (engine): the two branches of `KpfTLeftVoidD` that 17.8j says were not run. A note whose option leg is no
