@@ -1359,6 +1359,12 @@ fn t0_of(a: &Args) -> R<i64> {
     a.need("t0")?.parse::<i64>().map_err(|_| "--t0 is the DAA score the statement prices at, an integer".to_string())
 }
 
+/// The chain's DAA score now, as the node says it.
+fn daa_now(node: &mut N) -> R<i64> {
+    let n = node.as_mut().ok_or("--t0 is the DAA score the statement prices at (or --node URL: the chain's time is taken)")?;
+    Ok(n.t_call("getBlockDagInfo")?.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("the node did not say the chain's DAA score")? as i64)
+}
+
 /// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
 /// funder's first coin landed) is of that coin's time, no later; it lands within a lateness of it, so a coin that
 /// landed long ago makes no entry: the funder sends itself one. Any other statement is of ten DAA ago.
@@ -1366,11 +1372,12 @@ fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
     if a.has("t0") {
         return t0_of(a);
     }
-    let n = node.as_mut().ok_or("--t0 is the DAA score the statement prices at (or --node URL: the chain's time is taken)")?;
-    let now = n.t_call("getBlockDagInfo")?.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("the node did not say the chain's DAA score")? as i64;
+    let now = daa_now(node)?;
     match coin {
         None => Ok(now - 10),
-        Some(c) if now - (c as i64) <= 60 => Ok((c as i64).min(now)),
+        // (Thirty DAA before the coin's score as it is seen: a coin that landed a moment ago is of a chain block
+        // that may still give way to another, and the score it is held to may be a little lower.)
+        Some(c) if now - (c as i64) <= 60 => Ok((c as i64).min(now) - 30),
         Some(c) => Err(format!("REFUSED: the funder's first coin landed {} DAA ago. An entry is of a time no later than that coin and lands within 100 DAA of it: send yourself a coin (`kpf send --to OWN-ADDRESS --amount 1`), wait a few seconds, and run this again (or say --t0)", now - c as i64)),
     }
 }
@@ -1922,7 +1929,35 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     let p = if x.legs.is_empty() { vec![] } else { prices_of(a, x.legs.len(), "the account")? };
     let seed = hex32(a.need("seed")?).map_err(e)?;
     let s = script_of(a, &l.lib, if option { "KpfTEnterSD" } else { "KpfTEnterS" }, &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (fk, keys, mut fu) = funding(a, net, &mut node)?;
+    // (An entry is of a time no later than its funder's first coin, and lands within a lateness of it. With a node
+    // and `--submit`, and no time said: where that coin is older than 30 DAA the funder sends itself a KAS, and the
+    // entry is built on the coins as they land. Live run 22.)
+    if !a.has("t0") && a.has("submit") && node.is_some() && !a.has("funding") {
+        let newest = fu.first().map_or(0, |c| c.daa);
+        if daa_now(&mut node)? - newest as i64 > 30 {
+            println!("the funder's first coin landed long ago: it sends itself a KAS, for the entry's time");
+            let mut s = a.with_only(&["funder", "key", "node", "network", "fee-rate"]);
+            s.set("to", &p2pk_address(&fk, net));
+            s.set("amount", "1");
+            s.set("submit", "");
+            s.set("no-save", "");
+            crate::xcmds::send_cmd(&s)?;
+            let mut seen = false;
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                let (_, _, again) = funding(a, net, &mut node)?;
+                if again.first().map_or(0, |c| c.daa) > newest {
+                    fu = again;
+                    seen = true;
+                    break;
+                }
+            }
+            if !seen {
+                return Err("the coin the funder sent itself is not seen at the node yet: run the command again".into());
+            }
+        }
+    }
     let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa))?;
     if option {
         let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
