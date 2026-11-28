@@ -27,7 +27,7 @@
       "artifact_sha256": "4d1e5664522249eab396b5e97350abf03bf96f77a4bbefbcb25fabc1ce019941",
       "script_len": 505,
       "source": "contracts/KpfTAcctEnd.sil",
-      "source_sha256": "0d088173498186e86b6fde3a11e250debba1ed7cdbd7601de68d99b7cf1465e9"
+      "source_sha256": "adfc9cf386a28c37c389fdcafc7f62de9fb71b54674e9a461f11d09ef14826d9"
     },
     "KpfTAdd": {
       "artifact": "KpfTAdd.json",
