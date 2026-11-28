@@ -3619,6 +3619,22 @@ pub fn shard_call(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, script: 
     Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
 }
 
+/// As `shard_call`, of a shard whose tree of dated rows is `books`: the call says the trace made over them
+/// (`Shard::traced_with`; review T17, V4), and its outputs are the trace's (`call_trace_outs`).
+#[allow(clippy::too_many_arguments)]
+pub fn shard_call_with(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, prices: [i64; 4], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, crate::reserve::Traced)> {
+    let s = &shard.s;
+    if books.root() != s.root {
+        return invalid("the books given are not the shard's tree");
+    }
+    let d = crate::reserve::Draw { amount: 0, prices: prices.into() };
+    let t = s.traced_with(books, &d, true, t0).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;
+    let held = shard.value as i64;
+    let outs = s.call_trace_outs(&t, &claimer, t0, held).ok_or_else(|| Error::Invalid("no call is due at these prices: the shard's equity, each price moved the tolerance in its favour, is at its lower level or above; or the shard is called; or a row that has a market has no price".into()))?;
+    let st = Stated { position: s.hash(), window: s.dispute_daa, late: s.t.late_daa, kind: crate::reserve::KIND_CALL, t0, arg: t.arg(), outs, bond: s.call_bond(), claimer, held };
+    Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &t.said(), s.form(), script, p)?, st, t))
+}
+
 /// The input that shows a covered account's time has come (`KpfTAddC`, `KpfTPass`): one that landed at or after the
 /// time before which nothing is done on the account at will. The first of the funder's coins (input 2), or the
 /// account itself (input 0). `Err` where neither did: the funder's coin is older than the account's last change

@@ -431,3 +431,124 @@ fn a_covered_accounts_statements_are_disputed_and_answered_at_the_command_line()
     let (_, out) = h.build(&watch, &["stated-settle", "--stated", &leaving, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "40400"]);
     assert!(out.contains("it writes notes to the shard"), "{out}");
 }
+
+/// Step E4: a call at the command line. A shard of 50 KAS against a long of 10 units from 10 is called at 14.5; the
+/// call is applied; the account is stepped under it (its leg gained 45 KAS); the step's note is applied to the
+/// called shard, which owes the claim; the claim is paid at its time, whole; the call is ended.
+#[test]
+fn a_shard_is_called_stepped_paid_and_ended_at_the_command_line() {
+    let mut h = H::new("call");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_d000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // At 12 no call is due; at 14.5 the shard stands below its lower level: anyone states the call.
+    let err = h.refused(&watch, &["shard-call", "--shard", &shard1, "--prices", "12,0,0,0", "--t0", "34000", "--script", &script(&h, "KpfTChange")]);
+    assert!(err.contains("no call is due"), "{err}");
+    let (d, _) = h.build(&watch, &["shard-call", "--shard", &shard1, "--prices", "14.5,0,0,0", "--t0", "34000", "--script", &script(&h, "KpfTChange")]);
+    let stated = h.obj(&d, "stated call", 34_010);
+    let (d, out) = h.build(&watch, &["stated-settle", "--stated", &stated, "--shard", &shard1, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "34100"]);
+    assert!(out.contains("the shard is called"), "{out}");
+    let (called, call) = (h.obj(&d, "shard", 34_110), h.obj(&d, "call", 34_110));
+    // The account is stepped under the call: its long gained 45 KAS, which its note asks of the shard.
+    let (d, out) = h.build(&watch, &["acct-call-step", "--account", &account1, "--call", &call, "--script", &script(&h, "KpfTCStep")]);
+    assert!(out.contains("its legs gained 45 KAS (the note asks 45)"), "{out}");
+    let (call, note) = (h.obj(&d, "call", 34_120), h.obj(&d, "steps note", 34_120));
+    let (d, out) = h.build(&watch, &["shard-note", "--shard", &called, "--note", &note, "--script", &script(&h, "KpfTLeftC")]);
+    assert!(out.contains("a claim on the called shard: 45 KAS of the first class"), "{out}");
+    let (shard2, claim) = (h.obj(&d, "shard", 34_130), h.obj(&d, "claim", 34_130));
+    // Before the time of the claims nothing is paid, and the call does not end while the claim is owed.
+    h.refused(&watch, &["shard-note", "--shard", &shard2, "--note", &claim, "--script", &script(&h, "KpfTCallPay")]);
+    h.refused(&watch, &["shard-call-end", "--shard", &shard2, "--call", &call, "--script", &script(&h, "KpfTCallPay")]);
+    let outd = h.p("out-claim");
+    let out = h.ok(&["shard-note", "--shard", &shard2, "--note", &claim, "--script", &script(&h, "KpfTCallPay"), "--funder", &watch, "--funding", &coin(&h, "claim", 34_400), "--out-dir", &outd]);
+    assert!(out.contains("the called shard pays 45 KAS of the claim: it is whole"), "{out}");
+    let shard3 = h.obj(&format!("{outd}/dry-run"), "shard", 34_410);
+    let (d, out) = h.build(&watch, &["shard-call-end", "--shard", &shard3, "--call", &call, "--script", &script(&h, "KpfTCallPay")]);
+    assert!(out.contains("the call is ended"), "{out}");
+    let out = h.ok(&["acct-show", "--object", &h.obj(&d, "shard", 34_420)]);
+    assert!(out.contains("shard"), "{out}");
+}
+
+/// Step E4, with an option: a shard whose only units are a dated row's (a held call of ten units at 11) is called
+/// at 20 by a trace over its books; the account is stepped, its option leg leaving at the call's price; the step's
+/// note is applied to the called shard's tree, and the claim is paid what the shard holds.
+#[test]
+fn a_shard_with_an_option_is_called_and_stepped_at_the_command_line() {
+    let mut h = H::new("calloption");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_c000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let (d, _) = h.build(&exec, &["shard-row", "--shard", &shard0, "--script", &script(&h, "KpfTRowIn"), "--market", &market, "--day", "40000", "--kind", "call", "--strike", "11"]);
+    let shard1 = h.obj(&d, "shard", 33_120);
+    let outd = h.p("out-entry");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard1, "--seed", &seed, "--market", &market, "--kind", "call", "--side", "held", "--day", "40000", "--strike", "11", "--premium", "0.5", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterSD"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard2) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // Called at 20, by a trace over the books; applied with the shard's file, whose leaves go on in the called one's.
+    let (d, _) = h.build(&watch, &["shard-call", "--shard", &shard2, "--prices", "20,0,0,0", "--t0", "34000", "--script", &script(&h, "KpfTChange")]);
+    let stated = h.obj(&d, "stated call", 34_010);
+    let (d, out) = h.build(&watch, &["stated-settle", "--stated", &stated, "--shard", &shard2, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "34100"]);
+    assert!(out.contains("the shard is called"), "{out}");
+    let (called, call) = (h.obj(&d, "shard", 34_110), h.obj(&d, "call", 34_110));
+    assert!(read(&called)["books"].as_str().is_some(), "the called shard's file keeps the leaves of its tree");
+    // The account is stepped: its held call leaves at the call's price.
+    let (d, out) = h.build(&watch, &["acct-call-step", "--account", &account1, "--call", &call, "--script", &script(&h, "KpfTCStep")]);
+    assert!(out.contains("stepped under the call"), "{out}");
+    let note = h.obj(&d, "steps note", 34_120);
+    let (d, out) = h.build(&watch, &["shard-note", "--shard", &called, "--note", &note, "--script", &script(&h, "KpfTLeftDC")]);
+    assert!(out.contains("a claim on the called shard: 90 KAS of the first class"), "{out}");
+    let (shard3, claim) = (h.obj(&d, "shard", 34_130), h.obj(&d, "claim", 34_130));
+    let outd = h.p("out-claim");
+    let out = h.ok(&["shard-note", "--shard", &shard3, "--note", &claim, "--script", &script(&h, "KpfTCallPay"), "--funder", &watch, "--funding", &coin(&h, "claim", 34_400), "--out-dir", &outd]);
+    // (It held 50 KAS and paid the caller's fee: the claim of 90 is paid 49.9, and goes on.)
+    assert!(out.contains("the called shard pays 49.9 KAS of the claim: it is not whole, and goes on"), "{out}");
+    assert!(read(&h.obj(&format!("{outd}/dry-run"), "claim", 34_410))["clearing"].as_str().is_some());
+}

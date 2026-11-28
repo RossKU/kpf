@@ -67,6 +67,12 @@ pub enum AObj {
     Marked(crate::covered::Marked),
     /// The note that a leg did not enter.
     Unentered(crate::covered::Unentered),
+    /// The note a step under a call writes: the legs that left, and what its young legs gained.
+    Stepped { note: Left, young: i64 },
+    /// The call of a shard.
+    Called(crate::reserve::Called),
+    /// What a called shard owes a key, by its classes.
+    Claim(crate::reserve::Claim),
     Stated { on: Host, st: Stated, said: Vec<u8> },
     Pointed { on: Host, q: Pointed, said: Vec<u8> },
 }
@@ -75,8 +81,26 @@ pub enum AObj {
 /// it writes. Each is one of the statement's outputs (by its hash); of a statement that is not the rule's, the
 /// outputs that are nobody's model are not here.
 pub fn outcome(on: &Host, st: &Stated, said: &[u8]) -> Vec<AObj> {
+    outcome_with(on, st, said, None)
+}
+
+/// As `outcome`, of a shard whose tree of dated rows is `books`: a call names the markets its dated rows have.
+pub fn outcome_with(on: &Host, st: &Stated, said: &[u8], books: Option<&crate::books::Books>) -> Vec<AObj> {
     let mut v = vec![];
     match on {
+        Host::Shard(s) if st.kind == crate::reserve::KIND_CALL => {
+            // (A call: the shard called, having paid the caller's fee, and the call.)
+            if let (Some(d), Some(t)) = (Draw::read(said), crate::reserve::Traced::read(said)) {
+                if let Some((_, pay)) = s.call_trace_end_judged(&t, st.t0, st.held) {
+                    let (next, call) = match books {
+                        Some(b) => s.called_at_with(b, d.prices, st.t0, pay),
+                        None => s.called_at(d.prices, st.t0, pay),
+                    };
+                    v.push(AObj::Shard(next));
+                    v.push(AObj::Called(call));
+                }
+            }
+        }
         Host::Shard(s) => {
             if let Some(d) = Draw::read(said) {
                 v.push(AObj::Shard(s.drawn(d.amount, st.t0)));
@@ -254,7 +278,7 @@ fn stated_of(r: &mut Rd) -> Result<(Host, Stated, Vec<u8>)> {
     let said = r.take(n)?.to_vec();
     // What is stated is of the statement's kind and of what it is stated on.
     let of_kind = match (&on, kind) {
-        (Host::Shard(_), KIND_DRAW) => Draw::read(&said).is_some(),
+        (Host::Shard(_), KIND_DRAW) | (Host::Shard(_), crate::reserve::KIND_CALL) => Draw::read(&said).is_some(),
         (Host::Account(x), KIND_ACCOUNT_TAKE..=KIND_ACCOUNT_LEAVE) => x.shard.is_none() && ATake::read(&said).is_some(),
         (Host::Account(x), k) if crate::covered::c_kind(k) => x.shard.is_some() && CSaid::read(&said).is_some(),
         (Host::Marked(_), crate::covered::KIND_C_ENTER) => crate::covered::CEnterSaid::read(&said).is_some(),
@@ -279,6 +303,9 @@ impl AObj {
             AObj::Owed(n) => n.hash(),
             AObj::Marked(m) => m.hash(),
             AObj::Unentered(n) => n.hash(),
+            AObj::Stepped { note, young } => note.hash_step(*young),
+            AObj::Called(c) => c.hash(),
+            AObj::Claim(c) => c.hash(),
             AObj::Stated { st, .. } => st.hash(),
             AObj::Pointed { q, .. } => q.hash(),
         }
@@ -295,6 +322,11 @@ impl AObj {
             AObj::Owed(_) => "note of a payment of what an account owed",
             AObj::Marked(_) => "marked account",
             AObj::Unentered(_) => "note that a leg did not enter",
+            AObj::Stepped { .. } => "steps note",
+            AObj::Called(_) => "call",
+            AObj::Claim(_) => "claim",
+            AObj::Stated { on: Host::Shard(_), st, .. } if st.kind == crate::reserve::KIND_CALL => "stated call",
+            AObj::Pointed { on: Host::Shard(_), q, .. } if q.st.kind == crate::reserve::KIND_CALL => "disputed call",
             AObj::Stated { on: Host::Shard(_), .. } => "stated draw",
             AObj::Stated { .. } => "statement",
             AObj::Pointed { on: Host::Shard(_), .. } => "disputed draw",
@@ -306,7 +338,8 @@ impl AObj {
     pub fn least_value(&self) -> i64 {
         match self {
             AObj::Account(a) => a.pot(),
-            AObj::Shard(s) => s.held + SHARD_CARRIER,
+            // (A called shard's output holds the call's part of the carrier less: the call holds it.)
+            AObj::Shard(s) => s.held + SHARD_CARRIER - if s.called != 0 { crate::reserve::CALL_HOLD } else { 0 },
             AObj::Left(n) => n.value(),
             AObj::Rest(n) => n.value(),
             AObj::Mark(n) => n.value(),
@@ -314,6 +347,9 @@ impl AObj {
             AObj::Owed(n) => n.value(),
             AObj::Marked(m) => m.0.pot(),
             AObj::Unentered(n) => n.value(),
+            AObj::Stepped { note, .. } => note.value(),
+            AObj::Called(c) => c.value(),
+            AObj::Claim(c) => c.value(),
             AObj::Stated { st, .. } => st.held + st.bond,
             AObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
         }
@@ -338,6 +374,10 @@ impl AObj {
                 b
             }
             AObj::Unentered(n) => [vec![33], n.sid.to_vec(), leg_bytes(&n.leg), n.key.to_vec()].concat(),
+            AObj::Stepped { note: n, young } => [vec![34], n.sid.to_vec(), vec![n.legs.len() as u8], n.legs.iter().flat_map(leg_bytes).collect(), n.key.to_vec(), i9(n.asked), i9(*young)].concat(),
+            // (A call: the heads of the four rows, and their prices.)
+            AObj::Called(c) => [vec![35], c.sid.to_vec(), i9(c.time), c.heads.iter().take(SHARD_ROWS).flat_map(|h| [h.key.market.to_vec(), i9(h.key.day), i9(h.key.of), i9(h.key.strike), i9(h.scale), i9(h.price_max)].concat()).collect(), c.prices.iter().take(SHARD_ROWS).flat_map(|x| i9(*x)).collect()].concat(),
+            AObj::Claim(c) => [vec![36], c.sid.to_vec(), c.key.to_vec(), i9(c.amount1), i9(c.paid1), i9(c.amount2), i9(c.paid2)].concat(),
             AObj::Stated { on, st, said } => [vec![23], stated_bytes(on, st, said)].concat(),
             AObj::Pointed { on, q, said } => [vec![24], stated_bytes(on, &q.st, said), q.disputer.to_vec(), i9(q.point)].concat(),
         }
@@ -370,6 +410,29 @@ impl AObj {
             30 => AObj::Ticket(crate::covered::Ticket { chain: r.key()?, key: r.key()? }),
             29 => AObj::Mark(crate::reserve::MarkNote { sid: r.key()?, leg: leg_of(&mut r)?, entry: r.int()?, key: r.key()?, asked: r.int()? }),
             32 => AObj::Marked(crate::covered::Marked(account_of(&mut r)?)),
+            34 => {
+                let sid = r.key()?;
+                let n = r.take(1)?[0] as usize;
+                let mut legs = Vec::with_capacity(n);
+                for _ in 0..n {
+                    legs.push(leg_of(&mut r)?);
+                }
+                AObj::Stepped { note: Left { sid, legs, key: r.key()?, asked: r.int()? }, young: r.int()? }
+            }
+            35 => {
+                let (sid, time) = (r.key()?, r.int()?);
+                let mut heads = [crate::reserve::RowHead::default(); SHARD_ROWS];
+                for h in heads.iter_mut() {
+                    let key = crate::books::Key { market: r.key()?, day: r.int()?, of: r.int()?, strike: r.int()? };
+                    *h = crate::reserve::RowHead { key, scale: r.int()?, price_max: r.int()? };
+                }
+                let mut prices = [0i64; SHARD_ROWS];
+                for x in prices.iter_mut() {
+                    *x = r.int()?;
+                }
+                AObj::Called(crate::reserve::Called { sid, time, heads: heads.into(), prices: prices.into() })
+            }
+            36 => AObj::Claim(crate::reserve::Claim { sid: r.key()?, key: r.key()?, amount1: r.int()?, paid1: r.int()?, amount2: r.int()?, paid2: r.int()? }),
             33 => AObj::Unentered(crate::covered::Unentered { sid: r.key()?, leg: leg_of(&mut r)?, key: r.key()? }),
             23 => {
                 let (on, st, said) = stated_of(&mut r)?;

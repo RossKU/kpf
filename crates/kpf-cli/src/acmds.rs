@@ -15,7 +15,7 @@
 //! What two parties sign (`acct-open`, `acct-leg`) is signed here with both keys on one machine: these commands
 //! write no partly signed file.
 
-use kpf_protocol::aobj::{outcome, AObj, Host};
+use kpf_protocol::aobj::{outcome_with, AObj, Host};
 use kpf_protocol::books::{Books, Key};
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::XLeg;
@@ -213,6 +213,14 @@ fn show(o: &AObj, net: Network) {
             println!("  to the shard {}: a leg did not enter; it asks nothing", to_hex(&n.sid));
             println!("    {}", leg_line(&n.leg));
         }
+        AObj::Stepped { note: n, young } => {
+            println!("  to the called shard {}: {} leg(s) left under its call; {} KAS asked for {} ({} KAS of it of young legs)", to_hex(&n.sid), n.legs.len(), fmt_kas(n.asked as i128), p2pk_address(&n.key, net), fmt_kas(*young as i128));
+            for l in &n.legs {
+                println!("    {}", leg_line(l));
+            }
+        }
+        AObj::Called(c) => println!("  the call of the shard {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
+        AObj::Claim(c) => println!("  on the called shard {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
         AObj::Stated { on, st, said } => show_stated(on, st, said, None, net),
         AObj::Pointed { on, q, said } => show_stated(on, &q.st, said, Some((q.disputer, q.point)), net),
     }
@@ -251,6 +259,7 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
         KIND_ACCOUNT_LIQ => "a step of a liquidation",
         KIND_ACCOUNT_LEAVE => "a leg leaves by its party's statement",
         KIND_DRAW => "a draw",
+        kpf_protocol::reserve::KIND_CALL => "a call of a shard",
         kpf_protocol::covered::KIND_C_TAKE => "a take of a covered account",
         kpf_protocol::covered::KIND_C_LEAVE => "a leaving of a covered account",
         kpf_protocol::covered::KIND_C_STEP => "a step of a covered account",
@@ -285,6 +294,9 @@ fn wrong_point(on: &Host, st: &Stated, said: &[u8], c: &[i64]) -> R<Option<i64>>
         Host::Shard(s) => {
             let d = Draw::read(said).ok_or("the statement's bytes are not a draw's")?;
             let c: [i64; SHARD_ROWS] = c.try_into().map_err(|_| "a shard has four rows: four prices (0 for a row with no market)".to_string())?;
+            if st.kind == kpf_protocol::reserve::KIND_CALL {
+                return Ok(s.call_wrong_point(&d, &st.claimer, &st.outs, st.held, st.t0, c));
+            }
             Ok(s.draw_wrong_point(&d, &st.claimer, &st.outs, st.held, st.t0, &c))
         }
         Host::Account(x) if x.shard.is_some() => {
@@ -396,9 +408,10 @@ pub fn shard_draw_cmd(a: &Args) -> R<()> {
     adone(a, "shard-draw", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `shard-note`: anyone applies the note `--note` to its shard `--shard`: a leg entered or left (the shard's row of
-/// its market changes), a deposit (the shard holds it), or what a user is owed (the shard pays it, as far as it
-/// holds).
+/// `shard-note`: anyone applies the note `--note` to its shard `--shard`: legs that left an account (of itself, or
+/// by a step under the shard's call: the shard's rows change, and what the note asks is paid, or owed), a leg that
+/// did not enter, or what a user is owed (a note of the rest, or a claim on a called shard: the shard pays it, as
+/// far as it holds; a claim once no row has a unit and the funder's coin landed at the time of the claims).
 pub fn shard_note_cmd(a: &Args) -> R<()> {
     only(a, &["shard", "note", "script"])?;
     let net = network(a)?;
@@ -410,40 +423,161 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    // (A note that legs left is applied whole, by the script for its number of legs; a note of the rest is paid.)
+    let live = alive(&l, shard, false)?;
+    let called = shard.called != 0;
+    let dated = |legs: &[XLeg]| legs.iter().any(|x| kpf_protocol::thin::option_of(x).is_some());
     let mut books = None;
-    let (name, (b, next, rest)) = match nl.obj.clone() {
-        AObj::Left(note) => {
-            let name = tb::left_script_on(&shard, note.legs.len());
-            let s = script_of(a, &l.lib, name, &mut node, net)?;
-            (name, tb::left_apply(&l.lib, &alive(&l, shard, false)?, &alive(&nl, note, false)?, &s, payer).map_err(e)?)
+    let mut objs = vec![];
+    let (name, b, next): (&'static str, OBuilt, Shard) = match nl.obj.clone() {
+        // (A note that legs left: an account's own, or a step's under a call, which only a called shard takes.)
+        AObj::Left(_) | AObj::Stepped { .. } => {
+            let (note, tag, young) = match nl.obj.clone() {
+                AObj::Stepped { note, young } => (note, kpf_protocol::reserve::NOTE_STEP, young),
+                AObj::Left(note) => (note, kpf_protocol::reserve::NOTE_LEFT, 0),
+                _ => unreachable!(),
+            };
+            if tag == kpf_protocol::reserve::NOTE_STEP && !called {
+                return Err("REFUSED: the note of a step under a call is applied to the called shard".into());
+            }
+            let (one, n) = (note.legs.len() == 1, alive(&nl, note.clone(), false)?);
+            match (called, dated(&note.legs)) {
+                (false, false) => {
+                    let name = tb::left_script_on(&shard, note.legs.len());
+                    let (b, next, rest) = tb::left_apply(&l.lib, &live, &n, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    objs.extend(rest.map(AObj::Rest));
+                    (name, b, next)
+                }
+                (false, true) => {
+                    let name = if one { "KpfTLeftD" } else { "KpfTLeftAllD" };
+                    let (b, next, after, rest) = tb::left_apply_d(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    books = Some(after);
+                    objs.extend(rest.map(AObj::Rest));
+                    (name, b, next)
+                }
+                (true, false) => {
+                    let name = tb::left_script_on(&shard, note.legs.len());
+                    let (b, next, claim) = tb::left_apply_c(&l.lib, &live, &n, tag, young, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    objs.extend(claim.map(AObj::Claim));
+                    (name, b, next)
+                }
+                (true, true) => {
+                    let name = if one { "KpfTLeftDC" } else { "KpfTLeftAllDC" };
+                    let (b, next, after, claim) = tb::left_apply_dc(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, tag, young, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    books = Some(after);
+                    objs.extend(claim.map(AObj::Claim));
+                    (name, b, next)
+                }
+            }
+        }
+        AObj::Rest(note) if called => {
+            let (b, next, paid) = tb::claim_pay(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
+            println!("the called shard pays {} KAS of the note of the rest", fmt_kas(paid as i128));
+            ("KpfTCallPay", b, next)
         }
         AObj::Rest(note) => {
-            let s = script_of(a, &l.lib, "KpfTRest", &mut node, net)?;
-            ("KpfTRest", tb::rest_apply(&l.lib, &alive(&l, shard, false)?, &alive(&nl, note, false)?, &s, payer).map_err(e)?)
+            let (b, next, rest) = tb::rest_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTRest", &mut node, net)?, payer).map_err(e)?;
+            objs.extend(rest.map(AObj::Rest));
+            ("KpfTRest", b, next)
+        }
+        AObj::Claim(note) => {
+            if let Some(t) = shard.claims_time() {
+                println!("a called shard pays its claims from the time {t}, once no row of it has a unit: the funder's first coin landed at or after it");
+            }
+            let (b, next, paid, left) = tb::claim_pay_c(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
+            println!("the called shard pays {} KAS of the claim{}", fmt_kas(paid as i128), if left.is_some() { ": it is not whole, and goes on" } else { ": it is whole" });
+            objs.extend(left.map(AObj::Claim));
+            ("KpfTCallPay", b, next)
         }
         // (The note that a leg did not enter: the leg is taken out of the books at its entry, and nothing is paid.)
-        AObj::Unentered(note) if kpf_protocol::thin::option_of(&note.leg).is_some() => {
-            let bk = books_of(a, "shard", &shard)?;
-            let s = script_of(a, &l.lib, "KpfTLeftD", &mut node, net)?;
-            let (b, next, after) = tb::unentered_apply_d(&l.lib, &alive(&l, shard, false)?, &bk, &alive(&nl, note, false)?, &s, payer).map_err(e)?;
+        AObj::Unentered(note) if dated(&[note.leg]) => {
+            let (bk, n) = (books_of(a, "shard", &shard)?, alive(&nl, note, false)?);
+            let name = if called { "KpfTLeftDC" } else { "KpfTLeftD" };
+            let s = script_of(a, &l.lib, name, &mut node, net)?;
+            let (b, next, after) = if called { tb::unentered_apply_dc(&l.lib, &live, &bk, &n, &s, payer) } else { tb::unentered_apply_d(&l.lib, &live, &bk, &n, &s, payer) }.map_err(e)?;
             books = Some(after);
-            ("KpfTLeftD", (b, next, None))
+            (name, b, next)
         }
         AObj::Unentered(note) => {
-            let s = script_of(a, &l.lib, "KpfTLeft", &mut node, net)?;
-            let (b, next) = tb::unentered_apply(&l.lib, &alive(&l, shard, false)?, &alive(&nl, note, false)?, &s, payer).map_err(e)?;
-            ("KpfTLeft", (b, next, None))
+            let name = tb::left_script_on(&shard, 1);
+            let (b, next) = tb::unentered_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+            (name, b, next)
         }
         other => return Err(format!("--note is a {}, not a note to a shard", other.kind())),
     };
     show(&AObj::Shard(next), net);
-    let mut objs = vec![AObj::Shard(next)];
-    if let Some(r) = rest {
-        println!("the shard paid what it held: {} KAS are still owed, and a note of the rest goes on with them", fmt_kas(r.amount as i128));
-        objs.push(AObj::Rest(r));
+    for o in &objs {
+        match o {
+            AObj::Rest(r) => println!("the shard paid what it held: {} KAS are still owed, and a note of the rest goes on with them", fmt_kas(r.amount as i128)),
+            AObj::Claim(c) => println!("a claim on the called shard: {} KAS of the first class, {} of the second", fmt_kas(c.amount1 as i128), fmt_kas(c.amount2 as i128)),
+            _ => {}
+        }
     }
+    objs.insert(0, AObj::Shard(next));
     adone_with(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &objs, &[name], books.as_ref())
+}
+
+/// `shard-call`: anyone (the funder, who has the terms' fee where the call is applied) states that the shard
+/// `--shard` stands below its lower level at the prices `--prices` (four, one a row; 0 for a row with no market)
+/// of the time `--t0`: a call (docs 14.6). Applied after the shard's dispute period (`stated-settle --shard FILE`,
+/// the shard's file for the leaves of its tree), every account under it is stepped at these prices.
+pub fn shard_call_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "prices", "t0", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, shard) = shard_of(a, &mut node, net)?;
+    let books = books_of(a, "shard", &shard)?;
+    let p: [i64; SHARD_ROWS] = prices_of(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
+    let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, t0_of(a)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = AObj::Stated { on: Host::Shard(shard), st, said: t.said() };
+    show(&o, net);
+    adone(a, "shard-call", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
+}
+
+/// `acct-call-step`: anyone (the funder, who has the terms' fee) steps the covered account `--account` under the
+/// call `--call` of its shard: its legs leave at the call's prices (an option leg of a day at or before the call
+/// stays, as a token leg does: `acct-day-end` ends it), and the note it writes tells the shard (`shard-note`).
+/// `--account` is the account, or a statement on it of the call's time or after, which the step ends.
+pub fn call_step_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "call", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let l = aload(a, "account", &mut node, net)?;
+    let cl = aload(a, "call", &mut node, net)?;
+    let AObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
+    let call = alive(&cl, c, false)?;
+    let s = script_of(a, &l.lib, "KpfTCStep", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, step) = match l.obj.clone() {
+        AObj::Account(x) => tb::call_step(&l.lib, &alive(&l, x.clone(), false)?, &x, None, &call, &s, p),
+        AObj::Stated { on: Host::Account(x), st, .. } => tb::call_step(&l.lib, &alive(&l, st, true)?, &x, Some((&st, None)), &call, &s, p),
+        AObj::Pointed { on: Host::Account(x), q, .. } => tb::call_step(&l.lib, &alive(&l, q, true)?, &x, Some((&q.st, Some((q.disputer, q.point)))), &call, &s, p),
+        o => return Err(format!("--account is a {}: a step under a call is of a covered account, or of a statement on one", o.kind())),
+    }
+    .map_err(e)?;
+    println!("stepped under the call: its legs gained {} KAS (the note asks {}); it pays the shard {} KAS, and its user has {} KAS", fmt_kas(step.gain as i128), fmt_kas(step.note.asked as i128), fmt_kas(step.pay as i128), fmt_kas(step.user as i128));
+    let mut objs = vec![AObj::Called(call.s), AObj::Stepped { note: step.note.clone(), young: step.young }];
+    objs.extend(step.after.clone().map(AObj::Account));
+    adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTCStep"])
+}
+
+/// `shard-call-end`: anyone ends the call `--call` of the shard `--shard`, no row of which has a unit and which
+/// has paid its claims all it owes them: the shard is not called.
+pub fn shard_call_end_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "call", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, shard) = shard_of(a, &mut node, net)?;
+    let cl = aload(a, "call", &mut node, net)?;
+    let AObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
+    let s = script_of(a, &l.lib, "KpfTCallPay", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next) = tb::call_off(&l.lib, &alive(&l, shard, false)?, &alive(&cl, c, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the call is ended: the shard is not called");
+    show(&AObj::Shard(next), net);
+    adone(a, "shard-call-end", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTCallPay"])
 }
 
 /// `acct-open`: a covered account between `--a` (the user) and `--b` (the clearing party, the owner of the shard
@@ -770,7 +904,7 @@ pub fn end_cmd(a: &Args) -> R<()> {
 /// `stated-settle`: anyone applies the statement `--stated` nobody disputed, once it is a dispute period old: its
 /// outputs are written as it stated them, and the bond returns to the claimer.
 pub fn settle_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "script"])?;
+    only(a, &["stated", "script", "shard"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
@@ -780,12 +914,21 @@ pub fn settle_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfTChangeSettle", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::stated_settle(&l.lib, &alive(&l, st, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let objs = outcome(&on, &st, &said);
+    // (A statement on a shard whose tree has leaves: `--shard`, the shard's file, has them. They go on in the file
+    // of the shard this writes, and a call names the markets of its dated rows by them.)
+    let books = match &on {
+        Host::Shard(sh) if a.has("shard") => Some(books_of(a, "shard", sh)?),
+        _ => None,
+    };
+    let objs = outcome_with(&on, &st, &said, books.as_ref());
     println!("applied as stated: the bond of {} KAS returns to the claimer", fmt_kas(st.bond as i128));
+    if objs.iter().any(|o| matches!(o, AObj::Called(_))) {
+        println!("the shard is called: each account under it is stepped (`kpf acct-call-step --account FILE --call FILE`)");
+    }
     if objs.iter().any(|o| matches!(o, AObj::Left(_))) {
         println!("it writes notes to the shard: apply each (`kpf shard-note --shard FILE --note FILE`)");
     }
-    adone(a, "stated-settle", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTChangeSettle"])
+    adone_with(a, "stated-settle", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTChangeSettle"], books.as_ref())
 }
 
 /// `stated-dispute`: the funder disputes one point of the statement `--stated`, with a bond as large as the
@@ -953,7 +1096,11 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         }
         Host::Shard(sh) => {
             let d = kpf_protocol::reserve::Traced::read(&said).ok_or("the statement's bytes are not a draw's")?;
-            if at == 0 {
+            if at == 0 && st.kind == kpf_protocol::reserve::KIND_CALL {
+                let s = script_of(a, &l.lib, "KpfTCallEnd", &mut node, net)?;
+                let (b, r) = tb::call_end_t(&l.lib, &q, sh, &d, &s, fk, p, None).map_err(e)?;
+                (b, r, "KpfTCallEnd")
+            } else if at == 0 {
                 let s = script_of(a, &l.lib, "KpfTShardEnd", &mut node, net)?;
                 let (b, r) = tb::shard_end_t(&l.lib, &q, sh, &d, &s, fk, p, None).map_err(e)?;
                 (b, r, "KpfTShardEnd")

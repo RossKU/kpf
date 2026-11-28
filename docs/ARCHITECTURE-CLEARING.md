@@ -5583,6 +5583,21 @@ and at its end and answered right; a second entry disputed at a price, lapsed, u
 disputed at its end and at its row and answered right. **Not run at the command line**: an answer of a price (it
 reads a citation at a node), and an answer that is wrong.
 
+**Step E4: a call at the command line** (`s565` to `s568`; 840 tests passed, none failed, two set aside).
+**`shard-call`** states a call by a trace over the shard's books (a builder of its own, `shard_call_with`: the
+one before it states no call of a shard whose tree has leaves); `stated-settle --shard FILE` applies it and
+writes the called shard, with its leaves, and the call; **`acct-call-step`** steps an account under it (or a
+statement on one, which the step ends); `shard-note` applies a step's note and an account's own to a called
+shard (`KpfTLeftC`, `KpfTLeftAllC`; with option legs `KpfTLeftDC`, `KpfTLeftAllDC`, and to a shard that is
+not called `KpfTLeftD`, `KpfTLeftAllD`), and pays a claim or a note of the rest of a called shard
+(`KpfTCallPay`); **`shard-call-end`** ends the call. `stated-dispute` and `stated-answer` take a call (its end
+by `KpfTCallEnd`). New objects in files: the call, a step's note, a claim. At the command line: a shard of 50
+KAS against a long of ten units from 10 is called at 14.5, stepped (45 KAS gained), its claim paid whole at the
+time of the claims and the call ended; and a shard whose only units are a held call's is called at 20, stepped,
+its note applied to the tree and its claim of 90 paid 49.9. **Not at the command line yet**: an entry ended under
+a call (`KpfTCallEnter`), a note no row takes (`KpfTLeftVoid`, `KpfTLeftVoidD`), a mark's note, and the answer
+of a dated row of a draw's or a call's trace (`KpfTShardRowD`).
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts
