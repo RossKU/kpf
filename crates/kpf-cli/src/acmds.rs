@@ -150,6 +150,7 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
 pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32], net: Network, id: kaspa_consensus_core::tx::TransactionId, daa: Option<u64>, tx: &kaspa_consensus_core::tx::Transaction) -> R<Vec<String>> {
     let mut lines = vec![];
     let mut books: Option<(Books, [u8; 32])> = None;
+    let mut gone: Vec<AObj> = vec![];
     if let Ok(rd) = std::fs::read_dir(dir) {
         for en in rd.flatten() {
             let path = en.path();
@@ -162,6 +163,7 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
             }
             let Ok(f) = ObjFile::from_json(&v) else { continue };
             if tx.inputs.iter().any(|i| i.previous_outpoint == f.op) {
+                gone.extend(v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| AObj::decode(&c).ok()));
                 if let (Some(h), Some(AObj::Shard(s))) = (v.get("books").and_then(|x| x.as_str()), v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| AObj::decode(&c).ok())) {
                     books = from_hex(h).ok().and_then(|x| Books::read(&x)).map(|b| (b, s.root));
                 }
@@ -176,7 +178,16 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
     }
     let tag: String = id.to_string().chars().take(8).collect();
     let mut used = vec![];
-    for obj in kpf_protocol::aobj::published(&tx.payload) {
+    // (A trade: an offer taken or a bid filled, said of the objects the transaction spent and of what it publishes.)
+    let made = kpf_protocol::aobj::published(&tx.payload);
+    if let Some((market, price, units, scale, side, kind)) = trade_of(&gone, &made) {
+        use std::io::Write;
+        let line = serde_json::json!({ "daa": daa, "txid": id.to_string(), "market": market, "price": price.to_string(), "units": units, "scale": scale, "side": side, "kind": kind });
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("trades.jsonl")).map_err(e)?;
+        writeln!(f, "{line}").map_err(e)?;
+        lines.push(format!("trade: {side} {} unit(s) at {} KAS a unit ({kind})", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(price)));
+    }
+    for obj in made {
         let spk = tb::hash_spk(lib, &obj.hash());
         let Some(i) = (0..tx.outputs.len()).find(|i| !used.contains(i) && tx.outputs[*i].script_public_key == spk) else { continue };
         let under = tx.outputs[i].covenant.map(|c| c.covenant_id.as_bytes());
@@ -202,6 +213,94 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
         lines.push(format!("written: {}", p.display()));
     }
     Ok(lines)
+}
+
+/// The trade a transaction is, of the objects it spent (`gone`) and those it publishes (`made`): an offered account
+/// of one futures leg taken, whole or a part (at the offer's price a unit: docs 15.14), or such an account handed
+/// to a bid, whole or a part (at the bid's price). The market, the price a unit in sompi, the units (of the leg's
+/// scale), the scale, which way whoever acted went (an offered long taken is a purchase; a long handed to a bid a
+/// sale), and what it was. `None`: no trade (an offer or a bid spent by its key, or anything else).
+fn trade_of(gone: &[AObj], made: &[AObj]) -> Option<(String, i128, i64, i64, &'static str, &'static str)> {
+    let (long, short) = (kpf_protocol::state::LONG, kpf_protocol::state::SHORT);
+    let x = gone.iter().find_map(|o| if let AObj::Account(x) = o { Some(x) } else { None })?;
+    let [g] = x.legs.as_slice() else { return None };
+    if (g.dir != long && g.dir != short) || g.size <= 0 || g.scale <= 0 {
+        return None;
+    }
+    let market = to_hex(&g.market);
+    if let Some(o) = gone.iter().find_map(|o| if let AObj::Offer(o) = o { Some(o) } else { None }) {
+        if o.account != x.hash() {
+            return None;
+        }
+        let over = (o.price as i128 - x.a_margin as i128) * g.scale as i128 / g.size as i128;
+        let unit = if g.dir == long { g.entry as i128 + over } else { g.entry as i128 - over };
+        // (A part: the rest is the account the offer written again is of.)
+        let rest = made.iter().find_map(|m| if let AObj::Offer(n) = m { made.iter().find_map(|y| match y { AObj::Account(r) if r.hash() == n.account => r.legs.first().map(|l| l.size), _ => None }) } else { None }).unwrap_or(0);
+        return (g.size > rest).then_some((market, unit, g.size - rest, g.scale, if g.dir == long { "buy" } else { "sell" }, if rest > 0 { "part" } else { "take" }));
+    }
+    let b = gone.iter().find_map(|o| if let AObj::Bid(b) = o { Some(b) } else { None })?;
+    let left = made.iter().find_map(|m| if let AObj::Bid(n) = m { Some(n.left) } else { None })?;
+    let units = b.left - left;
+    (units > 0).then_some((market, b.price as i128, units, g.scale, if g.dir == long { "sell" } else { "buy" }, if units < g.size { "part" } else { "fill" }))
+}
+
+/// `candles`: the trades of the folder `--dir` (`trades.jsonl`, which `registry-sync` and `acct-read` write) of
+/// the market `--market`, folded into candles of 1 minute, 5 minutes, 1 hour and 1 day, written as
+/// `candles-1m.json` and the others in `--out` (default: the folder), with `trades.json`, the newest two hundred:
+/// what `web/chart/index.html` draws. A candle: `t` (its beginning, unix milliseconds), `o`, `h`, `l`, `c` (KAS a
+/// unit), `volume` (units), `quote_volume` (KAS), `trades`. A trade's time is counted back from the present by
+/// its DAA score, ten a second: `--now-daa N` (the chain's score now: `kpf daa`), `--now-ms` (default: the clock).
+pub fn candles_cmd(a: &Args) -> R<()> {
+    a.only(&["dir", "market", "now-daa", "now-ms", "out", "network"])?;
+    let dir = std::path::PathBuf::from(a.need("dir")?);
+    let out = a.get("out").map(std::path::PathBuf::from).unwrap_or_else(|| dir.clone());
+    std::fs::create_dir_all(&out).map_err(e)?;
+    let market = to_hex(&cmarket_from(a.need("market")?)?.0.id());
+    let now_daa = a.need("now-daa")?.parse::<i128>().map_err(|_| "--now-daa is the chain's DAA score now".to_string())?;
+    let now_ms = match a.get("now-ms") {
+        Some(x) => x.parse::<i128>().map_err(|_| "--now-ms is a time in milliseconds".to_string())?,
+        None => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(e)?.as_millis() as i128,
+    };
+    // (time ms, price sompi a unit, units, scale, the line)
+    let mut trades: Vec<(i128, i128, i128, i128, Value)> = vec![];
+    for line in std::fs::read_to_string(dir.join("trades.jsonl")).unwrap_or_default().lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["market"] != market.as_str() {
+            continue;
+        }
+        let (Some(daa), Some(price), Some(units), Some(scale)) = (v["daa"].as_i64(), v["price"].as_str().and_then(|x| x.parse::<i128>().ok()), v["units"].as_i64(), v["scale"].as_i64()) else { continue };
+        if scale <= 0 || units <= 0 {
+            continue;
+        }
+        trades.push((now_ms - (now_daa - daa as i128) * 100, price, units as i128, scale as i128, v));
+    }
+    trades.sort_by_key(|t| t.0);
+    for (name, iv) in [("1m", 60_000i128), ("5m", 300_000), ("1h", 3_600_000), ("1d", 86_400_000)] {
+        // (t, o, h, l, c, volume in units of the scale, quote in sompi, trades)
+        let mut rows: Vec<(i128, i128, i128, i128, i128, i128, i128, i128, i128)> = vec![];
+        for (ts, price, units, scale, _) in &trades {
+            let t = ts.div_euclid(iv) * iv;
+            let quote = units * price / scale;
+            match rows.last_mut() {
+                Some(r) if r.0 == t => {
+                    r.2 = r.2.max(*price);
+                    r.3 = r.3.min(*price);
+                    r.4 = *price;
+                    r.5 += units;
+                    r.6 += quote;
+                    r.7 += 1;
+                }
+                _ => rows.push((t, *price, *price, *price, *price, *units, quote, 1, *scale)),
+            }
+        }
+        let list: Vec<Value> = rows.iter().map(|r| serde_json::json!({ "t": r.0 as i64, "o": fmt_kas(r.1), "h": fmt_kas(r.2), "l": fmt_kas(r.3), "c": fmt_kas(r.4), "volume": crate::args::fmt_units(r.5, r.8), "quote_volume": fmt_kas(r.6), "trades": r.7 as i64 })).collect();
+        write_json(&out.join(format!("candles-{name}.json")), &Value::from(list))?;
+        println!("candles-{name}.json: {} candle(s)", rows.len());
+    }
+    let newest: Vec<Value> = trades.iter().rev().take(200).map(|(ts, price, units, scale, v)| serde_json::json!({ "t": *ts as i64, "price": fmt_kas(*price), "units": crate::args::fmt_units(*units, *scale), "side": v["side"], "kind": v["kind"], "txid": v["txid"] })).collect();
+    write_json(&out.join("trades.json"), &Value::from(newest))?;
+    println!("{} trade(s) of the market", trades.len());
+    Ok(())
 }
 
 /// `acct-read`: the folder `--dir` after the transaction of the file `--tx` (as a command writes one: `…-tx.json`),

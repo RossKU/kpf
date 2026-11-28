@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KPF chart</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1a1a1a; --mute: #6b7280; --line: #e5e7eb; --up: #16a34a; --down: #dc2626; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --fg: #e5e7eb; --mute: #9ca3af; --line: #252a33; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; gap: 12px; align-items: center; padding: 12px 16px; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0 8px 0 0; }
+  button { background: none; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--fg); }
+  #chart { height: 60vh; min-height: 280px; margin: 0 16px; border: 1px solid var(--line); border-radius: 8px; }
+  #note { color: var(--mute); padding: 8px 16px; }
+  table { border-collapse: collapse; margin: 8px 16px 24px; }
+  td, th { padding: 2px 12px 2px 0; text-align: right; font-variant-numeric: tabular-nums; }
+  th { color: var(--mute); font-weight: 500; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">KPF</h1>
+  <span id="ivs"></span>
+  <span id="last"></span>
+</header>
+<div id="chart" role="img" aria-label="Candles of the market's trades"></div>
+<div id="note"></div>
+<table id="trades" aria-label="The newest trades"></table>
+<script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+// A static page: it draws the files `kpf candles` writes beside it (candles-1m.json, -5m, -1h, -1d; trades.json).
+// `?dir=PATH` reads them from another folder; `?title=XAG/KAS` names the market.
+const q = new URLSearchParams(location.search);
+const dir = (q.get('dir') || '.').replace(/\/$/, '');
+document.getElementById('title').textContent = q.get('title') || 'KPF';
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const chart = LightweightCharts.createChart(document.getElementById('chart'), {
+  autoSize: true,
+  layout: { background: { color: css('--bg') }, textColor: css('--fg') },
+  grid: { vertLines: { color: css('--line') }, horzLines: { color: css('--line') } },
+  timeScale: { timeVisible: true, secondsVisible: false },
+});
+const candles = chart.addCandlestickSeries({ upColor: css('--up'), downColor: css('--down'), wickUpColor: css('--up'), wickDownColor: css('--down'), borderVisible: false });
+const volume = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', color: css('--mute') });
+volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+let iv = q.get('iv') || '5m';
+async function get(name) { const r = await fetch(dir + '/' + name, { cache: 'no-store' }); if (!r.ok) throw new Error(name + ': ' + r.status); return r.json(); }
+async function draw() {
+  const note = document.getElementById('note');
+  try {
+    const rows = await get('candles-' + iv + '.json');
+    candles.setData(rows.map(r => ({ time: Math.floor(r.t / 1000), open: +r.o, high: +r.h, low: +r.l, close: +r.c })));
+    volume.setData(rows.map(r => ({ time: Math.floor(r.t / 1000), value: +r.volume })));
+    const last = rows[rows.length - 1];
+    document.getElementById('last').textContent = last ? 'last ' + last.c + ' KAS' : '';
+    note.textContent = rows.length ? rows.length + ' candle(s) of ' + iv + '; times are counted from DAA scores' : 'no trade yet';
+    const t = await get('trades.json');
+    document.getElementById('trades').innerHTML = '<tr><th>time</th><th>side</th><th>price (KAS)</th><th>units</th></tr>' +
+      t.slice(0, 20).map(x => '<tr><td>' + new Date(x.t).toLocaleString() + '</td><td>' + x.side + '</td><td>' + x.price + '</td><td>' + x.units + '</td></tr>').join('');
+  } catch (e) { note.textContent = 'no data: ' + e.message; }
+}
+const ivs = document.getElementById('ivs');
+for (const k of ['1m', '5m', '1h', '1d']) {
+  const b = document.createElement('button');
+  b.textContent = k; b.setAttribute('aria-pressed', k === iv);
+  b.onclick = () => { iv = k; for (const o of ivs.children) o.setAttribute('aria-pressed', o.textContent === k); draw(); };
+  ivs.appendChild(b);
+}
+draw();
+setInterval(draw, 30000);
+</script>
+</body>
+</html>

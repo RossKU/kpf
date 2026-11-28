@@ -1164,6 +1164,15 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let out = h.ok(&["acct-read", "--tx", &tx_file(&format!("{o}/dry-run")), "--dir", &mirror, "--lib", &genesis, "--registry", &registry, "--daa", "60010"]);
     assert_eq!((out.matches("spent:").count(), out.matches("written:").count()), (2, 1), "{out}");
     assert!(std::path::Path::new(&mirror).join("spent").read_dir().unwrap().count() == 2);
+    // (The first indexer: the taking is a trade at 8.2 KAS a unit, the offer's 7 KAS for an account of 25 KAS of
+    // coins and a long of ten from 10; and the candles of the folder have it.)
+    assert!(out.contains("trade: buy 10 unit(s) at 8.2 KAS a unit (take)"), "{out}");
+    let charts = h.p("charts");
+    let out = h.ok(&["candles", "--dir", &mirror, "--market", &market, "--now-daa", "60010", "--now-ms", "1700000000000", "--out", &charts]);
+    assert!(out.contains("candles-1m.json: 1 candle(s)") && out.contains("1 trade(s) of the market"), "{out}");
+    let c = read(&format!("{charts}/candles-5m.json"));
+    assert_eq!((c[0]["o"].clone(), c[0]["h"].clone(), c[0]["l"].clone(), c[0]["c"].clone(), c[0]["volume"].clone(), c[0]["quote_volume"].clone(), c[0]["trades"].clone(), c[0]["t"].clone()), (json!("8.2"), json!("8.2"), json!("8.2"), json!("8.2"), json!("10"), json!("82"), json!(1), json!(1_699_999_800_000i64)));
+    assert_eq!(read(&format!("{charts}/trades.json"))[0]["side"], json!("buy"));
     let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
     assert!(out.contains("nothing is taken this round"), "{out}");
     let err = h.fail(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--rounds", "1", "--funder", &watch, "--funding", &f]);

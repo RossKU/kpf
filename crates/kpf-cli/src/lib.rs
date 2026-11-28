@@ -552,6 +552,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "exec-offers" => acmds::exec_offers_cmd(&a),
         "exec-accounts" => acmds::exec_accounts_cmd(&a),
         "acct-read" => acmds::read_cmd(&a),
+        "candles" => acmds::candles_cmd(&a),
         "bid-open" => acmds::bid_open_cmd(&a),
         "bid-fill" => acmds::bid_fill_cmd(&a),
         "bid-off" => acmds::bid_off_cmd(&a),
