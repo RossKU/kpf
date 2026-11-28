@@ -5200,6 +5200,20 @@ fn an_ended_option_leg_leaves_its_account_at_its_days_price() {
     let (ne, _, ae, de, ce) = shard.s.day_end(&b5, &acct_a.s, 0, acct_a.value as i64, acct_a.daa as i64).unwrap();
     let forced = day_end_as(&w.lib, &early, &b5, &acct_a, 0, Shard { called: 6_300, ..ne }, &ae, de, ce, &script, w.payer(&w.f, &f));
     assert!(forced.is_err() || !accepted(&forced.unwrap(), &w.keys), "under a call, a leg of a day after the call's time, at the engine");
+    // An account of 5 KAS with both legs, under a call (X9): the held one first. What it gained, 5, is no note to
+    // the key while the other ended leg is left: the shard owes it to the account. The written one then lost 10:
+    // the 5 pay first, the coins 4.8, and 0.2 is owed. In the other order the same is left.
+    let both = cov(&w, &called, &[held_call, written_call], 5 * KAS1);
+    let (b, nx1, bx1, ax1, dx1, cx1) = day_end(&w.lib, &called, &b5, &both, 0, &script, w.payer(&w.f, &f)).unwrap();
+    let sgx = signed("under a call, an ended leg that gained beside one that lost: held in the account", &b, &w.keys);
+    assert_eq!((dx1, ax1.b_margin, cx1, nx1.owed - called.s.owed, sgx.tx.outputs.len() >= 3), (0, -5 * KAS1, None, 5 * KAS1, true));
+    let (sx, axl) = (nth(&sgx, 0, nx1, 6_460), nth(&sgx, 2, ax1.clone(), 6_460));
+    let (b, nx2, _, ax2, dx2, cx2) = day_end(&w.lib, &sx, &bx1, &axl, 0, &script, w.payer(&w.f, &f)).unwrap();
+    signed("under a call, the leg that lost is ended after: what the shard owed the account pays first", &b, &w.keys);
+    assert_eq!((dx2, ax2.a_margin, ax2.b_margin, ax2.legs.len(), cx2, nx2.owed, nx2.held), (-(5 * KAS1 - NOTE_MIN), NOTE_MIN, NOTE_MIN, 0, None, called.s.owed, called.s.held + 5 * KAS1 - NOTE_MIN));
+    let (_, _, ay1, _, cy1) = called.s.day_end(&b5, &both.s, 1, both.value as i64, both.daa as i64).unwrap();
+    let (ny2, _, ay2, _, cy2) = { let (n1, b1x, _, _, _) = called.s.day_end(&b5, &both.s, 1, both.value as i64, both.daa as i64).unwrap(); n1.day_end(&b1x, &ay1, 0, NOTE_MIN, both.daa as i64).unwrap() };
+    assert_eq!((cy1, cy2, ay2.b_margin, ay2.legs.len(), ny2.owed, ny2.held), (None, None, NOTE_MIN, 0, called.s.owed, called.s.held + 5 * KAS1 - NOTE_MIN), "the other order leaves the same");
     // The written one: it lost 10, which its coins pay.
     let shard2 = nth(&sg, 0, next, 6_500);
     let acct_b = cov(&w, &shard2, &[written_call], 40 * KAS1);

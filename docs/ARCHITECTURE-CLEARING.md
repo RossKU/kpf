@@ -5517,8 +5517,30 @@ taken back (a revert), and what stands is this.
 | X9 | Two ended legs in one account, one that gained and one that lost: ended in that order, the gain is noted to the key before the loss is owed | **open**. To be built: what a leg gained while another ended option leg is left in its account is held in the account (a credit the last ended leg turns into the note), after every reader of what an account owes is read |
 | X10 (low) | The KAS a step keeps back for an ended leg stays in an account of no leg that owes | **open**: `KpfTDayLeg` to pay what the account holds above a note's least against what it owes |
 
-`KpfTDayLeg` is 4,337 bytes; an ended leg's leaving 7,304 to 7,415. **No option enters on a chain before X9 is
-closed and the fixes of the second and third rounds are read once more with step E.**
+`KpfTDayLeg` is 4,337 bytes; an ended leg's leaving 7,304 to 7,415.
+
+**X9 and X10, built after the third round and read by no reviewer yet** (`s553`; `KpfTDayLeg` 4,740 bytes; the
+whole workspace 834 tests passed and none failed in one run, the review's two tests of X9 and X10, which assert
+the defect as it stood, set aside with `#[ignore]` until its reviewer turns them round).
+- **X9**: what an ended leg gained beyond what the shard pays into the account is **held in the account while
+  another ended option leg is left in it**: where what the account owes is written, a number below nothing says
+  what the shard owes it (counted in the shard's owed at once, so it stands in a number of the shard: Z1). A
+  later leg's loss is paid out of it first. The last ended option leg turns what is left into the note of the
+  rest. It is written only where every other leg is one that stays, so the account has no leg a step takes;
+  every script that reads what an account owes and is no statement's asks it to be nothing (`KpfTAddC`,
+  `KpfTAddSpot`, `KpfTAcctEnd`, `KpfTPass`, `KpfTJoinC`) or above nothing (`KpfTOwed`); a statement on an
+  account with an ended option leg is wrong by its row (`KpfTCRow`). At the engine (`thin_draw.rs`, the same
+  test): under a call an account of 5 KAS with a call held and the same call written, the held one ended
+  first: no note, the shard owes the account 5; then the written one: the 5 pay first, the coins 4.8, 0.2
+  owed, and the shard owes nothing more than before. The other order leaves the same (the model).
+- **X10**: an account left with no leg pays what it holds above a note's least against what it owes.
+- **Open still**: X4 (not called: an account with an ended leg states nothing and is not stepped until the leg
+  is ended; statements hold `KpfTDayIn` and `KpfTDayLeg` off for a bond a round), X5 (the last phase), and that
+  an undisputed statement on an account whose owed is below nothing is ended by scripts that were not read for
+  such a number (`KpfTCEnd` and the other ends: wrong by `KpfTCRow` where disputed).
+
+**No option enters on a chain before the fixes of the second and third rounds and of X9 and X10 are read once
+more by a reviewer, with step E.**
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 

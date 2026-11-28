@@ -220,6 +220,7 @@ contract KpfTDayLeg(int init_version) {
         int now = called;
         if (called == 0) { now = OpTxInputDaaScore(n); }
         int live = 0;
+        int others = 0;
         byte[32] g = byte[32](z32);
         byte[32] g2 = byte[32](z32);
         for (i, 0, 6, 6) {
@@ -231,7 +232,10 @@ contract KpfTDayLeg(int init_version) {
                     int di = int(byte[8](li.slice(94, 102)));
                     int st = 0;
                     if (di == 7) { st = 1; }
-                    if (di >= 3 && di <= 6 && int(byte[8](li.slice(42, 50))) <= now) { st = 1; }
+                    if (di >= 3 && di <= 6 && int(byte[8](li.slice(42, 50))) <= now) {
+                        st = 1;
+                        others = others + 1;
+                    }
                     if (st == 0) { live = live + 1; }
                 }
             }
@@ -308,9 +312,16 @@ contract KpfTDayLeg(int init_version) {
         int margin = int(byte[8](am.slice(67, 75)));
         int owes = int(byte[8](am.slice(76, 84)));
         int qt = int(byte[8](am.slice(130, 138)));
-        require(owes >= 0);
+        // (What the account owes; or, below nothing, what the shard owes it of ended legs that gained while
+        // another ended option leg was left in it. Review T19, X9.)
+        int credit = 0;
+        if (owes < 0) {
+            credit = 0 - owes;
+            owes = 0;
+        }
         int net = d - po;
         int a1 = 0;
+        int back = 0;
         if (net > 0) {
             int setoff = net;
             if (setoff > owes) { setoff = owes; }
@@ -326,17 +337,24 @@ contract KpfTDayLeg(int init_version) {
             vs = vs - paid;
             margin = margin + paid;
             va = va + paid;
+            credit = credit + a1;
         } else {
+            int need = 0 - net;
+            int loss = 0;
+            if (d < 0) { loss = 0 - d; }
+            // What the shard owes the account pays first.
+            back = need;
+            if (back > credit) { back = credit; }
+            credit = credit - back;
+            need = need - back;
             int room = margin;
             if (room > va) { room = va; }
             room = room - NOTE_MIN;
             if (room < 0) { room = 0; }
-            int loss = 0;
-            if (d < 0) { loss = 0 - d; }
-            int pay = 0 - net;
+            int pay = need;
             if (pay > room) { pay = room; }
-            if (pay < loss) {
-                owes = owes + loss - pay;
+            if (pay + back < loss) {
+                owes = owes + loss - pay - back;
                 int grace = OpTxInputDaaScore(n) + int(byte[8](am.slice(94, 102))) + int(byte[8](am.slice(103, 111)));
                 if (qt < grace) { qt = grace; }
             }
@@ -345,24 +363,47 @@ contract KpfTDayLeg(int init_version) {
             margin = margin - pay;
             va = va - pay;
         }
+        // (An account left with no leg pays what it holds above a note's least against what it owes: X10.)
+        if (count == 1 && owes > 0) {
+            int r2 = margin;
+            if (r2 > va) { r2 = va; }
+            r2 = r2 - NOTE_MIN;
+            if (r2 < 0) { r2 = 0; }
+            if (r2 > owes) { r2 = owes; }
+            owes = owes - r2;
+            held = held + r2;
+            vs = vs + r2;
+            margin = margin - r2;
+            va = va - r2;
+        }
+        // What the shard owes the account: the note of the rest where no other ended option leg is left in it;
+        // else it stays in the account, written below nothing where what it owes is written.
+        int noted = 0;
+        if (others == 0) {
+            noted = credit;
+            credit = 0;
+        }
+        int owes2 = owes;
+        if (credit > 0) { owes2 = 0 - credit; }
+        int sowed = int(byte[8](mv.slice(76, 84))) + a1 - back;
         // The shard and the account go on, under their id.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
         int c = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
-        if (a1 > 0) {
+        if (noted > 0) {
             // The note of the rest: what the shard owes the user's key.
             require(OpCovOutputCount(id) == 3);
             int c2 = OpCovOutputIdx(id, 2);
-            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(REST) + am.slice(0, 33) + i9(a1) + i9(0) + i9(0) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(REST) + am.slice(0, 33) + i9(noted) + i9(0) + i9(0) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c2].value >= NOTE_MIN);
         } else {
             require(OpCovOutputCount(id) == 2);
         }
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[]((int(byte[8](mv.slice(76, 84))) + a1) as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](sowed as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= vs);
-        require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(byte[](aterms) + p33(g2))) + am.slice(0, 67) + byte[](margin as byte[8]) + am.slice(75, 76) + byte[](owes as byte[8]) + am.slice(84, 121) + byte[]((count - 1) as byte[8]) + am.slice(129, 130) + byte[](qt as byte[8]) + am.slice(138, 171))) + ns.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(byte[](aterms) + p33(g2))) + am.slice(0, 67) + byte[](margin as byte[8]) + am.slice(75, 76) + byte[](owes2 as byte[8]) + am.slice(84, 121) + byte[]((count - 1) as byte[8]) + am.slice(129, 130) + byte[](qt as byte[8]) + am.slice(138, 171))) + ns.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c1].value >= va);
         goesOn();
     }

@@ -847,7 +847,7 @@ impl Shard {
         let no = |why: &str| Err(Error::Invalid(format!("no ended leg leaves its account: {why}")));
         let beyond = || Error::Invalid("the books are beyond what is counted".into());
         // (A called shard as well: under a call an ended leg leaves so, and by no step. Review T19, X1.)
-        if a.shard != Some(self.sid) || books.root() != self.root || a.b_margin < 0 {
+        if a.shard != Some(self.sid) || books.root() != self.root {
             return no("the account is of another shard, or the books shown are not the shard's");
         }
         let Some(l) = a.legs.get(k) else { return no("the account has no such leg") };
@@ -857,6 +857,7 @@ impl Shard {
         // every other leg is such a leg: the account is stepped first. Review T19, X7 and X8.)
         let now = if self.called != 0 { self.called } else { daa };
         let live = a.legs.iter().enumerate().filter(|(i, x)| *i != k && x.dir != crate::covered::DIR_SPOT && !crate::crow::option_of(x).is_some_and(|y| y.day <= now)).count();
+        let others = a.legs.iter().enumerate().filter(|(i, x)| *i != k && crate::crow::option_of(x).is_some_and(|y| y.day <= now)).count();
         if self.called != 0 && (o.day > self.called || live != 0) {
             return no("under a call: a leg of a day after the call's time is stepped, and an account is stepped before its ended legs leave");
         }
@@ -883,38 +884,52 @@ impl Shard {
         let mut acct = a.clone();
         acct.legs.remove(k);
         acct.a_min_counter -= 1;
+        // (What the account owes; or, below nothing, what the shard owes it of ended legs that gained while another
+        // ended option leg was left in it: review T19, X9.)
+        let (mut credit, mut owes, mut margin, mut delta) = ((-a.b_margin).max(0), a.b_margin.max(0), a.a_margin, 0i64);
         let net = d - po;
-        let mut claim = None;
-        let delta = if net > 0 {
-            let setoff = net.min(a.b_margin);
-            acct.b_margin -= setoff;
-            // (What the shard holds of it into the account; the rest a note of the rest, to the user's key, which
-            // the shard owes: review T19, X2.)
-            // (A called shard pays nothing: the whole is a claim of the first class. Review T19, X6.)
+        let (mut a1, mut back) = (0i64, 0i64);
+        if net > 0 {
+            let setoff = net.min(owes);
+            owes -= setoff;
+            // (A called shard pays nothing: X6. What the shard does not pay into the account is the rest: X2.)
             let paid = if self.called != 0 { 0 } else { (net - setoff).min(s.held.max(0)) };
-            let rest = net - setoff - paid;
-            if rest > 0 && live != 0 {
-                return no("the shard does not hold what the leg gained, and the account has a leg that may lose: the rest would leave it");
-            }
-            if rest > 0 {
-                s.owed = s.owed.checked_add(rest).ok_or_else(beyond)?;
-                claim = Some(Claim { sid: self.sid, key: a.a_key, amount1: rest, paid1: 0, amount2: 0, paid2: 0 });
+            a1 = net - setoff - paid;
+            if a1 > 0 && live != 0 {
+                return no("the shard does not pay what the leg gained, and the account has a leg that may lose: the rest would leave it");
             }
             s.held -= paid;
-            acct.a_margin += paid;
-            paid
+            margin += paid;
+            delta += paid;
+            credit += a1;
         } else {
-            let room = (a.a_margin.min(value) - NOTE_MIN).max(0);
-            let loss = (-d).max(0);
-            let pay = (-net).min(room);
-            if pay < loss {
-                acct.b_margin += loss - pay;
+            let (mut need, loss) = (-net, (-d).max(0));
+            back = need.min(credit);
+            credit -= back;
+            need -= back;
+            let pay = need.min((margin.min(value) - NOTE_MIN).max(0));
+            if pay + back < loss {
+                owes += loss - pay - back;
                 acct.b_min_counter = acct.b_min_counter.max(daa + a.t.late_daa + a.dispute_daa);
             }
             s.held += pay;
-            acct.a_margin -= pay;
-            -pay
-        };
+            margin -= pay;
+            delta -= pay;
+        }
+        // (An account left with no leg pays what it holds above a note's least against what it owes: X10.)
+        if a.legs.len() == 1 && owes > 0 {
+            let r2 = (margin.min(value + delta) - NOTE_MIN).max(0).min(owes);
+            owes -= r2;
+            s.held += r2;
+            margin -= r2;
+            delta -= r2;
+        }
+        s.owed = s.owed.checked_add(a1 - back).ok_or_else(beyond)?;
+        // (The note of the rest where no other ended option leg is left; else it stays in the account.)
+        let noted = if others == 0 { std::mem::take(&mut credit) } else { 0 };
+        acct.a_margin = margin;
+        acct.b_margin = if credit > 0 { -credit } else { owes };
+        let claim = (noted > 0).then_some(Claim { sid: self.sid, key: a.a_key, amount1: noted, paid1: 0, amount2: 0, paid2: 0 });
         Ok((s, b, acct, delta, claim))
     }
 
