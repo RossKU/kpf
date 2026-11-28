@@ -563,10 +563,10 @@
     },
     "KpfTShardRowD": {
       "artifact": "KpfTShardRowD.json",
-      "artifact_sha256": "38fb52272a69048fd72858b6c75b565b34a87c72d7a4abf5e7f29b99ed9efd81",
-      "script_len": 5747,
+      "artifact_sha256": "29cf2761053a4d41af4e3c0dcb2b4412ac0249d80f4596adb112831040f01c71",
+      "script_len": 6950,
       "source": "contracts/KpfTShardRowD.sil",
-      "source_sha256": "cf6712d847640ba87792b14ac6565788d3bdfb25327541b228e783cf7fd774b0"
+      "source_sha256": "51d07f5daa989d505cc64f26d0273e66b868f943401bcd15ccecd86c38e02dc0"
     },
     "KpfTStepEnd": {
       "artifact": "KpfTStepEnd.json",

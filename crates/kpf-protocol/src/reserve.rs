@@ -820,6 +820,23 @@ impl Shard {
         day.checked_add(self.t.late_daa.checked_add(self.dispute_daa.checked_mul(3)?)?.checked_mul(2)?)
     }
 
+    /// What a dated row of an ended day adds to a trace's sum of net worth, by its day's leaf (docs 17.8j, 6; D2):
+    /// written with a price, what its net is worth exercised there (below nothing where the clearing side wrote);
+    /// written "none", what its legs were entered at; `Some(None)` where the leaf is not written (or does not
+    /// stand). `None`: beyond what is counted.
+    pub fn ended_adds(books: &crate::books::Books, row: &crate::books::Row) -> Option<Option<i64>> {
+        use crate::books::DaySaid;
+        match books.row(&Key::day_of(row.key.market, row.key.day)).and_then(|l| l.day_said()) {
+            Some(DaySaid::Price(p)) => {
+                let x = if row.key.of == crate::books::OF_CALLS { p.checked_sub(row.key.strike)? } else { row.key.strike.checked_sub(p)? }.max(0);
+                let w = worth(row.net.checked_abs()?, row.scale, x)?;
+                Some(Some(if row.net < 0 { w.checked_neg()? } else { w }))
+            }
+            Some(DaySaid::None) => Some(Some(row.entered)),
+            _ => Some(None),
+        }
+    }
+
     /// The shard's committee is the leg's, for a leg that enters: the shard's id is the hash of `seed`, of that
     /// committee, and of the terms and periods of the accounts under it (`KpfTEnterS`; review 51, F80).
     pub fn of_committee(&self, seed: &[u8; 32], l: &XLeg) -> bool {
@@ -1930,15 +1947,22 @@ impl Shard {
         for leaf in &leaves {
             let mut at = 0;
             if leaf.gross != 0 {
-                at = list.iter().position(|x| x.market == leaf.key.market && x.limit == leaf.price_max)? as i64;
-                let p = list[at as usize].price;
-                if !leaf.key.is_dated() || leaf.key.day <= t0 || p <= 0 || p > leaf.price_max || leaf.scale <= 0 {
-                    return None;
+                // (A row of an ended day is counted by its day's leaf: written, what it says and no price read; not
+                // written, a draw is wrong and a call counts it as a row of a day to come. Docs 17.8j, 6; D2.)
+                let ended = if leaf.key.is_dated() && leaf.key.day <= t0 { Self::ended_adds(books, leaf)? } else { None };
+                if let Some(s) = ended {
+                    sn = sn.checked_add(s)?;
+                } else {
+                    at = list.iter().position(|x| x.market == leaf.key.market && x.limit == leaf.price_max)? as i64;
+                    let p = list[at as usize].price;
+                    if !leaf.key.is_dated() || (leaf.key.day <= t0 && !call) || p <= 0 || p > leaf.price_max || leaf.scale <= 0 {
+                        return None;
+                    }
+                    let (s, g, r) = self.dated_adds(leaf, p, call)?;
+                    sn = sn.checked_add(s)?;
+                    wg = wg.checked_add(g)?;
+                    ro = ro.checked_add(r)?;
                 }
-                let (s, g, r) = self.dated_adds(leaf, p, call)?;
-                sn = sn.checked_add(s)?;
-                wg = wg.checked_add(g)?;
-                ro = ro.checked_add(r)?;
             }
             dated.push(DatedTrace { place: books.place_of(&leaf.key)? as i64, at, wn, wg, sn, ro, nk: leaf.next });
         }
@@ -1983,6 +2007,18 @@ impl Shard {
         if leaf.gross == 0 {
             return Some(ok && (cur.wn, cur.wg, cur.sn, cur.ro) == (prev.wn, prev.wg, prev.sn, prev.ro));
         }
+        if leaf.key.is_dated() && leaf.key.day <= t0 {
+            // (An ended day: by its day's leaf, which the script is shown. Docs 17.8j, 6; D2.)
+            books.row(&Key::day_of(leaf.key.market, leaf.key.day))?;
+            if leaf.scale <= 0 {
+                return Some(false);
+            }
+            match Self::ended_adds(books, &leaf)? {
+                Some(s) => return Some(ok && (cur.wn, cur.wg, cur.ro) == (prev.wn, prev.wg, prev.ro) && cur.sn == prev.sn.checked_add(s)?),
+                None if !call => return Some(false),
+                None => {}
+            }
+        }
         if cur.at < 0 || cur.at >= t.list.len() as i64 {
             return Some(false);
         }
@@ -1990,10 +2026,6 @@ impl Shard {
         let p = en.price;
         if en.market != leaf.key.market || en.limit != leaf.price_max || en.day != 0 || p <= 0 || p > leaf.price_max || leaf.scale <= 0 || !leaf.key.is_dated() {
             return Some(false);
-        }
-        if leaf.key.day <= t0 {
-            // (A draw is wrong while a row of an ended day has a unit. A call's: by its day's leaf, another script.)
-            return if call { None } else { Some(false) };
         }
         let (s, g, r) = self.dated_adds(&leaf, p, call)?;
         ok = ok && cur.wn == prev.wn && cur.wg == prev.wg.checked_add(g)? && cur.sn == prev.sn.checked_add(s)? && cur.ro == prev.ro.checked_add(r)?;

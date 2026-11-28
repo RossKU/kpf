@@ -309,7 +309,9 @@ fn a_trace_over_dated_rows_is_judged_a_row_at_a_time_and_leaves_none_out() {
             let t = s.traced_with(&b, &d, false, t0).unwrap();
             assert!(s.traced_with(&b, &d, false, leaf.key.day).is_none());
             assert_eq!(s.trace_dated_judged(&b, &t, k + 2, false, leaf.key.day), Some(false));
-            assert_eq!(s.trace_dated_judged(&b, &t, k + 2, true, leaf.key.day), None);
+            // (D2: a call counts it as a row of a day to come while the leaf of its day is not written.)
+            let tc = s.traced_with(&b, &d, true, leaf.key.day).unwrap();
+            assert_eq!(s.trace_dated_judged(&b, &tc, k + 2, true, leaf.key.day), Some(true));
         }
     }
     println!("traces over dated rows: {traces} with rows; {right} points right, {wrong} lies wrong");

@@ -3967,6 +3967,11 @@ pub fn shard_row_d(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve:
     args.extend(point_args_said(q, t.said(), k, rkey, right));
     args.push(iv(c.kind));
     args.extend([bv(leaf138(&shown.row)), iv(shown.place as i64), bv(beside192(&shown.beside))]);
+    // (The day's leaf of the row shown, by a second path: read for a row of an ended day. D2.)
+    match books.shown(&Key::day_of(shown.row.key.market, shown.row.key.day)).filter(|_| shown.row.key.is_dated()) {
+        Some(x) => args.extend([bv(leaf138(&x.row)), iv(x.place as i64), bv(beside192(&x.beside))]),
+        None => args.extend([bv(vec![0u8; 138]), iv(0), bv(vec![0u8; 192])]),
+    }
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTShardRowD", "answer", args, 0)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))

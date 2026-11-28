@@ -5047,3 +5047,71 @@ fn a_days_leaf_is_written_once_by_the_committees_note_or_none() {
     let (b, _, _, _) = day_in(&w.lib, &shard, &b1, &script, market, day, None, w.payer(&w.f, &early)).unwrap();
     assert!(!accepted(&b, &w.keys), "none before the fallback's time");
 }
+
+// ----------------------------------------------------------------------------------------------------------------
+// 17.8j, D2: a dated row of an ended day in a trace is counted by its day's leaf (`KpfTShardRowD`).
+
+/// The clearing side wrote 30 calls at 9 of a day that has ended. The day's leaf written with the price 10: the row
+/// adds what the calls are worth exercised there against the shard, 30 KAS, and nothing asked, in a draw and in a
+/// call. Written "none": what the legs were entered at. Not written: no draw is traced, and a trace that counts
+/// the row is answered wrong; a call counts it as a row of a day to come. Every point is answered right, and wrong
+/// by nobody.
+#[test]
+fn a_dated_row_of_an_ended_day_is_counted_by_its_days_leaf() {
+    use kpf_protocol::books::{Books, Key, Row, OF_CALLS};
+    use kpf_protocol::reserve::trace_dated_point;
+    let w = world();
+    let h = w.head(0);
+    let (scale, limit, market) = (h.scale, h.price_max, h.key.market);
+    let base = bare(&w);
+    let key = Key { market, day: T0 - 10, of: OF_CALLS, strike: P10 / 10 * 9 };
+    let kd = Key::day_of(market, key.day);
+    let (s0, mut b0) = base.s.row_in(&Books::opened(), key, scale, limit, 0, 1, Some(2)).unwrap();
+    let at = b0.place_of(&key).unwrap();
+    b0.leaves[at] = Some(Row { net: -30 * scale, gross: 30 * scale, entered: -5 * KAS1, ..b0.leaves[at].unwrap() });
+    let f = [fund(xk(&w.w), 32)];
+    let row_d = w.script("KpfTShardRowD");
+    let shard_of = |b: &Books| OLive { s: Shard { root: b.root(), dgross: 30 * scale, basis: -100 * KAS1, ..s0 }, ..base.clone() };
+    for (what, b, adds) in [("a price", b0.moved(&kd, 0, 0, P10).unwrap(), Some(-30 * KAS1)), ("none", b0.moved(&kd, 1, 0, 0).unwrap(), Some(-5 * KAS1)), ("not written", b0.clone(), None)] {
+        let shard = shard_of(&b);
+        let s = &shard.s;
+        for call in [false, true] {
+            let (dst, dd) = s.draw(KAS1, PRICES, T0, shard.value as i64).unwrap();
+            let (st0, d) = if call { (Stated { kind: kpf_protocol::reserve::KIND_CALL, bond: s.call_bond(), claimer: xk(&w.w), ..dst }, Draw { amount: 0, ..dd }) } else { (dst, dd) };
+            let Some(t) = s.traced_with(&b, &d, call, T0) else {
+                assert!(adds.is_none() && !call, "{what}: no trace of a draw alone");
+                // (A draw that counts the row as the price would have it: answered wrong, at the row's point.)
+                let bp = b0.moved(&kd, 0, 0, P10).unwrap();
+                let lie = shard_of(&bp).s.traced_with(&bp, &d, false, T0).unwrap();
+                let q = w.pointed(&w.stated(&shard, &Stated { arg: lie.arg(), ..st0 }, &lie.said()), trace_dated_point(2));
+                let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &lie, 2, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+                assert!(!right);
+                signed("a draw over a row of an ended day whose leaf is not written answered wrong", &bb, &w.keys);
+                continue;
+            };
+            // (The head's leaf, the row, the day's leaf.)
+            assert_eq!(t.dated.len(), 3);
+            let (head, row) = (t.dated[0], t.dated[1]);
+            match adds {
+                Some(a) => assert_eq!((row.sn - head.sn, row.wg - head.wg, row.ro, row.at), (a, 0, 0, 0), "{what}"),
+                None => assert!(call && row.wg > head.wg, "{what}: a call counts it as a row of a day to come"),
+            }
+            let st = Stated { arg: t.arg(), ..st0 };
+            let live = w.stated(&shard, &st, &t.said());
+            for k in 1..=4i64 {
+                let q = w.pointed(&live, trace_dated_point(k as usize));
+                let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &t, k, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+                assert!(right, "{what}: {k}");
+                signed(&format!("the dated row {k} of a {} over an ended day ({what}) answered right", if call { "call" } else { "draw" }), &bb, &w.keys);
+                let forced = shard_row_d(&w.lib, &q, s, &b, &t, k, &row_d, xk(&w.w), w.payer(&w.w, &f), Some(false));
+                assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys), "{what}: the dated row {k} answered wrong");
+            }
+            // (A KAS more in the row's sum: wrong at its point.)
+            let mut lie = t.clone();
+            lie.dated[1].sn += KAS1;
+            let q = w.pointed(&w.stated(&shard, &Stated { arg: lie.arg(), ..st0 }, &lie.said()), trace_dated_point(2));
+            let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &lie, 2, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+            assert!(!right && accepted(&bb, &w.keys), "{what}: a KAS more in the row's sum");
+        }
+    }
+}

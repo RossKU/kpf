@@ -5456,6 +5456,19 @@ files).
 - **A library of 86 scripts in one copy needs 13.9 KAS a copy** for its genesis to fit a block's storage mass
   (7 KAS with 75). With W1 (fifteen scripts out) it is less.
 
+**D2 as it is built: a dated row of an ended day in a trace** (`s538`, `s540`; 825 tests: 823 in the one run and
+the two that held what stood before, a call with no verdict and no trace, in their files).
+- **In `KpfTShardRowD` itself** (6,950 bytes; 5,747), not in a twin `KpfTShardRowE`: the library stays at 86. A
+  row of an ended day with a unit is shown its day leaf by a second path. Written with a price: the row adds
+  what its net is worth exercised there (against the shard where the clearing side wrote), nothing to the gross
+  sum, nothing asked, and reads no price of the list. Written "none": what its legs were entered at. Not
+  written: a draw is wrong; a call counts it as a row of a day to come (the dead end 4 of the list above is
+  closed: a shard with such a row is called).
+- **The model**: `Shard::ended_adds`; `traced_with` and `trace_dated_judged` by it. **At the engine**
+  (`thin_draw.rs`, `a_dated_row_of_an_ended_day_is_counted_by_its_days_leaf`): 30 calls written at 9, the day at
+  10: 30 KAS against the shard; "none": the 5 KAS entered; every point of a draw and of a call answered right
+  and wrong by nobody; a KAS more wrong at the row; a draw over a leaf not written answered wrong.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts

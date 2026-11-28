@@ -1558,7 +1558,7 @@ fn t18_u3_an_option_that_entered_stops_its_account_and_its_shard_at_its_day_and_
     assert!(traced(DAY - 1, false) && traced(DAY - 1, true), "before the day a draw and a call are traced");
     for t in [DAY, DAY + 1, DAY + 10_000_000] {
         assert_eq!(states(t), 0, "U3 is open: from its day on an account with an option leg states nothing (at {t})");
-        assert!(!traced(t, false) && !traced(t, true), "U3 is open: from the day on no draw and no call of the shard is traced (at {t})");
+        assert!(!traced(t, false) && traced(t, true), "U3, after D2: from the day on no draw of the shard is traced while the leaf of the day is not written; a call is, the row counted as of a day to come (at {t})");
     }
     // Under a call.
     let (cs, call) = shard.s.called_at(&[P10, P10, 0, 0], T0 + 1_000, 0);
@@ -1586,7 +1586,7 @@ fn t18_u3_an_option_that_entered_stops_its_account_and_its_shard_at_its_day_and_
     let near = leg_entered(&oleg(&w, 0, 3, 1, k1.strike, P10, T0 + t + 1, 0), T0);
     let (sn, bn) = sn.entered_d(&bn, &near, T0).expect("the shard takes an option of the nearest day");
     let d = Draw { amount: 0, prices: [P10, P10, 0, 0].into() };
-    assert!(sn.traced_with(&bn, &d, true, T0 + t).is_some() && sn.traced_with(&bn, &d, true, T0 + t + 1).is_none(), "U3 is open for the rest: T and a block after one entry of the owner's, no call of its shard is traced");
+    assert!(sn.traced_with(&bn, &d, true, T0 + t).is_some() && sn.traced_with(&bn, &d, true, T0 + t + 1).is_some() && sn.traced_with(&bn, &d, false, T0 + t + 1).is_none(), "U3, after D2: T and a block after one entry of the owner's a call of its shard is traced (the row as of a day to come); no draw while the day's leaf is not written");
 }
 
 // ================================================================================================================
