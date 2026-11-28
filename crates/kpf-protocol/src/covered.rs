@@ -1276,7 +1276,7 @@ impl Account {
             // (A futures leg, or an option leg of a day after the call's time: one whose day has come has ended, and
             // its account is stepped once it has left. Docs 17.8j, 11.)
             let o = crate::crow::option_of(l);
-            if (l.dir != LONG && l.dir != SHORT && o.is_none()) || l.scale <= 0 || l.size <= 0 || l.entry <= 0 {
+            if (l.dir != LONG && l.dir != SHORT && o.is_none()) || l.scale <= 0 || l.size <= 0 || l.entry <= 0 || o.is_some_and(|o| o.day <= call.time) {
                 return None;
             }
             // (The price the call's list has for the leg's market: the market plain, its price's limit, no day.

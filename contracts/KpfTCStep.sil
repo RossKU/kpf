@@ -151,8 +151,7 @@ contract KpfTCStep(int init_version) {
                     // call's price less the same at its entry, by its units: for its user where it holds the
                     // option, against it where it wrote it. No premium moves. (Where it is young, the band's base
                     // is the underlying's worth, as a futures leg's: `wp`, `we` above.)
-                    // (Whatever its day: a leg that has ended and was not taken out at its day's price before the
-                    // call, `KpfTDayLeg`, is stepped at the call's, as the call's trace counts its row. D4.)
+                    require(int(byte[8](lg.slice(42, 50))) > ctime);
                     int xp = p - int(byte[8](lg.slice(50, 58)));
                     int xe = e - int(byte[8](lg.slice(50, 58)));
                     if (dir >= 5) {

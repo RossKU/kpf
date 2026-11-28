@@ -245,9 +245,7 @@ contract KpfTShardRowD(int init_version) {
                             // entered at. Not written: a draw is wrong; a call counts it as a row of a day to come.
                             int dw = 0;
                             int ds = 0;
-                            // (Of a draw: a call counts every row as of a day to come, as its steps take every leg at
-                            // the call's price. D4.)
-                            if (kind == 5 && int(byte[8](lf.slice(34, 42))) <= t0) {
+                            if (int(byte[8](lf.slice(34, 42))) <= t0) {
                                 byte[] ld = byte[](leafd);
                                 require(ld.slice(0, 60) == lf.slice(0, 42) + i9(3) + z9);
                                 require(up(ld, pd, byte[](besided)) == root);

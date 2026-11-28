@@ -2011,7 +2011,7 @@ impl Shard {
             if leaf.gross != 0 {
                 // (A row of an ended day is counted by its day's leaf: written, what it says and no price read; not
                 // written, a draw is wrong and a call counts it as a row of a day to come. Docs 17.8j, 6; D2.)
-                let ended = if !call && leaf.key.is_dated() && leaf.key.day <= t0 { Self::ended_adds(books, leaf)? } else { None };
+                let ended = if leaf.key.is_dated() && leaf.key.day <= t0 { Self::ended_adds(books, leaf)? } else { None };
                 if let Some(s) = ended {
                     sn = sn.checked_add(s)?;
                 } else {
@@ -2069,9 +2069,8 @@ impl Shard {
         if leaf.gross == 0 {
             return Some(ok && (cur.wn, cur.wg, cur.sn, cur.ro) == (prev.wn, prev.wg, prev.sn, prev.ro));
         }
-        if !call && leaf.key.is_dated() && leaf.key.day <= t0 {
-            // (An ended day, in a draw: by its day's leaf, which the script is shown. Docs 17.8j, 6; D2. A call
-            // counts every row as of a day to come: D4.)
+        if leaf.key.is_dated() && leaf.key.day <= t0 {
+            // (An ended day: by its day's leaf, which the script is shown. Docs 17.8j, 6; D2.)
             books.row(&Key::day_of(leaf.key.market, leaf.key.day))?;
             if leaf.scale <= 0 {
                 return Some(false);
