@@ -186,14 +186,6 @@ fn leg_line(l: &XLeg) -> String {
     }
 }
 
-/// The statements of kinds 2 to 4 are of an account no shard covers.
-fn uncovered(x: &Account) -> R<()> {
-    if x.shard.is_some() {
-        return Err("REFUSED: a covered account has kinds of its own (a take, a leaving and a step: docs/ARCHITECTURE-CLEARING.md 14.2), whose commands are not here yet".into());
-    }
-    Ok(())
-}
-
 fn show(o: &AObj, net: Network) {
     println!("{}: state hash {}", o.kind(), to_hex(&o.hash()));
     match o {
@@ -213,6 +205,14 @@ fn show(o: &AObj, net: Network) {
         }
         AObj::Ticket(n) => println!("  a ticket: the token leg of the chain {} left its account; its vault pays {}", to_hex(&n.chain), p2pk_address(&n.key, net)),
         AObj::Owed(n) => println!("  to the shard {}: {} KAS paid of what an account owed it", to_hex(&n.sid), fmt_kas(n.amount as i128)),
+        AObj::Marked(m) => {
+            println!("  under an entry that ended: its last leg did not enter (`kpf acct-enter-off` undoes it)");
+            show_account(&m.0, net);
+        }
+        AObj::Unentered(n) => {
+            println!("  to the shard {}: a leg did not enter; it asks nothing", to_hex(&n.sid));
+            println!("    {}", leg_line(&n.leg));
+        }
         AObj::Stated { on, st, said } => show_stated(on, st, said, None, net),
         AObj::Pointed { on, q, said } => show_stated(on, &q.st, said, Some((q.disputer, q.point)), net),
     }
@@ -287,6 +287,10 @@ fn wrong_point(on: &Host, st: &Stated, said: &[u8], c: &[i64]) -> R<Option<i64>>
             let c: [i64; SHARD_ROWS] = c.try_into().map_err(|_| "a shard has four rows: four prices (0 for a row with no market)".to_string())?;
             Ok(s.draw_wrong_point(&d, &st.claimer, &st.outs, st.held, st.t0, &c))
         }
+        Host::Account(x) if x.shard.is_some() => {
+            let s = kpf_protocol::covered::CSaid::read(said).ok_or("the statement's bytes are not a covered account's")?;
+            Ok(x.c_wrong_point(st.kind, &s, &st.claimer, &st.outs, st.held, st.t0, c))
+        }
         Host::Account(x) => {
             let tk = ATake::read(said).ok_or("the statement's bytes are not a take's or a step's")?;
             if c.len() != x.legs.len() {
@@ -294,7 +298,10 @@ fn wrong_point(on: &Host, st: &Stated, said: &[u8], c: &[i64]) -> R<Option<i64>>
             }
             Ok(x.wrong_point_of(st.kind, &tk, &st.claimer, &st.outs, st.held, c))
         }
-        Host::Marked(_) => Err("the points of an entry are not judged by this command yet".into()),
+        Host::Marked(m) => {
+            let s = kpf_protocol::covered::CEnterSaid::read(said).ok_or("the statement's bytes are not an entry's")?;
+            Ok(Account::c_enter_wrong_point(m, &s, &st.claimer, &st.outs, st.held, st.t0, c))
+        }
     }
 }
 
@@ -404,6 +411,7 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     // (A note that legs left is applied whole, by the script for its number of legs; a note of the rest is paid.)
+    let mut books = None;
     let (name, (b, next, rest)) = match nl.obj.clone() {
         AObj::Left(note) => {
             let name = tb::left_script_on(&shard, note.legs.len());
@@ -414,6 +422,19 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
             let s = script_of(a, &l.lib, "KpfTRest", &mut node, net)?;
             ("KpfTRest", tb::rest_apply(&l.lib, &alive(&l, shard, false)?, &alive(&nl, note, false)?, &s, payer).map_err(e)?)
         }
+        // (The note that a leg did not enter: the leg is taken out of the books at its entry, and nothing is paid.)
+        AObj::Unentered(note) if kpf_protocol::thin::option_of(&note.leg).is_some() => {
+            let bk = books_of(a, "shard", &shard)?;
+            let s = script_of(a, &l.lib, "KpfTLeftD", &mut node, net)?;
+            let (b, next, after) = tb::unentered_apply_d(&l.lib, &alive(&l, shard, false)?, &bk, &alive(&nl, note, false)?, &s, payer).map_err(e)?;
+            books = Some(after);
+            ("KpfTLeftD", (b, next, None))
+        }
+        AObj::Unentered(note) => {
+            let s = script_of(a, &l.lib, "KpfTLeft", &mut node, net)?;
+            let (b, next) = tb::unentered_apply(&l.lib, &alive(&l, shard, false)?, &alive(&nl, note, false)?, &s, payer).map_err(e)?;
+            ("KpfTLeft", (b, next, None))
+        }
         other => return Err(format!("--note is a {}, not a note to a shard", other.kind())),
     };
     show(&AObj::Shard(next), net);
@@ -422,7 +443,7 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
         println!("the shard paid what it held: {} KAS are still owed, and a note of the rest goes on with them", fmt_kas(r.amount as i128));
         objs.push(AObj::Rest(r));
     }
-    adone(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &objs, &[name])
+    adone_with(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &objs, &[name], books.as_ref())
 }
 
 /// `acct-open`: a covered account between `--a` (the user) and `--b` (the clearing party, the owner of the shard
@@ -721,7 +742,9 @@ pub fn liq_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
-    uncovered(&x)?;
+    if x.shard.is_some() {
+        return c_state_cmd(a, "acct-liq", kpf_protocol::covered::KIND_C_STEP, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
+    }
     let p = prices_of(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -812,7 +835,7 @@ fn host_obj(on: &Host) -> AObj {
     match on {
         Host::Account(x) => AObj::Account(x.clone()),
         Host::Shard(s) => AObj::Shard(*s),
-        Host::Marked(m) => AObj::Account(m.0.clone()),
+        Host::Marked(m) => AObj::Marked(m.clone()),
     }
 }
 
@@ -830,13 +853,37 @@ fn opening(x: &Account, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
     (*g == [0; 32]).then(|| ([0; 32], x.legs.first().copied().unwrap_or_else(XLeg::none)))
 }
 
+/// How the row of the point `at` (2i - 1) of a covered account's trace is opened: the chain of the legs before the
+/// i-th, the leg before it, and the leg (a point beyond the legs is of nothing: opened by no leg).
+fn c_opening(legs: &[XLeg], at: i64) -> ([u8; 32], Option<XLeg>, XLeg) {
+    let i = (((at + 1) / 2) as usize).clamp(1, legs.len().max(1));
+    let before = &legs[..(i - 1).min(legs.len())];
+    (kpf_protocol::reserve::Left::chain(before), before.last().copied(), legs.get(i - 1).copied().unwrap_or_else(XLeg::none))
+}
+
+/// `acct-enter-off`: anyone (the funder) undoes the entry that ended on the marked account `--account` (its
+/// statement was answered wrong, or lapsed): the account again without the leg, and the note to its shard that
+/// the leg did not enter (`shard-note` applies it).
+pub fn enter_off_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let l = aload(a, "account", &mut node, net)?;
+    let AObj::Marked(m) = l.obj.clone() else { return Err(format!("--account is a {}, not a marked account", l.obj.kind())) };
+    let s = script_of(a, &l.lib, "KpfTEnterOff", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, after, note) = tb::enter_off(&l.lib, &alive(&l, m, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the entry is undone: the account has {} leg(s) again, and a note tells its shard", after.legs.len());
+    adone(a, "acct-enter-off", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(after), AObj::Unentered(note)], &["KpfTEnterOff"])
+}
+
 /// `stated-answer`: anyone answers a point of the disputed statement `--stated`: the point disputed, or `--at N`,
 /// another point that is wrong (a wrong point ends a disputed statement whichever was named). A price (on an
 /// account the point 2i; on a draw the point r of a row with a market) is answered with the committee's, read in
 /// the citation of `--note` (a price note's file; `--node`). Answered right, the statement stands again and the
 /// claimer has the disputer's bond; answered wrong, the object again, and half of the claimer's bond to the funder.
 pub fn answer_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "at", "note", "script"])?;
+    only(a, &["stated", "at", "note", "script", "seed"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
@@ -853,7 +900,57 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, right, script) = match &on {
-        Host::Marked(_) => return Err("an entry is not answered by this command yet".into()),
+        // (A covered account's statement, and an entry: the end by the script of the kind, a row by `KpfTCRow`
+        // opened with the account's own chain, a price by the committee's in a citation, the shard's id opened by
+        // `--seed`.)
+        Host::Account(x) if x.shard.is_some() => {
+            let cs = kpf_protocol::covered::CSaid::read(&said).ok_or("the statement's bytes are not a covered account's")?;
+            if at == 0 {
+                let name = match st.kind {
+                    kpf_protocol::covered::KIND_C_SPLIT => "KpfTCSplit",
+                    kpf_protocol::covered::KIND_C_MARK => "KpfTCMark",
+                    kpf_protocol::covered::KIND_C_TOK_OUT | kpf_protocol::covered::KIND_C_TOK_SOLD => "KpfTCTok",
+                    _ => "KpfTCEnd",
+                };
+                let s = script_of(a, &l.lib, name, &mut node, net)?;
+                let (b, r) = tb::c_end(&l.lib, &q, x, &cs, &s, fk, p, None).map_err(e)?;
+                (b, r, name)
+            } else if at % 2 == 1 || (at as usize + 1) / 2 > cs.rows.len() {
+                let (prev, before, leg) = c_opening(&x.legs, at);
+                let s = script_of(a, &l.lib, "KpfTCRow", &mut node, net)?;
+                let (b, r) = tb::c_row(&l.lib, &q, &cs, at, &prev, before.as_ref(), &leg, &s, fk, p, None).map_err(e)?;
+                (b, r, "KpfTCRow")
+            } else {
+                if at != point {
+                    return Err("a price is answered only where it is the point disputed".into());
+                }
+                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --note FILE (a price note of the leg's market at the statement's time), --seed HEX (the shard's) and --node URL")?;
+                let s = script_of(a, &l.lib, "KpfTStepPrice", &mut node, net)?;
+                let (b, r) = tb::c_price_seeded(&l.lib, &q, x, &cs, &s, (copy, cited), hex32(a.need("seed")?).map_err(e)?, fk, p, None).map_err(e)?;
+                (b, r, "KpfTStepPrice")
+            }
+        }
+        Host::Marked(m) => {
+            let cs = kpf_protocol::covered::CEnterSaid::read(&said).ok_or("the statement's bytes are not an entry's")?;
+            if at == 0 {
+                let s = script_of(a, &l.lib, "KpfTCEnter", &mut node, net)?;
+                let (b, r) = tb::c_enter_end(&l.lib, &q, m, &cs, &s, fk, p, None).map_err(e)?;
+                (b, r, "KpfTCEnter")
+            } else if at % 2 == 1 || (at as usize + 1) / 2 > cs.rows.len() {
+                let (prev, before, leg) = c_opening(&m.0.legs, at);
+                let s = script_of(a, &l.lib, "KpfTCRow", &mut node, net)?;
+                let (b, r) = tb::c_enter_row(&l.lib, &q, &cs, at, &prev, before.as_ref(), &leg, &s, fk, p, None).map_err(e)?;
+                (b, r, "KpfTCRow")
+            } else {
+                if at != point {
+                    return Err("a price is answered only where it is the point disputed".into());
+                }
+                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --note FILE (a price note of the leg's market at the statement's time), --seed HEX (the shard's) and --node URL")?;
+                let s = script_of(a, &l.lib, "KpfTStepPrice", &mut node, net)?;
+                let (b, r) = tb::c_enter_price(&l.lib, &q, m, &cs, &s, (copy, cited), hex32(a.need("seed")?).map_err(e)?, fk, p, None).map_err(e)?;
+                (b, r, "KpfTStepPrice")
+            }
+        }
         Host::Shard(sh) => {
             let d = kpf_protocol::reserve::Traced::read(&said).ok_or("the statement's bytes are not a draw's")?;
             if at == 0 {

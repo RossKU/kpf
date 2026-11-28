@@ -43,7 +43,7 @@ impl Host {
         match self {
             Host::Account(a) => AObj::Account(a.clone()),
             Host::Shard(s) => AObj::Shard(*s),
-            Host::Marked(m) => AObj::Account(m.0.clone()),
+            Host::Marked(m) => AObj::Marked(m.clone()),
         }
     }
 }
@@ -63,6 +63,10 @@ pub enum AObj {
     Ticket(crate::covered::Ticket),
     /// The note of a payment of what a covered account owed its shard.
     Owed(crate::reserve::Owed),
+    /// A covered account under an entry that is not settled: what a disputed entry leaves where it ends.
+    Marked(crate::covered::Marked),
+    /// The note that a leg did not enter.
+    Unentered(crate::covered::Unentered),
     Stated { on: Host, st: Stated, said: Vec<u8> },
     Pointed { on: Host, q: Pointed, said: Vec<u8> },
 }
@@ -225,10 +229,7 @@ fn shard_of(r: &mut Rd) -> Result<Shard> {
 
 fn host_bytes(h: &Host) -> Vec<u8> {
     // (A marked account is written as its account under a kind of its own, 32.)
-    let mut b = h.obj().encode();
-    if matches!(h, Host::Marked(_)) {
-        b[0] = 32;
-    }
+    let b = h.obj().encode();
     [&(b.len() as u16).to_le_bytes()[..], &b].concat()
 }
 
@@ -239,17 +240,11 @@ fn stated_bytes(on: &Host, st: &Stated, said: &[u8]) -> Vec<u8> {
 fn stated_of(r: &mut Rd) -> Result<(Host, Stated, Vec<u8>)> {
     let n = r.len2()?;
     let hb = r.take(n)?;
-    let on = if hb.first() == Some(&32) {
-        match AObj::decode(&[&[20u8][..], &hb[1..]].concat())? {
-            AObj::Account(a) => Host::Marked(crate::covered::Marked(a)),
-            _ => return Err(bad("a marked account")),
-        }
-    } else {
-        match AObj::decode(hb)? {
-            AObj::Account(a) => Host::Account(a),
-            AObj::Shard(s) => Host::Shard(s),
-            _ => return Err(bad("a statement is on an account or a shard")),
-        }
+    let on = match AObj::decode(hb)? {
+        AObj::Account(a) => Host::Account(a),
+        AObj::Shard(s) => Host::Shard(s),
+        AObj::Marked(m) => Host::Marked(m),
+        _ => return Err(bad("a statement is on an account or a shard")),
     };
     let (window, late, kind, t0, bond, held) = (r.int()?, r.int()?, r.int()?, r.int()?, r.int()?, r.int()?);
     let claimer = r.key()?;
@@ -282,6 +277,8 @@ impl AObj {
             AObj::Mark(n) => n.hash(),
             AObj::Ticket(n) => n.hash(),
             AObj::Owed(n) => n.hash(),
+            AObj::Marked(m) => m.hash(),
+            AObj::Unentered(n) => n.hash(),
             AObj::Stated { st, .. } => st.hash(),
             AObj::Pointed { q, .. } => q.hash(),
         }
@@ -296,6 +293,8 @@ impl AObj {
             AObj::Mark(_) => "note that a leg was marked",
             AObj::Ticket(_) => "ticket of a token leg",
             AObj::Owed(_) => "note of a payment of what an account owed",
+            AObj::Marked(_) => "marked account",
+            AObj::Unentered(_) => "note that a leg did not enter",
             AObj::Stated { on: Host::Shard(_), .. } => "stated draw",
             AObj::Stated { .. } => "statement",
             AObj::Pointed { on: Host::Shard(_), .. } => "disputed draw",
@@ -313,6 +312,8 @@ impl AObj {
             AObj::Mark(n) => n.value(),
             AObj::Ticket(n) => n.value(),
             AObj::Owed(n) => n.value(),
+            AObj::Marked(m) => m.0.pot(),
+            AObj::Unentered(n) => n.value(),
             AObj::Stated { st, .. } => st.held + st.bond,
             AObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
         }
@@ -331,6 +332,12 @@ impl AObj {
             AObj::Mark(n) => [vec![29], n.sid.to_vec(), leg_bytes(&n.leg), i9(n.entry), n.key.to_vec(), i9(n.asked)].concat(),
             AObj::Ticket(n) => [vec![30], n.chain.to_vec(), n.key.to_vec()].concat(),
             AObj::Owed(n) => [vec![31], n.sid.to_vec(), i9(n.amount)].concat(),
+            AObj::Marked(m) => {
+                let mut b = AObj::Account(m.0.clone()).encode();
+                b[0] = 32;
+                b
+            }
+            AObj::Unentered(n) => [vec![33], n.sid.to_vec(), leg_bytes(&n.leg), n.key.to_vec()].concat(),
             AObj::Stated { on, st, said } => [vec![23], stated_bytes(on, st, said)].concat(),
             AObj::Pointed { on, q, said } => [vec![24], stated_bytes(on, &q.st, said), q.disputer.to_vec(), i9(q.point)].concat(),
         }
@@ -362,6 +369,8 @@ impl AObj {
             31 => AObj::Owed(crate::reserve::Owed { sid: r.key()?, amount: r.int()? }),
             30 => AObj::Ticket(crate::covered::Ticket { chain: r.key()?, key: r.key()? }),
             29 => AObj::Mark(crate::reserve::MarkNote { sid: r.key()?, leg: leg_of(&mut r)?, entry: r.int()?, key: r.key()?, asked: r.int()? }),
+            32 => AObj::Marked(crate::covered::Marked(account_of(&mut r)?)),
+            33 => AObj::Unentered(crate::covered::Unentered { sid: r.key()?, leg: leg_of(&mut r)?, key: r.key()? }),
             23 => {
                 let (on, st, said) = stated_of(&mut r)?;
                 AObj::Stated { on, st, said }

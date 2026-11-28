@@ -355,3 +355,79 @@ fn an_option_is_ended_at_the_committees_price_of_its_day_at_the_command_line() {
     let out = h.ok(&["acct-show", "--object", &h.obj(&d, "covered account", 35_030)]);
     assert!(out.contains("30 KAS"), "{out}");
 }
+
+/// Step E3: disputes and answers of a covered account at the command line. An entry is disputed at a row and at its
+/// end and answered right; a second entry, disputed at a price nobody answers, lapses: the marked account is undone
+/// (`acct-enter-off`) and its note takes the leg out of the shard's books; a leaving is disputed and answered right.
+#[test]
+fn a_covered_accounts_statements_are_disputed_and_answered_at_the_command_line() {
+    let mut h = H::new("dispute");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_e000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    // A long of 10 units from 10 enters. Its first row, then its end, are disputed: each is answered right.
+    let outd = h.p("out-entry1");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e1", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (mut entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    for (point, by, daa) in [("1", "KpfTCRow", 33_170u64), ("0", "KpfTCEnter", 33_190)] {
+        let (d, out) = h.build(&watch, &["stated-dispute", "--stated", &entry, "--point", point, "--script", &script(&h, "KpfTPoint")]);
+        assert!(out.contains(&format!("DISPUTED at the point {point}")), "{out}");
+        let (d, out) = h.build(&me, &["stated-answer", "--stated", &h.obj(&d, "disputed statement", daa), "--script", &script(&h, by)]);
+        assert!(out.contains("is RIGHT"), "{out}");
+        entry = h.obj(&d, "statement", daa + 10);
+    }
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // A short of 5 units enters, stated at 10 where the committee says 12 (as the disputer has it): disputed at
+    // that price. Nobody answers: it lapses, and the marked account is left.
+    let outd = h.p("out-entry2");
+    h.ok(&["acct-enter", "--account", &account1, "--shard", &shard1, "--seed", &seed, "--market", &market, "--dir", "short", "--units", "5", "--price", "10", "--more", "0", "--prices", "10", "--t0", "39900", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e2", 39_905), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard2) = (h.obj(&d, "statement", 39_910), h.obj(&d, "shard", 39_910));
+    let (d, out) = h.build(&watch, &["stated-dispute", "--stated", &entry, "--prices", "10,12", "--script", &script(&h, "KpfTPoint")]);
+    assert!(out.contains("DISPUTED at the point 4"), "{out}");
+    let (d, _) = h.build(&watch, &["stated-lapse", "--stated", &h.obj(&d, "disputed statement", 39_920), "--script", &script(&h, "KpfTPoint"), "--daa", "40000"]);
+    let marked = h.obj(&d, "marked account", 40_010);
+    // Anyone undoes it: the account with its one leg again, and the note that takes the leg out of the books.
+    let (d, out) = h.build(&watch, &["acct-enter-off", "--account", &marked, "--script", &script(&h, "KpfTEnterOff")]);
+    assert!(out.contains("the account has 1 leg(s) again"), "{out}");
+    let (account2, note) = (h.obj(&d, "covered account", 40_020), h.obj(&d, "note that a leg did not enter", 40_020));
+    let (d, _) = h.build(&watch, &["shard-note", "--shard", &shard2, "--note", &note, "--script", &script(&h, "KpfTLeft")]);
+    // (The shard's rows are as before the entry; its time went on.)
+    let rows = |f: &str| read(f)["state"].to_string().split("held:").next().unwrap().to_string();
+    assert_eq!(rows(&h.obj(&d, "shard", 40_030)), rows(&shard1));
+    // The user stands above its maintenance: nobody states a step of its liquidation.
+    h.refused(&watch, &["acct-liq", "--account", &account2, "--leg", "1", "--prices", "10", "--t0", "40100", "--script", &script(&h, "KpfTChange")]);
+    // The leg leaves at 10: the statement's end, then its row, are disputed and answered right.
+    let (d, _) = h.build(&me, &["acct-leave", "--account", &account2, "--leg", "1", "--prices", "10", "--t0", "40100", "--script", &script(&h, "KpfTChange")]);
+    let mut leaving = h.obj(&d, "statement", 40_110);
+    for (point, by, daa) in [("0", "KpfTCEnd", 40_120u64), ("1", "KpfTCRow", 40_140)] {
+        let (d, _) = h.build(&watch, &["stated-dispute", "--stated", &leaving, "--point", point, "--script", &script(&h, "KpfTPoint")]);
+        let (d, out) = h.build(&me, &["stated-answer", "--stated", &h.obj(&d, "disputed statement", daa), "--script", &script(&h, by)]);
+        assert!(out.contains("is RIGHT"), "{out}");
+        leaving = h.obj(&d, "statement", daa + 10);
+    }
+    let (_, out) = h.build(&watch, &["stated-settle", "--stated", &leaving, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "40400"]);
+    assert!(out.contains("it writes notes to the shard"), "{out}");
+}

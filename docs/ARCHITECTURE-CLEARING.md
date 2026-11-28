@@ -5571,6 +5571,18 @@ committee's note of a market and a day beside its epoch table and its members' s
 the note is written, the leaf is written with 12, and a held call at 11 of ten units is ended: the shard pays 5
 KAS into its account. **Not yet**: `day-note` writes no file of the epoch table as it goes on.
 
+**Step E3: disputes and answers of a covered account at the command line** (`s563`, `s564`; 838 tests passed, none
+failed, two set aside). `stated-dispute --prices` finds the first wrong point of a covered account's statement
+and of an entry; `stated-answer` answers a covered account's end (`KpfTCEnd`, `KpfTCSplit`, `KpfTCMark`,
+`KpfTCTok`), an entry's end (`KpfTCEnter`), a row of either (`KpfTCRow`, opened with the account's own chain) and
+a price (`KpfTStepPrice`, the shard's id opened by `--seed`); `acct-liq` states a covered step; a marked account
+and the note that a leg did not enter are objects kept in files: **`acct-enter-off`** undoes an entry that ended
+and `shard-note` applies its note (a futures leg's by `KpfTLeft`, an option leg's by `KpfTLeftD`). At the command
+line (`a_covered_accounts_statements_are_disputed_and_answered_at_the_command_line`): an entry disputed at a row
+and at its end and answered right; a second entry disputed at a price, lapsed, undone, its note applied; a leaving
+disputed at its end and at its row and answered right. **Not run at the command line**: an answer of a price (it
+reads a citation at a node), and an answer that is wrong.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts
