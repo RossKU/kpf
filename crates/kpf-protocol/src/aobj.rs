@@ -341,7 +341,9 @@ impl AObj {
     /// The least the object's output holds for its state to be paid as it says.
     pub fn least_value(&self) -> i64 {
         match self {
-            AObj::Account(a) => a.pot(),
+            // (A covered account's output holds its coins: what it owes its shard, or is owed, is no coin of it.
+            // Review T20, Y4.)
+            AObj::Account(a) => if a.shard.is_some() { a.a_margin } else { a.pot() },
             // (A called shard's output holds the call's part of the carrier less: the call holds it.)
             AObj::Shard(s) => s.held + SHARD_CARRIER - if s.called != 0 { crate::reserve::CALL_HOLD } else { 0 },
             AObj::Left(n) => n.value(),
@@ -349,7 +351,7 @@ impl AObj {
             AObj::Mark(n) => n.value(),
             AObj::Ticket(n) => n.value(),
             AObj::Owed(n) => n.value(),
-            AObj::Marked(m) => m.0.pot(),
+            AObj::Marked(m) => m.0.a_margin,
             AObj::Unentered(n) => n.value(),
             AObj::Stepped { note, .. } => note.value(),
             AObj::Called(c) => c.value(),

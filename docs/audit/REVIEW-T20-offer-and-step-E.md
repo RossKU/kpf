@@ -86,3 +86,51 @@ Run: `auditT20_offer` 5 passed; `auditT19_options_call_day` 10 passed, none igno
 Not checked: Y2's call (that a call of a time before a day whose leaf is written is stated and applied: the
 called shard is the model's, as in T19's tests); when `KpfTDayIn` first writes a leaf; `cosign` and `exec-offers`
 with a node; two `take`s with a library of two copies (read only); statements over an account with a credit.
+
+## Second round (28 November 2026)
+
+Read: the working tree's changes to `KpfTOffer.sil` (`take`), `KpfTDayLeg.sil` (`end`), `Shard::day_end`,
+`AObj::least_value`, and in `acmds.rs` `under`, `offer_take_cmd`, `exec_offers_cmd` and the `yours` closure of
+`cosign_cmd`; `KpfTOpenC.open` and `KpfTSettle`'s payments, for what the fixes rest on. The tests of the first round
+are turned round in place (same names); `t19_x9`'s other order with them.
+
+| Id | Severity | Status | By | What |
+|---|---|---|---|---|
+| Y1 | High | **closed** | `t20_y1_one_last_output_...`, `t20_y1_two_takes_in_one_transaction_pay_at_two_places` (engine) | `take` pays at `outputs - 1 - 4j`. The first round's transaction (one output) is refused. With the account at the input 3: a note of the rest of another shard at the last output and the offer's price at the eighth of twenty, each a sompi less refused, the price at another place refused. Two takes by a library of two copies: one output refused, two places taken |
+| Y2 | Medium | **closed** | `t20_y2_...` (engine) | Of a shard that is not called no credit is written (the first round's outcome is refused); the account is stepped under a call of a time before the day. No state found that no script takes: a credit lives only under one call, which does not end while the account's ended legs are in their rows. What the note at once costs is Y9 |
+| Y3 | Low to medium | **closed** | `t20_y3_...` (engine, both orders), `t20_held_under_a_call_three_ended_legs_leave_the_same_in_every_order` (model: six orders by three cases, an account that owed and one whose coins fall short; engine: two orders), `t19_x9` | Under a call a leg that lost, with another ended option leg left, is owed whole and takes no coin; the last one settles. One outcome in every order, but for Y8 |
+| Y4 | Medium | **closed** | `t20_y4_...` (the number run; `aload_at` read) | A covered account's least value, and a marked one's, is its coins |
+| Y5 | High for the round | **closed** | `t20_y5_...` (command line, offline) | `exec-offers` and `offer-take --shard` refuse an account or a note (either alone too) that is not under the covenant id of the shard's file; `offer-take` asks for a shard's file. Read: under a registry's id an account has legs only by an entry through the shard it names (`KpfTOpenC` opens with none), so the id and the shard's id in the state are enough, short of a false statement nobody disputes. What `under` does not bind is Y10 |
+| Y6 | Low | open, as said in 15.13 | `t20_y6_...` (engine, unchanged) | Not changed by the author |
+| Y7 | Low | **closed** (read, not run) | reading `cosign_cmd` | Every kind that says a key is marked. Plain coins alone are still summed in "you put in / are paid" |
+| **Y8** | Low | **open** | `t20_y8_under_a_call_the_order_decides_whether_a_premium_the_coins_do_not_pay_is_owed` (engine, both orders) | What Y3's fix leaves to the order. A leg held while another ended leg is left owes its need **premium included**; the last leg owes its loss only, and a premium the coins do not pay is nobody's debt. A call held with nothing gained and 5 KAS of premium, a call written with nothing lost, 1 KAS of coins: the held one last, nothing owed; the held one first, 4.2 KAS owed by an account of no leg (not ended until paid; a token leg left in it is sold for it). **Fix**: one rule for both: under a call the last leg also owes `need` whole (`due = need + back` whenever `called != 0`), or the held legs owe the loss alone |
+| **Y9** | **Medium** | **open** | `t20_y9_of_a_shard_not_called_that_holds_less_than_a_gain_the_gain_is_noted_before_the_loss_is_owed` (engine, both orders, and the note paid) | Y2's fix takes X9's fix away where the shard is not called. A shard of 20 KAS; an account of 26 KAS, landed after the day, with a gain of 35 and a loss of 50. The gain first: 20 into the account and **15 a note of the rest to the key at once**; the loss then takes the coins and 4.2 KAS are owed by an account of no leg; the shard pays the note whole out of those coins. The user has 15 KAS for the 11 of the other order, the shard is 4.2 short; the user chooses the order, and lands its account after the day by an addition. **Fix**: not called, refuse `a1 > 0` while `others > 0` (the leg waits, as for `live`: for the other ended legs to leave first, for the shard to hold the gain, or for a call); the last ended leg writes the note |
+| **Y10** | Low to medium (a taker handed the shard's file with the offer; not an Executor that keeps its own) | **open** | `t20_y5_...`, its last part (command line, offline) | `under` holds the account and the note to the shard's **file**, and the shard's file to nothing: the three under an id of anybody's making are a shard and its account to `exec-offers` and to `offer-take --shard`. **Fix**: `--registry REGISTRY-tx.json` (as `shard-open` and `acct-open` have, `registry_check`), the shard's file under the id that registry begins; or `--registry-unchecked` |
+| **Y11** | Low (read, not run; closes when the position family leaves the library) | **open** | reading `KpfTSettle.sil` 107 to 112 against `take` | The position family pays at `outputs - 1 - 2j`, the account family at `- 4j`: a position's claim at the input 2 and an offered account at the input 1 name one output (`outputs - 5`), for side B's key and the account's user's. As Y1: one key, two registries' ids. It stands between every pair of the two families, not `take` alone. **Fix**: take the position family out (decided), or `- 4j` there |
+
+### What was tried in the second round and held
+
+- **Y3's hold.** By reading: owed and credit are one signed number through every leg but the last (a gain sets off
+  owed before it is a credit; a loss takes the credit before it is owed), so the sum decides, and the last leg
+  settles it against the coins once. Nothing but the premium (Y8) is forgiven to either side. The held `owes`
+  cannot be sat on: `end` takes no signature, anyone ends each leg once its day's leaf is written, and the call
+  does not end while a row has a unit. Whoever pays the held `owes` by `KpfTOwed` gives its own coins away. A
+  sale of a token leg for it is a statement on an account with an ended option leg: wrong by its row (17.8j; not
+  run).
+- **The settle block under a call with a token leg left** (read, not run): it takes the coins down to a note's
+  least where `KpfTCStep` keeps a KAS back for such an account (F113). The debt is the account's; the output of
+  0.2 KAS is one a block takes in this transaction (X10's test has the same sizes). Whether the next statement
+  on that account (a sale) is one a block takes at 0.2 KAS was not run.
+- **Y2.** An account whose owed is above nothing meets `KpfTCStep` (it asks `>= 0`), `KpfTDayLeg` and a second
+  call as before the fix; a credit meets no second call (above).
+- **Y1.** Within the account family a place `outputs - 1 - 4j` is one object's: `KpfTCStep` uses three from it,
+  the next object's begin four on.
+
+### Run, and not run (second round)
+
+Run: `auditT20_offer` 9 passed; `auditT19_options_call_day` 10 passed, none ignored; `clearing_cli` 10 passed (with
+`t20_y5`). The whole workspace was not run.
+
+Not checked: Y7 and Y11 by running; `exec-offers` and `offer-take` with a node (offline a file's covenant id is the
+file's word, as its every field); a token leg in an account through `KpfTDayLeg` at the engine; statements over an
+account that owes under a hold; Y9's addition after the day at the engine (the account's landing is set by hand).

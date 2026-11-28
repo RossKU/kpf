@@ -241,9 +241,25 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
     let pool = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| AObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<AObj>>>()).unwrap_or(Ok(vec![]))?;
     let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pinned::SCRIPTS.iter().copied().find(|n| tb::script_spk(n).ok().as_ref() == Some(spk));
     let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| tb::hash_spk(&lib, &o.hash()) == *spk);
+    // (Of every kind that says a key: review T20, Y7.)
     let yours = |o: &AObj| {
-        if let AObj::Account(x) = o {
-            println!("       {}", if keys.has(&x.a_key) { "its user's key is YOURS" } else { "its user's key is not yours" });
+        let key = match o {
+            AObj::Account(x) => Some(x.a_key),
+            AObj::Marked(m) => Some(m.0.a_key),
+            AObj::Shard(s) => Some(s.owner),
+            AObj::Left(n) | AObj::Stepped { note: n, .. } => Some(n.key),
+            AObj::Rest(n) => Some(n.key),
+            AObj::Mark(n) => Some(n.key),
+            AObj::Ticket(n) => Some(n.key),
+            AObj::Unentered(n) => Some(n.key),
+            AObj::Claim(n) => Some(n.key),
+            AObj::Offer(n) => Some(n.key),
+            AObj::Stated { st, .. } => Some(st.claimer),
+            AObj::Pointed { q, .. } => Some(q.st.claimer),
+            AObj::Owed(_) | AObj::Called(_) => None,
+        };
+        if let Some(k) = key {
+            println!("       {}", if keys.has(&k) { "its key is YOURS: what it holds or is owed is yours, and this transaction spends or writes it" } else { "its key is not yours" });
         }
     };
     println!("== cosign (the writer calls it {:?}; what follows is read from the transaction)", v["title"].as_str().unwrap_or(""));
@@ -416,6 +432,12 @@ pub fn offer_cmd(a: &Args) -> R<()> {
     adone(a, "acct-offer", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Offer(offer)], &["KpfTOffer"])
 }
 
+/// Whether the object of the file `o` stands under the covenant id the shard's file `s` stands under (the id of
+/// their registry), in one library.
+fn under(s: &ALoaded, o: &ALoaded) -> bool {
+    s.lib == o.lib && s.f.covenant_id != Default::default() && s.f.covenant_id == o.f.covenant_id
+}
+
 /// The note of an offer of the file `--offer`.
 fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::covered::Offer)> {
     let l = aload(a, "offer", node, net)?;
@@ -428,15 +450,26 @@ fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::c
 /// `offer-take`: the funder takes the account `--account` that the offer `--offer` is of: it pays the account's
 /// user the offer's price (and what the note held) and has the account, its legs and its coins as they are. The
 /// funder's first coin landed at or after the account's time. What the account is worth, and what its shard is
-/// good for, is the taker's to judge (docs 15.1): no script reads a price.
+/// good for, is the taker's to judge (docs 15.1): no script reads a price. `--shard FILE` is the shard the taker
+/// knows: the account is its shard's, under its id, and it is not called (or `--shard-unchecked`).
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "offer", "script"])?;
+    only(a, &["account", "offer", "script", "shard", "shard-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
     let (ol, o) = offer_of(a, &mut node, net)?;
     if ol.lib != l.lib {
         return Err("--offer is of another library than the account".into());
+    }
+    if a.has("shard") {
+        let (ls, shard) = shard_of(a, &mut node, net)?;
+        if x.shard != Some(shard.sid) || !under(&ls, &l) || !under(&ls, &ol) || shard.called != 0 {
+            return Err("REFUSED: the account is not of the shard --shard (its id in the account, and the id its output and the note's stand under), or the shard is called. Nothing is taken".into());
+        }
+    } else if a.has("shard-unchecked") {
+        println!("WARNING: the account's shard was NOT looked at (--shard-unchecked): an account under an id no registry of yours began is worth nothing");
+    } else {
+        return Err("REFUSED: give --shard FILE, the file of the shard the account is under (or --shard-unchecked, if you looked yourself): an account says its shard's id in its own state, and anyone writes one under an id of their own. Nothing is taken".into());
     }
     let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -518,6 +551,12 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
         };
         if x.shard != Some(shard.sid) || o.sid != shard.sid {
             println!("offer of the account {name}: of another shard than --shard");
+            continue;
+        }
+        // (An account says its shard's id in its own state, which anyone writes: the objects are the shard's where
+        // they stand under the id its file stands under. Review T20, Y5.)
+        if !under(&ls, al) || !under(&ls, ol) {
+            println!("offer of the account {name}: REFUSED: the account or the note is not under the id of the shard's file: no script of this shard's registry wrote it");
             continue;
         }
         if x.legs.iter().any(|l| l.market != m.id() || (l.dir != kpf_protocol::state::LONG && l.dir != kpf_protocol::state::SHORT)) {

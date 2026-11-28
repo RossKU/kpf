@@ -5212,7 +5212,9 @@ fn an_ended_option_leg_leaves_its_account_at_its_days_price() {
     signed("under a call, the leg that lost is ended after: what the shard owed the account pays first", &b, &w.keys);
     assert_eq!((dx2, ax2.a_margin, ax2.b_margin, ax2.legs.len(), cx2, nx2.owed, nx2.held), (-(5 * KAS1 - NOTE_MIN), NOTE_MIN, NOTE_MIN, 0, None, called.s.owed, called.s.held + 5 * KAS1 - NOTE_MIN));
     let (_, _, ay1, _, cy1) = called.s.day_end(&b5, &both.s, 1, both.value as i64, both.daa as i64).unwrap();
-    let (ny2, _, ay2, _, cy2) = { let (n1, b1x, _, _, _) = called.s.day_end(&b5, &both.s, 1, both.value as i64, both.daa as i64).unwrap(); n1.day_end(&b1x, &ay1, 0, NOTE_MIN, both.daa as i64).unwrap() };
+    // (Review T20, Y3: the leg that lost, first, takes no coin while the other is left: its 10 are owed, whole.)
+    assert_eq!((ay1.a_margin, ay1.b_margin), (5 * KAS1, 10 * KAS1));
+    let (ny2, _, ay2, _, cy2) = { let (n1, b1x, _, _, _) = called.s.day_end(&b5, &both.s, 1, both.value as i64, both.daa as i64).unwrap(); n1.day_end(&b1x, &ay1, 0, both.value as i64, both.daa as i64).unwrap() };
     assert_eq!((cy1, cy2, ay2.b_margin, ay2.legs.len(), ny2.owed, ny2.held), (None, None, NOTE_MIN, 0, called.s.owed, called.s.held + 5 * KAS1 - NOTE_MIN), "the other order leaves the same");
     // The written one: it lost 10, which its coins pay.
     let shard2 = nth(&sg, 0, next, 6_500);

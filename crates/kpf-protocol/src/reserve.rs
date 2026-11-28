@@ -907,9 +907,13 @@ impl Shard {
             back = need.min(credit);
             credit -= back;
             need -= back;
-            let pay = need.min((margin.min(value) - NOTE_MIN).max(0));
-            if pay + back < loss {
-                owes += loss - pay - back;
+            // (Under a call, while another ended option leg is left in the account, no coin is taken: what the leg
+            // lost is owed, whole, and set off against what the other gains, whichever leaves first. Review T20, Y3.)
+            let hold = self.called != 0 && others > 0;
+            let pay = if hold { 0 } else { need.min((margin.min(value) - NOTE_MIN).max(0)) };
+            let due = if hold { need + back } else { loss };
+            if pay + back < due {
+                owes += due - pay - back;
                 acct.b_min_counter = acct.b_min_counter.max(daa + a.t.late_daa + a.dispute_daa);
             }
             s.held += pay;
@@ -917,7 +921,8 @@ impl Shard {
             delta -= pay;
         }
         // (An account left with no leg pays what it holds above a note's least against what it owes: X10.)
-        if a.legs.len() == 1 && owes > 0 {
+        // (And under a call the last ended option leg of an account: what the legs before it lost was owed. Y3.)
+        if (a.legs.len() == 1 || (self.called != 0 && others == 0)) && owes > 0 {
             let r2 = (margin.min(value + delta) - NOTE_MIN).max(0).min(owes);
             owes -= r2;
             s.held += r2;
@@ -926,7 +931,8 @@ impl Shard {
         }
         s.owed = s.owed.checked_add(a1 - back).ok_or_else(beyond)?;
         // (The note of the rest where no other ended option leg is left; else it stays in the account.)
-        let noted = if others == 0 { std::mem::take(&mut credit) } else { 0 };
+        // (Only under a call does it stay: of a shard that is not called it is the note at once. Review T20, Y2.)
+        let noted = if others == 0 || self.called == 0 { std::mem::take(&mut credit) } else { 0 };
         acct.a_margin = margin;
         acct.b_margin = if credit > 0 { -credit } else { owes };
         let claim = (noted > 0).then_some(Claim { sid: self.sid, key: a.a_key, amount1: noted, paid1: 0, amount2: 0, paid2: 0 });

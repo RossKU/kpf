@@ -360,7 +360,8 @@ fn t19_x6_an_ended_leg_of_a_called_shard_is_paid_whole_ahead_of_the_calls_claims
 /// Turned round by review T20 (engine): closed as it was stated. The held leg first: no note, its 35 KAS are held
 /// in the account (its owed below nothing) and counted in what the shard owes; the outcome as it stood, a note of
 /// 35 to the key, is refused. Then the written leg: the 35 pay first, the coins 15, nothing is owed and the shard
-/// owes nothing more than before. What is left is T20's Y3: the other order leaves 0.2 KAS and a claim of 10.8.
+/// owes nothing more than before. The other order leaves the same since T20's second round (Y3); where the shard
+/// is not called and holds less than the gain, this finding stands again (T20, Y9).
 #[test]
 fn t19_x9_of_two_ended_legs_of_one_account_the_gain_is_noted_before_the_loss_is_owed() {
     let w = world();
@@ -391,11 +392,13 @@ fn t19_x9_of_two_ended_legs_of_one_account_the_gain_is_noted_before_the_loss_is_
     let (b, n2, _, a2, d2, c2) = day_end(&w.lib, &live(&base, n1), &bk1, &acct1, 0, &script, w.payer(&w.f, &f)).unwrap();
     signed("X9: the written call of the spread ended after", &b, &w.keys);
     assert_eq!((d2, a2.legs.len(), a2.a_margin, a2.b_margin, n2.owed - s5.owed, c2), (-15 * KAS1, 0, 11 * KAS1, 0, 0, None), "X9 is closed: the 35 KAS pay the loss first, the coins 15; the key is owed nothing and the account owes nothing");
-    // (The model.) The other order: the loss first, and the gain set off against what is owed. (T20, Y3: the user
-    // is then left 0.2 KAS of coins and a claim of 10.8 on the called shard, where the first order leaves 11 KAS.)
+    // (The model.) The other order: the loss first is owed whole and takes no coin while the other leg is left; the
+    // gain is set off and the last leg settles: the same 11 KAS of coins, no note. (T20, Y3, closed in its second
+    // round; the first round's fix left 0.2 KAS and a claim of 10.8 here.)
     let (m1, mb1, ma1, _, _) = s5.day_end(&b5, &acct.s, 1, acct.value as i64, acct.daa as i64).unwrap();
+    assert_eq!((ma1.a_margin, ma1.b_margin, m1.held - s5.held), (26 * KAS1, 50 * KAS1, 0));
     let (m2, _, ma2, _, mc) = m1.day_end(&mb1, &ma1, 0, ma1.a_margin, 6_600).unwrap();
-    assert_eq!((mc.map(|c| c.amount1), ma2.a_margin, ma2.b_margin, m2.owed - s5.owed), (Some(11 * KAS1 - NOTE_MIN), NOTE_MIN, 0, 11 * KAS1 - NOTE_MIN), "the other order: a note of 10.8 KAS");
+    assert_eq!((mc.map(|c| c.amount1), ma2.a_margin, ma2.b_margin, m2.owed - s5.owed, m2.held - s5.held), (None, 11 * KAS1, 0, 0, 15 * KAS1), "the other order leaves the same");
 }
 
 /// X7, open (engine). The call's time is 6,390, the option's day 6,400: the day falls in the call. The call's price

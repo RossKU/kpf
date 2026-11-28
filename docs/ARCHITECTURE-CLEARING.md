@@ -2081,6 +2081,11 @@ Three entries of one script:
   offer to take (coins waiting for an account of a description) would need a script that reads the account's
   legs against the description: not built; a user that finds no offer asks for one (the first form).
 - **Whole accounts** (15.3): no part of an offer is taken.
+- **A note is of a state, not of an output** (review T20, Y6): two accounts of one user that are the same in
+  everything (stock of round sizes, opened and offered alike) are one to a note, and the note of the one takes
+  the other at its price. Whoever offers such accounts gives them a sompi's difference in coins.
+- **The price is paid at the account's place from the end** (the last output less four for each input before the
+  account's: Y1), as every script of the family pays: one output is no two payments.
 - **An Executor** values each offered account at its own price and takes what is offered below it, to a limit
   it must be given (`--take-max`, as in the position family: no script holds an Executor to anything). Built as
   one round over a folder of files (`exec-offers`): futures legs of one market, the best offer of the round,
@@ -5664,8 +5669,22 @@ the engine (`an_account_is_offered_and_taken_or_its_offer_is_spent`): what each 
 At the command line: **`acct-offer`**, **`offer-take`**, **`offer-off`**, and **`exec-offers`**, an Executor's
 round over a folder (a limit must be given; an account of a long of ten from 10 with 25 KAS of coins is worth 25
 at 10 and 5 at 8; offered for 7 it is taken at 10, not at 8, not above the limit, and not under a shard a call is
-due on). **Read by no reviewer**: 15.13 says what one should try. **What step E leaves**: the Executor's loop over
-the chain; the position family's scripts are still in the library (W1).
+due on). **What step E leaves**: the Executor's loop over the chain; the position family's scripts are still in
+the library (W1).
+
+**Review T20** (`docs/audit/REVIEW-T20-offer-and-step-E.md`; 28 November 2026): the order as an object, X9 and
+X10 of T19, and the command line's money paths. X9 and X10 are closed as stated (the reviewer's two tests turned
+round). Seven findings, and what was done (`s581`, `s582`; the fixes read by the reviewer in its second round):
+
+| | Severity | What | Done |
+|---|---|---|---|
+| Y1 | High, across two registries | `KpfTOffer.take` paid "the last output" wherever its account stood: one output was its payment and another script's to the same key | it pays at the place of its account from the end (`- 4 * j`), as every script |
+| Y2 | Medium | what an ended leg gained and the shard did not pay was held in the account (X9) of a shard that is not called as well: a later call of a time before the other leg's day left the account to no script | held only under a call; of a shard that is not called it is the note of the rest at once |
+| Y3 | Low to medium | under a call the order of two ended legs still decided between coins and a claim at a share | under a call, while another ended option leg is left, a leg that lost takes no coin: what it lost is owed, whole, and set off against what the other gains; the last pays what is owed out of the coins |
+| Y4 | Medium | the least a covered account's file must hold counted what it owes as coins: no command took an account that owes | its coins |
+| Y5 | High for whoever runs the round | `exec-offers` and `offer-take` held an account to its shard only by the id its own state says | both hold the account and the note to the id the shard's file stands under; `offer-take` asks for the shard's file |
+| Y6 | Low | a note is of a state, not of an output: two accounts of one user in one state are one to a note, and the note of the one takes the other | not changed: a script does not know the output it writes. Whoever offers twins gives them a sompi's difference; said in 15.13 |
+| Y7 | Low | the accounts' `cosign` said "yours" of accounts alone | of every kind that says a key |
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
