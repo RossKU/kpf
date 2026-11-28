@@ -552,3 +552,65 @@ fn a_shard_with_an_option_is_called_and_stepped_at_the_command_line() {
     assert!(out.contains("the called shard pays 49.9 KAS of the claim: it is not whole, and goes on"), "{out}");
     assert!(read(&h.obj(&format!("{outd}/dry-run"), "claim", 34_410))["clearing"].as_str().is_some());
 }
+
+/// Step E5, the first part: an account changes hands at the command line (docs 15). Two accounts of one user are
+/// joined; the joined account is handed to another key, the taker signing first and the user on its own machine
+/// (`--partial`, `cosign`); and handed back with both keys at hand. Nothing is stated and nothing waits.
+#[test]
+fn an_account_is_joined_and_handed_over_at_the_command_line() {
+    let mut h = H::new("pass");
+    let funder = h.key("funder");
+    let (me, you, exec, watch) = (h.key("me"), h.key("you"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "3"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let mut open = |h: &mut H, anchor: &str| -> String {
+        let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", anchor, "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+        h.obj(&d, "covered account", 33_110)
+    };
+    let (first0, second) = (open(&mut h, &anchors[1]), open(&mut h, &anchors[2]));
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_b000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry");
+    h.ok(&["acct-enter", "--account", &first0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let first = h.obj(&d, "covered account", 33_310);
+    // The two accounts of the one user become one: the leg of the first, the coins of both.
+    let (d, out) = h.build(&me, &["acct-join", "--account", &first, "--with", &second, "--shard", &shard1, "--script", &script(&h, "KpfTJoinC"), "--daa", "41000"]);
+    assert!(out.contains("joined: one account of 1 leg(s)"), "{out}");
+    let joined = h.obj(&d, "covered account", 41_010);
+    assert!(h.ok(&["acct-show", "--object", &joined]).contains("45 KAS"));
+    // It is handed to another key for 3 KAS: the taker signs first, and the user on its own machine.
+    let (part, outd) = (h.p("pass.partial.json"), h.p("out-pass"));
+    let out = h.ok(&["acct-pass", "--account", &joined, "--to", &you, "--paid", "3", "--script", &script(&h, "KpfTPass"), "--partial", &part, "--key", &you, "--funder", &you, "--funding", &coin(&h, "pass", 50_000), "--out-dir", &outd]);
+    assert!(out.matches("WAITS FOR THE SIGNATURE OF").count() == 1 && !out.contains("LEFT TO SIGN"), "{out}");
+    let err = h.fail(&["cosign", "--tx", &part, "--lib", &genesis, "--key", &watch, "--inputs-unchecked", "--out-dir", &outd]);
+    assert!(err.contains("nothing in this transaction waits for a key given"), "{err}");
+    let out = h.ok(&["cosign", "--tx", &part, "--lib", &genesis, "--key", &me, "--inputs-unchecked", "--out-dir", &outd]);
+    assert!(out.contains("YOU SIGN THIS") && out.contains("you put in 0 KAS and are paid 3 KAS"), "{out}");
+    let handed = h.obj(&format!("{outd}/dry-run"), "covered account", 50_010);
+    // The taker has it, as it was: it hands it back, both keys at hand.
+    let outd = h.p("out-back");
+    let out = h.ok(&["acct-pass", "--account", &handed, "--to", &me, "--script", &script(&h, "KpfTPass"), "--key", &you, "--funder", &me, "--funding", &coin(&h, "back", 60_000), "--out-dir", &outd]);
+    assert!(out.contains("not submitted"), "{out}");
+    let back = h.obj(&format!("{outd}/dry-run"), "covered account", 60_010);
+    assert!(h.ok(&["acct-show", "--object", &back]).contains("45 KAS"));
+    // A key that is not its user's hands nothing over.
+    h.fail(&["acct-pass", "--account", &back, "--to", &watch, "--script", &script(&h, "KpfTPass"), "--key", &you, "--funder", &watch, "--funding", &coin(&h, "not", 70_000), "--out-dir", &h.p("out-not")]);
+}

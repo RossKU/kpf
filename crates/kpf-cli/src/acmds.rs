@@ -129,11 +129,18 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     if a.has("no-save") {
         return r;
     }
-    let dir = out_dir(a, !(submit && r.is_ok()));
-    let tag: String = sg.tx.id().to_string().chars().take(8).collect();
+    asave(a, &sg.tx, !(submit && r.is_ok()), net, lib, objs, scripts, books)?;
+    r
+}
+
+/// The files of what the transaction `tx` made (under `dry-run/` where `dry`): see `adone`.
+#[allow(clippy::too_many_arguments)]
+fn asave(a: &Args, tx: &kaspa_consensus_core::tx::Transaction, dry: bool, net: Network, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str], books: Option<&Books>) -> R<()> {
+    let dir = out_dir(a, dry);
+    let tag: String = tx.id().to_string().chars().take(8).collect();
     let mut made = vec![];
     let mut used = vec![];
-    for (i, o) in sg.tx.outputs.iter().enumerate() {
+    for (i, o) in tx.outputs.iter().enumerate() {
         let spk = &o.script_public_key;
         if let Some(n) = scripts.iter().find(|n| tb::script_spk(n).ok().as_ref() == Some(spk)) {
             made.push(Made::Script(i, n));
@@ -142,7 +149,7 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
         } else if let Some(k) = (0..objs.len()).find(|k| !used.contains(k) && tb::hash_spk(lib, &objs[*k].hash()) == *spk) {
             used.push(k);
             let obj = &objs[k];
-            let mut v = file_of(sg.tx.id(), None, &sg.tx, i, pinned::kit().object(lib, &obj.hash()), net);
+            let mut v = file_of(tx.id(), None, &tx, i, pinned::kit().object(lib, &obj.hash()), net);
             v["kind"] = Value::from(obj.kind());
             v["clearing"] = Value::from(to_hex(&obj.encode()));
             v["library"] = Value::from(to_hex(lib));
@@ -158,11 +165,256 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
             println!("written: {}", p.display());
         }
     }
-    write_made(&sg.tx, &made, lib, net, &dir)?;
+    write_made(&tx, &made, lib, net, &dir)?;
     if let Some(k) = (0..objs.len()).find(|k| !used.contains(k)) {
         println!("NOTE: no output of the transaction is the {} this command expected: no file of it is written", objs[k].kind());
     }
+    Ok(())
+}
+
+/// The format of a partly signed transaction of an account (`--partial FILE`; `cosign` reads it).
+pub const ACCOUNT_PARTIAL: &str = "kpf-account-partial/1";
+
+/// `adone` for a transaction that two users sign, which `--partial FILE` writes signed by the keys at hand only:
+/// the other signs it on its own machine (`cosign`). `mk` builds the transaction with the keys it is given; `spent`
+/// are the states of the objects it spends, which go into the file with those it makes: the co-signer's tool
+/// holds each to the script of its input or output.
+#[allow(clippy::too_many_arguments)]
+fn adone_by(a: &Args, title: &str, mk: &dyn Fn(tb::Swap) -> R<OBuilt>, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str], spent: &[AObj]) -> R<()> {
+    let b = mk(&|k| k)?;
+    let Some(path) = a.get("partial") else { return adone(a, title, &b, keys, net, node, lib, objs, scripts) };
+    if a.has("submit") {
+        return Err("--partial writes a transaction for its co-signer: it is not submitted here (drop --submit)".into());
+    }
+    let (part, size) = tb::sign_apart(&|f| mk(f).map_err(kpf_protocol::Error::Invalid), keys).map_err(e)?;
+    println!("== {title} (partly signed)");
+    println!("txid {}  bytes {size} when whole", part.tx.id());
+    for (i, l) in part.input_labels.iter().enumerate() {
+        let left = part.open.iter().find(|(j, _)| *j == i).map(|(_, k)| format!("   LEFT TO SIGN: {}", p2pk_address(k, net))).unwrap_or_default();
+        println!("  in  {i}: {l} {} KAS{left}", fmt_kas(part.entries[i].amount as i128));
+        for (_, _, k) in part.open_sigs.iter().filter(|(j, _, _)| *j == i) {
+            println!("         WAITS FOR THE SIGNATURE OF {}", p2pk_address(k, net));
+        }
+    }
+    for (i, l) in part.output_labels.iter().enumerate() {
+        println!("  out {i}: {l} {} KAS", fmt_kas(part.tx.outputs[i].value as i128));
+    }
+    let v = serde_json::json!({
+        "format": ACCOUNT_PARTIAL,
+        "title": title,
+        "network": net.name(),
+        "library": to_hex(lib),
+        "partial": serde_json::to_value(&part).map_err(e)?,
+        "states": spent.iter().chain(objs).map(|o| to_hex(&o.encode())).collect::<Vec<_>>(),
+    });
+    write_json(std::path::Path::new(path), &v)?;
+    println!("written: {path}");
+    println!("the signatures of the keys given here are in it, and hold only for this transaction. Give the file to whoever must still sign, who reads what it does and signs: `kpf cosign --tx {path} --lib GENESIS-tx.json --key KEY --node URL --submit` (the files of what it makes are written there)");
+    println!("NOTE: whoever holds the file with the last signature sends it when it likes, for as long as every input is unspent: a transaction has no last day. To take your signature back, spend one of its inputs before it is sent: a coin of yours among them");
+    Ok(())
+}
+
+/// `cosign` for a transaction of an account that `--partial` wrote: whoever must still sign reads what it does,
+/// signs, and (when nothing is left open) sends it. What is printed is read from the transaction: every input and
+/// output is a plain coin, a script of the library, or an object whose state the file gives and whose script that
+/// state makes; anything else is refused. The inputs are looked up at the node: a signature covers the inputs'
+/// outpoints and not what the file says they are.
+pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "shard"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let path = a.need("tx")?;
+    if v["network"].as_str() != Some(net.name()) {
+        return Err(format!("{path} is for the network {}, not {}", v["network"], net.name()));
+    }
+    let lib = lib_of(a)?;
+    if v["library"].as_str() != Some(to_hex(&lib).as_str()) {
+        return Err(format!("REFUSED: {path} is of the library {}, not the one --lib names. Nothing was signed", v["library"]));
+    }
+    let part: kpf_protocol::oracle_build::OPartial = serde_json::from_value(v["partial"].clone()).map_err(|x| format!("{path}: {x}"))?;
+    part.check_signed().map_err(|x| format!("REFUSED: {x}"))?;
+    let keys = crate::keys::keyset(&a.all("key"))?;
+    let pool = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| AObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<AObj>>>()).unwrap_or(Ok(vec![]))?;
+    let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pinned::SCRIPTS.iter().copied().find(|n| tb::script_spk(n).ok().as_ref() == Some(spk));
+    let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| tb::hash_spk(&lib, &o.hash()) == *spk);
+    let yours = |o: &AObj| {
+        if let AObj::Account(x) = o {
+            println!("       {}", if keys.has(&x.a_key) { "its user's key is YOURS" } else { "its user's key is not yours" });
+        }
+    };
+    println!("== cosign (the writer calls it {:?}; what follows is read from the transaction)", v["title"].as_str().unwrap_or(""));
+    if part.tx.inputs.len() != part.entries.len() {
+        return Err("REFUSED: the file's inputs and their UTXO entries do not match".into());
+    }
+    let (mut put_in, mut back) = (0u64, 0u64);
+    let (mut ids, mut in_labels, mut out_labels) = (vec![], vec![], vec![]);
+    for (i, en) in part.entries.iter().enumerate() {
+        let spk = &en.script_public_key;
+        let (open, waits) = (part.open.iter().any(|(j, _)| *j == i), part.open_sigs.iter().any(|(j, _, _)| *j == i));
+        if let Some(k) = kpf_protocol::tx::p2pk_key(spk) {
+            if en.covenant_id.is_some() || waits {
+                return Err(format!("REFUSED: input {i} is a plain coin the file puts under a covenant id, or lists among the signatures a script waits for. Nothing was signed"));
+            }
+            let mine = keys.has(&k);
+            if mine {
+                put_in += en.amount;
+            }
+            println!("  in  {i}: {} KAS of {}{}", fmt_kas(en.amount as i128), p2pk_address(&k, net), match (open, mine) { (true, true) => "   YOU SIGN THIS", (true, false) => "   left to its owner", (false, true) => "   (yours)", _ => "" });
+            in_labels.push(if mine { "yours".to_string() } else { "another's coin".to_string() });
+            continue;
+        }
+        if open {
+            return Err(format!("REFUSED: input {i} is left to a key and is not a plain coin of it. Nothing was signed"));
+        }
+        if let Some(name) = script_at(spk) {
+            if en.covenant_id.map(|c| c.as_bytes()) != Some(lib) {
+                return Err(format!("REFUSED: input {i} has the script {name} and is not under the library's id. Nothing was signed"));
+            }
+            println!("  in  {i}: the script {name} of the library, holding {} KAS", fmt_kas(en.amount as i128));
+            for (_, _, k) in part.open_sigs.iter().filter(|(j, _, _)| *j == i) {
+                println!("         it waits for the signature of {}{}", p2pk_address(k, net), if keys.has(k) { "   YOU SIGN THIS" } else { "" });
+            }
+            in_labels.push(format!("script {name}"));
+            continue;
+        }
+        let Some(o) = object_at(spk) else {
+            return Err(format!("REFUSED: input {i} is neither a plain coin, a script of the library, nor an object whose state the file gives. Nothing was signed"));
+        };
+        let Some(id) = en.covenant_id.filter(|_| !waits) else { return Err(format!("REFUSED: input {i} is a {} under no covenant id, or the file says it waits for a signature. Nothing was signed", o.kind())) };
+        ids.push(id);
+        println!("  in  {i}: {} KAS in an object under the id {id}:", fmt_kas(en.amount as i128));
+        show(o, net);
+        yours(o);
+        in_labels.push(o.kind().to_string());
+    }
+    match &mut node {
+        Some(n) => {
+            let mut addrs: Vec<String> = part.entries.iter().filter_map(|en| kpf_protocol::network::spk_address(&en.script_public_key, net)).collect();
+            addrs.sort();
+            addrs.dedup();
+            let list = n.utxos(&addrs)?;
+            for (i, en) in part.entries.iter().enumerate() {
+                let op = part.tx.inputs[i].previous_outpoint;
+                let Some(u) = list.iter().find(|u| u.op == op && u.spk.as_ref() == Some(&en.script_public_key)) else {
+                    return Err(format!("REFUSED: input {i} ({}:{}) is not at the node with the script the file gives it (spent, not yet in a block, or something else than the file says). Nothing was signed", op.transaction_id, op.index));
+                };
+                if u.amount != en.amount || u.covenant_id != en.covenant_id {
+                    return Err(format!("REFUSED: input {i} is not at the node what the file says it is (its value or its covenant id). Nothing was signed"));
+                }
+            }
+            println!("at the node: every input is there as the file says");
+        }
+        None if a.has("inputs-unchecked") => println!("WARNING: the inputs were NOT looked up (--inputs-unchecked). A signature holds for the outpoints, whatever they hold: if one is not the object shown above, you sign for what it is"),
+        None => return Err("REFUSED: the inputs must be looked up at the node (--node URL): a signature holds for the outpoints, whatever they hold. Or --inputs-unchecked, if you know each outpoint. Nothing was signed".into()),
+    }
+    let (mut objs, mut names): (Vec<AObj>, Vec<&'static str>) = (vec![], vec![]);
+    for (i, o) in part.tx.outputs.iter().enumerate() {
+        let spk = &o.script_public_key;
+        if let Some(k) = kpf_protocol::tx::p2pk_key(spk) {
+            if o.covenant.is_some() {
+                return Err(format!("REFUSED: output {i} is a plain output under a covenant id. Nothing was signed"));
+            }
+            if keys.has(&k) {
+                back += o.value;
+            }
+            println!("  out {i}: {} KAS to {}{}", fmt_kas(o.value as i128), p2pk_address(&k, net), if keys.has(&k) { "   (you)" } else { "" });
+            out_labels.push(if keys.has(&k) { "to you".to_string() } else { "to another address".to_string() });
+            continue;
+        }
+        if let Some(name) = script_at(spk) {
+            if part.bound(i).map(|c| c.as_bytes()) != Some(lib) {
+                return Err(format!("REFUSED: output {i} has the script {name} and does not go on under the library's id. Nothing was signed"));
+            }
+            println!("  out {i}: the script {name} goes on, holding {} KAS", fmt_kas(o.value as i128));
+            names.push(name);
+            out_labels.push(format!("script {name}"));
+            continue;
+        }
+        let Some(obj) = object_at(spk) else {
+            return Err(format!("REFUSED: output {i} ({} KAS) is neither a plain output, a script of the library, nor an object whose state the file gives: what is put there may never come out. Nothing was signed", fmt_kas(o.value as i128)));
+        };
+        if !part.bound(i).is_some_and(|c| ids.contains(&c)) {
+            return Err(format!("REFUSED: output {i} is a {} that is not under the id of an object spent: no script of the family spends it. Nothing was signed", obj.kind()));
+        }
+        if (o.value as i64) < obj.least_value() {
+            return Err(format!("REFUSED: output {i} is a {} that holds {} KAS and whose state says at least {}. Nothing was signed", obj.kind(), fmt_kas(o.value as i128), fmt_kas(obj.least_value() as i128)));
+        }
+        println!("  out {i}: {} KAS in an object:", fmt_kas(o.value as i128));
+        show(obj, net);
+        yours(obj);
+        objs.push(obj.clone());
+        out_labels.push(obj.kind().to_string());
+    }
+    println!("in plain coins you put in {} KAS and are paid {} KAS; what you hold in the objects is shown above, before and after", fmt_kas(put_in as i128), fmt_kas(back as i128));
+    if !(part.open.iter().any(|(_, k)| keys.has(k)) || part.open_sigs.iter().any(|(_, _, k)| keys.has(k))) {
+        return Err("nothing in this transaction waits for a key given with --key: nothing was signed".into());
+    }
+    let more = part.sign_more(&keys).map_err(e)?;
+    if !more.open.is_empty() || !more.open_sigs.is_empty() {
+        let left: Vec<String> = more.open.iter().map(|(_, k)| *k).chain(more.open_sigs.iter().map(|(_, _, k)| *k)).map(|k| p2pk_address(&k, net)).collect();
+        if a.has("submit") {
+            return Err(format!("signatures are still missing ({}): not sent. Drop --submit and give --out FILE for the file to pass on", left.join(", ")));
+        }
+        let out = a.get("out").ok_or_else(|| format!("signatures are still missing ({}): give --out FILE for the file to pass on", left.join(", ")))?;
+        let mut w = v.clone();
+        w["partial"] = serde_json::to_value(&more).map_err(e)?;
+        write_json(std::path::Path::new(out), &w)?;
+        println!("signed, and still to be signed by {}: written to {out}", left.join(", "));
+        return Ok(());
+    }
+    let mut sg = more.finished().map_err(e)?;
+    (sg.input_labels, sg.output_labels) = (in_labels, out_labels);
+    let submit = a.has("submit");
+    let r = finish_signed(a, "cosign", &sg, net, &mut node, submit);
+    if !a.has("no-save") && r.is_ok() {
+        asave(a, &sg.tx, !submit, net, &lib, &objs, &names, None)?;
+    }
     r
+}
+
+/// `acct-pass`: the user of the covered account `--account` hands its side to the key `--to` (docs 15.1): the legs
+/// stay at their entries, the coins stay, the shard is not shown, and nothing waits. The taker (the funder) pays
+/// the user `--paid` KAS in the same transaction, which both sign: here (`--key` the other's), or the taker first
+/// (`--partial FILE`, with its own key as `--key` and as `--funder`) and the user on its own machine (`kpf cosign
+/// --tx FILE`: whoever signs last lands it, docs 15.1). The funder's first coin, or the
+/// account's output, landed at or after the time before which nothing is done on the account at will.
+pub fn pass_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "to", "paid", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let to = crate::keys::party(a.need("to")?, net)?;
+    let paid = price_or(a, "paid", 0)?;
+    let s = script_of(a, &l.lib, "KpfTPass", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (v, r) = (alive(&l, x.clone(), false)?, rate(a)?);
+    let next = x.passed(to, v.daa as i64).map_err(e)?;
+    let mk = |f: tb::Swap| tb::account_pass(&l.lib, &OLive { s: Account { a_key: f(x.a_key), ..x.clone() }, ..v }, &s, f(to), paid, Payer { funds: &tb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e);
+    println!("handed to {}: its legs and its coins as they are; the taker pays its user {} KAS", p2pk_address(&to, net), fmt_kas(paid as i128));
+    show(&AObj::Account(next.clone()), net);
+    adone_by(a, "acct-pass", &mk, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTPass"], &[AObj::Account(x.clone())])
+}
+
+/// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
+/// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
+/// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.
+pub fn join_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "with", "shard", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let l2 = aload(a, "with", &mut node, net)?;
+    let AObj::Account(y) = l2.obj.clone() else { return Err(format!("--with is a {}, not an account", l2.obj.kind())) };
+    let (ls, shard) = shard_of(a, &mut node, net)?;
+    if l.lib != l2.lib || l.lib != ls.lib {
+        return Err("the two accounts and the shard are not of one library".into());
+    }
+    let s = script_of(a, &l.lib, "KpfTJoinC", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next) = tb::account_join(&l.lib, &alive(&l, x, false)?, &alive(&l2, y, false)?, &alive(&ls, shard, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("joined: one account of {} leg(s)", next.legs.len());
+    show(&AObj::Account(next.clone()), net);
+    adone(a, "acct-join", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Shard(shard)], &["KpfTJoinC"])
 }
 
 /// Prices as a statement gives them: `--prices 10,10.5`, one a leg (or a row), in KAS.

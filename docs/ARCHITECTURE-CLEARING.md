@@ -5598,6 +5598,17 @@ its note applied to the tree and its claim of 90 paid 49.9. **Not at the command
 a call (`KpfTCallEnter`), a note no row takes (`KpfTLeftVoid`, `KpfTLeftVoidD`), a mark's note, and the answer
 of a dated row of a draw's or a call's trace (`KpfTShardRowD`).
 
+**Step E5, the first part: an account changes hands at the command line** (`s569`, `s570`; 841 tests passed, none
+failed, two set aside). **`acct-pass`** hands a covered account to another key (`KpfTPass`, section 15.1) for
+what the taker pays in the same transaction: both keys at hand, or the taker first (`--partial FILE`, its own
+key as `--key` and as `--funder`) and the user by **`cosign`**, which reads a partly signed transaction of an
+account (format `kpf-account-partial/1`: every input and output is a plain coin, a script of the library or an
+object whose state the file gives; the inputs are looked up at the node) and writes the files of what it makes.
+**`acct-join`** makes two accounts of one user under one shard one (`KpfTJoinC`, 15.2). At the command line: two
+accounts joined (a leg, 45 KAS), the joined one handed over for 3 KAS by a partial file and a co-signature (a key
+it does not wait for signs nothing), and handed back. **This is 15.3's first form of an order**: an offer to take
+is a partly signed hand-over. An order as an object is 15.13.
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts

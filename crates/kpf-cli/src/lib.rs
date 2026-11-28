@@ -508,6 +508,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         // A partly signed transaction of the thin family is read by its own `cosign`; of the earlier ones, by theirs.
         "cosign" => match a.get("tx").map(files::read_json) {
             Some(Ok(v)) if v["format"].as_str() == Some(tcmds::THIN_PARTIAL) => tcmds::cosign_cmd(&a, &v),
+            Some(Ok(v)) if v["format"].as_str() == Some(acmds::ACCOUNT_PARTIAL) => acmds::cosign_cmd(&a, &v),
             _ => ocmds::cosign_cmd(&a),
         },
         "lib-status" => tcmds::lib_status_cmd(&a),
@@ -535,6 +536,8 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "shard-call" => acmds::shard_call_cmd(&a),
         "shard-call-end" => acmds::shard_call_end_cmd(&a),
         "acct-call-step" => acmds::call_step_cmd(&a),
+        "acct-pass" => acmds::pass_cmd(&a),
+        "acct-join" => acmds::join_cmd(&a),
         "acct-open" => acmds::open_cmd(&a),
         "acct-add" => acmds::add_cmd(&a),
         "acct-take" => acmds::take_cmd(&a),
