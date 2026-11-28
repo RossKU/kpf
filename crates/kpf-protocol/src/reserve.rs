@@ -858,6 +858,8 @@ impl Shard {
         let now = if self.called != 0 { self.called } else { daa };
         let live = a.legs.iter().enumerate().filter(|(i, x)| *i != k && x.dir != crate::covered::DIR_SPOT && !crate::crow::option_of(x).is_some_and(|y| y.day <= now)).count();
         let others = a.legs.iter().enumerate().filter(|(i, x)| *i != k && crate::crow::option_of(x).is_some_and(|y| y.day <= now)).count();
+        // (The other ended option legs whose day is less than a lateness old: review T20, Y13.)
+        let fresh = a.legs.iter().enumerate().filter(|(i, x)| *i != k && crate::crow::option_of(x).is_some_and(|y| y.day <= now && y.day.saturating_add(a.t.late_daa) > now)).count();
         if self.called != 0 && (o.day > self.called || live != 0) {
             return no("under a call: a leg of a day after the call's time is stepped, and an account is stepped before its ended legs leave");
         }
@@ -898,17 +900,18 @@ impl Shard {
             if a1 > 0 && live != 0 {
                 return no("the shard does not pay what the leg gained, and the account has a leg that may lose: the rest would leave it");
             }
-            // (Of a shard that is not called the rest is a note at once: not while another ended option leg is
-            // left, which may lose. Review T20, Y9.)
-            if a1 > 0 && self.called == 0 && others > 0 {
-                return no("the shard does not hold what the leg gained, and another ended option leg is left in the account: that one leaves first, or the shard is added to, or called");
+            // (Of a shard that is not called it is held in the account, while another ended option leg is left,
+            // only where each such leg's day is a lateness old: a call that lands later is of a time at or after
+            // their days. The leg waits a lateness at the most. Review T20, Y2, Y9, Y13.)
+            if a1 > 0 && self.called == 0 && others > 0 && fresh > 0 {
+                return no("the shard does not hold what the leg gained, and another ended option leg of the account ended less than a lateness ago: a lateness after its day, or that one first");
             }
             s.held -= paid;
             margin += paid;
             delta += paid;
             credit += a1;
         } else {
-            let (mut need, loss) = (-net, (-d).max(0));
+            let mut need = -net;
             back = need.min(credit);
             credit -= back;
             need -= back;
@@ -916,8 +919,8 @@ impl Shard {
             // lost is owed, whole, and set off against what the other gains, whichever leaves first. Review T20, Y3.)
             let hold = self.called != 0 && others > 0;
             let pay = if hold { 0 } else { need.min((margin.min(value) - NOTE_MIN).max(0)) };
-            // (Under a call it is owed whole, its premium as well, whichever leg is the last: Y8.)
-            let due = if self.called != 0 { need + back } else { loss };
+            // (It is owed whole, its premium as well, called or not, whichever leg is the last: Y8, Y12.)
+            let due = need + back;
             if pay + back < due {
                 owes += due - pay - back;
                 acct.b_min_counter = acct.b_min_counter.max(daa + a.t.late_daa + a.dispute_daa);
@@ -939,8 +942,7 @@ impl Shard {
         }
         s.owed = s.owed.checked_add(a1 - back).ok_or_else(beyond)?;
         // (The note of the rest where no other ended option leg is left; else it stays in the account.)
-        // (Only under a call does it stay: of a shard that is not called it is the note at once. Review T20, Y2.)
-        let noted = if others == 0 || self.called == 0 { std::mem::take(&mut credit) } else { 0 };
+        let noted = if others == 0 { std::mem::take(&mut credit) } else { 0 };
         acct.a_margin = margin;
         acct.b_margin = if credit > 0 { -credit } else { owes };
         let claim = (noted > 0).then_some(Claim { sid: self.sid, key: a.a_key, amount1: noted, paid1: 0, amount2: 0, paid2: 0 });

@@ -221,6 +221,9 @@ contract KpfTDayLeg(int init_version) {
         if (called == 0) { now = OpTxInputDaaScore(n); }
         int live = 0;
         int others = 0;
+        // (The other ended option legs whose day is less than a lateness old: T20, Y13.)
+        int fresh = 0;
+        int lateA = int(byte[8](byte[](amoving).slice(94, 102)));
         byte[32] g = byte[32](z32);
         byte[32] g2 = byte[32](z32);
         for (i, 0, 6, 6) {
@@ -235,6 +238,7 @@ contract KpfTDayLeg(int init_version) {
                     if (di >= 3 && di <= 6 && int(byte[8](li.slice(42, 50))) <= now) {
                         st = 1;
                         others = others + 1;
+                        if (int(byte[8](li.slice(42, 50))) + lateA > now) { fresh = fresh + 1; }
                     }
                     if (st == 0) { live = live + 1; }
                 }
@@ -334,9 +338,11 @@ contract KpfTDayLeg(int init_version) {
             a1 = net - paid;
             if (a1 > 0) {
                 require(live == 0);
-                // (Of a shard that is not called the rest is a note at once: not while another ended option leg
-                // is left, which may lose. The leg waits for it, for the shard's coins, or for a call. T20, Y9.)
-                if (called == 0) { require(others == 0); }
+                // (Of a shard that is not called it is held in the account, while another ended option leg is
+                // left, only where each such leg's day is a lateness old: a call that lands later is of a time at
+                // or after their days, and they are ended under it too. The leg waits a lateness at the most.
+                // T20, Y2, Y9, Y13.)
+                if (called == 0 && others > 0) { require(fresh == 0); }
             }
             held = held - paid;
             vs = vs - paid;
@@ -345,8 +351,6 @@ contract KpfTDayLeg(int init_version) {
             credit = credit + a1;
         } else {
             int need = 0 - net;
-            int loss = 0;
-            if (d < 0) { loss = 0 - d; }
             // What the shard owes the account pays first.
             back = need;
             if (back > credit) { back = credit; }
@@ -360,12 +364,9 @@ contract KpfTDayLeg(int init_version) {
             if (pay > room) { pay = room; }
             // (Under a call, while another ended option leg is left in the account, no coin is taken: what the leg
             // lost is owed, whole, and set off against what the other gains, whichever leaves first. Review T20, Y3.)
-            // Under a call it is owed whole, its premium as well, whichever leg is the last (Y8).
-            int due = loss;
-            if (called != 0) {
-                due = need + back;
-                if (others > 0) { pay = 0; }
-            }
+            // It is owed whole, its premium as well, called or not, whichever leg is the last (Y8, Y12).
+            int due = need + back;
+            if (called != 0 && others > 0) { pay = 0; }
             if (pay + back < due) {
                 owes = owes + due - pay - back;
                 int grace = OpTxInputDaaScore(n) + int(byte[8](am.slice(94, 102))) + int(byte[8](am.slice(103, 111)));
@@ -400,13 +401,8 @@ contract KpfTDayLeg(int init_version) {
         }
         // What the shard owes the account: the note of the rest where no other ended option leg is left in it;
         // else it stays in the account, written below nothing where what it owes is written.
-        // (Only under a call does it stay: of a shard that is not called it is the note at once, and no account
-        // of such a shard is written with what it is owed. Review T20, Y2.)
         int noted = 0;
-        int out = 0;
-        if (others == 0) { out = 1; }
-        if (called == 0) { out = 1; }
-        if (out == 1) {
+        if (others == 0) {
             noted = credit;
             credit = 0;
         }

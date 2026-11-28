@@ -2201,8 +2201,11 @@ merge between a statement and its end; the shard's `basis` after every leg of a 
   template: a loop over the chain needs the states, which the files carry today (whoever offers gives the file).
   The form that publishes a state in its transaction is the next step after this.
 
-**The order of building**: 15.14 (script, model, builders, command line), 15.16's `book`, 15.15, then `buy` and
-`sell`. One review of this paper first.
+**The order of building** (decided with the user on 28 November 2026: the basic orders first, every kind of
+order after): 15.14 (script, model, builders, command line), 15.16's `book`, then `buy` and `sell` over accounts
+of one leg (a position is then a bundle of accounts of round sizes: what one gains is no margin of another).
+**After**: 15.15; a part of an account; orders with a condition (a stop, a limit that takes or dies); the loop
+over the chain. One review of 15.14 as built, with what review T20 left unread.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
@@ -5799,6 +5802,24 @@ round). Seven findings, and what was done (`s581`, `s582`; the fixes read by the
 
 (With Y3: the last ended leg under a call, of an account that goes on with other legs, leaves it a KAS, as a
 call's step does, and not a note's least.)
+
+**The third round** closed Y8, Y9 and Y10 and found two more, which `s587` answers with **one rule in the place
+of Y2's and Y9's** (the reviewer's two tests of them are set aside, `s588`: the rule is read by no reviewer; 856
+tests passed, none failed, two set aside):
+
+| | Severity | What | Done |
+|---|---|---|---|
+| Y12 | Low (older than T20) | of a shard that is not called a leg owed what it lost and never its premium: the order decided what the coins paid first | what a leg owes is owed whole, its premium as well, called or not |
+| Y13 | Medium (nothing lost; held) | Y9's wait was not always ended: two legs that both gained, a shard short of coins and no call due | below |
+
+**What an ended leg gained and its shard did not pay, as it is now.** It is held in the account (what the account
+owes written below nothing) while another ended option leg is left in it, called or not, and the last such leg
+writes the note of the rest (X9, as first built). Of a shard that is **not called** it is held only where every
+other ended option leg's day is **a lateness old**: a call that lands after is of a time at or after those days
+(a statement lands within a lateness of its time, or anyone ends it), so that those legs are ended under it too
+and none is left to a step, which an account that is owed refuses (Y2). Before that the leg waits: a lateness at
+the most, and for nothing that is another's to do (Y9, Y13). Under a call, while another ended leg is left, a leg
+that lost takes no coin (Y3). **Not read by a reviewer**: with 15.14's.
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
