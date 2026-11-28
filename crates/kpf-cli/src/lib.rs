@@ -539,6 +539,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "acct-enter" => acmds::enter_cmd(&a),
         "shard-row" => acmds::shard_row_cmd(&a),
         "shard-day" => acmds::shard_day_cmd(&a),
+        "day-note" => acmds::day_note_cmd(&a),
         "acct-day-end" => acmds::day_end_cmd(&a),
         "acct-liq" => acmds::liq_cmd(&a),
         "acct-end" => acmds::end_cmd(&a),

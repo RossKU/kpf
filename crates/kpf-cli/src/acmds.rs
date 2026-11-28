@@ -560,21 +560,76 @@ pub fn shard_row_cmd(a: &Args) -> R<()> {
     adone_with(a, "shard-row", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTRowIn"], Some(&after))
 }
 
-/// `shard-day`: anyone (the funder) writes the leaf of the day `--day` of `--market` in the books of `--shard`
-/// with "none": the day's price was not written, and the funder's coin landed at or after the fallback's time.
-/// (With the committee's price of the day: the next part of step E2.)
+/// `day-note`: anyone (the funder) writes the committee's note of the price of `--market` at a day (docs 17.8g, A):
+/// beside the committee's epoch table `--epoch-table1` and its members' signed prices of that time
+/// `--signed-price1` (once a member; the day is their time, or `--t0`). `--shard` says the library. The note's file
+/// is what `shard-day --note` takes.
+pub fn day_note_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "market", "t0", "script", "epoch-table1", "signed-price1"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, _) = shard_of(a, &mut node, net)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 };
+    let t = crate::ccmds::market_att(a, 1, &leg, &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfTDay", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, day) = tb::day_write(&l.lib, &s, (&t.0, &t.1), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the committee's note of the day {}: {} KAS", day.day, fmt_kas(day.price as i128));
+    let r = adone(a, "day-note", &b, &keys, net, &mut node, &l.lib, &[], &["KpfTDay"]);
+    if !a.has("no-save") {
+        // (The note is output 0. The epoch table as it goes on is output 2: its file is not written here.)
+        let sg = b.sign(&keys).map_err(e)?;
+        let dir = out_dir(a, !(a.has("submit") && r.is_ok()));
+        let tag: String = sg.tx.id().to_string().chars().take(8).collect();
+        let mut v = file_of(sg.tx.id(), None, &sg.tx, 0, tb::day_script(&day), net);
+        v["kind"] = Value::from("day's note");
+        v["library"] = Value::from(to_hex(&l.lib));
+        v["day"] = serde_json::json!({ "committee": to_hex(&day.committee), "market": to_hex(&day.market), "day": day.day, "price": day.price, "spread_bps": day.spread_bps });
+        let p = dir.join(format!("{tag}-out0-days-note.json"));
+        write_json(&p, &v)?;
+        println!("written: {}", p.display());
+    }
+    r
+}
+
+/// The committee's note of a day read from its file (`day-note` writes it), held to its script.
+fn day_note_of(a: &Args, node: &mut N, net: Network) -> R<OLive<kpf_protocol::thin::Day>> {
+    let path = a.need("note")?;
+    let v = read_json(path)?;
+    let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let dj = v.get("day").ok_or_else(|| format!("{path}: no `day`: not the file of a day's note"))?;
+    let key = |k: &str| -> R<[u8; 32]> { hex32(dj[k].as_str().ok_or_else(|| format!("{path}: no `{k}`"))?).map_err(e) };
+    let int = |k: &str| -> R<i64> { dj[k].as_i64().ok_or_else(|| format!("{path}: no `{k}`")) };
+    let s = kpf_protocol::thin::Day { committee: key("committee")?, market: key("market")?, day: int("day")?, price: int("price")?, spread_bps: int("spread_bps")? };
+    if tb::day_script(&s) != f.redeem {
+        return Err(format!("{path}: the note in the file is not the one its script carries"));
+    }
+    Ok(OLive { s, value: f.amount, id: (f.covenant_id != Default::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
+}
+
+/// `shard-day`: anyone (the funder) writes the leaf of a day of `--market` in the books of `--shard`: with the
+/// committee's price, beside its note of the day `--note` (`day-note`; the shard is opened by `--seed`); or, with
+/// no note, with "none" for the day `--day`: the funder's coin landed at or after the fallback's time.
 pub fn shard_day_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "market", "day", "script"])?;
+    only(a, &["shard", "market", "day", "script", "note", "seed"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
     let books = books_of(a, "shard", &shard)?;
     let m = cmarket_from(a.need("market")?)?.0;
-    let day = int_or(a, "day", 0)?;
+    let note = if a.has("note") { Some((day_note_of(a, &mut node, net)?, hex32(a.need("seed")?).map_err(e)?)) } else { None };
+    let day = match &note {
+        Some((n, _)) => n.s.day,
+        None => int_or(a, "day", 0)?,
+    };
     let s = script_of(a, &l.lib, "KpfTDayIn", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    println!("none is written from the time {}: the funder's first coin landed at or after it", shard.day_fallback(day).unwrap_or(i64::MAX));
-    let (b, next, after, _) = tb::day_in(&l.lib, &alive(&l, shard, false)?, &books, &s, m.id(), day, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    if note.is_none() {
+        println!("none is written from the time {}: the funder's first coin landed at or after it", shard.day_fallback(day).unwrap_or(i64::MAX));
+    }
+    let (b, next, after, said) = tb::day_in(&l.lib, &alive(&l, shard, false)?, &books, &s, m.id(), day, note.as_ref().map(|(n, s)| (n, *s)), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the leaf of the day {day} is written: {}", if said.none { "none".to_string() } else { format!("{} KAS", fmt_kas(said.price as i128)) });
     adone_with(a, "shard-day", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTDayIn"], Some(&after))
 }
 

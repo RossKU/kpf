@@ -293,3 +293,65 @@ fn an_option_is_listed_entered_and_ended_at_its_day_at_the_command_line() {
     assert!(out.contains("25 KAS"), "{out}");
     assert!(read(&h.obj(&d, "shard", 200_020))["books"].as_str().is_some());
 }
+
+/// Step E2: an option's day at the committee's price, at the command line. The members sign the price of the day;
+/// anyone writes the committee's note of it (`day-note`) and, beside it, the leaf of the day in the shard's books
+/// (`shard-day --note`); the held call is ended: it gained 10 KAS and pays its premium of 5.
+#[test]
+fn an_option_is_ended_at_the_committees_price_of_its_day_at_the_command_line() {
+    let mut h = H::new("dayprice");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let members: Vec<String> = (0..3).map(|i| h.key(&format!("member{i}"))).collect();
+    let committee_file = h.p("committee.json");
+    let (d, _) = h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let mut committee = h.obj(&d, "committee", 30_000);
+    for (i, kas) in [(0usize, "30"), (1, "22"), (2, "15")] {
+        let (d, _) = h.build(&funder, &["committee-join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]]);
+        committee = h.obj(&d, "committee", 30_100 + i as u64);
+    }
+    let (d, _) = h.build(&funder, &["committee-roll", "--committee", &committee, "--daa", "33000"]);
+    let epoch_table = h.obj(&d, "epoch table", 33_000);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let (d, _) = h.build(&exec, &["shard-row", "--shard", &shard0, "--script", &script(&h, "KpfTRowIn"), "--market", &market, "--day", "35000", "--kind", "call", "--strike", "11"]);
+    let shard1 = h.obj(&d, "shard", 33_120);
+    let (fund, outd) = (h.p("funding-entry.json"), h.p("out-entry"));
+    std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_fffeu64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard1, "--seed", &seed, "--market", &market, "--kind", "call", "--side", "held", "--day", "35000", "--strike", "11", "--premium", "0.5", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterSD"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard2) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // The members sign 12 at the day; anyone writes the committee's note of it.
+    let mut v: Vec<String> = ["day-note", "--shard", &shard2, "--market", &market, "--epoch-table1", &epoch_table, "--script", &script(&h, "KpfTDay")].iter().map(|s| s.to_string()).collect();
+    for (i, m) in members.iter().enumerate() {
+        let f = h.p(&format!("price-35000-member{i}.json"));
+        h.ok(&["price-sign", "--market", &market, "--t0", "35000", "--price", "12", "--key", m, "--out", &f]);
+        v.extend(["--signed-price1".to_string(), f]);
+    }
+    let (d, out) = h.build(&watch, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(out.contains("the committee's note of the day 35000: 12 KAS"), "{out}");
+    let note = h.obj(&d, "days note", 35_010);
+    // Beside it the leaf of the day is written with the price.
+    let (d, out) = h.build(&watch, &["shard-day", "--shard", &shard2, "--market", &market, "--note", &note, "--seed", &seed, "--script", &script(&h, "KpfTDayIn")]);
+    assert!(out.contains("the leaf of the day 35000 is written: 12 KAS"), "{out}");
+    let shard3 = h.obj(&d, "shard", 35_020);
+    // The held call is ended: it gained 10 and pays its premium of 5: the shard pays 5 KAS into the account.
+    let (d, out) = h.build(&watch, &["acct-day-end", "--account", &account1, "--shard", &shard3, "--leg", "1", "--script", &script(&h, "KpfTDayLeg")]);
+    assert!(out.contains("the account's coins change by 5 KAS"), "{out}");
+    let out = h.ok(&["acct-show", "--object", &h.obj(&d, "covered account", 35_030)]);
+    assert!(out.contains("30 KAS"), "{out}");
+}

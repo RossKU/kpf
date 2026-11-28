@@ -5564,7 +5564,12 @@ the fallback's time), **`acct-day-end`** (an ended option leg leaves its account
 where one is written). At the command line (`clearing_cli.rs`,
 `an_option_is_listed_entered_and_ended_at_its_day_at_the_command_line`): a series is listed, a held call
 enters and is applied, is not ended before its leaf is written, "none" is written, and the leg is ended.
-**Not yet**: a day's leaf written with the committee's price (the committee's note of a day has no command).
+**The second part** (`s561`, `s562`; 837 tests passed, none failed, two set aside): **`day-note`** writes the
+committee's note of a market and a day beside its epoch table and its members' signed prices, and **`shard-day
+--note FILE --seed HEX`** writes the day's leaf with it. At the command line
+(`an_option_is_ended_at_the_committees_price_of_its_day_at_the_command_line`): three members sign 12 at the day,
+the note is written, the leaf is written with 12, and a held call at 11 of ten units is ended: the shard pays 5
+KAS into its account. **Not yet**: `day-note` writes no file of the epoch table as it goes on.
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 

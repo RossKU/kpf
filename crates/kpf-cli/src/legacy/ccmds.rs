@@ -2535,7 +2535,11 @@ fn xpending_state(w: &XPending, landed: Option<u64>, value: Option<u64>) {
 
 /// The epoch table and the attestation of leg `n` (1 or 2) of an account: `--epoch-tableN T.json --tickN FILE...`.
 pub(crate) fn x_att(a: &Args, n: usize, x: &Cross, node: &mut N, net: Network) -> R<(OLive<EpochTable>, Attestation)> {
-    let l = &x.legs[n - 1];
+    market_att(a, n, &x.legs[n - 1], node, net)
+}
+
+/// As `x_att`, of a leg given (its committee and its market are read).
+pub(crate) fn market_att(a: &Args, n: usize, l: &XLeg, node: &mut N, net: Network) -> R<(OLive<EpochTable>, Attestation)> {
     let epoch_table = epoch_table_of(a, &format!("epoch-table{n}"), node, net)?;
     let files = a.all(&format!("signed-price{n}"));
     if files.is_empty() {
