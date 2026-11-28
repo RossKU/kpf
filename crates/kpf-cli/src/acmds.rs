@@ -811,6 +811,47 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     adone(a, "acct-merge", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTLegMerge"])
 }
 
+/// A covered account's statements of the kinds that name one leg (docs 16.2, 16.3, 16.12), each stated by the
+/// funder at the prices `--prices` (one a leg) of the time `--t0` and applied after the dispute period
+/// (`stated-settle`):
+///   `acct-split`       the leg `--leg` leaves for an account of its own, with `--amount` KAS of the coins (kind 12)
+///   `acct-mark`        the leg `--leg` is entered anew at `--entry` (default: the nearest the rule allows to its
+///                      price), and what it gained is asked of the shard by a note (`shard-note`), the leg staying
+///                      (kind 13: a gain made margin without closing)
+///   `acct-token-out`   the token leg `--leg` leaves: its ticket is the user's, which its vault pays (kind 14)
+///   `acct-token-sold`  the token leg `--leg` is sold in a step of the user's liquidation: the funder pays
+///                      `--amount` KAS (default: the least the rule allows) and has the ticket (kind 15)
+pub fn kind_cmd(a: &Args, title: &'static str) -> R<()> {
+    only(a, &["account", "leg", "amount", "entry", "prices", "t0", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    if x.shard.is_none() {
+        return Err(format!("REFUSED: {title} is of a covered account"));
+    }
+    let (kind, amount) = match title {
+        "acct-split" => (kpf_protocol::covered::KIND_C_SPLIT, price_or(a, "amount", 0)?),
+        "acct-mark" => (kpf_protocol::covered::KIND_C_MARK, price_or(a, "entry", 0)?),
+        "acct-token-out" => (kpf_protocol::covered::KIND_C_TOK_OUT, 0),
+        _ => (kpf_protocol::covered::KIND_C_TOK_SOLD, price_or(a, "amount", 0)?),
+    };
+    c_state_cmd(a, title, kind, amount, int_or(a, "leg", 1)?, l, x, &mut node, net)
+}
+
+/// `acct-owed-pay`: anyone (the funder) pays `--amount` KAS of what the covered account `--account` owes its shard:
+/// the account owes that much less, and a note holds the coins for the shard (`shard-note`).
+pub fn owed_pay_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "amount", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfTOwed", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next, note) = tb::owed_pay(&l.lib, &alive(&l, x, false)?, &s, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("paid: the account owes its shard {} KAS", fmt_kas(next.b_margin as i128));
+    adone(a, "acct-owed-pay", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Owed(note)], &["KpfTOwed"])
+}
+
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
 /// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
 /// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.
@@ -1157,6 +1198,27 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
             println!("the called shard pays {} KAS of the claim{}", fmt_kas(paid as i128), if left.is_some() { ": it is not whole, and goes on" } else { ": it is whole" });
             objs.extend(left.map(AObj::Claim));
             ("KpfTCallPay", b, next)
+        }
+        // (The note that a leg was marked: the shard's books have it at its new entry, and what it gained is paid,
+        // or owed: a claim under a call.)
+        AObj::Mark(note) => {
+            let name = tb::mark_script_on(&shard);
+            let s = script_of(a, &l.lib, name, &mut node, net)?;
+            let n = alive(&nl, note, false)?;
+            if called {
+                let (b, next, claim) = tb::mark_apply_c(&l.lib, &live, &n, &s, payer).map_err(e)?;
+                objs.extend(claim.map(AObj::Claim));
+                (name, b, next)
+            } else {
+                let (b, next, rest) = tb::mark_apply(&l.lib, &live, &n, &s, payer).map_err(e)?;
+                objs.extend(rest.map(AObj::Rest));
+                (name, b, next)
+            }
+        }
+        // (What was paid of what an account owed: the shard holds it.)
+        AObj::Owed(note) => {
+            let (b, next) = tb::owed_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTOwed", &mut node, net)?, payer).map_err(e)?;
+            ("KpfTOwed", b, next)
         }
         // (The note that a leg did not enter: the leg is taken out of the books at its entry, and nothing is paid.)
         AObj::Unentered(note) if dated(&[note.leg]) => {

@@ -159,6 +159,69 @@ fn two_legs_are_made_one_at_the_command_line() {
     h.fail(&["acct-merge", "--account", &account2, "--leg", "1", "--with", "2", "--script", &script(&h, "KpfTLegMerge"), "--funder", &watch, "--funding", &coin(&h, "not", 50_001), "--out-dir", &h.p("out-not")]);
 }
 
+/// The goal's rows at the command line: a gain is taken out of a leg that stays (a mark: its note is applied to the
+/// shard, which pays the gain), and a leg leaves for an account of its own (a split), each by a statement of the
+/// account's user.
+#[test]
+fn a_gain_is_marked_and_a_leg_is_split_off_at_the_command_line() {
+    let mut h = H::new("marksplit");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "40", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_7000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry1");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "0", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e1", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    let outd = h.p("out-entry2");
+    h.ok(&["acct-enter", "--account", &account1, "--shard", &shard1, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "3", "--price", "12", "--more", "0", "--prices", "12", "--t0", "39900", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e2", 39_905), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard2) = (h.obj(&d, "statement", 39_910), h.obj(&d, "shard", 39_910));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "40100"]);
+    let account2 = h.obj(&d, "covered account", 40_110);
+    // A mark: the long of ten from 10 is entered anew near 12, and what it gained is asked of the shard.
+    let (d, out) = h.build(&me, &["acct-mark", "--account", &account2, "--leg", "1", "--prices", "12,12", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
+    assert!(out.contains("statement"), "{out}");
+    let marking = h.obj(&d, "statement", 41_010);
+    let (d, out) = h.build(&watch, &["stated-settle", "--stated", &marking, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "41200"]);
+    assert!(out.contains("applied as stated"), "{out}");
+    let (account3, mark) = (h.obj(&d, "covered account", 41_210), h.obj(&d, "note that a leg was marked", 41_210));
+    let shown = h.ok(&["acct-show", "--object", &mark]);
+    assert!(shown.contains("a leg marked"), "{shown}");
+    let (d, out) = h.build(&watch, &["shard-note", "--shard", &shard2, "--note", &mark, "--script", &script(&h, "KpfTMarkNote")]);
+    assert!(out.contains("shard"), "{out}");
+    let _shard3 = h.obj(&d, "shard", 41_220);
+    // A split: the second leg leaves for an account of its own, with 10 KAS of the coins.
+    let (d, _) = h.build(&me, &["acct-split", "--account", &account3, "--leg", "2", "--amount", "10", "--prices", "12,12", "--t0", "43000", "--script", &script(&h, "KpfTChange")]);
+    let splitting = h.obj(&d, "statement", 43_010);
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &splitting, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "43200"]);
+    let two = h.objs(&d, "covered account", 43_210);
+    assert_eq!(two.len(), 2, "the account, and the account of the leg that left it");
+    let shown: Vec<String> = two.iter().map(|f| h.ok(&["acct-show", "--object", f])).collect();
+    assert!(shown.iter().any(|s| s.contains("long 3 units") && !s.contains("leg 2")) && shown.iter().any(|s| s.contains("long 10 units") && !s.contains("leg 2")), "{shown:?}");
+}
+
 #[path = "auditT20_cli.rs"]
 mod audit_t20;
 
