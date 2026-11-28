@@ -6,6 +6,7 @@
 //! `t18_held_...` is of what was attacked and held.
 #![allow(dead_code, unused_imports, unused_variables, clippy::too_many_arguments, clippy::type_complexity)]
 
+#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint, TransactionOutput};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::books::{Books, Key, Row, OF_CALLS, OF_DAY, OF_PUTS};
@@ -671,6 +672,7 @@ fn t18_held_an_undone_entry_beside_another_script_that_pays_the_owner_each_has_i
 /// one. A position between a user and the shard's owner (side B), its claim settled in the transaction that undoes
 /// an entry of that owner's shard: one output pays the owner what the claim gives side B, and the premium is the
 /// builder's.
+#[cfg(feature = "legacy")]
 #[test]
 fn t18_w1_a_positions_payment_and_an_undone_entrys_premium_meet_at_one_place() {
     use kpf_protocol::thin::{samples, Position};

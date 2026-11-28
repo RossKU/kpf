@@ -3,6 +3,7 @@
 //! through the builders, signed and metered (`verify::verify`). A test named `t1b_finding_...` asserts an acceptance
 //! and documents it (docs/audit/REVIEW-T1b.md).
 
+#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
 use kpf_protocol::cross::{SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
@@ -296,6 +297,7 @@ fn world() -> World {
 /// Without a watcher the three rounds of round 1 still run, for the fees: nobody looked, and what nobody looks at is
 /// paid as declared anyway. With a watcher that disputes within half a dispute period the liquidator's bond is lost at the
 /// lapse: half to the watcher, half to the side named.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_a_cure_waits_half_a_window_and_a_disputed_liquidation_is_not_cured() {
     let mut w = world();
@@ -376,6 +378,7 @@ fn t1b_fixed_a_cure_waits_half_a_window_and_a_disputed_liquidation_is_not_cured(
 /// reaches a disputed claim), and pays the fees for it and nothing more. In round 3 this cost half a bond a round.
 /// Whoever has the committee's prices for the claim's time ends it (a refutation, for half of the liquidator's
 /// bond); the hold is free exactly where nobody has them, which is where the committee is silent.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_f32_a_liquidation_of_oneself_disputed_by_oneself_holds_a_position_for_the_fees() {
     let mut w = world();
@@ -426,6 +429,7 @@ fn t1b_finding_f32_a_liquidation_of_oneself_disputed_by_oneself_holds_a_position
 /// Round 1, F3 through the builders, fixed: a liquidation and a declared claim of the time 1 are ended by a third
 /// key, which has half the bond; the other half goes to the party a declared claim was made against, and of a
 /// liquidation stays in the script (round 3); the maker nothing.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_a_claim_of_a_price_long_past_loses_its_bond_through_the_builders() {
     let mut w = world();
@@ -587,6 +591,7 @@ fn only_its_who(what: &str, b: &OBuilt, keys: &KeySet) -> usize {
     tried
 }
 
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_a1_the_scripts_that_read_three_places_take_one_who() {
     let w = pworld();
@@ -659,6 +664,7 @@ fn regenesis(t: &Transaction, auth: u16) -> Transaction {
 }
 
 /// Round 1, F4, fixed: `lib_check` takes a library's genesis and nothing that is not one.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_lib_check_refuses_what_is_not_a_library() {
     let f = kp(9);
@@ -696,8 +702,8 @@ fn t1b_fixed_lib_check_refuses_what_is_not_a_library() {
         cases.push((format!("under the id by another input: {what}"), with(&|t| t.outputs.push(under(libh, auth + 1, spk.clone())))));
     }
     // A copy more of a script of the family without the id following; a script under a second id.
-    cases.push(("a copy more, the id not following".into(), with(&|t| t.outputs.push(under(libh, auth, script_spk("KpfTBoth").unwrap())))));
-    cases.push(("a script of the family under a second id".into(), with(&|t| t.outputs.push(under(other_id, auth, script_spk("KpfTBoth").unwrap())))));
+    cases.push(("a copy more, the id not following".into(), with(&|t| t.outputs.push(under(libh, auth, script_spk("KpfTAddC").unwrap())))));
+    cases.push(("a script of the family under a second id".into(), with(&|t| t.outputs.push(under(other_id, auth, script_spk("KpfTAddC").unwrap())))));
     // A script short: the id not following, and following.
     let t = with(&|t| { t.outputs.remove(first); });
     cases.push(("a script short".into(), t.clone()));
@@ -864,6 +870,7 @@ fn keys_of(o: &TObj) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// A3 for the three proofs: the script goes on unchanged at its index and nothing else takes the library's id.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r2_a3_the_proofs_go_on_unchanged() {
     let w = pworld();
@@ -898,6 +905,7 @@ fn t1b_r2_a3_the_proofs_go_on_unchanged() {
 }
 
 /// B, C for the three proofs: the object of every other kind on the same position in the place of the proof's own.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r2_c_the_proofs_refuse_every_other_kind_of_object() {
     let w = pworld();
@@ -935,6 +943,7 @@ fn t1b_r2_c_the_proofs_refuse_every_other_kind_of_object() {
 
 /// B for the three proofs: `st` (312 bytes), `moving` (120) and the keys at other widths, the object's hash that of
 /// the bytes shown, so that only the width stands between the entry and a state of another shape.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r2_b_the_proofs_hold_every_byte_string_to_its_width() {
     let w = pworld();
@@ -1046,6 +1055,7 @@ fn merge(q: &OBuilt, eq: usize, p: &OBuilt, ep: usize, coef: usize) -> (OBuilt, 
 /// settlement or the end of a late claim of a second position of the same parties at input 0, the proof's object at
 /// input 2. With the places at `len - 1 - 2j` the transaction is accepted and each payment a sompi short fails the
 /// one script that asked it; with the places of round 1 (`len - 1 - j`) it is refused.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_no_output_pays_two_dues_with_a_proof_beside_another_operation() {
     let w = pworld();
@@ -1105,6 +1115,7 @@ fn t1b_fixed_no_output_pays_two_dues_with_a_proof_beside_another_operation() {
 /// declared close: a false close disputed by the claimer's own second key lapses with both bonds back (round 23):
 /// the fees, where in round 3 half the bond went to the party held. A close of a signed price long past, ended by
 /// the claimer itself, still gives half the bond to that party, who is never the claimer.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_f32_a_false_close_disputed_by_its_claimer_holds_a_position_for_the_fees() {
     let mut w = world();
@@ -1161,6 +1172,7 @@ fn t1b_finding_f32_a_false_close_disputed_by_its_claimer_holds_a_position_for_th
 /// What holding a position costs through an exit claim (unchanged in round 3): the claimer's second key ends it
 /// with the committee's signatures, or ends one that names a time to come: half the bond to the other party each
 /// way. And the route that is still free, which is a finding of round 3 (see the next test).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r3_holding_by_a_no_price_claim_costs_half_a_bond_to_the_other_party() {
     let mut w = pworld();
@@ -1206,6 +1218,7 @@ fn t1b_r3_holding_by_a_no_price_claim_costs_half_a_bond_to_the_other_party() {
 /// again. Until round 22 this cost the fees (the disputer's bond went to the liquidator: from its third key to its
 /// second). Now half of the disputer's bond stays in the script's copy for the committee: the two dispute periods
 /// cost half a bond.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_design_a_side_truly_below_its_maintenance_takes_three_dispute_periods_to_cure_for_half_a_bond() {
     let mut w = pworld();
@@ -1370,6 +1383,7 @@ fn woven(what: &str, ops: &[(&OBuilt, Vec<Option<usize>>, usize)], keys: &KeySet
 /// Round 2's "not reached": a proof's object next to another operation's object (inputs 0 and 1, both orders), and
 /// two proofs in one transaction (a proved close and a refuted exit claim of a second position, the second
 /// reading the epoch tables the first spends).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_no_output_pays_two_dues_with_a_proof_next_to_another_object_and_with_two_proofs() {
     let w = pworld();
@@ -1560,6 +1574,7 @@ fn t1b_o1_fills_down_to_nothing_neither_make_nor_lose_a_sompi() {
 
 /// O1 through the builders and the engine: a sell of an odd size and odd amounts filled by buys of random sizes, each
 /// match signed and verified; the matcher is paid the model's tips and nothing else leaves the orders.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_o1_a_sell_is_filled_by_random_buys_through_the_engine() {
     let mut w = world();
@@ -1651,6 +1666,7 @@ fn t1b_o1_a_sell_is_filled_by_random_buys_through_the_engine() {
 /// Round 4, F7, by design at the library level (the command `order-match` is what refuses now, tested at the command
 /// line): the builder matches two orders that ended at DAA 1 as it matches any other, because `order_match` reads no
 /// time (`t1b_design_the_script_matches_an_order_past_its_expiry` in auditT1_tests.rs).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_design_the_builder_matches_orders_past_their_expiry() {
     let mut w = world();
@@ -1678,6 +1694,7 @@ fn t1b_design_the_builder_matches_orders_past_their_expiry() {
 
 /// Round 4, F6, fixed: the sell asks the buyer to post as much margin as it does (60 KAS), so `match_orders` refuses a
 /// buy of a sompi, and nothing is built. The engine's side is `t1b_fixed_a_match_posts_the_margin_each_order_asks`.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_the_tool_refuses_a_match_below_the_ask() {
     let mut w = world();
@@ -1850,6 +1867,7 @@ fn worth(n: i64, e: i64) -> i64 {
 /// N1. When the two who stay (S and L) are honest and distinct, R1 and R2 bound what the novation can move: S is left
 /// at least what it asked plus what it gives up, L at least what it asked. So a collusion of U and L cannot take S's
 /// margin beyond what S agreed to risk (its ask), and U and S cannot take L's.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_n1_the_rules_bound_what_a_novation_moves_from_the_two_who_stay() {
     let w = world();
@@ -1885,6 +1903,7 @@ fn t1b_n1_the_rules_bound_what_a_novation_moves_from_the_two_who_stay() {
 
 /// N2. A novation pays the model's amounts and nothing more: every output a sompi short is refused; the sum out of the
 /// two positions is their value less NOVATE_TIP. Driven through the builder, which fixes every output from below.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_n2_a_novation_pays_the_model_and_nothing_more() {
     let mut w = world();
@@ -1913,6 +1932,7 @@ fn t1b_n2_a_novation_pays_the_model_and_nothing_more() {
 
 /// N2. Two positions that are not a novatable pair are refused: an object of another kind as X or Y, X and Y the same
 /// position, U not the short of Y, another template.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_n2_only_a_matched_pair_of_plain_positions_is_novated() {
     let w = world();
@@ -1946,6 +1966,7 @@ fn t1b_n2_only_a_matched_pair_of_plain_positions_is_novated() {
 /// that comes in as Z's long; R2 (zb >= lq) protects S, and R1 protects S too. L's protection is that it is the one
 /// *coming in*: its margin ays is carried whole into Z, and Z's worth equals Y's worth to rounding. So L cannot be
 /// drained by a novation it did not sign, because its position is carried, not realized. Shown: L's worth is preserved.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_n4_the_one_coming_in_keeps_its_position() {
     let w = world();
@@ -2077,6 +2098,7 @@ fn t1b_n1_those_who_stay_keep_what_they_asked_over_a_grid() {
 /// itself out (its own signature is the only one asked). It is paid its margin; its second key holds the position
 /// with nothing behind it; the other party's gain is capped at a thousand sompi while its loss is as before. With an
 /// ask of the counterparty's margin (what `order-place` defaults to) the same novation is refused.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_design_an_position_that_asks_nothing_has_its_counterparty_replaced_by_one_without_margin() {
     let mut w = world();
@@ -2166,6 +2188,7 @@ impl World {
 /// B2. `registry_check` takes a transaction as a registry's genesis only if everything it writes under a covenant id is an
 /// anchor of the one library, under one id, and that id is the id of those outputs (so nothing else was written
 /// under it before). Consensus takes the other genesis transactions too: only the check tells them apart.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_b2_registry_check_takes_only_a_genesis_of_anchors_of_one_library() {
     let w = world();
@@ -2246,6 +2269,7 @@ fn t1b_b2_registry_check_takes_only_a_genesis_of_anchors_of_one_library() {
 /// whoever enters it unchecked: V and K open a real position through one of its anchors (both sign), and the false
 /// position of V and K written by the genesis is merged into it by anyone, through the engine. `registry_check` refuses
 /// that genesis; a tool that does not run it does not see it.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_b2_a_registry_whose_genesis_wrote_an_position_is_the_false_merge_again() {
     let mut w = world();
@@ -2298,6 +2322,7 @@ fn change_into(b: &OBuilt, keys: &KeySet, spk: &ScriptPublicKey, cov: Option<(u1
 /// proofs (with one market and with two; their epoch table inputs carry other ids). Each as built is taken; with its change
 /// output turned into a position's script under no id it is still taken (nobody's concern); with that output under the
 /// object's id, authorized by any input of the transaction, it is refused.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_b1_the_novation_the_merge_and_the_proofs_write_no_output_more_under_the_id() {
     let w = world();
@@ -2371,6 +2396,7 @@ fn t1b_b1_the_novation_the_merge_and_the_proofs_write_no_output_more_under_the_i
 /// that stay, what is left of Y, and nothing else; each holds what the model says. Judged by the novation's own
 /// input (round 6's test of this edited a signed transaction and asked `verify`, which the funding signature alone
 /// fails: its refusals proved nothing; this one replaces it).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_n5_a_novation_writes_under_the_registry_exactly_what_its_rule_says() {
     let w = world();
@@ -2469,6 +2495,7 @@ fn t1b_b3_an_anchor_is_no_other_object() {
 /// paid from the other party's real margin. What stops it now: the false position does not come under the registry's id
 /// without the other party's signature, and a position of another id is not merged with one of the registry. The merge
 /// itself is nobody's signature again.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f11_a_false_position_does_not_enter_the_registry() {
     let mut w = world();
@@ -2513,6 +2540,7 @@ fn t1b_fixed_f11_a_false_position_does_not_enter_the_registry() {
 
 /// Round 8: the signatures of the way in (`KpfTPlace.open`, `.place`) are the transaction's: they commit to its
 /// outputs, and one made for one transaction lets nothing else in.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r8_the_signatures_of_the_way_in_commit_to_the_transaction() {
     let mut w = world();
@@ -2555,6 +2583,7 @@ fn t1b_r8_the_signatures_of_the_way_in_commit_to_the_transaction() {
 /// F10 (Critical in round 6; closed in round 7 by the leaver's signature, in round 8 by the registry). The mirror position
 /// that would pay a user less than its margin does not come under the registry's id without that user's signature, and an
 /// position of another id is not novated with one of the registry. The novation itself is nobody's signature again.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f10_a_mirror_position_does_not_enter_the_registry() {
     let mut w = world();
@@ -2594,6 +2623,7 @@ fn t1b_fixed_f10_a_mirror_position_does_not_enter_the_registry() {
 /// Round 8, replacing round 7's test of the same claim: nothing is written under the registry's id in a party's name
 /// without its key. An order naming V is not placed without V's signature; written beside the registry it is matched with
 /// no order of the registry.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r8_nothing_enters_the_registry_in_a_partys_name_without_its_key() {
     let mut w = world();
@@ -2636,6 +2666,7 @@ fn t1b_r8_nothing_enters_the_registry_in_a_partys_name_without_its_key() {
 /// is taken from V's margin there, and stands as K's margin against S. Both go through the engine with no signature
 /// of V, K or S. So through one order V can lose up to its margins in every position of that market and registry that can
 /// be put together with the order's, not the order's margin.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_a_resting_order_loses_more_than_its_margin_once_its_position_is_merged_or_novated() {
     let mut w = world();
@@ -2848,6 +2879,7 @@ fn t1b_j2_a_join_is_exact_before_the_caps() {
 /// earlier rounds' proofs ran on; the output of the join then goes through each two-leg path: a close disputed and
 /// proved with two epoch tables, the no-price exit refuted with two signed prices, a liquidation disputed and proved with two
 /// epoch tables, and a declared close settled. The same with the keys in the same places (both legs long for A).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_j3_an_position_a_join_wrote_goes_through_every_two_leg_path() {
     let w = pworld();
@@ -2982,6 +3014,7 @@ fn t1b_j4_what_a_join_does_to_a_liquidation() {
 /// J1 through the builder (the engine file has the raw battery): a join in both orientations with one output more
 /// under the registry's id by every input, what it writes replaced or a sompi short, an anchor in either position's
 /// place; and a join of two positions of two ids.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_j1_a_built_join_writes_no_output_more_and_takes_no_anchor() {
     let w = world();
@@ -3039,6 +3072,7 @@ fn t1b_j1_a_built_join_writes_no_output_more_and_takes_no_anchor() {
 /// What a joined position is has not changed: no novation, merge or join reads it (shown at the engine), and what
 /// ends it is a close of the whole at the committee's prices or both signatures; the figures of round 9 are printed
 /// again. That is now what the two users chose together.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f15_a_join_is_the_two_users_own() {
     let w = world();
@@ -3115,6 +3149,7 @@ fn t1b_fixed_f15_a_join_is_the_two_users_own() {
 /// carry the order's loss into V's margin in market 1 is not signed without V, and with K's signature in V's place the
 /// join's input refuses. Only V's own signature makes it (the engine then takes it, and the figures are round 9's).
 /// Nothing unsigned reaches the joined position afterwards: no merge, novation or join reads it.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f13_across_markets_needs_the_owners_signature() {
     let mut w = world();
@@ -3162,6 +3197,7 @@ fn t1b_fixed_f13_across_markets_needs_the_owners_signature() {
 /// Round 10: a join's two signatures are the transaction's. An output changed after signing (to what the join's own
 /// rule would take), another position in the joined one's place, and the join's signature script moved to another
 /// join of the same two positions (other funds) are each refused by the join's own input.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r10_the_signatures_of_a_join_commit_to_the_transaction() {
     let w = world();
@@ -3290,6 +3326,7 @@ fn t1b_l1_what_a_leave_does_to_the_one_that_stays_over_a_grid() {
 /// joined). V and K hold a cross position. V's buy of market 1 rests with a thin margin; the market falls a tenth; K
 /// sells into it at V's limit. Anyone folds the order's position into the cross position: what the order lost beyond
 /// its margin is owed from the margin that stands behind both markets.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_f13_a_fold_carries_an_orders_loss_into_the_cross_position() {
     let mut w = world();
@@ -3385,6 +3422,7 @@ fn battery(what: &str, b: &OBuilt, id: Hash, keys: &KeySet, fab: &ScriptPublicKe
 /// sender's share and exactly it. Each as built is taken (so the script writes the model's state and runs to its
 /// end), and the battery above on each; for a leave also the outputs under the id in another order, and the user's
 /// payment short or to another key.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_l2_turn_fold_leave_in_every_branch_write_what_the_model_says_and_nothing_more() {
     let w = world();
@@ -3601,6 +3639,7 @@ fn t1b_l3_a_fold_is_the_two_positions_before_the_caps_to_two_sompi() {
 /// a close disputed and proved, the no-price exit refuted, a liquidation disputed and proved (the proof world's
 /// committee). The merge and the novation, which read a leg long for its A, refuse it at the engine until it is
 /// turned back.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_l4_a_turned_position_owes_what_it_owed_and_goes_through_the_claims() {
     let mut r = Rng(0x51ab_0c0f_fee0_0b04);
@@ -3729,6 +3768,7 @@ fn t1b_l4_a_turned_position_owes_what_it_owed_and_goes_through_the_claims() {
 /// sale leaves, to a few sompi. A leg whose entry notional is below 0.01 KAS does not leave. And at the bounds
 /// (sizes of 2,000,000,000, a weight of 2,000,000,000, margins of 5 x 10^17 sompi) the engine takes the leave at the
 /// model's numbers: nothing overflows.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_l5_the_share_of_a_leave_its_rounding_and_its_bounds() {
     let mut r = Rng(0x51ab_0c0f_fee0_0b05);
@@ -3828,6 +3868,7 @@ fn sigs_swapped(b: &OBuilt) -> OBuilt {
 /// not signed without S's key, and with U's, the third user's or the payer's signature in S's place, or the two in
 /// each other's place, the leave's own input refuses. Signed by both the engine takes them: what S is then owed
 /// (round 11's figures) is what S signed for.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f16_a_leave_is_signed_by_the_one_that_stays() {
     let w = world();
@@ -3874,6 +3915,7 @@ fn t1b_fixed_f16_a_leave_is_signed_by_the_one_that_stays() {
 /// signed; with S's, the second key's or the payer's signature in U's place the leave's own input refuses. In a real
 /// registry, through the engine. (What is left to U then is a position long in the cross position and short against the
 /// second key: its own to keep, to close, or to leave by its own signature.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f17_a_sell_order_is_not_the_sellers_signature_of_the_leave() {
     let mut w = world();
@@ -3921,6 +3963,7 @@ fn t1b_fixed_f17_a_sell_order_is_not_the_sellers_signature_of_the_leave() {
 /// the leave's own rule would take), the user's payment or the sender's change paid to another key, and the leave's
 /// signature script moved to another leave of the same two positions (other funds) are each refused by the leave's
 /// own input.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r12_the_signatures_of_a_leave_commit_to_the_transaction() {
     let w = world();
@@ -3973,6 +4016,7 @@ fn t1b_r12_the_signatures_of_a_leave_commit_to_the_transaction() {
 /// of whoever takes U's place its 40, the order's 5, AND the 35 the winner had won: 80. A novation against a key
 /// posting the old ask (45) is refused by the novation's own input; posting the new ask (80), S is owed what it was,
 /// and U's second key stands behind the whole loss.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f18_a_fold_asks_of_the_takers_replacement_what_it_took_into_its_margin() {
     let mut w = world();
@@ -4233,6 +4277,7 @@ fn apart_cases<'a>(w: &'a World, fa: &'a [KeyUtxo], fe: &'a [KeyUtxo], fb: &'a [
 ///  - `finished()` is not a verdict (it returns a transaction whose script fails): `verify` is, and the tool's last
 ///    signer runs it before it sends.
 /// And the twin of `sign_apart` (c): no key of the twin is in what leaves the machine.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r14_a_signature_made_apart_serves_its_transaction_and_its_place_only() {
     use kpf_protocol::verify::verify;
@@ -4309,6 +4354,7 @@ fn t1b_r14_a_signature_made_apart_serves_its_transaction_and_its_place_only() {
 /// as its signature script, the place 1) is refused and nothing is signed; so is the same for the first machine's
 /// coin. Listed as left to its key (`open`), the coin is signed as before, and an input left to a key that is not its
 /// coin's is refused.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f19_a_coin_is_not_signed_as_a_signature_a_script_waits_for() {
     use kpf_protocol::verify::verify;
@@ -4343,6 +4389,7 @@ fn t1b_fixed_f19_a_coin_is_not_signed_as_a_signature_a_script_waits_for() {
 /// (a) An object's output under an id the transaction does not give it is no object of that id to `OPartial::bound`,
 /// which is what the co-signer's tool reads an output's registry from: the id of another registry, an id no input carries,
 /// an authorizing input that is a plain coin the file puts under the id.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r14_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id() {
     let mut w = world();
@@ -4386,6 +4433,7 @@ fn t1b_r14_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id()
 /// the party the close was declared AGAINST (the one that did not declare), whichever side that is; an added margin
 /// carries them on in the position; a close by both pays what the two sign. So `cosign`'s remark is the right one to
 /// make: the state gives the excess to nobody, and the rule of a close gives it to whoever did not make it.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r15_what_an_position_holds_beyond_its_state_goes_to_the_party_a_close_is_declared_against() {
     let w = pworld();
@@ -4489,6 +4537,7 @@ fn two_swapped(b: &OBuilt) -> OBuilt {
 /// objects swapped and `who` left as it was, the engine refuses the transaction (each object's own script holds
 /// `who` to its input), so the reader is never shown one. Nothing read is wrong (`read_signed` holds every made
 /// object to its output's script).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f20_a_transaction_is_read_back_wherever_its_objects_stand() {
     use kpf_protocol::verify::verify;
@@ -4557,6 +4606,7 @@ fn t1b_fixed_f20_a_transaction_is_read_back_wherever_its_objects_stand() {
 /// 1); and a transaction that runs TWO scripts of the library, on positions of two registries: an added margin and a
 /// declared close, in either order. The engine takes each; every object of both calls is read (the position with its
 /// margin added, the claim), each spent object stands at its own input, and nothing is unread.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r17_two_calls_in_one_transaction_and_an_object_at_another_input_are_read() {
     use kpf_protocol::verify::verify;
@@ -4611,6 +4661,7 @@ fn t1b_r17_two_calls_in_one_transaction_and_an_object_at_another_input_are_read(
 /// the bond lost that is nobody's is in the script's copy, and whoever refutes (the claimer, the disputer, the other
 /// party or a stranger) has the same half. The reader reads the verdict: a proof ends the claim, a refutation writes
 /// the position again.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r23_a_disputed_claim_is_proved_or_refuted_never_both_and_pays_what_the_model_says() {
     let w = pworld();
@@ -4752,6 +4803,7 @@ fn t1b_r23_a_disputed_claim_is_proved_or_refuted_never_both_and_pays_what_the_mo
 /// the claimer's (and any further in its favour), the amount `true_claim` states is within the rule; and a
 /// liquidation `liquidation_own` states from a liquidator's own price is within the rule at every committee price
 /// nearer than g (the model, a grid; the two ends of each at the engine).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r23_the_claimers_caution_keeps_it_within_the_rule_wherever_the_committee_is_within_the_tolerance() {
     let w = pworld();
@@ -4807,6 +4859,7 @@ fn t1b_r23_the_claimers_caution_keeps_it_within_the_rule_wherever_the_committee_
 /// committee's: disputed, it is proved, and the disputer's bond is lost, half of it to the claimer. Whoever disputes
 /// by the stated price pays for it; `exec-run` no longer does
 /// (`t1b_fixed_f33_exec_run_disputes_no_claim_by_the_price_it_states` in auditT1_cli.rs).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_design_a_claim_is_decided_at_the_committees_prices_whatever_price_it_states() {
     let w = pworld();
@@ -5083,7 +5136,7 @@ fn t1b_r19_a_payment_is_held_to_its_epoch_table_its_places_and_its_shares() {
     pay_no("the payer told is another key than the coin's", &t, 1);
     // The coin an output of a script (its address a script's): no key is told that it pays to.
     let mut t = b.clone();
-    t.entries[3].script_public_key = script_spk("KpfTAdd").unwrap();
+    t.entries[3].script_public_key = script_spk("KpfTAddC").unwrap();
     pay_no("the fourth input is not a coin of a key", &t, 1);
     // A second coin: five inputs.
     let mut t = b.clone();
@@ -5164,7 +5217,7 @@ fn t1b_r19_a_payment_is_held_to_its_epoch_table_its_places_and_its_shares() {
     t.tx.outputs[0].script_public_key = fee_pool_spk(&FeePoolOf { committee: [0x53; 32], floor: DFLOOR });
     no("the fee pool goes on as the fee pool of another committee", &t);
     let mut t = b.clone();
-    t.tx.outputs[0].script_public_key = script_spk("KpfTAdd").unwrap();
+    t.tx.outputs[0].script_public_key = script_spk("KpfTAddC").unwrap();
     no("the fee pool goes on as a script of the library", &t);
     for auth in [0u16, 1] {
         let mut t = b.clone();
@@ -5356,7 +5409,7 @@ fn t1b_r19_a_genesis_is_a_library_with_at_most_the_fee_pool_its_payload_names() 
     t.outputs[at].value = 1;
     let poor_fee_pool = lib_check(&regenesis(&t, 0)).is_ok();
     let mut t = g.clone();
-    let copy = t.outputs.iter().position(|o| o.script_public_key == script_spk("KpfTAdd").unwrap()).unwrap();
+    let copy = t.outputs.iter().position(|o| o.script_public_key == script_spk("KpfTAddC").unwrap()).unwrap();
     t.outputs[copy].value = (DFLOOR - KAS1) as u64;
     let poor_copy = lib_check(&regenesis(&t, 0)).is_ok();
     assert!(poor_fee_pool && poor_copy, "lib_check began to look at values: say so in the report");
@@ -5368,6 +5421,7 @@ fn t1b_r19_a_genesis_is_a_library_with_at_most_the_fee_pool_its_payload_names() 
 /// Round 19, question 6 at the reader. A sweep and a payment by anyone are transactions of the library that move no
 /// object of a registry: read back as such whatever is known, with a copy left above its floor, with the fee pool given
 /// more than its part, and with a key's output more.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r19_the_reader_takes_a_sweep_and_a_payment_as_moving_nothing_of_a_registry() {
     let w = dues_world(200, &[30, 22, 15]);
@@ -5430,6 +5484,7 @@ fn t1b_r19_the_reader_takes_a_sweep_and_a_payment_as_moving_nothing_of_a_registr
 /// library, holding 5 KAS more than it keeps, let go (`release`) beside a proof and named at each of the proof's three
 /// places in turn (the object's, and the two a proof reads as epoch tables), going on with less: the proof's own input
 /// refuses each (the copy is no object of that state and no epoch table of the pinned template).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r19_no_proof_passes_with_a_copy_let_go_at_a_place() {
     use kpf_protocol::oracle_build::OWhich;
@@ -5480,6 +5535,7 @@ fn t1b_r19_no_proof_passes_with_a_copy_let_go_at_a_place() {
 /// its amount, its bond and half of the disputer's. Whoever disputes by the signed prices alone pays for it;
 /// `exec-run` no longer does (`t1b_fixed_f34_f38_exec_run_does_not_dispute_what_an_attestable_price_proves` in
 /// auditT1_cli.rs).
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_design_a_claim_is_proved_at_any_price_a_quorum_stands_near_the_bands_ends_too() {
     let w = pworld();
@@ -5528,6 +5584,7 @@ fn t1b_design_a_claim_is_proved_at_any_price_a_quorum_stands_near_the_bands_ends
 /// margin less the move. Shown: A long against B, 10 KAS of margin each, each asking the other's 10 KAS. A's two
 /// orders (a short, and a long of 20 KAS of margin) are matched into the position 1.98 above its entry: A is paid
 /// 9.9 KAS of B's margin, B is left 0.1 KAS; an exit claim by the newcomer, settled, pays B 0.1 KAS.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_f41_one_party_strikes_a_position_again_at_a_price_of_its_choice_and_exits_at_it() {
     let mut w = world();
@@ -5591,6 +5648,7 @@ fn t1b_finding_f41_one_party_strikes_a_position_again_at_a_price_of_its_choice_a
 /// U's to pay), and S is paid 0.1 KAS at the entries. So striking the one that stays again at a price its
 /// counterparty chose is a property of the novation too, and of every round since it; `KpfTReplace` does it in one
 /// transaction. What bounds it is whether an exit claim is ended.
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_f41_the_same_by_a_match_and_a_novation() {
     let mut w = world();
@@ -10718,7 +10776,7 @@ fn t1b_fixed_f78_no_script_reads_a_covered_accounts_time_as_coins() {
     let w = ow();
     let gone = ["KpfTLegAdd", "KpfTEnter", "KpfTStepEnter", "KpfTLegOut", "KpfTLegMove", "KpfTHand", "KpfTNoteApply"];
     // (Review T5, docs 17.8b: 71, with `KpfTShardRow`, the answer of a row of a trace. Every count of the scripts in this file is 71 since.)
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90, "(57, the four of the call, the two of section 15, the split of 16.2, the two of a mark, 16.3, the end of kinds 14 and 15, what is owed, paid, and the row of a trace, 17.8b)");
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 }, "(57, the four of the call, the two of section 15, the split of 16.2, the two of a mark, 16.3, the end of kinds 14 and 15, what is owed, paid, and the row of a trace, 17.8b)");
     for n in gone {
         assert!(!kpf_protocol::thin_artifacts::SCRIPTS.contains(&n) && w.scripts.iter().all(|s| s.s != n) && kpf_protocol::thin_artifacts::kit().script(n).is_none(), "F78 is open: {n} is in the library");
     }
@@ -12374,7 +12432,7 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTChange", "KpfTPoint", "KpfTShardPrice", "KpfTLeft", "KpfTLeftAll", "KpfTLeftVoid"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R54 sizes of the scripts: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     let ff = [fund(xk(&w.f), 72, 1_000)];
     let mut rows = vec![];
     let mut see = |what: &str, b: kpf_protocol::Result<OBuilt>| match b {
@@ -13070,7 +13128,7 @@ fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTDrawNote", "KpfTDrawEntry", "KpfTChange", "KpfTCStep", "KpfTCallEnter", "KpfTCallPay", "KpfTLeft", "KpfTLeftAll", "KpfTEnterOff"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R55 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTEnterOff", 964)]);
 }
@@ -13498,7 +13556,7 @@ fn t1b_r56_what_a_block_takes_of_a_hand_over_and_a_join_and_the_sizes_of_the_scr
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTPass", "KpfTJoinC", "KpfTAddC", "KpfTChange", "KpfTDrawNote", "KpfTLeft", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTAcctEnd"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R56 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     let ff = [fund(xk(&w.f), 72, 1_000)];
     let fa = [fund(xk(&w.a), 44, 1_000)];
     let legs: Vec<XLeg> = (0..6).map(|i| w.fut(i % 4, 1, if i % 2 == 0 { LONG } else { SHORT }, P10)).collect();
@@ -13869,7 +13927,7 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize, usize)> = [("KpfTAddC", 528), ("KpfTChange", 1571), ("KpfTJoinC", 1550), ("KpfTEnterS", 2282), ("KpfTEnterOff", 719)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R57 sizes (the script, bytes, bytes before): {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1886, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3039, 2282), ("KpfTEnterOff", 964, 719)]);
@@ -14164,7 +14222,7 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize, usize)> = [("KpfTAddC", 563), ("KpfTPass", 537), ("KpfTJoinC", 1565), ("KpfTEnterS", 2309), ("KpfTOpenC", 672)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R58 sizes (the script, bytes, bytes before): {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTAddC", 630), ("KpfTPass", 614), ("KpfTJoinC", 1625), ("KpfTEnterS", 3039), ("KpfTOpenC", 684)]);
 }
@@ -14612,7 +14670,7 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize, usize)> = [("KpfTChangeLate", 708), ("KpfTEnterS", 2293), ("KpfTChange", 1571), ("KpfTCRow", 2239), ("KpfTStepPrice", 1687), ("KpfTCStep", 3239), ("KpfTPoint", 2589), ("KpfTCSplit", 0)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R59 sizes (the script, bytes, bytes before): {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 725), ("KpfTEnterS", 3039), ("KpfTChange", 1886), ("KpfTCRow", 7778), ("KpfTStepPrice", 1838), ("KpfTCStep", 6_543), ("KpfTPoint", 2589), ("KpfTCSplit", 2716)]);
 }
@@ -15007,7 +15065,7 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTCMark", "KpfTMarkNote", "KpfTCRow", "KpfTChange", "KpfTCStep", "KpfTStepPrice", "KpfTPoint"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R60 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1188), ("KpfTCRow", 7778), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTStepPrice", 1838), ("KpfTPoint", 2589)]);
 }
@@ -15071,7 +15129,7 @@ fn t1b_fixed_f108_a_note_of_a_mark_that_is_not_applied_ends_a_draw() {
 /// Round 61: `KpfTDrawNote`, in bytes, and what it was.
 #[test]
 fn t1b_r61_the_size_of_the_script_that_changed() {
-    assert_eq!((kpf_protocol::thin_artifacts::kit().script("KpfTDrawNote").unwrap().len(), kpf_protocol::thin_artifacts::SCRIPTS.len()), (1_742, 90), "(it was 1,406; 1,700 before the claim of four numbers: review T6)");
+    assert_eq!((kpf_protocol::thin_artifacts::kit().script("KpfTDrawNote").unwrap().len(), kpf_protocol::thin_artifacts::SCRIPTS.len()), (1_742, if cfg!(feature = "legacy") { 90 } else { 64 }), "(it was 1,406; 1,700 before the claim of four numbers: review T6)");
 }
 
 // ================================================================================================================
@@ -15368,7 +15426,7 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTCTok", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCEnter", "KpfTStepPrice", "KpfTChange", "KpfTCStep", "KpfTEnterS", "KpfTPoint"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     println!("T1b R62 sizes: {sizes:?}");
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 7778), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTEnterS", 3039), ("KpfTPoint", 2589)]);
 }
@@ -15502,7 +15560,7 @@ fn t1b_r64_a_step_makes_an_account_owe_and_what_an_account_that_owes_does() {
 fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
     let sizes: Vec<(&str, usize)> = ["KpfTOwed", "KpfTCStep", "KpfTCEnd", "KpfTCTok", "KpfTChange", "KpfTCRow", "KpfTAddC", "KpfTPass"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), 90);
+    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 6_543), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 1886), ("KpfTCRow", 7778), ("KpfTAddC", 630), ("KpfTPass", 614)]);
 }

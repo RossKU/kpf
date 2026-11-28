@@ -209,6 +209,7 @@ path = "tests/thin_account.rs"
 [[test]]
 name = "thin_builders"
 path = "tests/thin_builders.rs"
+required-features = ["legacy"]
 
 [[test]]
 name = "thin_change"
@@ -249,6 +250,7 @@ path = "tests/thin_option.rs"
 [[test]]
 name = "thin_proof"
 path = "tests/thin_proof.rs"
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT19_options_call_day"

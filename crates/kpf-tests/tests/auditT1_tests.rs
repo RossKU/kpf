@@ -826,9 +826,13 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
     println!("T1b A3: {entries} entries of {} scripts, each ending by going on (the copy kept, the fee held, the counts tied); {releases} entries `release`, the same six lines, which do not", SCRIPTS.len());
     let mut sorted = SCRIPTS.to_vec();
     sorted.sort();
+    // (The position family's sources are read here whether or not the build has them in its library: E6.)
     let mut pinned = kpf_protocol::thin_artifacts::SCRIPTS.to_vec();
+    if !cfg!(feature = "legacy") {
+        pinned.extend(kpf_protocol::thin_artifacts::POSITIONS);
+    }
     pinned.sort();
-    assert_eq!(sorted, pinned, "every script of the library");
+    assert_eq!(sorted, pinned, "every script of the library, and the position family's");
     assert_eq!(COLLECTORS, kpf_protocol::thin_artifacts::COLLECTORS);
     // (Review T5: 83 and 69, with `KpfTShardRow.answer` and its `release`.)
     // (17.8e: 83 and 70: `KpfTLeft.rest` is `KpfTRest.rest`, a script of its own with its `release`.)

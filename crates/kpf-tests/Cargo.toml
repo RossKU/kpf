@@ -23,7 +23,7 @@ silverscript-lang.workspace = true
 
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
-legacy = []
+legacy = ["kpf-protocol/legacy"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 

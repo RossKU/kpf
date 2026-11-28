@@ -707,6 +707,72 @@ fn a_leg_enters_a_covered_account_and_leaves_it_at_the_command_line() {
     assert!(out.contains("shard"), "{out}");
 }
 
+/// Step E6 (docs 15.17): the Executor of accounts keeps house over its folder. A statement on an account of its
+/// shard is applied once it stood its dispute period and not before; one that landed outside its lateness is
+/// ended; a step is stated on an account that is below its maintenance at the round's price, and none at a price
+/// where it is not.
+#[test]
+fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
+    let mut h = H::new("keep");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let (fund, outd) = (h.p("funding-entry.json"), h.p("out-entry"));
+    std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_ffffu64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange"] {
+        script(&h, name);
+    }
+    // A round over a folder: the files given, the chain's time said.
+    let mut round = |h: &mut H, files: &[&str], now: &str, price: &str| {
+        h.n += 1;
+        let folder = h.p(&format!("xdir{}", h.n));
+        std::fs::create_dir_all(&folder).unwrap();
+        for f in files {
+            std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
+        }
+        let (fund, out) = (h.funding(100_000), h.p(&format!("keep{}", h.n)));
+        let text = h.ok(&["exec-accounts", "--do", "settle,late,liq", "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]);
+        (text, format!("{out}/dry-run"))
+    };
+    // The entry landed at 33,160 and its dispute period is 50: at 33,180 nothing is done; at 33,300 it is applied.
+    let (out, _) = round(&mut h, &[&entry, &shard1], "33180", "10");
+    assert!(out.contains("keep: nothing to do this round") && !out.contains("KEPT"), "{out}");
+    let (out, d) = round(&mut h, &[&entry, &shard1], "33300", "10");
+    assert!(out.contains("KEPT: stated-settle"), "{out}");
+    let account1 = h.obj(&d, "covered account", 40_000);
+    // The account: a long of 10 from 10 with 25 KAS. At 10 and at 8 no step is due; at 7.8 it is worth 3 KAS, below
+    // its maintenance: a step is stated.
+    for (price, due) in [("10", false), ("8", false), ("7.8", true)] {
+        let (out, _) = round(&mut h, &[&account1, &shard1], "41000", price);
+        assert_eq!(out.contains("KEPT: acct-liq"), due, "at {price}: {out}");
+    }
+    // The same statement, had it landed at 33,300 (its time is 33,150): it is ended as late, and not applied.
+    let late = h.obj(&std::path::Path::new(&entry).parent().unwrap().display().to_string(), "statement", 33_300);
+    let (out, _) = round(&mut h, &[&late, &shard1], "33400", "10");
+    assert!(out.contains("KEPT: stated-late") && !out.contains("KEPT: stated-settle"), "{out}");
+    // `--do` of an unknown word is refused, and a round that does not take asks for no limit.
+    let err = h.fail(&["exec-accounts", "--do", "sweep", "--dir", &h.p("xdir1"), "--shard", &shard1, "--rounds", "1"]);
+    assert!(err.contains("--do `sweep`"), "{err}");
+}
+
 /// Step E2: an option at the command line. Its series is put into the shard's books (kept in the shard's file), a
 /// held call enters a covered account, its day's leaf is written "none" from the fallback's time, and the leg is
 /// ended: it leaves the account and its row.

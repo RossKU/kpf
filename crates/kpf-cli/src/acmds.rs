@@ -343,6 +343,125 @@ fn shard_as_in(dir: &str, given: &str) -> String {
     rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
 }
 
+/// What a round of `exec-accounts` does, by `--do` (docs 15.17).
+const KEEP_DO: &[&str] = &["take", "late", "settle", "lapse", "notes", "liq"];
+
+/// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
+/// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
+/// that landed late is ended (`stated-late`), one that stood its dispute period is applied (`stated-settle`), a
+/// disputed point nobody answered lapses (`stated-lapse`); a note the registry holds is applied to the shard
+/// (`shard-note`: one a round, each spends the shard); with a price, a step is stated on an account of the shard that
+/// is below its maintenance at it (`acct-liq`, of futures legs of the round's market: the fee of a step is the
+/// stepper's). At most `--acts` transactions a round (4). A statement on the shard itself is its owner's to apply.
+/// What it does not do: dispute a statement, or answer a dispute (`stated-dispute`, `stated-answer`, by hand).
+fn exec_keep(a: &Args, dir: &str, shard_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let ls = aload_at(shard_file, &mut node, net)?;
+    let AObj::Shard(shard) = ls.obj.clone() else { return Err("the file of --shard is not a shard's as it stands (called, or under a statement): its owner's to go on with".into()) };
+    let now = if a.has("now") { int_or(a, "now", 0)? } else { daa_now(&mut node).map_err(|_| "the chain's time: --node URL (or --now DAA)".to_string())? };
+    let mut files = vec![];
+    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
+        let path = en.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("json") {
+            if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
+                if l.lib == ls.lib && under(&ls, &l) {
+                    files.push((path.display().to_string(), l));
+                }
+            }
+        }
+    }
+    let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"]);
+    // (With no node the copies of the scripts are files: `--scripts DIR`, a folder of them as a genesis writes them.)
+    let copy = |b: &mut Args, name: &str| {
+        if let Some(dir) = a.get("scripts") {
+            let want = format!("-script-{name}.json");
+            if let Some(f) = std::fs::read_dir(dir).ok().and_then(|rd| rd.flatten().map(|en| en.path().display().to_string()).find(|f| f.ends_with(&want))) {
+                b.set("script", &f);
+            }
+        }
+    };
+    let acts = int_or(a, "acts", 4)?.max(1);
+    let (mut done, mut noted) = (0, false);
+    let of_shard = |on: &Host| match on {
+        Host::Account(x) => x.shard == Some(shard.sid),
+        Host::Marked(m) => m.0.shard == Some(shard.sid),
+        Host::Shard(_) => false,
+    };
+    let m = match a.get("market") {
+        Some(f) => Some(cmarket_from(f)?.0),
+        None => None,
+    };
+    for (path, l) in &files {
+        if done >= acts {
+            println!("keep: --acts {acts} transactions this round; the rest next round");
+            break;
+        }
+        let landed = l.f.daa.unwrap_or(0) as i64;
+        let mut b = base.clone();
+        let (title, r): (&str, R<()>) = match &l.obj {
+            AObj::Stated { on, st, .. } if of_shard(on) && landed > 0 => {
+                b.set("stated", path);
+                if !st.in_time(landed as u64) {
+                    if !wanted.contains(&"late") { continue }
+                    copy(&mut b, "KpfTChangeLate");
+                    ("stated-late", late_cmd(&b))
+                } else {
+                    let age = if landed < st.last_dispute() { st.window } else { 0 };
+                    if !wanted.contains(&"settle") || now < landed + age + 2 { continue }
+                    copy(&mut b, "KpfTChangeSettle");
+                    ("stated-settle", settle_cmd(&b))
+                }
+            }
+            AObj::Pointed { on, q, .. } if of_shard(on) && landed > 0 && wanted.contains(&"lapse") => {
+                if landed > q.st.last_dispute() || now < landed + q.st.window + 2 { continue }
+                b.set("stated", path);
+                copy(&mut b, "KpfTPoint");
+                ("stated-lapse", lapse_cmd(&b))
+            }
+            AObj::Left(_) | AObj::Stepped { .. } | AObj::Rest(_) | AObj::Claim(_) | AObj::Mark(_) | AObj::Owed(_) | AObj::Unentered(_) if wanted.contains(&"notes") && !noted => {
+                b.set("shard", shard_file);
+                b.set("note", path);
+                let r = shard_note_cmd(&b);
+                noted = r.is_ok();
+                ("shard-note", r)
+            }
+            AObj::Account(x) if wanted.contains(&"liq") && x.shard == Some(shard.sid) && !x.legs.is_empty() => {
+                let (Some(m), Some(ps)) = (&m, price_now) else { continue };
+                if x.legs.iter().any(|g| g.market != m.id() || (g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT)) { continue }
+                let mut pa = Args::default();
+                pa.set("price", ps);
+                let p = price(&pa, "price")?;
+                let prices = vec![p; x.legs.len()];
+                let Some(k) = (1..=x.legs.len() as i64).find(|k| x.c_state(kpf_protocol::covered::KIND_C_STEP, 0, *k, &prices, now - 10, l.f.amount as i64, [0; 32]).is_ok()) else { continue };
+                b.set("account", path);
+                b.set("prices", &vec![ps; x.legs.len()].join(","));
+                b.set("leg", &k.to_string());
+                b.set("t0", &(now - 10).to_string());
+                copy(&mut b, "KpfTChange");
+                ("acct-liq", liq_cmd(&b))
+            }
+            _ => continue,
+        };
+        match r {
+            Ok(()) => {
+                done += 1;
+                println!("KEPT: {title} of {}", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path));
+                // (The copy of a script and the funder's coins are spent a moment: the node lists them again
+                // once the transaction is in a block.)
+                if a.has("submit") && a.has("node") {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                }
+            }
+            Err(x) => println!("keep: {title} of {} is not done: {x}", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path)),
+        }
+    }
+    if done == 0 {
+        println!("keep: nothing to do this round");
+    }
+    Ok(())
+}
+
 /// `exec-accounts`: an Executor's loop over the accounts of the registry `--registry` (docs 15.16), its folder
 /// `--dir`. Each round (`--every` seconds, 10 at least; `--rounds N` and it stops) the folder is brought to the
 /// present from the chain (`registry-sync`: the files of the accounts, offers and bids that were published), and
@@ -350,9 +469,19 @@ fn shard_as_in(dir: &str, given: &str) -> String {
 /// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. `--shard FILE` says the shard the
 /// Executor serves (any file of it: the round uses the one the folder has now); another's shard under the registry
 /// is none of its business (review T21, Z5). Without `--submit` each round shows what it would send.
+/// `--do LIST` (of take, late, settle, lapse, notes, liq, or `all`; `take` alone where none is said): what a round
+/// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish"])?;
-    if !a.has("take-max") {
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts"])?;
+    let wanted: Vec<&str> = match a.get("do") {
+        None => vec!["take"],
+        Some("all") => KEEP_DO.to_vec(),
+        Some(s) => s.split(',').map(str::trim).collect(),
+    };
+    if let Some(x) = wanted.iter().find(|x| !KEEP_DO.contains(x)) {
+        return Err(format!("--do `{x}`: of {}, or `all`", KEEP_DO.join(", ")));
+    }
+    if wanted.contains(&"take") && !a.has("take-max") {
         return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
     }
     a.need("shard").map_err(|_| "--shard FILE is required: a file of the shard this Executor serves (the folder has every shard of the registry)".to_string())?;
@@ -376,7 +505,15 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
             Some(f) => std::fs::read_to_string(f).map(|s| s.trim().to_string()).map_err(|x| format!("{f}: {x}")),
             None => a.need("price").map(str::to_string),
         };
+        if wanted.iter().any(|x| *x != "take") {
+            if let Ok(s) = &shard {
+                if let Err(x) = exec_keep(a, &dir, s, price_now.as_deref().ok(), &wanted) {
+                    println!("the round keeps no house: {x}");
+                }
+            }
+        }
         match (shard, price_now) {
+            _ if !wanted.contains(&"take") => {}
             (Ok(s), Ok(p)) => {
                 b.set("shard", &s);
                 b.set("price", &p);

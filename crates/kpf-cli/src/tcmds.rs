@@ -70,6 +70,10 @@ pub(crate) fn position_of(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Po
 
 /// The copy of `name` given as `--script`, which must be of the library `lib`.
 pub(crate) fn script_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
+    // (E6, docs 11 and 15.17: the position family's scripts are in no library of this build.)
+    if !pinned::SCRIPTS.contains(&name) {
+        return Err(format!("REFUSED: {name} is a script of the position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): an account does this (`acct-...`, `stated-...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
+    }
     let Some(path) = a.get("script") else {
         // No file: a live copy is found at the node (every copy of a script is at one address, under the library's
         // id). Another machine has no file of the copy a transaction of somebody else's wrote last.

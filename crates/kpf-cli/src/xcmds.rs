@@ -683,6 +683,9 @@ const RUN: &[&str] = &[
 /// one round runs on the folder as it is.
 pub fn exec_run_cmd(a: &Args) -> R<()> {
     a.only(RUN)?;
+    if !cfg!(feature = "legacy") {
+        return Err("REFUSED: `exec-run` is the Executor of the position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): the accounts' is `exec-accounts`; this one is of a build with `--features legacy`".into());
+    }
     let net = network(a)?;
     let mut node = connect(a)?;
     let mut registry = Registry::open(a, net)?;

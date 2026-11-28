@@ -2306,6 +2306,65 @@ of one leg (a position is then a bundle of accounts of round sizes: what one gai
 **After**: 15.15; a part of an account; orders with a condition (a stop, a limit that takes or dies); the loop
 over the chain. One review of 15.14 as built, with what review T20 left unread.
 
+### 15.17 The position family leaves the library (E6; 29 November 2026; the owner's word of that day)
+
+Section 11 decided that the account is the one form. With the board (15.13 to 15.16) run on testnet-10 (live runs
+19 to 22), the position family's scripts are **in no library**: `thin_artifacts::SCRIPTS` is the 64 of accounts,
+shards, statements, notes and the library's own two; the 26 of the position family are `POSITIONS`. The family
+is where the three before it are: a build with the feature `legacy` writes the 90 in its genesis as before, and
+that family's tests are of that build (`cargo test -p kpf-protocol --features legacy`; the files
+`thin_builders`, `thin_proof` and `auditT1_cli` whole, and 62 tests of `auditT1_builders`, `committee_cli` and
+`auditT18_option_entry` one by one). Its sources and artifacts stay pinned and read by the audit of every entry
+(`auditT1_tests`), in either build. Its source files are not moved yet (`thin.rs` holds types both families
+use): that is the last phase's.
+
+What follows of it:
+
+- **A library is another library.** One of 90 scripts is refused by the default build's `lib-check` (an output
+  under a library's id that is not one of its scripts takes every object of it): testnet runs from here are of
+  a new genesis. For its genesis to fit a block, one copy of each script asks 6 KAS a copy
+  (9 with the 90), two ask 12 (17): `lib_copy_least`.
+- **Review T18's W1 and review T20's Y11 are closed**: the fifteen scripts that paid a key at the last output
+  less two a place are in no library with the scripts that pay at less four.
+- At the command line a command of that family says so (`script_of` refuses a script that is in no library),
+  and `exec-run` names `exec-accounts`.
+
+**What an account does in its place.** By hand, every row has a command; two rows are another rule, not a
+missing one.
+
+| The position family | The account family |
+|---|---|
+| A position opened by its two parties; orders placed, matched, cancelled, expired (`KpfTOpen`, `KpfTPlace`, `KpfTMatch`, `KpfTCancel`) | `acct-open`, `acct-enter` (the other side is the shard: nobody to find). The board: `acct-offer`, `bid-open`, `offer-take`, `bid-fill`, `offer-off`, `bid-off`, `book`, `buy`, `sell`, whole or a part |
+| Margin added (`KpfTAdd`) | `acct-add`; taken out, `acct-take` |
+| What the two sign together (`KpfTBoth`) | an offer taken or a bid filled, at once; a hand-over (`acct-pass`) |
+| A close declared, settled, ended as late, disputed, proved (`KpfTClose`, `KpfTSettle`, `KpfTLate`, `KpfTDispute`, `KpfTProve`) | `acct-leave`, and the statement's own life: `stated-settle`, `stated-late`, `stated-dispute`, `stated-lapse`, `stated-answer` |
+| A liquidation declared, settled, disputed, proved (`KpfTLiq`, `KpfTLiqSettle`, `KpfTLiqDispute`, `KpfTLiqProve`) | `acct-liq`: a step, a leg at a time, a statement as any other |
+| A liquidation cured (`KpfTCure`) | **another rule**: no script of its own. Coins are added (`acct-add`) before a step is stated; a step takes one leg and leaves the rest |
+| The "no price" claim (`KpfTExit`, `KpfTExitEnd`, `KpfTExitRefute`) | **another rule**: no script of its own. The ways out that read no price are the hand-over and the board; a statement nobody disputes is applied, and a disputed point no committee answers lapses (14.1) |
+| Two positions made one (`KpfTMerge`) | `acct-merge` (two legs of a market and a way), `acct-join` (two accounts) |
+| A user leaves two positions that cancel (`KpfTNovate`); who leaves is replaced by who enters (`KpfTReplace`) | the account changes hands whole or in part: `offer-take`, `bid-fill` |
+| Two legs: joined, turned, folded, one sold (`KpfTJoin`, `KpfTTurn`, `KpfTFold`, `KpfTLeave`) | an account has up to six legs: `acct-enter`, `acct-split`, `acct-join`, `acct-pass` |
+| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, lapse, notes, liq (below). By hand still: `fee-sweep`, `stated-dispute`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
+
+**The Executor of accounts keeps house** (`exec-accounts --do LIST`, of take, late, settle, lapse, notes, liq, or
+`all`; `take` alone where none is said, as before; `--acts N` transactions a round, 4). Each is the command
+anyone runs by hand, with the Executor's coins, over the folder the round read from the chain, for the accounts
+of the shard `--shard`: a statement that landed outside its lateness is ended; one that stood its dispute period
+is applied; a disputed point nobody answered within a dispute period lapses; a note the registry holds is
+applied to the shard (one a round: each spends the shard); with the round's price, a step is stated on an
+account of futures legs of the round's market that is below its maintenance at it (the tool asks the rule,
+`Account::c_state`, before it asks the node for anything: the fee of a step is the stepper's). A statement on
+the shard itself is its owner's to apply. **Not done by the loop**: disputing a statement (the round's price is
+its Executor's own, not the committee's of the statement's time: a dispute by it would cost a bond wherever the
+two differ within the band) and answering one (a member's signature). `--take-max` is asked only of a round that
+takes. With no node: `--now DAA` and `--scripts DIR`
+(`an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line`: nothing done at 20 DAA, applied at
+140; no step at 10 and at 8 of a long of 10 from 10 with 25 KAS, a step at 7.8; a statement that landed 150 DAA
+after its time ended as late and not applied).
+
+Every test of the default build passes (740); the position family's, in the build with `legacy`
+(387 in the files this changed). Not reviewed; not run against a node yet.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
@@ -5897,7 +5956,7 @@ round). Seven findings, and what was done (`s581`, `s582`; the fixes read by the
 | Y8 | Low (second round) | under a call the order still decided whether a premium the coins do not pay is owed | under a call what a leg owes is owed whole, its premium as well, whichever leg is the last |
 | Y9 | Medium (second round) | Y2's fix: of a shard that is not called and holds less than a gain, the gain was a note at once and the loss of the other ended leg was then owed by an account of no coins | of a shard that is not called, a leg whose gain the shard does not hold does not leave while another ended option leg is left: that one leaves first, or the shard is added to, or called. **What it costs**: two legs that both gained wait for the shard's coins or for a call |
 | Y10 | Low to medium (second round) | the account and the note were held to the shard's file, and the shard's file to nothing | `exec-offers` and `offer-take --shard` ask for the registry (`--registry REGISTRY-tx.json`, or `--registry-unchecked`) |
-| Y11 | Low (second round; read) | the position family pays at the last output less two a place, the accounts less four: a claim and an offered account of two registries share an output | open: closes where the position family leaves the library (W1) |
+| Y11 | Low (second round; read) | the position family pays at the last output less two a place, the accounts less four: a claim and an offered account of two registries share an output | closed: the position family is in no library (15.17) |
 
 (With Y3: the last ended leg under a call, of an account that goes on with other legs, leaves it a KAS, as a
 call's step does, and not a note's least.)

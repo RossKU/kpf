@@ -32,7 +32,7 @@ fn the_manifest_and_the_checksums_agree_with_the_sources() {
         assert_eq!(h, sha(text.as_bytes()), "{path}");
         seen += 1;
     }
-    assert_eq!(seen, 2 * (kpf_protocol::thin_artifacts::SCRIPTS.len() + 3) + 1, "a source and an artifact of every script, of the object, of the price note and of the fee pool, and the manifest");
+    assert_eq!(seen, 2 * (kpf_protocol::thin_artifacts::SCRIPTS.len() + if cfg!(feature = "legacy") { 0 } else { kpf_protocol::thin_artifacts::POSITIONS.len() } + 3) + 1, "a source and an artifact of every script, of the object, of the price note and of the fee pool, and the manifest");
     let k = pinned::kit();
     assert_eq!(k.object_len(), m.contracts[pinned::SLOT].script_len);
     for n in pinned::SCRIPTS {
@@ -54,7 +54,7 @@ fn an_objects_script_is_the_slot_with_its_two_values() {
     t[0] ^= 1;
     assert_eq!(k.read(&t), None);
     assert_eq!(k.read(&s[1..]), None);
-    assert_eq!(k.read(k.script("KpfTAdd").unwrap()), None);
+    assert_eq!(k.read(k.script("KpfTAddC").unwrap()), None);
 }
 
 #[test]
