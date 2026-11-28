@@ -2081,9 +2081,12 @@ Three entries of one script:
   offer to take (coins waiting for an account of a description) would need a script that reads the account's
   legs against the description: not built; a user that finds no offer asks for one (the first form).
 - **Whole accounts** (15.3): no part of an offer is taken.
-- **An Executor** watches the notes under the registry's ids, values each account at its own price and takes
-  what is offered below it, to a limit it must be given (`--take-max`, as in the position family: no script
-  holds an Executor to anything). Built with the commands, after this.
+- **An Executor** values each offered account at its own price and takes what is offered below it, to a limit
+  it must be given (`--take-max`, as in the position family: no script holds an Executor to anything). Built as
+  one round over a folder of files (`exec-offers`): futures legs of one market, the best offer of the round,
+  nothing under a shard that is called or that a call is due on at its price. **Not built**: a loop that reads
+  the offers from the chain. A note says the hash of its account's state and not the state: whoever offers gives
+  the account's file with it, or a later form publishes the state in the offer's transaction.
 
 **What a reviewer should try** (nobody has): a note of one account spent with another; a note of an account
 that changed; the price paid to another key or short of what the note held; `take` in the block of `offer`; a
@@ -5652,6 +5655,17 @@ object whose state the file gives; the inputs are looked up at the node) and wri
 accounts joined (a leg, 45 KAS), the joined one handed over for 3 KAS by a partial file and a co-signature (a key
 it does not wait for signs nothing), and handed back. **This is 15.3's first form of an order**: an offer to take
 is a partly signed hand-over. An order as an object is 15.13.
+
+**Step E5, the second and third parts: an order as an object** (`s571` to `s579`; 843 tests passed, none failed,
+two set aside, and the command line's 98 after the third part). 15.13 on paper, then `KpfTOffer` (9,127 bytes of
+source, 1,812 compiled; three entries; the library has 88 scripts, and two copies of it in one genesis need 15 KAS
+a copy), its model (`Account::offered`, `taken_by`, `Offer`), its builders and its object in files (kind 37). At
+the engine (`an_account_is_offered_and_taken_or_its_offer_is_spent`): what each entry refuses, output by output.
+At the command line: **`acct-offer`**, **`offer-take`**, **`offer-off`**, and **`exec-offers`**, an Executor's
+round over a folder (a limit must be given; an account of a long of ten from 10 with 25 KAS of coins is worth 25
+at 10 and 5 at 8; offered for 7 it is taken at 10, not at 8, not above the limit, and not under a shard a call is
+due on). **Read by no reviewer**: 15.13 says what one should try. **What step E leaves**: the Executor's loop over
+the chain; the position family's scripts are still in the library (W1).
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 

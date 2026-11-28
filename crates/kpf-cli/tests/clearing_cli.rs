@@ -657,6 +657,27 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
     assert!(h.ok(&["acct-show", "--object", &note]).contains("is taken by whoever pays 7 KAS"));
+    // An Executor's round over the folder (step E5, the third part): a limit must be given; the account is worth
+    // 25 KAS at 10 and 5 KAS at 8; under a shard a call is due on, nothing is taken.
+    let shard1 = h.obj(&format!("{}/dry-run", h.p("out-entry")), "shard", 33_160);
+    let round = |h: &H, price: &str, max: Option<&str>, tag: &str| -> (bool, String, String) {
+        let (f, o) = (coin(h, &format!("round{tag}"), 60_000), h.p(&format!("out-round{tag}")));
+        let mut v = vec!["exec-offers", "--dir", &d, "--shard", &shard1, "--market", &market, "--price", price, "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        if let Some(m) = max {
+            v.extend(["--take-max", m]);
+        }
+        h.run(&v)
+    };
+    let (ok, _, err) = round(&h, "10", None, "a");
+    assert!(!ok && err.contains("--take-max KAS is required"), "{err}");
+    let (ok, out, _) = round(&h, "10", Some("5"), "b");
+    assert!(ok && out.contains("worth 25 KAS at 10") && out.contains("above --take-max") && out.contains("nothing is taken this round"), "{out}");
+    let (ok, out, _) = round(&h, "8", Some("30"), "c");
+    assert!(ok && out.contains("worth 5 KAS at 8") && out.contains("nothing is taken this round"), "{out}");
+    let (ok, _, err) = round(&h, "14.5", Some("30"), "d");
+    assert!(!ok && err.contains("a call is due on it at this price"), "{err}");
+    let (ok, out, _) = round(&h, "10", Some("30"), "e");
+    assert!(ok && out.contains("for 7 KAS, which leaves 18 KAS at this price") && out.contains("not submitted"), "{out}");
     // Whoever pays takes it (at once: the account stood a lateness before it was offered).
     let outd = h.p("out-take");
     let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);

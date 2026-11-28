@@ -45,7 +45,11 @@ struct ALoaded {
 
 /// The object of the file `--flag`, held to its script (and, with a node, to what the node lists).
 fn aload(a: &Args, flag: &str, node: &mut N, net: Network) -> R<ALoaded> {
-    let path = a.need(flag)?;
+    aload_at(a.need(flag)?, node, net)
+}
+
+/// As `aload`, of the file at `path`.
+fn aload_at(path: &str, node: &mut N, net: Network) -> R<ALoaded> {
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     let text = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or_else(|| format!("{path}: no `{k}`: not the file of an account, a shard, a note or a statement"));
@@ -454,6 +458,98 @@ pub fn offer_off_cmd(a: &Args) -> R<()> {
     let b = tb::offer_off(&ol.lib, &alive(&ol, o, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the offer is spent: nobody takes the account by it");
     adone(a, "offer-off", &b, &keys, net, &mut node, &ol.lib, &[], &["KpfTOffer"])
+}
+
+/// `exec-offers`: one round of an Executor over the offers in the folder `--dir` (docs 15.13): the files of the
+/// notes of offers and of the accounts they are of, under the shard `--shard`. An account of futures legs of the
+/// market `--market` is valued at the price `--price` (its coins and what its legs gained there); the offer that
+/// leaves the most, among those whose price is at or below that value less `--spread-bps` (default 100), is taken
+/// by the funder: one a round. `--take-max` KAS is required, the most the round pays: no script holds an Executor
+/// to anything, and what it takes is its own risk (as `exec-run --do take` of the position family). Nothing is
+/// taken under a shard that is called, or that a call is due on at this price (docs 15.1, N2: the tool looks at
+/// the shard's level; what every account under it would be paid if all left now, it does not compute). Without
+/// `--submit` the round shows what it would send.
+pub fn exec_offers_cmd(a: &Args) -> R<()> {
+    only(a, &["dir", "shard", "market", "price", "spread-bps", "take-max", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    if !a.has("take-max") {
+        return Err("REFUSED: --take-max KAS is required: the most this round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
+    }
+    let (cap, p, spread) = (price(a, "take-max")?, price(a, "price")?, int_or(a, "spread-bps", 100)?);
+    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let mut prices = [0i64; SHARD_ROWS];
+    for (i, r) in shard.rows.iter().take(SHARD_ROWS).enumerate() {
+        if r.no_market() {
+            continue;
+        }
+        if r.key.market != m.id() {
+            return Err("the shard has a row of another market: this round values accounts of one market (--market, --price)".into());
+        }
+        prices[i] = p;
+    }
+    if shard.called != 0 || shard.call_due(prices) {
+        return Err("REFUSED: the shard is called, or a call is due on it at this price: an account under it is paid at a share (docs 15.1). Nothing is taken".into());
+    }
+    let dir = a.need("dir")?;
+    let mut loaded = vec![];
+    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
+        let path = en.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("json") {
+            if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
+                if l.lib == ls.lib {
+                    loaded.push(l);
+                }
+            }
+        }
+    }
+    // Each offer: the account it is of, what the account is worth here, and what taking it leaves.
+    let mut found = vec![];
+    for ol in &loaded {
+        let AObj::Offer(o) = &ol.obj else { continue };
+        let name = &to_hex(&o.account)[..8];
+        let Some((al, x)) = loaded.iter().find_map(|l| match &l.obj {
+            AObj::Account(x) if x.hash() == o.account => Some((l, x)),
+            _ => None,
+        }) else {
+            println!("offer of the account {name}: the account as the note says it is not in the folder (taken, changed, or its file not given)");
+            continue;
+        };
+        if x.shard != Some(shard.sid) || o.sid != shard.sid {
+            println!("offer of the account {name}: of another shard than --shard");
+            continue;
+        }
+        if x.legs.iter().any(|l| l.market != m.id() || (l.dir != kpf_protocol::state::LONG && l.dir != kpf_protocol::state::SHORT)) {
+            println!("offer of the account {name}: not valued (a leg of another market, an option or a token leg)");
+            continue;
+        }
+        let worth = x.a_margin as i128 + x.legs.iter().map(|l| kpf_protocol::thin::leg_gain_at(l, p) as i128).sum::<i128>();
+        let bid = worth * (10_000 - spread as i128) / 10_000;
+        println!("offer of the account {name}: {} KAS asked; worth {} KAS at {} ({} leg(s), {} KAS of coins); this round pays {} at most", fmt_kas(o.price as i128), fmt_kas(worth), fmt_kas(p as i128), x.legs.len(), fmt_kas(x.a_margin as i128), fmt_kas(bid.max(0)));
+        if (o.price as i128) <= bid {
+            found.push((worth - o.price as i128, ol, al, *o, x.clone()));
+        }
+    }
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let s = script_of(a, &ls.lib, "KpfTOffer", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    for (left, ol, al, o, x) in found {
+        let name = &to_hex(&o.account)[..8];
+        if o.price > cap {
+            println!("offer of the account {name}: {} KAS is above --take-max: not taken", fmt_kas(o.price as i128));
+            continue;
+        }
+        match tb::offer_take(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }) {
+            Ok((b, next)) => {
+                println!("TAKEN: the account {name} for {} KAS, which leaves {} KAS at this price", fmt_kas(o.price as i128), fmt_kas(left));
+                return adone(a, "exec-offers", &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"]);
+            }
+            Err(x) => println!("offer of the account {name}: not taken: {x}"),
+        }
+    }
+    println!("nothing is taken this round");
+    Ok(())
 }
 
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
