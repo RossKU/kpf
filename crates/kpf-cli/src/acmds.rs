@@ -257,7 +257,7 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
             AObj::Bid(n) => Some(n.key),
             AObj::Stated { st, .. } => Some(st.claimer),
             AObj::Pointed { q, .. } => Some(q.st.claimer),
-            AObj::Owed(_) | AObj::Called(_) => None,
+            AObj::Owed(_) | AObj::Called(_) | AObj::Vault(_) => None,
         };
         if let Some(k) = key {
             println!("       {}", if keys.has(&k) { "its key is YOURS: what it holds or is owed is yours, and this transaction spends or writes it" } else { "its key is not yours" });
@@ -852,6 +852,77 @@ pub fn owed_pay_cmd(a: &Args) -> R<()> {
     adone(a, "acct-owed-pay", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Owed(note)], &["KpfTOwed"])
 }
 
+/// The tokens of the file `--flag` (a token's UTXO: `kob` writes such files), with what the node lists of it.
+fn tokens_of(a: &Args, flag: &str, node: &mut N, net: Network) -> R<OLive<kpf_protocol::kob::TokenState>> {
+    let path = a.need(flag)?;
+    let f = with_node_facts(ObjFile::from_json(&read_json(path)?).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let s = kpf_protocol::kob::TokenState::decode_redeem(&f.redeem).map_err(|x| format!("{path}: not a token's UTXO: {x}"))?;
+    Ok(OLive { s, value: f.amount, id: (f.covenant_id != Default::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
+}
+
+/// The files of the token outputs `at` of the transaction `b` made (under `dry-run/` unless the node took it).
+fn tokens_written(a: &Args, b: &OBuilt, keys: &KeySet, sent: bool, at: &[(usize, &kpf_protocol::kob::TokenState)], net: Network) -> R<()> {
+    if a.has("no-save") {
+        return Ok(());
+    }
+    let sg = b.sign(keys).map_err(e)?;
+    let dir = out_dir(a, !(a.has("submit") && sent));
+    let tag: String = sg.tx.id().to_string().chars().take(8).collect();
+    for (i, t) in at {
+        if sg.tx.outputs.get(*i).is_some_and(|o| o.script_public_key == t.spk()) {
+            let p = dir.join(format!("{tag}-out{i}-tokens.json"));
+            write_json(&p, &file_of(sg.tx.id(), None, &sg.tx, *i, t.redeem(), net))?;
+            println!("written: {}", p.display());
+        }
+    }
+    Ok(())
+}
+
+/// `acct-spot-add`: the user (the funder) puts `--amount` of its tokens `--tokens` (a token's UTXO file) into its
+/// covered account `--account` as a token leg (docs 16.12: spot as margin): they count as coins at the discount
+/// `--disc` (basis points), priced in units of `--scale` up to `--price-max` KAS. A vault is born for them, under
+/// an id of its own, which owns the tokens from there. The user and the shard's owner sign (`--key`). The tokens
+/// leave by a statement (`acct-token-out`), whose ticket the vault pays (`vault-pay`).
+pub fn spot_add_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "tokens", "amount", "disc", "scale", "price-max", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let tokens = tokens_of(a, "tokens", &mut node, net)?;
+    let s = script_of(a, &l.lib, "KpfTAddSpot", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next, vault, leg, custody) = tb::spot_add(&l.lib, &alive(&l, x, false)?, &s, &tokens, int_or(a, "amount", 0)?, int_or(a, "disc", 0)?, int_or(a, "scale", 1)?, price(a, "price-max")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("{} of the token enter the account as its leg {}, counted at a discount of {} basis points; their vault owns them", leg.size, next.legs.len(), leg.entry);
+    show(&AObj::Account(next.clone()), net);
+    let r = adone(a, "acct-spot-add", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Vault(vault)], &["KpfTAddSpot"]);
+    let rest = kpf_protocol::kob::TokenState { amount: tokens.s.amount - custody.amount, ..tokens.s };
+    tokens_written(a, &b, &keys, r.is_ok(), &[(3, &custody), (4, &rest)], net)?;
+    r
+}
+
+/// `vault-pay`: anyone (the funder) pays the ticket `--ticket` out of its vault `--vault`: the vault's tokens
+/// `--tokens` go to the ticket's key, and the vault ends. `--account FILE --leg N`: a file of the account as it
+/// had the token leg (the leg is what the ticket and the vault are of).
+pub fn vault_pay_cmd(a: &Args) -> R<()> {
+    only(a, &["vault", "ticket", "tokens", "account", "leg", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let vl = aload(a, "vault", &mut node, net)?;
+    let AObj::Vault(vault) = vl.obj.clone() else { return Err(format!("--vault is a {}, not a vault", vl.obj.kind())) };
+    let tl = aload(a, "ticket", &mut node, net)?;
+    let AObj::Ticket(ticket) = tl.obj.clone() else { return Err(format!("--ticket is a {}, not a ticket", tl.obj.kind())) };
+    let (_, x) = account_of(a, &mut node, net)?;
+    let leg = usize::try_from(int_or(a, "leg", 1)? - 1).ok().and_then(|k| x.legs.get(k).copied()).ok_or("--leg names a leg of --account: the token leg the ticket is of")?;
+    let tokens = tokens_of(a, "tokens", &mut node, net)?;
+    let s = script_of(a, &vl.lib, "KpfTVaultPay", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, paid) = tb::vault_pay(&vl.lib, &alive(&vl, vault, false)?, &alive(&tl, ticket, false)?, &tokens, &leg, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the vault pays its ticket: {} of the token to {}", paid.amount, p2pk_address(&ticket.key, net));
+    let r = adone(a, "vault-pay", &b, &keys, net, &mut node, &vl.lib, &[], &["KpfTVaultPay"]);
+    tokens_written(a, &b, &keys, r.is_ok(), &[(0, &paid)], net)?;
+    r
+}
+
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
 /// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
 /// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.
@@ -930,6 +1001,7 @@ fn show(o: &AObj, net: Network) {
         }
         AObj::Offer(o) => println!("  of the shard {}: the account of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.account), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
         AObj::Bid(b) => println!("  of the shard {}: {} takes accounts of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least)", to_hex(&b.sid), p2pk_address(&b.key, net), if b.way == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128)),
+        AObj::Vault(v) => println!("  the vault of {} of the token {} for a token leg of an account under the id {}", v.amount, to_hex(&v.token.id), to_hex(&v.rid)),
         AObj::Called(c) => println!("  the call of the shard {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
         AObj::Claim(c) => println!("  on the called shard {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
         AObj::Stated { on, st, said } => show_stated(on, st, said, None, net),

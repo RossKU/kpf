@@ -544,6 +544,8 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "acct-token-out" => acmds::kind_cmd(&a, "acct-token-out"),
         "acct-token-sold" => acmds::kind_cmd(&a, "acct-token-sold"),
         "acct-owed-pay" => acmds::owed_pay_cmd(&a),
+        "acct-spot-add" => acmds::spot_add_cmd(&a),
+        "vault-pay" => acmds::vault_pay_cmd(&a),
         "acct-offer" => acmds::offer_cmd(&a),
         "offer-take" => acmds::offer_take_cmd(&a),
         "offer-off" => acmds::offer_off_cmd(&a),

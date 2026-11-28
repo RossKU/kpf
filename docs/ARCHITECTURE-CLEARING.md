@@ -2194,6 +2194,23 @@ under a sompi a unit, for a long and for a short.
 scales, an option, a token leg; a merge that changes the count wrong; a merged leg under a call's young band; a
 merge between a statement and its end; the shard's `basis` after every leg of a row left.
 
+### 15.15a The goal's rows at the command line (28 November 2026; `s608` to `s614`; 864 tests passed, none failed, two set aside)
+
+Asked by the user before the Executor's loop: every row of `docs/GOAL.md` at the command line. The engine had
+them; these are commands, and nothing of a script changed.
+
+| The goal's row | Commands | Run at the command line |
+|---|---|---|
+| A leg moves between accounts | `acct-split` (kind 12), `acct-join` | a leg of an account of two leaves for an account of its own |
+| Gains are usable | `acct-mark` (kind 13); `shard-note` applies a mark's note | a long is entered anew near the price, its note applied and paid |
+| Spot as margin | `acct-spot-add`, `acct-token-out`, `acct-token-sold` (kinds 14, 15), `vault-pay`; a vault kept in a file (kind 39), token outputs written as token files | a hundred tokens enter at a discount of 20 %, leave by a statement, and their vault pays the ticket |
+| What an account owes | `acct-owed-pay`; `shard-note` applies its note | not run at the command line |
+| Under a call | `acct-call-step` on an entry's statement (`KpfTCallEnter`); `shard-note --void K` (`KpfTLeftVoid`, `KpfTLeftVoidD`) | an entry that was not settled is ended, undone, its note applied, the account stepped; the void is not run |
+
+**Not at the command line**: a spot purchase and a deposit in one transaction (16.12 (g): the order book's fill
+beside `KpfTAddSpot`; not run at the engine either); `acct-token-sold` in a step; the answer of a dated row of a
+draw's or a call's trace (`KpfTShardRowD`); an answer of a price (it reads a citation at a node: at testnet).
+
 ### 15.16 The board in the tool (on paper; no script)
 
 - **`book`**: over a folder of files (the offers and the accounts they are of, the bids) of one shard and one

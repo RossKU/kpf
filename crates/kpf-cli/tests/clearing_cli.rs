@@ -282,6 +282,70 @@ fn an_entry_that_was_not_settled_is_ended_under_a_call_at_the_command_line() {
     assert!(out.contains("a claim on the called shard: 45 KAS of the first class"), "{out}");
 }
 
+/// Spot as margin at the command line (docs 16.12): a user's tokens enter its covered account as a token leg, a
+/// vault born for them; they leave by the user's statement, whose ticket the vault pays.
+#[test]
+fn tokens_enter_an_account_and_leave_by_a_ticket_at_the_command_line() {
+    let mut h = H::new("spot");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "30", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_5000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry1");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "0", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "e1", 33_155), "--out-dir", &outd]);
+    let entry = h.obj(&format!("{outd}/dry-run"), "statement", 33_160);
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // The user's tokens: 150 of a token (a file of the token's UTXO, as `kob` writes one).
+    let scale = 100_000_000i64;
+    let key = kpf_protocol::error::hex32(read(&me)["publicKey"].as_str().expect("the key file's public key")).unwrap();
+    let state = kpf_protocol::kob::TokenState::p2pk(150 * scale, key, Default::default());
+    let tokens = h.p("tokens.json");
+    let mut v = read(&account1);
+    for k in ["clearing", "library", "state", "kind", "address"] {
+        v.as_object_mut().unwrap().remove(k);
+    }
+    v["outpoint"]["index"] = json!(9);
+    v["amount"] = json!(100_000_000u64);
+    v["covenantId"] = json!("7c".repeat(32));
+    v["redeem"] = json!(kpf_protocol::error::to_hex(&state.redeem()));
+    std::fs::write(&tokens, serde_json::to_string(&v).unwrap()).unwrap();
+    // A hundred of them enter the account at a discount of 20 %: its second leg, and a vault born for them.
+    let (d, out) = h.build(&me, &["acct-spot-add", "--account", &account1, "--tokens", &tokens, "--amount", &(100 * scale).to_string(), "--disc", "2000", "--scale", &scale.to_string(), "--price-max", "1000000", "--key", &exec, "--script", &script(&h, "KpfTAddSpot")]);
+    assert!(out.contains("enter the account as its leg 2"), "{out}");
+    let (account2, vault) = (h.obj(&d, "covered account", 40_000), h.obj(&d, "vault", 40_000));
+    let custody = h.objs(&d, "tokens", 40_000).into_iter().find(|f| f.contains("-out3-")).expect("the vault's tokens");
+    assert!(h.ok(&["acct-show", "--object", &vault]).contains("the vault of"));
+    // They leave by the user's statement: a ticket, which the vault pays.
+    let (d, _) = h.build(&me, &["acct-token-out", "--account", &account2, "--leg", "2", "--prices", "10,10", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
+    let leaving = h.obj(&d, "statement", 41_010);
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &leaving, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "41200"]);
+    let ticket = h.obj(&d, "ticket of a token leg", 41_210);
+    assert!(h.ok(&["acct-show", "--object", &h.obj(&d, "covered account", 41_210)]).contains("long 10 units"));
+    let (d, out) = h.build(&watch, &["vault-pay", "--vault", &vault, "--ticket", &ticket, "--tokens", &custody, "--account", &account2, "--leg", "2", "--script", &script(&h, "KpfTVaultPay")]);
+    assert!(out.contains(&format!("the vault pays its ticket: {} of the token", 100 * scale)), "{out}");
+    assert_eq!(h.objs(&d, "tokens", 41_220).len(), 1, "the tokens, in the hands of the ticket's key");
+}
+
 #[path = "auditT20_cli.rs"]
 mod audit_t20;
 
