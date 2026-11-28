@@ -2115,6 +2115,23 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
     adone(a, "stated-lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTPoint"])
 }
 
+/// `stated-late`: anyone (the funder) ends the statement `--stated`, which landed outside the lateness of its time
+/// (it is neither settled nor answered): the object again.
+pub fn late_cmd(a: &Args) -> R<()> {
+    only(a, &["stated", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, on, st, _, pointed) = stated_of(a, &mut node, net)?;
+    if pointed.is_some() {
+        return Err("the statement is disputed: it is answered (stated-answer) or lapses (stated-lapse)".into());
+    }
+    let s = script_of(a, &l.lib, "KpfTChangeLate", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let b = tb::stated_late(&l.lib, &alive(&l, st, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("ended as late: the object again");
+    adone(a, "stated-late", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTChangeLate"])
+}
+
 fn host_obj(on: &Host) -> AObj {
     match on {
         Host::Account(x) => AObj::Account(x.clone()),

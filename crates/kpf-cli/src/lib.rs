@@ -573,6 +573,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "stated-settle" => acmds::settle_cmd(&a),
         "stated-dispute" => acmds::dispute_cmd(&a),
         "stated-lapse" => acmds::lapse_cmd(&a),
+        "stated-late" => acmds::late_cmd(&a),
         "stated-answer" => acmds::answer_cmd(&a),
         "draw-note" => acmds::draw_note_cmd(&a),
         "fee-sweep" => tcmds::fee_sweep_cmd(&a),
