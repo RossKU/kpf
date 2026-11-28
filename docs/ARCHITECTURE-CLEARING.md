@@ -5499,6 +5499,27 @@ time, in its file).
   moves. Refused: a leaf not written, a futures leg named, a KAS more in the account, the leg still in it, the
   shard holding what it held, the row as it was, the leg at another price than the leaf.
 
+**Review T19** (`docs/audit/REVIEW-T19-options-call-and-day.md`, three rounds by one reviewer; its ten tests in
+`auditT19_options_call_day.rs`; `s548`, `s550`, `s551`; the whole workspace 836 tests, none failed: 827 in the one
+run and the nine that measure `KpfTCStep` in their files). Step C stood. Step D as first built did not: D4 is
+taken back (a revert), and what stands is this.
+
+| Finding | What | Now |
+|---|---|---|
+| X1 (high) | D3 took a leg out at its day's price and D4 stepped the other at the call's, with no premium | **closed**: an ended leg leaves at its day's price alone, under a call as well (`KpfTDayLeg` takes a called shard); a call's trace counts a row of an ended day by its leaf where written |
+| X2 | A leg that gained more than the shard holds was not ended | **closed**: what the shard holds into the account, the rest a note of the rest to the user's key (the shard's owed); one case waits (X8) |
+| X3 | From the leaf's writing a draw took everything while the row had its legs | **closed**: a draw is wrong, and none is traced, while a row of an ended day has a unit |
+| X4 | An account with an ended leg is stepped by nothing; statements hold `KpfTDayIn` and `KpfTDayLeg` off for a bond a round | **narrower, open**: under a call `KpfTCStep` (6,543 bytes) lets an ended option leg stay, as a token leg, and takes the others. Where the shard is not called such an account still states nothing and is not stepped until its leg is ended; a statement a round still holds the two off |
+| X5 (low) | Nothing reads the shard's note of the day (tag 23) | open: the last phase (out of `KpfTDayIn`) |
+| X6 | Under a call the gain was paid whole, ahead of the claims | **closed**: a called shard pays nothing; the gain less what the account owes is a claim of the first class |
+| X7 | A leg whose day fell inside a call had two ways out | **closed**: under a call `KpfTDayLeg` takes a leg of a day at or before the call's time; a later one is stepped |
+| X8 | The note of the rest left the account while its other legs could lose | **closed**: under a call the account is stepped first (every other leg is one that stays), and what it then owes is set off; not called, a note is written only where every other leg is one that stays, else the leg waits for the shard to hold the gain or to be called |
+| X9 | Two ended legs in one account, one that gained and one that lost: ended in that order, the gain is noted to the key before the loss is owed | **open**. To be built: what a leg gained while another ended option leg is left in its account is held in the account (a credit the last ended leg turns into the note), after every reader of what an account owes is read |
+| X10 (low) | The KAS a step keeps back for an ended leg stays in an account of no leg that owes | **open**: `KpfTDayLeg` to pay what the account holds above a note's least against what it owes |
+
+`KpfTDayLeg` is 4,337 bytes; an ended leg's leaving 7,304 to 7,415. **No option enters on a chain before X9 is
+closed and the fixes of the second and third rounds are read once more with step E.**
+
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
 14.6 has no band under a call: every leg leaves at the call's one price for its row, and what the accounts

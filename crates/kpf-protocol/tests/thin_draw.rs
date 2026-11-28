@@ -4824,11 +4824,18 @@ fn a_calls_step_takes_an_option_leg_at_what_it_is_worth_exercised() {
         }
         said.push(format!("{what}: {} asked, {} of the young; {} bytes", step.note.asked, step.young, sg.mass.size));
     }
-    // An option whose day is at or before the call's time: no step of its account here.
+    // An option whose day is at or before the call's time stays in its account, as a token leg does: the long is
+    // stepped, and the option leaves at its day's price (`KpfTDayLeg`). Review T19, second round.
     for d in [ctime, ctime - 1] {
-        let acct = cov(&w, &base, &[long, opt(3, P10 / 10 * 11, 6_000, d)], 60 * KAS1);
-        assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_err(), "an option of the day {d} under a call of {ctime}");
+        let ended = opt(3, P10 / 10 * 11, 6_000, d);
+        let acct = cov(&w, &base, &[long, ended], 60 * KAS1);
+        let (b, step) = call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).unwrap();
+        assert!(accepted(&b, &w.keys), "an option of the day {d} under a call of {ctime}");
+        assert_eq!((step.note.legs.clone(), step.note.asked, step.after.as_ref().map(|a| a.legs.clone())), (vec![long], 20 * KAS1, Some(vec![ended])));
     }
+    // (An account of ended options alone is stepped by nothing: no leg of it leaves.)
+    let acct = cov(&w, &base, &[opt(3, P10 / 10 * 11, 6_000, ctime)], 60 * KAS1);
+    assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_err());
     let acct = cov(&w, &base, &[long, opt(3, P10 / 10 * 11, 6_000, ctime + 1)], 60 * KAS1);
     assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_ok_and(|(b, _)| accepted(&b, &w.keys)), "an option of the day after the call's time");
     println!("C1: {said:#?}");
@@ -5049,13 +5056,13 @@ fn a_days_leaf_is_written_once_by_the_committees_note_or_none() {
 }
 
 // ----------------------------------------------------------------------------------------------------------------
-// 17.8j, D2: a dated row of an ended day in a trace is counted by its day's leaf (`KpfTShardRowD`).
+// 17.8j, D2 (after review T19, X3): a dated row of an ended day in a trace (`KpfTShardRowD`).
 
-/// The clearing side wrote 30 calls at 9 of a day that has ended. The day's leaf written with the price 10: the row
-/// adds what the calls are worth exercised there against the shard, 30 KAS, and nothing asked, in a draw and in a
-/// call. Written "none": what the legs were entered at. Not written: no draw is traced, and a trace that counts
-/// the row is answered wrong; a call counts it as a row of a day to come. Every point is answered right, and wrong
-/// by nobody.
+/// The clearing side wrote 30 calls at 9 of a day that has ended. No draw is traced while the row has a unit,
+/// whatever its day's leaf says, and a draw that counts the row is answered wrong at it. A call counts the row by
+/// its leaf: written with the price 10, what the calls are worth exercised there against the shard, 30 KAS, and
+/// nothing asked; written "none", what the legs were entered at; not written, as a row of a day to come. Every
+/// point of a call is answered right, and wrong by nobody.
 #[test]
 fn a_dated_row_of_an_ended_day_is_counted_by_its_days_leaf() {
     use kpf_protocol::books::{Books, Key, Row, OF_CALLS};
@@ -5075,55 +5082,52 @@ fn a_dated_row_of_an_ended_day_is_counted_by_its_days_leaf() {
     for (what, b, adds) in [("a price", b0.moved(&kd, 0, 0, P10).unwrap(), Some(-30 * KAS1)), ("none", b0.moved(&kd, 1, 0, 0).unwrap(), Some(-5 * KAS1)), ("not written", b0.clone(), None)] {
         let shard = shard_of(&b);
         let s = &shard.s;
-        for call in [false, true] {
-            let (dst, dd) = s.draw(KAS1, PRICES, T0, shard.value as i64).unwrap();
-            let (st0, d) = if call { (Stated { kind: kpf_protocol::reserve::KIND_CALL, bond: s.call_bond(), claimer: xk(&w.w), ..dst }, Draw { amount: 0, ..dd }) } else { (dst, dd) };
-            let Some(t) = s.traced_with(&b, &d, call, T0) else {
-                assert!(adds.is_none() && !call, "{what}: no trace of a draw alone");
-                // (A draw that counts the row as the price would have it: answered wrong, at the row's point.)
-                let bp = b0.moved(&kd, 0, 0, P10).unwrap();
-                let lie = shard_of(&bp).s.traced_with(&bp, &d, false, T0).unwrap();
-                let q = w.pointed(&w.stated(&shard, &Stated { arg: lie.arg(), ..st0 }, &lie.said()), trace_dated_point(2));
-                let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &lie, 2, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
-                assert!(!right);
-                signed("a draw over a row of an ended day whose leaf is not written answered wrong", &bb, &w.keys);
-                continue;
-            };
-            // (The head's leaf, the row, the day's leaf.)
-            assert_eq!(t.dated.len(), 3);
-            let (head, row) = (t.dated[0], t.dated[1]);
-            match adds {
-                Some(a) => assert_eq!((row.sn - head.sn, row.wg - head.wg, row.ro, row.at), (a, 0, 0, 0), "{what}"),
-                None => assert!(call && row.wg > head.wg, "{what}: a call counts it as a row of a day to come"),
-            }
-            let st = Stated { arg: t.arg(), ..st0 };
-            let live = w.stated(&shard, &st, &t.said());
-            for k in 1..=4i64 {
-                let q = w.pointed(&live, trace_dated_point(k as usize));
-                let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &t, k, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
-                assert!(right, "{what}: {k}");
-                signed(&format!("the dated row {k} of a {} over an ended day ({what}) answered right", if call { "call" } else { "draw" }), &bb, &w.keys);
-                let forced = shard_row_d(&w.lib, &q, s, &b, &t, k, &row_d, xk(&w.w), w.payer(&w.w, &f), Some(false));
-                assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys), "{what}: the dated row {k} answered wrong");
-            }
-            // (A KAS more in the row's sum: wrong at its point.)
-            let mut lie = t.clone();
-            lie.dated[1].sn += KAS1;
-            let q = w.pointed(&w.stated(&shard, &Stated { arg: lie.arg(), ..st0 }, &lie.said()), trace_dated_point(2));
-            let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &lie, 2, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
-            assert!(!right && accepted(&bb, &w.keys), "{what}: a KAS more in the row's sum");
+        let (dst, dd) = s.draw(KAS1, PRICES, T0, shard.value as i64).unwrap();
+        // A draw: none is traced, and one that counts the row as a call would is answered wrong at the row.
+        assert!(s.traced_with(&b, &dd, false, T0).is_none(), "{what}: no draw is traced");
+        let lie = s.traced_with(&b, &dd, true, T0).unwrap();
+        let q = w.pointed(&w.stated(&shard, &Stated { arg: lie.arg(), ..dst }, &lie.said()), trace_dated_point(2));
+        let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &lie, 2, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+        assert!(!right, "{what}");
+        signed(&format!("a draw over a row of an ended day ({what}) answered wrong"), &bb, &w.keys);
+        // A call.
+        let (st0, d) = (Stated { kind: kpf_protocol::reserve::KIND_CALL, bond: s.call_bond(), claimer: xk(&w.w), ..dst }, Draw { amount: 0, ..dd });
+        let t = s.traced_with(&b, &d, true, T0).unwrap();
+        // (The head's leaf, the row, the day's leaf.)
+        assert_eq!(t.dated.len(), 3);
+        let (head, row) = (t.dated[0], t.dated[1]);
+        match adds {
+            Some(a) => assert_eq!((row.sn - head.sn, row.wg - head.wg, row.ro, row.at), (a, 0, 0, 0), "{what}"),
+            None => assert!(row.wg > head.wg, "{what}: a call counts it as a row of a day to come"),
         }
+        let st = Stated { arg: t.arg(), ..st0 };
+        let live = w.stated(&shard, &st, &t.said());
+        for k in 1..=4i64 {
+            let q = w.pointed(&live, trace_dated_point(k as usize));
+            let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &t, k, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+            assert!(right, "{what}: {k}");
+            signed(&format!("the dated row {k} of a call over an ended day ({what}) answered right"), &bb, &w.keys);
+            let forced = shard_row_d(&w.lib, &q, s, &b, &t, k, &row_d, xk(&w.w), w.payer(&w.w, &f), Some(false));
+            assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys), "{what}: the dated row {k} answered wrong");
+        }
+        // (A KAS more in the row's sum: wrong at its point.)
+        let mut lie = t.clone();
+        lie.dated[1].sn += KAS1;
+        let q = w.pointed(&w.stated(&shard, &Stated { arg: lie.arg(), ..st0 }, &lie.said()), trace_dated_point(2));
+        let (bb, right) = shard_row_d(&w.lib, &q, s, &b, &lie, 2, &row_d, xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+        assert!(!right && accepted(&bb, &w.keys), "{what}: a KAS more in the row's sum");
     }
 }
 
 // ----------------------------------------------------------------------------------------------------------------
-// 17.8j, D3: an ended option leg leaves its account at its day's price (`KpfTDayLeg`).
+// 17.8j, D3 (after review T19, X1 and X2): an ended option leg leaves its account at its day's price (`KpfTDayLeg`).
 
 /// A call at 11 of ten units is held by one account (beside a long) and written by another; entries at 10, a
 /// premium of 5 KAS. Its day's leaf is written with 12. The held one: it gained 10 and pays its premium: the shard
-/// pays 5 KAS into the account, which keeps its long. The written one: it lost 10, which its coins pay the shard;
-/// an account of 5 KAS pays what it has above a note's least and owes the rest. By "none" a leg leaves with
-/// nothing paid. Refused: a leaf not written, a futures leg named, another account or another shard after.
+/// pays 5 KAS into the account, which keeps its long; a shard that holds 3 pays 3 and owes the rest by a note; a
+/// called shard as well. The written one: it lost 10, which its coins pay the shard; an account of 5 KAS pays what
+/// it has above a note's least and owes the rest. By "none" a leg leaves with nothing paid. Refused: a leaf not
+/// written, a futures leg named, another account or another shard after.
 #[test]
 fn an_ended_option_leg_leaves_its_account_at_its_days_price() {
     use kpf_protocol::books::{Books, Key, OF_CALLS};
@@ -5153,9 +5157,9 @@ fn an_ended_option_leg_leaves_its_account_at_its_days_price() {
     let (s5, b5, _) = unwritten.s.day_in(&b4, market, day, Some(p12)).unwrap();
     let shard = live(s5);
     assert!(day_end(&w.lib, &shard, &b5, &acct_a, 0, &script, w.payer(&w.f, &f)).is_err(), "a futures leg named");
-    let (b, next, after, acct, delta) = day_end(&w.lib, &shard, &b5, &acct_a, 1, &script, w.payer(&w.f, &f)).unwrap();
+    let (b, next, after, acct, delta, claim) = day_end(&w.lib, &shard, &b5, &acct_a, 1, &script, w.payer(&w.f, &f)).unwrap();
     let sg = signed("an ended held call leaves its account: the shard pays what it gained less its premium", &b, &w.keys);
-    assert_eq!((delta, acct.a_margin, acct.legs.clone(), next.held, next.dgross, after.row(&k11).unwrap().net), (5 * KAS1, 65 * KAS1, vec![long], 45 * KAS1, 10 * scale, 10 * scale));
+    assert_eq!((delta, acct.a_margin, acct.legs.clone(), next.held, next.dgross, after.row(&k11).unwrap().net, claim), (5 * KAS1, 65 * KAS1, vec![long], 45 * KAS1, 10 * scale, 10 * scale, None));
     assert_eq!((sg.tx.outputs[0].value, sg.tx.outputs[2].value), ((45 * KAS1 + SHARD_CARRIER) as u64, (65 * KAS1) as u64));
     for (what, o, wrong) in [("a KAS more in the account", 2usize, kpf_protocol::thin::Account { a_margin: acct.a_margin + KAS1, ..acct.clone() }.hash()), ("the leg still in the account", 2, acct_a.s.hash()), ("the shard holding what it held", 0, Shard { held: shard.s.held, ..next }.hash()), ("the row as it was", 0, Shard { root: shard.s.root, ..next }.hash())] {
         let mut t = b.clone();
@@ -5164,25 +5168,54 @@ fn an_ended_option_leg_leaves_its_account_at_its_days_price() {
     }
     // (The leg at another price: what the model has with 11 written is refused by the books of 12.)
     let (s11, b11, _) = unwritten.s.day_in(&b4, market, day, Some(p11)).unwrap();
-    let (n11, _, a11, d11) = live(s11).s.day_end(&b11, &acct_a.s, 1, acct_a.value as i64, acct_a.daa as i64).unwrap();
-    let t = day_end_as(&w.lib, &shard, &b5, &acct_a, 1, Shard { root: next.root, ..n11 }, &a11, d11, &script, w.payer(&w.f, &f));
+    let (n11, _, a11, d11, _) = live(s11).s.day_end(&b11, &acct_a.s, 1, acct_a.value as i64, acct_a.daa as i64).unwrap();
+    let t = day_end_as(&w.lib, &shard, &b5, &acct_a, 1, Shard { root: next.root, ..n11 }, &a11, d11, None, &script, w.payer(&w.f, &f));
     assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "the leg at another price than the leaf's");
+    // A shard that holds 3 KAS: it pays 3 into the account and owes the rest, 2, by a note to the user's key (X2);
+    // not where the account has a leg that may lose (X8).
+    let short = live(Shard { held: 3 * KAS1, ..s5 });
+    assert!(day_end(&w.lib, &short, &b5, &acct_a, 1, &script, w.payer(&w.f, &f)).is_err(), "the rest of an account with a long");
+    let (na, _, aa, da, ca) = live(Shard { held: 100 * KAS1, ..s5 }).s.day_end(&b5, &acct_a.s, 1, acct_a.value as i64, acct_a.daa as i64).unwrap();
+    let forced = day_end_as(&w.lib, &short, &b5, &acct_a, 1, Shard { held: 0, owed: na.owed + 2 * KAS1, ..na }, &kpf_protocol::thin::Account { a_margin: aa.a_margin - 2 * KAS1, ..aa.clone() }, da - 2 * KAS1, Some(kpf_protocol::reserve::Claim { sid: na.sid, key: xk(&w.w), amount1: 2 * KAS1, paid1: 0, amount2: 0, paid2: 0 }), &script, w.payer(&w.f, &f));
+    assert!(ca.is_none() && (forced.is_err() || !accepted(&forced.unwrap(), &w.keys)), "the rest of an account with a long, at the engine");
+    let acct_a = cov(&w, &short, &[held_call], 60 * KAS1);
+    let (b, next_s, _, acct_s, delta_s, claim_s) = day_end(&w.lib, &short, &b5, &acct_a, 0, &script, w.payer(&w.f, &f)).unwrap();
+    let sg_s = signed("an ended held call of a shard that holds less: what it holds, and a note of the rest", &b, &w.keys);
+    let claim_s = claim_s.expect("a note of the rest");
+    assert_eq!((delta_s, acct_s.a_margin, next_s.held, next_s.owed - short.s.owed, claim_s.amount1, claim_s.key), (3 * KAS1, 63 * KAS1, 0, 2 * KAS1, 2 * KAS1, xk(&w.w)));
+    assert_eq!(sg_s.tx.outputs[3].script_public_key, hash_spk(&w.lib, &claim_s.hash()));
+    let t = day_end_as(&w.lib, &short, &b5, &acct_a, 0, next_s, &acct_s, delta_s, None, &script, w.payer(&w.f, &f));
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "the rest with no note");
+    // A called shard as well (X1): the leg leaves at its day's price, not at a call's.
+    // The shard pays nothing under a call: what the leg gained is a claim of the first class (X6). Not while the
+    // account has a leg a step takes (X8), and no leg of a day after the call's time (X7).
+    let called = live(Shard { called: 6_450, ..s5 });
+    let (b, next_c, _, acct_c, delta_c, claim_c) = day_end(&w.lib, &called, &b5, &acct_a, 0, &script, w.payer(&w.f, &f)).unwrap();
+    signed("an ended held call leaves its account under a call, at its day's price: a claim", &b, &w.keys);
+    assert_eq!((delta_c, acct_c.a_margin, next_c.called, next_c.held, next_c.owed - called.s.owed, claim_c.map(|c| c.amount1)), (0, 60 * KAS1, 6_450, 50 * KAS1, 5 * KAS1, Some(5 * KAS1)));
+    let with_long = cov(&w, &called, &[long, held_call], 60 * KAS1);
+    assert!(day_end(&w.lib, &called, &b5, &with_long, 1, &script, w.payer(&w.f, &f)).is_err(), "under a call, an account with a leg a step takes");
+    let early = live(Shard { called: 6_300, ..s5 });
+    assert!(day_end(&w.lib, &early, &b5, &acct_a, 0, &script, w.payer(&w.f, &f)).is_err(), "under a call, a leg of a day after the call's time");
+    let (ne, _, ae, de, ce) = shard.s.day_end(&b5, &acct_a.s, 0, acct_a.value as i64, acct_a.daa as i64).unwrap();
+    let forced = day_end_as(&w.lib, &early, &b5, &acct_a, 0, Shard { called: 6_300, ..ne }, &ae, de, ce, &script, w.payer(&w.f, &f));
+    assert!(forced.is_err() || !accepted(&forced.unwrap(), &w.keys), "under a call, a leg of a day after the call's time, at the engine");
     // The written one: it lost 10, which its coins pay.
     let shard2 = nth(&sg, 0, next, 6_500);
     let acct_b = cov(&w, &shard2, &[written_call], 40 * KAS1);
-    let (b, next2, after2, acct2, delta2) = day_end(&w.lib, &shard2, &after, &acct_b, 0, &script, w.payer(&w.f, &f)).unwrap();
+    let (b, next2, after2, acct2, delta2, _) = day_end(&w.lib, &shard2, &after, &acct_b, 0, &script, w.payer(&w.f, &f)).unwrap();
     signed("an ended written call leaves its account: its coins pay what it lost", &b, &w.keys);
     assert_eq!((delta2, acct2.a_margin, acct2.legs.len(), acct2.b_margin, next2.held, next2.dgross, after2.root()), (-10 * KAS1, 30 * KAS1, 0, 0, 55 * KAS1, 0, b1.moved(&Key::day_of(market, day), 0, 0, p12).unwrap().root()));
     // An account of 5 KAS: it pays what it has above a note's least, and owes the rest.
     let poor = cov(&w, &shard2, &[written_call], 5 * KAS1);
-    let (b, next3, _, acct3, delta3) = day_end(&w.lib, &shard2, &after, &poor, 0, &script, w.payer(&w.f, &f)).unwrap();
+    let (b, next3, _, acct3, delta3, _) = day_end(&w.lib, &shard2, &after, &poor, 0, &script, w.payer(&w.f, &f)).unwrap();
     signed("an ended written call of an account that cannot pay: what it has, and the rest owed", &b, &w.keys);
     assert_eq!((delta3, acct3.a_margin, acct3.b_margin, next3.held), (-(5 * KAS1 - NOTE_MIN), NOTE_MIN, 5 * KAS1 + NOTE_MIN, 50 * KAS1 - NOTE_MIN));
     assert_eq!(acct3.b_min_counter, poor.daa as i64 + poor.s.t.late_daa + poor.s.dispute_daa);
     // By "none": nothing gained or lost, and no premium paid.
     let (sn, bn, _) = unwritten.s.day_in(&b4, market, day, None).unwrap();
     let shard_n = live(sn);
-    let (b, next_n, _, acct_n, delta_n) = day_end(&w.lib, &shard_n, &bn, &acct_a, 1, &script, w.payer(&w.f, &f)).unwrap();
+    let (b, next_n, _, acct_n, delta_n, _) = day_end(&w.lib, &shard_n, &bn, &acct_a, 0, &script, w.payer(&w.f, &f)).unwrap();
     signed("an ended held call leaves by none", &b, &w.keys);
-    assert_eq!((delta_n, acct_n.a_margin, acct_n.legs.len(), next_n.held), (0, 60 * KAS1, 1, 50 * KAS1));
+    assert_eq!((delta_n, acct_n.a_margin, acct_n.legs.len(), next_n.held), (0, 60 * KAS1, 0, 50 * KAS1));
 }

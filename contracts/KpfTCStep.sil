@@ -116,7 +116,12 @@ contract KpfTCStep(int init_version) {
                 byte[] lg = legs.slice(111 * i, 111 * i + 111);
                 g = blake2b(byte[](g) + lg);
                 int dir = int(byte[8](lg.slice(94, 102)));
-                if (dir == 7) {
+                // (A token leg stays. So does an option leg whose day is at or before the call's time: it has
+                // ended, and leaves at its day's price, `KpfTDayLeg`, once its account is stepped. Review T19.)
+                int stays = 0;
+                if (dir == 7) { stays = 1; }
+                if (dir >= 3 && dir <= 6 && int(byte[8](lg.slice(42, 50))) <= ctime) { stays = 1; }
+                if (stays == 1) {
                     // A token leg is in no row of the call: it stays with the account.
                     nt = nt + 1;
                     gt = blake2b(byte[](gt) + lg);
@@ -151,7 +156,6 @@ contract KpfTCStep(int init_version) {
                     // call's price less the same at its entry, by its units: for its user where it holds the
                     // option, against it where it wrote it. No premium moves. (Where it is young, the band's base
                     // is the underlying's worth, as a futures leg's: `wp`, `we` above.)
-                    require(int(byte[8](lg.slice(42, 50))) > ctime);
                     int xp = p - int(byte[8](lg.slice(50, 58)));
                     int xe = e - int(byte[8](lg.slice(50, 58)));
                     if (dir >= 5) {

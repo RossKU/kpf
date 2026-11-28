@@ -152,3 +152,117 @@ strands 0.2 KAS of whoever writes it. Fix: X1's fix (b) reads it; otherwise drop
 - The price points of the calls stated in X1 (the committee's citation) were not run: the prices are taken as
   the committee's.
 - No differential run of `KpfTLeftAllDC` against the model on random notes; no run of the whole workspace.
+
+---
+
+## Second round (the fixes in the working tree, uncommitted)
+
+**Verdict.** X1, X2 and X3 are closed as they were found: their tests are turned round and pass ("XN is closed:").
+The fix opens three things of its own, all in `KpfTDayLeg` now that it takes a called shard and writes a note of
+the rest: X6, X7 and X8 (Medium each, run at the engine). X4 and X5 stand; X4 is wider. Eight tests, all pass.
+
+| Id | State | In a line |
+|---|---|---|
+| X1 | closed | A call's trace counts an ended row by its written leaf: the shard of both X1 tests is not called (the call's end answered wrong, engine); `KpfTCStep` 154 refuses an ended leg (engine); the leg leaves a called shard at its day's price and pays its premium (engine). |
+| X2 | closed | The leg is ended: 24.8 KAS into the account, a note of the rest of 10.2 to the user's key, the shard's owed up by it (engine; a KAS less owed and no note refused). Before that the shard is called at 10 by its leaf (model). |
+| X3 | closed | No draw is traced over an ended row with a unit; a draw stated with a trace's words is answered wrong at the row's point and right by nobody (engine); once both legs are out the owner draws (model). |
+| X4 | open, wider | See below. |
+| X5 | open | Nothing reads tag 23 still. |
+
+### X6 (Medium): under a call an ended leg that gained is paid whole, ahead of the call's claims
+
+`KpfTDayLeg.sil` 297-304: `paid = min(net, held)` whether or not the shard is called. Every other script pays
+nothing out of a called shard (`KpfTLeftDC`, `KpfTLeftAllDC`, `KpfTRest` 127): what is asked is a claim, paid by
+`KpfTCallPay` at one share, after the claims' wait. Test
+`t19_x6_an_ended_leg_of_a_called_shard_is_paid_whole_ahead_of_the_calls_claims` (engine): a called shard holds 40
+KAS and owes first-class claims of 30; a held call that gained 35 is taken out: **35 paid at once, 5 left for the
+30** (one share would be 21.5 and 18.5). Who loses: every claimant of the call. With a writer of its own that
+cannot pay, a holder empties a called shard this way. Fix: on a called shard `paid = 0`; all of the gain is the
+note of the rest (first class, counted in owed), as the twins for a called shard have it.
+
+### X7 (Medium): a leg whose day falls in the call has two ways out, at two prices
+
+`KpfTCStep.sil` 154 takes a leg of a day after the call's time, at the call's price; `KpfTDayLeg` takes any leg
+whose leaf is written, and `KpfTDayIn` writes a called shard's leaf. Test
+`t19_x7_a_leg_whose_day_falls_in_the_call_leaves_at_the_calls_price_or_at_its_days` (engine): the call's time
+6,390 at 10, the day 6,400, the leaf 15. The writer is stepped at 10 and pays nothing (at 15 it lost 40); the
+holder is ended at 15 and is paid 35 KAS whole; the step of the holder at 10 is taken as well. This is X1's choice
+again, for the days inside a call; such a leg may also be young, and `KpfTDayLeg` has no band. Fix: on a called
+shard `KpfTDayLeg` takes a leg only where its day is at or before the call's time (`mv[130..138]`), the complement
+of line 154.
+
+### X8 (Medium): the note of the rest takes a gain out of an account whose other legs lost more than its coins
+
+`KpfTDayLeg.sil` 330-335: the rest is a note to the user's key; only what the shard holds goes into the account.
+Nothing but what the account already owes is set against it. Test
+`t19_x8_the_note_of_the_rest_takes_a_gain_out_of_an_account_whose_other_leg_lost_more_than_its_coins` (engine; the
+long's loss is arithmetic): 6 KAS, a long of ten from 10 and a held put at 11; the leaf says 2. The put gained 75
+net, the long has lost 80. The shard holds 10 at that moment (the writers' legs are not ended yet, and anyone
+chooses the order): 10 into the account, **65 a note to the user's key**; the account's 16 KAS stand against the
+long's 80. A shard holding the 75 leaves 81 in the account, which the long's step takes. Who loses: the shard,
+64 KAS. Fix (the design's owner to choose): the rest goes to the key only where the account is left with no leg
+and owes nothing; where legs stay, either the old rule for that case, or the note is paid into the account.
+
+### X4, as it is now (by reading: not run)
+
+- `KpfTCStep` 154 is a `require` over every leg: one option leg of a day at or before the call's time and the
+  whole account is not stepped. Its futures legs, and with them the call's end and every claim (`KpfTCallPay`
+  pays none while a row has a unit), wait for the leaf and for `KpfTDayLeg`.
+- The step used to end a statement on such an account that landed at or after the call's time. It no longer
+  does (line 154 fails first): the statement runs its window or its dispute, and the user states again. A round
+  costs a bond and is a race; a called shard held under statements stops `KpfTDayIn` and `KpfTDayLeg` the same.
+- Not for good: the leaf is written by anyone ("none" from the fallback's time, counted from the day), and the
+  end never fails for want of coins now. I found no row of an ended day that nobody can empty, and no option leg
+  stuck under a call for good.
+- A call stated between a day and the writing of its leaf counts the row as of a day to come, at the call's
+  price, though its legs will leave at the day's: a shard sound by its day's price may be called then (not run).
+
+Not verified in this round: X4's rounds and bonds; the price points of the stated calls; the note of the rest
+paid by `KpfTRest` and by `KpfTCallPay` (its form is theirs: by reading).
+
+---
+
+## Third round (the fixes for X6, X7, X8 and X4's wider half, in the working tree)
+
+**Verdict.** X6, X7 and X8 are closed as found; their tests are turned round. One case of X8 is left, and is
+X9 (Medium): two ended option legs of one account. X10 (Low) is of the step's new path. Ten tests, all pass.
+
+| Id | State | In a line |
+|---|---|---|
+| X6 | closed | Out of a called shard nothing is paid: the 35 KAS are a first-class note beside the 30, the shard holds its 40 (engine); the second round's payment is refused (engine). |
+| X7 | closed | `KpfTDayLeg` takes no leg of a day after the call's time out of a called shard (the model refuses; the outcome of the same end forced at the engine is refused); the step at the call's price is its one way out (engine). |
+| X8 | closed, but X9 | No note of the rest beside a futures leg that stays (model refuses; the second round's outcome refused at the engine); a shard that holds the gain ends the leg into the account's coins (engine). |
+| X4 | narrower | The step leaves an ended leg in its account and takes the others (engine, in X10's test), so it ends a statement on such an account again (by reading). Statements on a called shard, a round a bond, as before. |
+
+### X9 (Medium): of two ended option legs of one account, the gain is noted before the loss is owed
+
+`KpfTDayLeg.sil`: `live` counts no other ended option leg (st = 1), and the set-off is against what the account
+owes already. Test `t19_x9_of_two_ended_legs_of_one_account_the_gain_is_noted_before_the_loss_is_owed` (engine;
+the other order by the model): a called shard, an account of 26 KAS with a spread of one day, a call held at 11
+and one written at 9, the leaf 15. The held leg ended first: **35 KAS a note to the user's key**. Then the written
+leg (it lost 50): the coins pay 25.8 and 24.2 are owed by an account of no leg. In the other order the note is of
+10.8 KAS. Anyone chooses the order; under a call nothing is paid into the account, so it is so every time; not
+called, whenever the shard holds less than the gain. Who loses: the shard, 24.2 KAS. Fix: a leg that gained is
+noted to the key only where no other option leg of a day at or before the time is left in the account (the legs
+that lost leave first; one that gained and is not the last is ended into the account's coins where the shard
+holds it and is not called), or all the ended legs of an account leave in one transaction.
+
+### X10 (Low): the KAS kept back for an ended leg stays in an account that owes
+
+`KpfTCStep.sil`: an ended option leg takes the token leg's path, which keeps a KAS back (a token leg is sold
+later; an ended option is not). Test `t19_x10_the_kas_kept_back_for_an_ended_leg_stays_in_an_account_that_owes`
+(engine): 6 KAS, a long that lost 80, an ended written call worth nothing: the step pays 4.8, the end moves
+nothing, and an account of no leg owes 75.2 KAS and holds 1 KAS that neither its user nor a step takes. Fix:
+`KpfTDayLeg` pays what the account holds above a note's least against what it owes.
+
+### Attacked and found sound (by reading unless said)
+
+- `require(nt < count)`: an account of ended legs alone is not stepped and needs no step; `KpfTDayLeg` takes it
+  (`live == 0`). The order step, then end, is held by the script under a call (X6's and X10's tests).
+- What the step leaves owed is set off against a later gain, and a later loss is paid out of the KAS kept back.
+- No called shard is held from its end for good: a leg of a day after the call's time is stepped whatever has
+  come since; one of a day before it waits for its leaf ("none" at the fallback's time at the latest).
+- Not called, a leg that gained more than its shard holds, beside a futures leg, waits (said in the fix); its
+  account states nothing meanwhile, so its futures leg is not stepped: X2 and X4's first half, for that case.
+
+Not verified: X4's rounds and bonds; the time of grace a step writes for an ended leg; the whole workspace.

@@ -2500,14 +2500,14 @@ pub fn day_in_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &c
 /// tree `books`, at the day's price, in one transaction that spends both. Output 0 the shard, 1 the script, 2 the
 /// account.
 #[allow(clippy::type_complexity)]
-pub fn day_end(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, Account, i64)> {
-    let (next, after, acct, delta) = shard.s.day_end(books, &account.s, k, account.value as i64, account.daa as i64)?;
-    Ok((day_end_as(lib, shard, books, account, k, next, &acct, delta, script, p)?, next, after, acct, delta))
+pub fn day_end(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, Account, i64, Option<crate::reserve::Claim>)> {
+    let (next, after, acct, delta, claim) = shard.s.day_end(books, &account.s, k, account.value as i64, account.daa as i64)?;
+    Ok((day_end_as(lib, shard, books, account, k, next, &acct, delta, claim, script, p)?, next, after, acct, delta, claim))
 }
 
 /// As `day_end`, the shard and the account after and what moves said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments)]
-pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, next: crate::reserve::Shard, acct: &Account, delta: i64, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, next: crate::reserve::Shard, acct: &Account, delta: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     use crate::books::Key;
     let (s, a) = (&shard.s, &account.s);
     let l = a.legs.get(k).ok_or_else(|| Error::Invalid("the account has no such leg".into()))?;
@@ -2532,6 +2532,10 @@ pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &
     d.out(moved(shard.value, -delta)?, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.out(moved(account.value, delta)?, hash_spk(lib, &acct.hash()), Some((0, id)), "account", None);
+    // (The note of the rest, which whoever sends the transaction gives its least: review T19, X2.)
+    if let Some(c) = &claim {
+        d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
+    }
     d.fund(p.funds, &p.change_to);
     d.finish()
 }

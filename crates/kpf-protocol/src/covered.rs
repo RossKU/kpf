@@ -1261,22 +1261,25 @@ impl Account {
         // (The sum of the young legs' larger worths, at the entry or at the call's price: their band's base.)
         let mut ymax = 0i64;
         let ywin = ck(2i64.checked_mul(add(self.t.late_daa, self.dispute_daa)?))?;
-        let tokens: Vec<XLeg> = self.legs.iter().filter(|l| l.dir == DIR_SPOT).copied().collect();
-        let futures: Vec<XLeg> = self.legs.iter().filter(|l| l.dir != DIR_SPOT).copied().collect();
+        // (The legs that stay: a token leg, and an option leg whose day is at or before the call's time, which has
+        // ended and leaves at its day's price once the account is stepped. Review T19, second round.)
+        let stays = |l: &XLeg| l.dir == DIR_SPOT || crate::crow::option_of(l).is_some_and(|o| o.day <= call.time);
+        let tokens: Vec<XLeg> = self.legs.iter().filter(|l| stays(l)).copied().collect();
+        let futures: Vec<XLeg> = self.legs.iter().filter(|l| !stays(l)).copied().collect();
         if futures.is_empty() || self.b_margin < 0 {
             return None;
         }
         for l in &self.legs {
             // (A token leg is in no row of the call: it stays with the account. Its place among the rows named
             // is read by nothing.)
-            if l.dir == DIR_SPOT {
+            if stays(l) {
                 at.push(0);
                 continue;
             }
             // (A futures leg, or an option leg of a day after the call's time: one whose day has come has ended, and
             // its account is stepped once it has left. Docs 17.8j, 11.)
             let o = crate::crow::option_of(l);
-            if (l.dir != LONG && l.dir != SHORT && o.is_none()) || l.scale <= 0 || l.size <= 0 || l.entry <= 0 || o.is_some_and(|o| o.day <= call.time) {
+            if (l.dir != LONG && l.dir != SHORT && o.is_none()) || l.scale <= 0 || l.size <= 0 || l.entry <= 0 {
                 return None;
             }
             // (The price the call's list has for the leg's market: the market plain, its price's limit, no day.

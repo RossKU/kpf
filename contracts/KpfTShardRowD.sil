@@ -273,6 +273,9 @@ contract KpfTShardRowD(int init_version) {
                                     }
                                 }
                             }
+                            // (A draw is wrong while a row of an ended day has a unit, whatever its leaf says: its
+                            // legs are ended first, `KpfTDayLeg`. Review T19, X3.)
+                            if (kind == 5 && int(byte[8](lf.slice(34, 42))) <= t0) { dw = 2; }
                             if (dw == 2) { ok = 0; }
                             if (dw == 1) {
                                 if (cwn != pwn) { ok = 0; }

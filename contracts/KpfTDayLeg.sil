@@ -47,9 +47,15 @@ pragma silverscript ^0.1.0;
 // The leg leaves the account's chain and its row. What it gained from its entry to the day's price, exercised (a
 // written one: lost), less a held option's premium (a written option's is its user's; by "none" nothing is gained
 // or lost and every premium is its user's): above nothing, set against what the account owes and the rest paid by
-// the shard into the account's coins (the shard holds it, or the leg stays); below, paid by the account's coins to
+// the shard into the account's coins as far as the shard holds, what it does not hold a note of the rest to the
+// user's key as KpfTLeftD writes one (review T19, X2); below, paid by the account's coins to
 // the shard as far as they go above a note's least, what it lost first, and what they do not pay of a loss is owed.
-// A shard that is called takes no leg out so: its accounts are stepped.
+// A called shard as well: under a call an ended leg leaves so, at its day's price, and by no step (review T19, X1):
+// a leg of a day at or before the call's time (one of a later day is stepped: X7), once every other leg of its
+// account is one that a step leaves (a token leg, an ended option leg: the account is stepped first, and what its
+// other legs lost beyond its coins it owes, which is set off here: X8); and a called shard pays nothing: what the
+// leg gained is a note of the rest, a claim of the first class (X6). Where the shard is not called, the rest goes
+// to a note only where every other leg is such a leg (X8).
 //   end(who, ageb, slotLen, terms, rows, gbook, moving, aterms, legs, amoving, k, leaf, pl, beside, leafd, pd,
 //       besided)     anyone. The shard at the first place of `who`, the account at the second; `k`: the leg.
 contract KpfTDayLeg(int init_version) {
@@ -194,13 +200,12 @@ contract KpfTDayLeg(int init_version) {
         byte[] rw = byte[](rows);
         byte[] gb = byte[](gbook);
         byte[] am = byte[](amoving);
-        // The shard, which is not called.
+        // The shard, called or not.
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[] z9 = byte[](0x08) + z8;
         require(mv.slice(34, 66) == z32);
-        require(mv.slice(130, 138) == z8);
         // The account, of that shard, as it stands: its legs, and the chain without the leg named.
         require(am.slice(138, 171) == mv.slice(138, 171));
         int count = int(byte[8](am.slice(121, 129)));
@@ -209,13 +214,26 @@ contract KpfTDayLeg(int init_version) {
         require(legs.length == 111 * count);
         require(k >= 0);
         require(k < count);
+        // (The time: the call's, or where the account's output landed. A leg that stays: a token leg, or an option
+        // leg of a day at or before it.)
+        int called = int(byte[8](mv.slice(130, 138)));
+        int now = called;
+        if (called == 0) { now = OpTxInputDaaScore(n); }
+        int live = 0;
         byte[32] g = byte[32](z32);
         byte[32] g2 = byte[32](z32);
         for (i, 0, 6, 6) {
             if (i < count) {
                 byte[] li = legs.slice(111 * i, 111 * i + 111);
                 g = blake2b(byte[](g) + li);
-                if (i != k) { g2 = blake2b(byte[](g2) + li); }
+                if (i != k) {
+                    g2 = blake2b(byte[](g2) + li);
+                    int di = int(byte[8](li.slice(94, 102)));
+                    int st = 0;
+                    if (di == 7) { st = 1; }
+                    if (di >= 3 && di <= 6 && int(byte[8](li.slice(42, 50))) <= now) { st = 1; }
+                    if (st == 0) { live = live + 1; }
+                }
             }
         }
         require(blake2b(p33(blake2b(byte[](aterms) + p33(g))) + am) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
@@ -240,6 +258,10 @@ contract KpfTDayLeg(int init_version) {
         int none = int(byte[8](ld.slice(79, 87)));
         int dp = int(byte[8](ld.slice(97, 105)));
         require(none == 1 || dp > 0);
+        if (called != 0) {
+            require(int(byte[8](lg.slice(42, 50))) <= called);
+            require(live == 0);
+        }
         // Its row loses it (as KpfTLeftD).
         byte[] lf = byte[](leaf);
         require(lf.slice(0, 60) == lg.slice(0, 33) + i9(int(byte[8](lg.slice(42, 50)))) + i9(of) + i9(strike));
@@ -288,16 +310,22 @@ contract KpfTDayLeg(int init_version) {
         int qt = int(byte[8](am.slice(130, 138)));
         require(owes >= 0);
         int net = d - po;
+        int a1 = 0;
         if (net > 0) {
             int setoff = net;
             if (setoff > owes) { setoff = owes; }
             owes = owes - setoff;
             net = net - setoff;
-            require(held >= net);
-            held = held - net;
-            vs = vs - net;
-            margin = margin + net;
-            va = va + net;
+            int paid = net;
+            if (paid > held) { paid = held; }
+            if (paid < 0) { paid = 0; }
+            if (called != 0) { paid = 0; }
+            a1 = net - paid;
+            if (a1 > 0) { require(live == 0); }
+            held = held - paid;
+            vs = vs - paid;
+            margin = margin + paid;
+            va = va + paid;
         } else {
             int room = margin;
             if (room > va) { room = va; }
@@ -321,10 +349,18 @@ contract KpfTDayLeg(int init_version) {
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
-        require(OpCovOutputCount(id) == 2);
         int c = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        if (a1 > 0) {
+            // The note of the rest: what the shard owes the user's key.
+            require(OpCovOutputCount(id) == 3);
+            int c2 = OpCovOutputIdx(id, 2);
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(REST) + am.slice(0, 33) + i9(a1) + i9(0) + i9(0) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].value >= NOTE_MIN);
+        } else {
+            require(OpCovOutputCount(id) == 2);
+        }
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[]((int(byte[8](mv.slice(76, 84))) + a1) as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= vs);
         require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(byte[](aterms) + p33(g2))) + am.slice(0, 67) + byte[](margin as byte[8]) + am.slice(75, 76) + byte[](owes as byte[8]) + am.slice(84, 121) + byte[]((count - 1) as byte[8]) + am.slice(129, 130) + byte[](qt as byte[8]) + am.slice(138, 171))) + ns.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c1].value >= va);

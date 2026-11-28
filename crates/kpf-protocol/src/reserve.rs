@@ -841,15 +841,25 @@ impl Shard {
     /// the account and its row at the day's price. The shard, its books and the account after, and what the
     /// account's output holds more (what the shard paid into it), or less (what it paid the shard). `value` and
     /// `daa`: what the account's output holds, and where it landed.
-    pub fn day_end(&self, books: &crate::books::Books, a: &crate::thin::Account, k: usize, value: i64, daa: i64) -> Result<(Shard, crate::books::Books, crate::thin::Account, i64)> {
+    #[allow(clippy::type_complexity)]
+    pub fn day_end(&self, books: &crate::books::Books, a: &crate::thin::Account, k: usize, value: i64, daa: i64) -> Result<(Shard, crate::books::Books, crate::thin::Account, i64, Option<Claim>)> {
         use crate::books::DaySaid;
         let no = |why: &str| Err(Error::Invalid(format!("no ended leg leaves its account: {why}")));
         let beyond = || Error::Invalid("the books are beyond what is counted".into());
-        if a.shard != Some(self.sid) || self.called != 0 || books.root() != self.root || a.b_margin < 0 {
-            return no("the account is of another shard, the shard is called, or the books shown are not the shard's");
+        // (A called shard as well: under a call an ended leg leaves so, and by no step. Review T19, X1.)
+        if a.shard != Some(self.sid) || books.root() != self.root || a.b_margin < 0 {
+            return no("the account is of another shard, or the books shown are not the shard's");
         }
         let Some(l) = a.legs.get(k) else { return no("the account has no such leg") };
         let Some(o) = crate::crow::option_of(l) else { return no("the leg named is no option leg") };
+        // (The legs that a step leaves: a token leg, an option leg of a day at or before the time, the call's or
+        // where the account's output landed. Under a call the leg is of a day at or before the call's time, and
+        // every other leg is such a leg: the account is stepped first. Review T19, X7 and X8.)
+        let now = if self.called != 0 { self.called } else { daa };
+        let live = a.legs.iter().enumerate().filter(|(i, x)| *i != k && x.dir != crate::covered::DIR_SPOT && !crate::crow::option_of(x).is_some_and(|y| y.day <= now)).count();
+        if self.called != 0 && (o.day > self.called || live != 0) {
+            return no("under a call: a leg of a day after the call's time is stepped, and an account is stepped before its ended legs leave");
+        }
         let (d, po) = match books.row(&Key::day_of(l.market, o.day)).and_then(|r| r.day_said()) {
             Some(DaySaid::Price(p)) => {
                 let ex = |x: i64| if o.call { x.checked_sub(o.strike) } else { o.strike.checked_sub(x) }.map(|v| v.max(0));
@@ -874,12 +884,21 @@ impl Shard {
         acct.legs.remove(k);
         acct.a_min_counter -= 1;
         let net = d - po;
+        let mut claim = None;
         let delta = if net > 0 {
             let setoff = net.min(a.b_margin);
             acct.b_margin -= setoff;
-            let paid = net - setoff;
-            if s.held < paid {
-                return no("the shard does not hold what the leg gained");
+            // (What the shard holds of it into the account; the rest a note of the rest, to the user's key, which
+            // the shard owes: review T19, X2.)
+            // (A called shard pays nothing: the whole is a claim of the first class. Review T19, X6.)
+            let paid = if self.called != 0 { 0 } else { (net - setoff).min(s.held.max(0)) };
+            let rest = net - setoff - paid;
+            if rest > 0 && live != 0 {
+                return no("the shard does not hold what the leg gained, and the account has a leg that may lose: the rest would leave it");
+            }
+            if rest > 0 {
+                s.owed = s.owed.checked_add(rest).ok_or_else(beyond)?;
+                claim = Some(Claim { sid: self.sid, key: a.a_key, amount1: rest, paid1: 0, amount2: 0, paid2: 0 });
             }
             s.held -= paid;
             acct.a_margin += paid;
@@ -896,7 +915,7 @@ impl Shard {
             acct.a_margin -= pay;
             -pay
         };
-        Ok((s, b, acct, delta))
+        Ok((s, b, acct, delta, claim))
     }
 
     /// The shard's committee is the leg's, for a leg that enters: the shard's id is the hash of `seed`, of that
@@ -2011,7 +2030,15 @@ impl Shard {
             if leaf.gross != 0 {
                 // (A row of an ended day is counted by its day's leaf: written, what it says and no price read; not
                 // written, a draw is wrong and a call counts it as a row of a day to come. Docs 17.8j, 6; D2.)
-                let ended = if leaf.key.is_dated() && leaf.key.day <= t0 { Self::ended_adds(books, leaf)? } else { None };
+                let ended = if leaf.key.is_dated() && leaf.key.day <= t0 {
+                    // (No draw is traced over a row of an ended day that has a unit: review T19, X3.)
+                    if !call {
+                        return None;
+                    }
+                    Self::ended_adds(books, leaf)?
+                } else {
+                    None
+                };
                 if let Some(s) = ended {
                     sn = sn.checked_add(s)?;
                 } else {
@@ -2075,10 +2102,12 @@ impl Shard {
             if leaf.scale <= 0 {
                 return Some(false);
             }
-            match Self::ended_adds(books, &leaf)? {
-                Some(s) => return Some(ok && (cur.wn, cur.wg, cur.ro) == (prev.wn, prev.wg, prev.ro) && cur.sn == prev.sn.checked_add(s)?),
-                None if !call => return Some(false),
-                None => {}
+            // (A draw is wrong while such a row has a unit, whatever its leaf says: review T19, X3.)
+            if !call {
+                return Some(false);
+            }
+            if let Some(s) = Self::ended_adds(books, &leaf)? {
+                return Some(ok && (cur.wn, cur.wg, cur.ro) == (prev.wn, prev.wg, prev.ro) && cur.sn == prev.sn.checked_add(s)?);
             }
         }
         if cur.at < 0 || cur.at >= t.list.len() as i64 {
