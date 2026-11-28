@@ -11,7 +11,7 @@ use kpf_protocol::books::{Books, Key, OF_CALLS};
 use kpf_protocol::cmarket::CMarket;
 use kpf_protocol::cross::{XLeg, XTerms};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
-use kpf_protocol::reserve::{Called, Rest, RowHead, Shard, ShardRow, CALL_HOLD, NOTE_MIN, SHARD_CARRIER};
+use kpf_protocol::reserve::{Rest, RowHead, Shard, ShardRow, NOTE_MIN, SHARD_CARRIER};
 use kpf_protocol::state::{sm8, LONG};
 use kpf_protocol::thin::Account;
 use kpf_protocol::thin_build::*;
@@ -121,11 +121,6 @@ fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
 fn opt(w: &World, way: i64, units: i64, strike: i64) -> XLeg {
     let m = &w.markets[0];
     XLeg { market: m.id(), committee: kpf_protocol::covered::leg_more(6_000, DAY, strike, KAS1 / 2), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir: way, entry: P10 }
-}
-/// The shard called at `ctime` at the price `p` (as an object: the model's call made with its books), and its call.
-fn called(base: &OLive<Shard>, s: &Shard, b: &Books, ctime: i64, p: i64) -> (OLive<Shard>, OLive<Called>) {
-    let (cs, call) = s.called_at_with(b, [p, 0, 0, 0], ctime, 0);
-    (OLive { s: cs, value: (cs.held + SHARD_CARRIER) as u64, ..base.clone() }, OLive { s: call, value: CALL_HOLD as u64, id: base.id, op: op(91), daa: ctime as u64 + 10 })
 }
 fn iv(v: i64) -> Arg {
     Arg::V(ArtifactValue::Int(v))
@@ -323,10 +318,11 @@ fn ends(w: &World, base: &OLive<Shard>, s0: &Shard, b0: &Books, legs: &[XLeg], a
     (a.a_margin, a.b_margin, noted, s.held - s0.held, s.owed - s0.owed)
 }
 
-/// Y2, closed in the second round (engine). First round: of a shard that is not called and holds 20 KAS, the held
-/// call ended first left 15 KAS as a credit in the account, and a call of a time before the day then found an
-/// account no script took. Now the 15 KAS are the note of the rest at once, the account owes and is owed nothing,
-/// and the call's step takes it. (What the note at once costs is Y9.)
+/// Y2, closed (engine). Of a shard that is not called and holds 20 KAS, the held call that gained 35 does not
+/// leave while the written one is left (third round, Y9): the model refuses, and at the engine both outcomes of
+/// the rounds before are refused: the 15 KAS as a credit in the account (first round: the state no script took
+/// under a call of an earlier time), and the 15 KAS as a note of the rest at once (second round). No account of a
+/// shard that is not called is written with what it is owed.
 #[test]
 fn t20_y2_an_account_that_holds_a_credit_and_a_leg_of_a_day_after_a_calls_time_is_left_by_no_script() {
     let w = world();
@@ -335,18 +331,17 @@ fn t20_y2_an_account_that_holds_a_credit_and_a_leg_of_a_day_after_a_calls_time_i
     let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (4, p9)], 20 * KAS1, 0);
     let shard = live(&base, s5);
     let f = [fund(xk(&w.f), 36)];
+    let script = w.script("KpfTDayLeg");
     let acct = OLive { daa: 6_450, ..cov(&w, &shard, &legs, 26 * KAS1) };
-    let (b, n1, bk1, a1, d1, c1) = day_end(&w.lib, &shard, &b5, &acct, 0, &w.script("KpfTDayLeg"), w.payer(&w.f, &f)).unwrap();
-    signed("Y2: the held call ended first, the shard not called", &b, &w.keys);
-    assert_eq!((d1, a1.a_margin, a1.b_margin, c1.map(|c| c.amount1), n1.held, n1.owed - s5.owed), (20 * KAS1, 46 * KAS1, 0, Some(15 * KAS1), 0, 15 * KAS1), "Y2 is closed: of a shard that is not called no credit is written: the 15 KAS are the note of the rest");
-    // (The credit of the first round, in the account of a shard that is not called, is refused.)
-    let old = day_end_as(&w.lib, &shard, &b5, &acct, 0, n1, &Account { b_margin: -15 * KAS1, ..a1.clone() }, d1, None, &w.script("KpfTDayLeg"), w.payer(&w.f, &f));
-    assert!(old.is_err() || !accepted(&old.unwrap(), &w.keys), "Y2 is closed: a credit in an account of a shard that is not called is refused");
-    // The shard called at a time before the day: the account is one a step takes.
-    let (_, call) = called(&base, &n1, &bk1, DAY - 10, P10);
-    let acct1 = OLive { s: a1.clone(), value: a1.a_margin as u64, id: shard.id, op: op(81), daa: 6_600 };
-    let (b, _) = call_step(&w.lib, &acct1, &acct1.s, None, &call, &w.script("KpfTCStep"), w.payer(&w.f, &f)).expect("Y2 is closed: the account is stepped");
-    signed("Y2: the account stepped under a call of a time before the day", &b, &w.keys);
+    assert!(day_end(&w.lib, &shard, &b5, &acct, 0, &script, w.payer(&w.f, &f)).is_err(), "the model: the leg that gained waits");
+    // (The shard's books and the account's legs after, from the same end by a shard that holds the gain.)
+    let (n_r, _, a_r, _, _) = Shard { held: 100 * KAS1, ..s5 }.day_end(&b5, &acct.s, 0, acct.value as i64, acct.daa as i64).unwrap();
+    let next = Shard { held: 0, owed: s5.owed + 15 * KAS1, ..n_r };
+    let credit = day_end_as(&w.lib, &shard, &b5, &acct, 0, next, &Account { a_margin: 46 * KAS1, b_margin: -15 * KAS1, ..a_r.clone() }, 20 * KAS1, None, &script, w.payer(&w.f, &f));
+    assert!(credit.is_err() || !accepted(&credit.unwrap(), &w.keys), "Y2 is closed: a credit in an account of a shard that is not called is refused");
+    let note = kpf_protocol::reserve::Claim { sid: s5.sid, key: xk(&w.w), amount1: 15 * KAS1, paid1: 0, amount2: 0, paid2: 0 };
+    let noted = day_end_as(&w.lib, &shard, &b5, &acct, 0, next, &Account { a_margin: 46 * KAS1, b_margin: 0, ..a_r.clone() }, 20 * KAS1, Some(note), &script, w.payer(&w.f, &f));
+    assert!(noted.is_err() || !accepted(&noted.unwrap(), &w.keys), "Y9 is closed: the note of the rest while another ended option leg is left is refused");
 }
 
 /// Y3, closed in the second round (engine, both orders). Under a call an account of 26 KAS has a call held that
@@ -387,12 +382,10 @@ fn t20_held_under_a_call_three_ended_legs_leave_the_same_in_every_order() {
     }
 }
 
-/// Y8, open, low (engine, both orders). What Y3's fix leaves to the order: a premium the coins do not pay. Under a
-/// call an account of 1 KAS has a call held at 16 (the day says 15: nothing gained, 5 KAS of premium due) and a
-/// call written at 17 (nothing lost). The held one last: the coins pay 0.8 and the rest of the premium is nobody's
-/// debt (as an ended leg's premium always was). The held one first: the 5 KAS are owed whole, the last leg's
-/// settling takes the 0.8, and an account of no leg owes 4.2 KAS (it is ended by nothing until that is paid, and a
-/// token leg left in it is sold for it).
+/// Y8, closed in the third round (engine, both orders). Under a call an account of 1 KAS has a call held at 16
+/// (the day says 15: nothing gained, 5 KAS of premium due) and a call written at 17 (nothing lost). Second round:
+/// the held one last owed nothing, the held one first 4.2 KAS. Now under a call the premium is owed whole
+/// whichever leg is the last: 0.8 KAS paid and 4.2 owed in both orders.
 #[test]
 fn t20_y8_under_a_call_the_order_decides_whether_a_premium_the_coins_do_not_pay_is_owed() {
     let w = world();
@@ -400,19 +393,35 @@ fn t20_y8_under_a_call_the_order_decides_whether_a_premium_the_coins_do_not_pay_
     let (p16, p17) = (P10 / 10 * 16, P10 / 10 * 17);
     let (s5, b5, legs) = spread(&w, &base, &[(3, p16), (4, p17)], 40 * KAS1, 6_450);
     let acct = cov(&w, &live(&base, s5), &legs, KAS1);
-    let held_last = ends(&w, &base, &s5, &b5, &legs, &acct.s, acct.daa, &[1, 0], true);
-    let held_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, acct.daa, &[0, 1], true);
-    assert_eq!(held_last, (NOTE_MIN, 0, 0, KAS1 - NOTE_MIN, 0), "the held leg last: the coins pay 0.8 of its premium and nothing is owed");
-    assert_eq!(held_first, (NOTE_MIN, 4 * KAS1 + NOTE_MIN, 0, KAS1 - NOTE_MIN, 0), "Y8 is open: the held leg first: the same coins paid, and 4.2 KAS of premium owed by an account of no leg");
+    let one = (NOTE_MIN, 4 * KAS1 + NOTE_MIN, 0, KAS1 - NOTE_MIN, 0);
+    assert_eq!(ends(&w, &base, &s5, &b5, &legs, &acct.s, acct.daa, &[1, 0], true), one, "Y8 is closed: the held leg last");
+    assert_eq!(ends(&w, &base, &s5, &b5, &legs, &acct.s, acct.daa, &[0, 1], true), one, "Y8 is closed: the held leg first");
 }
 
-/// Y9, open, medium (engine). Y2's fix takes the credit away where the shard is not called, and with it X9's fix
-/// there. A shard that is not called holds 20 KAS; an account of 26 KAS whose output landed after the day has a
-/// call held that gained 35 and a call written that lost 50 (together it owes 15 of its 26). The gain first: 20
-/// KAS into the account and 15 a note of the rest to the user's key, out of the account; then the loss takes the
-/// 45.8 KAS of coins and 4.2 are owed by an account of no leg. The shard, which now holds the coins, pays the note
-/// whole: the user has 15 KAS for the 11 it was left by the other order, and the shard is 4.2 short. Whoever ends
-/// a leg chooses the order: the user. (An account's output lands after the day by any addition of its user's.)
+/// Y12, open, low (engine, both orders). Y8's rule is the called shard's alone. Of a shard that is not called a leg
+/// owes its loss and not its premium, each leg by itself, so the order decides what the coins pay first. An
+/// account of 3 KAS, landed after the day, has a call held at 16 (5 KAS of premium, nothing gained) and a call
+/// written at 14 that lost 10. The held one first: the 2.8 KAS pay premium and the loss is owed whole, 10. The
+/// written one first: the 2.8 pay the loss, 7.2 are owed, and the premium is nobody's debt. The shard has 2.8 KAS
+/// either way; whoever ends the legs (the user) chooses what the account owes.
+#[test]
+fn t20_y12_of_a_shard_not_called_the_order_decides_what_an_account_owes_beside_a_premium() {
+    let w = world();
+    let base = seeded(&w);
+    let (p14, p16) = (P10 / 10 * 14, P10 / 10 * 16);
+    let (s5, b5, legs) = spread(&w, &base, &[(3, p16), (4, p14)], 40 * KAS1, 0);
+    let acct = cov(&w, &live(&base, s5), &legs, 3 * KAS1);
+    let held_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[0, 1], true);
+    let loss_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[1, 0], true);
+    assert_eq!(held_first, (NOTE_MIN, 10 * KAS1, 0, 3 * KAS1 - NOTE_MIN, 0), "the held leg first: the coins pay premium, the loss is owed whole");
+    assert_eq!(loss_first, (NOTE_MIN, 7 * KAS1 + NOTE_MIN, 0, 3 * KAS1 - NOTE_MIN, 0), "Y12 is open: the written leg first: 2.8 KAS less owed for the same coins paid");
+}
+
+/// Y9, closed in the third round (engine). A shard that is not called holds 20 KAS; an account of 26 KAS has a
+/// call held that gained 35 and a call written that lost 50. Second round: the gain first left the key a note of
+/// 15 KAS and the account owing 4.2. Now the gain does not leave first (the model here; the engine in `t20_y2`),
+/// whether the account's output landed after the day or before; the loss leaves, and then the gain: the account
+/// pays the 15 KAS it owes on the whole and keeps 11.
 #[test]
 fn t20_y9_of_a_shard_not_called_that_holds_less_than_a_gain_the_gain_is_noted_before_the_loss_is_owed() {
     let w = world();
@@ -420,18 +429,33 @@ fn t20_y9_of_a_shard_not_called_that_holds_less_than_a_gain_the_gain_is_noted_be
     let (p9, p11) = (P10 / 10 * 9, P10 / 10 * 11);
     let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (4, p9)], 20 * KAS1, 0);
     let acct = cov(&w, &live(&base, s5), &legs, 26 * KAS1);
-    let loss_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[1, 0], true);
-    let gain_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[0, 1], true);
-    assert_eq!(loss_first, (11 * KAS1, 0, 0, 15 * KAS1, 0), "the loss first: the account pays the 15 KAS it owes on the whole and keeps 11");
-    assert_eq!(gain_first, (NOTE_MIN, 4 * KAS1 + NOTE_MIN, 15 * KAS1, 26 * KAS1 - NOTE_MIN, 15 * KAS1), "Y9 is open: the gain first: a note of 15 KAS to the key, and 4.2 KAS owed by an account of no leg");
-    // The note is paid whole by the shard, out of the coins the loss brought (engine).
-    let after = Shard { held: s5.held + gain_first.3, owed: s5.owed + gain_first.4, ..s5 };
-    let shard = live(&base, after);
-    let r = Rest { sid: s5.sid, key: xk(&w.w), amount: 15 * KAS1 };
-    let rnote = OLive { s: r, value: r.value() as u64, id: shard.id, op: op(14), daa: 6_700 };
-    let f = [fund(xk(&w.f), 36)];
-    let (b, _, left) = rest_apply(&w.lib, &shard, &rnote, &w.script("KpfTRest"), w.payer(&w.f, &f)).unwrap();
-    assert!(left.is_none() && to_user(&w, &signed("Y9: the note of the rest paid", &b, &w.keys)) == vec![15 * KAS1 as u64], "Y9 is open: the user's key is paid 15 KAS where the other order left it 11");
+    for landed in [6_100, 6_450] {
+        assert!(s5.day_end(&b5, &acct.s, 0, 26 * KAS1, landed).is_err(), "Y9 is closed: the gain does not leave first (the account landed at {landed})");
+    }
+    assert_eq!(ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[1, 0], true), (11 * KAS1, 0, 0, 15 * KAS1, 0), "the loss first, then the gain");
+}
+
+/// Held (the model for the refusals, the engine for each way out). What Y9's fix costs: two legs of one account
+/// that both gained (35 and 15 KAS), of a shard that is not called and holds 10. Neither leaves. Each of three
+/// things, none of them the user's alone, lets them out: the shard is added to (50: both paid whole; 20: the
+/// smaller is paid whole and the last one's rest is a note of 30); or the shard is called (both a claim, of 50).
+#[test]
+fn t20_held_two_legs_that_gained_wait_for_coins_or_a_call_and_leave_by_either() {
+    let w = world();
+    let base = seeded(&w);
+    let (p11, p13) = (P10 / 10 * 11, P10 / 10 * 13);
+    let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (3, p13)], 10 * KAS1, 0);
+    let acct = cov(&w, &live(&base, s5), &legs, 26 * KAS1).s;
+    for k in [0, 1] {
+        assert!(s5.day_end(&b5, &acct, k, 26 * KAS1, 6_450).is_err(), "the leg {k} waits");
+    }
+    let rich = Shard { held: 50 * KAS1, ..s5 };
+    assert_eq!(ends(&w, &base, &rich, &b5, &legs, &acct, 6_450, &[0, 1], true), (76 * KAS1, 0, 0, -50 * KAS1, 0), "the shard added to: both paid whole");
+    let some = Shard { held: 20 * KAS1, ..s5 };
+    assert!(some.day_end(&b5, &acct, 0, 26 * KAS1, 6_450).is_err(), "the larger still waits");
+    assert_eq!(ends(&w, &base, &some, &b5, &legs, &acct, 6_450, &[1, 0], true), (46 * KAS1, 0, 30 * KAS1, -20 * KAS1, 30 * KAS1), "the smaller paid whole, then the last one's rest a note");
+    let (c5, cb5, clegs) = spread(&w, &base, &[(3, p11), (3, p13)], 10 * KAS1, 6_450);
+    assert_eq!(ends(&w, &base, &c5, &cb5, &clegs, &acct, 6_500, &[0, 1], true), (26 * KAS1, 0, 50 * KAS1, 0, 50 * KAS1), "the shard called: both a claim");
 }
 
 /// Y4, closed in the second round (by running the number; `aload_at` by reading). A covered account's least value
@@ -479,4 +503,38 @@ fn t20_y6_the_note_of_an_account_that_changed_takes_another_account_of_the_same_
     let sg = signed("Y6: the second account taken by the first one's note", &b, &w.keys);
     let to_user: Vec<u64> = sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.w))).map(|o| o.value).collect();
     assert_eq!(to_user, vec![(7 * KAS1 + NOTE_MIN) as u64], "Y6 is open: the account offered for 9 KAS is taken for 7 by the note of another account, which its user had left by offering that one again");
+}
+
+/// Y13, open, medium (the model; the refusals are `KpfTDayLeg`'s as in `t20_held_two_legs_...`). Y9's wait is not
+/// always ended by a call. Two calls held by one account, both ended and both gained (35 and 15 KAS); the shard
+/// is not called and holds 10. Neither leg leaves. Beside them the shard's books have a long of another account
+/// that lost (twenty units from 10, the price at 6): by the rows the shard is above its level and **no call is
+/// due** (without that long one is, at every price). The coins the shard is good for are in the other account
+/// until its user leaves; the shard's owner, who owes, need not add. Until one of the two acts the account
+/// leaves nothing, and states nothing (an account with an ended leg: X4), its coins with it. One leg alone in an
+/// account leaves such a shard at once, with a note. Neither of these held legs can come to owe anything.
+#[test]
+fn t20_y13_two_legs_that_gained_wait_on_a_shard_that_is_short_of_coins_and_due_no_call() {
+    use kpf_protocol::reserve::Draw;
+    let w = world();
+    let base = seeded(&w);
+    let (p11, p13) = (P10 / 10 * 11, P10 / 10 * 13);
+    let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (3, p13)], 10 * KAS1, 0);
+    let m = &w.markets[0];
+    let long = kpf_protocol::covered::leg_entered(&XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: 20 * m.p.scale, dir: LONG, entry: P10 }, 6_000);
+    let s6 = Shard { held: 10 * KAS1, ..Shard { held: 100_000 * KAS1, expiry: 0, ..s5 }.entered(&long, 0, 6_000).unwrap() };
+    let acct = cov(&w, &live(&base, s6), &legs, 26 * KAS1).s;
+    for k in [0, 1] {
+        assert!(s6.day_end(&b5, &acct, k, 26 * KAS1, 6_450).is_err(), "the leg {k} waits");
+    }
+    let due = |s: &Shard, p: i64| {
+        let t = s.traced_with(&b5, &Draw { amount: 0, prices: [P10 / 10 * p, 0, 0, 0].into() }, true, T0).expect("a call's trace");
+        s.call_trace_outs(&t, &xk(&w.w), T0, s.held + SHARD_CARRIER).is_some()
+    };
+    assert!(due(&s5, 6) && due(&s5, 15), "by its dated rows alone the shard is called by anyone");
+    assert!(!due(&s6, 6) && !due(&s6, 2), "Y13 is open: with another account's long that lost in its books no call is due, and the two legs that gained wait on the owner or on that account");
+    // (Each alone in an account of its own leaves the same shard at once: what it holds, and a note of the rest.)
+    let alone = Account { legs: vec![legs[0]], a_min_counter: 1, ..acct.clone() };
+    let (_, _, _, d, c) = s6.day_end(&b5, &alone, 0, 26 * KAS1, 6_450).unwrap();
+    assert_eq!((d, c.map(|c| c.amount1)), (10 * KAS1, Some(25 * KAS1)));
 }

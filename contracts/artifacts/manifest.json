@@ -199,10 +199,10 @@
     },
     "KpfTDayLeg": {
       "artifact": "KpfTDayLeg.json",
-      "artifact_sha256": "716cafdc85c57214ddffbc5ea68f1b287f7defb7a6857e7203aa0f53861b515d",
-      "script_len": 4833,
+      "artifact_sha256": "21b47935a34ef47ee37a7879ee9654066db9abb4cd500669b02eafb9094826fa",
+      "script_len": 4864,
       "source": "contracts/KpfTDayLeg.sil",
-      "source_sha256": "a63337e2fef6f1bddd4bfa246decb636d47bc5721cc68e7c2ad4fe11937a0f0d"
+      "source_sha256": "61dade209ee5f338c3823795bd9a8a4fa232528c27820516c5948a7399d069ff"
     },
     "KpfTDispute": {
       "artifact": "KpfTDispute.json",

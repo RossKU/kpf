@@ -134,3 +134,38 @@ Run: `auditT20_offer` 9 passed; `auditT19_options_call_day` 10 passed, none igno
 Not checked: Y7 and Y11 by running; `exec-offers` and `offer-take` with a node (offline a file's covenant id is the
 file's word, as its every field); a token leg in an account through `KpfTDayLeg` at the engine; statements over an
 account that owes under a hold; Y9's addition after the day at the engine (the account's landing is set by hand).
+
+## Third round (28 November 2026)
+
+Read: the working tree's changes to `KpfTDayLeg.sil` (`end`) and `Shard::day_end` (Y8, Y9, the KAS kept by the
+settle block), and `registry_holds` in `acmds.rs` (Y10). The four failing tests are turned round in place.
+
+| Id | Severity | Status | By | What |
+|---|---|---|---|---|
+| Y8 | Low | **closed** | `t20_y8_...` (engine, both orders) | Under a call a premium is owed whole whichever leg is the last: 0.8 KAS paid and 4.2 owed in both orders. `t20_held_under_a_call_three_ended_legs_...` still has one outcome in every order |
+| Y9 | Medium | **closed** | `t20_y9_...` (the model refuses the gain first, whether the account landed before the day or after; the loss then the gain at the engine: 11 KAS kept), `t20_y2_...` (engine: the second round's note at once and the first round's credit are both refused) | Of a shard that is not called and does not hold the gain, the leg does not leave while another ended option leg is left. What it costs is Y13 |
+| Y10 | Low to medium | **closed** | `t20_y5_...` (command line, offline) | `exec-offers` and `offer-take --shard` refuse without `--registry` or `--registry-unchecked`; the shard, the account and the note under another id are refused against the registry; the honest ones are taken. Not attacked: `registry_check` itself (read in an earlier review) |
+| **Y12** | Low | **open** | `t20_y12_of_a_shard_not_called_the_order_decides_what_an_account_owes_beside_a_premium` (engine, both orders) | Y8's rule is the called shard's alone. Not called, a leg owes its loss and never its premium, leg by leg, so the order decides what the coins pay first: an account of 3 KAS with a held call (5 KAS of premium) and a written one that lost 10 owes 10 KAS (held first) or 7.2 (written first); the shard has 2.8 either way. Older than this review's fixes. **Fix**: `due = need + back` not called as well (the premium is owed everywhere), or leave it and say so in 17.8j |
+| **Y13** | **Medium** (nothing is lost; an account is held, its coins with it, at the will of the shard's owner or of another user) | **open** | `t20_y13_two_legs_that_gained_wait_on_a_shard_that_is_short_of_coins_and_due_no_call` (the model; the refusals at the engine are `t20_y2`'s) | Y9's wait is not always ended by a call. Two held calls of one account, both gained, the shard not called and short of coins: neither leaves. Where the shard's books also have another account's futures leg that lost, **no call is due** (run: with a long of twenty from 10 at any price up to 7; without it a call is due at every price). The account then leaves nothing and states nothing (X4) until the owner adds or the other user leaves; one such leg alone in an account leaves the same shard at once with a note. Neither leg here can come to owe anything (held, entered out of the money). **Fix**: count as `others`, for this refusal only, the ended option legs that can lose: a written one (dir 4, 6), or a held one whose entry was beyond its strike (`xe > 0`, read from the leg in the loop that is there); those leave first, by anyone, and no leg waits for coins |
+
+Y6 and Y11 stand as in the second round (Y6 said in 15.13; Y11 until the position family leaves the library).
+
+### What was tried in the third round and held
+
+- **Y9's wait** (`t20_held_two_legs_that_gained_wait_for_coins_or_a_call_and_leave_by_either`, engine for each way
+  out): the shard added to (both paid whole; or the smaller paid whole and the last one's rest a note); the shard
+  called (both a claim). A leg that lost never waits, so an account with one of each leaves in the order loss,
+  gain. The one case where none of this is anyone's to do is Y13.
+- **Y8 with the hold**: by reading, under a call owed and credit are one signed number through every leg, the
+  last included; the coins are taken once, by the last leg and the settle block.
+- **The KAS kept** (read, not run): the settle block keeps a KAS for an account that goes on with other legs. The
+  leg's own payment (`pay`, by `room = margin - NOTE_MIN`) still takes such an account down to a note's least:
+  the same reason would ask a KAS there. Not run with a token leg.
+
+### Run, and not run (third round)
+
+Run: `auditT20_offer` 12 passed; `clearing_cli` 10 passed (with `t20_y5`). `auditT19_options_call_day` was not
+changed in this round and not run again. The whole workspace was not run.
+
+Not checked: Y13's call at the engine (the verdict "no call is due" is the model's `call_trace_outs`, the one the
+builders state a call by); `registry_check`; a token leg through `KpfTDayLeg`; anything with a node.

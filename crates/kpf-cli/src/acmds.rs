@@ -438,6 +438,25 @@ fn under(s: &ALoaded, o: &ALoaded) -> bool {
     s.lib == o.lib && s.f.covenant_id != Default::default() && s.f.covenant_id == o.f.covenant_id
 }
 
+/// The shard's file is of a registry the taker checked (`--registry REGISTRY-tx.json`: its genesis wrote anchors of
+/// this library and nothing else under its id), or says it looked itself (`--registry-unchecked`). A file's id is
+/// what the file says: three files under an id of their writer's own agree with each other. Review T20, Y10.
+fn registry_holds(a: &Args, s: &ALoaded) -> R<()> {
+    match a.get("registry") {
+        Some(p) => {
+            if tb::registry_check(&crate::tcmds::tx_file(p)?, &s.lib).map_err(|x| format!("{p}: {x}"))? != s.f.covenant_id.as_bytes() {
+                return Err("REFUSED: the shard's file is not under the id of the registry --registry begins. Nothing is taken".into());
+            }
+            Ok(())
+        }
+        None if a.has("registry-unchecked") => {
+            println!("WARNING: the registry the shard's file is under was NOT checked (--registry-unchecked)");
+            Ok(())
+        }
+        None => Err("REFUSED: give --registry REGISTRY-tx.json, the registry the shard is of (or --registry-unchecked, if you checked it yourself): a shard's file under an id of its writer's own is no shard. Nothing is taken".into()),
+    }
+}
+
 /// The note of an offer of the file `--offer`.
 fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::covered::Offer)> {
     let l = aload(a, "offer", node, net)?;
@@ -453,7 +472,7 @@ fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::c
 /// good for, is the taker's to judge (docs 15.1): no script reads a price. `--shard FILE` is the shard the taker
 /// knows: the account is its shard's, under its id, and it is not called (or `--shard-unchecked`).
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "offer", "script", "shard", "shard-unchecked"])?;
+    only(a, &["account", "offer", "script", "shard", "shard-unchecked", "registry", "registry-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -463,6 +482,7 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     }
     if a.has("shard") {
         let (ls, shard) = shard_of(a, &mut node, net)?;
+        registry_holds(a, &ls)?;
         if x.shard != Some(shard.sid) || !under(&ls, &l) || !under(&ls, &ol) || shard.called != 0 {
             return Err("REFUSED: the account is not of the shard --shard (its id in the account, and the id its output and the note's stand under), or the shard is called. Nothing is taken".into());
         }
@@ -503,7 +523,7 @@ pub fn offer_off_cmd(a: &Args) -> R<()> {
 /// the shard's level; what every account under it would be paid if all left now, it does not compute). Without
 /// `--submit` the round shows what it would send.
 pub fn exec_offers_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market", "price", "spread-bps", "take-max", "script"])?;
+    only(a, &["dir", "shard", "market", "price", "spread-bps", "take-max", "script", "registry", "registry-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     if !a.has("take-max") {
@@ -511,6 +531,7 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
     }
     let (cap, p, spread) = (price(a, "take-max")?, price(a, "price")?, int_or(a, "spread-bps", 100)?);
     let (ls, shard) = shard_of(a, &mut node, net)?;
+    registry_holds(a, &ls)?;
     let m = cmarket_from(a.need("market")?)?.0;
     let mut prices = [0i64; SHARD_ROWS];
     for (i, r) in shard.rows.iter().take(SHARD_ROWS).enumerate() {

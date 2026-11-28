@@ -898,6 +898,11 @@ impl Shard {
             if a1 > 0 && live != 0 {
                 return no("the shard does not pay what the leg gained, and the account has a leg that may lose: the rest would leave it");
             }
+            // (Of a shard that is not called the rest is a note at once: not while another ended option leg is
+            // left, which may lose. Review T20, Y9.)
+            if a1 > 0 && self.called == 0 && others > 0 {
+                return no("the shard does not hold what the leg gained, and another ended option leg is left in the account: that one leaves first, or the shard is added to, or called");
+            }
             s.held -= paid;
             margin += paid;
             delta += paid;
@@ -911,7 +916,8 @@ impl Shard {
             // lost is owed, whole, and set off against what the other gains, whichever leaves first. Review T20, Y3.)
             let hold = self.called != 0 && others > 0;
             let pay = if hold { 0 } else { need.min((margin.min(value) - NOTE_MIN).max(0)) };
-            let due = if hold { need + back } else { loss };
+            // (Under a call it is owed whole, its premium as well, whichever leg is the last: Y8.)
+            let due = if self.called != 0 { need + back } else { loss };
             if pay + back < due {
                 owes += due - pay - back;
                 acct.b_min_counter = acct.b_min_counter.max(daa + a.t.late_daa + a.dispute_daa);
@@ -923,7 +929,9 @@ impl Shard {
         // (An account left with no leg pays what it holds above a note's least against what it owes: X10.)
         // (And under a call the last ended option leg of an account: what the legs before it lost was owed. Y3.)
         if (a.legs.len() == 1 || (self.called != 0 && others == 0)) && owes > 0 {
-            let r2 = (margin.min(value + delta) - NOTE_MIN).max(0).min(owes);
+            // (An account that goes on with other legs keeps a KAS, as a call's step leaves it.)
+            let keep = if a.legs.len() == 1 { NOTE_MIN } else { OWING_KEEP };
+            let r2 = (margin.min(value + delta) - keep).max(0).min(owes);
             owes -= r2;
             s.held += r2;
             margin -= r2;

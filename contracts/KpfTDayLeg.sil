@@ -332,7 +332,12 @@ contract KpfTDayLeg(int init_version) {
             if (paid < 0) { paid = 0; }
             if (called != 0) { paid = 0; }
             a1 = net - paid;
-            if (a1 > 0) { require(live == 0); }
+            if (a1 > 0) {
+                require(live == 0);
+                // (Of a shard that is not called the rest is a note at once: not while another ended option leg
+                // is left, which may lose. The leg waits for it, for the shard's coins, or for a call. T20, Y9.)
+                if (called == 0) { require(others == 0); }
+            }
             held = held - paid;
             vs = vs - paid;
             margin = margin + paid;
@@ -355,12 +360,11 @@ contract KpfTDayLeg(int init_version) {
             if (pay > room) { pay = room; }
             // (Under a call, while another ended option leg is left in the account, no coin is taken: what the leg
             // lost is owed, whole, and set off against what the other gains, whichever leaves first. Review T20, Y3.)
+            // Under a call it is owed whole, its premium as well, whichever leg is the last (Y8).
             int due = loss;
             if (called != 0) {
-                if (others > 0) {
-                    pay = 0;
-                    due = need + back;
-                }
+                due = need + back;
+                if (others > 0) { pay = 0; }
             }
             if (pay + back < due) {
                 owes = owes + due - pay - back;
@@ -382,7 +386,10 @@ contract KpfTDayLeg(int init_version) {
         if (settles == 1 && owes > 0) {
             int r2 = margin;
             if (r2 > va) { r2 = va; }
-            r2 = r2 - NOTE_MIN;
+            // (An account that goes on with other legs keeps a KAS, as a call's step leaves it.)
+            int keep = NOTE_MIN;
+            if (count != 1) { keep = 100000000; }
+            r2 = r2 - keep;
             if (r2 < 0) { r2 = 0; }
             if (r2 > owes) { r2 = owes; }
             owes = owes - r2;

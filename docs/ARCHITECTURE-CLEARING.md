@@ -2097,6 +2097,113 @@ Three entries of one script:
 that changed; the price paid to another key or short of what the note held; `take` in the block of `offer`; a
 note written by another script under the id; an offer of an account that owes, or of a shard.
 
+### 15.14 A board: a bid as an object (`KpfTBid`; 28 November 2026; on paper, nothing built, read by no reviewer)
+
+**What was asked** (28 November 2026): that an order feels as one on a perpetual's board: a price and a size, both
+ways, resting or at once. What 15.13 gives is one side of it: an account for sale, whole. A user that wants in
+takes one; a user that wants out posts one and waits for a taker. What is missing: **coins that wait for an
+account** (a resting order to open, and the way out at once), **sizes** (15.15), and **the board itself** (15.16).
+
+**The four things that rest**, and what each is on a board (a price is a price a unit; `e` the leg's entry, `c`
+the account's coins, `u` its units, `P` what is paid for it):
+
+| Rests | Who takes it, and has what | On the board | Its price a unit |
+|---|---|---|---|
+| an offered account of a long (15.13) | whoever pays `P`: has the long | an ask | `e + (P - c) / u` |
+| an offered account of a short (15.13) | whoever pays `P`: has the short | a bid | `e - (P - c) / u` |
+| a bid for longs (this section) | a user that hands its long over: is paid | a bid | the bid's price |
+| a bid for shorts (this section) | a user that hands its short over: is paid | an ask | the bid's price |
+
+**The object.** A bid stands under the registry's id (it is opened through an anchor, as an account is), holds its
+coins, and says: the shard's id; the bidder's key `K`; the template `T` (the hash of an account's terms, the
+market of its leg, the leg's scale and its price's limit); the way of the leg it takes (long or short); **a price
+a unit `p`**; the units it still takes, `left`; the most coins a unit an account may hold, `cmax`; and the least
+an account must be worth a unit at `p`, `floor`. Its hash: the note's tag (12), the shard's id, the kind 25, and
+those fields.
+
+| Entry | Spends | By | Writes |
+|---|---|---|---|
+| `open` | an anchor | whoever funds it (no signature: a bid in a key's name is that key's gain) | the anchor again; the bid |
+| `fill` | an account and a bid | the account's user's signature; an input that landed at or after the account's time | the account with `K` where its user's key was, its time a lateness after; the bid again with `left` less the leg's units, holding what it held less `P`; `P` to the user's key at the account's place from the end |
+| `off` | a bid | `K`'s signature | nothing under the id |
+
+**What `fill` holds the account to** (nobody of the bidder's is there when it runs): it is a covered account as it
+stands (no statement, no mark), of the shard the bid says, under the id the bid stands under; it owes nothing and
+is owed nothing; it has **one leg**, a futures leg of the bid's way, whose terms, market, scale and limit make
+`T`; the leg's units are no more than `left`; its coins are no more than the units' worth at `cmax`.
+**What is paid**: `P = c + g`, where `g` is what the leg gained at `p` (for a long the units' worth at `p` less at
+`e`; for a short the other way), each worth rounded as every script rounds it, `P` rounded against the user. `P`
+is no less than the units' worth at `floor`, no less than a note's least, and no more than the bid holds above a
+note's least.
+
+- **The bidder does not sign a fill**: the bid is its leave (review 55, N11, asks that whoever takes an account
+  signs: here it signed for every account of this description when it funded the bid, and `off` takes it back).
+- **Why the coins are bounded** (`cmax`): `P` pays the account's coins one for one, and the bidder has them back
+  only by a statement and its wait. An account of one unit and a thousand KAS would move the bid's coins into an
+  account for nothing. A user that holds more takes it out first.
+- **Why a floor**: an account worth little at `p` is one a step is about to be stated on; the bidder says the
+  least margin it takes on.
+- **One fill a transaction, one bid an account**: the account and the bid are the two inputs under the id
+  (`OpCovInputCount == 2`), and each is written once. (A bid under no id, which a plain payment could make, was
+  the first thought: two bids of one key would then each pay for one account handed over once.)
+- **No part of an account** fills a bid (15.3); a bid is filled part by part, by accounts.
+- **What the bidder is not protected from by a script**: the shard (15.1, N2: its bid names the shard and no
+  level of it; a tool that sees the shard near its level spends its bids); a leg entered a moment ago (under a
+  call what it gained is of the second class: 17.8c); a price that moved (`off`, or the bid is filled at `p`
+  while the market is elsewhere: what a resting order is).
+- **Nothing of a third party's moves**: as a hand-over. The books are as they were.
+
+**What a reviewer should try**: an account of two legs, of an option, of a token leg, marked, under a statement,
+owing, owed; of another shard, another registry; a leg of another market with the same scale; `P` with a price
+at the limit and units at the largest (the products); `left` passed below nothing; two fills of one bid in one
+transaction, two bids for one account; `fill` with the bid at the account's place; an `open` that writes a bid
+of a `left` or a price no `fill` can meet; a bid's coins taken by a `fill` that pays `P` to another key.
+
+### 15.15 Sizes: legs of one market and one way made one (`KpfTMerge`; on paper, nothing built)
+
+A user that wants 37 units takes accounts of 20, 10, 5 and 2 (offers of a clearing party's stock) and joins them
+(15.2): four legs of its six, and a bid takes accounts of one leg. 15.3 (N7) said how the count goes back to one.
+
+**The entry**, by the user's signature, at will (the account's time, as a hand-over): two legs of the account
+that are the same in market, scale, limit and way (futures legs: long or short) become one: **the units summed;
+the entry the price at which the sum is worth what the two were worth at theirs, rounded against the user** (up
+for a long, down for a short); the leg's time the later of the two (the younger: under a call the whole is as
+young as its youngest part). The coins, the other legs, the shard: as they were. The shard is not shown.
+
+- **The shard's books are off by the rounding.** A row counts units, and they are as they were. What the legs
+  were entered at is one number of the shard (`basis`), which is taken down by a leg's own number when it leaves:
+  the merged leg's is more than the two were by less than a sompi a unit (for a long; for a short, less). **The
+  rounding is chosen so that the shard's equity reads lower, never higher**: nobody draws by it. It is never
+  taken back: a shard's `basis` is a sum over legs, and no script asks that it is nothing where no leg is left
+  (to be read at the engine before this is built: if one does, the last leg of a row does not leave, and this
+  section falls).
+- **What it costs the user**: under a sompi a unit, once.
+- **It is no way round a band or a time**: the leg's time is the younger; what a leg gained is as it was but for
+  the rounding.
+
+**What a reviewer should try**: the rounding at the largest units and the limit price; legs of two ways, of two
+scales, an option, a token leg; a merge that changes the count wrong; a merged leg under a call's young band; a
+merge between a statement and its end; the shard's `basis` after every leg of a row left.
+
+### 15.16 The board in the tool (on paper; no script)
+
+- **`book`**: over a folder of files (the offers and the accounts they are of, the bids) of one shard and one
+  market, the two sides by price a unit (15.14's table), with the units and what taking each asks of the user.
+  It says of each row whether it is taken as it is (an account of the size) or needs sizes (15.15).
+- **`buy` and `sell`** (units, a limit price): take the best rows of the other side up to the units (an offer
+  taken; an own account handed to a bid), join and merge what was taken; what is left rests (an own account
+  offered, or a bid opened). One transaction a row: a user's order of 37 units against rows of 20, 10, 5 and 2 is
+  four takings, a join of four and three merges, each at once and none waiting on another's dispute period.
+- **An Executor** keeps both sides: stock entered ahead by statements (accounts of round sizes, long and short,
+  offered), and bids for what users hand back; and takes offers and fills bids that cross its own price
+  (`exec-offers` today, one round over a folder, `--take-max` required).
+- **Not solved**: the board is read from files. A note says the hash of an account's state and a bid says a
+  template: a loop over the chain needs the states, which the files carry today (whoever offers gives the file).
+  The form that publishes a state in its transaction is the next step after this.
+
+**The order of building**: 15.14 (script, model, builders, command line), 15.16's `book`, 15.15, then `buy` and
+`sell`. One review of this paper first.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
@@ -5685,6 +5792,13 @@ round). Seven findings, and what was done (`s581`, `s582`; the fixes read by the
 | Y5 | High for whoever runs the round | `exec-offers` and `offer-take` held an account to its shard only by the id its own state says | both hold the account and the note to the id the shard's file stands under; `offer-take` asks for the shard's file |
 | Y6 | Low | a note is of a state, not of an output: two accounts of one user in one state are one to a note, and the note of the one takes the other | not changed: a script does not know the output it writes. Whoever offers twins gives them a sompi's difference; said in 15.13 |
 | Y7 | Low | the accounts' `cosign` said "yours" of accounts alone | of every kind that says a key |
+| Y8 | Low (second round) | under a call the order still decided whether a premium the coins do not pay is owed | under a call what a leg owes is owed whole, its premium as well, whichever leg is the last |
+| Y9 | Medium (second round) | Y2's fix: of a shard that is not called and holds less than a gain, the gain was a note at once and the loss of the other ended leg was then owed by an account of no coins | of a shard that is not called, a leg whose gain the shard does not hold does not leave while another ended option leg is left: that one leaves first, or the shard is added to, or called. **What it costs**: two legs that both gained wait for the shard's coins or for a call |
+| Y10 | Low to medium (second round) | the account and the note were held to the shard's file, and the shard's file to nothing | `exec-offers` and `offer-take --shard` ask for the registry (`--registry REGISTRY-tx.json`, or `--registry-unchecked`) |
+| Y11 | Low (second round; read) | the position family pays at the last output less two a place, the accounts less four: a claim and an offered account of two registries share an output | open: closes where the position family leaves the library (W1) |
+
+(With Y3: the last ended leg under a call, of an account that goes on with other legs, leaves it a KAS, as a
+call's step does, and not a note's least.)
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 

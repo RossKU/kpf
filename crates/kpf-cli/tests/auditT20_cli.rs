@@ -4,15 +4,13 @@
 
 use super::*;
 
-/// Y5, closed in the second round; Y10, open (offline, dry runs built and verified by the tool). First round:
-/// `exec-offers` held an offered account to the shard by the id its own state says, and took one given under
-/// another covenant id. Now the account and the note are held to the covenant id of the shard's file (`under`), in
-/// `exec-offers` and in `offer-take --shard`: the two files under another id are refused, either alone too.
-/// Y10: that is all `under` binds. The shard's file is held to nothing: a shard, an account and a note that are all
-/// three under an id of somebody's own making (a genesis needs no script of the library, and a state says what its
-/// writer likes) are a shard and its account to both commands. An Executor that keeps its own shard's file is not
-/// reached; a taker that is handed the shard's file with the offer (15.13: "whoever offers gives the account's
-/// file with it") is.
+/// Y5 and Y10, closed (offline, dry runs built and verified by the tool). First round: `exec-offers` held an
+/// offered account to the shard by the id its own state says, and took one given under another covenant id. Second
+/// round (Y5): the account and the note are held to the covenant id of the shard's file, in `exec-offers` and in
+/// `offer-take --shard`; but the shard's file was held to nothing, and the three under an id of somebody's own
+/// making were taken (Y10). Third round: both commands ask for the registry the shard is of (`--registry
+/// REGISTRY-tx.json`, whose id is computed from its transaction) or for `--registry-unchecked`: the three files
+/// under another id are refused against the registry, and taken only by whoever says it did not look.
 #[test]
 fn t20_y5_exec_offers_takes_an_account_that_is_not_under_its_shards_covenant_id() {
     let mut h = H::new("t20y5");
@@ -51,7 +49,7 @@ fn t20_y5_exec_offers_takes_an_account_that_is_not_under_its_shards_covenant_id(
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
     let shard1 = h.obj(&format!("{}/dry-run", h.p("out-entry")), "shard", 33_160);
     // The files as they are say the shard's covenant id. Copies of them under another: `fake` has the account and
-    // the note under it, `half` the note alone, `all` the two beside a copy of the shard's file under it too.
+    // the note under it, `half` the note alone, `apart` a copy of the shard's file under it.
     let other = "ab".repeat(32);
     let copy = |dir: &str, name: &str, f: &str, moved: bool| -> String {
         std::fs::create_dir_all(dir).unwrap();
@@ -69,32 +67,47 @@ fn t20_y5_exec_offers_takes_an_account_that_is_not_under_its_shards_covenant_id(
     copy(&half, "account.json", &offered, false);
     copy(&half, "offer.json", &note, true);
     let fake_shard = copy(&apart, "shard.json", &shard1, true);
-    let round = |h: &H, dir: &str, shard: &str, tag: &str| -> (bool, String, String) {
+    let by_registry: [&str; 2] = ["--registry", &registry];
+    let round = |h: &H, dir: &str, shard: &str, more: &[&str], tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("round{tag}"), 60_000), h.p(&format!("out-round{tag}")));
-        h.run(&["exec-offers", "--dir", dir, "--shard", shard, "--market", &market, "--price", "10", "--take-max", "30", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o])
+        let mut v = vec!["exec-offers", "--dir", dir, "--shard", shard, "--market", &market, "--price", "10", "--take-max", "30", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        v.extend(more);
+        h.run(&v)
     };
-    for (dir, tag) in [(&fake, "y5a"), (&half, "y5b")] {
-        let (ok, out, err) = round(&h, dir, &shard1, tag);
-        assert!(ok && out.contains("is not under the id of the shard's file") && out.contains("nothing is taken this round") && !out.contains("TAKEN"), "Y5 is closed: nothing under another covenant id is taken\n{out}\n{err}");
-    }
-    let (ok, out, err) = round(&h, &d, &shard1, "y5c");
-    assert!(ok && out.contains("TAKEN") && out.contains("for 7 KAS"), "the honest files are taken\n{out}\n{err}");
-    // `offer-take`: a shard's file must be given; the objects under another id are refused.
     let take = |h: &H, account: &str, offer: &str, more: &[&str], tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("take{tag}"), 60_000), h.p(&format!("out-take{tag}")));
         let mut v = vec!["offer-take", "--account", account, "--offer", offer, "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
         v.extend(more);
         h.run(&v)
     };
+    // Y5: the honest shard and its registry; the account or the note under another id.
+    for (dir, tag) in [(&fake, "y5a"), (&half, "y5b")] {
+        let (ok, out, err) = round(&h, dir, &shard1, &by_registry, tag);
+        assert!(ok && out.contains("is not under the id of the shard's file") && out.contains("nothing is taken this round") && !out.contains("TAKEN"), "Y5 is closed: nothing under another covenant id is taken\n{out}\n{err}");
+    }
+    let (ok, out, err) = round(&h, &d, &shard1, &by_registry, "y5c");
+    assert!(ok && out.contains("TAKEN") && out.contains("for 7 KAS"), "the honest files are taken\n{out}\n{err}");
     let (ok, _, err) = take(&h, &offered, &note, &[], "a");
     assert!(!ok && err.contains("give --shard FILE"), "{err}");
-    let (ok, _, err) = take(&h, &fake_account, &fake_note, &["--shard", &shard1], "b");
-    assert!(!ok && err.contains("REFUSED: the account is not of the shard"), "Y5 is closed: {err}");
-    let (ok, _, err) = take(&h, &offered, &fake_note, &["--shard", &shard1], "c");
-    assert!(!ok && err.contains("REFUSED: the account is not of the shard"), "Y5 is closed: {err}");
-    // Y10: the three files under the other id, the shard's with them.
-    let (ok, out, err) = round(&h, &fake, &fake_shard, "y10a");
-    assert!(ok && out.contains("worth 25 KAS at 10") && out.contains("TAKEN") && out.contains("not submitted"), "Y10 is open: a shard's file under an id of no registry, with an account and a note under the same, is a shard and its account to the round\n{out}\n{err}");
-    let (ok, out, err) = take(&h, &fake_account, &fake_note, &["--shard", &fake_shard], "y10b");
-    assert!(ok && out.contains("taken for 7 KAS"), "Y10 is open: and to `offer-take --shard`\n{out}\n{err}");
+    for (account, offer, tag) in [(&fake_account, &fake_note, "b"), (&offered, &fake_note, "c")] {
+        let (ok, _, err) = take(&h, account, offer, &["--shard", &shard1, "--registry", &registry], tag);
+        assert!(!ok && err.contains("REFUSED: the account is not of the shard"), "Y5 is closed: {err}");
+    }
+    // Y10: a registry must be given, to both commands.
+    let (ok, _, err) = round(&h, &d, &shard1, &[], "y10a");
+    assert!(!ok && err.contains("give --registry REGISTRY-tx.json"), "Y10 is closed: {err}");
+    let (ok, _, err) = take(&h, &offered, &note, &["--shard", &shard1], "y10b");
+    assert!(!ok && err.contains("give --registry REGISTRY-tx.json"), "Y10 is closed: {err}");
+    // The three files under the other id, against the registry: refused (the registry's id is computed from its
+    // transaction, `registry_check`: read, not attacked here).
+    let (ok, out, err) = round(&h, &fake, &fake_shard, &by_registry, "y10c");
+    assert!(!ok && err.contains("is not under the id of the registry") && !out.contains("TAKEN"), "Y10 is closed: {err}");
+    let (ok, out, err) = take(&h, &fake_account, &fake_note, &["--shard", &fake_shard, "--registry", &registry], "y10d");
+    assert!(!ok && err.contains("is not under the id of the registry") && !out.contains("taken for"), "Y10 is closed: {err}");
+    // (Whoever says it did not look takes them, with a warning: the way out the command names.)
+    let (ok, out, _) = round(&h, &fake, &fake_shard, &["--registry-unchecked"], "y10e");
+    assert!(ok && out.contains("WARNING: the registry the shard's file is under was NOT checked") && out.contains("TAKEN"), "{out}");
+    // An honest take, by the registry.
+    let (ok, out, err) = take(&h, &offered, &note, &["--shard", &shard1, "--registry", &registry], "ok");
+    assert!(ok && out.contains("taken for 7 KAS"), "{out}\n{err}");
 }

@@ -667,7 +667,7 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let shard1 = h.obj(&format!("{}/dry-run", h.p("out-entry")), "shard", 33_160);
     let round = |h: &H, price: &str, max: Option<&str>, tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("round{tag}"), 60_000), h.p(&format!("out-round{tag}")));
-        let mut v = vec!["exec-offers", "--dir", &d, "--shard", &shard1, "--market", &market, "--price", price, "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        let mut v = vec!["exec-offers", "--dir", &d, "--shard", &shard1, "--registry", &registry, "--market", &market, "--price", price, "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
         if let Some(m) = max {
             v.extend(["--take-max", m]);
         }
@@ -685,14 +685,14 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     assert!(ok && out.contains("for 7 KAS, which leaves 18 KAS at this price") && out.contains("not submitted"), "{out}");
     // Whoever pays takes it (at once: the account stood a lateness before it was offered).
     let outd = h.p("out-take");
-    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &shard1, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
+    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
     assert!(out.contains("taken for 7 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     assert_eq!(paid(&d, &me), 7 * KAS + KAS / 5, "the price, and what the note held");
     let taken = h.obj(&d, "covered account", 60_010);
     assert!(h.ok(&["acct-show", "--object", &taken]).contains("25 KAS"));
     // The note is of the account as it was: of the account in other hands it takes nothing.
-    h.fail(&["offer-take", "--account", &taken, "--offer", &note, "--shard", &shard1, "--script", &offer_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
+    h.fail(&["offer-take", "--account", &taken, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &offer_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
     // The taker offers it again, and spends its offer.
     let outd = h.p("out-offer2");
     h.ok(&["acct-offer", "--account", &taken, "--price", "8", "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "offer2", 70_000), "--out-dir", &outd]);
