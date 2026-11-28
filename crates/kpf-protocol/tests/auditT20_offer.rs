@@ -404,8 +404,10 @@ fn t20_y8_under_a_call_the_order_decides_whether_a_premium_the_coins_do_not_pay_
 /// written at 14 that lost 10. The held one first: the 2.8 KAS pay premium and the loss is owed whole, 10. The
 /// written one first: the 2.8 pay the loss, 7.2 are owed, and the premium is nobody's debt. The shard has 2.8 KAS
 /// either way; whoever ends the legs (the user) chooses what the account owes.
+/// (Turned round by review T21, after `s587`: closed. What a leg owes is owed whole, its premium as well, of a
+/// shard that is not called too: both orders pay the 2.8 KAS and leave 12.2 owed, the 10 lost and the 5 of
+/// premium less what was paid.)
 #[test]
-#[ignore = "the rule was changed after the third round (s587: held in the account where every other ended leg is a lateness old; owed whole, called or not): waits for a reviewer to turn it round"]
 fn t20_y12_of_a_shard_not_called_the_order_decides_what_an_account_owes_beside_a_premium() {
     let w = world();
     let base = seeded(&w);
@@ -414,8 +416,9 @@ fn t20_y12_of_a_shard_not_called_the_order_decides_what_an_account_owes_beside_a
     let acct = cov(&w, &live(&base, s5), &legs, 3 * KAS1);
     let held_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[0, 1], true);
     let loss_first = ends(&w, &base, &s5, &b5, &legs, &acct.s, 6_450, &[1, 0], true);
-    assert_eq!(held_first, (NOTE_MIN, 10 * KAS1, 0, 3 * KAS1 - NOTE_MIN, 0), "the held leg first: the coins pay premium, the loss is owed whole");
-    assert_eq!(loss_first, (NOTE_MIN, 7 * KAS1 + NOTE_MIN, 0, 3 * KAS1 - NOTE_MIN, 0), "Y12 is open: the written leg first: 2.8 KAS less owed for the same coins paid");
+    let one = (NOTE_MIN, 12 * KAS1 + NOTE_MIN, 0, 3 * KAS1 - NOTE_MIN, 0);
+    assert_eq!(held_first, one, "Y12 is closed: the held leg first: the coins pay of its premium, and the rest of it and the loss are owed");
+    assert_eq!(loss_first, one, "Y12 is closed: the written leg first leaves the same");
 }
 
 /// Y9, closed in the third round (engine). A shard that is not called holds 20 KAS; an account of 26 KAS has a
@@ -514,8 +517,12 @@ fn t20_y6_the_note_of_an_account_that_changed_takes_another_account_of_the_same_
 /// until its user leaves; the shard's owner, who owes, need not add. Until one of the two acts the account
 /// leaves nothing, and states nothing (an account with an ended leg: X4), its coins with it. One leg alone in an
 /// account leaves such a shard at once, with a note. Neither of these held legs can come to owe anything.
+/// (Turned round by review T21, after `s587`: closed for an account whose output landed a lateness after the day.
+/// The shard is as it was: no call is due, and it holds 10. Within a lateness of the day neither leg leaves; an
+/// account that landed a lateness after it has the first leave, what the shard does not pay held in the account,
+/// and the last write the note of 40: both orders, the model on the shard with the other account's long and the
+/// engine on the shard without it. What is left of the wait is review T21's Z4: an account that landed before.)
 #[test]
-#[ignore = "the rule was changed after the third round (s587: held in the account where every other ended leg is a lateness old; owed whole, called or not): waits for a reviewer to turn it round"]
 fn t20_y13_two_legs_that_gained_wait_on_a_shard_that_is_short_of_coins_and_due_no_call() {
     use kpf_protocol::reserve::Draw;
     let w = world();
@@ -526,17 +533,22 @@ fn t20_y13_two_legs_that_gained_wait_on_a_shard_that_is_short_of_coins_and_due_n
     let long = kpf_protocol::covered::leg_entered(&XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: 20 * m.p.scale, dir: LONG, entry: P10 }, 6_000);
     let s6 = Shard { held: 10 * KAS1, ..Shard { held: 100_000 * KAS1, expiry: 0, ..s5 }.entered(&long, 0, 6_000).unwrap() };
     let acct = cov(&w, &live(&base, s6), &legs, 26 * KAS1).s;
+    let late = acct.t.late_daa;
     for k in [0, 1] {
-        assert!(s6.day_end(&b5, &acct, k, 26 * KAS1, 6_450).is_err(), "the leg {k} waits");
+        assert!(s6.day_end(&b5, &acct, k, 26 * KAS1, DAY + late - 1).is_err(), "within a lateness of the day the leg {k} waits");
     }
     let due = |s: &Shard, p: i64| {
         let t = s.traced_with(&b5, &Draw { amount: 0, prices: [P10 / 10 * p, 0, 0, 0].into() }, true, T0).expect("a call's trace");
         s.call_trace_outs(&t, &xk(&w.w), T0, s.held + SHARD_CARRIER).is_some()
     };
-    assert!(due(&s5, 6) && due(&s5, 15), "by its dated rows alone the shard is called by anyone");
-    assert!(!due(&s6, 6) && !due(&s6, 2), "Y13 is open: with another account's long that lost in its books no call is due, and the two legs that gained wait on the owner or on that account");
-    // (Each alone in an account of its own leaves the same shard at once: what it holds, and a note of the rest.)
-    let alone = Account { legs: vec![legs[0]], a_min_counter: 1, ..acct.clone() };
-    let (_, _, _, d, c) = s6.day_end(&b5, &alone, 0, 26 * KAS1, 6_450).unwrap();
-    assert_eq!((d, c.map(|c| c.amount1)), (10 * KAS1, Some(25 * KAS1)));
+    assert!(!due(&s6, 6) && !due(&s6, 2), "no call is due");
+    let at = DAY + late;
+    let (s7, b7, a7, d, c) = s6.day_end(&b5, &acct, 0, 26 * KAS1, at).unwrap();
+    assert_eq!((d, a7.b_margin, c.is_none(), s7.owed - s6.owed), (10 * KAS1, -25 * KAS1, true, 25 * KAS1), "Y13 is closed: the first leaves, and what the shard did not pay is held in the account");
+    let (s8, _, a8, d2, c2) = s7.day_end(&b7, &a7, 0, 36 * KAS1, at + 10).unwrap();
+    assert_eq!((d2, a8.b_margin, a8.a_margin, c2.map(|c| c.amount1), s8.owed - s6.owed), (0, 0, 36 * KAS1, Some(40 * KAS1), 40 * KAS1), "the last writes the note of the rest");
+    let one = (36 * KAS1, 0, 40 * KAS1, -10 * KAS1, 40 * KAS1);
+    let plain = cov(&w, &live(&base, s5), &legs, 26 * KAS1).s;
+    assert_eq!(ends(&w, &base, &s5, &b5, &legs, &plain, at as u64, &[0, 1], true), one, "at the engine, the larger first");
+    assert_eq!(ends(&w, &base, &s5, &b5, &legs, &plain, at as u64, &[1, 0], true), one, "at the engine, the smaller first");
 }

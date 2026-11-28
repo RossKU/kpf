@@ -130,6 +130,113 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("the bid is spent"), "{out}");
 }
 
+/// Review T21, Z2 (open, medium; the command line). `sell --account` (and `buy --account`) hands the account to the
+/// bid of the best price that crosses the limit, and where that bid does not take the account the command fails:
+/// it does not go on to the next bid. A bid costs 0.4 KAS to open, at any price, for any units, by anyone
+/// (`KpfTBid.open` asks no signature and its coins return by `bid-off`), and its file is in every folder that
+/// reads the chain. Here a third key's bid for longs at 13, holding 0.4 KAS, stands above the clearing party's bid
+/// at 12 that holds 100: `book` lists it first, and the user's `sell` at a limit of 12 fails for as long as it
+/// stands; with its file out of the folder the same order sells at 12. (`trade_cmd` does not ask the bid's
+/// template either, as `book_cmd` does: a bid of another market or of other terms does the same.)
+#[test]
+fn t21_z2_a_bid_that_takes_nothing_stands_first_on_the_board_and_sell_fails_on_it() {
+    let mut h = H::new("t21board");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "4"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_9000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let outd = h.p("out-entry");
+    h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    let d = format!("{outd}/dry-run");
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    // The clearing party's bid: longs, fifteen units at 12, a hundred KAS in it. And a third key's: a thousand
+    // units at 13, 0.4 KAS in it.
+    let (d, _) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let bid = h.obj(&d, "bid", 40_000);
+    let (d, _) = h.build(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let empty = h.obj(&d, "bid", 40_000);
+    let board = h.p("board");
+    std::fs::create_dir_all(&board).unwrap();
+    std::fs::copy(&bid, format!("{board}/bid.json")).unwrap();
+    std::fs::copy(&empty, format!("{board}/empty.json")).unwrap();
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market]);
+    let (_, bids) = out.split_once("BIDS").expect("two sides");
+    let (first, second) = (bids.find("13 KAS").expect("the bid at 13"), bids.find("12 KAS").expect("the bid at 12"));
+    assert!(first < second && bids.contains("1000 unit(s)") && bids.contains("a bid holding 0.4 KAS"), "{out}");
+    let sell = |h: &H, tag: &str| {
+        let (f, o, bs) = (coin(h, &format!("order{tag}"), 60_000), h.p(&format!("out-order{tag}")), script(h, "KpfTBid"));
+        h.run(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &bs, "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &account1])
+    };
+    let (ok, out, err) = sell(&h, "a");
+    assert!(!ok && err.contains("the bid does not"), "Z2 is open: with a bid of 0.4 KAS at 13 on the board, `sell` at a limit of 12 fails on it and does not reach the bid at 12:\n{out}\n{err}");
+    std::fs::remove_file(format!("{board}/empty.json")).unwrap();
+    let (ok, out, err) = sell(&h, "b");
+    assert!(ok && out.contains("sold 10 unit(s) at 12 KAS a unit"), "without that bid's file the same order sells:\n{out}\n{err}");
+}
+
+/// Review T21, Z5 (open, medium; the command line, the reading of a node not run: `acct-read` reads a transaction
+/// as `registry-sync` does). `exec-accounts` without `--shard` takes "the one shard in the folder", and the folder
+/// holds the file of every shard that is published under the registry. A shard is opened through an anchor by
+/// whoever signs as its owner: a second clearing party's, or anyone's of 1 KAS. From the transaction that opens
+/// it on, every round of the loop takes nothing. (`--shard FILE` names a file, and the shard's file is another
+/// after every transaction that writes the shard: the loop follows its shard only by the folder.)
+#[test]
+fn t21_z5_a_second_shard_under_the_registry_stops_the_executors_loop() {
+    let mut h = H::new("t21loop");
+    let funder = h.key("funder");
+    let (exec, watch) = (h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let open = h.obj(&lib_dir, "script-KpfTShardOpen", 33_050);
+    let (d1, _) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &open, "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let (d2, _) = h.build(&watch, &["shard-open", "--lib", &genesis, "--anchor", &anchors[1], "--script", &open, "--registry", &registry, "--market1", &market, "--held", "1", "--dispute-daa", "50"]);
+    let dir = h.p("folder");
+    std::fs::create_dir_all(&dir).unwrap();
+    let shards = |dir: &str| std::fs::read_dir(dir).unwrap().filter(|e| e.as_ref().unwrap().path().to_string_lossy().ends_with("-shard.json")).count();
+    let round = |h: &H, tag: &str| {
+        let f = h.p(&format!("funding-loop{tag}.json"));
+        std::fs::write(&f, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_a000u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 60_000 }])).unwrap()).unwrap();
+        h.run(&["exec-accounts", "--dir", &dir, "--registry", &registry, "--market", &market, "--price", "12", "--take-max", "1", "--rounds", "1", "--funder", &exec, "--funding", &f, "--out-dir", &h.p(&format!("out-loop{tag}"))])
+    };
+    h.ok(&["acct-read", "--tx", &tx_file(&d1), "--dir", &dir, "--lib", &genesis, "--registry", &registry, "--daa", "33100"]);
+    assert_eq!(shards(&dir), 1);
+    let (_, out, err) = round(&h, "a");
+    assert!(!out.contains("more than one shard's file"), "with its own shard alone the round has its shard:\n{out}\n{err}");
+    h.ok(&["acct-read", "--tx", &tx_file(&d2), "--dir", &dir, "--lib", &genesis, "--registry", &registry, "--daa", "33200"]);
+    assert_eq!(shards(&dir), 2, "the file of another key's shard is written into the folder");
+    let (_, out, err) = round(&h, "b");
+    assert!(out.contains("the round takes nothing: more than one shard's file"), "Z5 is open: a shard that another key opens under the registry stops every round of the loop:\n{out}\n{err}");
+}
+
 /// Legs made one at the command line (docs 15.15): an account that entered a long of ten from 10 and then a long of
 /// three from 13 makes them one leg of thirteen, by its user alone and at once.
 #[test]

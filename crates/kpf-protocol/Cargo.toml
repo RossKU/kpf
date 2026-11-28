@@ -257,3 +257,7 @@ path = "tests/auditT19_options_call_day.rs"
 [[test]]
 name = "auditT20_offer"
 path = "tests/auditT20_offer.rs"
+
+[[test]]
+name = "auditT21_board"
+path = "tests/auditT21_board.rs"
