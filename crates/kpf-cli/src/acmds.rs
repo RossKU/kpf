@@ -1210,9 +1210,22 @@ pub fn bid_off_cmd(a: &Args) -> R<()> {
 /// (docs 15.14, 15.16): the offers of accounts of one futures leg and the bids, each at its price a unit. An
 /// offered long is an ask and an offered short a bid (whoever takes it has the leg); a bid for longs is a bid and
 /// one for shorts an ask (whoever hands its account over is out). What is not under the id of the shard's file is
-/// not listed. No price is read from the chain: the board is the files'.
+/// not listed. No price is read from the chain: the board is the files'. With an index (`--price KAS`, or
+/// `--price-file FILE` as a feed writes one) each price is shown beside it, in per cent over it or under, and the
+/// best of each side and their middle: what the board asks over the index is the premium a holding fee would say
+/// (docs 15.17).
 pub fn book_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market"])?;
+    only(a, &["dir", "shard", "market", "price", "price-file"])?;
+    let index = match a.get("price-file") {
+        Some(f) => {
+            let mut pa = Args::default();
+            pa.set("price", &price_file(f, 0)?);
+            Some(price(&pa, "price")?)
+        }
+        None if a.has("price") => Some(price(a, "price")?).filter(|p| *p > 0),
+        None => None,
+    };
+    let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
     let net = network(a)?;
     let mut node = connect(a)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
@@ -1261,13 +1274,23 @@ pub fn book_cmd(a: &Args) -> R<()> {
         let mut v: Vec<&(bool, i128, i64, String)> = rows.iter().filter(|r| r.0 == ask).collect();
         v.sort_by_key(|r| std::cmp::Reverse(r.1));
         for r in v {
-            println!("  {:>14} KAS  {:>10} unit(s)  {}", fmt_kas(r.1), crate::args::fmt_units(r.2 as i128, m.p.scale as i128), r.3);
+            println!("  {:>14} KAS{}  {:>10} unit(s)  {}", fmt_kas(r.1), over(r.1), crate::args::fmt_units(r.2 as i128, m.p.scale as i128), r.3);
         }
     };
     println!("ASKS (to buy: to have a long, or to be out of a short)");
     side(true);
     println!("BIDS (to sell: to have a short, or to be out of a long)");
     side(false);
+    if let Some(i) = index {
+        let (ask, bid) = (rows.iter().filter(|r| r.0).map(|r| r.1).min(), rows.iter().filter(|r| !r.0).map(|r| r.1).max());
+        let said = match (ask, bid) {
+            (Some(x), Some(y)) => format!("the best ask{}, the best bid{}, their middle{}", over(x), over(y), over((x + y) / 2)),
+            (Some(x), None) => format!("the best ask{}, and no bid", over(x)),
+            (None, Some(y)) => format!("the best bid{}, and no ask", over(y)),
+            (None, None) => "nothing on the board".to_string(),
+        };
+        println!("INDEX {} KAS: {said}", fmt_kas(i as i128));
+    }
     for x in aside {
         println!("beside the board: {x}");
     }

@@ -2389,6 +2389,12 @@ tests of them are turned round by the author).
 | A9 | Low | four tests that are not of the position family run only in the build with `legacy` (`lib_check`, `registry_check`, two of `sign_apart`) | **open**: to be written over an account |
 | A10 | Low | the chart page drew a file's text as markup, and read a folder of any site | text alone; a folder of its own site; the library held to its hash |
 
+**The premium, shown.** No script counts a holding fee (a funding rate is not a goal: `GOAL.md`). The side that
+is crowded is paid for once, in the price an account is offered at over the index, and not while it is held. So
+that it is seen, as a funding rate is read on a venue: `book --price KAS` (or `--price-file`, the feed's) shows each
+price of the board in per cent over the index or under it, the best of each side and their middle; the chart page
+shows the last trade beside the feed's price. Both are the reader's own: nothing of them is on the chain.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since

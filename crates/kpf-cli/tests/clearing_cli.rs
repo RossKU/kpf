@@ -68,6 +68,10 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
     assert!(asks.contains("13 KAS") && asks.contains("10 unit(s)") && asks.contains("have the long"), "{out}");
     assert!(bids.contains("12 KAS") && bids.contains("15 unit(s)") && bids.contains("be out"), "{out}");
+    // Beside an index of 12.5 KAS: the ask 4 % over it, the bid 4 % under, their middle at it.
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market, "--price", "12.5"]);
+    assert!(out.contains("13 KAS  +4.00 %") && out.contains("12 KAS  -4.00 %"), "{out}");
+    assert!(out.contains("INDEX 12.5 KAS: the best ask  +4.00 %, the best bid  -4.00 %, their middle  +0.00 %"), "{out}");
     // `buy` and `sell`, an order of units at a limit: nothing crosses 12.5; four units are bought at 13 (a part of
     // the offered ten), and the same account would be sold into the bid at 12.
     let order = |h: &H, cmd: &str, units: &str, limit: &str, more: &[&str], tag: &str, script: &str| -> String {
