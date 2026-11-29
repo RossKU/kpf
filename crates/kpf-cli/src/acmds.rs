@@ -1351,7 +1351,7 @@ pub fn bid_off_cmd(a: &Args) -> R<()> {
 /// best of each side and their middle: what the board asks over the index is the premium a holding fee would say
 /// (docs 15.17).
 pub fn book_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market", "price", "price-file"])?;
+    only(a, &["dir", "shard", "market", "price", "price-file", "feed"])?;
     let index = match a.get("price-file") {
         Some(f) => {
             let mut pa = Args::default();
@@ -1426,6 +1426,18 @@ pub fn book_cmd(a: &Args) -> R<()> {
             (None, None) => "nothing on the board".to_string(),
         };
         println!("INDEX {} KAS: {said}", fmt_kas(i as i128));
+    }
+    // (What the market's prices are held to: the feed's definition, the text the market's id hashes. A board says
+    // which index it is of; a text that is not the market's is refused.)
+    if let Some(f) = a.get("feed") {
+        let text = std::fs::read(f).map_err(|x| format!("--feed: {x}"))?;
+        if kpf_protocol::oracle::feed_hash_of(&text) != m.feed_hash {
+            return Err("REFUSED: the feed definition is not the one this market hashes".into());
+        }
+        println!("HELD TO (the feed's definition, hashed in the market's id; a price within {} basis points of it is right):", m.p.g_bps);
+        for line in String::from_utf8_lossy(&text).lines().filter(|x| !x.trim().is_empty()) {
+            println!("  {line}");
+        }
     }
     for x in aside {
         println!("beside the board: {x}");

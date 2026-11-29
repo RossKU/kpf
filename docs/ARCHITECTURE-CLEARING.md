@@ -2425,6 +2425,13 @@ that it is seen, as a funding rate is read on a venue: `book --price KAS` (or `-
 price of the board in per cent over the index or under it, the best of each side and their middle; the chart page
 shows the last trade beside the feed's price. Both are the reader's own: nothing of them is on the chain.
 
+**The index, said.** A market's id hashes the text of its feed's definition (what is priced, in what unit, from
+which sources, of what time, in which sessions: `markets/xag-kas.feed.txt`): a board of that market is of that
+index and no other, and a member's signed price is judged against it. Neither venue of this feed trades silver or
+KAS for delivery: each of the four prices is a perpetual's, held to an index of its venue's own by its funding, and
+the definition says so. `book --feed FILE` prints the definition under the board (refused where the text is not
+the one the market hashes), with the tolerance; the chart page shows `feed.txt` where it lies beside the candles.
+
 ### 15.18 Numbers to run it by (live run 27, testnet-10, 29 November 2026: `docs/LIVE-27.md`)
 
 No script changes with these: they are what a shard's opener and an Executor choose. Measured on three shards

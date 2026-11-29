@@ -70,6 +70,13 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(bids.contains("12 KAS") && bids.contains("15 unit(s)") && bids.contains("be out"), "{out}");
     // Beside an index of 12.5 KAS: the ask 4 % over it, the bid 4 % under, their middle at it.
     let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market, "--price", "12.5"]);
+    // (The index the board is of: the feed's definition, shown where it is the market's, refused where it is not.)
+    let said = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market, "--feed", &feed]);
+    assert!(said.contains("HELD TO (the feed's definition") && said.contains(FEED.lines().next().unwrap()), "{said}");
+    let other = h.p("other-feed.txt");
+    std::fs::write(&other, format!("{FEED}x")).unwrap();
+    let err = h.fail(&["book", "--dir", &board, "--shard", &shard1, "--market", &market, "--feed", &other]);
+    assert!(err.contains("not the one this market hashes"), "{err}");
     assert!(out.contains("13 KAS  +4.00 %") && out.contains("12 KAS  -4.00 %"), "{out}");
     assert!(out.contains("INDEX 12.5 KAS: the best ask  +4.00 %, the best bid  -4.00 %, their middle  +0.00 %"), "{out}");
     // `buy` and `sell`, an order of units at a limit: nothing crosses 12.5; four units are bought at 13 (a part of
