@@ -748,6 +748,7 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     }
     // A round over a folder: the files given, the chain's time said; the most a step's bond is, 10 KAS.
     let bond_max = std::cell::Cell::new("10");
+    let what = std::cell::Cell::new("settle,late,liq,lapse,dismiss");
     let round = |h: &mut H, files: &[&str], now: &str, price: &str| {
         h.n += 1;
         let folder = h.p(&format!("xdir{}", h.n));
@@ -756,7 +757,7 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
             std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
         }
         let (fund, out) = (h.funding(100_000), h.p(&format!("keep{}", h.n)));
-        let text = h.ok(&["exec-accounts", "--do", "settle,late,liq,lapse,dismiss", "--bond-max", bond_max.get(), "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]);
+        let text = h.ok(&["exec-accounts", "--do", what.get(), "--bond-max", bond_max.get(), "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]);
         (text, format!("{out}/dry-run"))
     };
     // The entry landed at 33,160 and its dispute period is 50: at 33,180 nothing is done; at 33,300 it is applied.
@@ -776,6 +777,23 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     let (out, _) = round(&mut h, &[&account1, &shard1], "41000", "7.8");
     assert!(out.contains("over --bond-max: not stated") && !out.contains("KEPT"), "{out}");
     bond_max.set("10");
+    // A leaving stated at 12 where the round's price is 10 (its time 41,000, landed at 41,010; the tolerance is
+    // far under the 20 % between them): this loop does not apply it, whatever its age, and with `dispute` it
+    // disputes the leg's price, while a dispute lands in time. One stated at 10.1 is applied (live run 25).
+    let (ld, _) = h.build(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
+    let wrong = h.obj(&ld, "statement", 41_010);
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "10");
+    assert!(out.contains("this loop does not apply it") && out.contains("--point 2") && !out.contains("KEPT"), "{out}");
+    what.set("settle,dispute");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41020", "10");
+    assert!(out.contains("KEPT: stated-dispute") && !out.contains("stated-settle"), "{out}");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "10");
+    assert!(out.contains("this loop does not apply it") && !out.contains("KEPT"), "too late to dispute, and still not applied: {out}");
+    let (ld, _) = h.build(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "10.1", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
+    let near = h.obj(&ld, "statement", 41_010);
+    let (out, _) = round(&mut h, &[&near, &shard1], "41200", "10");
+    assert!(out.contains("KEPT: stated-settle"), "{out}");
+    what.set("settle,late,liq,lapse,dismiss");
     // A dispute of the entry (its time is 33,150, and 33,300 the last time to dispute it). One that landed by then
     // and nobody answered lapses; one that landed after is dismissed, at once (review T22, A2).
     let (pd, _) = h.build(&watch, &["stated-dispute", "--stated", &entry, "--point", "1", "--script", &script(&h, "KpfTPoint")]);
@@ -1179,7 +1197,7 @@ fn an_account_is_joined_and_handed_over_at_the_command_line() {
     let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
     let shard0 = h.obj(&d, "shard", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
-    let mut open = |h: &mut H, anchor: &str| -> String {
+    let open = |h: &mut H, anchor: &str| -> String {
         let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", anchor, "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
         h.obj(&d, "covered account", 33_110)
     };

@@ -2344,9 +2344,9 @@ missing one.
 | Two positions made one (`KpfTMerge`) | `acct-merge` (two legs of a market and a way), `acct-join` (two accounts) |
 | A user leaves two positions that cancel (`KpfTNovate`); who leaves is replaced by who enters (`KpfTReplace`) | the account changes hands whole or in part: `offer-take`, `bid-fill` |
 | Two legs: joined, turned, folded, one sold (`KpfTJoin`, `KpfTTurn`, `KpfTFold`, `KpfTLeave`) | an account has up to six legs: `acct-enter`, `acct-split`, `acct-join`, `acct-pass` |
-| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, lapse, dismiss, notes, liq (below). By hand still: `fee-sweep`, `stated-dispute`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
+| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, dispute, lapse, dismiss, notes, liq (below). By hand still: `fee-sweep`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
 
-**The Executor of accounts keeps house** (`exec-accounts --do LIST`, of take, late, settle, lapse, dismiss, notes, liq, or
+**The Executor of accounts keeps house** (`exec-accounts --do LIST`, of take, late, settle, dispute, lapse, dismiss, notes, liq, or
 `all`; `take` alone where none is said, as before; `--acts N` transactions a round, 4). Each is the command
 anyone runs by hand, with the Executor's coins, over the folder the round read from the chain, for the accounts
 of the shard `--shard`: a statement that landed outside its lateness is ended; one that stood its dispute period
@@ -2355,9 +2355,14 @@ the last time to dispute is dismissed at once (`stated-dismiss`); a note the reg
 applied to the shard (one a round: each spends the shard); with the round's price, a step is stated on an
 account of futures legs of the round's market that is below its maintenance at it (the tool asks the rule,
 `Account::c_state`, before it asks the node for anything: the fee of a step is the stepper's). A statement on
-the shard itself is its owner's to apply. **Not done by the loop**: disputing a statement (the round's price is
-its Executor's own, not the committee's of the statement's time: a dispute by it would cost a bond wherever the
-two differ within the band) and answering one (a member's signature). `--take-max` is asked only of a round that
+the shard itself is its owner's to apply. **A statement at a price far from the round's** (live run 25: the loop
+applied a leaving stated 5 % off, and its shard paid 1.4 KAS): on an account of futures legs of the round's market,
+a row's price that is outside the tolerance of every price within `--watch-bps` of the round's (200: the round's
+price is its Executor's own, not the committee's of the statement's time, and this is how far it trusts it) is not
+applied by this loop, whatever its age, and with `dispute` that price is disputed while a dispute lands by the
+last time to dispute (a bond of no more than `--bond-max`; the statements are a round's first acts). Nobody
+answering, the loop lapses its own dispute, at the claimer's cost (14.1). An entry's statement is not watched.
+**Not done by the loop**: answering a dispute (a member's signature). `--take-max` is asked only of a round that
 takes, and `--bond-max` (the most a step's bond is) of one that steps. A price read from a file is a number above
 zero written no more than `--price-age` seconds ago (120): a feed that stopped says nothing of the price now. With no node: `--now DAA` and `--scripts DIR`
 (`an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line`: nothing done at 20 DAA, applied at

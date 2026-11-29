@@ -404,8 +404,26 @@ fn shard_sid(p: &str) -> Option<[u8; 32]> {
     read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None })
 }
 
+/// The point to dispute of a statement on a covered account of futures legs of the market `m`, for whoever knows
+/// the committee's price to be within `w_bps` of `p` (the round's): the price of the first row that is outside
+/// the tolerance of every price in that reach. `None`: no row is, or the statement is not on such an account.
+/// Live run 25: the loop applied a leaving stated 5 % from its own price, and its shard paid for it.
+fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option<i64> {
+    let Host::Account(x) = on else { return None };
+    x.shard?;
+    if x.legs.is_empty() || x.legs.iter().any(|g| g.market != *m || (g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT)) {
+        return None;
+    }
+    let s = kpf_protocol::covered::CSaid::read(said)?;
+    let (lo, hi) = (p - p / 10_000 * w_bps, p + p / 10_000 * w_bps);
+    x.legs.iter().enumerate().find_map(|(i, l)| {
+        let a = s.rows.get(i)?.a;
+        ((a < lo || a > hi) && !kpf_protocol::thin::price_right_at(l, a, lo, x.t.g_bps) && !kpf_protocol::thin::price_right_at(l, a, hi, x.t.g_bps)).then_some(2 * i as i64 + 2)
+    })
+}
+
 /// What a round of `exec-accounts` does, by `--do` (docs 15.17).
-const KEEP_DO: &[&str] = &["take", "late", "settle", "lapse", "dismiss", "notes", "liq"];
+const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismiss", "notes", "liq"];
 
 /// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
 /// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
@@ -417,7 +435,10 @@ const KEEP_DO: &[&str] = &["take", "late", "settle", "lapse", "dismiss", "notes"
 /// stepper's; its bond is no more than `--bond-max`, and its time is the chain's as that step is built). At most
 /// `--acts` transactions a round (4). A statement on the shard itself is its owner's to apply. The shard is known
 /// by `ident`, a file of it read once, and `sid`: its file as it stands (`shard_file`) is asked for by a note alone, so
-/// that a shard under a statement stops nothing else (review T22, A5).
+/// that a shard under a statement stops nothing else (review T22, A5). A statement on an account of futures legs of
+/// the round's market whose price is more than `--watch-bps` (200) from the round's is not applied by this loop,
+/// and with `dispute` its price is disputed (a bond of no more than `--bond-max`): the shard pays what a wrong
+/// leaving takes.
 /// What it does not do: dispute a statement, or answer a dispute (`stated-dispute`, `stated-answer`, by hand).
 fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
     let net = network(a)?;
@@ -465,6 +486,9 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         println!("keep: no price this round (a number of KAS above zero): no step is stated");
     }
     let bond_max = if a.has("bond-max") { price(a, "bond-max")? } else { i64::MAX };
+    let watch_bps = int_or(a, "watch-bps", 200)?;
+    // (The statements first: a dispute has its time, and the acts before it take theirs.)
+    files.sort_by_key(|(_, l)| !matches!(l.obj, AObj::Stated { .. }));
     for (path, l) in &files {
         if done >= acts {
             println!("keep: --acts {acts} transactions this round; the rest next round");
@@ -473,12 +497,29 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         let landed = l.f.daa.unwrap_or(0) as i64;
         let mut b = base.clone();
         let (title, r): (&str, R<()>) = match &l.obj {
-            AObj::Stated { on, st, .. } if of_shard(on) && landed > 0 => {
+            AObj::Stated { on, st, said } if of_shard(on) && landed > 0 => {
                 b.set("stated", path);
+                // (A statement whose price is beyond `--watch-bps` of the round's, whatever the committee's is
+                // within that reach: this loop does not apply it, and with `dispute` disputes its price while a
+                // dispute still lands in time. Live run 25.)
+                let off = match (&m, &p_now) {
+                    (Some(m), Some((_, p))) if watch_bps > 0 => off_price(on, said, &m.id(), *p, watch_bps),
+                    _ => None,
+                };
                 if !st.in_time(landed as u64) {
                     if !wanted.contains(&"late") { continue }
                     copy(&mut b, "KpfTChangeLate");
                     ("stated-late", late_cmd(&b))
+                } else if let Some(point) = off {
+                    let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
+                    let at = if a.has("now") { now } else { daa_now(&mut node).unwrap_or(i64::MAX) };
+                    if !wanted.contains(&"dispute") || at.saturating_add(30) > st.last_dispute() || st.bond > bond_max {
+                        println!("keep: {name} states a price more than {watch_bps} basis points from the round's: this loop does not apply it (`stated-dispute --point {point}` while it can be disputed)");
+                        continue;
+                    }
+                    b.set("point", &point.to_string());
+                    copy(&mut b, "KpfTPoint");
+                    ("stated-dispute", dispute_cmd(&b))
                 } else {
                     let age = if landed < st.last_dispute() { st.window } else { 0 };
                     if !wanted.contains(&"settle") || now < landed + age + 2 { continue }
@@ -566,7 +607,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
 /// `--do LIST` (of take, late, settle, lapse, notes, liq, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age"])?;
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps"])?;
     let wanted: Vec<&str> = match a.get("do") {
         None => vec!["take"],
         Some("all") => KEEP_DO.to_vec(),
@@ -578,8 +619,8 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     if wanted.contains(&"take") && !a.has("take-max") {
         return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
     }
-    if wanted.contains(&"liq") && !a.has("bond-max") {
-        return Err("REFUSED: --bond-max KAS is required with `liq`: the most the bond of a step is. A step stated at a wrong price loses its bond, and no script holds an Executor to anything (docs 15.17)".into());
+    if (wanted.contains(&"liq") || wanted.contains(&"dispute")) && !a.has("bond-max") {
+        return Err("REFUSED: --bond-max KAS is required with `liq` and with `dispute`: the most the bond of a step or of a dispute is. A step stated at a wrong price loses its bond, as a dispute answered right does, and no script holds an Executor to anything (docs 15.17)".into());
     }
     a.need("shard").map_err(|_| "--shard FILE is required: a file of the shard this Executor serves (the folder has every shard of the registry)".to_string())?;
     let every = int_or(a, "every", 10)?.max(10) as u64;
