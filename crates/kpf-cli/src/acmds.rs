@@ -99,8 +99,8 @@ fn stated_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, Host, Stated, 
 }
 
 /// What a price note for the answer of a statement's prices is of (`note-write --stated`): the library, the time
-/// of the statement `--stated` on an account, and the market: of the account's leg `--leg` (1 where none is said),
-/// or of the file `--market`. Live run 25: the note's command took
+/// of the statement `--stated` on an account, and the market: of the file `--market` (asked of a covered account),
+/// or of the leg `--leg` of an account no shard covers (1 where none is said). Live run 25: the note's command took
 /// an object of the position family alone, and no price of an account's statement could be answered.
 pub(crate) fn stated_leg(a: &Args, node: &mut N, net: Network) -> R<([u8; 32], XLeg, i64)> {
     let (l, on, st, _, _) = stated_of(a, node, net)?;
@@ -109,8 +109,9 @@ pub(crate) fn stated_leg(a: &Args, node: &mut N, net: Network) -> R<([u8; 32], X
         return Ok((l.lib, XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 }, st.t0));
     }
     let x = match on {
-        Host::Account(x) => x,
-        Host::Marked(m) => m.0,
+        Host::Account(x) if x.shard.is_none() => x,
+        // (A leg of a covered account holds the time it entered where its committee was: 17.2. Live run 26.)
+        Host::Account(_) | Host::Marked(_) => return Err("a covered account's leg does not hold its committee: say the market with --market FILE".into()),
         Host::Shard(_) => return Err("a statement on a shard is of its rows' markets: say which with --market FILE".into()),
     };
     let k = int_or(a, "leg", 1)?;
@@ -2261,6 +2262,35 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script", "kind", "side", "day", "strike", "premium"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
+    let (fk, keys, mut fu) = funding(a, net, &mut node)?;
+    // (An entry is of a time no later than its funder's first coin, and lands within a lateness of it. With a node
+    // and `--submit`, and no time said: where that coin is older than 20 DAA the funder sends itself a KAS, and the
+    // entry is built on the coins as they land. Live run 22. The first coin is the freshest the funder has (of
+    // those, the largest): a coin sent to itself is seen whatever else the funder holds. Review T22, A8. The coin
+    // is sent before anything else is read: it lands while the account, the shard and the script are. Live run 26.)
+    let fresh_first = |v: &mut Vec<kpf_protocol::tx::KeyUtxo>| {
+        if let Some(i) = (0..v.len()).max_by_key(|i| (v[*i].daa, v[*i].amount)) {
+            let c = v.remove(i);
+            v.insert(0, c);
+        }
+    };
+    if !a.has("t0") && node.is_some() && !a.has("funding") {
+        fresh_first(&mut fu);
+    }
+    let mut sent = None;
+    if !a.has("t0") && a.has("submit") && node.is_some() && !a.has("funding") {
+        let newest = fu.first().map_or(0, |c| c.daa);
+        if daa_now(&mut node)? - newest as i64 > 20 {
+            println!("the funder's first coin landed long ago: it sends itself a KAS, for the entry's time");
+            let mut s = a.with_only(&["funder", "key", "node", "network", "fee-rate"]);
+            s.set("to", &p2pk_address(&fk, net));
+            s.set("amount", "1");
+            s.set("submit", "");
+            s.set("no-save", "");
+            crate::xcmds::send_cmd(&s)?;
+            sent = Some(newest);
+        }
+    }
     let (l, x) = account_of(a, &mut node, net)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
     let m = cmarket_from(a.need("market")?)?.0;
@@ -2286,44 +2316,22 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     let p = if x.legs.is_empty() { vec![] } else { prices_of(a, x.legs.len(), "the account")? };
     let seed = hex32(a.need("seed")?).map_err(e)?;
     let s = script_of(a, &l.lib, if option { "KpfTEnterSD" } else { "KpfTEnterS" }, &mut node, net)?;
-    let (fk, keys, mut fu) = funding(a, net, &mut node)?;
-    // (An entry is of a time no later than its funder's first coin, and lands within a lateness of it. With a node
-    // and `--submit`, and no time said: where that coin is older than 20 DAA the funder sends itself a KAS, and the
-    // entry is built on the coins as they land. Live run 22. The first coin is the freshest the funder has (of
-    // those, the largest): a coin sent to itself is seen whatever else the funder holds. Review T22, A8.)
-    let fresh_first = |v: &mut Vec<kpf_protocol::tx::KeyUtxo>| {
-        if let Some(i) = (0..v.len()).max_by_key(|i| (v[*i].daa, v[*i].amount)) {
-            let c = v.remove(i);
-            v.insert(0, c);
-        }
-    };
-    if !a.has("t0") && node.is_some() && !a.has("funding") {
-        fresh_first(&mut fu);
-    }
-    if !a.has("t0") && a.has("submit") && node.is_some() && !a.has("funding") {
-        let newest = fu.first().map_or(0, |c| c.daa);
-        if daa_now(&mut node)? - newest as i64 > 20 {
-            println!("the funder's first coin landed long ago: it sends itself a KAS, for the entry's time");
-            let mut s = a.with_only(&["funder", "key", "node", "network", "fee-rate"]);
-            s.set("to", &p2pk_address(&fk, net));
-            s.set("amount", "1");
-            s.set("submit", "");
-            s.set("no-save", "");
-            crate::xcmds::send_cmd(&s)?;
-            let mut seen = false;
-            for _ in 0..20 {
+    if let Some(newest) = sent {
+        let mut seen = false;
+        for k in 0..20 {
+            if k > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(700));
-                let (_, _, mut again) = funding(a, net, &mut node)?;
-                fresh_first(&mut again);
-                if again.first().map_or(0, |c| c.daa) > newest {
-                    fu = again;
-                    seen = true;
-                    break;
-                }
             }
-            if !seen {
-                return Err("the coin the funder sent itself is not seen at the node yet: run the command again".into());
+            let (_, _, mut again) = funding(a, net, &mut node)?;
+            fresh_first(&mut again);
+            if again.first().map_or(0, |c| c.daa) > newest {
+                fu = again;
+                seen = true;
+                break;
             }
+        }
+        if !seen {
+            return Err("the coin the funder sent itself is not seen at the node yet: run the command again".into());
         }
     }
     let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa))?;
@@ -2635,7 +2643,9 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     adone(a, "stated-dispute", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTPoint"])
 }
 
-/// `stated-lapse`: a disputed statement nobody answered within the dispute period: the object again, both bonds back.
+/// `stated-lapse`: a disputed statement nobody answered within the dispute period: the object again. Both bonds
+/// back for an entry and the kinds under 5; for the others (a draw, a statement on a covered account) the prices
+/// were the claimer's to show, and the disputer has its bond and half of the claimer's (14.1).
 pub fn lapse_cmd(a: &Args) -> R<()> {
     only(a, &["stated", "script"])?;
     let net = network(a)?;
@@ -2645,7 +2655,11 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfTPoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_lapse(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("lapsed: the object again, and both bonds back");
+    if st.kind >= kpf_protocol::thin::KIND_DRAW && st.kind != kpf_protocol::covered::KIND_C_ENTER {
+        println!("lapsed: the object again. Nobody answered, and the prices were the claimer's to show: the disputer has its bond and half of the claimer's");
+    } else {
+        println!("lapsed: the object again, and both bonds back");
+    }
     adone(a, "stated-lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTPoint"])
 }
 

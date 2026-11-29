@@ -2407,6 +2407,10 @@ account's statement could not be answered: the note's command took a position al
 since). A wrong statement the loop applied 1.2 s before its dispute was sent stood: a watcher's round is to be
 well inside the dispute period.
 
+Live run 26 (`docs/LIVE-26.md`): a member's answer of a disputed price, on a node (sign, note, dispute, answer:
+the statement judged wrong, half of the claimer's bond to who answered); a late dispute dismissed by the loop;
+steps that were a round's second and third acts landed in time; an entry in one command in 8 to 10 s.
+
 **The premium, shown.** No script counts a holding fee (a funding rate is not a goal: `GOAL.md`). The side that
 is crowded is paid for once, in the price an account is offered at over the index, and not while it is held. So
 that it is seen, as a funding rate is read on a venue: `book --price KAS` (or `--price-file`, the feed's) shows each

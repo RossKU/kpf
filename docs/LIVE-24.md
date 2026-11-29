@@ -15,8 +15,10 @@ loop's own folder. Nothing was sent by hand that the loop does: no `stated-settl
   before and took nothing; the next went on.
 - **A dispute nobody answers lapses.** A leaving stated at 17.76 where the feed said 16.91 (5 % off, a long's
   favour) was disputed by another key 5 s after (`stated-dispute --prices 16.91`: a bond of 5.998 KAS, as the
-  claimer's). No member answered. The loop lapsed it 20 s after the dispute: the account again, both bonds back
-  (a leaving is a kind below 5: what a point nobody answers costs is the claimer's from kind 5 up, 14.1).
+  claimer's). No member answered. The loop lapsed it 20 s after the dispute: the account again. (Corrected after
+  live run 26: this page said "both bonds back", as the tool's message did. A leaving is kind 8, and what a point
+  nobody answers costs is the claimer's from kind 5 up, 14.1: the disputer has its bond and half of the
+  claimer's.)
 - Nothing was sent from the funder.
 
 Not run: an answer by a member of the committee; a dispute that comes after the loop's first chance to apply
