@@ -485,6 +485,8 @@ fn tokens_enter_an_account_and_leave_by_a_ticket_at_the_command_line() {
 
 #[path = "auditT20_cli.rs"]
 mod audit_t20;
+#[path = "review_t22_exec.rs"]
+mod review_t22;
 
 struct H {
     dir: PathBuf,
@@ -737,11 +739,12 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     h.ok(&["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
     let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
-    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange"] {
+    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTPoint"] {
         script(&h, name);
     }
-    // A round over a folder: the files given, the chain's time said.
-    let mut round = |h: &mut H, files: &[&str], now: &str, price: &str| {
+    // A round over a folder: the files given, the chain's time said; the most a step's bond is, 10 KAS.
+    let bond_max = std::cell::Cell::new("10");
+    let round = |h: &mut H, files: &[&str], now: &str, price: &str| {
         h.n += 1;
         let folder = h.p(&format!("xdir{}", h.n));
         std::fs::create_dir_all(&folder).unwrap();
@@ -749,7 +752,7 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
             std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
         }
         let (fund, out) = (h.funding(100_000), h.p(&format!("keep{}", h.n)));
-        let text = h.ok(&["exec-accounts", "--do", "settle,late,liq", "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]);
+        let text = h.ok(&["exec-accounts", "--do", "settle,late,liq,lapse,dismiss", "--bond-max", bond_max.get(), "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]);
         (text, format!("{out}/dry-run"))
     };
     // The entry landed at 33,160 and its dispute period is 50: at 33,180 nothing is done; at 33,300 it is applied.
@@ -764,6 +767,24 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
         let (out, _) = round(&mut h, &[&account1, &shard1], "41000", price);
         assert_eq!(out.contains("KEPT: acct-liq"), due, "at {price}: {out}");
     }
+    // A step whose bond is over `--bond-max` is not stated, and `liq` asks for the limit (review T22, A6).
+    bond_max.set("0.01");
+    let (out, _) = round(&mut h, &[&account1, &shard1], "41000", "7.8");
+    assert!(out.contains("over --bond-max: not stated") && !out.contains("KEPT"), "{out}");
+    bond_max.set("10");
+    // A dispute of the entry (its time is 33,150, and 33,300 the last time to dispute it). One that landed by then
+    // and nobody answered lapses; one that landed after is dismissed, at once (review T22, A2).
+    let (pd, _) = h.build(&watch, &["stated-dispute", "--stated", &entry, "--point", "1", "--script", &script(&h, "KpfTPoint")]);
+    let f = h.obj(&pd, "disputed statement", 33_250);
+    let (out, _) = round(&mut h, &[&f, &shard1], "33400", "10");
+    assert!(out.contains("KEPT: stated-lapse") && !out.contains("stated-dismiss"), "{out}");
+    let f = h.obj(&pd, "disputed statement", 33_400);
+    let (out, d) = round(&mut h, &[&f, &shard1], "33410", "10");
+    assert!(out.contains("KEPT: stated-dismiss") && !out.contains("stated-lapse"), "{out}");
+    // (The statement stands again: the next round applies it at once.)
+    let f = h.obj(&d, "statement", 33_420);
+    let (out, _) = round(&mut h, &[&f, &shard1], "33430", "10");
+    assert!(out.contains("KEPT: stated-settle"), "{out}");
     // The same statement, had it landed at 33,300 (its time is 33,150): it is ended as late, and not applied.
     let late = h.obj(&std::path::Path::new(&entry).parent().unwrap().display().to_string(), "statement", 33_300);
     let (out, _) = round(&mut h, &[&late, &shard1], "33400", "10");
@@ -779,7 +800,7 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     std::fs::copy(&shard1, std::path::Path::new(&folder).join("now-shard.json")).unwrap();
     std::fs::copy(&entry, std::path::Path::new(&folder).join("entry-statement.json")).unwrap();
     let (fund, out) = (h.funding(100_000), h.p("keep-two"));
-    let mut child = Command::new(env!("CARGO_BIN_EXE_kpf")).args(["exec-accounts", "--do", "late", "--dir", &folder, "--shard", &given.display().to_string(), "--rounds", "2", "--every", "10", "--now", "33400", "--daa", "33400", "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().expect("run kpf");
+    let child = Command::new(env!("CARGO_BIN_EXE_kpf")).args(["exec-accounts", "--do", "late", "--dir", &folder, "--shard", &given.display().to_string(), "--rounds", "2", "--every", "10", "--now", "33400", "--daa", "33400", "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().expect("run kpf");
     std::thread::sleep(std::time::Duration::from_secs(4));
     std::fs::remove_file(&given).unwrap();
     let o = child.wait_with_output().unwrap();
@@ -788,6 +809,8 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     // `--do` of an unknown word is refused, and a round that does not take asks for no limit.
     let err = h.fail(&["exec-accounts", "--do", "sweep", "--dir", &h.p("xdir1"), "--shard", &shard1, "--rounds", "1"]);
     assert!(err.contains("--do `sweep`"), "{err}");
+    let err = h.fail(&["exec-accounts", "--do", "liq", "--dir", &h.p("xdir1"), "--shard", &shard1, "--rounds", "1"]);
+    assert!(err.contains("--bond-max KAS is required"), "{err}");
 }
 
 /// Step E2: an option at the command line. Its series is put into the shard's books (kept in the shard's file), a

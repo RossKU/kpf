@@ -4,13 +4,17 @@ Each venue gives XAG/USD and KAS/USD; the price is XAG/USD over KAS/USD of each 
 venues that answered. A perpetual is not spot: it carries a basis, and at weekends its book is thin. The feed's
 definition (`markets/xag-kas.feed.txt`) says so.
 
-  python tools/feed/xag_kas.py --out DIR [--lot 0.01] [--loop SECONDS]
+  python tools/feed/xag_kas.py --out DIR [--lot 0.01] [--loop SECONDS] [--apart PERCENT]
+
+A reading is written only where it can be acted on: every venue that answered gave a number above zero, and two
+venues are no more than `--apart` per cent from each other (default 3). Else nothing is written, and the file of
+the price keeps its age: `kpf exec-accounts` reads no price older than its `--price-age`.
 
 Writes in DIR: `price.txt` (KAS a lot, what `kpf exec-accounts --price-file` reads), `oracle.jsonl` (a line a
 reading) and `oracle.json` (the readings as the chart page draws them: `[{"t": ms, "p": "KAS a lot"}]`).
 Nothing is sent but the two public questions; no key, no account.
 """
-import argparse, json, os, sys, time, urllib.request
+import argparse, json, math, os, sys, time, urllib.request
 
 UA = {"User-Agent": "generic-client"}
 
@@ -31,16 +35,24 @@ def hyperliquid():
     return float(get(u, {"type": "allMids", "dex": "xyz"})["xyz:SILVER"]) / float(get(u, {"type": "allMids"})["KAS"])
 
 
-def reading(lot):
+def reading(lot, apart=3.0, venues=None):
     got = {}
-    for name, f in (("binance", binance), ("hyperliquid", hyperliquid)):
+    for name, f in venues or (("binance", binance), ("hyperliquid", hyperliquid)):
         try:
-            got[name] = f() * lot
+            x = f() * lot
         except Exception as e:  # a venue that does not answer is left out; the other stands
             print(f"{name}: no answer ({type(e).__name__})", file=sys.stderr)
+            continue
+        if not (math.isfinite(x) and x > 0):  # a venue that answers zero or no number says nothing
+            print(f"{name}: {x} is no price", file=sys.stderr)
+            continue
+        got[name] = x
     if not got:
         return None
     v = sorted(got.values())
+    if (v[-1] / v[0] - 1) * 100 > apart:  # one of them is wrong, and nothing here says which
+        print(f"the venues are more than {apart} % apart ({got}): no reading", file=sys.stderr)
+        return None
     mid = (v[len(v) // 2] + v[(len(v) - 1) // 2]) / 2
     return {"t": int(time.time() * 1000), "p": round(mid, 8), **{k: round(x, 8) for k, x in got.items()}}
 
@@ -50,10 +62,15 @@ def write(out, r):
     with open(os.path.join(out, "oracle.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(r) + "\n")
     rows = [json.loads(x) for x in open(os.path.join(out, "oracle.jsonl"), encoding="utf-8") if x.strip()]
-    with open(os.path.join(out, "oracle.json"), "w", encoding="utf-8") as f:
-        json.dump([{"t": x["t"], "p": f'{x["p"]:.8f}'.rstrip("0").rstrip(".")} for x in rows[-5000:]], f)
-    with open(os.path.join(out, "price.txt"), "w", encoding="utf-8") as f:
-        f.write(f'{r["p"]:.8f}'.rstrip("0").rstrip(".") + "\n")
+    # (Each file is written beside itself and put in its place whole: a reader never finds it empty.)
+    def put(name, fill):
+        tmp = os.path.join(out, name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            fill(f)
+        os.replace(tmp, os.path.join(out, name))
+
+    put("oracle.json", lambda f: json.dump([{"t": x["t"], "p": f'{x["p"]:.8f}'.rstrip("0").rstrip(".")} for x in rows[-5000:]], f))
+    put("price.txt", lambda f: f.write(f'{r["p"]:.8f}'.rstrip("0").rstrip(".") + "\n"))
 
 
 def main():
@@ -61,9 +78,10 @@ def main():
     a.add_argument("--out", required=True)
     a.add_argument("--lot", type=float, default=0.01, help="troy ounces a unit of the market (default 0.01)")
     a.add_argument("--loop", type=int, default=0, help="seconds between readings (0: one reading)")
+    a.add_argument("--apart", type=float, default=3.0, help="the most two venues differ, per cent, for a reading to be written (default 3)")
     o = a.parse_args()
     while True:
-        r = reading(o.lot)
+        r = reading(o.lot, o.apart)
         if r:
             write(o.out, r)
             print(f'XAG/KAS {r["p"]} KAS a lot of {o.lot} oz ({", ".join(k + " " + str(v) for k, v in r.items() if k not in ("t", "p"))})')

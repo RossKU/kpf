@@ -28,12 +28,14 @@
 <div id="chart" role="img" aria-label="Candles of the market's trades"></div>
 <div id="note"></div>
 <table id="trades" aria-label="The newest trades"></table>
-<script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js" integrity="sha384-6pZys+XyCH0tACkmBDDBmI3cqbXjHWKKPtaZLx45PUShrKwmpQljmRsBkU58Ln1F" crossorigin="anonymous"></script>
 <script>
 // A static page: it draws the files `kpf candles` writes beside it (candles-1m.json, -5m, -1h, -1d; trades.json).
 // `?dir=PATH` reads them from another folder; `?title=XAG/KAS` names the market.
 const q = new URLSearchParams(location.search);
-const dir = (q.get('dir') || '.').replace(/\/$/, '');
+// (A folder of this site alone: a path with a scheme or a host would draw another site's files.)
+const dir0 = (q.get('dir') || '.').replace(/\/$/, '');
+const dir = /^[\w.\-\/]+$/.test(dir0) && !dir0.startsWith('//') ? dir0 : '.';
 document.getElementById('title').textContent = q.get('title') || 'KPF';
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const box = document.getElementById('chart');
@@ -61,23 +63,29 @@ async function draw() {
   const note = document.getElementById('note');
   try {
     const rows = await get('candles-' + iv + '.json');
-    candles.setData(rows.map(r => ({ time: lt(r.t), open: +r.o, high: +r.h, low: +r.l, close: +r.c })));
-    volume.setData(rows.map(r => ({ time: lt(r.t), value: +r.volume })));
+    // (Times that rise: where a clock is set back an hour two candles would have one time, and the library draws neither.)
+    const up = xs => xs.filter((x, i) => i === 0 || x.time > xs[i - 1].time);
+    candles.setData(up(rows.map(r => ({ time: lt(r.t), open: +r.o, high: +r.h, low: +r.l, close: +r.c }))));
+    volume.setData(up(rows.map(r => ({ time: lt(r.t), value: +r.volume }))));
     const last = rows[rows.length - 1];
     note.textContent = rows.length ? rows.length + ' candle(s) of ' + iv + '; times are counted from DAA scores' : 'no trade yet';
     // The last trade beside the feed's newest price: what the board asks over the index, or under it.
     let prem = '';
     try {
       const o = await get('oracle.json'); const seen = new Set();
-      feed.setData(o.map(x => ({ time: lt(x.t), value: +x.p })).filter(x => !seen.has(x.time) && seen.add(x.time)));
+      feed.setData(up(o.map(x => ({ time: lt(x.t), value: +x.p })).filter(x => !seen.has(x.time) && seen.add(x.time))));
       const f = o.length ? +o[o.length - 1].p : 0;
       if (last && f > 0) { const pc = (+last.c / f - 1) * 100; prem = ' \u00b7 feed ' + +f.toFixed(4) + ' \u00b7 last over feed ' + (pc >= 0 ? '+' : '') + pc.toFixed(2) + ' %'; }
     } catch (e) { feed.setData([]); }
     document.getElementById('last').textContent = (last ? 'last ' + last.c + ' KAS' : '') + prem;
     if (fit && rows.length) { chart.timeScale().fitContent(); fit = false; }
     const t = await get('trades.json');
-    document.getElementById('trades').innerHTML = '<tr><th>time</th><th>side</th><th>price (KAS)</th><th>units</th></tr>' +
-      t.slice(0, 20).map(x => '<tr><td>' + new Date(x.t).toLocaleString() + '</td><td>' + x.side + '</td><td>' + x.price + '</td><td>' + x.units + '</td></tr>').join('');
+    // (The table is built of text: nothing a file says is read as markup.)
+    const table = document.getElementById('trades');
+    table.replaceChildren();
+    const line = (cells, tag) => { const tr = table.insertRow(); for (const c of cells) { const e = document.createElement(tag); e.textContent = c; tr.appendChild(e); } };
+    line(['time', 'side', 'price (KAS)', 'units'], 'th');
+    for (const x of t.slice(0, 20)) line([new Date(x.t).toLocaleString(), x.side, x.price, x.units], 'td');
     // The table below can bring a scroll bar, which makes the page narrower: the chart is sized again.
     chart.resize(box.clientWidth, box.clientHeight);
   } catch (e) { note.textContent = 'no data: ' + e.message; }

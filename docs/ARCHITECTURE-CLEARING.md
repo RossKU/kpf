@@ -2344,20 +2344,22 @@ missing one.
 | Two positions made one (`KpfTMerge`) | `acct-merge` (two legs of a market and a way), `acct-join` (two accounts) |
 | A user leaves two positions that cancel (`KpfTNovate`); who leaves is replaced by who enters (`KpfTReplace`) | the account changes hands whole or in part: `offer-take`, `bid-fill` |
 | Two legs: joined, turned, folded, one sold (`KpfTJoin`, `KpfTTurn`, `KpfTFold`, `KpfTLeave`) | an account has up to six legs: `acct-enter`, `acct-split`, `acct-join`, `acct-pass` |
-| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, lapse, notes, liq (below). By hand still: `fee-sweep`, `stated-dispute`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
+| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, lapse, dismiss, notes, liq (below). By hand still: `fee-sweep`, `stated-dispute`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
 
-**The Executor of accounts keeps house** (`exec-accounts --do LIST`, of take, late, settle, lapse, notes, liq, or
+**The Executor of accounts keeps house** (`exec-accounts --do LIST`, of take, late, settle, lapse, dismiss, notes, liq, or
 `all`; `take` alone where none is said, as before; `--acts N` transactions a round, 4). Each is the command
 anyone runs by hand, with the Executor's coins, over the folder the round read from the chain, for the accounts
 of the shard `--shard`: a statement that landed outside its lateness is ended; one that stood its dispute period
-is applied; a disputed point nobody answered within a dispute period lapses; a note the registry holds is
+is applied; a disputed point nobody answered within a dispute period lapses, and a dispute that landed after
+the last time to dispute is dismissed at once (`stated-dismiss`); a note the registry holds is
 applied to the shard (one a round: each spends the shard); with the round's price, a step is stated on an
 account of futures legs of the round's market that is below its maintenance at it (the tool asks the rule,
 `Account::c_state`, before it asks the node for anything: the fee of a step is the stepper's). A statement on
 the shard itself is its owner's to apply. **Not done by the loop**: disputing a statement (the round's price is
 its Executor's own, not the committee's of the statement's time: a dispute by it would cost a bond wherever the
 two differ within the band) and answering one (a member's signature). `--take-max` is asked only of a round that
-takes. With no node: `--now DAA` and `--scripts DIR`
+takes, and `--bond-max` (the most a step's bond is) of one that steps. A price read from a file is a number above
+zero written no more than `--price-age` seconds ago (120): a feed that stopped says nothing of the price now. With no node: `--now DAA` and `--scripts DIR`
 (`an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line`: nothing done at 20 DAA, applied at
 140; no step at 10 and at 8 of a long of 10 from 10 with 25 KAS, a step at 7.8; a statement that landed 150 DAA
 after its time ended as late and not applied).
@@ -2368,6 +2370,24 @@ Every test of the default build passes (740); the position family's, in the buil
 command by hand; the loop now knows its shard by its id (it lost it where the file given was the folder's own).
 Live run 24 (`docs/LIVE-24.md`): the loop took an offer under this library, went on after its own note, and
 lapsed a dispute nobody answered.
+
+**Review T22** (`docs/audit/REVIEW-T22-tools.md`; 29 November 2026; one round, a reviewer of its own, over the
+tool's changes since T21: the loop's house, an entry in one command, the family that left, the indexer and the
+feed). Nothing in a script. Two high, both of the tool, both closed; the reviewer has not read the fixes (its
+tests of them are turned round by the author).
+
+| | Severity | What | Done (`s649` to `s652`) |
+|---|---|---|---|
+| A1 | High (the tool) | the loop read the chain's time once a round and stated every step at it: a step that was a round's second or third act landed outside its lateness, and a late step loses its bond | the time is asked again as each step is built; `--bond-max` |
+| A2 | High (the tool) | no command for `KpfTPoint.dismiss`: a dispute that landed after the last time to dispute neither lapsed nor was answered, and its account stood frozen | `stated-dismiss`, and `--do dismiss` |
+| A3 | Medium | an entry's time gave 30 of its 100 DAA away, of a coin up to 60 old: built slowly it landed late | 10 DAA, of a coin no older than 40 (the funder sends itself one from 20); asked again before it is sent |
+| A4 | Medium | the indexer read a trade of what a payload said: a bid ended by its own key with the payload of a fill was a line of the chart | a trade is read of the states the transaction's outputs have; an offer taken hands its leg to another key |
+| A5 | Medium | a shard under a statement (a call, a draw) stopped the whole house; a note applied before the take spent the shard the take was of | the shard is known by a file read once; only a note asks for its file; the take is first |
+| A6 | Medium | the feed wrote a middle of a venue at zero and a venue that was right; a feed that stopped left its price standing; a step had no limit | the feed writes nothing where a venue says no number or two are 3 % apart; `--price-age`; `--bond-max` |
+| A7 | Low | a price file read empty ended the round | the price is read once; the feed puts its files in place whole |
+| A8 | Medium | the coin a funder sent itself was looked for as its largest: with two coins alike it was never seen | the first coin is the freshest |
+| A9 | Low | four tests that are not of the position family run only in the build with `legacy` (`lib_check`, `registry_check`, two of `sign_apart`) | **open**: to be written over an account |
+| A10 | Low | the chart page drew a file's text as markup, and read a folder of any site | text alone; a folder of its own site; the library held to its hash |
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

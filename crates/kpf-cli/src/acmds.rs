@@ -178,16 +178,10 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
     }
     let tag: String = id.to_string().chars().take(8).collect();
     let mut used = vec![];
-    // (A trade: an offer taken or a bid filled, said of the objects the transaction spent and of what it publishes.)
-    let made = kpf_protocol::aobj::published(&tx.payload);
-    if let Some((market, price, units, scale, side, kind)) = trade_of(&gone, &made) {
-        use std::io::Write;
-        let line = serde_json::json!({ "daa": daa, "txid": id.to_string(), "market": market, "price": price.to_string(), "units": units, "scale": scale, "side": side, "kind": kind });
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("trades.jsonl")).map_err(e)?;
-        writeln!(f, "{line}").map_err(e)?;
-        lines.push(format!("trade: {side} {} unit(s) at {} KAS a unit ({kind})", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(price)));
-    }
-    for obj in made {
+    // (What the transaction made: each state its payload says, held to an output of it that has the state's
+    // script, under the registry, with its least. A state no output has is nobody's object. Review T22, A4.)
+    let mut made = vec![];
+    for obj in kpf_protocol::aobj::published(&tx.payload) {
         let spk = tb::hash_spk(lib, &obj.hash());
         let Some(i) = (0..tx.outputs.len()).find(|i| !used.contains(i) && tx.outputs[*i].script_public_key == spk) else { continue };
         let under = tx.outputs[i].covenant.map(|c| c.covenant_id.as_bytes());
@@ -198,6 +192,18 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
             continue;
         }
         used.push(i);
+        made.push((i, obj));
+    }
+    // (A trade: an offer taken or a bid filled, said of the objects the transaction spent and of those it made.)
+    let objs: Vec<AObj> = made.iter().map(|(_, o)| o.clone()).collect();
+    if let Some((market, price, units, scale, side, kind)) = trade_of(&gone, &objs) {
+        use std::io::Write;
+        let line = serde_json::json!({ "daa": daa, "txid": id.to_string(), "market": market, "price": price.to_string(), "units": units, "scale": scale, "side": side, "kind": kind });
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("trades.jsonl")).map_err(e)?;
+        writeln!(f, "{line}").map_err(e)?;
+        lines.push(format!("trade: {side} {} unit(s) at {} KAS a unit ({kind})", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(price)));
+    }
+    for (i, obj) in made {
         let mut v = file_of(id, daa, tx, i, pinned::kit().object(lib, &obj.hash()), net);
         v["kind"] = Value::from(obj.kind());
         v["clearing"] = Value::from(to_hex(&obj.encode()));
@@ -215,7 +221,8 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
     Ok(lines)
 }
 
-/// The trade a transaction is, of the objects it spent (`gone`) and those it publishes (`made`): an offered account
+/// The trade a transaction is, of the objects it spent (`gone`) and those it made (`made`: the states of its
+/// payload that its outputs have, and no other: review T22, A4): an offered account
 /// of one futures leg taken, whole or a part (at the offer's price a unit: docs 15.14), or such an account handed
 /// to a bid, whole or a part (at the bid's price). The market, the price a unit in sompi, the units (of the leg's
 /// scale), the scale, which way whoever acted went (an offered long taken is a purchase; a long handed to a bid a
@@ -251,7 +258,13 @@ fn trade_of(gone: &[AObj], made: &[AObj]) -> Option<(String, i128, i64, i64, &'s
         let unit = if g.dir == long { g.entry as i128 + over } else { g.entry as i128 - over };
         // (A part: the rest is the account the offer written again is of.)
         let rest = made.iter().find_map(|m| if let AObj::Offer(n) = m { made.iter().find_map(|y| match y { AObj::Account(r) if r.hash() == n.account => r.legs.first().map(|l| l.size), _ => None }) } else { None }).unwrap_or(0);
-        return (g.size > rest).then_some((market, unit, g.size - rest, g.scale, if g.dir == long { "buy" } else { "sell" }, if rest > 0 { "part" } else { "take" }));
+        // (The leg in other hands: a take hands it over. An offer and its account spent with no such account
+        // made, by their user's own key, are no trade.)
+        let sold = g.size - rest;
+        if sold <= 0 || !made.iter().any(|m| matches!(m, AObj::Account(y) if y.a_key != x.a_key && y.legs.len() == 1 && y.legs[0].market == g.market && y.legs[0].size == sold)) {
+            return None;
+        }
+        return Some((market, unit, sold, g.scale, if g.dir == long { "buy" } else { "sell" }, if rest > 0 { "part" } else { "take" }));
     }
     let _ = market;
     None
@@ -342,34 +355,55 @@ fn shard_as_in(dir: &str, given: &str, known: Option<[u8; 32]>) -> String {
     rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| shard_sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
 }
 
+/// The price of the file `f`, which whoever runs the loop keeps written: a number of KAS above zero, written no
+/// longer than `age` seconds ago (0: of any age). A feed that stopped leaves its last price standing, and a loop
+/// that acted on it would take and step at a price of the past (review T22, A6).
+fn price_file(f: &str, age: i64) -> R<String> {
+    let s = std::fs::read_to_string(f).map_err(|x| format!("{f}: {x}"))?.trim().to_string();
+    let mut pa = Args::default();
+    pa.set("price", &s);
+    if !price(&pa, "price").is_ok_and(|p| p > 0) {
+        return Err(format!("{f}: `{s}` is no price (a number of KAS above zero)"));
+    }
+    if age > 0 {
+        let old = std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map_or(i64::MAX, |x| x.as_secs() as i64);
+        if old > age {
+            return Err(format!("{f}: written {old} s ago, over --price-age {age}: a feed that stopped says nothing of the price now"));
+        }
+    }
+    Ok(s)
+}
+
 /// The id of the shard whose file `p` is, if it is a shard's.
 fn shard_sid(p: &str) -> Option<[u8; 32]> {
     read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None })
 }
 
 /// What a round of `exec-accounts` does, by `--do` (docs 15.17).
-const KEEP_DO: &[&str] = &["take", "late", "settle", "lapse", "notes", "liq"];
+const KEEP_DO: &[&str] = &["take", "late", "settle", "lapse", "dismiss", "notes", "liq"];
 
 /// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
 /// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
 /// that landed late is ended (`stated-late`), one that stood its dispute period is applied (`stated-settle`), a
-/// disputed point nobody answered lapses (`stated-lapse`); a note the registry holds is applied to the shard
+/// disputed point nobody answered lapses (`stated-lapse`), and a dispute that landed after the last time to
+/// dispute is dismissed (`stated-dismiss`); a note the registry holds is applied to the shard
 /// (`shard-note`: one a round, each spends the shard); with a price, a step is stated on an account of the shard that
 /// is below its maintenance at it (`acct-liq`, of futures legs of the round's market: the fee of a step is the
-/// stepper's). At most `--acts` transactions a round (4). A statement on the shard itself is its owner's to apply.
+/// stepper's; its bond is no more than `--bond-max`, and its time is the chain's as that step is built). At most
+/// `--acts` transactions a round (4). A statement on the shard itself is its owner's to apply. The shard is known
+/// by `ident`, a file of it read once, and `sid`: its file as it stands (`shard_file`) is asked for by a note alone, so
+/// that a shard under a statement stops nothing else (review T22, A5).
 /// What it does not do: dispute a statement, or answer a dispute (`stated-dispute`, `stated-answer`, by hand).
-fn exec_keep(a: &Args, dir: &str, shard_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
+fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
-    let ls = aload_at(shard_file, &mut node, net)?;
-    let AObj::Shard(shard) = ls.obj.clone() else { return Err("the file of --shard is not a shard's as it stands (called, or under a statement): its owner's to go on with".into()) };
     let now = if a.has("now") { int_or(a, "now", 0)? } else { daa_now(&mut node).map_err(|_| "the chain's time: --node URL (or --now DAA)".to_string())? };
     let mut files = vec![];
     for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
         let path = en.path();
         if path.extension().and_then(|x| x.to_str()) == Some("json") {
             if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
-                if l.lib == ls.lib && under(&ls, &l) {
+                if under(ident, &l) {
                     files.push((path.display().to_string(), l));
                 }
             }
@@ -388,14 +422,24 @@ fn exec_keep(a: &Args, dir: &str, shard_file: &str, price_now: Option<&str>, wan
     let acts = int_or(a, "acts", 4)?.max(1);
     let (mut done, mut noted) = (0, false);
     let of_shard = |on: &Host| match on {
-        Host::Account(x) => x.shard == Some(shard.sid),
-        Host::Marked(m) => m.0.shard == Some(shard.sid),
+        Host::Account(x) => x.shard == Some(sid),
+        Host::Marked(m) => m.0.shard == Some(sid),
         Host::Shard(_) => false,
     };
     let m = match a.get("market") {
         Some(f) => Some(cmarket_from(f)?.0),
         None => None,
     };
+    // (The round's price, read once: one that is no number states no step, and stops nothing else. T22, A7.)
+    let p_now = price_now.and_then(|ps| {
+        let mut pa = Args::default();
+        pa.set("price", ps);
+        price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (ps, p))
+    });
+    if wanted.contains(&"liq") && m.is_some() && p_now.is_none() {
+        println!("keep: no price this round (a number of KAS above zero): no step is stated");
+    }
+    let bond_max = if a.has("bond-max") { price(a, "bond-max")? } else { i64::MAX };
     for (path, l) in &files {
         if done >= acts {
             println!("keep: --acts {acts} transactions this round; the rest next round");
@@ -417,11 +461,18 @@ fn exec_keep(a: &Args, dir: &str, shard_file: &str, price_now: Option<&str>, wan
                     ("stated-settle", settle_cmd(&b))
                 }
             }
-            AObj::Pointed { on, q, .. } if of_shard(on) && landed > 0 && wanted.contains(&"lapse") => {
-                if landed > q.st.last_dispute() || now < landed + q.st.window + 2 { continue }
+            AObj::Pointed { on, q, .. } if of_shard(on) && landed > 0 => {
                 b.set("stated", path);
                 copy(&mut b, "KpfTPoint");
-                ("stated-lapse", lapse_cmd(&b))
+                if landed > q.st.last_dispute() {
+                    // (A dispute that landed after the last time to dispute neither lapses nor is answered: it is
+                    // dismissed, at once. Review T22, A2.)
+                    if !wanted.contains(&"dismiss") { continue }
+                    ("stated-dismiss", dismiss_cmd(&b))
+                } else {
+                    if !wanted.contains(&"lapse") || now < landed + q.st.window + 2 { continue }
+                    ("stated-lapse", lapse_cmd(&b))
+                }
             }
             AObj::Left(_) | AObj::Stepped { .. } | AObj::Rest(_) | AObj::Claim(_) | AObj::Mark(_) | AObj::Owed(_) | AObj::Unentered(_) if wanted.contains(&"notes") && !noted => {
                 b.set("shard", shard_file);
@@ -430,18 +481,32 @@ fn exec_keep(a: &Args, dir: &str, shard_file: &str, price_now: Option<&str>, wan
                 noted = r.is_ok();
                 ("shard-note", r)
             }
-            AObj::Account(x) if wanted.contains(&"liq") && x.shard == Some(shard.sid) && !x.legs.is_empty() => {
-                let (Some(m), Some(ps)) = (&m, price_now) else { continue };
+            AObj::Account(x) if wanted.contains(&"liq") && x.shard == Some(sid) && !x.legs.is_empty() => {
+                let (Some(m), Some((ps, p))) = (&m, &p_now) else { continue };
                 if x.legs.iter().any(|g| g.market != m.id() || (g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT)) { continue }
-                let mut pa = Args::default();
-                pa.set("price", ps);
-                let p = price(&pa, "price")?;
-                let prices = vec![p; x.legs.len()];
-                let Some(k) = (1..=x.legs.len() as i64).find(|k| x.c_state(kpf_protocol::covered::KIND_C_STEP, 0, *k, &prices, now - 10, l.f.amount as i64, [0; 32]).is_ok()) else { continue };
+                // (The chain's time is asked again: the files read and the acts before this one took their seconds,
+                // and a step that lands outside the lateness of its time loses its bond. Review T22, A1.)
+                let at = if a.has("now") {
+                    now
+                } else {
+                    match daa_now(&mut node) {
+                        Ok(n) => n,
+                        Err(_) => continue,
+                    }
+                };
+                let prices = vec![*p; x.legs.len()];
+                let Some((k, bond)) = (1..=x.legs.len() as i64).find_map(|k| x.c_state(kpf_protocol::covered::KIND_C_STEP, 0, k, &prices, at - 10, l.f.amount as i64, [0; 32]).ok().map(|s| (k, s.0.bond))) else { continue };
+                if bond > bond_max {
+                    println!("keep: a step on {} asks a bond of {} KAS, over --bond-max: not stated", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path), fmt_kas(bond as i128));
+                    continue;
+                }
                 b.set("account", path);
-                b.set("prices", &vec![ps; x.legs.len()].join(","));
+                b.set("prices", &vec![*ps; x.legs.len()].join(","));
                 b.set("leg", &k.to_string());
-                b.set("t0", &(now - 10).to_string());
+                // (With a node the step's time is the command's own, of the moment it is built.)
+                if a.has("now") {
+                    b.set("t0", &(at - 10).to_string());
+                }
                 copy(&mut b, "KpfTChange");
                 ("acct-liq", liq_cmd(&b))
             }
@@ -476,7 +541,7 @@ fn exec_keep(a: &Args, dir: &str, shard_file: &str, price_now: Option<&str>, wan
 /// `--do LIST` (of take, late, settle, lapse, notes, liq, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts"])?;
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age"])?;
     let wanted: Vec<&str> = match a.get("do") {
         None => vec!["take"],
         Some("all") => KEEP_DO.to_vec(),
@@ -488,13 +553,22 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     if wanted.contains(&"take") && !a.has("take-max") {
         return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
     }
+    if wanted.contains(&"liq") && !a.has("bond-max") {
+        return Err("REFUSED: --bond-max KAS is required with `liq`: the most the bond of a step is. A step stated at a wrong price loses its bond, and no script holds an Executor to anything (docs 15.17)".into());
+    }
     a.need("shard").map_err(|_| "--shard FILE is required: a file of the shard this Executor serves (the folder has every shard of the registry)".to_string())?;
     let every = int_or(a, "every", 10)?.max(10) as u64;
     let rounds = int_or(a, "rounds", 0)?;
     let dir = a.need("dir")?.to_string();
     // (Which shard: read once. The file given may be the folder's own, which a round of this loop spends and the
     // folder then moves away. Live run 23.)
-    let sid = shard_sid(a.need("shard")?);
+    let mut none: N = None;
+    let ident = aload_at(a.need("shard")?, &mut none, network(a)?).map_err(|x| format!("--shard: {x}"))?;
+    let sid = match &ident.obj {
+        AObj::Shard(s) => s.sid,
+        _ => return Err("--shard FILE is a file of the shard as it stood as a shard (not one under a statement, or called)".into()),
+    };
+    let price_age = int_or(a, "price-age", 120)?;
     let mut n = 0;
     loop {
         n += 1;
@@ -507,28 +581,28 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
         let mut b = a.with_only(&["dir", "registry", "registry-unchecked", "node", "network", "market", "spread-bps", "take-max", "script", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "no-publish"]);
         // (`--shard FILE` says which shard; the round uses the file of that shard as the folder has it now, where
         // it has one. Review T21, Z5.)
-        let shard: R<String> = Ok(shard_as_in(&dir, a.need("shard")?, sid));
+        let shard = shard_as_in(&dir, a.need("shard")?, Some(sid));
         let price_now = match a.get("price-file") {
-            Some(f) => std::fs::read_to_string(f).map(|s| s.trim().to_string()).map_err(|x| format!("{f}: {x}")),
+            Some(f) => price_file(f, price_age),
             None => a.need("price").map(str::to_string),
         };
-        if wanted.iter().any(|x| *x != "take") {
-            if let Ok(s) = &shard {
-                if let Err(x) = exec_keep(a, &dir, s, price_now.as_deref().ok(), &wanted) {
-                    println!("the round keeps no house: {x}");
+        if wanted.contains(&"take") {
+            match &price_now {
+                Ok(p) => {
+                    b.set("shard", &shard);
+                    b.set("price", p);
+                    if let Err(x) = exec_offers_cmd(&b) {
+                        println!("the round takes nothing: {x}");
+                    }
                 }
+                Err(x) => println!("the round takes nothing: {x}"),
             }
         }
-        match (shard, price_now) {
-            _ if !wanted.contains(&"take") => {}
-            (Ok(s), Ok(p)) => {
-                b.set("shard", &s);
-                b.set("price", &p);
-                if let Err(x) = exec_offers_cmd(&b) {
-                    println!("the round takes nothing: {x}");
-                }
+        // (The house after the take: a note applied spends the shard, and a take is of the shard as it stood.)
+        if wanted.iter().any(|x| *x != "take") {
+            if let Err(x) = exec_keep(a, &dir, &ident, sid, &shard, price_now.as_deref().ok(), &wanted) {
+                println!("the round keeps no house: {x}");
             }
-            (Err(x), _) | (_, Err(x)) => println!("the round takes nothing: {x}"),
         }
         if rounds > 0 && n >= rounds {
             return Ok(());
@@ -1509,6 +1583,20 @@ fn daa_now(node: &mut N) -> R<i64> {
     Ok(n.t_call("getBlockDagInfo")?.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("the node did not say the chain's DAA score")? as i64)
 }
 
+/// An entry about to be sent is still of its time: one built too long after it would land outside its lateness
+/// and lose its bond. Asked of the chain where the time was the tool's own (review T22, A3): thirty DAA are left for
+/// the transaction to land.
+fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
+    if a.has("t0") || !a.has("submit") || node.is_none() {
+        return Ok(());
+    }
+    let after = daa_now(node)? - t0;
+    if after > late - 30 {
+        return Err(format!("REFUSED: the entry is built {after} DAA after its time and lands within {late} of it: nothing is sent; run the command again"));
+    }
+    Ok(())
+}
+
 /// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
 /// funder's first coin landed) is of that coin's time, no later; it lands within a lateness of it, so a coin that
 /// landed long ago makes no entry: the funder sends itself one. Any other statement is of ten DAA ago.
@@ -1519,9 +1607,11 @@ fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
     let now = daa_now(node)?;
     match coin {
         None => Ok(now - 10),
-        // (Thirty DAA before the coin's score as it is seen: a coin that landed a moment ago is of a chain block
-        // that may still give way to another, and the score it is held to may be a little lower.)
-        Some(c) if now - (c as i64) <= 60 => Ok((c as i64).min(now) - 30),
+        // (Ten DAA before the coin's score as it is seen: a coin that landed a moment ago is of a chain block
+        // that may still give way to another, and the score it is held to may be a little lower. No more than
+        // ten, and of a coin no older than forty: the entry lands within a lateness of this time, and what is
+        // given away here is taken from the seconds the command has to build and send. Review T22, A3.)
+        Some(c) if now - (c as i64) <= 40 => Ok((c as i64).min(now) - 10),
         Some(c) => Err(format!("REFUSED: the funder's first coin landed {} DAA ago. An entry is of a time no later than that coin and lands within 100 DAA of it: send yourself a coin (`kpf send --to OWN-ADDRESS --amount 1`), wait a few seconds, and run this again (or say --t0)", now - c as i64)),
     }
 }
@@ -2075,11 +2165,21 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, if option { "KpfTEnterSD" } else { "KpfTEnterS" }, &mut node, net)?;
     let (fk, keys, mut fu) = funding(a, net, &mut node)?;
     // (An entry is of a time no later than its funder's first coin, and lands within a lateness of it. With a node
-    // and `--submit`, and no time said: where that coin is older than 30 DAA the funder sends itself a KAS, and the
-    // entry is built on the coins as they land. Live run 22.)
+    // and `--submit`, and no time said: where that coin is older than 20 DAA the funder sends itself a KAS, and the
+    // entry is built on the coins as they land. Live run 22. The first coin is the freshest the funder has (of
+    // those, the largest): a coin sent to itself is seen whatever else the funder holds. Review T22, A8.)
+    let fresh_first = |v: &mut Vec<kpf_protocol::tx::KeyUtxo>| {
+        if let Some(i) = (0..v.len()).max_by_key(|i| (v[*i].daa, v[*i].amount)) {
+            let c = v.remove(i);
+            v.insert(0, c);
+        }
+    };
+    if !a.has("t0") && node.is_some() && !a.has("funding") {
+        fresh_first(&mut fu);
+    }
     if !a.has("t0") && a.has("submit") && node.is_some() && !a.has("funding") {
         let newest = fu.first().map_or(0, |c| c.daa);
-        if daa_now(&mut node)? - newest as i64 > 30 {
+        if daa_now(&mut node)? - newest as i64 > 20 {
             println!("the funder's first coin landed long ago: it sends itself a KAS, for the entry's time");
             let mut s = a.with_only(&["funder", "key", "node", "network", "fee-rate"]);
             s.set("to", &p2pk_address(&fk, net));
@@ -2090,7 +2190,8 @@ pub fn enter_cmd(a: &Args) -> R<()> {
             let mut seen = false;
             for _ in 0..20 {
                 std::thread::sleep(std::time::Duration::from_millis(700));
-                let (_, _, again) = funding(a, net, &mut node)?;
+                let (_, _, mut again) = funding(a, net, &mut node)?;
+                fresh_first(&mut again);
                 if again.first().map_or(0, |c| c.daa) > newest {
                     fu = again;
                     seen = true;
@@ -2109,11 +2210,13 @@ pub fn enter_cmd(a: &Args) -> R<()> {
         let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &books, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
         show(&o, net);
+        enter_in_time(a, &mut node, st.t0, st.late)?;
         return adone_with(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterSD"], Some(&after));
     }
     let (b, st, said, marked, _, next) = tb::c_enter_state(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
     show(&o, net);
+    enter_in_time(a, &mut node, st.t0, st.late)?;
     adone(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterS"])
 }
 
@@ -2421,6 +2524,22 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
     let b = tb::point_lapse(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("lapsed: the object again, and both bonds back");
     adone(a, "stated-lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTPoint"])
+}
+
+/// `stated-dismiss`: anyone (the funder) dismisses the dispute of the statement `--stated`, which landed after the
+/// last time to dispute it (`KpfTPoint.dismiss`): the statement stands again, at once, and of the disputer's bond a
+/// quarter is the claimer's and a quarter the funder's. Such a dispute neither lapses nor is answered.
+pub fn dismiss_cmd(a: &Args) -> R<()> {
+    only(a, &["stated", "script"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
+    let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (stated-settle)")?;
+    let s = script_of(a, &l.lib, "KpfTPoint", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
+    adone(a, "stated-dismiss", &b, &keys, net, &mut node, &l.lib, &[AObj::Stated { on, st: st.again(), said }], &["KpfTPoint"])
 }
 
 /// `stated-late`: anyone (the funder) ends the statement `--stated`, which landed outside the lateness of its time
