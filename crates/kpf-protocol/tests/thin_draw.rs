@@ -5727,3 +5727,49 @@ fn docs_15_21_what_a_note_holds_for_its_user_is_in_the_bond_and_comes_back_on_ev
     assert!(!accepted(&t, &w.keys), "the 5 KAS to whoever ends a late statement");
 }
 
+/// Docs 15.21, engine, what the first test leaves: the 5 KAS go to no other key. The note's payment made to
+/// whoever applies the note, or the 5 KAS left out of it, refused; a point of the leaving disputed by another
+/// key and answered by nobody: the claimer has the 5 KAS, the disputer its bond and half of the rule's, and the
+/// 5 KAS to the disputer are refused.
+#[test]
+fn docs_15_21_the_five_kas_of_a_note_go_to_no_other_key() {
+    use kpf_protocol::reserve::NOTE_BACK;
+    let w = world();
+    let legs = two_legs(&w);
+    let base = bare(&w);
+    let shard = OLive { s: base.s.booked(&legs[0]).unwrap().booked(&legs[1]).unwrap(), ..base.clone() };
+    let a = [P10 * 12 / 10, P10 * 11 / 10];
+    let (fw, ff) = ([fund(xk(&w.w), 43)], [fund(xk(&w.f), 44)]);
+    let acct = cov(&w, &shard, &legs, 100 * KAS1);
+    let rule = acct.s.c_bond();
+    let at = |sg: &OBuilt, key: &Keypair, v: i64| sg.tx.outputs.iter().position(|x| x.script_public_key == p2pk_spk(&xk(key)) && x.value == v as u64).expect("the payment");
+    let (b, st, _, o) = c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_LEAVE, 0, 1, &a, T0, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+    let live = nth(&signed("15.21: a leaving stated", &b, &w.keys), 0, st, 6_510);
+
+    // The note's payment.
+    let ap = signed("15.21: applied", &stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+    let note = o.note.clone().unwrap();
+    let (k, _) = out_of(&ap, &hash_spk(&w.lib, &note.hash()));
+    let (b, _, _) = left_apply(&w.lib, &shard, &nth(&ap, k, note.clone(), 6_600), &w.script(left_script_on(&(&shard).s, 1)), w.payer(&w.f, &ff)).unwrap();
+    let c = at(&b, &w.w, note.asked + NOTE_BACK);
+    let mut t = b.clone();
+    t.tx.outputs[c].script_public_key = p2pk_spk(&xk(&w.f));
+    assert!(accepted(&b, &w.keys) && !accepted(&t, &w.keys), "the note's payment made to whoever applies the note");
+    let mut t = b.clone();
+    t.tx.outputs[c].value -= NOTE_BACK as u64;
+    assert!(!accepted(&t, &w.keys), "the note's key paid what the shard pays alone");
+
+    // A point nobody answers, disputed by another key.
+    let (pb, q) = point_dispute(&w.lib, &live, &w.script("KpfTPoint"), xk(&w.f), 0, w.payer(&w.f, &ff)).unwrap();
+    let ps = signed("15.21: a point of the leaving disputed by another", &pb, &w.keys);
+    assert_eq!(ps.tx.outputs[0].value, live.value + (rule + NOTE_BACK) as u64, "the disputer's bond is the statement's");
+    let lb = point_lapse(&w.lib, &nth(&ps, 0, q, 6_520), &w.script("KpfTPoint"), w.payer(&w.f, &ff)).unwrap();
+    let ls = signed("15.21: the point lapses", &lb, &w.keys);
+    assert_eq!(ls.tx.outputs[0].value, acct.value, "the account again");
+    let (c, e) = (at(&lb, &w.w, NOTE_BACK), at(&lb, &w.f, rule + NOTE_BACK + rule / 2));
+    let mut t = lb.clone();
+    t.tx.outputs[c].value -= NOTE_BACK as u64;
+    t.tx.outputs[e].value += NOTE_BACK as u64;
+    assert!(!accepted(&t, &w.keys), "the 5 KAS to the disputer of a point nobody answered");
+}
+

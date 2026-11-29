@@ -2817,6 +2817,16 @@ least less its fees); a leaving out of its time (the claimer 5 KAS, whoever ends
 nobody answered; a mark; a note that holds more than it says (what is above is its key's, or the spender's
 below a note's least); every output a sompi short, refused.
 
+**The code read by a second reviewer** (the commit of the fourteen scripts; nothing run by it): no High and no
+Medium; the scripts, the builders and this section agree on every path it traced, with the place of each
+payment and what goes in and out of each transaction. From it: `acct-show` said a bond without its floor and
+its 5 KAS, and said the note's part of a bond where the statement writes no note (both corrected); a second
+test, of the 5 KAS going to no other key (the note's payment made to whoever applies it, the 5 KAS to the
+disputer of a point nobody answered: refused). Its list of what no test asks, not done: the kinds beside 8
+and 13 shown unchanged one by one; a call's step that ends a standing leaving; the loop over a leaving at the
+command line; the options' and the called shard's scripts with the 5 KAS, each by its own assertion (they run
+with it in the tests of the notes that hold more than they say, and of an option's leaving).
+
 **Not in this form, at 0.2 KAS as today** (each alone still fits a block; two a block):
 
 | note | written by | why not |

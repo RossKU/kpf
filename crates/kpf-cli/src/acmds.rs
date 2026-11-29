@@ -1959,7 +1959,17 @@ fn show_account(x: &Account, net: Network) {
         Some(sid) => println!("  covered by the shard {}: side B is paid by notes to it, and what the pot cannot pay A is owed by it", to_hex(&sid)),
         None => println!("  covered by no shard"),
     }
-    println!("  a statement on it waits {} DAA and posts {} KAS", x.dispute_daa, fmt_kas(x.bond() as i128));
+    // (A covered account's statements have a floor, and a leaving's or a mark's 5 KAS more: docs 15.21.)
+    match x.shard {
+        Some(_) => println!(
+            "  a statement on it waits {} DAA and posts {} KAS; a leaving or a mark {} KAS, {} of them what its note holds for the user, paid back when the note is applied",
+            x.dispute_daa,
+            fmt_kas(x.c_bond() as i128),
+            fmt_kas(x.c_bond_for(kpf_protocol::covered::KIND_C_LEAVE, 0) as i128),
+            fmt_kas(kpf_protocol::reserve::NOTE_BACK as i128)
+        ),
+        None => println!("  a statement on it waits {} DAA and posts {} KAS", x.dispute_daa, fmt_kas(x.bond() as i128)),
+    }
 }
 
 fn show_shard(s: &Shard, net: Network) {
@@ -1987,8 +1997,8 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
         _ => "of no kind",
     };
     println!("  {kind}, stated by {} for the time {} with a bond of {} KAS; applied after {} DAA undisputed", p2pk_address(&st.claimer, net), st.t0, fmt_kas(st.bond as i128), st.window);
-    // (Docs 15.21.)
-    let back = kpf_protocol::reserve::note_back(st.kind, st.bond);
+    // (Docs 15.21: where the statement writes the note the rule writes, the entry after the first.)
+    let back = if st.outs.list().len() >= 2 && st.outs.is_note(1) { kpf_protocol::reserve::note_back(st.kind, st.bond) } else { 0 };
     if back > 0 {
         println!("  {} KAS of the bond are what its note holds for its user: paid to the user's key when the note is applied to the shard, and back to the claimer where the statement is ended late or a point of it nobody answers", fmt_kas(back as i128));
     }
