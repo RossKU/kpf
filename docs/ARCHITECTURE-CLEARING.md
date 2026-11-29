@@ -2706,6 +2706,64 @@ begins with the ten bytes and no object does.
 
 **Not measured**: a board's trades a second on a node, with N copies and M users at once (the next live run).
 
+### 15.21 What an output under an id holds, and the chain's room (on paper, 30 November 2026; the founder's decision is open; read by no reviewer)
+
+**The wall.** An output under a covenant id weighs 4 x 10^12 over its value in sompi (a plain one 10^12), of a
+block's 500,000, less what the inputs give back (KIP-9). It is the chain's price of a small output that stays.
+0.2 KAS is 200,000: two a block, for every user of the chain. Measured in 15.20, row 7. Counted from the
+builders, the outputs under an id alone, at the least each script allows and with every such least at 5 KAS (a
+copy of a script at 10 KAS in both):
+
+| transaction | at the least today | every least at 5 KAS |
+|---|---|---|
+| an account opened | 244,000 | 20,000 |
+| an entry stated; applied | 144,000; 204,000 | 19,700; 12,000 |
+| a leaving stated; applied, one leg; all | 104,000; 404,000; 204,000 | 11,700; 20,000; 12,000 |
+| an offer | 404,000 | 20,000 |
+| an offered account taken, whole; a part | 204,000; 604,000 | 12,000; 28,000 |
+| a bid opened | 144,000 | 20,000 |
+| a bid filled, whole; a part | 404,000; 604,000 | 20,000; 28,000 |
+| a hand-over, legs made one, coins added | 204,000 | 12,000 |
+
+A part of an account at the least is more than a block takes. The live runs passed because their accounts held
+tens of KAS; the scripts allow less.
+
+**What is small, and whose it is when it is spent** (read in the 65 scripts; `NOTE_MIN`, 0.2 KAS, is declared in
+48 of them and means four things):
+
+| output | least | when spent, its value is |
+|---|---|---|
+| an offer's note | 0.2 (at least) | its user's again, at a taking and at `off` |
+| a bid | 0.4 at its opening; 0.2 after a fill | the bidder's at `off` |
+| an account's coins | above nothing at its opening; 0.2 kept while it has a leg | its user's |
+| the note that legs left, of a mark, of an entry undone, of a step | 0.2 and what is paid, exact | above 0.2 the shard's; **the 0.2 whoever applies the note's** |
+| the rest of a note, what is owed | 0.2 (at least) | whoever spends it's; under a call the user's |
+| a statement, a disputed statement | the object and the bonds (0.2 at the least) | the claimer's, the disputer's |
+| a day's note, a price's note | 0.2; 1 | stays; its writer's |
+| an anchor, a shard's carrier, a copy of a script | 1; 1; what the genesis gave (10) | never leave |
+
+**The form on paper: one number, the least an output under an id holds** (5 KAS on paper: 8,000 an output),
+apart from the least a payment is and from the bonds' floors, which stay.
+
+1. **By the tool alone, in any library**: an offer's note holds it (it comes back to its user); a bid is opened
+   holding twice it; an account is opened with it at the least; a library's copies hold 40 KAS (1,000 each use)
+   and a registry's anchors 5.
+2. **By the scripts** (a new library; on paper next, then a reviewer):
+   - a note's least goes back to the key that put it there. Today whoever applies a note keeps its 0.2 KAS: a
+     keeper's tip. At 5 KAS it would be the user's loss at every leaving.
+   - what an account keeps while it has a leg, what a bid keeps after a fill, what each part of an account and
+     of a note holds: the number, where they say 0.2.
+3. **What it asks of a user**: the number parked in each account and each order while it stands, and back at its
+   end. Nothing is paid.
+4. **What it gives**: the right-hand column: 25 to 40 operations a block where there were 1 or 2, before the
+   bytes and the copies bind.
+
+**Another way, for the offer alone**: no note; the price said in a mark on the account, as an entry marks it.
+One output less in an offer and in a taking. A larger change of `KpfTOffer`; not chosen before the number is.
+
+**Open**: the number. It is the least a user holds to have an account or an order at all, on a chain where a
+block takes two outputs of 0.2 KAS.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
