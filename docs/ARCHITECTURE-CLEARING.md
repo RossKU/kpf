@@ -2389,6 +2389,11 @@ tests of them are turned round by the author).
 | A9 | Low | four tests that are not of the position family run only in the build with `legacy` (`lib_check`, `registry_check`, two of `sign_apart`) | **open**: to be written over an account |
 | A10 | Low | the chart page drew a file's text as markup, and read a folder of any site | text alone; a folder of its own site; the library held to its hash |
 
+Live run 25 (`docs/LIVE-25.md`): an option ended at the committee's price of its day, on a node. A price of an
+account's statement could not be answered: the note's command took a position alone (`note-write --stated`
+since). A wrong statement the loop applied 1.2 s before its dispute was sent stood: a watcher's round is to be
+well inside the dispute period.
+
 **The premium, shown.** No script counts a holding fee (a funding rate is not a goal: `GOAL.md`). The side that
 is crowded is paid for once, in the price an account is offered at over the index, and not while it is held. So
 that it is seen, as a funding rate is read on a venue: `book --price KAS` (or `--price-file`, the feed's) shows each

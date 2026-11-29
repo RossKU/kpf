@@ -942,11 +942,20 @@ pub fn verify_cmd(a: &Args) -> R<()> {
 
 pub fn submit_cmd(a: &Args) -> R<()> {
     a.only(&["tx", "node"])?;
-    let (tx, entries, _) = load_tx_file(a.need("tx")?)?;
-    let v = verify(&tx, &entries);
-    if !v.is_ok() {
-        return Err(format!("the transaction does not verify locally, not submitting: {}", v.errors().join("; ")));
-    }
+    let path = a.need("tx")?;
+    let file = read_json(path)?;
+    let tx = if file.get("rpc").is_none() && file.get("transaction").is_some() {
+        // (A file as the commands of the thin family write one: the transaction, without what it spends. It was
+        // verified where it was built, and the node verifies it. Live run 25.)
+        tx_from_rpc_json(&file["transaction"]).map_err(e)?
+    } else {
+        let (tx, entries, _) = load_tx_file(path)?;
+        let v = verify(&tx, &entries);
+        if !v.is_ok() {
+            return Err(format!("the transaction does not verify locally, not submitting: {}", v.errors().join("; ")));
+        }
+        tx
+    };
     let mut node = connect(a)?.ok_or("--node <ws-url> is required")?;
     let id = node.submit(&rpc_json(&tx))?;
     println!("SUBMITTED: node accepted {id}");

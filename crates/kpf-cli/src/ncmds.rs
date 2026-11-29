@@ -145,23 +145,36 @@ pub(crate) fn copy_at(lib: &[u8; 32], name: &'static str, node: &mut N, net: Net
 /// `note-write`: the committee's price for the market of `--leg` (1 or 2) of `--position` at a time, written once as
 /// a note under the library's id, from the members' signed prices (`--epoch-tableN`, `--signed-priceN` of that leg,
 /// as a proof takes them). What the note holds returns to the funder (`note-reclaim`). Writes the note's file.
+/// `--stated FILE` in place of `--position`: the price of a statement on an account, at the statement's time, for
+/// the market of the account's leg `--leg` or of `--market FILE` (`--epoch-table1`, `--signed-price1`): what
+/// `stated-answer --note` cites where the statement's prices are disputed.
 pub fn note_write_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "change", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
+    only(a, &["position", "change", "stated", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    // The market is a leg's: of a position, or of the position a stated change is of.
-    let (lib, x) = if a.has("change") {
-        let (l, c) = change_of(a, &mut node, net)?;
-        (l.lib, c.position)
+    // The market is a leg's: of an account a statement is on, of a position, or of the position a stated change is
+    // of.
+    let (lib, t) = if a.has("stated") {
+        let (lib, g, t0) = crate::acmds::stated_leg(a, &mut node, net)?;
+        let mut at = a.clone();
+        if !a.has("t0") {
+            at.set("t0", &t0.to_string());
+        }
+        (lib, crate::ccmds::market_att(&at, 1, &g, &mut node, net)?)
     } else {
-        let (l, x) = position_of(a, &mut node, net)?;
-        (l.lib, x)
+        let (lib, x) = if a.has("change") {
+            let (l, c) = change_of(a, &mut node, net)?;
+            (l.lib, c.position)
+        } else {
+            let (l, x) = position_of(a, &mut node, net)?;
+            (l.lib, x)
+        };
+        let leg = int_or(a, "leg", 1)?;
+        if leg != 1 && !(leg == 2 && x.x.legs[1].size > 0) {
+            return Err("--leg is 1, or 2 for a position of two legs".into());
+        }
+        (lib, crate::ccmds::x_att(a, leg as usize, &x.x, &mut node, net)?)
     };
-    let leg = int_or(a, "leg", 1)?;
-    if leg != 1 && !(leg == 2 && x.x.legs[1].size > 0) {
-        return Err("--leg is 1, or 2 for a position of two legs".into());
-    }
-    let t = crate::ccmds::x_att(a, leg as usize, &x.x, &mut node, net)?;
     let s = script_of(a, &lib, "KpfTNote", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, note) = tb::note_write(&lib, &s, (&t.0, &t.1), fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;

@@ -98,6 +98,31 @@ fn stated_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, Host, Stated, 
     }
 }
 
+/// What a price note for the answer of a statement's prices is of (`note-write --stated`): the library, the time
+/// of the statement `--stated` on an account, and the market: of the account's leg `--leg` (1 where none is said),
+/// or of the file `--market`. Live run 25: the note's command took
+/// an object of the position family alone, and no price of an account's statement could be answered.
+pub(crate) fn stated_leg(a: &Args, node: &mut N, net: Network) -> R<([u8; 32], XLeg, i64)> {
+    let (l, on, st, _, _) = stated_of(a, node, net)?;
+    if a.has("market") {
+        let m = cmarket_from(a.need("market")?)?.0;
+        return Ok((l.lib, XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 }, st.t0));
+    }
+    let x = match on {
+        Host::Account(x) => x,
+        Host::Marked(m) => m.0,
+        Host::Shard(_) => return Err("a statement on a shard is of its rows' markets: say which with --market FILE".into()),
+    };
+    let k = int_or(a, "leg", 1)?;
+    let g = if k >= 1 { x.legs.get(k as usize - 1).copied() } else { None };
+    let g = g.ok_or_else(|| format!("--leg {k}: the account of the statement has {} leg(s) (or --market FILE)", x.legs.len()))?;
+    // (An option leg holds its day, strike and premium where a futures leg holds its committee.)
+    if g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT {
+        return Err(format!("--leg {k} is no futures leg, and its committee is not in it: say the market with --market FILE"));
+    }
+    Ok((l.lib, g, st.t0))
+}
+
 /// Signs, verifies, prints, saves and (with `--submit`) sends, then writes the files of what the transaction made
 /// (under `dry-run/` unless the node accepted it): the objects among `objs` and the copies of the scripts `scripts`
 /// are found in the transaction's outputs by their scripts.

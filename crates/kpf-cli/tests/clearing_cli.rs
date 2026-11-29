@@ -931,6 +931,23 @@ fn an_option_is_ended_at_the_committees_price_of_its_day_at_the_command_line() {
     }
     let (d, out) = h.build(&watch, &v.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(out.contains("the committee's note of the day 35000: 12 KAS"), "{out}");
+    // A price note of a statement on an account, at the statement's time (33,150): what an answer of its prices
+    // cites (live run 25). The market is said, or is the leg's.
+    let mut v: Vec<String> = ["note-write", "--stated", &entry, "--market", &market, "--epoch-table1", &epoch_table, "--script", &script(&h, "KpfTNote")].iter().map(|s| s.to_string()).collect();
+    for (i, m) in members.iter().enumerate() {
+        let f = h.p(&format!("price-33150-member{i}.json"));
+        h.ok(&["price-sign", "--market", &market, "--t0", "33150", "--price", "10", "--key", m, "--out", &f]);
+        v.extend(["--signed-price1".to_string(), f]);
+    }
+    let (_, out) = h.build(&watch, &v.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(out.contains("at DAA 33150 is 10 KAS"), "{out}");
+    // (Without --market the market is the leg's, of a futures leg: an option leg holds no committee, and a leg the
+    // account has not is refused.)
+    let fund = h.funding(100_000);
+    let err = h.fail(&["note-write", "--stated", &entry, "--epoch-table1", &epoch_table, "--script", &script(&h, "KpfTNote"), "--funder", &watch, "--funding", &fund]);
+    assert!(err.contains("--market FILE"), "{err}");
+    let err = h.fail(&["note-write", "--stated", &entry, "--leg", "5", "--epoch-table1", &epoch_table, "--script", &script(&h, "KpfTNote"), "--funder", &watch, "--funding", &fund]);
+    assert!(err.contains("--leg 5"), "{err}");
     let note = h.obj(&d, "days note", 35_010);
     // Beside it the leaf of the day is written with the price.
     let (d, out) = h.build(&watch, &["shard-day", "--shard", &shard2, "--market", &market, "--note", &note, "--seed", &seed, "--script", &script(&h, "KpfTDayIn")]);
