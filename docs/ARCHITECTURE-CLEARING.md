@@ -2357,7 +2357,7 @@ account of futures legs of the round's market that is below its maintenance at i
 `Account::c_state`, before it asks the node for anything: the fee of a step is the stepper's). A statement on
 the shard itself is its owner's to apply. **A statement at a price far from the round's** (live run 25: the loop
 applied a leaving stated 5 % off, and its shard paid 1.4 KAS): on an account of futures legs of the round's market,
-a row's price that is outside the tolerance of every price within `--watch-bps` of the round's (200: the round's
+a row's price that is outside the tolerance of every price within `--watch-bps` of the round's (50, and 200 before live run 27: the round's
 price is its Executor's own, not the committee's of the statement's time, and this is how far it trusts it) is not
 applied by this loop, whatever its age, and with `dispute` that price is disputed while a dispute lands by the
 last time to dispute, 100 DAA kept (a bond of no more than `--bond-max`; the statements are a round's first
@@ -2411,11 +2411,48 @@ Live run 26 (`docs/LIVE-26.md`): a member's answer of a disputed price, on a nod
 the statement judged wrong, half of the claimer's bond to who answered); a late dispute dismissed by the loop;
 steps that were a round's second and third acts landed in time; an entry in one command in 8 to 10 s.
 
+Live run 27 (`docs/LIVE-27.md`): the loop's watch on a node (a leaving 5 % off disputed and lapsed by the loop,
+3 of 3 at dispute periods of 60 and 120 s, 1 of 3 at 20 s); a round with no price applied nothing watched; the
+numbers of 15.18.
+
 **The premium, shown.** No script counts a holding fee (a funding rate is not a goal: `GOAL.md`). The side that
 is crowded is paid for once, in the price an account is offered at over the index, and not while it is held. So
 that it is seen, as a funding rate is read on a venue: `book --price KAS` (or `--price-file`, the feed's) shows each
 price of the board in per cent over the index or under it, the best of each side and their middle; the chart page
 shows the last trade beside the feed's price. Both are the reader's own: nothing of them is on the chain.
+
+### 15.18 Numbers to run it by (live run 27, testnet-10, 29 November 2026: `docs/LIVE-27.md`)
+
+No script changes with these: they are what a shard's opener and an Executor choose. Measured on three shards
+(dispute periods of 20, 60 and 120 s, a lateness of 10 s) with one loop, 10 s between its rounds.
+
+| what is chosen | by whom | measured | to run by |
+|---|---|---|---|
+| the dispute period | the shard's opener | a wrong statement disputed in time: 1 of 3 at 20 s, 3 of 3 at 60 s and at 120 s | **60 s** (600 DAA) with a loop as below; 20 s holds no watcher whose round is over 8 s |
+| the seconds between a loop's rounds (`--every`) | the Executor | a round is 17 to 30 s with nothing to do and to 37 s acting, 10 of them the wait | 10; the longest round and 10 s to land, and the seconds a statement took to land, are to be inside the dispute period |
+| the watch's reach (`--watch-bps`) | the Executor | the feed moved 29 basis points at most in 120 s, its venues 19 apart (three quiet hours) | **50** (the default since): with the tolerance of 50, a statement 1 % off is not applied and is disputed |
+| the tolerance of a price (the market's) | the market's opener | the same | 50 as it is: under it a right statement is answered wrong where two venues differ |
+| the age of a price file (`--price-age`) | the Executor | a round with a price 10 minutes old applied no watched statement and took nothing | 120 s as it is |
+
+What a user waits, with a dispute period of 60 s:
+
+| path | seconds |
+|---|---|
+| `buy` or `sell` against what rests on the board (one transaction) | 7 |
+| an account offered, until a loop takes it | 25 to 30 (a round) |
+| an entry stated, one command, to its landing | 6 to 10; the account has the leg after the period: about 90 |
+| a leaving stated, until a loop applies it | about 90 (the period and a round); 30 to 42 at 20 s, 132 at 120 s |
+| the next statement of that user on that account | 260 from the last one's time (two latenesses and four periods: 100 at 20 s, 500 at 120 s) |
+
+The board is the way in and out that waits for nothing (this section's subject); a statement is the way that asks
+nobody, and what it costs in seconds is the dispute period, four times over before the next. A shorter period
+buys those seconds with the watcher's: at 20 s two wrong leavings of three stood, and their shard paid. Not
+applying a statement is no defence (anyone applies it after its period): a dispute in time is.
+
+Not measured: a loop with less than 10 s between rounds (a round's own 7 to 14 s are the limit of it: the last
+phase's); a busy hour of the feed, where a reach of 50 may dispute a right statement and lose a bond (the
+Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a dispute keeps to land (it took
+4 s in live run 26).
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

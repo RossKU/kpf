@@ -500,7 +500,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         println!("keep: no price this round (a number of KAS above zero): no step is stated");
     }
     let bond_max = if a.has("bond-max") { price(a, "bond-max")? } else { i64::MAX };
-    let watch_bps = int_or(a, "watch-bps", 200)?;
+    let watch_bps = int_or(a, "watch-bps", 50)?;
     // (Whose the round's statements are: the funder's own are not watched. And whether a price was to be had.)
     let me = funding(a, net, &mut node).ok().map(|f| f.0);
     let priced = a.has("price") || a.has("price-file");
@@ -1740,6 +1740,18 @@ fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
     }
 }
 
+/// A user's statement on a covered account is of a time no earlier than the one its account says: after a statement
+/// of its user's, that statement's time and twice the longest a statement lives (two latenesses and four dispute
+/// periods). Said here with the time and how long it is: the rule's refusal names three causes and not which (live
+/// run 27: an entry after a leaving was refused for minutes, and nothing said why).
+fn quiet_over(x: &Account, t0: i64) -> R<()> {
+    if x.shard.is_some() && t0 < x.b_min_counter {
+        let d = x.b_min_counter - t0;
+        return Err(format!("REFUSED: this account's user states nothing of a time before {} (its last statement's time and twice the longest a statement lives: two latenesses and four dispute periods). That is {d} DAA after this statement's time, about {} s at ten a second: nothing is sent. An offer of the account, or a take of it, waits for nothing", x.b_min_counter, d / 10 + 1));
+    }
+    Ok(())
+}
+
 fn leg_line(l: &XLeg) -> String {
     let (units, market) = (crate::args::fmt_units(l.size as i128, l.scale as i128), &to_hex(&l.market)[..8]);
     match kpf_protocol::thin::option_of(l) {
@@ -2247,7 +2259,11 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoa
     let p = prices_of(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
-    let (b, st, said, _) = tb::c_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0_auto(a, node, None)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let t0 = t0_auto(a, node, None)?;
+    if kind != kpf_protocol::covered::KIND_C_STEP {
+        quiet_over(&x, t0)?;
+    }
+    let (b, st, said, _) = tb::c_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Account(x), st, said: said.said() };
     show(&o, net);
     adone(a, title, &b, &keys, net, node, &l.lib, &[o], &["KpfTChange"])
@@ -2335,6 +2351,7 @@ pub fn enter_cmd(a: &Args) -> R<()> {
         }
     }
     let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa))?;
+    quiet_over(&x, t0)?;
     if option {
         let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
         let books = books_of(a, "shard", &shard)?;

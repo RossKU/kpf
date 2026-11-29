@@ -795,6 +795,10 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     let near = h.obj(&ld, "statement", 41_010);
     let (out, _) = round(&mut h, &[&near, &shard1], "41200", "10");
     assert!(out.contains("KEPT: stated-settle"), "{out}");
+    // (A statement of a time before the one its account says: refused with that time and how long. Live run 27.)
+    let change = script(&h, "KpfTChange");
+    let err = h.refused(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "10", "--t0", "1", "--script", &change]);
+    assert!(err.contains("states nothing of a time before") && err.contains("DAA after this statement's time"), "{err}");
     what.set("settle,late,liq,lapse,dismiss");
     // A dispute of the entry (its time is 33,150, and 33,300 the last time to dispute it). One that landed by then
     // and nobody answered lapses; one that landed after is dismissed, at once (review T22, A2).
