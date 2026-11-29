@@ -191,7 +191,11 @@ fn t21_z2_a_bid_that_takes_nothing_stands_first_on_the_board_and_sell_fails_on_i
     // units at 13, 0.4 KAS in it.
     let (d, _) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
     let bid = h.obj(&d, "bid", 40_000);
-    let (d, _) = h.build(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    // (Docs 15.21: the tool writes no bid that holds less than 10 KAS, twice its least of an output under an id,
+    // unless it is told `--small`.)
+    let err = h.refused(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    assert!(err.contains("the tool writes none under 10 KAS") && err.contains("--small"), "{err}");
+    let (d, _) = h.build(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--small", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
     let empty = h.obj(&d, "bid", 40_000);
     let board = h.p("board");
     std::fs::create_dir_all(&board).unwrap();
@@ -1369,7 +1373,7 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
     assert!(out.contains("taken for 7 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
-    assert_eq!(paid(&d, &me), 7 * KAS + KAS / 5, "the price, and what the note held");
+    assert_eq!(paid(&d, &me), 7 * KAS + 5 * KAS, "the price, and what the note held (5 KAS where the tool is told none: docs 15.21)");
     let taken = h.obj(&d, "covered account", 60_010);
     assert!(h.ok(&["acct-show", "--object", &taken]).contains("25 KAS"));
     // The note is of the account as it was: of the account in other hands it takes nothing.

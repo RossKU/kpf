@@ -2720,7 +2720,7 @@ KAS.
 **Not measured**: more users than copies for minutes on end; offers at one moment. **Not built**: asking the
 node which copies a waiting transaction spends, before picking one.
 
-### 15.21 What an output under an id holds, and the chain's room (on paper, 30 November 2026; the founder's decision is open; read by no reviewer)
+### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the scripts' side on paper)
 
 **The wall.** An output under a covenant id weighs 4 x 10^12 over its value in sompi (a plain one 10^12), of a
 block's 500,000, less what the inputs give back (KIP-9). It is the chain's price of a small output that stays.
@@ -2756,28 +2756,65 @@ tens of KAS; the scripts allow less.
 | a day's note, a price's note | 0.2; 1 | stays; its writer's |
 | an anchor, a shard's carrier, a copy of a script | 1; 1; what the genesis gave (10) | never leave |
 
-**The form on paper: one number, the least an output under an id holds** (5 KAS on paper: 8,000 an output),
-apart from the least a payment is and from the bonds' floors, which stay.
+**Decided (the founder, 1 December 2026)**: the least rises to about 5 KAS, as long as nothing more is
+consumed than today. A user parks it and has it back.
 
-1. **By the tool alone, in any library**: an offer's note holds it (it comes back to its user: built,
-   `acct-offer --note-coins KAS`, 0.2 where none is said until the number is chosen; at the engine a note of 5
-   KAS is written and the taking pays the price and the 5); a bid is opened holding twice it; an account is
-   opened with it at the least; a library's copies hold 40 KAS (1,000 each use) and a registry's anchors 5.
-2. **By the scripts** (a new library; on paper next, then a reviewer):
-   - a note's least goes back to the key that put it there. Today whoever applies a note keeps its 0.2 KAS: a
-     keeper's tip. At 5 KAS it would be the user's loss at every leaving.
-   - what an account keeps while it has a leg, what a bid keeps after a fill, what each part of an account and
-     of a note holds: the number, where they say 0.2.
-3. **What it asks of a user**: the number parked in each account and each order while it stands, and back at its
-   end. Nothing is paid.
-4. **What it gives**: the right-hand column: 25 to 40 operations a block where there were 1 or 2, before the
-   bytes and the copies bind.
+**Whose a note's 0.2 KAS is, read again in the scripts.** It is nobody's loss today. Whoever
+applies a statement puts it in the note (`KpfTChangeSettle` asks each output for at least what the statement
+says, and the account's coins pay none of it: in live run 28 an account of 30 KAS became one of 29.969831 and a
+note of 0.230169), and whoever applies the note has it. It is an Executor's own coins, out for a round or two.
+A note that held 5 KAS in the same form would be 5 KAS for whoever applies it first, put there by somebody else.
+
+**The form: what a note holds for its user, in the statement's bond.**
+
+1. **The statement.** A statement of the user's own that writes a note (kind 8, legs leave; kind 13, a leg
+   marked: each writes one note) has a bond of `NOTE_BACK`, 5 KAS, more than the rule's. `KpfTChange` adds it,
+   so the claimer's transaction pays it in, with the bond.
+2. **Applied.** `KpfTChangeSettle`, for those two kinds and a bond above `NOTE_BACK`: the first note of `outs`
+   holds what the statement says and `NOTE_BACK`; the claimer is paid the bond less `NOTE_BACK`. A statement of
+   those kinds that writes no note pays its claimer the whole bond.
+3. **Late.** `KpfTChangeLate`, for those two kinds and a bond above `NOTE_BACK`: the claimer is paid `NOTE_BACK`
+   and the bond that is ended is the rest. A user whose statement landed late loses what it loses today.
+4. **The note applied.** The ten scripts that apply a note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`,
+   `KpfTLeftAll`, `C`, `D`, `DC`, `KpfTMarkNote`, `C`): what the note's input holds above a note's least and
+   above what goes to the shard is paid to the note's key, in the output that pays it what the shard pays, where
+   it is a note's least or more. Less than that is whoever applies it's, as all of it is today.
+5. **Nothing else changes.** No account's coins, row, band or reserve; no rule of a leaving or a mark; a note's
+   least stays 0.2 KAS, an Executor's, as today. Thirteen scripts.
+
+**What a user sees.** A leaving stated: the bond and 5 KAS from the wallet; the bond back when it is applied, the
+5 KAS when its note is (54.5 s after the statement's landing in live run 28). Consumed: what is consumed today.
+A note then holds 5.2 KAS and what the account paid: 7,700 of a block's 500,000 where it was 200,000.
+
+**What it costs that is not nothing.**
+
+- A dispute matches the bond: who disputes a leaving or a mark puts 5 KAS more, and has it back where it was
+  right. The loop's `--bond-max` is to be above it.
+- A statement of those kinds that is not the rule's and is disputed loses 5 KAS more.
+- A wallet needs 5 KAS free to state a leaving.
+
+**Not in this form, at 0.2 KAS as today** (each alone still fits a block; two a block):
+
+| note | written by | why not |
+|---|---|---|
+| of a step (9), of a keeper's statement (kind 9) | a keeper | the 5 KAS would be the keeper's, paid to the user. It holds what the account lost besides |
+| of an entry undone (8) | a keeper, out of nothing of the account's | the account's coins are its margin: none is taken unasked |
+| of tokens (14, 15), of what is owed, of the rest | | no key in the note; off the board's path |
+
+**By the tool alone, in any library** (built, 1 December 2026; `--small` writes what the scripts allow):
+
+- an offer's note holds 5 KAS where none is said (`--note-coins`);
+- a bid is opened holding 10 KAS at the least; the part of an account that is taken and what is left of it
+  hold 5 KAS each at the least, or `offer-take`, `bid-fill`, `buy` and `sell` refuse (the scripts allow 0.2: who
+  takes a smaller part pays for its weight);
+- an account is opened with 5 KAS at the least;
+- a registry's anchors hold 5 KAS where none is said (they held 1: 40,000 an opening).
+
+Not changed: a library's copies hold 10 KAS where none is said (4,000 a use; `lib-create --value 40` makes it
+1,000, at four times the coins); what is left in a bid after a part is not looked at by the tool.
 
 **Another way, for the offer alone**: no note; the price said in a mark on the account, as an entry marks it.
-One output less in an offer and in a taking. A larger change of `KpfTOffer`; not chosen before the number is.
-
-**Open**: the number. It is the least a user holds to have an account or an order at all, on a chain where a
-block takes two outputs of 0.2 KAS.
+One output less in an offer and in a taking. A larger change of `KpfTOffer`; not chosen.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

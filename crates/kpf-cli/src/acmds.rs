@@ -1061,6 +1061,30 @@ pub fn pass_cmd(a: &Args) -> R<()> {
     adone_by(a, "acct-pass", &mk, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTPass"], &[AObj::Account(x.clone())])
 }
 
+/// The least the tool writes an output under an id with (docs 15.21): 5 KAS. Such an output weighs 4 x 10^12 over
+/// its value in sompi of a block's 500,000 (0.2 KAS, the scripts' least: two a block for the whole chain; 5 KAS:
+/// 8,000). The scripts allow less, and `--small` writes it.
+pub(crate) const HOLD: i64 = 500_000_000;
+
+/// Refuses `what` holding less than `least`, unless `--small` is given.
+pub(crate) fn holds(a: &Args, what: &str, v: i64, least: i64) -> R<()> {
+    if v >= least || a.has("small") {
+        return Ok(());
+    }
+    Err(format!(
+        "REFUSED: {what} would hold {} KAS: the tool writes none under {} KAS, for an output under an id weighs 4 x 10^12 over its sompi of a block's 500,000 (this one {}). The scripts allow it: --small writes it all the same",
+        fmt_kas(v as i128),
+        fmt_kas(least as i128),
+        if v > 0 { (4_000_000_000_000i128 / v as i128).to_string() } else { "more than a block".into() }
+    ))
+}
+
+/// The two accounts a part makes each hold the tool's least.
+fn parts_hold(a: &Args, part: &Account, rest: &Account) -> R<()> {
+    holds(a, "the part taken (take more units, or the whole)", part.a_margin, HOLD)?;
+    holds(a, "what is left of the account (take fewer units, or the whole)", rest.a_margin, HOLD)
+}
+
 /// `acct-offer`: the user of the covered account `--account` offers it for `--price` KAS (docs 15.13): an order as
 /// an object. The account goes on as it is (it is stepped, called and stated on as any), with the note of the
 /// offer beside it: whoever pays the price takes it (`offer-take`). An offer has no last day: it
@@ -1083,10 +1107,10 @@ pub fn offer_cmd(a: &Args) -> R<()> {
     };
     let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    // (`--note-coins KAS`: what the offer's note holds, 0.2 where none is said. It is the user's own: whoever takes
+    // (`--note-coins KAS`: what the offer's note holds, 5 KAS where none is said. It is the user's own: whoever takes
     // the account pays it back with the price, and `offer-off` returns it. A note of 0.2 KAS is two fifths of a
     // block's room; one of 5 KAS a sixtieth. Docs 15.21.)
-    let held = price_or(a, "note-coins", kpf_protocol::reserve::NOTE_MIN)?;
+    let held = price_or(a, "note-coins", HOLD)?;
     let (b, next, offer) = tb::account_offer_holding(&l.lib, &alive(&l, x, false)?, &s, asked, held, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("offered for {} KAS: taken from the time {} by whoever pays it (its note holds {} KAS of its user's, paid back with the price)", fmt_kas(offer.price as i128), next.expiry, fmt_kas(held as i128));
     adone(a, "acct-offer", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Offer(offer)], &["KpfTOffer"])
@@ -1132,7 +1156,7 @@ fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::c
 /// good for, is the taker's to judge (docs 15.1): no script reads a price. `--shard FILE` is the shard the taker
 /// knows: the account is its shard's, under its id, and it is not called (or `--shard-unchecked`).
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "offer", "script", "shard", "shard-unchecked", "registry", "registry-unchecked", "units"])?;
+    only(a, &["small", "account", "offer", "script", "shard", "shard-unchecked", "registry", "registry-unchecked", "units"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -1159,6 +1183,7 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
         let scale = x.legs.first().map_or(1, |g| g.scale);
         let units = int_or(a, "units", 0)?.checked_mul(scale).ok_or("--units is beyond what is counted")?;
         let (b, part, rest, note, paid) = tb::offer_take_part(&l.lib, &alive(&l, x, false)?, &alive(&ol, o, false)?, &s, units, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        parts_hold(a, &part, &rest)?;
         println!("{} unit(s) of it taken for {} KAS, paid to its user {}; the rest stays offered for {} KAS", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(paid as i128), p2pk_address(&o.key, net), fmt_kas(note.price as i128));
         show(&AObj::Account(part.clone()), net);
         return adone(a, "offer-take", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &["KpfTOffer"]);
@@ -1297,7 +1322,7 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
 /// every account it takes and spends it (`bid-off`). On the board a bid for longs is a bid, and one for shorts an
 /// ask.
 pub fn bid_open_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "market", "way", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "fee-max-a-unit", "fee-days", "fee-upto", "now", "anchor", "script", "registry", "registry-unchecked"])?;
+    only(a, &["small", "shard", "market", "way", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "fee-max-a-unit", "fee-days", "fee-upto", "now", "anchor", "script", "registry", "registry-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
@@ -1345,6 +1370,7 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
         fmax,
         upto,
     };
+    holds(a, "a bid (it holds twice the least, for what is left of it after a part is filled stands too)", price(a, "coins")?, 2 * HOLD)?;
     let b = tb::bid_open(&l.lib, &anchor, &s, &bid, price(a, "coins")? as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&AObj::Bid(bid), net);
     adone(a, "bid-open", &b, &keys, net, &mut node, &l.lib, &[AObj::Bid(bid)], &["KpfTBid"])
@@ -1362,7 +1388,7 @@ fn bid_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::cov
 /// `bid-fill`: the user (the funder) of the account `--account`, of one futures leg, hands it to the bid `--bid`
 /// and is paid its coins and what the leg gained at the bid's price: out at once, by its own signature alone.
 pub fn bid_fill_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "bid", "script", "units"])?;
+    only(a, &["small", "account", "bid", "script", "units"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -1377,6 +1403,7 @@ pub fn bid_fill_cmd(a: &Args) -> R<()> {
         let scale = x.legs.first().map_or(1, |g| g.scale);
         let units = int_or(a, "units", 0)?.checked_mul(scale).ok_or("--units is beyond what is counted")?;
         let (b, part, rest, after, pay) = tb::bid_fill_part(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &s, units, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        parts_hold(a, &part, &rest)?;
         println!("{} unit(s) of it handed to the bid at {} KAS a unit: its user is paid {} KAS and keeps {} unit(s); the bid still takes {} unit(s)", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(bid.price as i128), fmt_kas(pay as i128), crate::args::fmt_units(rest.legs[0].size as i128, scale as i128), crate::args::fmt_units(after.left as i128, scale as i128));
         return adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
     }
@@ -1644,7 +1671,7 @@ fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<AL
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
 /// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    only(a, &["dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max", "now"])?;
+    only(a, &["small", "dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max", "now"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
@@ -1694,6 +1721,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             } else {
                 match tb::bid_fill_part(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, units, p) {
                     Ok((b, part, rest, after, pay)) => {
+                        parts_hold(a, &part, &rest)?;
                         println!("{word} {} unit(s) at {} KAS a unit: that part of the account is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
                         return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
                     }
@@ -1750,6 +1778,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         return adone(a, word, &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"]);
     }
     let (b, part, rest, note, paid) = tb::offer_take_part(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, units, fk, p).map_err(e)?;
+    parts_hold(a, &part, &rest)?;
     println!("{word} {} unit(s) at {} KAS a unit: that part of the offered account is taken for {} KAS; the rest stays offered{}", units_of(units), fmt_kas(unit), fmt_kas(paid as i128), left_of(units));
     adone(a, word, &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &["KpfTOffer"])
 }
@@ -2342,7 +2371,7 @@ pub fn shard_call_end_cmd(a: &Args) -> R<()> {
 /// leg (a covered account has nothing of a second party's: docs 14.2). Its terms are the shard's. Both sign: both
 /// keys are given here (`--key` twice).
 pub fn open_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "seed", "market1", "a", "b", "a-margin", "dispute-daa", "bond-bps", "anchor", "script", "registry", "registry-unchecked", "lib", "lib-unchecked"])?;
+    only(a, &["small", "shard", "seed", "market1", "a", "b", "a-margin", "dispute-daa", "bond-bps", "anchor", "script", "registry", "registry-unchecked", "lib", "lib-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
@@ -2350,6 +2379,7 @@ pub fn open_cmd(a: &Args) -> R<()> {
     if b_key != shard.owner {
         return Err("REFUSED: --b is not the owner of --shard: the shard applies no note of such an account and pays nothing it owes".into());
     }
+    holds(a, "an account", price(a, "a-margin")?, HOLD)?;
     let x = Account { t: shard.t, legs: vec![], a_key, b_key, a_margin: price(a, "a-margin")?, b_margin: 0, expiry: 0, dispute_daa: int_or(a, "dispute-daa", shard.dispute_daa)?, bond_bps: int_or(a, "bond-bps", shard.bond_bps)?, a_min_counter: 0, b_min_counter: 0, shard: Some(shard.sid) };
     // (An account has its shard's terms and periods: the dispute period and the bond rate are the shard's unless
     // given, and given otherwise the opening is refused. The shard's id is opened by its seed and its committee.)

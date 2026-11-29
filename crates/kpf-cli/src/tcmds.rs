@@ -534,7 +534,9 @@ pub fn registry_create_cmd(a: &Args) -> R<()> {
     let lib = lib_of(a)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let copies = int_or(a, "copies", 4)? as usize;
-    let value = if a.has("value") { price(a, "value")? as u64 } else { 100_000_000 };
+    // (5 KAS an anchor where none is said: an anchor goes on in every opening, and one of 1 KAS is 40,000 of a
+    // block's 500,000. Docs 15.21.)
+    let value = if a.has("value") { price(a, "value")? as u64 } else { 500_000_000 };
     let (b, registry) = tb::registry_genesis(&lib, copies, value, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("registry {}: {copies} anchors of the library {}, {} KAS each (an anchor goes on as it is)", to_hex(&registry), to_hex(&lib), fmt_kas(value as i128));
     debug_assert_eq!(tb::registry_check(&b.tx, &lib).ok(), Some(registry));
