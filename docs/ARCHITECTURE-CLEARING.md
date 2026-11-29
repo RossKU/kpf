@@ -2366,6 +2366,8 @@ Every test of the default build passes (740); the position family's, in the buil
 (387 in the files this changed). Not reviewed. Run on testnet-10 with a new library of 64 scripts
 (`docs/LIVE-23.md`): an entry, a leg that left, a late statement and a step, each applied by the loop with no
 command by hand; the loop now knows its shard by its id (it lost it where the file given was the folder's own).
+Live run 24 (`docs/LIVE-24.md`): the loop took an offer under this library, went on after its own note, and
+lapsed a dispute nobody answered.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
