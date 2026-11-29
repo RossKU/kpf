@@ -2489,7 +2489,7 @@ phase's); a busy hour of the feed, where a reach of 50 may dispute a right state
 Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a dispute keeps to land (it took
 4 s in live run 26).
 
-### 15.19 A holding fee, said by the leg (30 November 2026; built, at the engine; on no node yet)
+### 15.19 A holding fee, said by the leg (30 November 2026; built; an entry, a leaving, an offer and a buy on a node in live run 28, to the sompi; a bid's fill, a merge and a call's step on no node)
 
 **Why.** A futures leg of a covered account has no last day, and nothing is asked for holding it. Its user and its
 shard's owner both sign its entry (`KpfTEnterS`), so no owner carries a leg it did not take; but once it is in,
@@ -2618,7 +2618,7 @@ number; a bid filled whole and in part for the price less the fee; a call's step
 (`auditT3_legtime`). Not run by a test: the bid's refusal of a leg above its most (no builder writes one). The
 trades the indexer reads do not count a leg's fee in an offered account's price a unit.
 
-### 15.20 More copies of a script, written by whoever needs them (30 November 2026; built, at the engine; on no node yet)
+### 15.20 More copies of a script, written by whoever needs them (30 November 2026; built; on a node in live run 28)
 
 **Why.** Review 55 said it and it was set aside (N10, 15.5): every operation spends a copy of its script, and
 the copies cap the trades of a second. It is not a small thing: a user takes it that accounts which share no
@@ -2704,7 +2704,21 @@ this script without its fee, a count told that is not the count written, each re
 the copy is, refused, where another script's copy in the same place is taken; every script of the library
 begins with the ten bytes and no object does.
 
-**Not measured**: a board's trades a second on a node, with N copies and M users at once (the next live run).
+**On a node (live run 28, `docs/LIVE-28.md`).** Eight hand-overs started at one moment, each of another user's
+account:
+
+| copies of `KpfTPass` | accepted at the first try | after the tool's retries | refused | s to the last |
+|---|---|---|---|---|
+| 1 | 1 | 3 | 4 | 10.7 |
+| 9 | 5; 4 | 3; 4 | 0; 0 | 4.9; 5.0 |
+
+With one copy a hand-over was accepted each 2 to 4 s (a try's time); with nine, five at one DAA score. The nine
+still collide, for the tool picks a copy by chance among those the node shows and the node shows a copy a
+waiting transaction has taken. `lib-copy --count 8`: 2,941 bytes and a storage mass of 66,247 for copies of 6
+KAS.
+
+**Not measured**: more users than copies for minutes on end; offers at one moment. **Not built**: asking the
+node which copies a waiting transaction spends, before picking one.
 
 ### 15.21 What an output under an id holds, and the chain's room (on paper, 30 November 2026; the founder's decision is open; read by no reviewer)
 
