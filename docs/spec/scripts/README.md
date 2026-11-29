@@ -49,6 +49,11 @@ artifact did.
 - `KpfTStepLiq` opens an account of 138 bytes: the form before the covered account. With the
   position family out of the library, what still reaches it (and `KpfTTake`, `KpfTKind`) is to
   be looked at.
+- A state held as a type. The scripts open a state by byte offsets written by hand (`.slice(`,
+  about 2,000 places, and no `struct`). The compiler in use has a typed state (`struct`,
+  `validateOutputStateWithTemplate`, `readInputStateWithTemplate`), which the chess example of
+  the SilverScript repository (`silverscript-lang/tests/apps/chess/`) is written in. To try on
+  one script first and measure the size. Every artifact changes with it.
 
 **For a reviewer**: the paragraphs the readers were not sure of are labelled neutrally and say
 what the old comment said. Among them: the classes of a claim in the scripts of a called shard
