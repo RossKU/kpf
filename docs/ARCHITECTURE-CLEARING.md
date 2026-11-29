@@ -2717,8 +2717,10 @@ still collide, for the tool picks a copy by chance among those the node shows an
 waiting transaction has taken. `lib-copy --count 8`: 2,941 bytes and a storage mass of 66,247 for copies of 6
 KAS.
 
-**Not measured**: more users than copies for minutes on end; offers at one moment. **Not built**: asking the
-node which copies a waiting transaction spends, before picking one.
+**Not measured**: more users than copies for minutes on end; offers at one moment. **Built after that run, on no
+node yet**: before it picks a copy (or an anchor) the tool asks the node which of them a transaction waiting
+there spends (`getMempoolEntriesByAddresses`, as KOB's wallet does), and leaves those to their spenders where
+another is free; the pick is by the clock and by the process. A node that does not answer leaves it as it was.
 
 ### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; on no node yet)
 

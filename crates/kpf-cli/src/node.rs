@@ -153,6 +153,27 @@ impl<T: Transport> Node<T> {
         Ok(out)
     }
 
+    /// The outpoints ("txid:index") that transactions waiting at the node spend from `addresses`. The node's list
+    /// of unspent outputs shows such an output until its spender is in a block, and a second transaction that
+    /// spends it is refused (live run 28: commands that picked the same copy of a script). What the answer does
+    /// not show in the form read here is no outpoint.
+    pub fn waiting_spends(&mut self, addresses: &[String]) -> Result<std::collections::HashSet<String>, String> {
+        let p = self.t.call("getMempoolEntriesByAddresses", json!({ "addresses": addresses, "includeOrphanPool": true, "filterTransactionPool": false }))?;
+        let mut out = std::collections::HashSet::new();
+        for e in p.get("entries").and_then(Value::as_array).into_iter().flatten() {
+            for s in e.get("sending").and_then(Value::as_array).into_iter().flatten() {
+                for i in s.pointer("/transaction/inputs").and_then(Value::as_array).into_iter().flatten() {
+                    let id = i.pointer("/previousOutpoint/transactionId").and_then(Value::as_str);
+                    let ix = i.pointer("/previousOutpoint/index").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
+                    if let (Some(id), Some(ix)) = (id, ix) {
+                        out.insert(format!("{id}:{ix}"));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The virtual DAA score and the sink (the chain's newest block), after the check of the network.
     pub fn dag(&mut self) -> Result<(u64, String), String> {
         let p = self.t.call("getBlockDagInfo", json!({}))?;
@@ -314,6 +335,23 @@ mod tests {
             let e = Node::new(m).check_network().unwrap_err();
             assert!(e.contains("testnet-only"), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn the_outpoints_waiting_transactions_spend_are_read_from_the_mempool() {
+        let mut m = Mock::default();
+        m.answers.insert(
+            "getMempoolEntriesByAddresses".into(),
+            json!({"entries": [{"address": "kaspatest:x", "receiving": [], "sending": [
+                {"fee": 1, "isOrphan": false, "transaction": {"inputs": [{"previousOutpoint": {"transactionId": "ab".repeat(32), "index": 3}}, {"previousOutpoint": {"transactionId": "cd".repeat(32), "index": "0"}}]}},
+                {"transaction": {"inputs": [{"previousOutpoint": {"index": 1}}]}}]}]}),
+        );
+        let mut n = Node::new(m);
+        let got = n.waiting_spends(&["kaspatest:x".to_string()]).unwrap();
+        assert_eq!(got, [format!("{}:3", "ab".repeat(32)), format!("{}:0", "cd".repeat(32))].into_iter().collect());
+        let mut none = Node::new(Mock::default());
+        none.t.answers.insert("getMempoolEntriesByAddresses".into(), json!({}));
+        assert!(none.waiting_spends(&["kaspatest:x".to_string()]).unwrap().is_empty());
     }
 
     #[test]

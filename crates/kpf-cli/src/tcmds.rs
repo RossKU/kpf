@@ -96,11 +96,24 @@ pub(crate) fn script_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut
 /// by the clock (two users that look at the same moment seldom take the same one; whoever loses asks again).
 pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], what: &str, flag: &str) -> R<ObjFile> {
     let Some(n) = node else { return Err(format!("give --{flag} FILE, or --node URL to find a {what} there")) };
-    let list: Vec<_> = n.utxos(&[p2sh_address(&redeem, net)])?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*id)).collect();
+    let at = p2sh_address(&redeem, net);
+    let mut list: Vec<_> = n.utxos(&[at.clone()])?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*id)).collect();
+    // (The node lists an output that a transaction waiting there spends until that is in a block: such a one is
+    // left to its spender where another is free. Docs 15.20, live run 28: eight commands at one moment picked
+    // three copies twice. A node that does not answer this leaves the list as it is.)
+    if list.len() > 1 {
+        if let Ok(taken) = n.waiting_spends(&[at]) {
+            let free: Vec<_> = list.iter().filter(|u| !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))).cloned().collect();
+            if !free.is_empty() {
+                list = free;
+            }
+        }
+    }
     if list.is_empty() {
         return Err(format!("no {what} under the id {} is at the node this moment (each is in a transaction not yet in a block, or none was made): ask again", to_hex(id)));
     }
-    let pick = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0) % list.len();
+    // (By the clock and by the process: commands started in the same instant differ in the second.)
+    let pick = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0) ^ (std::process::id() as usize).wrapping_mul(2_654_435_761)) % list.len();
     let u = &list[pick];
     Ok(ObjFile { op: u.op, amount: u.amount, daa: Some(u.daa), covenant_id: Hash::from_bytes(*id), redeem })
 }
