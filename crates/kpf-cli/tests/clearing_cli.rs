@@ -491,6 +491,8 @@ fn tokens_enter_an_account_and_leave_by_a_ticket_at_the_command_line() {
 mod audit_t20;
 #[path = "review_t22_exec.rs"]
 mod review_t22;
+#[path = "review_t22b.rs"]
+mod review_t22b;
 
 struct H {
     dir: PathBuf,

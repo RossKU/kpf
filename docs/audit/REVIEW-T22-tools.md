@@ -25,6 +25,25 @@ where the finding is closed; the loop's own test has the rest
 | A9 | Low | the cut of the position family took four tests that are not of it out of the default build: `t1b_fixed_lib_check_refuses_what_is_not_a_library`, `t1b_b2_registry_check_takes_only_a_genesis_of_anchors_of_one_library`, and the refusals of `sign_apart` (`t1b_r14_...`, `t1b_fixed_f19_...`) | read | **open**: to be written over an account |
 | A10 | Low | the chart page set a row of `trades.json` as markup, read `?dir=` of any site, and loaded its library without a hash; two candles of one time (a clock set back) stop the drawing | read | rows are text; a folder of the page's own site; the library is held to its hash; times that rise |
 
+## The second round (the fixes, and what was added after the first)
+
+Another reviewer, over the commits of the fixes, of `note-write --stated`, and of the loop's watch over a
+statement's price (`--watch-bps`, `--do dispute`: added after live run 25, where the loop applied a leaving stated
+5 % off). Tests: `crates/kpf-cli/tests/review_t22b.rs`, four, turned round by the author. Nothing high. A1, A2, A7
+and A8 closed as they stand; the others closed with what follows.
+
+| | Severity | What | How it was shown | Fix |
+|---|---|---|---|---|
+| B1 | Medium | the watch disputed a statement that stood again (answered right, or its dispute dismissed), once a round, and the step the loop itself had stated a round before where the price had moved: a bond lost each time | a test | a statement that stands again and the funder's own are not watched. What stays: the round's price is its Executor's, of now; where it is further than `--watch-bps` and the tolerance from the committee's of the statement's time, a right statement is disputed and the bond lost. `--watch-bps` is how far the Executor trusts its feed |
+| B2 | Medium | the dispute was sent with 30 DAA left before the last time to dispute, and takes three to five seconds to build: landed after it, it is dismissed and loses its bond | read | 100 DAA are kept |
+| B3 | Medium | with no price in a round (a feed that stopped) or no `--market` the watch was not there, and nothing said so | a test | a round that was to have a price and has none applies no watched statement; `dispute` is refused without a market and a price |
+| B4 | Medium | an entry's statement says the prices of the legs its account has, and was not watched | read | watched as the others are |
+| B5 | Low | the house began on the coins the round's take had just spent | read | three seconds after a take, as after each act |
+| B6 | Low | on Windows the feed's file is not replaced while a reader has it open, and the feed ended | a script | tried again; the next reading writes it |
+| B7 | Low | a fill that leaves a bid under its least was no trade since A4 (the bid's output is no object to go on with) | a test | a trade is of every state an output has; a file only of one that holds its least |
+| B8 | Low | an account passed to another key of its user's and its offer ended in one transaction reads as a take | read | **as it is**: a trade between two keys of one user is a trade on any board |
+| | | A3: with a lateness of 40 DAA or less an entry in one command is refused nearly always (30 are kept to land) | read | as meant: such a shard's entries say `--t0` |
+
 ## What held
 
 - `in_time`, `last_dispute`, a statement applied at `landed + age + 2` and the lapse's passing over, against

@@ -213,14 +213,14 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
         if under != Some(*rid) && !(matches!(obj, AObj::Vault(_)) && under.is_some()) {
             continue;
         }
-        if (tx.outputs[i].value as i64) < obj.least_value() {
-            continue;
-        }
+        // (An output under its least is no object to go on with, and no file is written of it; it is still what
+        // the transaction made: a bid whose last units are filled may hold less. Review T22, B7.)
+        let whole = (tx.outputs[i].value as i64) >= obj.least_value();
         used.push(i);
-        made.push((i, obj));
+        made.push((i, obj, whole));
     }
     // (A trade: an offer taken or a bid filled, said of the objects the transaction spent and of those it made.)
-    let objs: Vec<AObj> = made.iter().map(|(_, o)| o.clone()).collect();
+    let objs: Vec<AObj> = made.iter().map(|(_, o, _)| o.clone()).collect();
     if let Some((market, price, units, scale, side, kind)) = trade_of(&gone, &objs) {
         use std::io::Write;
         let line = serde_json::json!({ "daa": daa, "txid": id.to_string(), "market": market, "price": price.to_string(), "units": units, "scale": scale, "side": side, "kind": kind });
@@ -228,7 +228,10 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
         writeln!(f, "{line}").map_err(e)?;
         lines.push(format!("trade: {side} {} unit(s) at {} KAS a unit ({kind})", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(price)));
     }
-    for (i, obj) in made {
+    for (i, obj, whole) in made {
+        if !whole {
+            continue;
+        }
         let mut v = file_of(id, daa, tx, i, pinned::kit().object(lib, &obj.hash()), net);
         v["kind"] = Value::from(obj.kind());
         v["clearing"] = Value::from(to_hex(&obj.encode()));
@@ -404,20 +407,30 @@ fn shard_sid(p: &str) -> Option<[u8; 32]> {
     read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None })
 }
 
-/// The point to dispute of a statement on a covered account of futures legs of the market `m`, for whoever knows
-/// the committee's price to be within `w_bps` of `p` (the round's): the price of the first row that is outside
-/// the tolerance of every price in that reach. `None`: no row is, or the statement is not on such an account.
-/// Live run 25: the loop applied a leaving stated 5 % from its own price, and its shard paid for it.
+/// The account a watched statement is on: a covered account, or one an entry marked, whose legs are futures legs of
+/// the market `m`, every one. Each row of such a statement says the price of a leg, held to the committee's.
+fn watched<'a>(on: &'a Host, m: &[u8; 32]) -> Option<&'a Account> {
+    let x = match on {
+        Host::Account(x) if x.shard.is_some() => x,
+        Host::Marked(k) => &k.0,
+        _ => return None,
+    };
+    (!x.legs.is_empty() && x.legs.iter().all(|g| g.market == *m && (g.dir == kpf_protocol::state::LONG || g.dir == kpf_protocol::state::SHORT))).then_some(x)
+}
+
+/// The point to dispute of a watched statement (`watched`), for whoever knows the committee's price to be within
+/// `w_bps` of `p` (the round's): the price of the first row that is outside the tolerance of every price in that
+/// reach. `None`: no row is, or the statement is not a watched one. Live run 25: the loop applied a leaving stated
+/// 5 % from its own price, and its shard paid for it.
 fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option<i64> {
-    let Host::Account(x) = on else { return None };
-    x.shard?;
-    if x.legs.is_empty() || x.legs.iter().any(|g| g.market != *m || (g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT)) {
-        return None;
-    }
-    let s = kpf_protocol::covered::CSaid::read(said)?;
+    let x = watched(on, m)?;
+    let rows = match on {
+        Host::Marked(_) => kpf_protocol::covered::CEnterSaid::read(said)?.rows,
+        _ => kpf_protocol::covered::CSaid::read(said)?.rows,
+    };
     let (lo, hi) = (p - p / 10_000 * w_bps, p + p / 10_000 * w_bps);
     x.legs.iter().enumerate().find_map(|(i, l)| {
-        let a = s.rows.get(i)?.a;
+        let a = rows.get(i)?.a;
         ((a < lo || a > hi) && !kpf_protocol::thin::price_right_at(l, a, lo, x.t.g_bps) && !kpf_protocol::thin::price_right_at(l, a, hi, x.t.g_bps)).then_some(2 * i as i64 + 2)
     })
 }
@@ -487,6 +500,9 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     }
     let bond_max = if a.has("bond-max") { price(a, "bond-max")? } else { i64::MAX };
     let watch_bps = int_or(a, "watch-bps", 200)?;
+    // (Whose the round's statements are: the funder's own are not watched. And whether a price was to be had.)
+    let me = funding(a, net, &mut node).ok().map(|f| f.0);
+    let priced = a.has("price") || a.has("price-file");
     // (The statements first: a dispute has its time, and the acts before it take theirs.)
     files.sort_by_key(|(_, l)| !matches!(l.obj, AObj::Stated { .. }));
     for (path, l) in &files {
@@ -502,18 +518,28 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 // (A statement whose price is beyond `--watch-bps` of the round's, whatever the committee's is
                 // within that reach: this loop does not apply it, and with `dispute` disputes its price while a
                 // dispute still lands in time. Live run 25.)
+                // (Not watched: the funder's own statement, and one that stands again, which was answered right or
+                // whose dispute came late: to dispute it once more is to lose a bond a round. Review T22, B1.)
+                let watch = watch_bps > 0 && me != Some(st.claimer) && st.late < kpf_protocol::thin::LATE_AGAIN;
                 let off = match (&m, &p_now) {
-                    (Some(m), Some((_, p))) if watch_bps > 0 => off_price(on, said, &m.id(), *p, watch_bps),
+                    (Some(m), Some((_, p))) if watch => off_price(on, said, &m.id(), *p, watch_bps),
                     _ => None,
                 };
+                // (A round that was to have a price and has none applies no watched statement: B3.)
+                let blind = watch && priced && p_now.is_none() && m.as_ref().is_some_and(|m| watched(on, &m.id()).is_some());
+                let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
                 if !st.in_time(landed as u64) {
                     if !wanted.contains(&"late") { continue }
                     copy(&mut b, "KpfTChangeLate");
                     ("stated-late", late_cmd(&b))
+                } else if blind {
+                    println!("keep: {name} is not applied by this loop: the round has no price to hold it to");
+                    continue;
                 } else if let Some(point) = off {
-                    let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
                     let at = if a.has("now") { now } else { daa_now(&mut node).unwrap_or(i64::MAX) };
-                    if !wanted.contains(&"dispute") || at.saturating_add(30) > st.last_dispute() || st.bond > bond_max {
+                    // (A hundred DAA are kept for the dispute to be built and to land: one that lands after the
+                    // last time to dispute is dismissed, and its bond lost. B2.)
+                    if !wanted.contains(&"dispute") || at.saturating_add(100) > st.last_dispute() || st.bond > bond_max {
                         println!("keep: {name} states a price more than {watch_bps} basis points from the round's: this loop does not apply it (`stated-dispute --point {point}` while it can be disputed)");
                         continue;
                     }
@@ -621,6 +647,9 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     }
     if (wanted.contains(&"liq") || wanted.contains(&"dispute")) && !a.has("bond-max") {
         return Err("REFUSED: --bond-max KAS is required with `liq` and with `dispute`: the most the bond of a step or of a dispute is. A step stated at a wrong price loses its bond, as a dispute answered right does, and no script holds an Executor to anything (docs 15.17)".into());
+    }
+    if wanted.contains(&"dispute") && !(a.has("market") && (a.has("price") || a.has("price-file"))) {
+        return Err("REFUSED: `dispute` is of the statements on accounts of a market, held to a price: --market FILE and --price KAS (or --price-file FILE)".into());
     }
     a.need("shard").map_err(|_| "--shard FILE is required: a file of the shard this Executor serves (the folder has every shard of the registry)".to_string())?;
     let every = int_or(a, "every", 10)?.max(10) as u64;
@@ -1167,7 +1196,12 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
         match tb::offer_take(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }) {
             Ok((b, next)) => {
                 println!("TAKEN: the account {name} for {} KAS, which leaves {} KAS at this price", fmt_kas(o.price as i128), fmt_kas(left));
-                return adone(a, "exec-offers", &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"]);
+                let r = adone(a, "exec-offers", &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"]);
+                // (The funder's coins are spent a moment: what a loop does next has them once the node lists them.)
+                if r.is_ok() && a.has("submit") && a.has("node") {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                }
+                return r;
             }
             Err(x) => println!("offer of the account {name}: not taken: {x}"),
         }

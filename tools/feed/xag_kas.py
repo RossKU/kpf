@@ -67,7 +67,13 @@ def write(out, r):
         tmp = os.path.join(out, name + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             fill(f)
-        os.replace(tmp, os.path.join(out, name))
+        for _ in range(10):  # a reader that has the file open a moment holds it (Windows)
+            try:
+                os.replace(tmp, os.path.join(out, name))
+                return
+            except OSError:
+                time.sleep(0.2)
+        print(f"{name}: not put in place (held by a reader): the next reading writes it", file=sys.stderr)
 
     put("oracle.json", lambda f: json.dump([{"t": x["t"], "p": f'{x["p"]:.8f}'.rstrip("0").rstrip(".")} for x in rows[-5000:]], f))
     put("price.txt", lambda f: f.write(f'{r["p"]:.8f}'.rstrip("0").rstrip(".") + "\n"))

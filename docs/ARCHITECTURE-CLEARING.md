@@ -2360,8 +2360,12 @@ applied a leaving stated 5 % off, and its shard paid 1.4 KAS): on an account of 
 a row's price that is outside the tolerance of every price within `--watch-bps` of the round's (200: the round's
 price is its Executor's own, not the committee's of the statement's time, and this is how far it trusts it) is not
 applied by this loop, whatever its age, and with `dispute` that price is disputed while a dispute lands by the
-last time to dispute (a bond of no more than `--bond-max`; the statements are a round's first acts). Nobody
-answering, the loop lapses its own dispute, at the claimer's cost (14.1). An entry's statement is not watched.
+last time to dispute, 100 DAA kept (a bond of no more than `--bond-max`; the statements are a round's first
+acts). Nobody answering, the loop lapses its own dispute, at the claimer's cost (14.1). An entry's statement is
+watched as a leaving's is. Not watched: the funder's own statement, and one that stands again (it was answered
+right, or its dispute came late). A round that was to have a price and has none applies no watched statement.
+What stays the Executor's risk: its price is of now and its own; where that is further than `--watch-bps` and the
+tolerance from the committee's of the statement's time, it disputes a right statement and loses the bond.
 **Not done by the loop**: answering a dispute (a member's signature). `--take-max` is asked only of a round that
 takes, and `--bond-max` (the most a step's bond is) of one that steps. A price read from a file is a number above
 zero written no more than `--price-age` seconds ago (120): a feed that stopped says nothing of the price now. With no node: `--now DAA` and `--scripts DIR`
@@ -2393,6 +2397,10 @@ tests of them are turned round by the author).
 | A8 | Medium | the coin a funder sent itself was looked for as its largest: with two coins alike it was never seen | the first coin is the freshest |
 | A9 | Low | four tests that are not of the position family run only in the build with `legacy` (`lib_check`, `registry_check`, two of `sign_apart`) | **open**: to be written over an account |
 | A10 | Low | the chart page drew a file's text as markup, and read a folder of any site | text alone; a folder of its own site; the library held to its hash |
+
+A second round, by another reviewer, over the fixes and the loop's watch (below): nothing high; four medium, all
+of the watch, closed (B1 to B4 of the report: a statement that stands again and the loop's own are not disputed;
+100 DAA kept for a dispute to land; no price, no watched statement applied; an entry watched).
 
 Live run 25 (`docs/LIVE-25.md`): an option ended at the committee's price of its day, on a node. A price of an
 account's statement could not be answered: the note's command took a position alone (`note-write --stated`
