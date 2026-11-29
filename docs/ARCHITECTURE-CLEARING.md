@@ -2717,10 +2717,18 @@ still collide, for the tool picks a copy by chance among those the node shows an
 waiting transaction has taken. `lib-copy --count 8`: 2,941 bytes and a storage mass of 66,247 for copies of 6
 KAS.
 
-**Not measured**: more users than copies for minutes on end; offers at one moment. **Built after that run, on no
-node yet**: before it picks a copy (or an anchor) the tool asks the node which of them a transaction waiting
-there spends (`getMempoolEntriesByAddresses`, as KOB's wallet does), and leaves those to their spenders where
-another is free; the pick is by the clock and by the process. A node that does not answer leaves it as it was.
+**A sample of the rate (live run 30, `docs/LIVE-30.md`; the shared testnet was not filled).** Where commands
+that start together meet at one copy, one is accepted each 3.0 to 3.4 s, the tool's round: 0.3 a second a copy
+through the tool, against the 10 a copy turns. Eight accounts over eight copies: 19 of 21 hand-overs at the first
+try, none refused; four offers at one moment over four copies: three at the first try. Before it picks a copy (or
+an anchor) the tool asks the node which of them a transaction waiting there spends
+(`getMempoolEntriesByAddresses`, as KOB's wallet does) and leaves those to their spenders where another is free;
+the pick is by the clock and by the process; a node that does not answer leaves it as it was (built after run
+28; seen in 10 of 45 commands of run 30, all in a second round: commands started at one moment find nothing
+waiting yet). **And one account moves at will once in a
+lateness (10 s; 15.10): the tool's path does about the lesser of accounts / 10 s and 0.3 x copies a second.**
+A command alone takes 4.3 to 4.6 s on the driver's machine. Not measured: 0.3 x copies above one copy; more
+than eight at one moment; minutes on end.
 
 ### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; a leaving, an offer and a late statement on a node in live run 29; a mark and a point nobody answers on no node)
 
@@ -2840,7 +2848,8 @@ A leaving of an account of 30 KAS cost its user 0.011164 KAS, the network's fee 
 copy: the bond of 3 came back at the settlement and the 5 KAS at the note's application, 53 s after the
 statement landed. A leaving that landed out of its time lost the bond of 3 and had the 5 back. What weighs now
 is the payer's own small plain outputs: a buy funded from several small coins carried three fillers of 1 KAS,
-30,000 of its 30,318. The fillers and the change now share what is left in equal parts (built after the run).
+30,000 of its 30,318. The fillers and the change now share what is left in equal parts (on a node in live run 30: a taking from
+four coins of 3 KAS weighed 16,945, from two of some 15 KAS 4,050).
 
 **Not in this form, at 0.2 KAS as today** (each alone still fits a block; two a block):
 

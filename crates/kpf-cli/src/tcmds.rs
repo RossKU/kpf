@@ -106,13 +106,13 @@ pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], 
             Ok(taken) => {
                 let free: Vec<_> = list.iter().filter(|u| !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))).cloned().collect();
                 if !free.is_empty() && free.len() < list.len() {
-                    println!("{} of the {} {what}s at the node are spent by transactions waiting there: one of the others is taken", list.len() - free.len(), list.len());
+                    println!("{} of the {} at the node ({what}) are spent by transactions waiting there: one of the others is taken", list.len() - free.len(), list.len());
                 }
                 if !free.is_empty() {
                     list = free;
                 }
             }
-            Err(x) => println!("note: the node does not say which {what}s a waiting transaction spends ({x}): one is picked among all {}", list.len()),
+            Err(x) => println!("note: the node does not say which of the {} at it ({what}) a waiting transaction spends ({x}): one is picked among all", list.len()),
         }
     }
     if list.is_empty() {
