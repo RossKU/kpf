@@ -102,11 +102,17 @@ pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], 
     // left to its spender where another is free. Docs 15.20, live run 28: eight commands at one moment picked
     // three copies twice. A node that does not answer this leaves the list as it is.)
     if list.len() > 1 {
-        if let Ok(taken) = n.waiting_spends(&[at]) {
-            let free: Vec<_> = list.iter().filter(|u| !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))).cloned().collect();
-            if !free.is_empty() {
-                list = free;
+        match n.waiting_spends(&[at]) {
+            Ok(taken) => {
+                let free: Vec<_> = list.iter().filter(|u| !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))).cloned().collect();
+                if !free.is_empty() && free.len() < list.len() {
+                    println!("{} of the {} {what}s at the node are spent by transactions waiting there: one of the others is taken", list.len() - free.len(), list.len());
+                }
+                if !free.is_empty() {
+                    list = free;
+                }
             }
+            Err(x) => println!("note: the node does not say which {what}s a waiting transaction spends ({x}): one is picked among all {}", list.len()),
         }
     }
     if list.is_empty() {
