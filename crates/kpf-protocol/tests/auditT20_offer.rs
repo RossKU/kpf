@@ -576,3 +576,30 @@ fn docs_15_21_an_offers_note_holds_what_its_user_puts_there_and_the_taker_pays_i
     assert!(account_offer_holding(&w.lib, &a1, &script, 7 * KAS1, NOTE_MIN - 1, w.payer(&w.f, &ff)).is_err());
 }
 
+/// Live run 29. A taking paid from several coins carries fillers (the payer's own plain outputs, written so that
+/// the payment stands at the place the script reads it at): they and the change share what is left in equal
+/// parts, the least that sum can weigh (a plain output weighs 10^12 over its value of a block's 500,000). The
+/// run's buy carried three fillers of 1 KAS: 30,000 of its 30,318.
+#[test]
+fn live29_the_fillers_and_the_change_share_what_is_left_in_equal_parts() {
+    let w = world();
+    let base = seeded(&w);
+    let l1 = fleg(&w, 0, 10, LONG, P10);
+    let shard = live(&base, base.s.booked(&l1).unwrap());
+    let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
+    let script = w.script("KpfTOffer");
+    let ff = [fund(xk(&w.f), 36)];
+    let (b, offered, offer) = account_offer(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let sg = signed("an account offered", &b, &w.keys);
+    let landed = a1.daa + 10;
+    let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
+    let coins: Vec<KeyUtxo> = (38..42).map(|n| KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), n) }).collect();
+    let (take, _) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &coins)).unwrap();
+    let fill: Vec<u64> = (0..take.tx.outputs.len()).filter(|k| take.output_labels[*k] == "filler").map(|k| take.tx.outputs[k].value).collect();
+    let change = take.tx.outputs[take.change.unwrap()].value;
+    assert!(!fill.is_empty() && fill.iter().all(|v| *v == fill[0]) && change >= fill[0] && change - fill[0] <= fill.len() as u64, "the fillers {fill:?} and the change {change}");
+    let sg = signed("the account taken, paid from four coins", &take, &w.keys);
+    let after: Vec<u64> = (0..sg.tx.outputs.len()).filter(|k| take.output_labels[*k] == "filler").map(|k| sg.tx.outputs[k].value).collect();
+    assert!(after.iter().all(|v| *v == after[0]) && sg.tx.outputs[take.change.unwrap()].value >= after[0], "and so with the fee paid: {after:?}");
+}
+

@@ -536,17 +536,29 @@ impl OBuilt {
         Ok(())
     }
 
+    /// The change, at the fee given. The fillers (plain outputs at the change's own key, written only so that a
+    /// payment stands at the place its script reads it at) share what is left with the change in equal parts: a
+    /// plain output weighs 10^12 over its value of a block's 500,000, and equal parts are the least that sum can
+    /// weigh. Live run 29: a buy with three fillers of 1 KAS weighed 30,318, 30,000 of it theirs.
     fn set_change(&mut self, fee: u64) -> Result<()> {
         let Some(c) = self.change else { return Ok(()) };
+        let fill: Vec<usize> = (0..self.tx.outputs.len())
+            .filter(|k| *k != c && self.output_labels.get(*k).is_some_and(|l| l == "filler") &&self.tx.outputs[*k].covenant.is_none() && self.tx.outputs[*k].script_public_key == self.tx.outputs[c].script_public_key)
+            .collect();
         let have: u128 = self.entries.iter().map(|e| e.amount as u128).sum();
-        let others: u128 = self.tx.outputs.iter().enumerate().filter(|(k, _)| Some(*k) != self.change).map(|(_, o)| o.value as u128).sum();
+        let others: u128 = self.tx.outputs.iter().enumerate().filter(|(k, _)| *k != c && !fill.contains(k)).map(|(_, o)| o.value as u128).sum();
         let need = others + fee as u128;
         if have < need {
             return Err(Error::Insufficient { need: need.min(u64::MAX as u128) as u64, have: have.min(u64::MAX as u128) as u64 });
         }
-        let v = (have - need) as u64;
-        if v < DUST_OUTPUT_MIN {
-            return invalid(format!("the funding leaves {v} sompi of change; a plain output needs at least {DUST_OUTPUT_MIN}. Add funding."));
+        let left = have - need;
+        let each = (left / (fill.len() as u128 + 1)).min(u64::MAX as u128) as u64;
+        let v = (left - each as u128 * fill.len() as u128).min(u64::MAX as u128) as u64;
+        if v < DUST_OUTPUT_MIN || each < DUST_OUTPUT_MIN {
+            return invalid(format!("the funding leaves {left} sompi for the change and {} filler(s); a plain output needs at least {DUST_OUTPUT_MIN}. Add funding.", fill.len()));
+        }
+        for k in &fill {
+            self.tx.outputs[*k].value = each;
         }
         self.tx.outputs[c].value = v;
         Ok(())

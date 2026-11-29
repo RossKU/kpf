@@ -33,9 +33,10 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   acct-open        --shard FILE --a KEY --b OWNER-KEY --a-margin KAS --seed FILE --market1 M.json --registry R-tx.json
                    an account with no leg, holding the user's coins (5 KAS at the least)
   acct-add | acct-take   --account FILE --amount KAS [--keep KAS --prices FILE]   coins in; coins out (stated)
-  acct-enter       --account FILE --shard FILE --market M.json --dir long|short --units N --price KAS
-                   [--fee-bps N | --fee-a-unit KAS]   a leg enters (stated, then the shard applies it); the fee is a
-                   holding fee a day, off what the leg gains (docs 15.19). Options: --kind --day --strike --premium
+  acct-enter       --account FILE --shard FILE --seed FILE --market M.json --dir long|short --units N --price KAS
+                   --key SHARD-OWNER-KEY [--more KAS] [--fee-bps N | --fee-a-unit KAS]   a leg enters (stated with
+                   the shard's owner's signature too, then the shard applies it); the fee is a holding fee a day,
+                   off what the leg gains (docs 15.19). Options: --kind --day --strike --premium
   acct-leave       --account FILE --leg N --prices FILE [--t0 DAA]   a leg leaves at a price (stated; anyone may
                    dispute it within the dispute period). acct-mark, acct-split, acct-liq, acct-end likewise
   acct-pass        --account FILE --to KEY [--paid KAS]   the account to another key, at once, both signing
@@ -43,10 +44,11 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   acct-offer       --account FILE --price KAS | --unit-price KAS [--note-coins 5]   the account offered on the board
   offer-take | offer-off   --account FILE --offer FILE [--units N]   whoever pays takes it (or a part); its user ends it
   bid-open         --shard FILE --market M.json --way long|short --price KAS --units N --coins KAS (10 at the least)
+                   --anchor FILE | --registry R-tx.json --node URL
                    [--coins-a-unit KAS] [--floor-a-unit KAS] [--fee-max-a-unit KAS --fee-days N]   an order to buy
   bid-fill | bid-off   --account FILE --bid FILE [--units N]   an account (or a part) handed to the bid; its user ends it
   book             --dir DIR --shard FILE --market M.json [--price KAS | --price-file FILE | --feed]   the board
-  buy | sell       --dir DIR --shard FILE --market M.json --units N [--limit KAS] [--pay-max KAS] [--account FILE]
+  buy | sell       --dir DIR --shard FILE --market M.json --units N --limit KAS [--pay-max KAS] [--account FILE]
                    the best offers taken; an account handed to the best bids
   stated-settle | stated-dispute | stated-answer | stated-lapse | stated-late | stated-dismiss   --stated FILE
                    a statement applied after its dispute period; disputed (--point, --prices); answered; ended

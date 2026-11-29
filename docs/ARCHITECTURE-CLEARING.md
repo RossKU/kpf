@@ -2722,7 +2722,7 @@ node yet**: before it picks a copy (or an anchor) the tool asks the node which o
 there spends (`getMempoolEntriesByAddresses`, as KOB's wallet does), and leaves those to their spenders where
 another is free; the pick is by the clock and by the process. A node that does not answer leaves it as it was.
 
-### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; on no node yet)
+### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; a leaving, an offer and a late statement on a node in live run 29; a mark and a point nobody answers on no node)
 
 **The wall.** An output under a covenant id weighs 4 x 10^12 over its value in sompi (a plain one 10^12), of a
 block's 500,000, less what the inputs give back (KIP-9). It is the chain's price of a small output that stays.
@@ -2826,6 +2826,21 @@ disputer of a point nobody answered: refused). Its list of what no test asks, no
 and 13 shown unchanged one by one; a call's step that ends a standing leaving; the loop over a leaving at the
 command line; the options' and the called shard's scripts with the 5 KAS, each by its own assertion (they run
 with it in the tests of the notes that hold more than they say, and of an option's leaving).
+
+**On a node (live run 29, `docs/LIVE-29.md`).**
+
+| transaction | storage mass | before (live run 28) |
+|---|---|---|
+| a leaving applied, its note written | 16,651 (a note of 5.2 KAS) | 183,465 (0.23 KAS) |
+| an offer | 9,965 (a note of 5 KAS) | 201,557 (0.2 KAS) |
+| an account opened | 10,205 (an anchor of 5 KAS) | 42,209 (1 KAS) |
+| a registry of 8 anchors | 64,003 | 320,000 |
+
+A leaving of an account of 30 KAS cost its user 0.011164 KAS, the network's fee and the 0.002 of the script's
+copy: the bond of 3 came back at the settlement and the 5 KAS at the note's application, 53 s after the
+statement landed. A leaving that landed out of its time lost the bond of 3 and had the 5 back. What weighs now
+is the payer's own small plain outputs: a buy funded from several small coins carried three fillers of 1 KAS,
+30,000 of its 30,318. The fillers and the change now share what is left in equal parts (built after the run).
 
 **Not in this form, at 0.2 KAS as today** (each alone still fits a block; two a block):
 
