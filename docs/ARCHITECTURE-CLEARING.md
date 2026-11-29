@@ -2477,6 +2477,13 @@ the seconds between a user's reading and its statement's time. Nothing widens it
 will not carry that goes by the board, where no price is stated. No measure of a fast hour yet: the feed is left
 writing for one.
 
+**A round's own seconds, after the run.** Each of a round's two steps asked the node once a file of the folder:
+13 files, 26 questions, eight seconds. A folder is now asked in one question for every fifty files (`aload_dir`).
+On the node, the same folder, nothing sent: the take's step 1.7 s (4.9 before), the house's 2.7 s (5.5). With the
+reading of the chain as it was (3.3 s) a round with nothing to do is about 8 s of its own and 10 of waiting, where
+it was 14 and 10; a statement is seen by the house about 6 s into a round, where it was 12. Left: each step
+opens its own connection to the node (about a second each).
+
 Not measured: a loop with less than 10 s between rounds (a round's own 7 to 14 s are the limit of it: the last
 phase's); a busy hour of the feed, where a reach of 50 may dispute a right statement and lose a bond (the
 Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a dispute keeps to land (it took

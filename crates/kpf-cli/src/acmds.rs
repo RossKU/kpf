@@ -20,7 +20,7 @@ use kpf_protocol::books::{Books, Key};
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::XLeg;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
-use kpf_protocol::network::{p2pk_address, Network};
+use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive};
 use kpf_protocol::reserve::{Draw, Shard, SHARD_ROWS};
 use kpf_protocol::thin::{leg_bytes, ATake, Account, Pointed, Stated, TObj, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_TAKE, KIND_DRAW};
@@ -50,8 +50,58 @@ fn aload(a: &Args, flag: &str, node: &mut N, net: Network) -> R<ALoaded> {
 
 /// As `aload`, of the file at `path`.
 fn aload_at(path: &str, node: &mut N, net: Network) -> R<ALoaded> {
+    let (v, f) = afile(path)?;
+    aheld(path, &v, with_node_facts(f, node, net)?)
+}
+
+/// The file at `path` as it is written: its JSON and the object's output.
+fn afile(path: &str) -> R<(Value, ObjFile)> {
     let v = read_json(path)?;
-    let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let f = ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?;
+    Ok((v, f))
+}
+
+/// The files of the folder `dir` (`*.json`), each as `aload_at` gives it; one that is no object's file, or whose
+/// output the node does not list, is left out. With a node the outputs of all are asked in one question for every
+/// fifty files, where `aload_at` asks one a file: a round of the loop over a folder of 13 files asked 26 questions,
+/// and waited eight of its seconds for them (live run 27).
+fn aload_dir(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, ALoaded)>> {
+    let mut files = vec![];
+    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
+        let path = en.path();
+        if path.extension().and_then(|x| x.to_str()) == Some("json") {
+            let p = path.display().to_string();
+            if let Ok((v, f)) = afile(&p) {
+                files.push((p, v, f));
+            }
+        }
+    }
+    let listed = match node {
+        Some(n) => {
+            let mut at: Vec<String> = files.iter().map(|x| p2sh_address(&x.2.redeem, net)).collect();
+            at.sort();
+            at.dedup();
+            Some(n.utxos(&at)?)
+        }
+        None => None,
+    };
+    Ok(files
+        .into_iter()
+        .filter_map(|(p, v, mut f)| {
+            if let Some(list) = &listed {
+                let u = list.iter().find(|u| u.op == f.op)?;
+                f.amount = u.amount;
+                f.daa = Some(u.daa);
+                // (Whatever the file says: an output the node lists without a covenant id carries none.)
+                f.covenant_id = u.covenant_id.unwrap_or_default();
+            }
+            aheld(&p, &v, f).ok().map(|l| (p, l))
+        })
+        .collect())
+}
+
+/// The object of a file whose output's facts are in `f`: held to its script, and to the least its state says.
+fn aheld(path: &str, v: &Value, f: ObjFile) -> R<ALoaded> {
     let text = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or_else(|| format!("{path}: no `{k}`: not the file of an account, a shard, a note or a statement"));
     let obj = AObj::decode(&from_hex(text("clearing")?).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
     let lib = hex32(text("library")?).map_err(e)?;
@@ -488,17 +538,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
     let log = a.get("price-log").map(price_log).unwrap_or_default();
     let log_gap = int_or(a, "price-log-gap", 20)?;
-    let mut files = vec![];
-    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
-        let path = en.path();
-        if path.extension().and_then(|x| x.to_str()) == Some("json") {
-            if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
-                if under(ident, &l) {
-                    files.push((path.display().to_string(), l));
-                }
-            }
-        }
-    }
+    let mut files: Vec<(String, ALoaded)> = aload_dir(dir, &mut node, net)?.into_iter().filter(|(_, l)| under(ident, l)).collect();
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"]);
     // (With no node the copies of the scripts are files: `--scripts DIR`, a folder of them as a genesis writes them.)
     let copy = |b: &mut Args, name: &str| {
@@ -1171,17 +1211,7 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
         return Err("REFUSED: the shard is called, or a call is due on it at this price: an account under it is paid at a share (docs 15.1). Nothing is taken".into());
     }
     let dir = a.need("dir")?;
-    let mut loaded = vec![];
-    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
-        let path = en.path();
-        if path.extension().and_then(|x| x.to_str()) == Some("json") {
-            if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
-                if l.lib == ls.lib {
-                    loaded.push(l);
-                }
-            }
-        }
-    }
+    let loaded: Vec<ALoaded> = aload_dir(dir, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| l.lib == ls.lib).collect();
     // Each offer: the account it is of, what the account is worth here, and what taking it leaves.
     let mut found = vec![];
     for ol in &loaded {
@@ -1368,17 +1398,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     let m = cmarket_from(a.need("market")?)?.0;
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 };
     let tpl = kpf_protocol::covered::Bid::template(&shard.terms(), &leg);
-    let mut loaded = vec![];
-    for en in std::fs::read_dir(a.need("dir")?).map_err(e)?.flatten() {
-        let path = en.path();
-        if path.extension().and_then(|x| x.to_str()) == Some("json") {
-            if let Ok(l) = aload_at(&path.display().to_string(), &mut node, net) {
-                if under(&ls, &l) {
-                    loaded.push(l);
-                }
-            }
-        }
-    }
+    let loaded: Vec<ALoaded> = aload_dir(a.need("dir")?, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| under(&ls, l)).collect();
     // (side: true an ask. The price a unit, the units, and what taking it is.)
     let mut rows: Vec<(bool, i128, i64, String)> = vec![];
     let mut aside = vec![];
@@ -1581,18 +1601,7 @@ pub fn vault_pay_cmd(a: &Args) -> R<()> {
 
 /// The objects of the files of `dir` that stand under the id of the shard's file `ls`, in its library.
 fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<ALoaded>> {
-    let mut v = vec![];
-    for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
-        let path = en.path();
-        if path.extension().and_then(|x| x.to_str()) == Some("json") {
-            if let Ok(l) = aload_at(&path.display().to_string(), node, net) {
-                if under(ls, &l) {
-                    v.push(l);
-                }
-            }
-        }
-    }
-    Ok(v)
+    Ok(aload_dir(dir, node, net)?.into_iter().map(|x| x.1).filter(|l| under(ls, l)).collect())
 }
 
 /// `buy` and `sell`: an order of `--units` at the limit `--limit` (KAS a unit) against the board of the folder
