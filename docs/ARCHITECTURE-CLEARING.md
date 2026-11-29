@@ -2431,6 +2431,13 @@ index and no other, and a member's signed price is judged against it. Neither ve
 KAS for delivery: each of the four prices is a perpetual's, held to an index of its venue's own by its funding, and
 the definition says so. `book --feed FILE` prints the definition under the board (refused where the text is not
 the one the market hashes), with the tolerance; the chart page shows `feed.txt` where it lies beside the candles.
+**Open, before any market on mainnet**: whether a venue's terms let its prices be what a market is held to. A
+price is a fact, and its use is bound by the terms of who publishes it: some venues name "use as a benchmark" as
+a use that asks a licence (Coinbase's market data terms, CME's; the benchmarks of spot silver are licensed). No
+such clause was found for the two venues of this feed, and none was ruled out (29 November 2026, a search and no
+lawyer). The protocol names no index: who opens a market writes its definition, and each member reads the venues
+itself and signs a number of its own, so nothing of a venue's is passed on; that does not answer for the opener
+or the members.
 
 ### 15.18 Numbers to run it by (live run 27, testnet-10, 29 November 2026: `docs/LIVE-27.md`)
 
