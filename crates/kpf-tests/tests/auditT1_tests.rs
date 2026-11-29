@@ -630,7 +630,7 @@ const RELEASE: [&str; 6] = [
     "require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));",
 ];
 // (Review T5, docs 17.8b: 71, with `KpfTShardRow`, the answer of a row of a draw's or a call's trace.)
-const SCRIPTS: [&str; 90] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBid", "KpfTLegMerge", "KpfTSweep", "KpfTPay"];
+const SCRIPTS: [&str; 91] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBid", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay"];
 /// Round 30. The two services of the library are spent not to move an object named by `who` but to write or cite a
 /// price note: their first argument is not the 24 bytes of the places, and their "going on" is their own (a note
 /// writer writes two outputs under the id, a citation ties the counts). The who-based lints (A3's entry shape, R19's
@@ -764,7 +764,7 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
         // the fee and what is left of the disputer's bond after the two quarters.)
         // (Round 59: KpfTChangeLate a third time, where it keeps half the bond of a statement out of its time: the
         // going-on is written in the entry, and its `goesOn` is left in the source, called by nothing.)
-        assert_eq!(code.matches("ORACLE_FEE").count(), if collector { 0 } else if name == "KpfTPoint" { 4 } else if ["KpfTLiq", "KpfTKind", "KpfTChangeLate", "KpfTCTok", "KpfTDayIn"].contains(&name) { 3 } else { 2 }, "{name}: ORACLE_FEE is read where the copy goes on and nowhere else");
+        assert_eq!(code.matches("ORACLE_FEE").count(), if collector { 0 } else if name == "KpfTPoint" { 4 } else if ["KpfTLiq", "KpfTKind", "KpfTChangeLate", "KpfTCTok", "KpfTDayIn", "KpfTCopy"].contains(&name) { 3 } else { 2 }, "{name}: ORACLE_FEE is read where the copy goes on and nowhere else");
         // Where the four conditions live: the entry body, plus any `goesOn`/`ends` the entry calls.
         let func = |n: &str| -> Option<String> { code.split(&format!("function {n}()")).nth(1).map(|b| b.split("\n    }").next().unwrap().to_string()) };
         let ends_fn = code.split("function ends(").nth(1).map(|b| b.split("\n    }").next().unwrap().to_string());
@@ -786,6 +786,10 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
                 // (17.8j, D1: it writes the shard's note of the day, an output more: beside the committee's note,
                 // two inputs and three outputs; with none, one and two. The going-on is written in each entry.)
                 (blob.contains("require(OpCovInputCount(lib) == 2);") && blob.contains("require(OpCovOutputCount(lib) == 3);")) || (blob.contains("require(OpCovInputCount(lib) == 1);") && blob.contains("require(OpCovOutputCount(lib) == 2);"))
+            } else if name == "KpfTCopy" {
+                // (Docs 15.20: it writes k more copies of a script, 1 to 8: beside the copy it is of, two inputs
+                // and two and k outputs; of itself, one and one and k. The going-on is written in each entry.)
+                (blob.contains("require(OpCovInputCount(lib) == 2);") && blob.contains("require(OpCovOutputCount(lib) == 2 + k);")) || (blob.contains("require(OpCovInputCount(lib) == 1);") && blob.contains("require(OpCovOutputCount(lib) == 1 + k);"))
             } else {
                 blob.contains("require(OpCovOutputCount(lib) == OpCovInputCount(lib));")
             }
@@ -818,7 +822,10 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
             assert!(!body.contains("return"), "{name}: an entry that returns early");
             assert!(body.contains("require(version == 1);"), "{name}");
             // An object operation names the places; a service (a note written or cited) does not.
-            assert_eq!(body.starts_with(&format!("{}(byte[24] who, ", body.split('(').next().unwrap())), who_based, "{name}: who-based iff an object operation");
+            // (Docs 15.20: `KpfTCopy.copy` names the copy it writes more of by the places; `more`, of itself, names
+            // nothing.)
+            let named = if name == "KpfTCopy" { body.starts_with("copy(") } else { who_based };
+            assert_eq!(body.starts_with(&format!("{}(byte[24] who, ", body.split('(').next().unwrap())), named, "{name}: who-based iff an object operation");
         }
         assert_eq!(has_release, !collector, "{name}: every script that takes oracle fees lets go of them, and the two that collect have no way out");
         let _ = (who_based, KEEP_HALF);
@@ -851,7 +858,8 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
     // (15.14: 105 and 87 with `KpfTBid`'s three entries and its `release`.)
     // (15.14, a part: 107 with `KpfTOffer.part` and `KpfTBid.part`.)
     // (15.15: 108 and 88 with `KpfTLegMerge.merge` and its `release`.)
-    assert_eq!((entries, releases), (108, 88));
+    // (15.20: 110 and 89 with `KpfTCopy.copy`, `.more` and its `release`.)
+    assert_eq!((entries, releases), (110, 89));
     // Review T5. The new script is an answer of a point as `KpfTShardEnd` is: what the loop above holds of its one
     // entry (it goes on by `ends`, the copy kept with the fee and half a bond, the counts tied; `version == 1`;
     // named by `who`; `release` the six lines; ORACLE_FEE read twice). And, of the parts the loop reads only for

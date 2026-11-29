@@ -606,6 +606,39 @@ fn fee_pool_now(a: &Args, node: &mut N, net: Network, lib: &[u8; 32]) -> R<(Vec<
     Ok((copies, fee_pool))
 }
 
+/// `lib-copy --copy NAME [--count K]` (docs 15.20): K more copies of the script NAME of the library (one, where
+/// no count is said; eight a transaction at the most), each holding what the copy they are of holds, paid by the
+/// funder. Every operation spends a copy of its script and an output is spent once a block: the copies of a script
+/// are the operations of it one block takes. Of the copies at the node the one that holds least is copied. Anyone.
+pub fn lib_copy_cmd(a: &Args) -> R<()> {
+    only(a, &["lib", "lib-unchecked", "copy", "count"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let lib = lib_of(a)?;
+    let want = a.need("copy")?;
+    if !pinned::SCRIPTS.contains(&want) || pinned::COLLECTORS.contains(&want) {
+        return Err(format!("--copy {want}: a script of the library (the two that collect the oracle fees are not copied)"));
+    }
+    let k = crate::cmds::int_or(a, "count", 1)?;
+    if !(1..=tb::COPY_MANY as i64).contains(&k) {
+        return Err(format!("--count: one transaction writes 1 to {} copies; the command again writes more", tb::COPY_MANY));
+    }
+    let n = node.as_mut().ok_or("the copies are read at the node: give --node URL")?;
+    let list = n.utxos(&fee_pool_addrs(None, net))?;
+    let (copies, _) = fee_pool_among(&list, &lib, None);
+    let copier = copies.iter().find(|c| c.s == "KpfTCopy").ok_or("no copy of KpfTCopy is at the node this moment (each is in a transaction not yet in a block, or the library has none): ask again")?;
+    let of = copies.iter().filter(|c| c.s == want).min_by_key(|c| c.value).ok_or("no copy of that script is at the node this moment: ask again")?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let b = tb::lib_copy(&lib, copier, of, k as usize, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let live = copies.iter().filter(|c| c.s == want).count();
+    println!("{k} more cop{} of {want}, each holding {} KAS: {} at the node before, {} after", if k == 1 { "y" } else { "ies" }, fmt_kas(of.value as i128), live, live as i64 + k);
+    let mut made = vec![Made::Script(0, "KpfTCopy")];
+    if want != "KpfTCopy" {
+        made.push(Made::Script(1, of.s));
+    }
+    done(a, "lib-copy", &b, &keys, net, &mut node, &lib, &made)
+}
+
 /// `fee-sweep`: what gathered in a copy of a script of the library (the one that holds the most, or a copy of
 /// `--copy NAME`) moves to the library's fee pool; the sender keeps one part in twenty. Anyone.
 pub fn fee_sweep_cmd(a: &Args) -> R<()> {

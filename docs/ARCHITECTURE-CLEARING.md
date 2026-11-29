@@ -2618,6 +2618,94 @@ number; a bid filled whole and in part for the price less the fee; a call's step
 (`auditT3_legtime`). Not run by a test: the bid's refusal of a leg above its most (no builder writes one). The
 trades the indexer reads do not count a leg's fee in an offered account's price a unit.
 
+### 15.20 More copies of a script, written by whoever needs them (30 November 2026; built, at the engine; on no node yet)
+
+**Why.** Review 55 said it and it was set aside (N10, 15.5): every operation spends a copy of its script, and
+the copies cap the trades of a second. It is not a small thing: a user takes it that accounts which share no
+output wait for nothing of one another's. What holds, read in the scripts and in the node's sources:
+
+- An object asks one thing of the script beside it: that it carries the library's id (`KpfSlot`). There is no
+  operation without an input under that id.
+- A block takes no transaction that spends an output of another of the same block, and the node's mempool
+  gives a child to a block only once its parent has left in one. One output turns once a block: a copy serves
+  ten operations a second at the most, and blocks side by side add none.
+- A library's genesis writes 1 to 8 copies of every script alike, and no script writes one more: each asks for
+  as many outputs under the id as inputs. The engine does not ask that: an output carries an id where the
+  input that authorizes it does, any number of them. What a genesis locks grows with the square of its
+  outputs (an output under an id weighs 4 x 10^12 over its value against a block's 500,000).
+
+So a board's trades a second were a number chosen at a genesis and paid for at its square.
+
+**The form.** One script more in the library, `KpfTCopy`, and no other script changed.
+
+- `copy(who, n, at, k)`: nobody signs. The input at `who[0]` is under the library's id and runs its `release`,
+  as it does beside `KpfTSweep`. It is shown to be a script: the last `n` bytes of its signature script hash to
+  what it pays to, and begin as an operation's script begins (ten bytes: a state of eight, its version, which
+  is 1; an object's state is a hash of 32 bytes, or two: no object is copied). It goes on as it is, holding no
+  less. This script goes on with its fee. The `k` outputs from `at`, 1 to 8, each pay to what the copied input
+  pays to, under the library's id, and each hold at least what that input holds. Two inputs under the id, two
+  and `k` outputs.
+- `more(at, k)`: the same of this script itself: one input under the id, one and `k` outputs.
+
+**Why this is no way in.** The one output more has the script of an input under the id, and that input is
+shown to be an operation's script. By the same step from the genesis on, everything under the id is a script of
+the genesis, or an object one of them wrote as it writes it today (`KpfTDayIn`, `KpfTDay`, `KpfTNote`, each
+pinning what it writes). An object is not copied: a note twice would be a claim twice. `KpfTSweep` and
+`KpfTPay` have no `release`: they are not copied (nothing asks ten sweeps a second).
+
+**What a copy costs.** It holds what the copy it is of holds: no less than what the genesis gave each (a sweep
+leaves that in a copy, and nothing else takes value out of one). So the fees of the committee are held back by
+no thin copy; whoever writes it pays about that (6 KAS in the library of live run 23) and a transaction's fee.
+Nothing takes a copy away again: what it holds stays.
+
+**The tool.** `lib-copy --copy NAME --count K` (eight a transaction at the most; of the copies at the node the
+one that holds least is copied, since a copy costs what that one holds, fees not yet swept with it). A command of
+the board that found its script at the node, and whose transaction the node refuses for an output another
+spent, is run again with what is at the node then, three times at the most. `lib-status` counts the copies.
+Copies are written ahead of the need: where every copy of a script is taken every block, the command that
+writes more waits its turn as any other.
+
+**What it does not lift.**
+
+1. **A bid is one output**: one fill a block. A bidder that means to be filled fast stands several bids.
+2. **A shard is one output**: one entry a block. The entries are the owner's stock (15), not the board.
+3. **A registry's anchors**: a bid's opening spends one (1 to 64 at its genesis).
+4. **One trade a transaction**: a taking asks that the account and its note are the two inputs of their id.
+5. **An offered account is one output**, and its taker's coin another: one taking a block each.
+6. **A command sees a copy again only when the node lists it**: a copy turns less often than once a block.
+7. **The chain's own room, which is the nearer wall.** An output under an id weighs 4 x 10^12 over its value
+   in sompi, of a block's 500,000 (less what the inputs give back). In the transactions of live runs 23 to 27
+   (191 files, their storage mass as the node counted it; the median of each):
+
+   | transaction | storage mass | of them in a block, the whole chain |
+   |---|---|---|
+   | an offer (its note holds 0.2 KAS) | 202,000 | 2 |
+   | a statement applied that writes a note of 0.2 KAS | up to 237,000 | 2 |
+   | an account opened | 46,000 | 10 |
+   | an offered account taken | 21,000 | 24 |
+   | an entry stated | 6,300 | 80 |
+   | a leaving stated | 4,100 | 120 |
+
+   So the copies were not the first wall: what an output under an id holds is. Two offers a block is twenty a
+   second for every board on the chain, whatever the copies. What is to be done of it (the least an output
+   under an id holds) is 15.21, not this section.
+
+**Read on paper by one reviewer, before the script**: no way in found. From its findings: `k` copies a
+transaction; ten bytes compared, not two; a genesis whose copies hold less than its floor is refused by
+`lib_check`; the comments that said nothing is written under the id after the genesis (`KpfFeePool`, `KpfSlot`,
+`lib_check`, the `release` of 62 scripts); rows 5 to 7 above. Not done of them: a test of each entry that asks
+the counts `copy` asks (`KpfTDayIn.price` asks two inputs and three outputs and fails beside it only because
+its second input must pay to a day's note).
+
+**Built.** `KpfTCopy` (1,035 bytes; the library has 65 scripts), `thin_build::lib_copy`, `lib-copy`, the command
+again where a copy was taken. At the engine (`thin_fees`): three copies of a script whose copy gathered fees,
+eight, two of `KpfTCopy` itself; a copy a sompi short, or paying to another script, the copied copy left short,
+this script without its fee, a count told that is not the count written, each refused; the fee pool named where
+the copy is, refused, where another script's copy in the same place is taken; every script of the library
+begins with the ten bytes and no object does.
+
+**Not measured**: a board's trades a second on a node, with N copies and M users at once (the next live run).
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since

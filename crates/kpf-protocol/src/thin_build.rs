@@ -145,8 +145,12 @@ fn script_named(spk: &ScriptPublicKey) -> Option<&'static str> {
 /// script, takes every object of the library. This checks that the outputs under the id are all of one id and one
 /// authorizing input, that each pays to a pinned script, that every script of the family is among them, and that
 /// the id is the covenant id of exactly these outputs (so the transaction is the id's genesis and nothing else was
-/// written under it there). After its genesis a library cannot grow: each script asks for as many outputs under
-/// the id as inputs. One output may be the fee pool of the committee the payload names: it is spent only beside a script
+/// written under it there). After its genesis nothing is written under the id but by its scripts: a note of the
+/// form its writer pins, or more copies of a script by `KpfTCopy`, each paying to what a script of the library
+/// pays to (docs 15.20); every other entry asks for as many outputs under the id as inputs. Where the payload names
+/// a fee pool, no copy holds less than the floor it says: a copy is written holding what the copy it is of holds,
+/// and a thin one would keep the oracle fees back.
+/// One output may be the fee pool of the committee the payload names: it is spent only beside a script
 /// of the library that names it, and it names nothing itself (an object is moved by an input whose signature script
 /// begins with the 24 bytes of the places; a fee pool's begins with a number).
 pub fn lib_check(tx: &kaspa_consensus_core::tx::Transaction) -> Result<[u8; 32]> {
@@ -158,13 +162,17 @@ pub fn lib_check(tx: &kaspa_consensus_core::tx::Transaction) -> Result<[u8; 32]>
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut cites = 0;
-    let fee_pool = genesis_fee_pool(tx).map(|of| fee_pool_spk(&of));
+    let said = genesis_fee_pool(tx);
+    let fee_pool = said.as_ref().map(fee_pool_spk);
     let mut fee_pools = 0;
     for (i, o) in &bound {
         match script_named(&o.script_public_key) {
             Some(n) => {
                 seen.insert(n);
                 cites += (n == "KpfTCite") as usize;
+                if said.as_ref().is_some_and(|of| (o.value as i64) < of.floor) {
+                    return invalid(format!("output {i}, a copy of {n}, holds less than the floor the genesis says a sweep leaves in a copy: copies of it would keep the oracle fees back"));
+                }
             }
             None if fee_pool.as_ref() == Some(&o.script_public_key) && fee_pools == 0 => fee_pools = 1,
             None => return invalid(format!("REFUSED: output {i} under the library's id is not one of the family's scripts. Whoever can spend it can take every object of this library")),
@@ -1464,6 +1472,51 @@ pub fn sweep(lib: &[u8; 32], fee_pool: &FeePool, script: &LibScript, copy: &LibS
     d.out(fee_pool.s.floor as u64, script_spk(copy.s)?, Some((2, lid)), copy.s, None);
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, moved, to_fee_pool))
+}
+
+/// The most copies one transaction of `KpfTCopy` writes.
+pub const COPY_MANY: usize = 8;
+
+/// `KpfTCopy.copy` (docs 15.20): `k` more copies of the script `copy` is a copy of, each holding what `copy` holds,
+/// paid by the funder. Input 0 a copy of `KpfTCopy`, input 1 the copy, which runs its `release`; outputs 0 and 1 the
+/// two again, then the `k` copies. Where `copy` is the copy of `KpfTCopy` itself (`KpfTCopy.more`): one input under
+/// the id, output 0 the script again, then the copies. Nobody signs but the funder.
+pub fn lib_copy(lib: &[u8; 32], script: &LibScript, copy: &LibScript, k: usize, p: Payer) -> Result<OBuilt> {
+    let lid = Hash::from_bytes(*lib);
+    if script.s != "KpfTCopy" || script.id != Some(lid) {
+        return invalid("the script given is not a copy of KpfTCopy in this library");
+    }
+    if copy.id != Some(lid) {
+        return invalid("the copy to write more of is a copy of a script of this library");
+    }
+    if COLLECTORS.contains(&copy.s) {
+        return invalid("a copy of a script that collects lets go of nothing: it is not copied");
+    }
+    if !(1..=COPY_MANY).contains(&k) {
+        return invalid(format!("one transaction writes 1 to {COPY_MANY} copies"));
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let code = script_of("KpfTCopy")?.to_vec();
+    let entry_of = |value: u64, daa: u64, id: Option<Hash>, code: &[u8]| kaspa_consensus_core::tx::UtxoEntry::new(value, pay_to_script_hash_script(code), daa, false, id);
+    if copy.op == script.op {
+        d.input(script.op, entry_of(script.value, script.daa, script.id, &code), OPlan::Contract { which: OWhich::T("KpfTCopy"), redeem: code, entry: "more", args: vec![iv(1), iv(k as i64)] }, "KpfTCopy", 0);
+        d.out(script.value + ORACLE_FEE as u64, script_spk("KpfTCopy")?, Some((0, lid)), "KpfTCopy", None);
+        for _ in 0..k {
+            d.out(script.value, script_spk("KpfTCopy")?, Some((0, lid)), "a copy more", None);
+        }
+    } else {
+        let of = script_of(copy.s)?.to_vec();
+        let who: Vec<u8> = [1i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
+        d.input(script.op, entry_of(script.value, script.daa, script.id, &code), OPlan::Contract { which: OWhich::T("KpfTCopy"), redeem: code, entry: "copy", args: vec![bv(who), iv(of.len() as i64), iv(2), iv(k as i64)] }, "KpfTCopy", 0);
+        d.input(copy.op, entry_of(copy.value, copy.daa, copy.id, &of), OPlan::Contract { which: OWhich::T(copy.s), redeem: of, entry: "release", args: vec![iv(0), iv(0)] }, copy.s, 0);
+        d.out(script.value + ORACLE_FEE as u64, script_spk("KpfTCopy")?, Some((0, lid)), "KpfTCopy", None);
+        d.out(copy.value, script_spk(copy.s)?, Some((1, lid)), copy.s, None);
+        for _ in 0..k {
+            d.out(copy.value, script_spk(copy.s)?, Some((1, lid)), "a copy more", None);
+        }
+    }
+    d.fund(p.funds, &p.change_to);
+    d.finish()
 }
 
 /// `KpfTPay`: the fee pool is paid to the members of its committee, each by its weight, less the sender's part. Input 2 is a

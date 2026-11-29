@@ -142,9 +142,9 @@ contract KpfTKind(int init_version) {
 
     // The copy lets go of what gathered in it. A script of the library names
     // the copy at one of its places, as an object is named, and answers for
-    // the rest. Only the entry of KpfTSweep passes with a copy at a place it
-    // names: every other entry holds what it names to the hash of an object's
-    // state. KpfTSweep asks that the copy goes on as it is.
+    // the rest. Only KpfTSweep and KpfTCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
     entry release(int l, int k) {
         int self = this.activeInputIndex;
         require(k >= 0);

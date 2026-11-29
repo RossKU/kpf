@@ -436,3 +436,91 @@ fn two_sweeps_do_not_share_the_fee_pools_growth() {
     t.output_labels.push("KpfTSweep".into());
     assert!(!accepted(&t, &w.keys), "a second sweep script naming the same fee pool and copy");
 }
+
+/// Docs 15.20, engine. More copies of a script of the library are written by `KpfTCopy`, by whoever pays what they
+/// hold: three of a script whose copy gathered fees (each holds what that copy holds), eight at the most, and of
+/// `KpfTCopy` itself. Refused: a copy that holds a sompi less, or pays to another script; the copied copy left
+/// holding less; this script without its fee; a count told that is not the count written. And no object is copied:
+/// the fee pool named where the copy is, in a transaction that is right in everything else, is refused (the same
+/// exchange with another script's copy is taken: the control).
+#[test]
+fn more_copies_of_a_script_are_written_by_whoever_pays_and_no_object_is_copied() {
+    use kpf_protocol::oracle_build::OPlan;
+    use kpf_protocol::tx::Arg;
+    use silverscript_abi::ArtifactValue;
+    let w = world();
+    let funds = vec![fund(xk(&w.f), 31)];
+    let copier = w.script("KpfTCopy");
+    let of = used(&w.script("KpfTAddC"), 7);
+    let b = lib_copy(&w.lib, &copier, &of, 3, w.payer(&funds)).unwrap();
+    let sg = signed("three more copies of a script", &b, &w.keys);
+    let spk = script_spk("KpfTAddC").unwrap();
+    let under = |o: &kaspa_consensus_core::tx::TransactionOutput| o.covenant.map(|c| c.covenant_id.as_bytes()) == Some(w.lib);
+    assert_eq!(sg.tx.outputs.iter().filter(|o| under(o)).count(), 5);
+    assert_eq!(sg.tx.outputs[..5].iter().map(|o| (o.value, o.script_public_key == spk, under(o))).collect::<Vec<_>>(), vec![(copier.value + 200_000, false, true), (of.value, true, true), (of.value, true, true), (of.value, true, true), (of.value, true, true)]);
+    let other = script_spk("KpfTPass").unwrap();
+    type Bend<'a> = Box<dyn Fn(&mut OBuilt) + 'a>;
+    let bends: Vec<(&str, Bend)> = vec![
+        ("a copy that holds a sompi less", Box::new(|t| t.tx.outputs[3].value -= 1)),
+        ("a copy that pays to another script of the library", Box::new(|t| t.tx.outputs[4].script_public_key = other.clone())),
+        ("the copied copy holding a sompi less", Box::new(|t| t.tx.outputs[1].value -= 1)),
+        ("the copied copy paying to another script", Box::new(|t| t.tx.outputs[1].script_public_key = other.clone())),
+        ("this script without its fee", Box::new(|t| t.tx.outputs[0].value -= 1)),
+    ];
+    for (what, bend) in &bends {
+        let mut t = b.clone();
+        bend(&mut t);
+        assert!(!accepted(&t, &w.keys), "{what}");
+    }
+    for (k, at) in [(2i64, 2i64), (4, 2), (3, 1), (3, 3), (0, 2), (9, 2)] {
+        let mut t = b.clone();
+        let OPlan::Contract { args, .. } = &mut t.plans[0] else { panic!("the script is a contract input") };
+        (args[2], args[3]) = (Arg::V(ArtifactValue::Int(at)), Arg::V(ArtifactValue::Int(k)));
+        assert!(!accepted(&t, &w.keys), "told {k} copies from the output {at}, three written from the second");
+    }
+    // Eight at the most; of this script itself; of no script that collects.
+    assert!(accepted(&lib_copy(&w.lib, &copier, &of, 8, w.payer(&funds)).unwrap(), &w.keys));
+    assert!(lib_copy(&w.lib, &copier, &of, 9, w.payer(&funds)).is_err() && lib_copy(&w.lib, &copier, &of, 0, w.payer(&funds)).is_err());
+    let b2 = lib_copy(&w.lib, &copier, &copier, 2, w.payer(&funds)).unwrap();
+    let sg = signed("two more copies of the script that copies", &b2, &w.keys);
+    let own = script_spk("KpfTCopy").unwrap();
+    assert_eq!(sg.tx.outputs[..3].iter().map(|o| (o.value, o.script_public_key == own, under(o))).collect::<Vec<_>>(), vec![(copier.value + 200_000, true, true), (copier.value, true, true), (copier.value, true, true)]);
+    let mut t = b2.clone();
+    t.tx.outputs[2].value -= 1;
+    assert!(!accepted(&t, &w.keys), "a copy of this script that holds a sompi less");
+    for name in ["KpfTSweep", "KpfTPay"] {
+        assert!(lib_copy(&w.lib, &copier, &w.script(name), 1, w.payer(&funds)).is_err(), "{name} lets go of nothing");
+    }
+    // What is named where the copy is, exchanged: input 1, its script and what it holds, and the outputs that go
+    // on and are written as it; the script told the length of what it pays to the hash of.
+    let exchanged = |from: &OBuilt, i: usize, args: Vec<i64>| -> OBuilt {
+        let mut t = lib_copy(&w.lib, &copier, &of, 1, w.payer(&funds)).unwrap();
+        t.tx.inputs[1].previous_outpoint = from.tx.inputs[i].previous_outpoint;
+        t.entries[1] = from.entries[i].clone();
+        t.plans[1] = from.plans[i].clone();
+        let OPlan::Contract { args: a, redeem, .. } = &mut t.plans[1] else { panic!("a contract input") };
+        *a = args.into_iter().map(|x| Arg::V(ArtifactValue::Int(x))).collect();
+        let len = redeem.len() as i64;
+        for o in [1, 2] {
+            t.tx.outputs[o].value = from.entries[i].amount;
+            t.tx.outputs[o].script_public_key = from.entries[i].script_public_key.clone();
+        }
+        let OPlan::Contract { args: a, .. } = &mut t.plans[0] else { panic!("a contract input") };
+        a[1] = Arg::V(ArtifactValue::Int(len));
+        t
+    };
+    // The control: another script's copy, which lets go by its `release`.
+    let pass = lib_copy(&w.lib, &copier, &w.script("KpfTPass"), 1, w.payer(&funds)).unwrap();
+    assert!(accepted(&exchanged(&pass, 1, vec![0, 0]), &w.keys), "the control: another script's copy where the copy is");
+    // The fee pool: an object under the library's id, which goes with any script of the library that names it.
+    let (sw, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfTSweep"), &used(&w.script("KpfTAddC"), 250), w.payer(&funds)).unwrap();
+    assert!(!accepted(&exchanged(&sw, 0, vec![0, 0]), &w.keys), "the fee pool is copied: an object under the library's id written twice");
+    // (And what an object's script begins with is not what a script of the library begins with: the rule's ground.)
+    let kit = kpf_protocol::thin_artifacts::kit();
+    let version: Vec<u8> = [vec![0x6b, 0x08], kpf_protocol::state::sm8(1).to_vec()].concat();
+    for name in kpf_protocol::thin_artifacts::SCRIPTS {
+        assert_eq!(&kit.script(name).unwrap()[..10], &version[..], "{name} begins with its version");
+    }
+    assert!(kit.object(&w.lib, &[0x5a; 32])[..2] == [0x6b, 0x20] && w.fee_pool.s.script()[..2] == [0x6b, 0x20], "an object begins with a hash of 32 bytes");
+}
+

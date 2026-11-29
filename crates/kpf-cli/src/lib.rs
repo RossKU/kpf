@@ -402,8 +402,30 @@ market's scale (or <n>s for base units). Object files are written by every build
 ";
 
 /// Runs one invocation (without the program name); prints to stdout.
+/// The commands of the board and of an account at will, each one transaction: sent again where the node refused the
+/// transaction for an output another transaction spent (docs 15.20).
+const AGAIN: [&str; 13] = ["buy", "sell", "acct-offer", "offer-take", "offer-off", "bid-open", "bid-fill", "bid-off", "acct-pass", "acct-merge", "acct-add", "lib-copy", "fee-sweep"];
+
 pub fn run(argv: &[String]) -> Result<(), String> {
     let a = Args::parse(argv)?;
+    // (A copy of a script is one output, spent once a block, and two commands that look at one moment may take
+    // the same one. A command that found its copy at the node finds another: three times at the most. One given
+    // its copy as a file is not sent again: its files are what it was told.)
+    let again = a.has("submit") && a.has("node") && !a.has("script") && AGAIN.contains(&a.command.as_str());
+    let mut tried = 0;
+    loop {
+        match run_one(&a) {
+            Err(x) if again && tried < 3 && (x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed")) => {
+                tried += 1;
+                eprintln!("the node refused the transaction for an output another transaction spent: the command again, with what is at the node now ({tried} of 3)");
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            r => return r,
+        }
+    }
+}
+
+fn run_one(a: &Args) -> Result<(), String> {
     if a.has("help") || a.command.is_empty() || a.command == "help" {
         print!("{HELP}");
         return Ok(());
@@ -579,6 +601,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         "stated-answer" => acmds::answer_cmd(&a),
         "draw-note" => acmds::draw_note_cmd(&a),
         "fee-sweep" => tcmds::fee_sweep_cmd(&a),
+        "lib-copy" => tcmds::lib_copy_cmd(&a),
         "fee-pay" => tcmds::fee_pay_cmd(&a),
         "lib-create" => tcmds::lib_create_cmd(&a),
         "registry-create" => tcmds::registry_create_cmd(&a),

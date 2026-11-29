@@ -1,9 +1,9 @@
 pragma silverscript ^0.1.0;
 
 // KpfFeePool is where a library's oracle fees gather. It is an object under the
-// library's own id. A library's genesis writes one, and nothing can be written
-// under the id after it, because each script asks for as many outputs under the
-// id as inputs. It is KpfSlot with the id it carries in place of the library's.
+// library's own id. A library's genesis writes one, and no script writes
+// another: under the id a script writes a note of its own form, or more copies
+// of a script. It is KpfSlot with the id it carries in place of the library's.
 // An object of a library cannot be written at the library's genesis, because
 // its script would hold the id that the genesis makes.
 //
