@@ -2745,9 +2745,10 @@ tens of KAS; the scripts allow less.
 **The form on paper: one number, the least an output under an id holds** (5 KAS on paper: 8,000 an output),
 apart from the least a payment is and from the bonds' floors, which stay.
 
-1. **By the tool alone, in any library**: an offer's note holds it (it comes back to its user); a bid is opened
-   holding twice it; an account is opened with it at the least; a library's copies hold 40 KAS (1,000 each use)
-   and a registry's anchors 5.
+1. **By the tool alone, in any library**: an offer's note holds it (it comes back to its user: built,
+   `acct-offer --note-coins KAS`, 0.2 where none is said until the number is chosen; at the engine a note of 5
+   KAS is written and the taking pays the price and the 5); a bid is opened holding twice it; an account is
+   opened with it at the least; a library's copies hold 40 KAS (1,000 each use) and a registry's anchors 5.
 2. **By the scripts** (a new library; on paper next, then a reviewer):
    - a note's least goes back to the key that put it there. Today whoever applies a note keeps its 0.2 KAS: a
      keeper's tip. At 5 KAS it would be the user's loss at every leaving.

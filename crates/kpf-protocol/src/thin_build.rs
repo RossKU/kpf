@@ -3732,6 +3732,17 @@ pub fn account_pass(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript
 /// lateness after, and the note of the offer (output 2). The funder's first coin, or the account's output, landed
 /// at or after the account's time.
 pub fn account_offer(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, price: i64, p: Payer) -> Result<(OBuilt, Account, crate::covered::Offer)> {
+    account_offer_holding(lib, account, script, price, crate::reserve::NOTE_MIN, p)
+}
+
+/// As `account_offer`, the note holding `coins` (a note's least, at the least). Whoever takes the account pays its
+/// user the price and what the note held, and `off` gives it back: what the note holds is its user's throughout.
+/// An output under an id weighs 4 x 10^12 over its value of a block's 500,000 (docs 15.21): a note of the least
+/// is two fifths of a block.
+pub fn account_offer_holding(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, price: i64, coins: i64, p: Payer) -> Result<(OBuilt, Account, crate::covered::Offer)> {
+    if !(crate::reserve::NOTE_MIN..=crate::cross::MARGIN_MAX).contains(&coins) {
+        return invalid("an offer's note holds a note's least at the least");
+    }
     let a = &account.s;
     let (next, offer) = a.offered(price, account.daa as i64)?;
     let f = at_will_input(a.expiry, account.daa, p.funds)?;
@@ -3741,7 +3752,7 @@ pub fn account_offer(lib: &[u8; 32], account: &OLive<Account>, script: &LibScrip
     let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "offer", args, 0)?;
     d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
-    d.out(offer.value() as u64, hash_spk(lib, &offer.hash()), Some((0, id)), "offer", None);
+    d.out(coins as u64, hash_spk(lib, &offer.hash()), Some((0, id)), "offer", None);
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next, offer))
 }

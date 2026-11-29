@@ -1067,7 +1067,7 @@ pub fn pass_cmd(a: &Args) -> R<()> {
 /// stands until it is taken, its account changes, or its note is spent (`offer-off`). The user's key is `--key`
 /// (or the funder's).
 pub fn offer_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "price", "unit-price", "script", "now"])?;
+    only(a, &["account", "price", "unit-price", "script", "now", "note-coins"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -1083,8 +1083,12 @@ pub fn offer_cmd(a: &Args) -> R<()> {
     };
     let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next, offer) = tb::account_offer(&l.lib, &alive(&l, x, false)?, &s, asked, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("offered for {} KAS: taken from the time {} by whoever pays it", fmt_kas(offer.price as i128), next.expiry);
+    // (`--note-coins KAS`: what the offer's note holds, 0.2 where none is said. It is the user's own: whoever takes
+    // the account pays it back with the price, and `offer-off` returns it. A note of 0.2 KAS is two fifths of a
+    // block's room; one of 5 KAS a sixtieth. Docs 15.21.)
+    let held = price_or(a, "note-coins", kpf_protocol::reserve::NOTE_MIN)?;
+    let (b, next, offer) = tb::account_offer_holding(&l.lib, &alive(&l, x, false)?, &s, asked, held, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("offered for {} KAS: taken from the time {} by whoever pays it (its note holds {} KAS of its user's, paid back with the price)", fmt_kas(offer.price as i128), next.expiry, fmt_kas(held as i128));
     adone(a, "acct-offer", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Offer(offer)], &["KpfTOffer"])
 }
 

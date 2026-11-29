@@ -552,3 +552,27 @@ fn t20_y13_two_legs_that_gained_wait_on_a_shard_that_is_short_of_coins_and_due_n
     assert_eq!(ends(&w, &base, &s5, &b5, &legs, &plain, at as u64, &[0, 1], true), one, "at the engine, the larger first");
     assert_eq!(ends(&w, &base, &s5, &b5, &legs, &plain, at as u64, &[1, 0], true), one, "at the engine, the smaller first");
 }
+
+/// Docs 15.21, engine. An offer's note may hold more than a note's least: it is its user's own, and whoever takes
+/// the account pays it back with the price. A note of 5 KAS is written by `KpfTOffer.offer` and the taking pays
+/// the price and those 5 KAS; one of less than the least is written by no builder.
+#[test]
+fn docs_15_21_an_offers_note_holds_what_its_user_puts_there_and_the_taker_pays_it_back() {
+    let w = world();
+    let base = seeded(&w);
+    let l1 = fleg(&w, 0, 10, LONG, P10);
+    let shard = live(&base, base.s.booked(&l1).unwrap());
+    let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
+    let script = w.script("KpfTOffer");
+    let ff = [fund(xk(&w.f), 36)];
+    let (b, offered, offer) = account_offer_holding(&w.lib, &a1, &script, 7 * KAS1, 5 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let sg = signed("an account offered, its note holding 5 KAS", &b, &w.keys);
+    assert_eq!(sg.tx.outputs[2].value, 5 * KAS1 as u64);
+    let landed = a1.daa + 10;
+    let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
+    let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
+    let (take, _) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
+    assert_eq!(to_user(&w, &signed("the account taken: the price and what the note held", &take, &w.keys)), vec![(7 * KAS1 + 5 * KAS1) as u64]);
+    assert!(account_offer_holding(&w.lib, &a1, &script, 7 * KAS1, NOTE_MIN - 1, w.payer(&w.f, &ff)).is_err());
+}
+
