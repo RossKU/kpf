@@ -751,6 +751,7 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     // A round over a folder: the files given, the chain's time said; the most a step's bond is, 10 KAS.
     let bond_max = std::cell::Cell::new("10");
     let what = std::cell::Cell::new("settle,late,liq,lapse,dismiss");
+    let price_log = std::cell::RefCell::new(String::new());
     let round = |h: &mut H, files: &[&str], now: &str, price: &str| {
         h.n += 1;
         let folder = h.p(&format!("xdir{}", h.n));
@@ -759,7 +760,12 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
             std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
         }
         let (fund, out) = (h.funding(100_000), h.p(&format!("keep{}", h.n)));
-        let text = h.ok(&["exec-accounts", "--do", what.get(), "--bond-max", bond_max.get(), "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out]);
+        let log = price_log.borrow().clone();
+        let mut args = vec!["exec-accounts", "--do", what.get(), "--bond-max", bond_max.get(), "--dir", &folder, "--shard", &shard1, "--market", &market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out];
+        if !log.is_empty() {
+            args.extend(["--price-log", &log]);
+        }
+        let text = h.ok(&args);
         (text, format!("{out}/dry-run"))
     };
     // The entry landed at 33,160 and its dispute period is 50: at 33,180 nothing is done; at 33,300 it is applied.
@@ -799,6 +805,26 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     let change = script(&h, "KpfTChange");
     let err = h.refused(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "10", "--t0", "1", "--script", &change]);
     assert!(err.contains("states nothing of a time before") && err.contains("DAA after this statement's time"), "{err}");
+    // With the feed's log (`--price-log`) a statement is held to the feed's reading of its own time, not to the
+    // round's price. The leaving at 12 is of the time 41,000, 20 s before a round at 41,200. The log said 10 then
+    // and the round says 12: not applied. The log said 12 then and the round says 10: applied. A reading a minute
+    // from its time is none: held to the round's price.
+    let ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let logged = |h: &H, name: &str, secs_ago: i64, p: &str| {
+        let f = h.p(name);
+        std::fs::write(&f, format!("{{\"t\": {}, \"p\": 9.5}}\nnot a line\n{{\"t\": {}, \"p\": {p}, \"venue\": 1.5}}\n", ms() - 300_000, ms() - secs_ago * 1000)).unwrap();
+        f
+    };
+    *price_log.borrow_mut() = logged(&h, "log-a.jsonl", 20, "10");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "12");
+    assert!(out.contains("from the feed's of its time: this loop does not apply it") && !out.contains("KEPT"), "{out}");
+    *price_log.borrow_mut() = logged(&h, "log-b.jsonl", 20, "12");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "10");
+    assert!(out.contains("KEPT: stated-settle"), "{out}");
+    *price_log.borrow_mut() = logged(&h, "log-c.jsonl", 80, "12");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "10");
+    assert!(out.contains("from the round's: this loop does not apply it") && !out.contains("KEPT"), "{out}");
+    price_log.borrow_mut().clear();
     what.set("settle,late,liq,lapse,dismiss");
     // A dispute of the entry (its time is 33,150, and 33,300 the last time to dispute it). One that landed by then
     // and nobody answered lapses; one that landed after is dismissed, at once (review T22, A2).

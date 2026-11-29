@@ -384,6 +384,32 @@ fn shard_as_in(dir: &str, given: &str, known: Option<[u8; 32]>) -> String {
     rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| shard_sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
 }
 
+/// The feed's log `f` (`--price-log`: lines of `{"t": milliseconds, "p": KAS}`, as `tools/feed` writes
+/// `oracle.jsonl`), its last 5,000 readings: the time and the price of each. A statement says the price of its own
+/// time; held to the price of now, a right one is disputed wherever the price moved since, and the bond lost: with
+/// the log the loop holds it to the feed's reading of that time. A file that is not read is said and holds nothing.
+fn price_log(f: &str) -> Vec<(i64, i64)> {
+    let Ok(text) = std::fs::read_to_string(f) else {
+        println!("keep: --price-log {f} is not read: a statement is held to the round's price");
+        return vec![];
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(5000)..]
+        .iter()
+        .filter_map(|line| {
+            let v = serde_json::from_str::<Value>(line).ok()?;
+            let t = v.get("t")?.as_i64()?;
+            let ps = match v.get("p")? {
+                Value::String(s) => s.clone(),
+                x => x.to_string(),
+            };
+            let mut pa = Args::default();
+            pa.set("price", &ps);
+            price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (t, p))
+        })
+        .collect()
+}
+
 /// The price of the file `f`, which whoever runs the loop keeps written: a number of KAS above zero, written no
 /// longer than `age` seconds ago (0: of any age). A feed that stopped leaves its last price standing, and a loop
 /// that acted on it would take and step at a price of the past (review T22, A6).
@@ -458,6 +484,10 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     let net = network(a)?;
     let mut node = connect(a)?;
     let now = if a.has("now") { int_or(a, "now", 0)? } else { daa_now(&mut node).map_err(|_| "the chain's time: --node URL (or --now DAA)".to_string())? };
+    // (The clock's time of the chain's `now`: a statement's own time is so many DAA before it, ten a second.)
+    let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
+    let log = a.get("price-log").map(price_log).unwrap_or_default();
+    let log_gap = int_or(a, "price-log-gap", 20)?;
     let mut files = vec![];
     for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
         let path = en.path();
@@ -522,8 +552,13 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 // (Not watched: the funder's own statement, and one that stands again, which was answered right or
                 // whose dispute came late: to dispute it once more is to lose a bond a round. Review T22, B1.)
                 let watch = watch_bps > 0 && me != Some(st.claimer) && st.late < kpf_protocol::thin::LATE_AGAIN;
-                let off = match (&m, &p_now) {
-                    (Some(m), Some((_, p))) if watch => off_price(on, said, &m.id(), *p, watch_bps),
+                // (Held to the feed's reading of the statement's own time, where the log has one within
+                // `--price-log-gap` seconds of it; to the round's price where it has none.)
+                let at_ms = wall - (now - st.t0) * 100;
+                let logged = log.iter().min_by_key(|(t, _)| (t - at_ms).abs()).filter(|(t, _)| (t - at_ms).abs() <= log_gap * 1000).map(|x| x.1);
+                let whose = if logged.is_some() { "the feed's of its time" } else { "the round's" };
+                let off = match (&m, logged.or(p_now.as_ref().map(|x| x.1))) {
+                    (Some(m), Some(p)) if watch => off_price(on, said, &m.id(), p, watch_bps),
                     _ => None,
                 };
                 // (A round that was to have a price and has none applies no watched statement: B3.)
@@ -541,7 +576,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     // (A hundred DAA are kept for the dispute to be built and to land: one that lands after the
                     // last time to dispute is dismissed, and its bond lost. B2.)
                     if !wanted.contains(&"dispute") || at.saturating_add(100) > st.last_dispute() || st.bond > bond_max {
-                        println!("keep: {name} states a price more than {watch_bps} basis points from the round's: this loop does not apply it (`stated-dispute --point {point}` while it can be disputed)");
+                        println!("keep: {name} states a price more than {watch_bps} basis points from {whose}: this loop does not apply it (`stated-dispute --point {point}` while it can be disputed)");
                         continue;
                     }
                     b.set("point", &point.to_string());
@@ -634,7 +669,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
 /// `--do LIST` (of take, late, settle, lapse, notes, liq, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps"])?;
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps"])?;
     let wanted: Vec<&str> = match a.get("do") {
         None => vec!["take"],
         Some("all") => KEEP_DO.to_vec(),

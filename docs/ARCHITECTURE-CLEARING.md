@@ -2365,7 +2365,11 @@ acts). Nobody answering, the loop lapses its own dispute, at the claimer's cost 
 watched as a leaving's is. Not watched: the funder's own statement, and one that stands again (it was answered
 right, or its dispute came late). A round that was to have a price and has none applies no watched statement.
 What stays the Executor's risk: its price is of now and its own; where that is further than `--watch-bps` and the
-tolerance from the committee's of the statement's time, it disputes a right statement and loses the bond.
+tolerance from the committee's of the statement's time, it disputes a right statement and loses the bond. With
+the feed's log (`--price-log FILE`, the `oracle.jsonl` of `tools/feed`) a statement is held to the feed's reading
+of the statement's own time (the nearest, no more than `--price-log-gap` seconds from it, 20), and to the round's
+price only where the log has none: what the price did since that time is then no part of the risk, and what is
+left is the feed's distance from the committee's at one moment.
 **Not done by the loop**: answering a dispute (a member's signature). `--take-max` is asked only of a round that
 takes, and `--bond-max` (the most a step's bond is) of one that steps. A price read from a file is a number above
 zero written no more than `--price-age` seconds ago (120): a feed that stopped says nothing of the price now. With no node: `--now DAA` and `--scripts DIR`
@@ -2448,6 +2452,16 @@ The board is the way in and out that waits for nothing (this section's subject);
 nobody, and what it costs in seconds is the dispute period, four times over before the next. A shorter period
 buys those seconds with the watcher's: at 20 s two wrong leavings of three stood, and their shard paid. Not
 applying a statement is no defence (anyone applies it after its period): a dispute in time is.
+
+**Where the price moves fast.** Two widths, and they are not one. The watch's reach is the Executor's: held to
+the price of now, a reach of 50 disputes a right statement once the price has moved 1 % since the statement's
+time, and loses a bond each time; so the loop holds a statement to the feed's reading of that time
+(`--price-log`, the feed writing a reading every 10 s), and the reach needs no widening with the hour. The
+tolerance is the market's, written when it opens (50): it is how far an honest user's price may be from the
+committee's of the same moment, and what widens that in a fast hour is the venues' distance from one another and
+the seconds between a user's reading and its statement's time. Nothing widens it while a market lives; a user who
+will not carry that goes by the board, where no price is stated. No measure of a fast hour yet: the feed is left
+writing for one.
 
 Not measured: a loop with less than 10 s between rounds (a round's own 7 to 14 s are the limit of it: the last
 phase's); a busy hour of the feed, where a reach of 50 may dispute a right statement and lose a bond (the
