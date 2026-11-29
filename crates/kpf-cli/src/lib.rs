@@ -23,6 +23,46 @@ kpf - Kaspa Perpetual Futures command line (TESTNET-10 RESEARCH PROTOTYPE; mainn
 Offline first: every command works on files. A node is used only with --node <ws://host:port> (no default node).
 Nothing is submitted without --submit. Every transaction is verified locally in the script engine first.
 
+Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEARING.md, 15)
+  Every command below takes --funder KEY (who signs and pays the network's fee), --node URL or --funding FILE,
+  [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node; --script FILE names one.
+  The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small writes it.
+  shard-open       --market1 M.json --held KAS --lib GENESIS-tx.json --registry REGISTRY-tx.json [--anchor FILE]
+                   [--dispute-daa N] [--bond-bps N]   a shard: what covers the accounts opened under it
+  shard-fund | shard-draw   --shard FILE --amount KAS [--keep KAS --prices FILE --t0 DAA]   its owner adds or takes
+  acct-open        --shard FILE --a KEY --b OWNER-KEY --a-margin KAS --seed FILE --market1 M.json --registry R-tx.json
+                   an account with no leg, holding the user's coins (5 KAS at the least)
+  acct-add | acct-take   --account FILE --amount KAS [--keep KAS --prices FILE]   coins in; coins out (stated)
+  acct-enter       --account FILE --shard FILE --market M.json --dir long|short --units N --price KAS
+                   [--fee-bps N | --fee-a-unit KAS]   a leg enters (stated, then the shard applies it); the fee is a
+                   holding fee a day, off what the leg gains (docs 15.19). Options: --kind --day --strike --premium
+  acct-leave       --account FILE --leg N --prices FILE [--t0 DAA]   a leg leaves at a price (stated; anyone may
+                   dispute it within the dispute period). acct-mark, acct-split, acct-liq, acct-end likewise
+  acct-pass        --account FILE --to KEY [--paid KAS]   the account to another key, at once, both signing
+  acct-merge | acct-join   --account FILE --leg N --with N | --with FILE   two legs made one; two accounts made one
+  acct-offer       --account FILE --price KAS | --unit-price KAS [--note-coins 5]   the account offered on the board
+  offer-take | offer-off   --account FILE --offer FILE [--units N]   whoever pays takes it (or a part); its user ends it
+  bid-open         --shard FILE --market M.json --way long|short --price KAS --units N --coins KAS (10 at the least)
+                   [--coins-a-unit KAS] [--floor-a-unit KAS] [--fee-max-a-unit KAS --fee-days N]   an order to buy
+  bid-fill | bid-off   --account FILE --bid FILE [--units N]   an account (or a part) handed to the bid; its user ends it
+  book             --dir DIR --shard FILE --market M.json [--price KAS | --price-file FILE | --feed]   the board
+  buy | sell       --dir DIR --shard FILE --market M.json --units N [--limit KAS] [--pay-max KAS] [--account FILE]
+                   the best offers taken; an account handed to the best bids
+  stated-settle | stated-dispute | stated-answer | stated-lapse | stated-late | stated-dismiss   --stated FILE
+                   a statement applied after its dispute period; disputed (--point, --prices); answered; ended
+  shard-note       --shard FILE --note FILE [--void]   a note an account wrote applied to its shard, by anyone
+  shard-call | acct-call-step | shard-call-end   a shard that cannot pay is called; each account takes its step
+  shard-row | shard-day | day-note | acct-day-end   option rows, a day's price, legs that ended that day
+  exec-accounts    --dir DIR --shard FILE --market M.json --registry R-tx.json --node URL --funder KEY [--submit]
+                   [--do settle,late,lapse,dismiss,notes,liq,dispute,take | all] [--every 10] [--rounds N] [--take-max KAS]
+                   [--bond-max KAS] [--price KAS | --price-file FILE] [--watch-bps N]   an Executor's loop: it reads the
+                   chain into DIR and does what is due (docs 15.17, 15.18)
+  exec-offers      --dir DIR --shard FILE --market M.json --price KAS --take-max KAS   offers worth taking, taken
+  acct-show        --object FILE [--prices FILE]   what an account, a shard, a bid, an offer or a statement says
+  acct-read        --tx FILE --dir DIR   the files of what a transaction made. candles: --dir DIR --market M.json
+  lib-copy         --lib GENESIS-tx.json --copy NAME [--count K]   K more copies of a script (8 at the most), paid by
+                   the funder: a script's copies are the operations of it one block takes (docs 15.20)
+
 Positions and declared claims (the thin family, the main one: docs/DESIGN-COMMITTEE.md 8a)
   lib-create       [--copies 2] [--value 10] [--committee ID]  a library: copies of each script under one covenant id.
                    Every operation leaves 0.002 KAS in the copy it used; with --committee the library has a fee_pool
@@ -31,7 +71,7 @@ Positions and declared claims (the thin family, the main one: docs/DESIGN-COMMIT
                    (0.2 KAS at min_fill above what a copy keeps) to the library's fee_pool; the sender keeps a twentieth
   fee-pay         --lib GENESIS-tx.json --node URL --funder KEY --epoch-table T.json --signed-price FILE...   the fee_pool paid to
                    every member of the committee by its weight (the table of the epoch table shown); the sender keeps a twentieth
-  registry-create      --lib GENESIS-tx.json [--copies 4] [--value 1]   a registry of the library: anchors under one covenant
+  registry-create      --lib GENESIS-tx.json [--copies 4] [--value 5]   a registry of the library: anchors under one covenant
                    id. An order (order-place) or a position (pos-open) enters through one (--anchor FILE --script
                    KpfTPlace-FILE (a position: KpfTOpen-FILE) --registry REGISTRY-tx.json, checked; or --registry-unchecked) with its owner's signature (a position: both parties'), and
                    every order and position of the library is under that id: none is one nobody signed
