@@ -36,39 +36,57 @@ const q = new URLSearchParams(location.search);
 const dir = (q.get('dir') || '.').replace(/\/$/, '');
 document.getElementById('title').textContent = q.get('title') || 'KPF';
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const chart = LightweightCharts.createChart(document.getElementById('chart'), {
-  autoSize: true,
+const box = document.getElementById('chart');
+const chart = LightweightCharts.createChart(box, {
+  width: box.clientWidth, height: box.clientHeight,
   layout: { background: { color: css('--bg') }, textColor: css('--fg') },
   grid: { vertLines: { color: css('--line') }, horzLines: { color: css('--line') } },
   timeScale: { timeVisible: true, secondsVisible: false },
+  rightPriceScale: { minimumWidth: 64 },
 });
 const candles = chart.addCandlestickSeries({ upColor: css('--up'), downColor: css('--down'), wickUpColor: css('--up'), wickDownColor: css('--down'), borderVisible: false });
 const volume = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '', color: css('--mute') });
 volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+// The candles keep clear of the volume below them.
+candles.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.24 } });
 // (The feed's price, where `oracle.json` is beside the candles: `tools/feed/xag_kas.py` writes it.)
 const feed = chart.addLineSeries({ color: css('--mute'), lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: 'feed' });
+new ResizeObserver(() => chart.resize(box.clientWidth, box.clientHeight)).observe(box);
+// The library draws a time as UTC: a time is moved by the viewer's zone, so that the axis says what the table says.
+const lt = ms => Math.floor(ms / 1000) - new Date(ms).getTimezoneOffset() * 60;
 let iv = q.get('iv') || '5m';
+let fit = true;
 async function get(name) { const r = await fetch(dir + '/' + name, { cache: 'no-store' }); if (!r.ok) throw new Error(name + ': ' + r.status); return r.json(); }
 async function draw() {
   const note = document.getElementById('note');
   try {
     const rows = await get('candles-' + iv + '.json');
-    candles.setData(rows.map(r => ({ time: Math.floor(r.t / 1000), open: +r.o, high: +r.h, low: +r.l, close: +r.c })));
-    volume.setData(rows.map(r => ({ time: Math.floor(r.t / 1000), value: +r.volume })));
+    candles.setData(rows.map(r => ({ time: lt(r.t), open: +r.o, high: +r.h, low: +r.l, close: +r.c })));
+    volume.setData(rows.map(r => ({ time: lt(r.t), value: +r.volume })));
     const last = rows[rows.length - 1];
-    document.getElementById('last').textContent = last ? 'last ' + last.c + ' KAS' : '';
     note.textContent = rows.length ? rows.length + ' candle(s) of ' + iv + '; times are counted from DAA scores' : 'no trade yet';
-    try { const o = await get('oracle.json'); const seen = new Set(); feed.setData(o.map(x => ({ time: Math.floor(x.t / 1000), value: +x.p })).filter(x => !seen.has(x.time) && seen.add(x.time))); } catch (e) { feed.setData([]); }
+    // The last trade beside the feed's newest price: what the board asks over the index, or under it.
+    let prem = '';
+    try {
+      const o = await get('oracle.json'); const seen = new Set();
+      feed.setData(o.map(x => ({ time: lt(x.t), value: +x.p })).filter(x => !seen.has(x.time) && seen.add(x.time)));
+      const f = o.length ? +o[o.length - 1].p : 0;
+      if (last && f > 0) { const pc = (+last.c / f - 1) * 100; prem = ' \u00b7 feed ' + +f.toFixed(4) + ' \u00b7 last over feed ' + (pc >= 0 ? '+' : '') + pc.toFixed(2) + ' %'; }
+    } catch (e) { feed.setData([]); }
+    document.getElementById('last').textContent = (last ? 'last ' + last.c + ' KAS' : '') + prem;
+    if (fit && rows.length) { chart.timeScale().fitContent(); fit = false; }
     const t = await get('trades.json');
     document.getElementById('trades').innerHTML = '<tr><th>time</th><th>side</th><th>price (KAS)</th><th>units</th></tr>' +
       t.slice(0, 20).map(x => '<tr><td>' + new Date(x.t).toLocaleString() + '</td><td>' + x.side + '</td><td>' + x.price + '</td><td>' + x.units + '</td></tr>').join('');
+    // The table below can bring a scroll bar, which makes the page narrower: the chart is sized again.
+    chart.resize(box.clientWidth, box.clientHeight);
   } catch (e) { note.textContent = 'no data: ' + e.message; }
 }
 const ivs = document.getElementById('ivs');
 for (const k of ['1m', '5m', '1h', '1d']) {
   const b = document.createElement('button');
   b.textContent = k; b.setAttribute('aria-pressed', k === iv);
-  b.onclick = () => { iv = k; for (const o of ivs.children) o.setAttribute('aria-pressed', o.textContent === k); draw(); };
+  b.onclick = () => { iv = k; fit = true; for (const o of ivs.children) o.setAttribute('aria-pressed', o.textContent === k); draw(); };
   ivs.appendChild(b);
 }
 draw();
