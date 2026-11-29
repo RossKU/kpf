@@ -2489,6 +2489,74 @@ phase's); a busy hour of the feed, where a reach of 50 may dispute a right state
 Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a dispute keeps to land (it took
 4 s in live run 26).
 
+### 15.19 A holding fee, said by the leg (on paper, 29 November 2026; nothing built, no model yet, read by no reviewer)
+
+**Why.** A futures leg of a covered account has no last day, and nothing is asked for holding it. Its user and its
+shard's owner both sign its entry (`KpfTEnterS`), so no owner carries a leg it did not take; but once it is in,
+the owner cannot end it, and it goes from hand to hand on the board. Where the index is a perpetual's price (this
+feed), the leg is that perpetual without its funding: an owner that hedges at the venue pays the venue's funding
+and is paid nothing, and a user long here and short there is paid the funding for no risk. A venue's funding
+holds its price to an index; here a statement is paid at the index, and nothing needs holding to it. What is
+missing is the price of being carried. It is not the non-goal of `GOAL.md` (a rate computed from the total open
+interest): no sum over accounts is read.
+
+**The form.** A futures leg says two numbers more, where an option leg says its day and its strike (17.2: the
+second and third of the four; nothing there today):
+
+- **the time its fee is counted from**: the time of its entry;
+- **its rate**: basis points a day of what it is worth, no more than a cap (100 on paper), agreed by the two
+  signatures of its entry as its price is. No rate of a shard, no rate of a market: an owner says what it asks
+  where it says its prices, and a leg keeps the rate it entered at.
+
+In every statement on the account, of the time `t0`, at the row's price `a`:
+
+    fee = worth(units, a) x rate x (t0 - counted from) / (10,000 x a day), rounded up, nothing where t0 is earlier
+
+and what the leg gained is less by it, for a long and for a short alike. Nothing else of a row changes: what the
+account is asked, what a step takes, what a leaving is paid all read what the legs gained. A fee is not paid
+while its leg stays: it is counted, as a loss is.
+
+**Where the coins go.** Nowhere new. A leaving that gained asks its shard for less, and the shard keeps the rest;
+one that lost pays more into its note, and the note pays the shard (`KpfTLeft`, as it is). The books hold a leg's
+units and its worth at entry and no gain: they agree as they do. A fee not yet paid is in no number of the shard:
+its equity reads low by it, the safe side, and what is paid is its owner's to draw as any surplus.
+
+**A mark changes nothing of it.** The fee is of the worth at the statement's price and of the time since the leg
+entered, not of the leg's entry: a mark moves the entry, pays what was gained to there, and the fee is counted
+after it as before. The mark's notes are as they are.
+
+**What would change** (the readers of a futures leg's second to fourth numbers were listed first: one script
+holds them to nothing, `KpfTEnterS`; every other reads them behind an option's way or copies the leg whole):
+
+| script | change |
+|---|---|
+| `KpfTEnterS` | the leg says the entry's time twice and a rate within the cap, where it says a time and nothing |
+| `KpfTCRow` | the fee off what a futures leg gained (it has the time, the leg and the price already) |
+| `KpfTCStep` | the same at a call's time |
+| `KpfTLegMerge` | two legs of one rate alone; counted from the time between the two by their units, rounded to the earlier (it took the first leg's bytes: a user would choose which) |
+| `KpfTBid` | a bid says the most a rate is and a time; a fill pays less by the fee of what it takes, at the bid's price to that time |
+
+Beside them the model (`crow_after`, `call_step_at`, `merged`, `filled`, `leg_entered`), which today holds no
+leg to nothing there; the commands (`acct-enter --fee`, the fee shown wherever an account is, `book` with each
+rate, the loop valuing what it takes with its fee); tests of the model against the scripts. Not changed: the
+head of a statement, the terms (46 scripts say their 90 bytes), the shard, the notes, the options' scripts, a
+hand-over, a join, a split, an offer.
+
+**Open, for the model and the review:**
+
+1. **A bid.** No script knows the time of now from below (a transaction says a time it is not before, and its
+   seller writes it). So the bid says the time its fills count to, and a bid older than that pays for a fee it did
+   not count, as a bid left standing pays a price of the past. An offer of an account is valued by who takes it.
+2. **The fee is of the worth at the price of the statement**, not of each day's price: a leg that doubled owes
+   twice for the days behind it. Of the worth at entry it would be the user's to lower by a mark.
+3. **No more than the leg is worth**, and the sums of it within what is counted (a rate of 100 a day is the worth
+   in 100 days).
+4. **A day is 864,000 DAA** in a script: ten blocks a second, written.
+5. **Never paid to a user.** A rate below nothing would be a claim on the shard that its books do not hold.
+6. **A rate does not change while its leg lives.** An owner that wants more signs no entry at less; for the legs
+   it has, it waits or buys them. A rate held to a number the committee signs is another design.
+7. A step's statement is held to no time: the fee is nothing where its time is before the leg's.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
