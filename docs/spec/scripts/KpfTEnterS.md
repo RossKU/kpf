@@ -85,7 +85,18 @@ and of the terms and periods of every account under it. A leg of another committ
 would be a row nobody but its maker prices. Review 51, F80.
 
 The committee is shown, and held so. The leg's second push says the time it entered, which is the
-statement's, and a day, a strike and a premium of nothing: a futures leg. Docs 17.2.
+statement's; then nothing, its fee a unit a day, and nothing: a futures leg. Docs 17.2, 15.19.
+
+## The fee a unit a day
+
+A futures leg is charged for being held: a day's fee is its units' worth at the number it says, and
+every row and every step of a call takes the fee to its time off what the leg gained (KpfTCRow,
+KpfTCStep). Here the number is held: written as a number is, not below nothing (a fee paid to a user
+would be a claim on the shard that its books do not hold), and at most a two-hundredth of the entry.
+A leg that says a fee is an eighth of the largest leg at the most: with the thousand days of fee a
+leg is charged for, it is in a trace's sums no more than a leg without one, so six such legs are
+counted as six legs were. The two signatures of the entry agree to the fee as they agree to the
+price.
 
 ## The market is one
 

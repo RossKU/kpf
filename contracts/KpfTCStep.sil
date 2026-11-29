@@ -207,6 +207,27 @@ contract KpfTCStep(int init_version) {
                 int we = (size / sc) * e + (size % sc) * (e / sc) + ((size % sc) * (e % sc)) / sc;
                 int dl = wp - we;
                 if (dir != DIR_LONG) { dl = we - wp; }
+
+                // The fee of a futures leg for being held, to the call's time.
+                // The leg says how long before its time the fee is counted
+                // from, and the fee a unit a day. It owes a day's fee by the
+                // whole ticks of 864 since, a million at the most, over a
+                // thousand, rounded up
+                // (docs/ARCHITECTURE-CLEARING.md, 15.19).
+                if (dir <= 2) {
+                    int hfu = int(byte[8](lg.slice(50, 58)));
+                    if (hfu > 0) {
+                        int hfc = (size / sc) * hfu + (size % sc) * (hfu / sc) + ((size % sc) * (hfu % sc)) / sc;
+                        if (hfc > 0) {
+                            int hfd = ctime - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
+                            if (hfd > 0) {
+                                int hft = hfd / 864;
+                                if (hft > 1000000) { hft = 1000000; }
+                                dl = dl - ((hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000);
+                            }
+                        }
+                    }
+                }
                 if (dir >= 3) {
                     // An option leg of a day after the call's time is worth
                     // what it is exercised at the call's price less the same at

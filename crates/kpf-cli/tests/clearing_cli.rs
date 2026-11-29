@@ -1382,3 +1382,93 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let (_, out) = h.build(&you, &["offer-off", "--offer", &note2, "--script", &offer_s]);
     assert!(out.contains("the offer is spent"), "{out}");
 }
+
+/// Docs 15.19 at the command line: a leg enters with a fee for being held (`--fee-bps`, basis points a day of its
+/// entry, turned to a fee a unit a day), an account shows it, an offer at a price a unit and the board count what
+/// the leg owes to the chain's time (`--now` where no node says it), and a bid that takes such a leg pays less by
+/// the fee to the time it says. A fee above 50 basis points a day is refused.
+#[test]
+fn a_leg_is_charged_for_being_held_at_the_command_line() {
+    let mut h = H::new("fee");
+    let funder = h.key("funder");
+    let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
+    let committee_file = h.p("committee.json");
+    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let feed = h.p("feed.txt");
+    std::fs::write(&feed, FEED).unwrap();
+    let market = h.p("market.json");
+    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let (lib_dir, _) = h.build(&funder, &["lib-create", "--copies", "1"]);
+    let genesis = tx_file(&lib_dir);
+    let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "3"]);
+    let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
+    let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let shard0 = h.obj(&d, "shard", 33_100);
+    let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let account0 = h.obj(&d, "covered account", 33_110);
+    let coin = |h: &H, name: &str, daa: u64| -> String {
+        let p = h.p(&format!("funding-{name}.json"));
+        std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_6000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
+        p
+    };
+    let enter = |h: &H, fee: &str, tag: &str| -> Vec<String> {
+        ["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(h, tag, 33_155), "--out-dir", &h.p(&format!("out-{tag}")), "--fee-bps", fee].iter().map(|s| s.to_string()).collect()
+    };
+    fn run(v: &[String]) -> Vec<&str> {
+        v.iter().map(|s| s.as_str()).collect()
+    }
+    let err = h.fail(&run(&enter(&h, "51", "over")));
+    assert!(err.contains("REFUSED: the leg's fee a unit a day is above a two-hundredth of its entry"), "{err}");
+    // Ten units long from 10 at 25 basis points a day: 0.025 KAS a unit, 0.25 KAS a day.
+    let out = h.ok(&run(&enter(&h, "25", "entry")));
+    assert!(out.contains("the leg is charged 0.25 KAS a day for being held (0.025 a unit)"), "{out}");
+    let d = format!("{}/dry-run", h.p("out-entry"));
+    let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let account1 = h.obj(&d, "covered account", 33_310);
+    let out = h.ok(&["acct-show", "--object", &account1]);
+    assert!(out.contains("long 10 units") && out.contains("charged 0.25 KAS a day (0.025 a unit) from DAA 33150"), "{out}");
+    // Two days on (2,000 ticks): the leg owes 0.5 KAS. Offered at 13 a unit: its coins, 25, what it gained there,
+    // 30, less what it owes.
+    let now = "1761150";
+    let outd = h.p("out-offer");
+    let out = h.ok(&["acct-offer", "--account", &account1, "--unit-price", "13", "--now", now, "--script", &script(&h, "KpfTOffer"), "--funder", &me, "--funding", &coin(&h, "offer", 50_000), "--out-dir", &outd]);
+    assert!(out.contains("offered for 54.5 KAS"), "{out}");
+    let d = format!("{outd}/dry-run");
+    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    // A bid that takes a leg of that fee and counts it to that time; and one that takes a leg with no fee alone.
+    let bs = script(&h, "KpfTBid");
+    let open = ["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &bs];
+    let (d, out) = h.build(&exec, &[&open[..], &["--fee-max-a-unit", "0.025", "--fee-upto", now]].concat());
+    let bid = h.obj(&d, "bid", 40_000);
+    assert!(out.contains("a leg charged 0.025 KAS a unit a day at the most, its fee counted to DAA 1761150"), "{out}");
+    let board = h.p("board");
+    std::fs::create_dir_all(&board).unwrap();
+    let put = |f: &str, name: &str| std::fs::copy(f, format!("{board}/{name}.json")).unwrap();
+    put(&offered, "offered");
+    put(&note, "note");
+    put(&bid, "bid");
+    // The board at that time: the ask is at 13 a unit with what the leg owes, and says the fee; the bid says its.
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market, "--now", now]);
+    let (asks, bids) = out.split_once("BIDS").expect("two sides");
+    assert!(asks.contains("13 KAS") && asks.contains("charged 0.25 KAS a day"), "{out}");
+    assert!(bids.contains("12 KAS") && bids.contains("a leg charged 0.025 KAS a unit a day at the most"), "{out}");
+    // With no time said and no node, what the leg owes is not counted: the ask reads 0.05 a unit lower.
+    let out = h.ok(&["book", "--dir", &board, "--shard", &shard1, "--market", &market]);
+    assert!(out.split_once("BIDS").unwrap().0.contains("12.95 KAS"), "{out}");
+    // Sold into the bid at 12: its coins, 25, and what it gained, 20, less the 0.5 it owes to the bid's time.
+    let (f, o) = (coin(&h, "sell", 60_000), h.p("out-sell"));
+    let out = h.ok(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &script(&h, "KpfTBid"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &offered]);
+    assert!(out.contains("sold 10 unit(s) at 12 KAS a unit") && out.contains("its user is paid 44.5 KAS"), "{out}");
+    // A bid that takes no fee does not take the leg.
+    let (d, out) = h.build(&exec, &open);
+    let plain = h.obj(&d, "bid", 40_000);
+    assert!(out.contains("a leg with no fee"), "{out}");
+    put(&plain, "bid");
+    let (f, o) = (coin(&h, "sell2", 60_001), h.p("out-sell2"));
+    let out = h.ok(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &script(&h, "KpfTBid"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &offered]);
+    assert!(!out.contains("sold 10 unit(s)"), "{out}");
+}
+

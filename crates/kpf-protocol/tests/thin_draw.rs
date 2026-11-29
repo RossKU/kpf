@@ -169,6 +169,20 @@ fn price_point(s: &Shard, d: &Draw, r: usize) -> i64 {
     5 + s.traced(d, false).expect("a trace").rows[r - 1].at
 }
 
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
+}
+
 #[test]
 fn the_owner_draws_what_is_above_the_requirement_and_no_more() {
     let w = world();
@@ -566,7 +580,7 @@ use kpf_protocol::state::SHORT;
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 
 /// A shard of 100 KAS with no leg, to book legs in by hand (the statement of an entry does it: stage 4).
@@ -1318,7 +1332,7 @@ fn an_entry_is_stated_with_the_shard_and_the_books_have_the_leg_from_there() {
     let enter = w.script("KpfTEnterS");
     let life = acct.s.t.late_daa + 2 * acct.s.dispute_daa;
     // An account of no leg and 20 KAS; a long of 10 units from 10 enters, with 5 KAS more.
-    let (b, st, said, marked, after, next) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, leg, 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, st, said, marked, after, next) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
     let sg = signed("an entry stated with the shard", &b, &w.keys);
     assert_eq!((st.kind, st.claimer, st.position, st.held, st.bond), (KIND_C_ENTER, xk(&w.w), marked.hash(), 25 * KAS1, 25 * KAS1 / 10));
     assert_eq!((marked.0.legs.clone(), marked.0.a_margin, marked.0.a_min_counter, marked.moving().len()), (vec![kpf_protocol::covered::leg_entered(&leg, T0)], 25 * KAS1, 1, 180));
@@ -1422,7 +1436,7 @@ fn an_entry_is_refused_or_answered_wrong_and_a_gain_is_margin_for_it() {
         next.rows[r] = ShardRow::of(RowHead::of(&raw), next.rows[r].net + if l.dir == LONG { -l.size } else { l.size }, next.rows[r].gross + l.size);
         next.basis += if l.dir == LONG { -(l.size / l.scale * l.entry) } else { l.size / l.scale * l.entry };
         next.expiry = next.expiry.max(T0 + life);
-        let b = c_enter_state_as(&w.lib, acct, shard, &enter, SEED, raw.committee, &st, &said, &next, w.payer(&w.w, &f));
+        let b = c_enter_state_as(&w.lib, acct, shard, &enter, SEED, if raw.committee[8..] == [0u8; 24] { w.markets[0].committee_id } else { raw.committee }, &st, &said, &next, w.payer(&w.w, &f));
         (b, st, said)
     };
     let mark = |a: &Account, l: XLeg| {
@@ -1586,7 +1600,7 @@ fn no_draw_is_stated_before_an_entry_is_settled_and_one_that_ended_ends_a_draw()
     let f = [fund(xk(&w.w), 33)];
     let ff = [fund(xk(&w.f), 36)];
     let life = acct.s.t.late_daa + 2 * acct.s.dispute_daa;
-    let (b, st, _said, marked, _, next) = c_enter_state(&w.lib, &acct, &base, &w.script("KpfTEnterS"), SEED, leg, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, st, _said, marked, _, next) = c_enter_state(&w.lib, &acct, &base, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, leg), 0, &[], T0, w.payer(&w.w, &f)).unwrap();
     let sg = signed("an entry stated", &b, &w.keys);
     let entry = nth(&sg, 0, st, 6_510);
     let shard = nth(&sg, 2, next, 6_510);
@@ -2613,8 +2627,8 @@ fn a_statement_out_of_its_time_costs_half_its_bond_and_an_entry_is_not_of_a_time
     let user = cov(&w, &base, &[], 20 * KAS1);
     let fw = [fund(xk(&w.w), 37)];
     let enter = w.script("KpfTEnterS");
-    assert!(c_enter_state(&w.lib, &user, &base, &enter, SEED, leg, 5 * KAS1, &[], T0 + 1, w.payer(&w.w, &fw)).is_err(), "the funder's coin landed a block before the entry's time");
-    let (b, ..) = c_enter_state(&w.lib, &user, &base, &enter, SEED, leg, 5 * KAS1, &[], T0, w.payer(&w.w, &fw)).unwrap();
+    assert!(c_enter_state(&w.lib, &user, &base, &enter, SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], T0 + 1, w.payer(&w.w, &fw)).is_err(), "the funder's coin landed a block before the entry's time");
+    let (b, ..) = c_enter_state(&w.lib, &user, &base, &enter, SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], T0, w.payer(&w.w, &fw)).unwrap();
     assert!(accepted(&b, &w.keys));
     // (The same transaction, the coin shown a block older than the entry's time: refused at the engine.)
     let mut t = b.clone();
@@ -3578,7 +3592,7 @@ fn under_a_call_the_young_legs_of_an_account_ask_nothing() {
     let f = [fund(xk(&w.w), 33)];
     let enter = w.script("KpfTEnterS");
     let empty = cov(&w, &seeded, &[], 20 * KAS1);
-    let (b, st, said, _, after, next) = c_enter_state(&w.lib, &empty, &seeded, &enter, SEED, long, 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, st, said, _, after, next) = c_enter_state(&w.lib, &empty, &seeded, &enter, SEED, raw(w.markets[0].committee_id, long), 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
     assert!(accepted(&b, &w.keys));
     assert_eq!((kpf_protocol::covered::leg_time(&said.leg), kpf_protocol::covered::leg_time(&after.legs[0]), said.leg.committee[8..].to_vec()), (T0, T0, vec![0u8; 24]));
     assert_eq!(next.rows[0].head(), RowHead::of(&said.leg), "the row is named by the key of the leg's market, and says no committee");
@@ -3587,7 +3601,9 @@ fn under_a_call_the_young_legs_of_an_account_ask_nothing() {
         let mut legs = empty.s.legs.clone();
         legs.push(lied);
         let marked = Marked(Account { legs, a_min_counter: 1, a_margin: empty.s.a_margin + said.add, ..empty.s.clone() });
-        let said2 = CEnterSaid { leg: lied, rows: marked.0.c_trace(&[P10], 0).unwrap(), ..said.clone() };
+        // (A leg that says its committee says a fee no sum fits, where a futures leg says its fee: the rows of the
+        // leg as it was. Docs 15.19.)
+        let said2 = CEnterSaid { leg: lied, rows: marked.0.c_trace(&[P10], 0).unwrap_or_else(|| said.rows.clone()), ..said.clone() };
         let st2 = Stated { position: marked.hash(), arg: said2.arg(), ..st.clone() };
         let b = c_enter_state_as(&w.lib, &empty, &seeded, &enter, SEED, w.markets[0].committee_id, &st2, &said2, &next, w.payer(&w.w, &f));
         assert!(b.is_err() || !accepted(&b.unwrap(), &w.keys), "an entry whose leg says {what}");
@@ -3843,7 +3859,7 @@ fn a_leg_enters_only_where_its_shard_holds_its_rows_requirement_or_the_row_is_as
         let b = c_enter_state_as(&w.lib, &acct, &shard, &enter, SEED, w.markets[0].committee_id, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
         let taken = accepted(&b, &w.keys);
         assert_eq!(taken, model.is_ok(), "{what}: the engine and the model");
-        assert_eq!(c_enter_state(&w.lib, &acct, &shard, &enter, SEED, leg, 0, &[], T0, w.payer(&w.w, &f)).is_ok(), taken, "{what}: the builder");
+        assert_eq!(c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, leg), 0, &[], T0, w.payer(&w.w, &f)).is_ok(), taken, "{what}: the builder");
         taken
     };
     // A row of its own: a leg of n units at 10 asks 7.75 % of 10 n KAS of what the shard holds.
@@ -5345,7 +5361,7 @@ fn a_bid_is_opened_filled_part_by_part_and_spent() {
     let late = a1.s.t.late_daa;
     // The funder's bid: longs of the market, 12 units at 12 KAS a unit; coins a unit 3 KAS at the most, worth a
     // unit 1 KAS at the least; 100 KAS in it.
-    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1 };
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let anchor: Anchor = OLive { s: (), value: KAS1 as u64, id: shard.id, op: op(81), daa: 6_000 };
     let b = bid_open(&w.lib, &anchor, &script, &bid, 100 * KAS1 as u64, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("a bid opened through an anchor", &b, &w.keys);
@@ -5485,7 +5501,7 @@ fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
     // The rest, seven units and 14 KAS, its note of 28: five of them go to a bid for longs at 12 a unit. The rest
     // of the rest stays its user's, and the note of 28 is of no account.
     let (rest_live, note2_live) = (nth(&sg2, 2, rest.clone(), landed + 20), nth(&sg2, 3, note2, landed + 20));
-    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: units(5), cmax: 3 * KAS1, floor: KAS1 };
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: units(5), cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let anchor: Anchor = OLive { s: (), value: KAS1 as u64, id: shard.id, op: op(81), daa: 6_000 };
     let b = bid_open(&w.lib, &anchor, &bid_s, &bid, 100 * KAS1 as u64, w.payer(&w.f, &ff)).unwrap();
     let sgb = signed("a bid opened", &b, &w.keys);
@@ -5601,5 +5617,39 @@ fn two_legs_of_one_market_and_way_are_made_one() {
         x.legs[0].entry += d;
         let t = account_merge_as(&w.lib, &a2, &script, 0, 1, &x, w.payer(&w.w, &fw));
         assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a short's entry {d} from the rounding");
+    }
+}
+
+/// Docs 15.19, engine. A futures leg enters with a fee a unit a day: the statement's leg says it after its time,
+/// `KpfTEnterS` takes it at its cap (the entry over 200) and the entry's rows are the model's; a fee above the cap,
+/// below nothing, or a leg with a fee beyond an eighth of the largest leg, is stated by no builder and refused
+/// by the script where it is written by hand.
+#[test]
+fn docs_15_19_a_leg_enters_with_a_fee_within_the_cap_and_no_other() {
+    use kpf_protocol::covered::{fee_day, fee_unit, leg_entered_with, leg_more};
+    let w = world();
+    let shard = seeded(&w);
+    let acct = cov(&w, &shard, &[], 20 * KAS1);
+    let leg = raw(w.markets[0].committee_id, fleg(&w, 0, 10, LONG, P10));
+    let f = [fund(xk(&w.w), 33)];
+    let enter = w.script("KpfTEnterS");
+    let state = |unit: i64| c_enter_state_fee(&w.lib, &acct, &shard, &enter, SEED, leg, unit, 5 * KAS1, &[], T0, w.payer(&w.w, &f));
+    for unit in [1, P10 / 400, P10 / 200] {
+        let (b, st, said, marked, after, _) = state(unit).unwrap();
+        signed(&format!("an entry of a leg with a fee of {unit} a unit a day"), &b, &w.keys);
+        assert_eq!((said.leg, marked.0.legs.clone(), after.legs.clone()), (leg_entered_with(&leg, T0, unit), vec![said.leg], vec![said.leg]));
+        assert_eq!((said.leg.committee, fee_unit(&said.leg), fee_day(&said.leg)), (leg_more(T0, 0, unit, 0), unit, Some(10 * unit)));
+        assert_eq!(Account::c_enter_wrong_point(&marked, &said, &st.claimer, &st.outs, st.held, T0, &[P10]), None);
+    }
+    assert!(state(P10 / 200 + 1).is_err() && state(-1).is_err(), "no builder states a fee above the cap or below nothing");
+    // By hand: the statement of the cap's entry, its leg saying another fee.
+    let (_, st, said, _, _, next) = state(P10 / 200).unwrap();
+    for (what, more) in [("a fee above the cap", leg_more(T0, 0, P10 / 200 + 1, 0)), ("a fee below nothing", leg_more(T0, 0, -1, 0)), ("a time back", leg_more(T0, 864, P10 / 400, 0)), ("a fourth number", leg_more(T0, 0, P10 / 400, 1))] {
+        let lied = XLeg { committee: more, ..said.leg };
+        let marked = Marked(Account { legs: vec![lied], a_min_counter: 1, a_margin: acct.s.a_margin + said.add, ..acct.s.clone() });
+        let said2 = CEnterSaid { leg: lied, ..said.clone() };
+        let st2 = Stated { position: marked.hash(), arg: said2.arg(), ..st.clone() };
+        let b = c_enter_state_as(&w.lib, &acct, &shard, &enter, SEED, w.markets[0].committee_id, &st2, &said2, &next, w.payer(&w.w, &f));
+        assert!(b.is_err() || !accepted(&b.unwrap(), &w.keys), "an entry whose leg says {what}");
     }
 }

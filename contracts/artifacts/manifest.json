@@ -52,10 +52,10 @@
     },
     "KpfTBid": {
       "artifact": "KpfTBid.json",
-      "artifact_sha256": "fef5d8a207f1777123eba27c2819af3524d7f10c3abef241bfecb8ddf320cd78",
-      "script_len": 4170,
+      "artifact_sha256": "baafd49fbf004245e3316ab570fc247e8b56ca897beb43151d8c0d1cc166be29",
+      "script_len": 4808,
       "source": "contracts/KpfTBid.sil",
-      "source_sha256": "1089b0733b378ca0ad0d1ba2cf6e369f8fd97122546caa478199774d392fc1b9"
+      "source_sha256": "b53f24dd46355e558c0f63d715a8271f21ea5c3d7e94f7cb2d19d12cd469132a"
     },
     "KpfTBoth": {
       "artifact": "KpfTBoth.json",
@@ -87,10 +87,10 @@
     },
     "KpfTCRow": {
       "artifact": "KpfTCRow.json",
-      "artifact_sha256": "1451db49e19ff08a8fb9d518688ee0db59b97d4b35c3d6660df7ee32603ab0da",
-      "script_len": 7778,
+      "artifact_sha256": "5c867921edb5209df08a54ac36acd52394559fc8ed071dc1d8b130f16ff5ddf9",
+      "script_len": 8061,
       "source": "contracts/KpfTCRow.sil",
-      "source_sha256": "b77fc4de43bc0d74774426aad0ede5428fc2de830220105204039f5a18d32337"
+      "source_sha256": "d4d4ae5d2305b11a902db475e97c7acf366402989b68a58bbcf4857354173311"
     },
     "KpfTCSplit": {
       "artifact": "KpfTCSplit.json",
@@ -101,10 +101,10 @@
     },
     "KpfTCStep": {
       "artifact": "KpfTCStep.json",
-      "artifact_sha256": "5890e5272a04384b214d934e70bb16d666bccb2e506bf13a3d2ab51a2b114136",
-      "script_len": 6543,
+      "artifact_sha256": "646a78f98f4d29f22fd6336d2a9fefcfb62b1d7221b3c1f2fd90caad02fd5d49",
+      "script_len": 7413,
       "source": "contracts/KpfTCStep.sil",
-      "source_sha256": "2050320fb2146e269395a33e085a5a33ac13db92e74105fac6975c92fc038556"
+      "source_sha256": "cf05f5cd41f696f955f8f2c8da679b446739813799347e1f6c021d41ccd03ec8"
     },
     "KpfTCTok": {
       "artifact": "KpfTCTok.json",
@@ -241,10 +241,10 @@
     },
     "KpfTEnterS": {
       "artifact": "KpfTEnterS.json",
-      "artifact_sha256": "37c95077d64a077f4caa2f04b947e898ebddea17311d1f8e56924ed02c7f2f82",
-      "script_len": 3039,
+      "artifact_sha256": "5b68edc178529025af9ecc18dbea237ef5a90a9f1426de66e95db966384596dd",
+      "script_len": 3118,
       "source": "contracts/KpfTEnterS.sil",
-      "source_sha256": "058a2e1b3968d9c7d36d08f27c3d73e0b72210f09ce2d7fc5922e337be1fccba"
+      "source_sha256": "80ad3902e4cf48087f0d7808ae8b6ae304d771d57192cd5fb4f239fb5b0a04fc"
     },
     "KpfTEnterSD": {
       "artifact": "KpfTEnterSD.json",
@@ -388,10 +388,10 @@
     },
     "KpfTLegMerge": {
       "artifact": "KpfTLegMerge.json",
-      "artifact_sha256": "3423f7ca30482cb81bfc36fb2ff1141514f5a7725cae04722a7629f5279adf76",
-      "script_len": 1791,
+      "artifact_sha256": "ec96f11028cb1af3016e1355005390075137c8d7af543649f990c20e04e5fa64",
+      "script_len": 2190,
       "source": "contracts/KpfTLegMerge.sil",
-      "source_sha256": "79c987c2b8142f942f59bea921b9af3462ff667c2ff1c33f9e492f2ad7d1156a"
+      "source_sha256": "e1343b436d1e865a303b9c914abd27e24cf095c7f259a3720c4f2cfe05cfbd73"
     },
     "KpfTLiq": {
       "artifact": "KpfTLiq.json",

@@ -314,7 +314,9 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     }
     let s = |x: i64| if l.dir == LONG { Some(x) } else { sub(0, x) };
     let (lo, up) = ends(a, head.rate)?;
-    let d = s(sub(w, worth(l.size, l.scale, l.entry)?)?)?;
+    // (What it gained is less by what it owes for being held to the statement's time: docs 15.19.)
+    let fee = crate::covered::fee_at(l, t0)?;
+    let d = sub(s(sub(w, worth(l.size, l.scale, l.entry)?)?)?, fee)?;
     let dl = s(sub(worth(l.size, l.scale, lo)?, w)?)?;
     let du = s(sub(worth(l.size, l.scale, up)?, w)?)?;
     let mq = s(sub(worth(l.size, l.scale, q)?, w)?)?;
@@ -354,7 +356,9 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
                 return Some(None);
             }
             let wne = worth(l.size, l.scale, ne)?;
-            r.gain = add(r.gain, s(sub(w, wne)?)?)?;
+            // (The fee stays with the leg: it is off what it has beyond the entry said, and not off what the mark's
+            // note asks.)
+            r.gain = add(r.gain, sub(s(sub(w, wne)?)?, fee)?)?;
             r.gl = add(r.gl, s(sub(wne, worth(l.size, l.scale, l.entry)?)?)?)?;
             r.bl = add(r.bl, b)?;
             r.h = with(&XLeg { entry: ne, ..*l });

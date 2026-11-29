@@ -11,25 +11,26 @@ pragma silverscript ^0.1.0;
 //   - left, the units it still takes
 //   - cmax, the most coins a unit an account may hold
 //   - floor, the least an account must be worth a unit at the price
+//   - fmax, the most a leg's fee a unit a day, and upto, the time a fill
+//     counts the leg's fee to (docs/ARCHITECTURE-CLEARING.md, 15.19)
 //
 // Entries:
-//   open(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, v)
+//   open(who, ageb, slotLen, sidb, key, tpl, way, ..., upto, v)
 //       No signature is asked. The anchor is written again, and the bid.
-//   fill(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax,
-//        floor, f, s)
-//       The user signs (s). The account is at who[0] and the bid at who[1].
+//   fill(who, ageb, slotLen, terms, leg, moving, b, f, s)
+//       `b` is the bid's eight fields, from its key to upto. The user signs
+//       (s). The account is at who[0] and the bid at who[1].
 //       An input f landed at or after the account's time. The account goes to
 //       the bidder, and the user is paid.
-//   off(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor, s)
+//   off(who, ageb, slotLen, sidb, key, tpl, way, ..., upto, s)
 //       The bidder signs (s). The bid is spent, and nothing is written.
-//   part(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax,
-//        floor, units, f, s)
+//   part(who, ageb, slotLen, terms, leg, moving, b, units, f, s)
 //       As fill, for whole units and fewer than all. The rest stays its user's.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
 // Reads: a covered account and a bid. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.14.
+// Design: docs/ARCHITECTURE-CLEARING.md, 15.14, 15.19.
 contract KpfTBid(int init_version) {
     int version = init_version;
 
@@ -49,6 +50,8 @@ contract KpfTBid(int init_version) {
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
+    // A time is below this.
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -120,12 +123,34 @@ contract KpfTBid(int init_version) {
     // The state hash of the account of one leg `lg` and moving part `mv`, with
     // the units, the coins, the key `kb` (a push of 32 bytes) and the time `wt`
     // in place of theirs.
+    // What the leg `lg`, of the scale `sc`, owes for being held, for `units`
+    // of it, to the time `upto`. The leg says how long before its time the fee
+    // is counted from, and the fee a unit a day. It owes a day's fee by the
+    // whole ticks of 864 since, a million at the most, over a thousand,
+    // rounded up (docs/ARCHITECTURE-CLEARING.md, 15.19).
+    function feeOf(byte[] lg, int units, int sc, int upto) : int {
+        int hfee = 0;
+        int hfu = int(byte[8](lg.slice(50, 58)));
+        if (hfu > 0) {
+            int hfc = (units / sc) * hfu + (units % sc) * (hfu / sc) + ((units % sc) * (hfu % sc)) / sc;
+            if (hfc > 0) {
+                int hfd = upto - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
+                if (hfd > 0) {
+                    int hft = hfd / 864;
+                    if (hft > 1000000) { hft = 1000000; }
+                    hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000;
+                }
+            }
+        }
+        return hfee;
+    }
+
     function partOf(byte[] tb, byte[] lg, byte[] mv, int units, int coins, byte[] kb, int wt) : byte[32] {
         byte[] z8 = byte[](0 as byte[8]);
         return blake2b(p33(blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg.slice(0, 85) + byte[](units as byte[8]) + lg.slice(93, 111))))) + kb + mv.slice(33, 67) + byte[](coins as byte[8]) + mv.slice(75, 85) + byte[](wt as byte[8]) + mv.slice(93, 171));
     }
 
-    entry open(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, int v) {
+    entry open(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, int fmax, int upto, int v) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -152,6 +177,13 @@ contract KpfTBid(int init_version) {
         require(floor >= 0);
         require(floor <= MARGIN_MAX);
 
+        // The fee's two numbers. The most a fee a unit a day is not below
+        // nothing and at most MARGIN_MAX. The time a fill counts to is a time.
+        require(fmax >= 0);
+        require(fmax <= MARGIN_MAX);
+        require(upto >= 0);
+        require(upto < LOCK_TIME_THRESHOLD);
+
         // Two outputs. The anchor is the one object of its id spent here, and
         // two stay under its id.
         byte[32] id = OpInputCovenantId(j);
@@ -163,7 +195,7 @@ contract KpfTBid(int init_version) {
         // The bid. Its state names the shard, the kind 25 and the fields shown.
         // v is what it holds, as whoever opens it says, and it is at least
         // twice a note's least.
-        require(tx.outputs[o0].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)), slotLen));
+        require(tx.outputs[o0].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
         require(v >= 2 * NOTE_MIN);
         require(tx.outputs[o0].value >= v);
 
@@ -174,7 +206,7 @@ contract KpfTBid(int init_version) {
         goesOn();
     }
 
-    entry fill(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int f, sig s) {
+    entry fill(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int fmax, int upto, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -205,7 +237,7 @@ contract KpfTBid(int init_version) {
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
-        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)));
 
         // The leg. It is a futures leg of the bid's way, of no more units than
         // the bid still takes. The bid's price is at most the leg's price
@@ -235,6 +267,11 @@ contract KpfTBid(int init_version) {
         int pay = coins + wp - we;
         if (way == 2) { pay = coins + we - wp; }
 
+        // The fee. The leg's fee a unit a day is at most the bid's, and what
+        // is paid is less by what the leg owes to the bid's time.
+        require(int(byte[8](lg.slice(50, 58))) <= fmax);
+        pay = pay - feeOf(lg, size, sc, upto);
+
         // The bounds. The coins are at most the units' worth at cmax. What is
         // paid is at least the units' worth at floor and a note's least. It is
         // at most what the bid holds above a note's least.
@@ -259,7 +296,7 @@ contract KpfTBid(int init_version) {
 
         // The bid again. Its units left are fewer by the leg's size, and it
         // holds what it held less what is paid.
-        require(tx.outputs[c1].scriptPubKey == spkOf(ns, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left - size) + i9(cmax) + i9(floor)), slotLen));
+        require(tx.outputs[c1].scriptPubKey == spkOf(ns, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left - size) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
         require(tx.outputs[c1].value >= tx.inputs[n].value - pay);
 
         // The payment. The user's key is paid what the account is worth, at the
@@ -272,7 +309,7 @@ contract KpfTBid(int init_version) {
         goesOn();
     }
 
-    entry part(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int units, int f, sig s) {
+    entry part(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int fmax, int upto, int units, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -305,7 +342,7 @@ contract KpfTBid(int init_version) {
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
         byte[] bh = i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price);
-        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)));
         require(way == 1 || way == 2);
         require(int(byte[8](lg.slice(94, 102))) == way);
 
@@ -341,6 +378,11 @@ contract KpfTBid(int init_version) {
         int u = units / sc;
         int pay = c1 + u * price - u * xe;
         if (way == 2) { pay = c1 + u * xe - u * price; }
+
+        // The fee. The leg's fee a unit a day is at most the bid's, and what
+        // is paid is less by what the part's units owe to the bid's time.
+        require(int(byte[8](lg.slice(50, 58))) <= fmax);
+        pay = pay - feeOf(lg, units, sc, upto);
         require(c1 <= u * cmax);
         require(pay >= u * floor);
         require(pay >= NOTE_MIN);
@@ -369,7 +411,7 @@ contract KpfTBid(int init_version) {
 
         // The bid again. It takes the units that remain after the part, and it
         // holds what it held less what is paid.
-        require(tx.outputs[c2].scriptPubKey == spkOf(ns, blake2b(bh + i9(left - units) + i9(cmax) + i9(floor)), slotLen));
+        require(tx.outputs[c2].scriptPubKey == spkOf(ns, blake2b(bh + i9(left - units) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
         require(tx.outputs[c2].value >= tx.inputs[n].value - pay);
 
         // The payment. The user's key is paid what the part is worth, at the
@@ -382,7 +424,7 @@ contract KpfTBid(int init_version) {
         goesOn();
     }
 
-    entry off(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, sig s) {
+    entry off(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, int fmax, int upto, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -394,7 +436,7 @@ contract KpfTBid(int init_version) {
         // The bid. Its state is built from the shard's push and the fields
         // shown.
         byte[] ns = slotOf(n, slotLen);
-        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor)));
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)));
 
         // Who signs. The bidder signs, with the key of the bid.
         signedBy(s, byte[](key));

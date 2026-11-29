@@ -108,7 +108,7 @@ fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Acco
 }
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 /// An option of `units` at `strike`, of the day 6,400, entered at 10 at the time 6,000 with a premium of half a KAS
 /// a unit: `way` 3 a call held, 4 written.
@@ -141,6 +141,20 @@ impl Xs {
 
 // ---------------------------------------------------------------- KpfTBid
 
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
+}
+
 /// Z1, open, low (engine). `fill` pays the account's user the coins the account's state says (`P = c + g`) out of
 /// the bid, and holds the account's output only to what its input held. Nothing holds the input to `c`. An account
 /// whose output holds a note's least and whose state says 20 KAS is handed over by its user's signature alone: the
@@ -153,7 +167,7 @@ fn t21_z1_a_bid_pays_the_coins_an_account_says_and_its_output_does_not_hold() {
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
-    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1 };
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let live_bid = opened(&w, &shard, &bid, 100 * KAS1, 36);
     let thin = OLive { value: NOTE_MIN as u64, ..a1.clone() };
     let fw = [fund(xk(&w.w), 37)];
@@ -183,7 +197,7 @@ fn t21_z3_a_bid_is_opened_that_no_account_fills() {
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
-    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1 };
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let fw = [fund(xk(&w.w), 37)];
     let script = w.script("KpfTBid");
     let no = |bd: &OLive<Bid>| bid_fill(&w.lib, &a1, bd, &script, w.payer(&w.w, &fw)).is_err();
@@ -209,7 +223,7 @@ fn t21_held_a_bid_under_another_id_takes_no_account() {
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
-    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 10 * l1.scale, cmax: 3 * KAS1, floor: KAS1 };
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 10 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let live_bid = opened(&w, &shard, &bid, 100 * KAS1, 36);
     let fw = [fund(xk(&w.w), 37)];
     let script = w.script("KpfTBid");
@@ -509,7 +523,7 @@ fn t21_held_a_payload_of_any_bytes_is_read_without_a_panic() {
     let base = seeded(&w);
     let l1 = leg_entered(&fleg(&w, 0, 10, LONG, P10), 6_000);
     let acct = cov(&w, &base, &[l1, opt(&w, 3, 10, P10 / 10 * 11), leg_entered(&fleg(&w, 1, 5, SHORT, P10), 6_010)], 20 * KAS1).s;
-    let bid = Bid { sid: base.s.sid, key: xk(&w.f), tpl: Bid::template(&acct.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1 };
+    let bid = Bid { sid: base.s.sid, key: xk(&w.f), tpl: Bid::template(&acct.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let objs = vec![AObj::Account(acct), AObj::Shard(base.s), AObj::Bid(bid)];
     let good = kpf_protocol::aobj::publish(&objs);
     let back = kpf_protocol::aobj::published(&good);
@@ -536,4 +550,100 @@ fn t21_held_a_payload_of_any_bytes_is_read_without_a_panic() {
         read += r.unwrap();
     }
     assert!(read > 20_000, "{read}");
+}
+
+// ---------------------------------------------------------------- Docs 15.19: a leg's fee for being held
+
+/// Engine. Two legs with a fee made one: the merged leg says the fee a unit a day and the time back the model's
+/// rule gives, and `KpfTLegMerge` takes it; a unit's fee one more or one less, or a time back a tick more or less,
+/// it refuses. A leg with a fee and one without are made one; two without say nothing, as before.
+#[test]
+fn docs_15_19_two_legs_with_a_fee_are_made_one_by_the_rule_and_no_other() {
+    use kpf_protocol::covered::{fee_at, fee_back, fee_day, fee_unit, leg_more};
+    let w = world();
+    let base = seeded(&w);
+    let script = w.script("KpfTLegMerge");
+    let fw = [fund(xk(&w.w), 61)];
+    let with = |l: XLeg, t: i64, back: i64, unit: i64| XLeg { committee: leg_more(t, back, unit, 0), ..l };
+    // Ten units charged 0.25 KAS a day each from 5,000, and seven charged 0.1 KAS a day each from a day and
+    // 1,000 before 6,050.
+    let la = with(fleg(&w, 0, 10, LONG, P10), 5_000, 0, P10 / 40);
+    let lb = with(fleg(&w, 0, 7, LONG, P10 / 10 * 11), 6_050, 865_000, P10 / 100);
+    let acct = cov(&w, &base, &[la, lb], 40 * KAS1);
+    let (b, next) = account_merge(&w.lib, &acct, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
+    signed("two legs with a fee made one", &b, &w.keys);
+    let one = next.legs[0];
+    // (3.2 KAS a day over 17 units: 18,823,530 a unit a day, the least that charges no less. Counted from the later
+    // of the two times, 5,000, less the earlier leg's part, 0.7 of 3.2, of the 1,000 ticks between, rounded up.)
+    assert_eq!((fee_day(&la), fee_day(&lb), fee_unit(&one), fee_day(&one)), (Some(250_000_000), Some(70_000_000), 18_823_530, Some(320_000_010)));
+    assert_eq!((kpf_protocol::covered::leg_time(&one), fee_back(&one)), (6_050, 6_050 - (5_000 - 864 * 219)));
+    for t in [6_100, 100_000, 5_000_000, 900_000_000] {
+        let (two, got) = (fee_at(&la, t).unwrap() + fee_at(&lb, t).unwrap(), fee_at(&one, t).unwrap());
+        assert!(got >= two - 1 && got <= two + 2 * 320_000 + 2 + 10 * ((t - 5_000 + 864 * 219) / 864).min(1_000_000) / 1_000, "at {t}: {got} against {two}");
+    }
+    for (what, back, unit) in [("a unit's fee one more", 0, 1), ("a unit's fee one less", 0, -1), ("a tick more back", 864, 0), ("a tick less back", -864, 0), ("no fee said", -fee_back(&one), -fee_unit(&one))] {
+        let mut wrong = next.clone();
+        wrong.legs[0] = with(one, 6_050, fee_back(&one) + back, fee_unit(&one) + unit);
+        let t = account_merge_as(&w.lib, &acct, &script, 0, 1, &wrong, w.payer(&w.w, &fw));
+        assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "{what}");
+    }
+    // One with a fee and one without: the units of both are charged what the one was.
+    let plain = with(fleg(&w, 0, 3, LONG, P10), 6_020, 0, 0);
+    let acct = cov(&w, &base, &[plain, lb], 40 * KAS1);
+    let (b, next) = account_merge(&w.lib, &acct, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
+    signed("a leg with a fee and one without made one", &b, &w.keys);
+    // (Counted from the leg that owes' own time, to the tick: the ticks between rounded up, 758 DAA earlier.)
+    assert_eq!((fee_day(&next.legs[0]), fee_unit(&next.legs[0]), fee_back(&next.legs[0])), (Some(70_000_000), 7_000_000, 865_758));
+    // Two without: nothing said, and a fee said for them is refused.
+    let acct = cov(&w, &base, &[plain, with(fleg(&w, 0, 4, LONG, P10), 6_000, 0, 0)], 40 * KAS1);
+    let (b, next) = account_merge(&w.lib, &acct, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
+    signed("two legs with no fee made one", &b, &w.keys);
+    assert_eq!(next.legs[0].committee, leg_more(6_020, 0, 0, 0));
+    let mut wrong = next.clone();
+    wrong.legs[0] = with(next.legs[0], 6_020, 0, 1);
+    let t = account_merge_as(&w.lib, &acct, &script, 0, 1, &wrong, w.payer(&w.w, &fw));
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a fee said for two legs that had none");
+}
+
+/// Engine. A bid says the most a fee a unit a day it takes and the time its fills count a leg's fee to. An account
+/// whose leg owes is handed to it whole and in part: its user is paid its coins and what the leg gained less the
+/// fee to that time, by `KpfTBid`; a transaction that takes a sompi more of the bid is refused; the builder fills
+/// no bid whose most is below the leg's (the script's line for that is run by no test: no builder writes it).
+#[test]
+fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_most() {
+    use kpf_protocol::covered::{fee_at, leg_more};
+    let w = world();
+    let base = seeded(&w);
+    // Ten units long from 10, charged 0.25 KAS a day each from 6,000.
+    let l1 = XLeg { committee: leg_more(6_000, 0, P10 / 40, 0), ..fleg(&w, 0, 10, LONG, P10) };
+    let shard = live(&base, base.s.booked(&l1).unwrap());
+    let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
+    let upto = 6_000 + 3 * 864_000;
+    let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: P10 / 40, upto };
+    let live_bid = opened(&w, &shard, &bid, 100 * KAS1, 62);
+    let fw = [fund(xk(&w.w), 63)];
+    let mut only_w = KeySet::new();
+    only_w.add_keypair(w.w);
+    // Whole: 20 KAS of coins, 20 gained at 12, less three days of 2.5 KAS.
+    assert_eq!(fee_at(&l1, upto), Some(75 * KAS1 / 10));
+    let (b, mine, after, pay) = bid_fill(&w.lib, &a1, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).unwrap();
+    signed("an account whose leg owes, handed to a bid", &b, &only_w);
+    assert_eq!((pay, mine.legs[0], after), (40 * KAS1 - 75 * KAS1 / 10, l1, Bid { left: 2 * l1.scale, ..bid }));
+    // (The bid keeps all but that: a sompi more out of it, as a fee counted a sompi lower would pay, is refused.)
+    let mut t = b.clone();
+    t.tx.outputs[2].value -= 1;
+    assert!(!accepted(&t, &only_w), "a fill that takes a sompi more of the bid than its price less the fee");
+    // In part: four units of ten, their coins and their gain, less their part of the fee.
+    let (b, part, rest, after, pay) = bid_fill_part(&w.lib, &a1, &live_bid, &w.script("KpfTBid"), 4 * l1.scale, w.payer(&w.w, &fw)).unwrap();
+    signed("a part of an account whose leg owes, handed to a bid", &b, &only_w);
+    assert_eq!((pay, after.left), (8 * KAS1 + 8 * KAS1 - 3 * KAS1, 8 * l1.scale));
+    assert_eq!((fee_at(&part.legs[0], upto), fee_at(&rest.legs[0], upto)), (Some(3 * KAS1), Some(45 * KAS1 / 10)), "the part and the rest owe what the whole owed");
+    // A bid that takes a lower fee a unit a day: no fill by the builder, and none at the engine.
+    let low = Bid { fmax: P10 / 40 - 1, ..bid };
+    let live_low = opened(&w, &shard, &low, 100 * KAS1, 64);
+    assert!(bid_fill(&w.lib, &a1, &live_low, &w.script("KpfTBid"), w.payer(&w.w, &fw)).is_err() && bid_fill_part(&w.lib, &a1, &live_low, &w.script("KpfTBid"), 4 * l1.scale, w.payer(&w.w, &fw)).is_err());
+    // A bid of a fee below nothing, or of a time that is none, is not opened.
+    for (what, other) in [("a most below nothing", Bid { fmax: -1, ..bid }), ("a time below nothing", Bid { upto: -1, ..bid })] {
+        assert!(!other.opens(), "{what}");
+    }
 }

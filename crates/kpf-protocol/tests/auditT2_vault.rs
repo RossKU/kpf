@@ -140,7 +140,7 @@ fn world() -> World {
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 
 fn bare(w: &World) -> OLive<Shard> {
@@ -241,6 +241,20 @@ fn deposit(
 // A worked example, after thin_draw's `tokens_enter_an_account_by_a_vault_born_for_them_and_leave_by_a_ticket`:
 // a deposit, a kind-14 statement that writes a ticket, and the vault's payment of it. Proves the world works.
 // =============================================================================================================
+
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
+}
 
 #[test]
 fn t2_a_deposit_and_a_ticket_paid_by_its_vault() {

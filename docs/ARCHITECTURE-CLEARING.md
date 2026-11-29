@@ -2489,7 +2489,7 @@ phase's); a busy hour of the feed, where a reach of 50 may dispute a right state
 Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a dispute keeps to land (it took
 4 s in live run 26).
 
-### 15.19 A holding fee, said by the leg (on paper, 29 November 2026; nothing built, no model yet, read by no reviewer)
+### 15.19 A holding fee, said by the leg (30 November 2026; built, at the engine; on no node yet)
 
 **Why.** A futures leg of a covered account has no last day, and nothing is asked for holding it. Its user and its
 shard's owner both sign its entry (`KpfTEnterS`), so no owner carries a leg it did not take; but once it is in,
@@ -2501,61 +2501,122 @@ missing is the price of being carried. It is not the non-goal of `GOAL.md` (a ra
 interest): no sum over accounts is read.
 
 **The form.** A futures leg says two numbers more, where an option leg says its day and its strike (17.2: the
-second and third of the four; nothing there today):
+second and third of the four; nothing there in a leg entered before this):
 
-- **the time its fee is counted from**: the time of its entry;
-- **its rate**: basis points a day of what it is worth, no more than a cap (100 on paper), agreed by the two
-  signatures of its entry as its price is. No rate of a shard, no rate of a market: an owner says what it asks
-  where it says its prices, and a leg keeps the rate it entered at.
+- **how long before its time its fee is counted from**: nothing as it enters (its time is its entry's, 17.2's
+  first number); two legs made one say it;
+- **its fee a unit a day**, written as a price is (for `scale` units): no more than a two-hundredth of its entry
+  (50 basis points a day), agreed by the two signatures of its entry as its price is. No rate of a shard, no rate
+  of a market: an owner says what it asks where it says its prices, and a leg keeps what it entered at.
 
-In every statement on the account, of the time `t0`, at the row's price `a`:
+In every statement on the account, of the time `t0`:
 
-    fee = worth(units, a) x rate x (t0 - counted from) / (10,000 x a day), rounded up, nothing where t0 is earlier
+    a day's fee = worth(units, the fee a unit a day)                  (as a price's worth is counted)
+    counted from = the leg's time - what it says
+    ticks       = (t0 - counted from) / 864, rounded down; nothing where t0 is not later; no more than 1,000,000
+    fee         = a day's fee x ticks / 1,000, rounded up
 
-and what the leg gained is less by it, for a long and for a short alike. Nothing else of a row changes: what the
-account is asked, what a step takes, what a leaving is paid all read what the legs gained. A fee is not paid
-while its leg stays: it is counted, as a loss is.
+and what the leg gained is less by it, for a long and for a short alike: where it stays (the account's first sum,
+and what it lost alone), where it leaves (what its note asks or pays), where it is marked (the first sum; see
+below). Nothing else of a row changes. A tick is 864 DAA, a thousandth of a day at ten blocks a second. A leg is
+charged for its first thousand days: the product is within what a script counts whatever the leg (a day's fee is
+at most a two-hundredth of the most a leg is worth).
+
+**Not of the price.** First written as basis points of the leg's worth at the statement's price; not so, for
+three reasons. What an account is asked (17.4) is what its legs lose by a move of the rate: a fee that moved with
+the price would be a loss the sums do not count (a short's, larger by the fee's part). A fee of the price would
+be argued with the price in a dispute. And a user would not know what a day costs. As it is, a leg costs so many
+sompi a day from its entry to its end, whatever the price does; the rate an owner means is turned to it once, at
+the entry's price, by the command.
 
 **Where the coins go.** Nowhere new. A leaving that gained asks its shard for less, and the shard keeps the rest;
 one that lost pays more into its note, and the note pays the shard (`KpfTLeft`, as it is). The books hold a leg's
 units and its worth at entry and no gain: they agree as they do. A fee not yet paid is in no number of the shard:
 its equity reads low by it, the safe side, and what is paid is its owner's to draw as any surplus.
 
-**A mark changes nothing of it.** The fee is of the worth at the statement's price and of the time since the leg
-entered, not of the leg's entry: a mark moves the entry, pays what was gained to there, and the fee is counted
-after it as before. The mark's notes are as they are.
+**A mark changes nothing of it.** The fee is of the units, the number said and the time: a mark moves the entry
+and neither. The mark's note asks what the leg gained to the price said, as it does; the fee stays with the leg,
+counted in the account's first sum, and is paid where the leg leaves.
 
-**What would change** (the readers of a futures leg's second to fourth numbers were listed first: one script
-holds them to nothing, `KpfTEnterS`; every other reads them behind an option's way or copies the leg whole):
+**A part, an offer, a hand-over, a join, a split.** The leg is copied with fewer units or whole: the number is a
+unit's, so the parts owe together what the whole owed (within a sompi a part, rounded up each).
+
+**Two legs made one** (`KpfTLegMerge`). The merged leg's fee a unit a day is the least at which the sum of the
+units is charged a day what the two were (as its entry is the price at which it is worth what they were: rounded
+against the user, who signs). Its fee is counted from the later of the two times theirs were, less so many ticks
+as the earlier leg's part of a day's fee is of the ticks between (both rounded up, against the user: where the
+later leg is charged nothing that is up to a tick before the earlier). From the later
+time on, the merged leg owes at every time at least what the two owed (but a sompi: one rounding where there were
+two), and no more than two ticks' fee and the rounding of the unit's fee beyond it; a leg's thousand days are
+counted again from the merged leg's time. Its time is the later of the two, as it was: what it says is that time
+less the time its fee is counted from. Two legs that say no fee are made one as before.
+
+**A bid** (`KpfTBid`). No script knows the time of now from above. A bid says two numbers more: the most a fee a
+unit a day it takes, and the time its fills are counted to. A fill pays less by the leg's fee to that time. A bid
+filled before that time pays its seller less than the leg owes yet, and the seller signs; one left standing
+beyond it pays for a fee it did not count, as a bid left standing pays a price of the past. An offer of an
+account is valued by who takes it.
+
+**A call's step** (`KpfTCStep`). Each futures leg's gain at the call's price is less by its fee to the call's
+time.
+
+**What changes.**
 
 | script | change |
 |---|---|
-| `KpfTEnterS` | the leg says the entry's time twice and a rate within the cap, where it says a time and nothing |
-| `KpfTCRow` | the fee off what a futures leg gained (it has the time, the leg and the price already) |
-| `KpfTCStep` | the same at a call's time |
-| `KpfTLegMerge` | two legs of one rate alone; counted from the time between the two by their units, rounded to the earlier (it took the first leg's bytes: a user would choose which) |
-| `KpfTBid` | a bid says the most a rate is and a time; a fill pays less by the fee of what it takes, at the bid's price to that time |
+| `KpfTEnterS` | the leg says the entry's time, nothing, and a fee a unit a day within the cap, where it says a time and nothing thrice |
+| `KpfTCRow` | the fee off what a futures leg gained |
+| `KpfTCStep` | the same at the call's time |
+| `KpfTLegMerge` | the merged leg's fee and the time it is counted from, as above |
+| `KpfTBid` | two numbers more in a bid; a fill and a part pay less by the fee |
 
-Beside them the model (`crow_after`, `call_step_at`, `merged`, `filled`, `leg_entered`), which today holds no
-leg to nothing there; the commands (`acct-enter --fee`, the fee shown wherever an account is, `book` with each
-rate, the loop valuing what it takes with its fee); tests of the model against the scripts. Not changed: the
-head of a statement, the terms (46 scripts say their 90 bytes), the shard, the notes, the options' scripts, a
-hand-over, a join, a split, an offer.
+Beside them the model (`crow::fee_at`, `crow_after`, `call_step_at`, `merged`, `filled`, `leg_entered`); the
+commands (`acct-enter --fee-bps`, the fee shown wherever an account is, `book` with each leg's fee, the loop
+valuing what it takes with its fee); tests of the model against the scripts. Not changed: the head of a
+statement, the terms (46 scripts say their 90 bytes), the shard, the notes, the options' scripts, `KpfTOffer`,
+a hand-over, a join, a split.
 
-**Open, for the model and the review:**
+**In numbers** (`tests/fee_model.rs`, the model alone): a row with a fee is the row without it but for the
+first, fourth and fifth sums, on 3,000 accounts of one to six legs; a leg marked on its way leaves for what it
+leaves for unmarked, to the sompi, 3,000 legs; two legs made one owe from 1 sompi less to two ticks' fee more
+than the two, at twelve times each of 3,000 pairs; a part and its rest owe what the whole owed or a sompi more;
+the largest leg a market takes, at the cap, at the last time a statement says, is counted.
 
-1. **A bid.** No script knows the time of now from below (a transaction says a time it is not before, and its
-   seller writes it). So the bid says the time its fills count to, and a bid older than that pays for a fee it did
-   not count, as a bid left standing pays a price of the past. An offer of an account is valued by who takes it.
-2. **The fee is of the worth at the price of the statement**, not of each day's price: a leg that doubled owes
-   twice for the days behind it. Of the worth at entry it would be the user's to lower by a mark.
-3. **No more than the leg is worth**, and the sums of it within what is counted (a rate of 100 a day is the worth
-   in 100 days).
-4. **A day is 864,000 DAA** in a script: ten blocks a second, written.
-5. **Never paid to a user.** A rate below nothing would be a claim on the shard that its books do not hold.
-6. **A rate does not change while its leg lives.** An owner that wants more signs no entry at less; for the legs
-   it has, it waits or buys them. A rate held to a number the committee signs is another design.
-7. A step's statement is held to no time: the fee is nothing where its time is before the leg's.
+**Held, and where.**
+
+1. **Never paid to a user.** A fee below nothing would be a claim on the shard that its books do not hold: the
+   entry refuses it, and a row reads one as nothing.
+2. **It does not change while its leg lives.** An owner that wants more signs no entry at less; for the legs it
+   has, it waits or buys them. A fee held to a number the committee signs is another design.
+3. **A statement of a time before the leg's** (a step's is held to no time): the fee is nothing there. Before
+   the later of two merged legs' times a merged leg may owe less than the two did: such a time is before a leg
+   the account already holds, and no statement of its user's is of one.
+4. **Legs entered before this** say nothing there: no fee.
+5. **Not counted in what an account is asked.** The fee of the days to come is no part of R: a day's is at most
+   50 basis points, and a statement lives minutes.
+6. **Charged for a thousand days, and no more.** After them a leg is carried for nothing, and its owner cannot
+   end it: at a basis point a day it has paid a tenth of its worth by then. An owner that means to be paid for
+   longer says a fee that pays it in a thousand days.
+7. **A leg with a fee is an eighth of the largest leg at the most** (`KpfTEnterS`, `KpfTLegMerge`): with its
+   thousand days it is in a trace's sums no more than a leg without one.
+8. **Units charged nothing a day.** A number below a sompi a day for the leg's units charges nothing; two such
+   legs made one say no fee. The entry's command refuses a fee that charges the leg nothing.
+
+**Read on paper by one reviewer, before the scripts** (its findings and what was done): the fee was read from
+where a leg that enters says its committee (the fee is given apart: `c_enter_fee`, `leg_entered_with`); the
+model did not hold an entering leg to the entry's time (it does); two legs of the largest size with a fee
+overflowed the sums near a thousand days (7); the thousand days and the dust were not said (6, 8); a bid left
+standing beyond its time (the command sets it a day ahead, more by `--fee-days`).
+
+**Built.** The five scripts (`KpfTCRow` 8,061 bytes from 7,778; `KpfTCStep` 7,413 from 6,543, the fee once a leg
+of six; `KpfTEnterS` 3,118 from 3,039), the model, the commands (`acct-enter --fee-bps N` or `--fee-a-unit KAS`;
+`bid-open --fee-max-a-unit KAS --fee-days N`; `book`, `buy`, `sell`, `offer --unit-price` and the loop's take
+count what a leg owes to the chain's time, or to `--now DAA`). At the engine (`docs_15_19_*`): an entry with a
+fee at the cap, and above it, below nothing, with a time back or a fourth number refused; forty rows of five
+statements answered as the model writes them, a mark among them; two legs made one by the rule and by no other
+number; a bid filled whole and in part for the price less the fee; a call's step with a fee
+(`auditT3_legtime`). Not run by a test: the bid's refusal of a leg above its most (no builder writes one). The
+trades the indexer reads do not count a leg's fee in an offered account's price a unit.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

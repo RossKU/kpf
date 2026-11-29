@@ -61,3 +61,15 @@ The comments in the body of the script that named a review, as they stood.
   0.1 KAS: docs 17.8h, X1.)
 - (A token leg adds nothing to what is asked: its worth is counted at its row's price alone,
   whatever it is at the ends. Review T13, W9.)
+
+## The fee of a futures leg
+
+A futures leg says, after its time, how long before that time its fee for being held is counted
+from, and its fee a unit a day (docs 15.19). What it owes at the statement's time is a day's fee
+(its units' worth at that number) by the whole ticks of 864 DAA since, a million at the most, over
+a thousand, rounded up; nothing where the number is not above nothing, where it charges the units
+nothing, or where the statement's time is not later. It is taken off what the leg gained before
+anything reads that: the first sum, what a leg that stays lost alone, what a leg that leaves is
+asked or pays. Of a mark the named leg's fee is off what it has beyond the entry said, the first
+sum, and not off what the mark's note asks: the fee stays with the leg. Nothing of the price is in
+it, so the sums of what an account is asked are as they were.

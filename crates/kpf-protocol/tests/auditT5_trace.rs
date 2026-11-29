@@ -166,7 +166,7 @@ fn world() -> World {
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 
 /// A shard of 100 KAS with no leg, to book legs in by hand (the statement of an entry does it: stage 4).
@@ -437,6 +437,20 @@ fn two_short(w: &World, held: i64) -> (OLive<Shard>, XLeg, XLeg) {
 /// The market of the world's that the entry `e` of a list is of.
 fn market_of(w: &World, t: &Traced, e: usize) -> usize {
     (0..w.markets.len()).find(|i| w.head(*i).key.market == t.list[e].market).expect("a market of the world")
+}
+
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
 }
 
 /// R1, closed (second round). `KpfTShardRow` and `KpfTShardPrice` now hold the day's eight bytes to eight bytes of
@@ -1262,7 +1276,7 @@ fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
     // 4,829; KpfTChange 1,728; KpfTShardRow is new. Second round: the day held as eight bytes (R1) is three bytes
     // in each of KpfTShardPrice (2,700 from 2,697) and KpfTShardRow (2,098 from 2,095); the others as they were.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTShardEnd", 1858), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 6_543), ("KpfTChange", 1886), ("KpfTShardRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfTShardEnd", 1858), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 7_413), ("KpfTChange", 1886), ("KpfTShardRow", 2169)]);
     let scale = w.markets[0].p.scale;
     let two = w.shard();
     let four = OLive { s: Shard { rows: [two.s.rows[0], two.s.rows[1], ShardRow::of(w.head(2), 5 * scale, 5 * scale), ShardRow::of(w.head(3), -5 * scale, 5 * scale)].into(), ..two.s }, ..two.clone() };

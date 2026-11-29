@@ -116,7 +116,8 @@ fn world() -> World {
 /// A futures leg of market `i`: `cents` hundredths of a unit.
 fn fleg_c(w: &World, i: usize, cents: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: cents * (m.p.scale / 100), dir, entry }
+    // (As a futures leg stands in a covered account: the time it entered, and no fee. Docs 17.2, 15.19.)
+    XLeg { market: m.id(), committee: kpf_protocol::covered::leg_more(6_000, 0, 0, 0), scale: m.p.scale, price_max: m.p.price_max, size: cents * (m.p.scale / 100), dir, entry }
 }
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     fleg_c(w, i, 100 * units, dir, entry)
@@ -1253,4 +1254,58 @@ fn t13_w4_on_the_model_with_prices_stated_the_tolerance_off() {
         println!("T13 walk with prices stated the tolerance off, moves of {moves} basis points at the most, whoever watches taking {}: {o:?}", if policy == 1 { "the step that pays most" } else { "any right step" });
         assert_eq!(o.stuck, 0, "{o:?}");
     }
+}
+
+// ================================================================================================================
+// Docs 15.19: a futures leg's fee for being held, at the row.
+
+/// Engine. Four legs, three of which say a fee (one counted from long before its time, as a merged leg says; one
+/// of a number that charges its units nothing a day), in a take, a leaving of one leg, a leaving of all and a mark:
+/// each row as the model writes it at the statement's time is right by the model and answered right, and not
+/// wrong, by `KpfTCRow`. The rows of the same legs with the fee counted to another time (the time nothing, eight
+/// ticks earlier) are wrong at the leg that owes and right at each that owes nothing, by both.
+#[test]
+fn docs_15_19_a_row_of_a_leg_with_a_fee_is_answered_as_the_model_writes_it() {
+    use kpf_protocol::covered::{c_row_judged_at, fee_at, leg_more};
+    let w = world();
+    let with = |l: XLeg, back: i64, unit: i64| XLeg { committee: leg_more(6_000, back, unit, 0), ..l };
+    let legs = [with(fleg(&w, 0, 10, LONG, P10), 2_000_000, P10 / 400), with(fleg(&w, 0, 6, SHORT, P10 * 105 / 100), 0, P10 / 1_000), fleg(&w, 1, 5, LONG, P10 * 9 / 10), with(fleg_c(&w, 1, 1, SHORT, P10 * 92 / 100), 90_000_000, 7)];
+    let a = [P10 * 11 / 10, P10 * 11 / 10, P10 * 95 / 100, P10 * 95 / 100];
+    let owed: Vec<i64> = legs.iter().map(|l| fee_at(l, T0).unwrap()).collect();
+    // (2,000,500 DAA are 2,315 ticks of 0.25 KAS a day; 500 DAA are no tick; a leg of no fee; a hundredth of a unit
+    // at 7 sompi a unit a day is charged nothing.)
+    assert_eq!(owed, vec![2_315 * 25_000, 0, 0, 0]);
+    let acct = cov(&w, &legs, 100 * KAS1);
+    let head = acct.s.c_head();
+    let mut seen = 0;
+    for (what, kind, skip, amount) in [("a take", KIND_C_TAKE, 0, 0), ("a leaving of the leg that owes", KIND_C_LEAVE, 1, 0), ("a leaving of every leg", KIND_C_LEAVE, ALL, 0), ("a mark of the leg that owes", KIND_C_MARK, 1, P10 * 108 / 100), ("a mark of another leg", KIND_C_MARK, 2, P10 * 107 / 100)] {
+        let lc = if skip >= 1 { chain_of_one(&legs[skip as usize - 1]) } else { [0; 32] };
+        for (which, t) in [("at the statement's time", T0), ("the fee counted to another time", 0)] {
+            let rows = acct.s.c_trace_at(kind, t, &head, &a, &a, |j, l| part_of(kind, skip, amount, j, l)).expect("a trace");
+            let s = CSaid { amount, skip, lc, head, rows };
+            let live = w.stated(&acct, &by_hand(&acct, kind, &s, xk(&w.w)), &s.said());
+            for i in 1..=legs.len() {
+                let before = if i == 1 { CRow::ZERO } else { s.rows[i - 2] };
+                let lb = i.checked_sub(2).map(|k| &legs[k]);
+                let model = c_row_judged_at(kind, T0, &before.g, lb, &legs[i - 1], &before, &s.rows[i - 1], i as i64, &s);
+                // (Of a mark, a leg that is not named adds nothing to the first sum: its fee is in no number of
+                // its row while it gained.)
+                let counted = kind != KIND_C_MARK || skip == i as i64;
+                assert_eq!(model, Some(t == T0 || owed[i - 1] == 0 || !counted), "{what}, {which}: row {i} by the model");
+                let q = w.pointed(&live, 2 * i as i64 - 1);
+                assert_eq!(row_taken(&w, &q, &s, 2 * i as i64 - 1, &before.g, lb, &legs[i - 1]), verdicts(model), "{what}, {which}: row {i} at the engine");
+                seen += 1;
+            }
+            // (The fee is in the first sum, and where the leg leaves in what its note asks; a mark's note asks none.)
+            if t == T0 {
+                let no_fee: Vec<XLeg> = legs.iter().map(|l| kpf_protocol::covered::leg_with_fee(l, 0)).collect();
+                let bare = cov(&w, &no_fee, 100 * KAS1).s.c_trace_at(kind, T0, &head, &a, &a, |j, l| part_of(kind, skip, amount, j, l)).unwrap();
+                let (last, none) = (s.rows[3], bare[3]);
+                let left = if kind == KIND_C_LEAVE && (skip == ALL || skip == 1) { owed[0] } else { 0 };
+                let counted = if kind == KIND_C_MARK && skip != 1 { 0 } else { owed[0] };
+                assert_eq!((none.gain - last.gain, none.gl - last.gl), (counted, left), "{what}");
+            }
+        }
+    }
+    assert_eq!(seen, 40);
 }

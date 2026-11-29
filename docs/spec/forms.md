@@ -41,7 +41,7 @@ A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 | Bytes of a leg | |
 |---|---|
 | 0..33 | `push(market)` |
-| 33..66 | a 32-byte field; its first 8 bytes are the leg's time |
+| 33..66 | a 32-byte field; its first 8 bytes are the leg's time. A futures leg of a covered account then says, 8 bytes each: how long before that time its fee for being held is counted from; its fee a unit a day, written as a price; nothing. An option leg: its day, its strike, its premium a unit |
 | 66..75 | the scale |
 | 75..84 | the price limit |
 | 84..93 | the size |

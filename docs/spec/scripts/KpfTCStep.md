@@ -48,3 +48,8 @@ whoever steps's).
   than that."
 - The owed: "(What the account owes its shard is set against what its legs ask of it: review
   64, F112.)"
+
+## The fee of a futures leg
+
+Each futures leg's gain at the call's price is less by what it owes for being held to the call's
+time, by the rule of KpfTCRow (docs 15.19). A young leg's is counted with the young.

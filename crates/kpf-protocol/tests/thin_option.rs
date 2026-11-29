@@ -101,7 +101,7 @@ impl World {
     /// A futures leg of `units` of market `i`.
     fn fut(&self, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
         let m = &self.markets[i];
-        XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+        XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
     }
     /// An option on `units` of market `i`, struck at `strike`, last counted at `entry`.
     fn opt(&self, i: usize, units: i64, kind: i64, strike: i64, entry: i64) -> XLeg {
@@ -248,6 +248,20 @@ fn random_account(w: &World, r: &mut Rng, margins: (i64, i64)) -> (Account, Vec<
     }
     let x = Account { t: w.terms(), legs, a_key: xk(&w.a), b_key: xk(&w.b), a_margin: r.range(margins.0, margins.1) * KAS1, b_margin: r.range(margins.0, margins.1) * KAS1, expiry: 9_000_000, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
     (x, p)
+}
+
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
 }
 
 /// The numbers alone. An option counts from its entry as a futures leg does, with a floor at its strike; what was

@@ -171,6 +171,10 @@ name = "crow_model"
 path = "tests/crow_model.rs"
 
 [[test]]
+name = "fee_model"
+path = "tests/fee_model.rs"
+
+[[test]]
 name = "research_account_rows"
 path = "tests/research_account_rows.rs"
 

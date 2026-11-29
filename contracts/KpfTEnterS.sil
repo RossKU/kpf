@@ -204,10 +204,11 @@ contract KpfTEnterS(int init_version) {
         require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + byte[](cmt) + tb + mv.slice(93, 120))));
 
         // The futures leg. The leg's second push says the time it entered,
-        // which is the statement's, and a day, a strike and a premium of
-        // nothing. See docs/ARCHITECTURE-CLEARING.md, 17.2.
+        // which is the statement's. Then it says nothing, its fee a unit a
+        // day, and nothing. See docs/ARCHITECTURE-CLEARING.md, 17.2, 15.19.
         require(t0 >= 0);
-        require(lg.slice(34, 66) == byte[](t0 as byte[8]) + z8 + z8 + z8);
+        require(lg.slice(34, 50) == byte[](t0 as byte[8]) + z8);
+        require(lg.slice(58, 66) == z8);
 
         // The leg's numbers. It is long or short. Its scale, size, price limit
         // and entry are positive and within bounds, and the entry is within the
@@ -226,6 +227,20 @@ contract KpfTEnterS(int init_version) {
         require(e > 0);
         require(e <= pm);
         require(size / sc <= MARGIN_MAX / pm - 1);
+
+        // The fee a unit a day, for being held. It is written as a price is,
+        // as a number is written, and not below nothing. It is at most a
+        // two-hundredth of the entry. A leg with a fee is an eighth of the
+        // largest leg at the most, so that with a thousand days of its fee it
+        // is in a trace's sums no more than a leg without one
+        // (docs/ARCHITECTURE-CLEARING.md, 15.19).
+        int hfu = iAt(lg, 50);
+        require(hfu >= 0);
+        require(lg.slice(50, 58) == byte[](hfu as byte[8]));
+        require(hfu <= e / 200);
+        if (hfu > 0) {
+            require(size / sc <= (MARGIN_MAX / pm - 1) / 8);
+        }
 
         // The row. It is the futures row of the leg's market, with the leg's
         // scale and price limit. Its key is the market and a day, a kind and a

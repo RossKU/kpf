@@ -135,7 +135,7 @@ fn world() -> World {
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
     legs.iter().map(|l| if l.dir == kpf_protocol::covered::DIR_SPOT { *l } else { kpf_protocol::covered::leg_entered(l, t) }).collect()
@@ -448,6 +448,20 @@ fn random_claim(r: &mut Rng, n: (i64, i64, i64, i64, i64)) -> (i64, i64, i64, i6
 
 // ================================================================================================================
 // B1. The arithmetic at the engine, on random called shards and claims made by hand.
+
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
+}
 
 /// B1, the model against the script's text. 300,000 random shards and claims within their bounds, and 60,000 with
 /// one bound broken (a claim of more than its class is owed, paid more than it asks, of nothing, below nothing):
@@ -1403,7 +1417,7 @@ fn t6_b4_the_call_ends_where_what_was_paid_is_what_is_owed_and_the_shard_is_then
     let opened = nth(&sg, 0, open, 6_700);
     let acct = cov(&w, &opened, &[], 20 * KAS1);
     let t0 = 6_800;
-    let (b, _, _, _, _, next) = c_enter_state(&w.lib, &acct, &opened, &w.script("KpfTEnterS"), SEED, leg, 5 * KAS1, &[], t0, w.payer(&w.w, &[coin(xk(&w.w), 33, t0)])).unwrap();
+    let (b, _, _, _, _, next) = c_enter_state(&w.lib, &acct, &opened, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], t0, w.payer(&w.w, &[coin(xk(&w.w), 33, t0)])).unwrap();
     let sg = signed("B4: an entry on the shard after its call's end", &b, &w.keys);
     assert_eq!((next.rows[0].gross, next.called, next.owed, next.claims, &sg.tx.outputs[2].script_public_key), (leg.size, 0, 0, Claims::default(), &hash_spk(&w.lib, &next.hash())));
     let fc = [fund(xk(&w.c), 30)];
@@ -1587,7 +1601,7 @@ fn t6_the_sizes_of_the_transactions_of_a_claim_and_of_a_calls_end() {
     // (At 563ef01: 1,691; 2,374; 4,226; 2,017; 1,154; 1,700; 2,463; 2,700; 2,098. `KpfTCallPay` was 2,518 in the
     // first round: K1's output is 5 bytes.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244), ("KpfTMarkNote", 1188), ("KpfTDrawNote", 1742), ("KpfTEnterS", 3039), ("KpfTShardPrice", 2367), ("KpfTShardRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244), ("KpfTMarkNote", 1188), ("KpfTDrawNote", 1742), ("KpfTEnterS", 3118), ("KpfTShardPrice", 2367), ("KpfTShardRow", 2169)]);
     let due = shard_of(&base, 0, 0, 0, 0, 0).s.claims_time().unwrap();
     let fl = [coin(xk(&w.f), 36, due)];
     let pay_s = w.script("KpfTCallPay");

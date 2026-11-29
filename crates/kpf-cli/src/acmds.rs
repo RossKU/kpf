@@ -1067,7 +1067,7 @@ pub fn pass_cmd(a: &Args) -> R<()> {
 /// stands until it is taken, its account changes, or its note is spent (`offer-off`). The user's key is `--key`
 /// (or the funder's).
 pub fn offer_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "price", "unit-price", "script"])?;
+    only(a, &["account", "price", "unit-price", "script", "now"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = account_of(a, &mut node, net)?;
@@ -1075,7 +1075,9 @@ pub fn offer_cmd(a: &Args) -> R<()> {
     // asked is the account's coins and what the leg gained there. Docs 15.14.)
     let asked = if a.has("unit-price") {
         let [leg] = x.legs.as_slice() else { return Err("--unit-price is of an account of one leg: say what is asked for the account (--price)".into()) };
-        x.a_margin.checked_add(kpf_protocol::thin::leg_gain_at(leg, price(a, "unit-price")?)).ok_or("beyond what is counted")?
+        // (Less what the leg owes for being held to now, which whoever takes it takes with it: docs 15.19.)
+        let owed = fee_to(leg, now_of(a, &mut node)?) as i64;
+        x.a_margin.checked_add(kpf_protocol::thin::leg_gain_at(leg, price(a, "unit-price")?)).and_then(|v| v.checked_sub(owed)).ok_or("beyond what is counted")?
     } else {
         price(a, "price")?
     };
@@ -1187,7 +1189,7 @@ pub fn offer_off_cmd(a: &Args) -> R<()> {
 /// the shard's level; what every account under it would be paid if all left now, it does not compute). Without
 /// `--submit` the round shows what it would send.
 pub fn exec_offers_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market", "price", "spread-bps", "take-max", "script", "registry", "registry-unchecked"])?;
+    only(a, &["dir", "shard", "market", "price", "spread-bps", "take-max", "script", "registry", "registry-unchecked", "now"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     if !a.has("take-max") {
@@ -1212,6 +1214,7 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
     }
     let dir = a.need("dir")?;
     let loaded: Vec<ALoaded> = aload_dir(dir, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| l.lib == ls.lib).collect();
+    let now = now_of(a, &mut node)?;
     // Each offer: the account it is of, what the account is worth here, and what taking it leaves.
     let mut found = vec![];
     for ol in &loaded {
@@ -1238,8 +1241,13 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
             println!("offer of the account {name}: not valued (a leg of another market, an option or a token leg)");
             continue;
         }
-        let worth = x.a_margin as i128 + x.legs.iter().map(|l| kpf_protocol::thin::leg_gain_at(l, p) as i128).sum::<i128>();
+        // (Less what its legs owe for being held to now: whoever takes the account takes that. Docs 15.19.)
+        let owed: i128 = x.legs.iter().map(|l| fee_to(l, now)).sum();
+        let worth = x.a_margin as i128 + x.legs.iter().map(|l| kpf_protocol::thin::leg_gain_at(l, p) as i128).sum::<i128>() - owed;
         let bid = worth * (10_000 - spread as i128) / 10_000;
+        if owed > 0 {
+            println!("offer of the account {name}: its legs owe {} KAS for being held to now", fmt_kas(owed));
+        }
         println!("offer of the account {name}: {} KAS asked; worth {} KAS at {} ({} leg(s), {} KAS of coins); this round pays {} at most", fmt_kas(o.price as i128), fmt_kas(worth), fmt_kas(p as i128), x.legs.len(), fmt_kas(x.a_margin as i128), fmt_kas(bid.max(0)));
         if (o.price as i128) <= bid {
             found.push((worth - o.price as i128, ol, al, *o, x.clone()));
@@ -1285,7 +1293,7 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
 /// every account it takes and spends it (`bid-off`). On the board a bid for longs is a bid, and one for shorts an
 /// ask.
 pub fn bid_open_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "market", "way", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "anchor", "script", "registry", "registry-unchecked"])?;
+    only(a, &["shard", "market", "way", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "fee-max-a-unit", "fee-days", "fee-upto", "now", "anchor", "script", "registry", "registry-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
@@ -1309,6 +1317,18 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
     }
     let s = script_of(a, &l.lib, "KpfTBid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
+    // (The fee, docs 15.19: the most a leg's fee a unit a day the bid takes (`--fee-max-a-unit KAS`; none: a leg
+    // with no fee alone), and the time a fill counts the leg's fee to: `--fee-upto DAA`, or `--fee-days N` from
+    // now (one, where a fee is taken). A bid left standing beyond that time pays for a fee it did not count.)
+    let fmax = price_or(a, "fee-max-a-unit", 0)?;
+    let upto = if a.has("fee-upto") {
+        int_or(a, "fee-upto", 0)?
+    } else if fmax > 0 {
+        let now = now_of(a, &mut node)?.ok_or("--fee-upto DAA is the time the bid's fills count a leg's fee to (or --node URL: --fee-days from the chain's time, one where none is said)")?;
+        now + int_or(a, "fee-days", 1)?.max(0) * 1_000 * kpf_protocol::covered::FEE_TICK
+    } else {
+        0
+    };
     let bid = kpf_protocol::covered::Bid {
         sid: shard.sid,
         key: fk,
@@ -1318,6 +1338,8 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
         left: int_or(a, "units", 0)?.checked_mul(m.p.scale).ok_or("--units is beyond what is counted")?,
         cmax: price_or(a, "coins-a-unit", p / 2)?,
         floor: price_or(a, "floor-a-unit", 0)?,
+        fmax,
+        upto,
     };
     let b = tb::bid_open(&l.lib, &anchor, &s, &bid, price(a, "coins")? as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&AObj::Bid(bid), net);
@@ -1381,7 +1403,7 @@ pub fn bid_off_cmd(a: &Args) -> R<()> {
 /// best of each side and their middle: what the board asks over the index is the premium a holding fee would say
 /// (docs 15.17).
 pub fn book_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market", "price", "price-file", "feed"])?;
+    only(a, &["dir", "shard", "market", "price", "price-file", "feed", "now"])?;
     let index = match a.get("price-file") {
         Some(f) => {
             let mut pa = Args::default();
@@ -1399,6 +1421,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 };
     let tpl = kpf_protocol::covered::Bid::template(&shard.terms(), &leg);
     let loaded: Vec<ALoaded> = aload_dir(a.need("dir")?, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| under(&ls, l)).collect();
+    let now = now_of(a, &mut node)?;
     // (side: true an ask. The price a unit, the units, and what taking it is.)
     let mut rows: Vec<(bool, i128, i64, String)> = vec![];
     let mut aside = vec![];
@@ -1411,17 +1434,20 @@ pub fn book_cmd(a: &Args) -> R<()> {
                 }) else { continue };
                 match x.legs.as_slice() {
                     [g] if x.shard == Some(shard.sid) && g.market == m.id() && g.size > 0 && (g.dir == kpf_protocol::state::LONG || g.dir == kpf_protocol::state::SHORT) => {
-                        let over = (o.price as i128 - x.a_margin as i128) * g.scale as i128 / g.size as i128;
+                        // (The price a unit counts what the leg owes for being held to now: whoever takes it takes
+                        // that with it. Docs 15.19.)
+                        let over = (o.price as i128 - x.a_margin as i128 + fee_to(g, now)) * g.scale as i128 / g.size as i128;
                         let long = g.dir == kpf_protocol::state::LONG;
                         let unit = if long { g.entry as i128 + over } else { g.entry as i128 - over };
-                        rows.push((long, unit, g.size, format!("an offered account: take it for {} KAS (it holds {} KAS of coins) and have the {}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" })));
+                        rows.push((long, unit, g.size, format!("an offered account: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g))));
                     }
                     _ => aside.push(format!("an offered account of {} leg(s) for {} KAS: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
                 }
             }
             AObj::Bid(b) if b.sid == shard.sid && b.tpl == tpl && b.left > 0 => {
                 let long = b.way == kpf_protocol::state::LONG;
-                rows.push((!long, b.price as i128, b.left, format!("a bid holding {} KAS: hand an account of a {} of one leg to it and be out", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" })));
+                let fee = if b.fmax > 0 { format!(" (a leg charged {} KAS a unit a day at the most, its fee counted to DAA {})", fmt_kas(b.fmax as i128), b.upto) } else { " (a leg with no fee)".to_string() };
+                rows.push((!long, b.price as i128, b.left, format!("a bid holding {} KAS: hand an account of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" })));
             }
             _ => {}
         }
@@ -1614,7 +1640,7 @@ fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<AL
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
 /// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    only(a, &["dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max"])?;
+    only(a, &["dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max", "now"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
@@ -1676,6 +1702,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     }
     // To open: the best offered account of the way that crosses the limit, at its price a unit.
     let way = if buy { long } else { short };
+    let now = now_of(a, &mut node)?;
     let mut rows = vec![];
     for ol in &loaded {
         let AObj::Offer(o) = &ol.obj else { continue };
@@ -1687,7 +1714,8 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         if x.shard != Some(shard.sid) || g.market != m.id() || g.dir != way || g.size < scale {
             continue;
         }
-        let over = (o.price as i128 - x.a_margin as i128) * g.scale as i128 / g.size as i128;
+        // (With what the leg owes for being held to now: docs 15.19.)
+        let over = (o.price as i128 - x.a_margin as i128 + fee_to(g, now)) * g.scale as i128 / g.size as i128;
         let unit = if buy { g.entry as i128 + over } else { g.entry as i128 - over };
         if if buy { unit <= limit as i128 } else { unit >= limit as i128 } {
             rows.push((unit, ol, al, *o, x.clone()));
@@ -1808,11 +1836,34 @@ fn quiet_over(x: &Account, t0: i64) -> R<()> {
     Ok(())
 }
 
+/// The chain's time for what a leg owes for being held to date (docs 15.19): `--now DAA`, or the node's. `None`
+/// with neither: nothing owed is counted.
+fn now_of(a: &Args, node: &mut N) -> R<Option<i64>> {
+    if a.has("now") {
+        return Ok(Some(int_or(a, "now", 0)?));
+    }
+    Ok(daa_now(node).ok())
+}
+
+/// What a futures leg owes for being held, to `now`; nothing where no time is said.
+fn fee_to(l: &XLeg, now: Option<i64>) -> i128 {
+    now.and_then(|t| kpf_protocol::covered::fee_at(l, t)).unwrap_or(0) as i128
+}
+
+/// What is said of a leg's fee, where it has one.
+fn fee_text(l: &XLeg) -> String {
+    use kpf_protocol::covered::{fee_day, fee_from, fee_unit};
+    match fee_day(l) {
+        Some(c) if fee_unit(l) > 0 => format!(", charged {} KAS a day ({} a unit) from DAA {}", fmt_kas(c as i128), fmt_kas(fee_unit(l) as i128), fee_from(l).unwrap_or(0)),
+        _ => String::new(),
+    }
+}
+
 fn leg_line(l: &XLeg) -> String {
     let (units, market) = (crate::args::fmt_units(l.size as i128, l.scale as i128), &to_hex(&l.market)[..8]);
     match kpf_protocol::thin::option_of(l) {
         Some((c, strike)) => format!("{} {} on {units} units of market {market} struck at {} KAS, last counted at {} KAS", if c % 2 == 1 { "holds a" } else { "wrote a" }, if c <= kpf_protocol::thin::CALL_WRITTEN { "call" } else { "put" }, fmt_kas(strike as i128), fmt_kas(l.entry as i128)),
-        None => format!("{} {units} units of market {market} from {} KAS", if l.dir == kpf_protocol::state::LONG { "long" } else { "short" }, fmt_kas(l.entry as i128)),
+        None => format!("{} {units} units of market {market} from {} KAS{}", if l.dir == kpf_protocol::state::LONG { "long" } else { "short" }, fmt_kas(l.entry as i128), fee_text(l)),
     }
 }
 
@@ -1850,7 +1901,7 @@ fn show(o: &AObj, net: Network) {
             }
         }
         AObj::Offer(o) => println!("  of the shard {}: the account of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.account), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
-        AObj::Bid(b) => println!("  of the shard {}: {} takes accounts of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least)", to_hex(&b.sid), p2pk_address(&b.key, net), if b.way == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128)),
+        AObj::Bid(b) => println!("  of the shard {}: {} takes accounts of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least; {})", to_hex(&b.sid), p2pk_address(&b.key, net), if b.way == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128), if b.fmax > 0 { format!("a leg charged {} KAS a unit a day at the most, its fee counted to DAA {}", fmt_kas(b.fmax as i128), b.upto) } else { "a leg with no fee".to_string() }),
         AObj::Vault(v) => println!("  the vault of {} of the token {} for a token leg of an account under the id {}", v.amount, to_hex(&v.token.id), to_hex(&v.rid)),
         AObj::Called(c) => println!("  the call of the shard {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
         AObj::Claim(c) => println!("  on the called shard {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
@@ -2331,7 +2382,7 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoa
 /// shard `--shard` (opened by `--seed`): its books have the leg from there. Applied after its dispute period
 /// (`stated-settle`), the account has the leg.
 pub fn enter_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script", "kind", "side", "day", "strike", "premium"])?;
+    only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script", "kind", "side", "day", "strike", "premium", "fee-bps", "fee-a-unit"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (fk, keys, mut fu) = funding(a, net, &mut node)?;
@@ -2409,6 +2460,9 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa))?;
     quiet_over(&x, t0)?;
     if option {
+        if a.has("fee-bps") || a.has("fee-a-unit") {
+            return Err("a fee for being held is a futures leg's: an option has its premium".into());
+        }
         let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
         let books = books_of(a, "shard", &shard)?;
         let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &books, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -2417,7 +2471,24 @@ pub fn enter_cmd(a: &Args) -> R<()> {
         enter_in_time(a, &mut node, st.t0, st.late)?;
         return adone_with(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterSD"], Some(&after));
     }
-    let (b, st, said, marked, _, next) = tb::c_enter_state(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    // (The leg's fee for being held, docs 15.19: a unit's a day, said as a price (`--fee-a-unit KAS`) or as basis
+    // points a day of the entry's price (`--fee-bps N`: turned to the price once, here). Its shard's owner signs it
+    // with the entry, as it signs the price.)
+    let unit = if a.has("fee-a-unit") { price(a, "fee-a-unit")? } else { (leg.entry as i128 * int_or(a, "fee-bps", 0)?.max(0) as i128 / 10_000) as i64 };
+    if unit > 0 {
+        let entered = kpf_protocol::covered::leg_entered_with(&leg, t0, unit);
+        if unit > leg.entry / kpf_protocol::covered::FEE_CAP {
+            return Err("REFUSED: the leg's fee a unit a day is above a two-hundredth of its entry (50 basis points a day): no entry says more".into());
+        }
+        if !kpf_protocol::covered::fee_size_ok(&entered) {
+            return Err("REFUSED: a leg with a fee is an eighth of the largest leg at the most: enter fewer units".into());
+        }
+        match kpf_protocol::covered::fee_day(&entered) {
+            Some(c) if c > 0 => println!("the leg is charged {} KAS a day for being held ({} a unit), off what it gained wherever the account is stated on", fmt_kas(c as i128), fmt_kas(unit as i128)),
+            _ => return Err("REFUSED: at this fee a unit the leg's units are charged nothing a day: say a fee its units are charged by, or none".into()),
+        }
+    }
+    let (b, st, said, marked, _, next) = tb::c_enter_state_fee(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, unit, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
     show(&o, net);
     enter_in_time(a, &mut node, st.t0, st.late)?;

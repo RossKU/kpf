@@ -2748,6 +2748,12 @@ pub fn c_end(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s: &crate:
 /// becomes, and the shard after.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn c_enter_state(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::covered::CEnterSaid, crate::covered::Marked, Account, crate::reserve::Shard)> {
+    c_enter_state_fee(lib, account, shard, script, seed, leg, 0, more, a, t0, p)
+}
+
+/// As `c_enter_state`, a futures leg with the fee a unit a day `unit` (docs 15.19).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn c_enter_state_fee(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::covered::CEnterSaid, crate::covered::Marked, Account, crate::reserve::Shard)> {
     let s = &shard.s;
     if !s.of_committee(&seed, &leg) {
         return invalid("the leg is not of the shard's committee (the shard's id is the hash of its opening, its committee, and the terms and periods of its accounts)");
@@ -2755,7 +2761,7 @@ pub fn c_enter_state(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<cra
     let head = crate::reserve::RowHead::of(&leg);
     let r = s.row_for(&head).ok_or_else(|| Error::Invalid("the shard has no row for the leg's market: its four are other markets'".into()))?;
     let next = s.entered(&leg, r, t0)?;
-    let (st, said, marked, after) = account.s.c_enter(leg, more, r as i64, a, t0, account.value as i64)?;
+    let (st, said, marked, after) = account.s.c_enter_fee(leg, unit, more, r as i64, a, t0, account.value as i64)?;
     let b = c_enter_state_as(lib, account, shard, script, seed, leg.committee, &st, &said, &next, p)?;
     Ok((b, st, said, marked, after, next))
 }
@@ -3732,7 +3738,7 @@ pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
-    args.extend([bv([&[0x20u8][..], &bid.sid[..]].concat()), bv(bid.key.to_vec()), bv(bid.tpl.to_vec()), iv(bid.way), iv(bid.price), iv(bid.left), iv(bid.cmax), iv(bid.floor), iv(coins as i64)]);
+    args.extend([bv([&[0x20u8][..], &bid.sid[..]].concat()), bv(bid.key.to_vec()), bv(bid.tpl.to_vec()), iv(bid.way), iv(bid.price), iv(bid.left), iv(bid.cmax), iv(bid.floor), iv(bid.fmax), iv(bid.upto), iv(coins as i64)]);
     enters_hash(&mut d, lib, anchor, script, "KpfTBid", "open", args, &bid.hash(), coins, "bid")?;
     d.fund(p.funds, &p.change_to);
     d.finish()
@@ -3760,7 +3766,7 @@ pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cov
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
-        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(f), Arg::Sig(a.a_key),
+        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(f), Arg::Sig(a.a_key),
     ];
     let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBid", "fill", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
@@ -3778,7 +3784,7 @@ pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScr
     let b = &bid.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
-    args.extend([bv([&[0x20u8][..], &b.sid[..]].concat()), bv(b.key.to_vec()), bv(b.tpl.to_vec()), iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), Arg::Sig(b.key)]);
+    args.extend([bv([&[0x20u8][..], &b.sid[..]].concat()), bv(b.key.to_vec()), bv(b.tpl.to_vec()), iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), Arg::Sig(b.key)]);
     let (_, lid) = enter_hash(&mut d, lib, bid, &b.hash(), "bid", script, "KpfTBid", "off", args, 0)?;
     d.fund(p.funds, &p.change_to);
     keep(&mut d, script, lid)?;
@@ -3837,7 +3843,7 @@ pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
-        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(units), iv(f), Arg::Sig(a.a_key),
+        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(units), iv(f), Arg::Sig(a.a_key),
     ];
     let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBid", "part", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
@@ -3858,14 +3864,14 @@ pub fn account_merge(lib: &[u8; 32], account: &OLive<Account>, script: &LibScrip
 }
 
 /// As `account_merge`, with the account after given (a test writes one the rule does not make): the entry of its
-/// leg `i` is what the script is told.
+/// leg `i` is what the script is told, and its fee a unit a day.
 pub fn account_merge_as(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, i: usize, k: usize, next: &Account, p: Payer) -> Result<OBuilt> {
     let a = &account.s;
-    let Some(told) = next.legs.get(i).map(|l| l.entry) else { return invalid("the account after has no such leg") };
+    let Some((told, unit)) = next.legs.get(i).map(|l| (l.entry, crate::covered::fee_unit(l))) else { return invalid("the account after has no such leg") };
     let f = at_will_input(a.expiry, account.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
-    args.extend([bv(a.terms()), bv(a.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(a.moving()), iv(i as i64), iv(k as i64), iv(told), iv(f), Arg::Sig(a.a_key)]);
+    args.extend([bv(a.terms()), bv(a.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(a.moving()), iv(i as i64), iv(k as i64), iv(told), iv(unit), iv(f), Arg::Sig(a.a_key)]);
     let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTLegMerge", "merge", args, 0)?;
     d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;

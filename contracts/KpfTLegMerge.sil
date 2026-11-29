@@ -5,17 +5,17 @@ pragma silverscript ^0.1.0;
 // will. The units are summed. The entry is the price at which the sum is worth
 // what the two legs are worth at their own entries, rounded against the user.
 // That is the least such price for a long and the greatest for a short. The
-// leg's time is the later of the two. The coins, the other legs and the shard
-// stay as they are.
+// leg's time is the later of the two. Its fee is the two legs' fee. The
+// coins, the other legs and the shard stay as they are.
 // The shard is not shown. Its rows count the same units. The entry prices of
 // its legs read lower by the rounding after the leg has left, never higher.
 //
 // Entries:
-//   merge(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f, s)
+//   merge(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, fp, f, s)
 //       The user signs (s). The legs at ia < ib of the legs shown are merged.
-//       `ep` is the merged leg's entry, which the script holds to the
-//       rounding. An input f landed at or after the account's time. The account
-//       is written again with one leg fewer.
+//       `ep` is the merged leg's entry and `fp` its fee a unit a day, which
+//       the script holds to the rounding. An input f landed at or after the
+//       account's time. The account is written again with one leg fewer.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -108,7 +108,7 @@ contract KpfTLegMerge(int init_version) {
         return wt;
     }
 
-    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, byte[171] moving, int ia, int ib, int ep, int f, sig s) {
+    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, byte[171] moving, int ia, int ib, int ep, int fp, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -176,12 +176,61 @@ contract KpfTLegMerge(int init_version) {
             require((size / sc) * hi + (size % sc) * (hi / sc) + ((size % sc) * (hi % sc)) / sc > w);
         }
 
-        // The merged leg. It has the first leg's fields, with the later of the
-        // two times, the two sizes summed and the entry `ep`.
-        int tm = int(byte[8](la.slice(34, 42)));
+        // The time. The merged leg's is the later of the two.
+        int ta = int(byte[8](la.slice(34, 42)));
         int tk = int(byte[8](lb.slice(34, 42)));
+        int tm = ta;
         if (tk > tm) { tm = tk; }
-        byte[] lm = la.slice(0, 34) + byte[](tm as byte[8]) + la.slice(42, 85) + byte[](size as byte[8]) + la.slice(93, 103) + byte[](ep as byte[8]);
+
+        // The fee (docs/ARCHITECTURE-CLEARING.md, 15.19). A leg says how long
+        // before its time its fee is counted from, and its fee a unit a day.
+        // `ca` and `cb` are what the two legs are charged a day, which is
+        // the units' worth at that number, and nothing where it is not above
+        // nothing. `fp` is the least number at which the sum of the units is
+        // charged no less a day, and nothing where the two are charged
+        // nothing.
+        int fa = int(byte[8](la.slice(50, 58)));
+        int fb = int(byte[8](lb.slice(50, 58)));
+        int ca = 0;
+        int cb = 0;
+        if (fa > 0) { ca = (sa / sc) * fa + (sa % sc) * (fa / sc) + ((sa % sc) * (fa % sc)) / sc; }
+        if (fb > 0) { cb = (sb / sc) * fb + (sb % sc) * (fb / sc) + ((sb % sc) * (fb % sc)) / sc; }
+        int cs = ca + cb;
+        int back = 0;
+        require(fp >= 0);
+        if (cs == 0) {
+            require(fp == 0);
+        } else {
+            int fl = fp - 1;
+            require((size / sc) * fp + (size % sc) * (fp / sc) + ((size % sc) * (fp % sc)) / sc >= cs);
+            require((size / sc) * fl + (size % sc) * (fl / sc) + ((size % sc) * (fl % sc)) / sc < cs);
+
+            // The time the fee is counted from. It is the later of the two
+            // such times, less so many ticks of 864 as the earlier leg's part
+            // of a day's fee is of the ticks between, both rounded up. So the
+            // merged leg owes from then on no less than the two owed. The leg
+            // says how long that is before its time.
+            int t1 = ta - int(byte[8](la.slice(42, 50)));
+            int c1 = ca;
+            int t2 = tk - int(byte[8](lb.slice(42, 50)));
+            if (t2 < t1) {
+                t2 = t1;
+                t1 = tk - int(byte[8](lb.slice(42, 50)));
+                c1 = cb;
+            }
+            int dk = (t2 - t1 + 863) / 864;
+            back = tm - (t2 - 864 * ((dk / cs) * c1 + ((dk % cs) * c1 + cs - 1) / cs));
+            require(back >= 0);
+
+            // The size. A leg with a fee is an eighth of the largest leg at
+            // the most, as one that enters with a fee is.
+            require(size / sc <= (MARGIN_MAX / lim - 1) / 8);
+        }
+
+        // The merged leg. It has the first leg's fields, with the later of the
+        // two times, the fee's two numbers, the two sizes summed and the entry
+        // `ep`.
+        byte[] lm = la.slice(0, 34) + byte[](tm as byte[8]) + byte[](back as byte[8]) + byte[](fp as byte[8]) + byte[](0 as byte[8]) + la.slice(66, 85) + byte[](size as byte[8]) + la.slice(93, 103) + byte[](ep as byte[8]);
 
         // The chains. `g` is the chain of the legs as they stand, and `g2` the
         // chain of the legs after. The merged leg stands in the first leg's

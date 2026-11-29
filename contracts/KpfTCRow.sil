@@ -367,6 +367,29 @@ contract KpfTCRow(int init_version) {
                     mq = 0 - mq;
                 }
 
+                // The fee of a futures leg for being held. Its 32 bytes say,
+                // after its time, how long before that time the fee is counted
+                // from, and the fee a unit a day, written as a price. It owes
+                // a day's fee by the whole ticks of 864 since, a million at
+                // the most, over a thousand, rounded up. What it gained is
+                // less by it (docs/ARCHITECTURE-CLEARING.md, 15.19).
+                int hfee = 0;
+                if (dir <= 2) {
+                    int hfu = int(byte[8](lg.slice(50, 58)));
+                    if (hfu > 0) {
+                        int hfc = quoteAt(size, scale, hfu);
+                        if (hfc > 0) {
+                            int hfd = t0 - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
+                            if (hfd > 0) {
+                                int hft = hfd / 864;
+                                if (hft > 1000000) { hft = 1000000; }
+                                hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000;
+                            }
+                        }
+                    }
+                    d = d - hfee;
+                }
+
                 // Its band where it leaves alone is twice the tolerance of its
                 // worth. Its entry's part is the tolerance of its worth. It
                 // also gains something to the two ends of a move of the
@@ -628,6 +651,10 @@ contract KpfTCRow(int init_version) {
                                 gl = 0 - gl;
                                 dg = 0 - dg;
                             }
+                            // The fee stays with the leg. It is off what the
+                            // leg has beyond the entry said, and not off what
+                            // the mark's note asks.
+                            dg = dg - hfee;
                             h = blake2b(before.slice(224, 256) + lg.slice(0, 103) + byte[](ne as byte[8]));
                         }
                     }

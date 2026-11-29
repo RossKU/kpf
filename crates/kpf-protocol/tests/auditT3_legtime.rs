@@ -163,7 +163,7 @@ fn world() -> World {
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 
 /// A shard of 100 KAS with no leg, to book legs in by hand (the statement of an entry does it: stage 4).
@@ -329,7 +329,7 @@ fn gate_takes(w: &World, base: &OLive<Shard>, held: i64, books: Shard, leg: XLeg
     let rich = Shard { held: i64::MAX / 4, ..shard.s }.entered(&leg, r, T0).expect("a shard that holds enough takes the leg");
     let next = Shard { held, ..rich };
     let model = shard.s.entered(&leg, r, T0);
-    let b = c_enter_state_as(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED, leg.committee, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
+    let b = c_enter_state_as(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED, w.markets[0].committee_id, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
     let taken = accepted(&b, &w.keys);
     assert_eq!(taken, model.is_ok(), "the gate: the engine and the model");
     taken
@@ -344,6 +344,20 @@ fn row_need(net: i64, gross: i64, p: i64) -> i64 {
 
 // ================================================================================================================
 // F116 at the engine.
+
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
+}
 
 /// F116, whole, at the engine, in the numbers of a shard of these tests. A shard that holds 20 KAS; an honest
 /// account long 5 units from 10, entered long before; the owner's own account long 1,000 units from 10. The call
@@ -502,7 +516,7 @@ fn t3_b1_an_entrys_time_is_within_a_lateness_of_its_landing_where_the_leg_comes_
     let late = w.terms().late_daa;
     assert_eq!((shard.s.expiry, acct.s.b_min_counter, late), (0, 0, 100));
     // An entry of the time 0, stated with the chain at 6,500.
-    let (b, st, said, marked, _, _) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, leg, 5 * KAS1, &[], 0, w.payer(&w.w, &f)).unwrap();
+    let (b, st, said, marked, _, _) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], 0, w.payer(&w.w, &f)).unwrap();
     let sg = signed("an entry of the time 0, stated at 6,500", &b, &w.keys);
     assert_eq!((leg_time(&said.leg), leg_time(marked.0.legs.last().unwrap()), st.t0), (0, 0, 0));
     let live = nth(&sg, 0, st, 6_510);
@@ -525,7 +539,7 @@ fn t3_b1_an_entrys_time_is_within_a_lateness_of_its_landing_where_the_leg_comes_
     assert_eq!(&ended.tx.outputs[0].script_public_key, &hash_spk(&w.lib, &marked.hash()));
 
     // An entry of the time 6,410 that landed at 6,510: applied. The account's leg says 6,410.
-    let (b, st, said, _, after, _) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, leg, 5 * KAS1, &[], T0 - 90, w.payer(&w.w, &f)).unwrap();
+    let (b, st, said, _, after, _) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], T0 - 90, w.payer(&w.w, &f)).unwrap();
     let sg = signed("an entry of the time 6,410, stated at 6,500", &b, &w.keys);
     let live = nth(&sg, 0, st, 6_510);
     let b = stated_settle(&w.lib, &live, &settle, w.payer(&w.f, &ff)).unwrap();
@@ -685,9 +699,11 @@ fn t3_b2_the_young_rule_at_its_edges_and_beside_tokens_and_what_is_owed() {
         let (st, _) = stepped(&format!("a leg that says {what}"), &cov(&w, &shard, &[l], 40 * KAS1));
         assert_eq!((st.gain, st.note.asked), (gain, gain), "{what}");
     }
-    // (The day, the strike and the premium beside the time are read by no step.)
-    let (st, _) = stepped("an old leg that says a day, a strike and a premium", &cov(&w, &shard, &[XLeg { committee: leg_more(0, 7_000, P10, 5), ..long }], 40 * KAS1));
-    assert_eq!(st.gain, 30 * KAS1);
+    // (Beside the time a futures leg says its fee, docs 15.19: counted from 7,000 before its time, 10 KAS a unit a
+    // day. To the call's time that is 15 ticks of the 100 KAS a day its ten units are charged: 1.5 KAS off what
+    // it gained. Its fourth number is read by no step.)
+    let (st, _) = stepped("an old leg that says a fee", &cov(&w, &shard, &[XLeg { committee: leg_more(0, 7_000, P10, 5), ..long }], 40 * KAS1));
+    assert_eq!((kpf_protocol::covered::fee_at(&XLeg { committee: leg_more(0, 7_000, P10, 5), ..long }, T0), st.gain), (Some(15 * KAS1 / 10), 30 * KAS1 - 15 * KAS1 / 10));
 
     // Every leg young, and gained: the coins back, the note of nothing, the legs out of the books.
     let young = leg_entered(&long, T0 - 1);
@@ -786,7 +802,7 @@ fn t3_b2_an_account_has_its_shards_periods_and_the_step_reads_the_accounts() {
     let by_hand = |a: &OLive<Account>| {
         let (st, said, _, _) = a.s.c_enter(long, 0, 0, &[], T0, a.value as i64).unwrap();
         let next = Shard { expiry: T0 + a.s.t.late_daa + 2 * a.s.dispute_daa, ..seeded.s.booked(&long).unwrap() };
-        c_enter_state_as(&w.lib, a, &seeded, &enter, SEED, long.committee, &st, &said, &next, w.payer(&w.w, &f))
+        c_enter_state_as(&w.lib, a, &seeded, &enter, SEED, w.markets[0].committee_id, &st, &said, &next, w.payer(&w.w, &f))
     };
     let plain = cov(&w, &seeded, &[], 20 * KAS1);
     assert!(accepted(&by_hand(&plain).unwrap(), &w.keys), "(control) an entry written by hand");
@@ -1119,14 +1135,14 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_step() {
     // KpfTCallEnd 1,853 from 3,695: no loop over the rows. KpfTShardPrice 2,700 (2,697 before R1 of review T5 was closed) from 1,810: the list's order, and
     // the committee found in the row of the entry's name.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCStep", 6_543), ("KpfTEnterS", 3039), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244), ("KpfTStepPrice", 1838)]);
+    assert_eq!(sizes, vec![("KpfTCStep", 7_413), ("KpfTEnterS", 3118), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244), ("KpfTStepPrice", 1838)]);
     let books: Vec<(&str, usize)> = ["KpfTShardOpen", "KpfTCallPay", "KpfTShardEnd", "KpfTShardPrice", "KpfTCallEnd"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(books, vec![("KpfTShardOpen", 789), ("KpfTCallPay", 2461), ("KpfTShardEnd", 1858), ("KpfTShardPrice", 2367), ("KpfTCallEnd", 1963)]);
     let base = seeded(&w);
     let (f, ff) = ([fund(xk(&w.w), 33)], [fund(xk(&w.f), 36)]);
     let leg = fleg(&w, 0, 10, LONG, P10);
     let acct = cov(&w, &base, &[], 20 * KAS1);
-    let (b, ..) = c_enter_state(&w.lib, &acct, &base, &w.script("KpfTEnterS"), SEED, leg, 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, ..) = c_enter_state(&w.lib, &acct, &base, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
     let entry = signed("an entry stated", &b, &w.keys);
     let legs6: Vec<XLeg> = (0..6).map(|i| leg_entered(&fleg(&w, i % 2, 1, if i % 2 == 0 { LONG } else { SHORT }, P10), if i < 3 { 0 } else { T0 })).collect();
     let mut books = base.s;
@@ -1162,7 +1178,7 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_step() {
     // zero. Review T9, Q1; docs 17.8e.)
     // (Docs 17.8h: an entry stated was 5,599: its statement says a head and a place, 40 bytes, and its row is 232
     // bytes where it was 120; `KpfTEnterS` is 2 bytes more. Docs 17.8i: 5,754 with a row of 232 bytes; of 256, 24 more.)
-    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (5_833, 8_347, 8_399, 8_995)); // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
+    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (5_912, 9_217, 9_269, 9_865)); // (Docs 15.19, a futures leg's fee: `KpfTEnterS` 79 bytes more, `KpfTCStep` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
 }
 
 // ================================================================================================================
@@ -1292,7 +1308,7 @@ fn t3_b1_the_account_an_entry_becomes_is_held_to_the_leg_said_where_its_end_is_d
     let leg = fleg(&w, 0, 10, LONG, P10);
     let (f, ff) = ([fund(xk(&w.w), 33)], [fund(xk(&w.f), 36)]);
     let enter = w.script("KpfTEnterS");
-    let (_, st, said, marked, after, next) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, leg, 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (_, st, said, marked, after, next) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, leg), 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
     assert_eq!(leg_time(&after.legs[0]), T0);
     let aged = Account { legs: vec![leg_entered(&leg, 0)], ..after.clone() };
     let lie = Stated { outs: Outs::of(&[Out { key: false, to: aged.hash(), value: st.held }]).unwrap(), ..st };
@@ -1374,7 +1390,7 @@ fn shows_the_rows(w: &World) -> Vec<(&'static str, OBuilt, usize, usize, Shard, 
     let booked = OLive { s: base.s.booked(&l0).unwrap().booked(&l0).unwrap().booked(&l1).unwrap(), ..base.clone() };
     // KpfTEnterS.state: a leg into a row that is there.
     let acct = cov(w, &booked, &[], 20 * KAS1);
-    let (b, ..) = c_enter_state(&w.lib, &acct, &booked, &w.script("KpfTEnterS"), SEED, l0, 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, ..) = c_enter_state(&w.lib, &acct, &booked, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, l0), 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
     v.push(("KpfTEnterS.state", b, 7, 2, booked.s, same()));
     // KpfTLeft.apply and KpfTLeftAll.apply.
     let one = note_of(&booked, Left { sid: booked.s.sid, legs: entered(&[l1], 0), key: xk(&w.w), asked: 0 }, NOTE_MIN, 75);
@@ -1596,7 +1612,7 @@ fn t3r2_the_sum_of_the_gross_is_kept_through_entries_notes_a_call_and_its_end() 
     for (i, leg) in legs.iter().enumerate() {
         let t0 = T0 + 100 * i as i64;
         let acct = OLive { op: op(80 + i as u8), ..cov(&w, &shard, &[], 20 * KAS1) };
-        let (b, _, _, _, _, next) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, *leg, 0, &[], t0, w.payer(&w.w, &[coin(xk(&w.w), 33, t0)])).unwrap();
+        let (b, _, _, _, _, next) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, *leg), 0, &[], t0, w.payer(&w.w, &[coin(xk(&w.w), 33, t0)])).unwrap();
         let sg = signed(&format!("entry {i}: {} units", leg.size / scale), &b, &w.keys);
         sum += leg.size;
         assert_eq!((said(&next), units(&next), next.gross_sum()), (sum, sum, sum), "entry {i}");
@@ -1707,7 +1723,7 @@ fn t3r2_the_sum_at_its_ends_and_what_holds_it_to_the_rows() {
     assert_eq!((top.s.gross_sum(), units(&top.s)), (4 * MARGIN_MAX - scale, 4 * MARGIN_MAX - scale));
     assert!(4 * (MARGIN_MAX as i128) < i64::MAX as i128);
     let acct = cov(&w, &top, &[], 20 * KAS1);
-    let (b, _, _, _, _, next) = c_enter_state(&w.lib, &acct, &top, &w.script("KpfTEnterS"), SEED, last, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, _, _, _, _, next) = c_enter_state(&w.lib, &acct, &top, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, last), 0, &[], T0, w.payer(&w.w, &f)).unwrap();
     signed("the last unit four full rows take", &b, &w.keys);
     assert_eq!((next.gross_sum(), next.rows[3].gross), (4 * MARGIN_MAX, MARGIN_MAX));
     // (The same unit at 10 KAS: refused by the gate's arithmetic alone, by the model and at the engine, whatever
@@ -1725,7 +1741,7 @@ fn t3r2_the_sum_at_its_ends_and_what_holds_it_to_the_rows() {
     let brim = OLive { s: next, ..top.clone() };
     for i in 0..4 {
         // (At a sompi a unit, so that what refuses is the bound of the gross and not the gate's arithmetic.)
-        let e = c_enter_state(&w.lib, &acct, &brim, &w.script("KpfTEnterS"), SEED, fleg(&w, i, 1, LONG, 1), 0, &[], T0 + 100, w.payer(&w.w, &[coin(xk(&w.w), 33, T0 + 100)]));
+        let e = c_enter_state(&w.lib, &acct, &brim, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, fleg(&w, i, 1, LONG, 1)), 0, &[], T0 + 100, w.payer(&w.w, &[coin(xk(&w.w), 33, T0 + 100)]));
         assert!(e.is_err_and(|e| e.to_string().contains("its books are beyond what is counted")), "a unit more into row {i}");
     }
     let n = note_of(&brim, Left { sid: brim.s.sid, legs: entered(&[last], 0), key: xk(&w.w), asked: 0 }, NOTE_MIN, 75);

@@ -80,6 +80,20 @@ fn random_objects(r: &mut Rng) -> Vec<TObj> {
     ]
 }
 
+/// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
+/// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
+fn held(c: &[u8; 32]) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..8].copy_from_slice(&c[..8]);
+    b
+}
+
+/// The leg as it is said before it enters: with its shard's committee, where it then says its time and its fee.
+#[allow(dead_code)]
+fn raw(c: [u8; 32], l: XLeg) -> XLeg {
+    XLeg { committee: c, ..l }
+}
+
 #[test]
 fn t1b_e_decode_of_encode_is_the_object_for_random_objects_of_every_kind() {
     let mut r = Rng(0x7131_b0b5_1dea_0001);
@@ -6318,7 +6332,7 @@ impl OW {
     }
     fn fut(&self, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
         let m = &self.markets[i];
-        XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+        XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
     }
     fn opt(&self, i: usize, units: i64, kind: i64, strike: i64, entry: i64) -> XLeg {
         self.fut(i, units, option_dir(kind, strike), entry)
@@ -9710,7 +9724,7 @@ fn enter_by_hand52(w: &OW, acct: &OLive<Account>, m: &Marked, prices: &[i64], sh
     next.expiry = t0.wrapping_add(life);
     // (Round 59: a coin that landed at the entry's time, or at the tests' where that is later.)
     let f = [coin58(xk(&w.a), 33, t0.max(6_500) as u64)];
-    (c_enter_state_as(&w.lib, acct, shard, &w.script("KpfTEnterS"), seed, raw.committee, &st, &said, &next, w.payer(&w.a, &f)), st, said, next)
+    (c_enter_state_as(&w.lib, acct, shard, &w.script("KpfTEnterS"), seed, if raw.committee[8..] == [0u8; 24] { w.markets[0].committee_id } else { raw.committee }, &st, &said, &next, w.payer(&w.a, &f)), st, said, next)
 }
 #[allow(clippy::type_complexity)]
 fn enter_by_hand51(w: &OW, acct: &OLive<Account>, m: &Marked, prices: &[i64], shard: &OLive<Shard>, r: usize, t0: i64) -> (kpf_protocol::Result<OBuilt>, Stated, CEnterSaid, Shard) {
@@ -9759,8 +9773,8 @@ fn t1b_fixed_f80_a_leg_enters_a_shard_of_its_own_committee_and_no_other() {
     let foreign = XLeg { committee: [0x99; 32], ..leg };
     let f = [fund(xk(&w.a), 33, 1_000)];
     let enter = w.script("KpfTEnterS");
-    let own = c_enter_state(&w.lib, &acct, &shard, &enter, seed, leg, 0, &[], T0, w.payer(&w.a, &f)).unwrap();
-    assert!(taken30(&own.0, &w.keys) && own.5.rows[0].head() == RowHead::of(&leg) && shard.s.of_committee(&seed, &leg), "the control");
+    let own = c_enter_state(&w.lib, &acct, &shard, &enter, seed, raw(w.markets[0].committee_id, leg), 0, &[], T0, w.payer(&w.a, &f)).unwrap();
+    assert!(taken30(&own.0, &w.keys) && own.5.rows[0].head() == RowHead::of(&leg) && shard.s.of_committee(&seed, &raw(w.markets[0].committee_id, leg)), "the control");
     let (by_hand, hst, hsaid, hnext) = enter_by_hand52(&w, &acct, &mark51(&acct.s, leg, 0), &[P10], &shard, 0, T0, seed);
     let by_hand = by_hand.unwrap();
     assert!(taken30(&by_hand, &w.keys), "the control, written by hand");
@@ -10070,7 +10084,7 @@ fn entered51(w: &OW, coins: i64, leg: XLeg) -> (OLive<Stated>, Marked, OLive<Sha
     let shard = shard51(w, &[], 500 * KAS1, 0);
     let acct = cov51(w, &[], coins, 0);
     let f = [fund(xk(&w.a), 33, 1_000)];
-    let (b, st, _, marked, _, next) = c_enter_state(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED52, leg, 0, &[], T0, w.payer(&w.a, &f)).expect("an entry");
+    let (b, st, _, marked, _, next) = c_enter_state(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED52, raw(w.markets[0].committee_id, leg), 0, &[], T0, w.payer(&w.a, &f)).expect("an entry");
     let sg = signed("an entry stated", &b, &w.keys);
     (nth(&sg, 0, st, 6_510), marked, nth(&sg, 2, next, 6_510), acct)
 }
@@ -10822,7 +10836,7 @@ fn t1b_fixed_f68_a_leg_is_in_the_rows_and_in_the_basis_by_one_transaction_and_ou
     let shard = shard52(&w, &[], 50 * KAS1);
     let acct = cov52(&w, &[], 20 * KAS1);
     let f = [fund(xk(&w.a), 33, 1_000)];
-    let (b, st, _, _, after, next) = c_enter_state(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED52, leg, 0, &[], T0, w.payer(&w.a, &f)).unwrap();
+    let (b, st, _, _, after, next) = c_enter_state(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED52, raw(w.markets[0].committee_id, leg), 0, &[], T0, w.payer(&w.a, &f)).unwrap();
     assert_eq!((next.rows[0].gross, next.rows[0].net, next.basis, shard.s.basis), (leg.size, leg.size, 100 * KAS1, 0), "the row and the basis, by the one transaction");
     for (what, other) in [("the row and no basis", Shard { basis: 0, ..next }), ("the basis and no row", Shard { rows: shard.s.rows, ..next }), ("a basis the other way", Shard { basis: -100 * KAS1, ..next })] {
         let mut t = b.clone();
@@ -12483,7 +12497,7 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
         println!("T1b R54 what a block takes: {what}: taken {taken}, {size} bytes, compute {compute}, storage {storage}");
     }
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCallEnd", 1963), ("KpfTCStep", 6_543), ("KpfTCallPay", 2461), ("KpfTCallEnter", 1051), ("KpfTChange", 1886), ("KpfTPoint", 2589), ("KpfTShardPrice", 2367), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244)]);
+    assert_eq!(sizes, vec![("KpfTCallEnd", 1963), ("KpfTCStep", 7_413), ("KpfTCallPay", 2461), ("KpfTCallEnter", 1051), ("KpfTChange", 1886), ("KpfTPoint", 2589), ("KpfTShardPrice", 2367), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244)]);
     let unwritten: Vec<&String> = rows.iter().filter(|r| !r.1).map(|r| &r.0).collect();
     println!("T1b R54 what a block takes: not written or not taken: {unwritten:?}");
 }
@@ -12887,7 +12901,9 @@ fn t1b_fixed_f93_whoever_steps_adds_nothing_and_has_the_fee_where_the_account_ha
     // (17.8j, C1: `KpfTCStep` is 1,050 bytes more (6,369 from 5,319: an option leg's branch), and a step costs its
     // maker 210,000 sompi more at the least rate. The bound was 1,700,000. For the last phase: the branch in a
     // twin of its own, so that a futures account's step does not carry it.)
-    assert!(left[0].3 > 8_000_000 && left[2].3 < 0 && left[2].3 > -2_000_000 && left[4].3 > -2_000_000);
+    // (Docs 15.19: `KpfTCStep` is 870 bytes more (7,413 from 6,543: each futures leg's fee to the call's time), and
+    // a step costs its maker 174,000 sompi more at the least rate. The bound was 2,000,000.)
+    assert!(left[0].3 > 7_900_000 && left[2].3 < 0 && left[2].3 > -2_200_000 && left[4].3 > -2_200_000);
     // (Review T5, docs 17.8b: `KpfTCStep` is 227 bytes more (5,056 from 4,829) and the call's object, of one
     // price here, 56 bytes where it was 368 with a push of two bytes more: a step is 82 bytes more than it was
     // (7,024 from 6,942) where 17.8b estimated it lighter, and costs its maker 16,400 sompi more at the least
@@ -12897,7 +12913,7 @@ fn t1b_fixed_f93_whoever_steps_adds_nothing_and_has_the_fee_where_the_account_ha
     // (Review T9, docs 17.8d: `KpfTCStep` is 120 bytes less (5,319 from 5,439: the list's entry is held to the leg's
     // market as bytes, a hash less a leg), so a step costs its maker 24,000 sompi less at the least rate: 1,647,000
     // the poorer where it was 1,671,000.)
-    assert_eq!((left[0].3, left[2].3), (8_097_800, -1_891_800), "what a step leaves whoever made it, with the script as it is");
+    assert_eq!((left[0].3, left[2].3), (7_923_800, -2_065_800), "what a step leaves whoever made it, with the script as it is");
 }
 
 /// Round 54, F94 (Low), fixed in round 55: one note of the rest, counted when it is written. A called shard of
@@ -13130,7 +13146,7 @@ fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R55 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTEnterOff", 964)]);
+    assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 1886), ("KpfTCStep", 7_413), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTEnterOff", 964)]);
 }
 
 // ================================================================================================================
@@ -13855,7 +13871,7 @@ fn t1b_fixed_f100_a_covered_accounts_statements_and_an_entry_have_a_floor() {
     }
     // (Round 58: an entry asks no age; its time is held to the shard's, which the tests of round 58 run.)
     let acct = cov52(&w, &[], 20 * KAS1);
-    let (eb, _, _, _, _, _) = c_enter_state(&w.lib, &acct, &s52, &w.script("KpfTEnterS"), SEED52, small, 0, &[], T0, w.payer(&w.a, &fa)).unwrap();
+    let (eb, _, _, _, _, _) = c_enter_state(&w.lib, &acct, &s52, &w.script("KpfTEnterS"), SEED52, raw(w.markets[0].committee_id, small), 0, &[], T0, w.payer(&w.a, &fa)).unwrap();
     assert_eq!((age_told56(&eb), eb.tx.inputs[0].sequence, eb.tx.inputs[second_at55(&eb)].sequence), (0, 0, 0));
     assert!(taken30(&eb, &w.keys));
     println!("T1b R57 F100 is closed for statements and entries: (coins, the bond of kinds 7 to 9 at 1 %) {bonds:?}; (coins, the bond of an entry at 10 %) {entry_bonds:?}; the round of a false step by one party's keys (coins in KAS, the bond, what it costs answered wrong at once, left to lapse) {rounds:?}; an entry asks no age (round 58); {refused} transactions refused. F102: the wrong answer on the least bond is a transaction");
@@ -13930,7 +13946,7 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1886, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3039, 2282), ("KpfTEnterOff", 964, 719)]);
+    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1886, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3118, 2282), ("KpfTEnterOff", 964, 719)]);
 }
 
 // ================================================================================================================
@@ -14142,7 +14158,7 @@ fn t1b_fixed_f103_an_entry_is_a_lateness_after_the_last_by_its_time_and_a_join_s
     let enter = w.script("KpfTEnterS");
     // (An entry is stated at once, a join waits a lateness) on a shard that just came out of a transaction.
     let on = |what: &str, young: &OLive<Shard>| -> (bool, bool) {
-        let (eb, _, _, _, _, _) = c_enter_state(&w.lib, &acct, young, &enter, SEED52, small, 0, &[], 6_600, w.payer(&w.a, &fa)).unwrap_or_else(|e| panic!("{what}: an entry: {e}"));
+        let (eb, _, _, _, _, _) = c_enter_state(&w.lib, &acct, young, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], 6_600, w.payer(&w.a, &fa)).unwrap_or_else(|e| panic!("{what}: an entry: {e}"));
         let (jb, _) = account_join(&w.lib, &acct, &second, young, &w.script("KpfTJoinC"), w.payer(&w.a, &fa)).unwrap_or_else(|e| panic!("{what}: a join: {e}"));
         let e_in = second_at55(&eb);
         let entry = age_told56(&eb) == 0 && eb.tx.inputs[0].sequence == 0 && eb.tx.inputs[e_in].sequence == 0 && taken30(&eb, &w.keys);
@@ -14168,12 +14184,12 @@ fn t1b_fixed_f103_an_entry_is_a_lateness_after_the_last_by_its_time_and_a_join_s
     assert!(a.0 && b.0 && c.0, "F103 is open: an entry waits on a shard that something else just spent: {a:?} {b:?} {c:?}");
     // Two entries of one time.
     let base = shard52(&w, &[], 500 * KAS1);
-    let (b1, _, _, _, _, s1) = c_enter_state(&w.lib, &acct, &base, &enter, SEED52, small, 0, &[], T0, w.payer(&w.a, &fa)).unwrap();
+    let (b1, _, _, _, _, s1) = c_enter_state(&w.lib, &acct, &base, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], T0, w.payer(&w.a, &fa)).unwrap();
     let s1 = nth(&signed("an entry of 6,500", &b1, &w.keys), 2, s1, 6_501);
     assert_eq!(s1.s.expiry, 6_700);
     let mut edges = vec![];
     for (t0, takes) in [(T0, false), (6_599, false), (6_600, true), (6_601, true)] {
-        assert_eq!(c_enter_state(&w.lib, &second, &s1, &enter, SEED52, small, 0, &[], t0, w.payer(&w.a, &fa)).is_ok(), takes, "the builder, a second entry of {t0}");
+        assert_eq!(c_enter_state(&w.lib, &second, &s1, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], t0, w.payer(&w.a, &fa)).is_ok(), takes, "the builder, a second entry of {t0}");
         let (hb, _, _, next) = enter_by_hand52(&w, &second, &mark51(&second.s, small, 0), &[P10], &s1, 0, t0, SEED52);
         assert_eq!(hb.is_ok_and(|b| taken30(&b, &w.keys)), takes, "F103: a second entry of {t0} on a shard that says 6,700");
         edges.push((t0, takes, next.expiry));
@@ -14224,7 +14240,7 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R58 sizes (the script, bytes, bytes before): {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTAddC", 630), ("KpfTPass", 614), ("KpfTJoinC", 1625), ("KpfTEnterS", 3039), ("KpfTOpenC", 684)]);
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTAddC", 630), ("KpfTPass", 614), ("KpfTJoinC", 1625), ("KpfTEnterS", 3118), ("KpfTOpenC", 684)]);
 }
 
 // ================================================================================================================
@@ -14368,7 +14384,7 @@ fn t1b_r59_an_entry_shows_an_input_that_landed_at_its_time_and_what_an_owner_sti
     };
     // (Arguments of KpfTEnterS.state: 11 the time, 14 f. Review T3: the committee at 10; second round: the books'
     // 41 bytes at 7.)
-    let (eb, est, _, marked, _, _) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED52, small, 0, &[], T0, w.payer(&w.a, &coin(6_500))).unwrap();
+    let (eb, est, _, marked, _, _) = c_enter_state(&w.lib, &acct, &shard, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], T0, w.payer(&w.a, &coin(6_500))).unwrap();
     assert_eq!((told58(&eb, 14), second_at55(&eb), eb.tx.inputs[0].sequence), (3, 2, 0));
     assert!(taken30(&eb, &w.keys) && taken30(&landed58(&eb, 3, 6_501), &w.keys));
     no("the coin a block older than its time", &landed58(&eb, 3, 6_499));
@@ -14382,12 +14398,12 @@ fn t1b_r59_an_entry_shows_an_input_that_landed_at_its_time_and_what_an_owner_sti
         assert!(taken30(&landed58(&t, f, 6_500), &w.keys), "an entry, f {what}, which landed at its time");
     }
     let unlanded = taken30(&landed58(&eb, 3, u64::MAX), &w.keys);
-    let at = |s: &OLive<Shard>, a: &OLive<Account>| c_enter_state(&w.lib, a, s, &enter, SEED52, small, 0, &[], T0, w.payer(&w.a, &coin(0))).map(|e| told58(&e.0, 14));
+    let at = |s: &OLive<Shard>, a: &OLive<Account>| c_enter_state(&w.lib, a, s, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], T0, w.payer(&w.a, &coin(0))).map(|e| told58(&e.0, 14));
     let (s_now, a_now) = (OLive { daa: 6_500, ..shard.clone() }, OLive { daa: 6_500, ..acct.clone() });
     assert_eq!((at(&s_now, &acct).ok(), at(&shard, &a_now).ok(), at(&shard, &acct).ok()), (Some(2), Some(0), None), "the builder's choices");
     // No entry of a time ahead.
     for t0 in [6_501i64, 6_600, 499_999_999_999] {
-        assert!(c_enter_state(&w.lib, &acct, &shard, &enter, SEED52, small, 0, &[], t0, w.payer(&w.a, &coin(6_500))).is_err(), "the builder states an entry of {t0} with the chain at 6,500");
+        assert!(c_enter_state(&w.lib, &acct, &shard, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], t0, w.payer(&w.a, &coin(6_500))).is_err(), "the builder states an entry of {t0} with the chain at 6,500");
         let (hb, _, _, _) = enter_by_hand52(&w, &acct, &mark51(&acct.s, small, 0), &[P10], &shard, 0, t0, SEED52);
         let hb = hb.unwrap();
         assert!(told58(&hb, 14) == 3 && taken30(&hb, &w.keys), "(control) as if a coin had landed at {t0}");
@@ -14401,7 +14417,7 @@ fn t1b_r59_an_entry_shows_an_input_that_landed_at_its_time_and_what_an_owner_sti
         let mut own = cov52(&w, &[], 20 * KAS1);
         (own.s.a_key, own.op) = (xk(&w.f), op(120 + i));
         let t0 = 6_200 + 100 * i as i64;
-        let (b, st, _, m, _, next) = c_enter_state(&w.lib, &own, &on, &enter, SEED52, small, 0, &[], t0, w.payer(&w.f, &[coin58(xk(&w.f), 60 + i, 6_500)])).unwrap_or_else(|e| panic!("the owner's entry of {t0}: {e}"));
+        let (b, st, _, m, _, next) = c_enter_state(&w.lib, &own, &on, &enter, SEED52, raw(w.markets[0].committee_id, small), 0, &[], t0, w.payer(&w.f, &[coin58(xk(&w.f), 60 + i, 6_500)])).unwrap_or_else(|e| panic!("the owner's entry of {t0}: {e}"));
         assert_eq!((b.tx.inputs[0].sequence, b.tx.inputs[2].sequence), (0, 0));
         let sg = signed(&format!("the owner's entry of the time {t0}, landing at {}", 6_501 + i as u64), &b, &owners);
         on = nth(&sg, 2, next, 6_501 + i as u64);
@@ -14672,7 +14688,7 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R59 sizes (the script, bytes, bytes before): {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 725), ("KpfTEnterS", 3039), ("KpfTChange", 1886), ("KpfTCRow", 7778), ("KpfTStepPrice", 1838), ("KpfTCStep", 6_543), ("KpfTPoint", 2589), ("KpfTCSplit", 2716)]);
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 725), ("KpfTEnterS", 3118), ("KpfTChange", 1886), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2589), ("KpfTCSplit", 2716)]);
 }
 
 // ================================================================================================================
@@ -15067,7 +15083,7 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R60 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1188), ("KpfTCRow", 7778), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTStepPrice", 1838), ("KpfTPoint", 2589)]);
+    assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1188), ("KpfTCRow", 8061), ("KpfTChange", 1886), ("KpfTCStep", 7_413), ("KpfTStepPrice", 1838), ("KpfTPoint", 2589)]);
 }
 
 // ================================================================================================================
@@ -15428,7 +15444,7 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R62 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 7778), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1886), ("KpfTCStep", 6_543), ("KpfTEnterS", 3039), ("KpfTPoint", 2589)]);
+    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1886), ("KpfTCStep", 7_413), ("KpfTEnterS", 3118), ("KpfTPoint", 2589)]);
 }
 
 // ================================================================================================================
@@ -15562,7 +15578,7 @@ fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let sizes: Vec<(&str, usize)> = ["KpfTOwed", "KpfTCStep", "KpfTCEnd", "KpfTCTok", "KpfTChange", "KpfTCRow", "KpfTAddC", "KpfTPass"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 90 } else { 64 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 6_543), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 1886), ("KpfTCRow", 7778), ("KpfTAddC", 630), ("KpfTPass", 614)]);
+    assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 7_413), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 1886), ("KpfTCRow", 8061), ("KpfTAddC", 630), ("KpfTPass", 614)]);
 }
 
 // ================================================================================================================

@@ -429,7 +429,7 @@ impl AObj {
             // (A call: the heads of the four rows, and their prices.)
             AObj::Called(c) => [vec![35], c.sid.to_vec(), i9(c.time), c.heads.iter().take(SHARD_ROWS).flat_map(|h| [h.key.market.to_vec(), i9(h.key.day), i9(h.key.of), i9(h.key.strike), i9(h.scale), i9(h.price_max)].concat()).collect(), c.prices.iter().take(SHARD_ROWS).flat_map(|x| i9(*x)).collect()].concat(),
             AObj::Vault(v) => [vec![39], v.rid.to_vec(), v.token.id.to_vec(), v.token.tpl.to_vec(), i9(v.token.pre), i9(v.token.suf), v.token.ext.to_vec(), i9(v.amount)].concat(),
-            AObj::Bid(b) => [vec![38], b.sid.to_vec(), b.key.to_vec(), b.tpl.to_vec(), i9(b.way), i9(b.price), i9(b.left), i9(b.cmax), i9(b.floor)].concat(),
+            AObj::Bid(b) => [vec![38], b.sid.to_vec(), b.key.to_vec(), b.tpl.to_vec(), i9(b.way), i9(b.price), i9(b.left), i9(b.cmax), i9(b.floor), i9(b.fmax), i9(b.upto)].concat(),
             AObj::Offer(o) => [vec![37], o.sid.to_vec(), o.account.to_vec(), o.key.to_vec(), i9(o.price)].concat(),
             AObj::Claim(c) => [vec![36], c.sid.to_vec(), c.key.to_vec(), i9(c.amount1), i9(c.paid1), i9(c.amount2), i9(c.paid2)].concat(),
             AObj::Stated { on, st, said } => [vec![23], stated_bytes(on, st, said)].concat(),
@@ -491,7 +491,7 @@ impl AObj {
                 let token = crate::covered::TokenOf { id: r.key()?, tpl: r.key()?, pre: r.int()?, suf: r.int()?, ext: r.key()? };
                 AObj::Vault(crate::covered::Vault { rid, token, amount: r.int()? })
             }
-            38 => AObj::Bid(crate::covered::Bid { sid: r.key()?, key: r.key()?, tpl: r.key()?, way: r.int()?, price: r.int()?, left: r.int()?, cmax: r.int()?, floor: r.int()? }),
+            38 => AObj::Bid(crate::covered::Bid { sid: r.key()?, key: r.key()?, tpl: r.key()?, way: r.int()?, price: r.int()?, left: r.int()?, cmax: r.int()?, floor: r.int()?, fmax: r.int()?, upto: r.int()? }),
             37 => AObj::Offer(crate::covered::Offer { sid: r.key()?, account: r.key()?, key: r.key()?, price: r.int()? }),
             36 => AObj::Claim(crate::reserve::Claim { sid: r.key()?, key: r.key()?, amount1: r.int()?, paid1: r.int()?, amount2: r.int()?, paid2: r.int()? }),
             33 => AObj::Unentered(crate::covered::Unentered { sid: r.key()?, leg: leg_of(&mut r)?, key: r.key()? }),
