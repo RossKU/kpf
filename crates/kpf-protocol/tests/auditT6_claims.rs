@@ -1601,7 +1601,7 @@ fn t6_the_sizes_of_the_transactions_of_a_claim_and_of_a_calls_end() {
     // (At 563ef01: 1,691; 2,374; 4,226; 2,017; 1,154; 1,700; 2,463; 2,700; 2,098. `KpfTCallPay` was 2,518 in the
     // first round: K1's output is 5 bytes.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244), ("KpfTMarkNote", 1188), ("KpfTDrawNote", 1742), ("KpfTEnterS", 3118), ("KpfTShardPrice", 2367), ("KpfTShardRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfTCallPay", 2461), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244), ("KpfTMarkNote", 1216), ("KpfTDrawNote", 1742), ("KpfTEnterS", 3118), ("KpfTShardPrice", 2367), ("KpfTShardRow", 2169)]);
     let due = shard_of(&base, 0, 0, 0, 0, 0).s.claims_time().unwrap();
     let fl = [coin(xk(&w.f), 36, due)];
     let pay_s = w.script("KpfTCallPay");
@@ -1643,7 +1643,7 @@ fn t6_the_sizes_of_the_transactions_of_a_claim_and_of_a_calls_end() {
     // a note of the rest, which is `KpfTRest`.)
     // (17.8e, 2: a shard that is not called has its notes applied by the script that carries nothing of the classes:
     // 275 bytes less; the called shard's, the third, by the twin: 4 more, its check of the state.)
-    assert_eq!(applied.iter().map(|x| x.1).collect::<Vec<_>>(), vec![3_795, 3_830, 4_057, 3_686]); // (17.8j, A1: the root, 33 bytes, and 31 of script.)
+    assert_eq!(applied.iter().map(|x| x.1).collect::<Vec<_>>(), vec![3_830, 3_865, 4_106, 3_721]); // (17.8j, A1: the root, 33 bytes, and 31 of script. 15.21: 35 bytes of script more, 49 the called shard's: what a note held for its user is paid to its key.)
 }
 
 // ================================================================================================================

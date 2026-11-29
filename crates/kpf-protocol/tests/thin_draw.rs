@@ -939,14 +939,15 @@ fn a_leaving_of_one_leg_or_of_all_writes_one_note_and_the_books_lose_the_legs() 
     assert_eq!((note.asked, note.legs.clone(), note.key, after.a_margin, after.legs.clone()), (188 * KAS1 / 10, vec![legs[0]], xk(&w.w), 100 * KAS1, vec![legs[1]]));
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (100 * KAS1 as u64, &hash_spk(&w.lib, &after.hash())));
     let (k, v) = out_of(&sg, &hash_spk(&w.lib, &note.hash()));
-    assert_eq!(v, NOTE_MIN as u64);
+    // (Docs 15.21: the note holds, besides its least, 5 KAS of the statement's bond for its user.)
+    assert_eq!(v, (NOTE_MIN + kpf_protocol::reserve::NOTE_BACK) as u64);
     end_answered(&w, "a leg that gained leaves alone", &acct, &live, &s, true);
     let (b, next, rest) = left_apply(&w.lib, &shard, &nth(&sg, k, note.clone(), 6_600), &w.script(left_script_on(&(&shard).s, (&nth(&sg, k, note.clone(), 6_600)).s.legs.len())), w.payer(&w.w, &f)).unwrap();
     let ap = signed("its note applied", &b, &w.keys);
     // (The short stays in the row it was booked in; the long's row is no market's again.)
     let alone = base.s.booked(&legs[1]).unwrap();
     assert_eq!((next.rows[0], next.rows[1], next.basis, next.held, rest), (ShardRow::EMPTY, alone.rows[0], alone.basis, 100 * KAS1 - note.asked, None));
-    assert!(pays(&ap, &xk(&w.w), note.asked));
+    assert!(pays(&ap, &xk(&w.w), note.asked + kpf_protocol::reserve::NOTE_BACK), "what the shard pays, and what the note held for its user (docs 15.21)");
 
     // (b) From an account of 5 KAS it does not leave alone (the short that stays asks 3.025 and lost 5). All
     // leave: the net is 15, less 1 % of the 175 they are worth; the user has its coins.
@@ -955,7 +956,7 @@ fn a_leaving_of_one_leg_or_of_all_writes_one_note_and_the_books_lose_the_legs() 
     let (live, s, o, sg) = c_applied(&w, "every leg leaves", &poor, KIND_C_LEAVE, 0, ALL, &a, &w.w);
     let note = o.note.clone().unwrap();
     assert_eq!((o.after.clone(), o.paid, note.asked, note.legs.clone()), (None, 5 * KAS1, 1_325 * KAS1 / 100, legs.clone()));
-    assert_eq!(out_of(&sg, &hash_spk(&w.lib, &note.hash())).1, NOTE_MIN as u64);
+    assert_eq!(out_of(&sg, &hash_spk(&w.lib, &note.hash())).1, (NOTE_MIN + kpf_protocol::reserve::NOTE_BACK) as u64);
     end_answered(&w, "every leg leaves", &poor, &live, &s, true);
     let (k, _) = out_of(&sg, &hash_spk(&w.lib, &note.hash()));
     let (end, paid, rest, _) = left_all(&w, "the note of every leg", &shard, &nth(&sg, k, note.clone(), 6_600));
@@ -974,7 +975,8 @@ fn a_leaving_of_one_leg_or_of_all_writes_one_note_and_the_books_lose_the_legs() 
     let (after, note) = (o.after.clone().unwrap(), o.note.clone().unwrap());
     assert_eq!((note.asked, after.a_margin, after.legs.clone(), sg.tx.outputs[0].value), (-5 * KAS1, 95 * KAS1, vec![legs[0]], 95 * KAS1 as u64));
     let (k, v) = out_of(&sg, &hash_spk(&w.lib, &note.hash()));
-    assert_eq!(v, (NOTE_MIN + 5 * KAS1) as u64);
+    // (What the account paid, and the 5 KAS of the statement's bond the note holds for its user: docs 15.21.)
+    assert_eq!(v, (NOTE_MIN + 5 * KAS1 + kpf_protocol::reserve::NOTE_BACK) as u64);
     end_answered(&w, "a leg that lost leaves alone", &acct, &live, &s, true);
     let (b, next, rest) = left_apply(&w.lib, &shard, &nth(&sg, k, note.clone(), 6_600), &w.script(left_script_on(&(&shard).s, (&nth(&sg, k, note.clone(), 6_600)).s.legs.len())), w.payer(&w.w, &f)).unwrap();
     let ap = signed("the note of a leg that lost applied", &b, &w.keys);
@@ -984,7 +986,7 @@ fn a_leaving_of_one_leg_or_of_all_writes_one_note_and_the_books_lose_the_legs() 
     let down = [P10 * 9 / 10, P10 * 11 / 10];
     let (_, _, o, sg) = c_applied(&w, "every leg leaves at a loss", &acct, KIND_C_LEAVE, 0, ALL, &down, &w.w);
     let note = o.note.clone().unwrap();
-    assert_eq!((o.paid, note.asked, out_of(&sg, &hash_spk(&w.lib, &note.hash())).1), (85 * KAS1, -15 * KAS1, (NOTE_MIN + 15 * KAS1) as u64));
+    assert_eq!((o.paid, note.asked, out_of(&sg, &hash_spk(&w.lib, &note.hash())).1), (85 * KAS1, -15 * KAS1, (NOTE_MIN + 15 * KAS1 + kpf_protocol::reserve::NOTE_BACK) as u64));
     // (e) From 10 KAS: the coins pay as far as they go, a note's least staying with the user.
     let thin = cov(&w, &shard, &legs, 10 * KAS1);
     let (_, _, o, _) = c_applied(&w, "every leg leaves from coins that do not pay", &thin, KIND_C_LEAVE, 0, ALL, &down, &w.w);
@@ -1178,7 +1180,10 @@ fn the_rows_and_prices_of_a_covered_accounts_statement_are_answered_and_a_point_
     let sg = signed("a point of a leaving that nobody answered", &b, &w.keys);
     let bond = live.s.bond;
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value, &hash_spk(&w.lib, &acct.s.hash())));
-    assert!(pays(&sg, &xk(&w.w), bond + bond / 2));
+    // (Docs 15.21: what of the bond is the note's is no part of what the point costs: the claimer has it back.)
+    let back = kpf_protocol::reserve::note_back(live.s.kind, bond);
+    assert_eq!(back, kpf_protocol::reserve::NOTE_BACK);
+    assert!(pays(&sg, &q.s.disputer, bond + (bond - back) / 2) && pays(&sg, &live.s.claimer, back));
 }
 
 struct Xs(u64);
@@ -2467,7 +2472,7 @@ fn an_account_that_holds_less_than_it_says_is_stepped_and_a_small_shards_draw_ha
     let tiny = cov(&w, &shard, &[leg1], KAS1);
     assert_eq!((tiny.s.bond(), tiny.s.c_bond()), (KAS1 / 10, NOTE_MIN));
     let (st, said, _) = tiny.s.c_state(KIND_C_LEAVE, 0, ALL, &[P10], T0, tiny.value as i64, xk(&w.w)).unwrap();
-    assert_eq!(st.bond, NOTE_MIN);
+    assert_eq!(st.bond, NOTE_MIN + kpf_protocol::reserve::NOTE_BACK, "the floor, and what the leaving's note holds for its user (docs 15.21)");
     acct_stated(&w, &tiny, &st, &said.said());
     assert!(account_state(&w.lib, &tiny, &w.script("KpfTChange"), &Stated { bond: KAS1 / 10, ..st }, &said.said(), w.payer(&w.w, &[fund(xk(&w.w), 34)])).is_err());
     let b = state_raw(&w.lib, &tiny, &tiny.s.fixed_hash(), &tiny.s.moving(), &Stated { bond: KAS1 / 10, ..st }, &said.said(), tiny.s.form(), &w.script("KpfTChange"), w.payer(&w.w, &[fund(xk(&w.w), 34)])).unwrap();
@@ -2757,10 +2762,10 @@ fn a_gain_is_taken_out_of_a_leg_that_stays_and_the_band_is_taken_once() {
     // Its note is applied: the shard pays, what its legs were entered at takes the new entry, and its equity is
     // what it was at any price. No row moves.
     let note1 = mark_note(&sg, &w, &note, 6_700);
-    assert_eq!(note1.value, NOTE_MIN as u64);
+    assert_eq!(note1.value, (NOTE_MIN + kpf_protocol::reserve::NOTE_BACK) as u64);
     let (b, next, rest) = mark_apply(&w.lib, &shard, &note1, &w.script(mark_script_on(&(&shard).s)), w.payer(&w.w, &fw)).unwrap();
     let sg = signed("the note that a leg was marked, applied", &b, &w.keys);
-    assert!(pays(&sg, &xk(&w.w), asked) && rest.is_none());
+    assert!(pays(&sg, &xk(&w.w), asked + kpf_protocol::reserve::NOTE_BACK) && rest.is_none(), "what the shard pays, and what the note held for its user (docs 15.21)");
     assert_eq!((next.held, next.rows, next.owed), (shard.s.held - asked, shard.s.rows, 0));
     assert_eq!(next.basis, base.s.booked(&marked).unwrap().booked(&legs[1]).unwrap().basis, "the books say the new entry");
     for p in [[P10 * 12 / 10, P10, 0, 0], [P10 / 2, P10 * 3, 0, 0], [P10 * 5, P10 / 3, 0, 0]] {
@@ -2785,7 +2790,7 @@ fn a_gain_is_taken_out_of_a_leg_that_stays_and_the_band_is_taken_once() {
     let small = OLive { s: Shard { held: 5 * KAS1, ..shard.s }, value: (5 * KAS1 + SHARD_CARRIER) as u64, ..shard.clone() };
     let (b, next, rest) = mark_apply(&w.lib, &small, &note1, &w.script(mark_script_on(&(&small).s)), w.payer(&w.w, &fw)).unwrap();
     let sg = signed("a mark's note to a shard that holds less", &b, &w.keys);
-    assert!(pays(&sg, &xk(&w.w), 5 * KAS1));
+    assert!(pays(&sg, &xk(&w.w), 5 * KAS1 + kpf_protocol::reserve::NOTE_BACK), "the 5 KAS the shard holds, and the 5 KAS the note held for its user");
     assert_eq!((next.held, next.owed, rest), (0, asked - 5 * KAS1, Some(Rest { sid: shard.s.sid, key: xk(&w.w), amount: asked - 5 * KAS1 })));
     let called = OLive { s: Shard { called: 6_400, ..shard.s }, ..shard.clone() };
     // (Of a leg that entered long before the call: of the first class. Of one that is young at it: of the second.)
@@ -2842,7 +2847,7 @@ fn a_gain_is_taken_out_of_a_leg_that_stays_and_the_band_is_taken_once() {
         assert_eq!(judged.is_some(), want, "{what}: the model");
         // (Stated with the outputs of the rule where it has any; else with those of the first mark above.)
         let outs = judged.map(|o| o.outs).unwrap_or(o1.outs);
-        let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind: KIND_C_MARK, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond(), claimer, held: x.value as i64 };
+        let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind: KIND_C_MARK, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond_for(KIND_C_MARK, 0), claimer, held: x.value as i64 };
         let live = acct_stated(&w, x, &st, &s.said());
         end_answered(&w, what, x, &live, &s, want);
     };
@@ -3053,7 +3058,7 @@ fn a_token_leg_counts_as_coins_at_a_discount_and_is_named_by_no_statement_of_the
         assert_eq!(c_row_judged_of(kind, &good[0].g, Some(&long), &tok, &good[0], &good[1], 2, &named), Some(false));
     }
     let named = CSaid { amount: 0, skip: 2, lc: kpf_protocol::covered::chain_of_one(&tok), head: acct.s.c_head(), rows: good.clone() };
-    let st = Stated { kind: KIND_C_LEAVE, arg: named.arg(), ..live.s };
+    let st = Stated { kind: KIND_C_LEAVE, arg: named.arg(), bond: acct.s.c_bond_for(KIND_C_LEAVE, 0), ..live.s };
     let lv = acct_stated(&w, &acct, &st, &named.said());
     let q = w.pointed(&lv, 3);
     let (b, right) = c_row(&w.lib, &q, &named, 3, &good[0].g, Some(&long), &tok, &row_script, xk(&w.f), w.payer(&w.w, &fw), None).unwrap();
@@ -3172,7 +3177,7 @@ fn tokens_leave_by_their_users_statement_or_are_sold_in_a_step_and_either_writes
         let judged = x.s.c_end(kind, &s, &claimer, x.value as i64, T0).unwrap();
         assert_eq!(judged.is_some(), want, "{what}: the model");
         let outs = judged.map(|o| o.outs).unwrap_or(o.outs);
-        let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond(), claimer, held: x.value as i64 };
+        let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond_for(kind, 0), claimer, held: x.value as i64 };
         let live = acct_stated(&w, x, &st, &s.said());
         end_answered(&w, what, x, &live, &s, want);
     };
@@ -5653,3 +5658,72 @@ fn docs_15_19_a_leg_enters_with_a_fee_within_the_cap_and_no_other() {
         assert!(b.is_err() || !accepted(&b.unwrap(), &w.keys), "an entry whose leg says {what}");
     }
 }
+
+/// Docs 15.21, engine. What a note of legs holds for its user is in the bond of the statement that writes it,
+/// and nobody else has it. The bond of a leaving and of a mark is 5 KAS more than the rule's (a take's and a
+/// keeper's step's are not), and the script of a statement takes no other. Applied by another key: the note
+/// holds its least, which that key put, and the 5 KAS; the claimer is paid the bond less them. The note applied
+/// by another key: the note's key has what the shard pays and the 5 KAS, and who applied it the least. A
+/// leaving that landed out of its time: the claimer has the 5 KAS back and whoever ends it half of the rest.
+/// Refused: the rule's bond alone on a leaving, 5 KAS more on a take, the 5 KAS left with the claimer at the
+/// settlement, the 5 KAS to whoever ends a late statement. (A point nobody answers: the test of the rows above.)
+#[test]
+fn docs_15_21_what_a_note_holds_for_its_user_is_in_the_bond_and_comes_back_on_every_path() {
+    use kpf_protocol::reserve::{back_for, note_back, NOTE_BACK};
+    let w = world();
+    let legs = two_legs(&w);
+    let base = bare(&w);
+    let shard = OLive { s: base.s.booked(&legs[0]).unwrap().booked(&legs[1]).unwrap(), ..base.clone() };
+    let a = [P10 * 12 / 10, P10 * 11 / 10];
+    let (fw, ff) = ([fund(xk(&w.w), 43)], [fund(xk(&w.f), 44)]);
+    let acct = cov(&w, &shard, &legs, 100 * KAS1);
+    let change = w.script("KpfTChange");
+    let at = |sg: &OBuilt, key: &Keypair, v: i64| sg.tx.outputs.iter().position(|x| x.script_public_key == p2pk_spk(&xk(key)) && x.value == v as u64).expect("the payment");
+
+    // The bond.
+    let rule = acct.s.c_bond();
+    assert_eq!([KIND_C_TAKE, KIND_C_LEAVE, KIND_C_STEP, KIND_C_MARK].map(|k| acct.s.c_bond_for(k, 0) - rule), [0, NOTE_BACK, 0, NOTE_BACK]);
+    let (b, st, s, o) = c_state(&w.lib, &acct, &change, KIND_C_LEAVE, 0, 1, &a, T0, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+    let sg = signed("15.21: a leaving stated", &b, &w.keys);
+    assert_eq!((st.bond, sg.tx.outputs[0].value), (rule + NOTE_BACK, acct.value + (rule + NOTE_BACK) as u64));
+    let raw = |st: &Stated, said: &[u8]| state_raw(&w.lib, &acct, &acct.s.fixed_hash(), &acct.s.moving(), st, said, acct.s.form(), &change, w.payer(&w.w, &fw)).unwrap();
+    assert!(accepted(&raw(&st, &s.said()), &w.keys) && !accepted(&raw(&Stated { bond: rule, ..st }, &s.said()), &w.keys), "a leaving with the rule's bond alone");
+    let (tk, tsaid, _) = acct.s.c_state(KIND_C_TAKE, KAS1, 0, &a, T0, acct.value as i64, xk(&w.w)).unwrap();
+    assert!(tk.bond == rule && accepted(&raw(&tk, &tsaid.said()), &w.keys) && !accepted(&raw(&Stated { bond: rule + NOTE_BACK, ..tk }, &tsaid.said()), &w.keys), "a take with 5 KAS more");
+
+    // Applied by another key.
+    let live = nth(&sg, 0, st, 6_510);
+    let b = stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap();
+    let ap = signed("15.21: the leaving applied by another", &b, &w.keys);
+    let note = o.note.clone().unwrap();
+    let (k, v) = out_of(&ap, &hash_spk(&w.lib, &note.hash()));
+    assert_eq!((v, note.value(), note.asked > 0), ((NOTE_MIN + NOTE_BACK) as u64, NOTE_MIN, true));
+    assert!(pays(&ap, &xk(&w.w), rule) && !pays(&ap, &xk(&w.w), st.bond), "the claimer is paid the bond less what the note holds of it");
+    let mut t = b.clone();
+    let c = at(&b, &w.w, rule);
+    t.tx.outputs[k].value -= NOTE_BACK as u64;
+    t.tx.outputs[c].value += NOTE_BACK as u64;
+    assert!(!accepted(&t, &w.keys), "the 5 KAS paid to the claimer, the note holding its least");
+
+    // The note applied by another key.
+    let nl = nth(&ap, k, note.clone(), 6_600);
+    assert_eq!(back_for(note.asked, nl.value as i64), NOTE_BACK);
+    let (b, next, rest) = left_apply(&w.lib, &shard, &nl, &w.script(left_script_on(&(&shard).s, 1)), w.payer(&w.f, &ff)).unwrap();
+    let sg2 = signed("15.21: its note applied by another", &b, &w.keys);
+    assert!(rest.is_none() && next.held == shard.s.held - note.asked && pays(&sg2, &xk(&w.w), note.asked + NOTE_BACK), "the note's key has what the shard pays and the 5 KAS");
+    let gain = sg2.tx.outputs.iter().filter(|x| x.script_public_key == p2pk_spk(&xk(&w.f))).map(|x| x.value as i64).sum::<i64>() - 1_000 * KAS1;
+    assert!(gain > 0 && gain < NOTE_MIN, "who applies the note has its least, less the fees: {gain}");
+
+    // Out of its time.
+    let (st7, s7, _) = acct.s.c_state(KIND_C_LEAVE, 0, 1, &a, 7_500, acct.value as i64, xk(&w.w)).unwrap();
+    let late = acct_stated(&w, &acct, &st7, &s7.said());
+    let b = stated_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.f), w.payer(&w.f, &ff)).unwrap();
+    let sg3 = signed("15.21: a leaving of a time ahead, ended", &b, &w.keys);
+    assert_eq!((sg3.tx.outputs[0].value, note_back(st7.kind, st7.bond)), (acct.value, NOTE_BACK));
+    let (c, e) = (at(&b, &w.w, NOTE_BACK), at(&b, &w.f, rule / 2));
+    let mut t = b.clone();
+    t.tx.outputs[c].value -= NOTE_BACK as u64;
+    t.tx.outputs[e].value += NOTE_BACK as u64;
+    assert!(!accepted(&t, &w.keys), "the 5 KAS to whoever ends a late statement");
+}
+

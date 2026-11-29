@@ -149,6 +149,14 @@ contract KpfTMarkNote(int init_version) {
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
 
+        // What the note held for its user. What its input holds above a note's
+        // least is the user's. The settlement of the statement put it there,
+        // out of the statement's bond. It is paid to the note's key with what
+        // the shard pays. Less than a note's least is whoever applies the
+        // note's, as the note's least is.
+        int spare = tx.inputs[n].value - NOTE_MIN;
+        if (spare < NOTE_MIN) { spare = 0; }
+
         // The payment. What is asked is paid to the user's key as far as the
         // shard holds. What is not paid is owed. The payment is in the last
         // output, at the place every script pays a key at, by its own input.
@@ -159,11 +167,11 @@ contract KpfTMarkNote(int init_version) {
         v = v - pay;
         int a1 = asked - pay;
         owed = owed + a1;
-        if (pay > 0) {
+        if (pay + spare > 0) {
             int m = tx.outputs.length - 1 - 4 * j;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
-            require(tx.outputs[m].value >= pay);
+            require(tx.outputs[m].value >= pay + spare);
         }
 
         // The shard goes on. Its output has what it holds, what it owes and

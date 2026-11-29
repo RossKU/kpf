@@ -94,6 +94,12 @@ to show (a market nobody prices would else let a leg in at any price, or count a
 any price, for a bond that comes back: reviews 38 and 45). The statement is ended; the disputer has
 its bond and half of the claimer's, and the other half stays in this script's copy."
 
+Of a statement that legs leave (kind 8) or that a leg is marked (kind 13) the bond has in it 5 KAS
+(`NOTE_BACK`) that the statement's note would have held for its user
+(docs/ARCHITECTURE-CLEARING.md, 15.21). They are no part of what an unanswered point costs: `lapse`
+pays them back to the claimer, at the output before the disputer's, and the halves are of the rest.
+A statement that was right loses, where nobody answers, what it lost before.
+
 The text above `kind >= 5 && kind != 10` in `lapse`: "(An entry of the new form, kind 10, is two
 parties' trade: a price of it that nobody answers ends it at nobody's cost, both bonds back. With a
 committee that answers, whoever wants it to stand answers.)"

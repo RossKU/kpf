@@ -717,11 +717,14 @@ fn a_leg_enters_a_covered_account_and_leaves_it_at_the_command_line() {
     let leaving = h.obj(&d, "statement", 40_110);
     let (d, out) = h.build(&watch, &["stated-settle", "--stated", &leaving, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "40300"]);
     assert!(out.contains("it writes notes to the shard"), "{out}");
+    // (Docs 15.21: 5 KAS of the leaving's bond are in its note, and the note's application pays them to the user.)
+    assert!(out.contains("and 5 KAS are in the note"), "{out}");
     let (account2, note) = (h.obj(&d, "covered account", 40_310), h.obj(&d, "note that legs left", 40_310));
     let out = h.ok(&["acct-show", "--object", &account2]);
     assert!(out.contains("25 KAS") || out.contains("24."), "{out}");
     let shard1 = { let _ = &shard1; h.obj(&std::path::Path::new(&shard1).parent().unwrap().display().to_string(), "shard", 40_310) };
     let (d, _) = h.build(&watch, &["shard-note", "--shard", &shard1, "--note", &note, "--script", &script(&h, "KpfTLeft")]);
+    assert!(paid(&d, &me) >= 5 * KAS, "the note's key is paid the 5 KAS the note held for it: {}", paid(&d, &me));
     let out = h.ok(&["acct-show", "--object", &h.obj(&d, "shard", 40_320)]);
     assert!(out.contains("shard"), "{out}");
 }

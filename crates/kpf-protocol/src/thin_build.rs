@@ -1864,15 +1864,21 @@ pub fn stated_late(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ende
     if c.in_time(obj.daa) {
         return invalid("the statement landed in time: it is applied, disputed or answered, not ended as late");
     }
-    let half = c.bond / 2;
+    // (What of the bond is a note's goes back to the claimer: being late costs the rest. Docs 15.21.)
+    let back = crate::reserve::note_back(c.kind, c.bond);
+    let stake = c.bond - back;
+    let half = stake / 2;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
     args.push(bv(ender.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfTChangeLate", "late", args, 0)?;
     d.out(obj.value - c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "object", None);
-    keep_with(&mut d, script, lid, c.bond - half)?;
+    keep_with(&mut d, script, lid, stake - half)?;
     d.fund(p.funds, &p.change_to);
-    if half > 0 {
+    if back > 0 {
+        d.last(back, &c.claimer, "what the statement's note would have held, back to the claimer", &p.change_to);
+        d.payout(half, &ender, "half the rest of the bond, to who ended the statement");
+    } else if half > 0 {
         d.last(half, &ender, "half the bond, to who ended the statement", &p.change_to);
     }
     d.finish()
@@ -2080,10 +2086,15 @@ pub fn stated_settle(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, p:
     }
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    d.last(c.bond, &c.claimer, "the claimer's bond", &p.change_to);
+    // (What of the bond is a note's is put in the note the rule writes, the entry after the first, which pays it
+    // to its user's key when it is applied; the claimer is paid the rest. Docs 15.21.)
+    let first = if outs.len() >= 2 && c.outs.is_note(1) { Some(1) } else { None };
+    let back = if first.is_some() { crate::reserve::note_back(c.kind, c.bond) } else { 0 };
+    d.last(c.bond - back, &c.claimer, "the claimer's bond", &p.change_to);
     for (i, o) in outs.iter().enumerate().skip(1).rev() {
         if c.outs.is_note(i) {
-            d.out(o.value as u64, hash_spk(lib, &o.to), Some((0, id)), "note", None);
+            let more = if Some(i) == first { back } else { 0 };
+            d.out((o.value + more) as u64, hash_spk(lib, &o.to), Some((0, id)), "note", None);
         } else {
             d.payout(o.value, &o.to, "payment");
         }
@@ -2156,10 +2167,17 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
         // (A point of a draw, of an old entry or of a statement on a covered account that nobody answered: the
         // prices are the claimer's to show. Its bond is lost, half to the disputer. An entry of the new form is
         // two parties' trade: it ends at nobody's cost.)
-        let half = c.bond / 2;
-        keep_with(&mut d, script, lid, c.bond - half)?;
+        // (What of the claimer's bond is a note's is no part of what the point costs: it goes back. Docs 15.21.)
+        let back = crate::reserve::note_back(c.kind, c.bond);
+        let half = (c.bond - back) / 2;
+        keep_with(&mut d, script, lid, c.bond - back - half)?;
         d.fund(p.funds, &p.change_to);
-        d.last(c.bond + half, &q.disputer, "the disputer's bond, and half of the claimers'", &p.change_to);
+        if back > 0 {
+            d.last(back, &c.claimer, "what the statement's note would have held, back to the claimer", &p.change_to);
+            d.payout(c.bond + half, &q.disputer, "the disputer's bond, and half of the rest of the claimer's");
+        } else {
+            d.last(c.bond + half, &q.disputer, "the disputer's bond, and half of the claimers'", &p.change_to);
+        }
         return Ok(d.finish()?);
     }
     keep(&mut d, script, lid)?;
@@ -3168,8 +3186,10 @@ pub fn left_apply_all_d_of(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    if paid > 0 {
-        d.last(paid, &n.key, "what the user is paid", &p.change_to);
+    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    let back = crate::reserve::back_for(n.asked, note.value as i64);
+    if paid + back > 0 {
+        d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
     }
     d.finish()
 }
@@ -3210,8 +3230,10 @@ pub fn left_apply_d_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, 
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    if paid > 0 {
-        d.last(paid, &n.key, "what the user is paid", &p.change_to);
+    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    let back = crate::reserve::back_for(n.asked, note.value as i64);
+    if paid + back > 0 {
+        d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
     }
     d.finish()
 }
@@ -3284,8 +3306,10 @@ pub fn left_apply_dc_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    if paid > 0 {
-        d.last(paid, &n.key, "what the user is paid", &p.change_to);
+    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    let back = crate::reserve::back_for(n.asked, note.value as i64);
+    if paid + back > 0 {
+        d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
     }
     d.finish()
 }
@@ -3392,8 +3416,10 @@ fn left_apply_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: 
         d.out(left.value() as u64, hash_spk(lib, &left.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    if paid > 0 {
-        d.last(paid, &n.key, "what the user is paid", &p.change_to);
+    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    let back = crate::reserve::back_for(n.asked, note.value as i64);
+    if paid + back > 0 {
+        d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
     }
     Ok((d.finish()?, next, rest))
 }
@@ -3439,8 +3465,10 @@ pub fn mark_apply_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, not
         d.out(left.value() as u64, hash_spk(lib, &left.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    if paid > 0 {
-        d.last(paid, &n.key, "what the user is paid", &p.change_to);
+    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    let back = crate::reserve::back_for(n.asked, note.value as i64);
+    if paid + back > 0 {
+        d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
     }
     Ok((d.finish()?, next, rest))
 }

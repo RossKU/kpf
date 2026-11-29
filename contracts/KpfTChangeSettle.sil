@@ -24,6 +24,10 @@ contract KpfTChangeSettle(int init_version) {
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
+    // What a note of legs or of a mark holds for its user. It is in the bond
+    // of the statement that writes the note (docs/ARCHITECTURE-CLEARING.md,
+    // 15.21).
+    int constant NOTE_BACK = 500000000;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -145,6 +149,17 @@ contract KpfTChangeSettle(int init_version) {
         int m = tx.outputs.length - 1 - 4 * j;
         require(m - (n - 1) >= tx.inputs.length);
 
+        // What a note holds for its user. The bond of a statement that legs
+        // leave (8) or that a leg is marked (13) is NOTE_BACK more than the
+        // rule's, as KpfTChange counts it. The rule writes one note, in the
+        // entry after the first. That note holds NOTE_BACK besides its value,
+        // and the claimer is paid the bond less it. A statement with no note
+        // there pays its claimer the whole bond.
+        int back = 0;
+        if ((kind == 8 || kind == 13) && bond > NOTE_BACK && n >= 2) {
+            if (outs.slice(41, 42) == byte[](0x02)) { back = NOTE_BACK; }
+        }
+
         // The other entries. Flag 1 pays the key stated. Flag 2 is a note. Each
         // holds at least its value.
         for (i, 1, n, 3) {
@@ -165,10 +180,17 @@ contract KpfTChangeSettle(int init_version) {
         // `under`.
         require(OpCovOutputCount(id) == under);
 
-        // The bond. The claimer is paid its bond, after the entries.
+        // The note's part. The note of the entry after the first is at the last
+        // output, and it holds its value and what it holds for its user.
+        if (back > 0) {
+            require(tx.outputs[m].value >= int(byte[8](outs.slice(74, 82))) + back);
+        }
+
+        // The bond. The claimer is paid its bond, after the entries, less what
+        // the note holds of it.
         require(bond > 0);
         require(tx.outputs[m - (n - 1)].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
-        require(tx.outputs[m - (n - 1)].value >= bond);
+        require(tx.outputs[m - (n - 1)].value >= bond - back);
         goesOn();
     }
 

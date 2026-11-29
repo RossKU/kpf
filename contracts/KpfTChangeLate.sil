@@ -26,6 +26,10 @@ contract KpfTChangeLate(int init_version) {
     // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
+    // What a note of legs or of a mark holds for its user. It is in the bond
+    // of the statement that writes the note (docs/ARCHITECTURE-CLEARING.md,
+    // 15.21).
+    int constant NOTE_BACK = 500000000;
     int constant CHANGE_TAG = 10;
 
     // A push of 32 bytes.
@@ -110,11 +114,24 @@ contract KpfTChangeLate(int init_version) {
         require(v >= bond);
         becomes(j, rs, slotLen, position, v - bond);
 
-        // The ender. Whoever ends it is paid half of the bond, at the last
-        // output.
-        int half = bond / 2;
+        // What a note would have held. The bond of a statement that legs
+        // leave (8) or that a leg is marked (13) has NOTE_BACK in it for the
+        // note it writes. No note is written here, and it is no price of being
+        // late. The claimer is paid it back, at the output before the last.
+        int back = 0;
+        if ((kind == 8 || kind == 13) && bond > NOTE_BACK) { back = NOTE_BACK; }
+        int stake = bond - back;
+        int m = tx.outputs.length - 1 - 4 * j;
+        if (back > 0) {
+            require(m - 1 >= tx.inputs.length);
+            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
+            require(tx.outputs[m - 1].value >= back);
+        }
+
+        // The ender. Whoever ends it is paid half of the rest of the bond, at
+        // the last output.
+        int half = stake / 2;
         if (half > 0) {
-            int m = tx.outputs.length - 1 - 4 * j;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
             require(tx.outputs[m].value >= half);
@@ -127,7 +144,7 @@ contract KpfTChangeLate(int init_version) {
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
         require(OpOutputCovenantId(self) == lib);
-        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + bond - half);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + stake - half);
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 

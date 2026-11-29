@@ -657,8 +657,16 @@ impl Account {
 
     /// The bond of a statement of `kind` on this covered account that says `amount` where a take has its
     /// amount: a sale's (15) is no less than a hundredth of what it pays (review 63, F111).
+    /// Of a statement that legs leave (8) or that a leg is marked (13) it is `NOTE_BACK` more: what the one note
+    /// such a statement writes holds for its user (docs 15.21).
     pub fn c_bond_for(&self, kind: i64, amount: i64) -> i64 {
-        if kind == KIND_C_TOK_SOLD { self.c_bond().max(amount / 100) } else { self.c_bond() }
+        if kind == KIND_C_TOK_SOLD {
+            self.c_bond().max(amount / 100)
+        } else if kind == KIND_C_LEAVE || kind == KIND_C_MARK {
+            self.c_bond().saturating_add(crate::reserve::NOTE_BACK)
+        } else {
+            self.c_bond()
+        }
     }
 
     /// A covered account of this form: under a shard, of no more than six legs, each a leg, counted; nothing of

@@ -562,6 +562,25 @@ pub fn held_for(asked: i64, holds: i64) -> i64 {
     if asked > -more { -asked } else { more }
 }
 
+/// What a note of legs or of a mark holds for its user (docs 15.21): 5 KAS, in the bond of the statement that
+/// writes the note (kinds 8 and 13). The settlement puts it in the note; a late statement and a point nobody
+/// answered give it back to the claimer. A note of a note's least alone weighs two fifths of a block's room.
+pub const NOTE_BACK: i64 = 500_000_000;
+
+/// What the script that applies a note pays its key of what the note's output holds: all above a note's least
+/// and above what the shard takes, where that is a note's least or more (less is whoever applies it's, as the
+/// note's least is).
+pub fn back_for(asked: i64, holds: i64) -> i64 {
+    let spare = holds.saturating_sub(NOTE_MIN).max(0) - held_for(asked, holds);
+    if spare < NOTE_MIN { 0 } else { spare }
+}
+
+/// What of the bond of a statement of `kind` is a note's (`NOTE_BACK` of a statement that legs leave or that a
+/// leg is marked, whose bond is more than that; else nothing).
+pub fn note_back(kind: i64, bond: i64) -> i64 {
+    if (kind == crate::covered::KIND_C_LEAVE || kind == crate::covered::KIND_C_MARK) && bond > NOTE_BACK { NOTE_BACK } else { 0 }
+}
+
 impl Shard {
     /// What a futures leg is to the books: the row of its market's futures legs, side B's units in it (the size
     /// below zero where A is long), and its worth at its entry signed as side B's (what it adds to what the legs

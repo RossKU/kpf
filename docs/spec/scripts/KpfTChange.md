@@ -39,6 +39,13 @@ everybody meanwhile: a draw has a bond of a KAS at the least, a call and a cover
 statements of a note's least. Reviews 54 and 56: F88, F100, F101. And half of such a bond is an
 amount a transaction pays: F102.
 
+The bond of a statement that legs leave (kind 8) or that a leg is marked (kind 13) is 5 KAS more
+(`NOTE_BACK`), added after the floors. It is no part of the price of a statement: it is what the one
+note such a statement writes holds for its user, so that the note is an output a block takes many of
+(docs/ARCHITECTURE-CLEARING.md, 15.21). `KpfTChangeSettle` puts it in the note, and the script that
+applies the note pays it to the user's key; `KpfTChangeLate` and `KpfTPoint.lapse` pay it back to the
+claimer. A statement of those kinds disputed and answered wrong loses it with the bond.
+
 A sale's bond is no less than a hundredth of what it pays: one that is never applied holds the
 account meanwhile (review 63, F111).
 

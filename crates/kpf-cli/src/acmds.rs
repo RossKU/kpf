@@ -616,7 +616,10 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     // (A hundred DAA are kept for the dispute to be built and to land: one that lands after the
                     // last time to dispute is dismissed, and its bond lost. B2.)
                     if !wanted.contains(&"dispute") || at.saturating_add(100) > st.last_dispute() || st.bond > bond_max {
-                        println!("keep: {name} states a price more than {watch_bps} basis points from {whose}: this loop does not apply it (`stated-dispute --point {point}` while it can be disputed)");
+                        // (A dispute's bond is the statement's. A leaving's and a mark's have in them the 5 KAS
+                        // their note holds for its user: docs 15.21.)
+                        let why = if wanted.contains(&"dispute") && st.bond > bond_max { format!(": its bond of {} KAS is over --bond-max", fmt_kas(st.bond as i128)) } else { String::new() };
+                        println!("keep: {name} states a price more than {watch_bps} basis points from {whose}: this loop does not apply it{why} (`stated-dispute --point {point}` while it can be disputed)");
                         continue;
                     }
                     b.set("point", &point.to_string());
@@ -722,7 +725,7 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
         return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
     }
     if (wanted.contains(&"liq") || wanted.contains(&"dispute")) && !a.has("bond-max") {
-        return Err("REFUSED: --bond-max KAS is required with `liq` and with `dispute`: the most the bond of a step or of a dispute is. A step stated at a wrong price loses its bond, as a dispute answered right does, and no script holds an Executor to anything (docs 15.17)".into());
+        return Err("REFUSED: --bond-max KAS is required with `liq` and with `dispute`: the most the bond of a step or of a dispute is (a dispute's is the statement's: of a leaving or a mark, 5 KAS and the account's own, docs 15.21). A step stated at a wrong price loses its bond, as a dispute answered right does, and no script holds an Executor to anything (docs 15.17)".into());
     }
     if wanted.contains(&"dispute") && !(a.has("market") && (a.has("price") || a.has("price-file"))) {
         return Err("REFUSED: `dispute` is of the statements on accounts of a market, held to a price: --market FILE and --price KAS (or --price-file FILE)".into());
@@ -1984,6 +1987,11 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
         _ => "of no kind",
     };
     println!("  {kind}, stated by {} for the time {} with a bond of {} KAS; applied after {} DAA undisputed", p2pk_address(&st.claimer, net), st.t0, fmt_kas(st.bond as i128), st.window);
+    // (Docs 15.21.)
+    let back = kpf_protocol::reserve::note_back(st.kind, st.bond);
+    if back > 0 {
+        println!("  {} KAS of the bond are what its note holds for its user: paid to the user's key when the note is applied to the shard, and back to the claimer where the statement is ended late or a point of it nobody answers", fmt_kas(back as i128));
+    }
     match on {
         Host::Shard(_) => {
             if let Some(d) = Draw::read(said) {
@@ -2782,7 +2790,13 @@ pub fn settle_cmd(a: &Args) -> R<()> {
         _ => None,
     };
     let objs = outcome_with(&on, &st, &said, books.as_ref());
-    println!("applied as stated: the bond of {} KAS returns to the claimer", fmt_kas(st.bond as i128));
+    // (Docs 15.21: what of the bond is the note's goes into the note the rule writes, the entry after the first.)
+    let back = if st.outs.list().len() >= 2 && st.outs.is_note(1) { kpf_protocol::reserve::note_back(st.kind, st.bond) } else { 0 };
+    if back > 0 {
+        println!("applied as stated: {} KAS of the bond return to the claimer, and {} KAS are in the note, the user's when the note is applied (`shard-note`)", fmt_kas((st.bond - back) as i128), fmt_kas(back as i128));
+    } else {
+        println!("applied as stated: the bond of {} KAS returns to the claimer", fmt_kas(st.bond as i128));
+    }
     if objs.iter().any(|o| matches!(o, AObj::Called(_))) {
         println!("the shard is called: each account under it is stepped (`kpf acct-call-step --account FILE --call FILE`)");
     }

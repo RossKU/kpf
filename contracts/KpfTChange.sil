@@ -110,6 +110,10 @@ contract KpfTChange(int init_version) {
     // A draw's bond is a KAS at the least. A round of a draw that is not the
     // rule's costs its owner half of it.
     int constant DRAW_BOND_MIN = 100000000;
+    // What a note of legs or of a mark holds for its user. It is in the bond
+    // of the statement that writes the note (docs/ARCHITECTURE-CLEARING.md,
+    // 15.21).
+    int constant NOTE_BACK = 500000000;
 
     // The number of 8 bytes at `at` in b.
     function iAt(byte[] b, int at) : int {
@@ -211,6 +215,13 @@ contract KpfTChange(int init_version) {
                 if (bond < saleb) { bond = saleb; }
             }
         }
+
+        // What a note holds for its user. A statement that legs leave (8) or
+        // that a leg is marked (13) writes one note to the shard. Its bond is
+        // NOTE_BACK more, after the floors. The settlement puts that in the
+        // note, and the script that applies the note pays it to the user's key.
+        // A note of a note's least alone is two fifths of a block's room.
+        if (kind == 8 || kind == 13) { bond = bond + NOTE_BACK; }
 
         require(bond > 0);
 

@@ -36,6 +36,10 @@ contract KpfTPoint(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
+    // What a note of legs or of a mark holds for its user. It is in the bond
+    // of the statement that writes the note (docs/ARCHITECTURE-CLEARING.md,
+    // 15.21).
+    int constant NOTE_BACK = 500000000;
     // A lateness of this or more marks a statement that stands again after a
     // point of it was answered right. It was held to its time when it was
     // disputed, and it is not held to it again. The lateness itself is what
@@ -176,12 +180,24 @@ contract KpfTPoint(int init_version) {
         // disputer has its bond and half of the claimer's, and the other half
         // stays in the copy. The reason is in docs/spec/scripts/KpfTPoint.md.
         if (kind >= 5 && kind != 10) {
-            int half = bond / 2;
+            // What a note would have held. The bond of a statement that legs
+            // leave (8) or that a leg is marked (13) has NOTE_BACK in it for
+            // the note it writes. It is no part of what an unanswered point
+            // costs. The claimer is paid it back, at the output before the
+            // last.
+            int back = 0;
+            if ((kind == 8 || kind == 13) && bond > NOTE_BACK) { back = NOTE_BACK; }
+            int half = (bond - back) / 2;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
             require(tx.outputs[m].value >= bond + half);
+            if (back > 0) {
+                require(m - 1 >= tx.inputs.length);
+                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
+                require(tx.outputs[m - 1].value >= back);
+            }
             int self = this.activeInputIndex;
-            require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + bond - half);
+            require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + bond - back - half);
         } else {
             // Both bonds back. A kind 10 is two parties' trade, so a price of
             // it that nobody answers ends it at nobody's cost. With a committee

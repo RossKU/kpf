@@ -255,13 +255,22 @@ contract KpfTLeftDC(int init_version) {
         int a1 = 0;
         int a2 = 0;
         int owed = int(byte[8](mv.slice(76, 84)));
+        int spare = tx.inputs[n].value - NOTE_MIN;
+        if (spare < 0) { spare = 0; }
         if (asked < 0) {
-            int more = tx.inputs[n].value - NOTE_MIN;
-            if (more < 0) { more = 0; }
+            int more = spare;
             if (asked > 0 - more) { more = 0 - asked; }
             held = held + more;
             v = v + more;
+            spare = spare - more;
         }
+
+        // What the note held for its user. What its input holds above a note's
+        // least and above what went to the shard is the user's. The settlement
+        // of the statement put it there, out of the statement's bond. It is
+        // paid to the note's key with what the shard pays. Less than a note's
+        // least is whoever applies the note's, as the note's least is.
+        if (spare < NOTE_MIN) { spare = 0; }
         if (called == 0) {
             // Not reached here. This script requires a called shard.
             if (asked > 0) {
@@ -291,11 +300,11 @@ contract KpfTLeftDC(int init_version) {
         // The payment. The user's key is paid what is paid, at an output past
         // the places of the inputs. Its place is counted from the last output,
         // four for each place of the shard.
-        if (pay > 0) {
+        if (pay + spare > 0) {
             int m = tx.outputs.length - 1 - 4 * j;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
-            require(tx.outputs[m].value >= pay);
+            require(tx.outputs[m].value >= pay + spare);
         }
 
         // The shard goes on. Its first output of the id carries the new rows

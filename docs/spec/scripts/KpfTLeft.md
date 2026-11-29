@@ -69,6 +69,13 @@ it is what the account paid for the legs, and the note holds it: it is added to 
 shard holds. What the note's output holds above a note's least, and no more than the note
 says, is what counts: a note is not taken at its word (review 53, F86).
 
+What the note's output holds above its least and above what goes to the shard is paid to the
+note's key, in the output that pays it what the shard pays, where it is a note's least or more
+(docs/ARCHITECTURE-CLEARING.md, 15.21). The settlement of a leaving or of a mark puts 5 KAS of the
+statement's bond there, so that the note is an output a block takes many of, and here they go back
+to the user. Less than a note's least is whoever applies the note's, as the least itself is. The
+same in the eight scripts that apply a note of legs and in `KpfTMarkNote` and `KpfTMarkNoteC`.
+
 ### The books
 
 `gbook` is 69 bytes, as the scripts read it. The first 9 are the sum of the rows' gross
@@ -130,7 +137,8 @@ market, or its market's row has fewer units than the note's legs of it) is appli
 nothing. The scripts of legs write no such note, but a statement nobody disputed could, and
 it would end every draw for good (review 51, F81). Anyone spends it in `KpfTLeftVoid`. The
 shard goes on as it is, but that it holds what the note held for it (what an account paid).
-The note's least is whoever spends it's (review 52, F84).
+The note's least is whoever spends it's (review 52, F84), and so is whatever else such a note
+holds that is not the shard's: `KpfTLeftVoid` pays no key.
 
 `KpfTLeftVoid` once judged the legs of an option too. Then every note with an option leg
 was spent by anyone, its legs staying in the books. It judges none now: an option leg is a

@@ -2720,7 +2720,7 @@ KAS.
 **Not measured**: more users than copies for minutes on end; offers at one moment. **Not built**: asking the
 node which copies a waiting transaction spends, before picking one.
 
-### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the scripts' side on paper)
+### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; on no node yet)
 
 **The wall.** An output under a covenant id weighs 4 x 10^12 over its value in sompi (a plain one 10^12), of a
 block's 500,000, less what the inputs give back (KIP-9). It is the chain's price of a small output that stays.
@@ -2765,22 +2765,25 @@ says, and the account's coins pay none of it: in live run 28 an account of 30 KA
 note of 0.230169), and whoever applies the note has it. It is an Executor's own coins, out for a round or two.
 A note that held 5 KAS in the same form would be 5 KAS for whoever applies it first, put there by somebody else.
 
-**The form: what a note holds for its user, in the statement's bond.**
+**The form: what a note holds for its user, in the statement's bond** (built, 1 December 2026; fourteen
+scripts).
 
 1. **The statement.** A statement of the user's own that writes a note (kind 8, legs leave; kind 13, a leg
-   marked: each writes one note) has a bond of `NOTE_BACK`, 5 KAS, more than the rule's. `KpfTChange` adds it,
-   so the claimer's transaction pays it in, with the bond.
-2. **Applied.** `KpfTChangeSettle`, for those two kinds and a bond above `NOTE_BACK`: the first note of `outs`
-   holds what the statement says and `NOTE_BACK`; the claimer is paid the bond less `NOTE_BACK`. A statement of
-   those kinds that writes no note pays its claimer the whole bond.
+   marked: each writes one note, in the entry after the first) has a bond of `NOTE_BACK`, 5 KAS, more than the
+   rule's. `KpfTChange` adds it after the floors, so the claimer's transaction pays it in with the bond.
+2. **Applied.** `KpfTChangeSettle`, for those two kinds, a bond above `NOTE_BACK` and a note in the entry after
+   the first: that note holds what the statement says and `NOTE_BACK`; the claimer is paid the bond less
+   `NOTE_BACK`. A statement of those kinds with no note there pays its claimer the whole bond.
 3. **Late.** `KpfTChangeLate`, for those two kinds and a bond above `NOTE_BACK`: the claimer is paid `NOTE_BACK`
    and the bond that is ended is the rest. A user whose statement landed late loses what it loses today.
-4. **The note applied.** The ten scripts that apply a note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`,
+4. **A point nobody answered.** `KpfTPoint.lapse`, the same: the claimer is paid `NOTE_BACK`, and what the
+   point costs it (half to the disputer, half in the copy) is the rest.
+5. **The note applied.** The ten scripts that apply a note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`,
    `KpfTLeftAll`, `C`, `D`, `DC`, `KpfTMarkNote`, `C`): what the note's input holds above a note's least and
    above what goes to the shard is paid to the note's key, in the output that pays it what the shard pays, where
-   it is a note's least or more. Less than that is whoever applies it's, as all of it is today.
-5. **Nothing else changes.** No account's coins, row, band or reserve; no rule of a leaving or a mark; a note's
-   least stays 0.2 KAS, an Executor's, as today. Thirteen scripts.
+   it is a note's least or more. Less than that is whoever applies it's, as all of it was.
+6. **Nothing else changes.** No account's coins, row, band or reserve; no rule of a leaving or a mark; a note's
+   least stays 0.2 KAS, an Executor's, as today.
 
 **What a user sees.** A leaving stated: the bond and 5 KAS from the wallet; the bond back when it is applied, the
 5 KAS when its note is (54.5 s after the statement's landing in live run 28). Consumed: what is consumed today.
@@ -2789,17 +2792,37 @@ A note then holds 5.2 KAS and what the account paid: 7,700 of a block's 500,000 
 **What it costs that is not nothing.**
 
 - A dispute matches the bond: who disputes a leaving or a mark puts 5 KAS more, and has it back where it was
-  right. The loop's `--bond-max` is to be above it.
-- A statement of those kinds that is not the rule's and is disputed loses 5 KAS more.
+  right. The loop's `--bond-max` is to be above 5.2 KAS and the account's own bond.
+- A statement of those kinds that is not the rule's loses 5 KAS more where it is disputed and answered; and
+  where nobody disputed it and its note names a leg of no row, the 5 KAS are whoever spends that note's
+  (`KpfTLeftVoid`, `D`: not changed).
 - A wallet needs 5 KAS free to state a leaving.
+- Under a call that ends a standing statement, the whole bond goes back with the account's coins as today; in
+  an account with token legs it stays in the account as coins.
+- Bytes: `KpfTChange` 21 more, `KpfTChangeSettle` 83, `KpfTChangeLate` 70, `KpfTPoint` 78, the ten that apply
+  a note 28 to 49 each; a note's application pays one output more where the shard paid nothing.
+
+**Read on paper by one reviewer, before the scripts.** One High: a point nobody answers took the whole bond of
+a statement that was right, the 5 KAS with it (point 4 is its fix). From the rest: after the floors, so that
+the claimer's payment at the settlement is never dust; the place of each payment; the two scripts that spend a
+note no script applies; that a keeper funds the note of an entry undone; kind 14's note has its user's key and
+is spent by a script that pays nobody. Not checked by it: the weights, the sizes, the options' paths.
+
+**At the engine** (`thin_draw`, `auditT1_builders`): the bond of each kind; a leaving with the rule's bond
+alone and a take with 5 KAS more, refused by the script; the leaving applied and its note applied by another
+key (the claimer the bond less 5 KAS, the note's key what the shard pays and the 5 KAS, who applied the note's
+least less its fees); a leaving out of its time (the claimer 5 KAS, whoever ends it half of the rest); a point
+nobody answered; a mark; a note that holds more than it says (what is above is its key's, or the spender's
+below a note's least); every output a sompi short, refused.
 
 **Not in this form, at 0.2 KAS as today** (each alone still fits a block; two a block):
 
 | note | written by | why not |
 |---|---|---|
 | of a step (9), of a keeper's statement (kind 9) | a keeper | the 5 KAS would be the keeper's, paid to the user. It holds what the account lost besides |
-| of an entry undone (8) | a keeper, out of nothing of the account's | the account's coins are its margin: none is taken unasked |
-| of tokens (14, 15), of what is owed, of the rest | | no key in the note; off the board's path |
+| of an entry undone (8) | a keeper, out of its own coins | the account's coins are its margin: none is taken unasked |
+| of tokens that leave (14) | the user's statement | spent by `KpfTVaultPay`, which pays nobody: off the board's path |
+| of what is owed (15), of the rest | | no key in the note; off the board's path |
 
 **By the tool alone, in any library** (built, 1 December 2026; `--small` writes what the scripts allow):
 

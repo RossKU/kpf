@@ -8550,7 +8550,9 @@ fn shard_with47(w: &OW, legs: &[XLeg], held: i64, called: i64) -> OLive<Shard> {
 
 /// A statement on a covered account written by hand, whatever the rule says of it.
 fn stated47(x: &Account, kind: i64, s: &CSaid, outs: Outs, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0: T0, arg: s.arg(), outs, bond: x.bond(), claimer, held }
+    // (Docs 15.21: the bond of a leaving or of a mark has in it what its note holds for its user.)
+    let back = if kind == KIND_C_LEAVE || kind == KIND_C_MARK { kpf_protocol::reserve::NOTE_BACK } else { 0 };
+    Stated { position: x.hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0: T0, arg: s.arg(), outs, bond: x.bond() + back, claimer, held }
 }
 
 /// What the engine takes of the answer of the end of a statement on a covered account: (right, wrong).
@@ -8877,7 +8879,10 @@ fn t1b_r47_the_note_a_leaving_of_the_rules_writes_is_applied_where_its_legs_are_
         let what = format!("case {case}: kind {kind}, {n} legs, skip {skip}");
         let Some((o, after, note, _)) = c_applied47(&w, &what, &acct, kind, 0, skip, &a, who) else { continue };
         let note = note.expect("a leaving writes a note");
-        assert_eq!((note.value as i64, note.s.value()), (NOTE_MIN + (-note.s.asked).max(0), NOTE_MIN + (-note.s.asked).max(0)), "{what}: what the note holds");
+        // (Docs 15.21: the note of a leaving of the user's holds 5 KAS of the statement's bond for its user; a
+        // keeper's step's holds none.)
+        let back = if kind == KIND_C_LEAVE { kpf_protocol::reserve::NOTE_BACK } else { 0 };
+        assert_eq!((note.value as i64, note.s.value()), (NOTE_MIN + (-note.s.asked).max(0) + back, NOTE_MIN + (-note.s.asked).max(0)), "{what}: what the note holds");
         // The legs that stay are the account's, and the note's are those that left.
         let staying: Vec<XLeg> = after.as_ref().map(|x| x.s.legs.clone()).unwrap_or_default();
         assert_eq!(staying.len() + note.s.legs.len(), legs.len(), "{what}");
@@ -9505,7 +9510,7 @@ fn t1b_r50_the_count_of_legs_and_the_time_of_a_covered_account() {
     for (kind, skip) in [(KIND_C_LEAVE, ALL), (KIND_C_LEAVE, 1), (KIND_C_STEP, 1)] {
         assert!(empty.s.c_state(kind, 0, skip, &[], T0, held0, xk(&w.w)).is_err() && empty.s.c_state(kind, 0, skip, &[], T0, held0, xk(&w.a)).is_err());
         let other = CSaid { amount: 0, skip, lc: [0; 32], head: empty.s.c_head(), rows: vec![] };
-        let st = Stated { kind, arg: other.arg(), ..st0 };
+        let st = Stated { kind, arg: other.arg(), bond: empty.s.c_bond_for(kind, 0), ..st0 };
         assert_eq!(c_end_taken47(&w, &empty, &st, &other), (false, true), "kind {kind}, skip {skip}, on an account of no leg");
     }
     let bare = CSaid { amount: KAS1, skip: 0, lc: [0; 32], head: empty.s.c_head(), rows: vec![] };
@@ -9519,7 +9524,7 @@ fn t1b_r50_the_count_of_legs_and_the_time_of_a_covered_account() {
     let lone = CSaid { amount: 0, skip: 1, lc: chain_of_one(&odd.s.legs[0]), head: odd.s.c_head(), rows };
     let o = odd.s.c_end(KIND_C_LEAVE, &lone, &xk(&w.a), odd.value as i64, 6_900).unwrap().expect("the end's arithmetic");
     assert_eq!(o.after.as_ref().unwrap().a_min_counter, 4);
-    let st = Stated { position: odd.s.hash(), window: odd.s.dispute_daa, late: odd.s.t.late_daa, kind: KIND_C_LEAVE, t0: 6_900, arg: lone.arg(), outs: o.outs, bond: odd.s.bond(), claimer: xk(&w.a), held: odd.value as i64 };
+    let st = Stated { position: odd.s.hash(), window: odd.s.dispute_daa, late: odd.s.t.late_daa, kind: KIND_C_LEAVE, t0: 6_900, arg: lone.arg(), outs: o.outs, bond: odd.s.c_bond_for(KIND_C_LEAVE, 0), claimer: xk(&w.a), held: odd.value as i64 };
     assert_eq!(c_end_taken47(&w, &odd, &st, &lone), (true, false), "the script holds the count to nothing: one leg counted as five leaves, and four are counted");
     println!("T1b R50 the count and the time: a take writes 6,900; before it a take and a leaving are wrong and a step is right; an account of no leg takes a take with no row and nothing else; a count that is not the legs' is copied and counted down");
 }
@@ -11121,7 +11126,7 @@ fn t1b_r53_the_sizes_of_the_seven_scripts_that_changed() {
     // (Review T6, second round, K1: `KpfTCallPay` is 2,523: the payment that makes a claim whole pays its key
     // the part and what the claim's note held, in one output.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTChange", 1886), ("KpfTPoint", 2589), ("KpfTOpenC", 684), ("KpfTAddC", 630), ("KpfTAcctEnd", 505), ("KpfTDrawNote", 1742), ("KpfTLeftVoid", 2244)]);
+    assert_eq!(sizes, vec![("KpfTChange", 1907), ("KpfTPoint", 2667), ("KpfTOpenC", 684), ("KpfTAddC", 630), ("KpfTAcctEnd", 505), ("KpfTDrawNote", 1742), ("KpfTLeftVoid", 2244)]);
 }
 
 // ================================================================================================================
@@ -11166,7 +11171,12 @@ fn t1b_fixed_f86_a_note_gives_its_shard_what_it_holds_and_is_cleared_by_anyone_f
                 assert_eq!((next.held, next.owed, next.called), (shard.s.held + want, 0, called), "{what}, says {says}, holds {above}");
                 assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (shard.value + want as u64, &hash_spk(&w.lib, &next.hash())), "F86 is open: {what}, says {says}, holds {above} above its least");
                 let gain = paid(&sg, &xk(&w.f)) - 3_000 * KAS1;
-                assert!(gain > 0 && gain >= above - want + NOTE_MIN - 3_000_000, "F86 is open: clearing it costs whoever clears it ({gain})");
+                // (Docs 15.21: what an applied note holds above its least and what the shard takes is its key's,
+                // where it is a note's least or more; of a note no script applies it is the spender's.)
+                let back = if gone { 0 } else { kpf_protocol::reserve::back_for(n.asked, holds) };
+                assert_eq!(back, if !gone && above - want >= NOTE_MIN { above - want } else { 0 });
+                assert!(back == 0 || paid(&sg, &xk(&w.w)) == back, "{what}, says {says}, holds {above}: the note's key has what it held for it");
+                assert!(gain > 0 && gain >= above - want - back + NOTE_MIN - 3_000_000, "F86 is open: clearing it costs whoever clears it ({gain})");
                 cleared += 1;
                 // Written with what the note says, where it holds less; and with a sompi less than it holds for the shard.
                 if says > above && says < 1_000 * KAS1 {
@@ -12499,7 +12509,7 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
         println!("T1b R54 what a block takes: {what}: taken {taken}, {size} bytes, compute {compute}, storage {storage}");
     }
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCallEnd", 1963), ("KpfTCStep", 7_413), ("KpfTCallPay", 2461), ("KpfTCallEnter", 1051), ("KpfTChange", 1886), ("KpfTPoint", 2589), ("KpfTShardPrice", 2367), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTLeftVoid", 2244)]);
+    assert_eq!(sizes, vec![("KpfTCallEnd", 1963), ("KpfTCStep", 7_413), ("KpfTCallPay", 2461), ("KpfTCallEnter", 1051), ("KpfTChange", 1907), ("KpfTPoint", 2667), ("KpfTShardPrice", 2367), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244)]);
     let unwritten: Vec<&String> = rows.iter().filter(|r| !r.1).map(|r| &r.0).collect();
     println!("T1b R54 what a block takes: not written or not taken: {unwritten:?}");
 }
@@ -13148,7 +13158,7 @@ fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R55 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 1886), ("KpfTCStep", 7_413), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1705), ("KpfTLeftAll", 4476), ("KpfTEnterOff", 964)]);
+    assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 1907), ("KpfTCStep", 7_413), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTEnterOff", 964)]);
 }
 
 // ================================================================================================================
@@ -13619,7 +13629,7 @@ fn t1b_r56_what_a_block_takes_of_a_hand_over_and_a_join_and_the_sizes_of_the_scr
 /// A statement on a covered account written by hand, with the bond `KpfTChange` asks from round 57 on (the
 /// account's rate of its coins, and a note's least at the least).
 fn stated57(x: &Account, kind: i64, s: &CSaid, outs: Outs, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { bond: x.c_bond(), ..stated47(x, kind, s, outs, held, claimer) }
+    Stated { bond: x.c_bond_for(kind, 0), ..stated47(x, kind, s, outs, held, claimer) }
 }
 
 /// What the keys `ks` have less after the transactions `sgs`, each of which one of them funded with 1,000 KAS.
@@ -13915,7 +13925,11 @@ fn t1b_r57_a_bond_above_an_accounts_coins_is_posted_and_comes_back_at_the_end_an
         let q = w.pointed(&nth(&signed("a leaving of the rule's", &b, &w.keys), 0, st, 6_510), 0);
         let (eb, right) = c_end(&w.lib, &q, &acct.s, &said, &w.script("KpfTCEnd"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         let es = signed("disputed, and answered right by a third key", &eb, &w.keys);
-        assert!(right && paid(&es, &xk(&w.a)) == NOTE_MIN / 2 && paid(&es, &xk(&w.f)) <= 1_000 * KAS1, "of the disputer's bond of 0.2 KAS half is the claimer's, and whoever answered is paid nothing");
+        // (Docs 15.21: a leaving's bond is 5 KAS more, what its note holds for its user. A quarter of it is 0.1 KAS
+        // or more: the claimer and whoever answered have a quarter of the disputer's each. The half in one
+        // output is of a statement with no note: a take, below.)
+        assert_eq!(st.bond, NOTE_MIN + kpf_protocol::reserve::NOTE_BACK);
+        assert!(right && paid(&es, &xk(&w.a)) == st.bond / 4 && paid(&es, &xk(&w.f)) > 1_000 * KAS1, "of the disputer's bond a quarter is the claimer's and a quarter whoever answered's");
     }
     // Under a call.
     let call = call54(&w, [P10, P10, P10, P10], T0);
@@ -13948,7 +13962,7 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1886, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3118, 2282), ("KpfTEnterOff", 964, 719)]);
+    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1907, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3118, 2282), ("KpfTEnterOff", 964, 719)]);
 }
 
 // ================================================================================================================
@@ -14686,11 +14700,11 @@ fn t1b_r59_what_a_split_writes_and_the_life_of_the_two_accounts() {
 #[test]
 fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
-    let sizes: Vec<(&str, usize, usize)> = [("KpfTChangeLate", 708), ("KpfTEnterS", 2293), ("KpfTChange", 1571), ("KpfTCRow", 2239), ("KpfTStepPrice", 1687), ("KpfTCStep", 3239), ("KpfTPoint", 2589), ("KpfTCSplit", 0)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
+    let sizes: Vec<(&str, usize, usize)> = [("KpfTChangeLate", 708), ("KpfTEnterS", 2293), ("KpfTChange", 1571), ("KpfTCRow", 2239), ("KpfTStepPrice", 1687), ("KpfTCStep", 3239), ("KpfTPoint", 2667), ("KpfTCSplit", 0)].iter().map(|(n, was)| (*n, kit.script(n).unwrap().len(), *was)).collect();
     println!("T1b R59 sizes (the script, bytes, bytes before): {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 725), ("KpfTEnterS", 3118), ("KpfTChange", 1886), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2589), ("KpfTCSplit", 2716)]);
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 795), ("KpfTEnterS", 3118), ("KpfTChange", 1907), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2667), ("KpfTCSplit", 2716)]);
 }
 
 // ================================================================================================================
@@ -14980,7 +14994,7 @@ fn t1b_r60_the_note_of_a_mark_is_applied_whatever_the_books_hold_and_moves_no_eq
     let ab = stated_settle(&w.lib, &nth(&s1, 0, st, 6_510), &w.script("KpfTChangeSettle"), w.payer(&w.a, &fa2)).unwrap();
     let a1 = signed("a mark applied", &ab, &w.keys);
     let (i0, i1) = (out_at47(&a1, &hash_spk(&w.lib, &after.hash())), out_at47(&a1, &hash_spk(&w.lib, &note.hash())));
-    assert_eq!((a1.tx.outputs[i0].value, a1.tx.outputs[i1].value, after.a_margin, after.b_min_counter, after.expiry, after.legs[0].entry, note.entry, note.leg), (60 * KAS1 as u64, NOTE_MIN as u64, 60 * KAS1, 6_900, x.expiry, said.amount, said.amount, long));
+    assert_eq!((a1.tx.outputs[i0].value, a1.tx.outputs[i1].value, after.a_margin, after.b_min_counter, after.expiry, after.legs[0].entry, note.entry, note.leg), (60 * KAS1 as u64, (NOTE_MIN + kpf_protocol::reserve::NOTE_BACK) as u64, 60 * KAS1, 6_900, x.expiry, said.amount, said.amount, long));
     let settler = spent57(&[&a1], &[xk(&w.a)]) - a1.fee as i64 - 200_000 + st.bond;
     let note_live = nth(&a1, i1, note, 6_700);
     let script = w.script("KpfTMarkNote");
@@ -14999,7 +15013,8 @@ fn t1b_r60_the_note_of_a_mark_is_applied_whatever_the_books_hold_and_moves_no_eq
         assert_eq!(mark_apply(&w.lib, &shard, note_live, &w.script(mark_script_on(&(&shard).s)), w.payer(&w.f, &ff)).is_ok(), !young, "{what}: the form of the first class");
         let (b, next, claim) = mark_apply_c(&w.lib, &shard, note_live, &w.script(mark_script_on(&(&shard).s)), w.payer(&w.f, &ff)).unwrap();
         let sg = signed(&format!("the note of a mark applied to a shard {what}"), &b, &only_keys(&[&w.f]));
-        let paid_out = paid(&sg, &xk(&w.a));
+        // (Docs 15.21: the note's key is paid what the shard pays and the 5 KAS the note held for it.)
+        let paid_out = paid(&sg, &xk(&w.a)) - kpf_protocol::reserve::NOTE_BACK;
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &next.hash()));
         let (first, second) = if young { (0, note.asked) } else { (note.asked - paid_out, 0) };
         assert_eq!((next.rows, next.called, shard.s.held - next.held, next.owed - shard.s.owed, next.claims.owed2, claim.map(|c| (c.amount1, c.paid1, c.amount2, c.paid2)).unwrap_or((0, 0, 0, 0))), (shard.s.rows, called, paid_out, first, second, (first, 0, second, 0)), "{what}");
@@ -15085,7 +15100,7 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R60 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1188), ("KpfTCRow", 8061), ("KpfTChange", 1886), ("KpfTCStep", 7_413), ("KpfTStepPrice", 1838), ("KpfTPoint", 2589)]);
+    assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1216), ("KpfTCRow", 8061), ("KpfTChange", 1907), ("KpfTCStep", 7_413), ("KpfTStepPrice", 1838), ("KpfTPoint", 2667)]);
 }
 
 // ================================================================================================================
@@ -15446,7 +15461,7 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R62 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1886), ("KpfTCStep", 7_413), ("KpfTEnterS", 3118), ("KpfTPoint", 2589)]);
+    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1907), ("KpfTCStep", 7_413), ("KpfTEnterS", 3118), ("KpfTPoint", 2667)]);
 }
 
 // ================================================================================================================
@@ -15580,7 +15595,7 @@ fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let sizes: Vec<(&str, usize)> = ["KpfTOwed", "KpfTCStep", "KpfTCEnd", "KpfTCTok", "KpfTChange", "KpfTCRow", "KpfTAddC", "KpfTPass"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 7_413), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 1886), ("KpfTCRow", 8061), ("KpfTAddC", 630), ("KpfTPass", 614)]);
+    assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 7_413), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 1907), ("KpfTCRow", 8061), ("KpfTAddC", 630), ("KpfTPass", 614)]);
 }
 
 // ================================================================================================================

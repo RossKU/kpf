@@ -182,13 +182,21 @@ contract KpfTMarkNoteC(int init_version) {
         owed = owed + a1;
         bk = bk.slice(0, 50) + i9(int(byte[8](bk.slice(51, 59))) + a2) + bk.slice(59, 101);
 
+        // What the note held for its user. What its input holds above a note's
+        // least is the user's. The settlement of the statement put it there,
+        // out of the statement's bond. It is paid to the note's key with what
+        // the shard pays. Less than a note's least is whoever applies the
+        // note's, as the note's least is.
+        int spare = tx.inputs[n].value - NOTE_MIN;
+        if (spare < NOTE_MIN) { spare = 0; }
+
         // The payment. What is paid goes to the user's key in the last output,
         // at the place every script pays a key at, by its own input.
-        if (pay > 0) {
+        if (pay + spare > 0) {
             int m = tx.outputs.length - 1 - 4 * j;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
-            require(tx.outputs[m].value >= pay);
+            require(tx.outputs[m].value >= pay + spare);
         }
 
         // The shard goes on. Its output has what it holds, what it owes, what
