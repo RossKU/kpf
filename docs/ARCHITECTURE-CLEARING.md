@@ -3510,8 +3510,11 @@ what a price's signers can lose stands under this shard at their price. No scrip
 what a user has to decide by.
 
 **What it does not say.** Every shard of every market of the committee stands at the same prices: the
-command counts one. A cap an epoch, of what stands under a committee against its stake, held by a script, is
-`DESIGN-COMMITTEE.md` 8 and not built. Two committees of three (15.26) is on paper and not to be built.
+command counts one shard, or with `--dir DIR` every shard of the market that a folder holds (a loop's, an
+index's), each once. A cap an epoch, of what stands under a committee against its stake, held by a script, is
+`DESIGN-COMMITTEE.md` 8 and not built: a sum that a script holds is an object every shard writes to, which is
+what the goal says no user should have to touch (`GOAL.md`, "Not goals": one pool that every trade touches).
+The number is read; it is not enforced. Two committees of three (15.26) is on paper and not to be built.
 
 ### 15.28 An order that takes every row it crosses, and an order at the market (30 November 2026; the tool's; built; on a node after live run 32; read by no reviewer)
 

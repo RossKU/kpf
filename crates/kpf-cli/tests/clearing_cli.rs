@@ -279,6 +279,9 @@ fn an_offer_and_a_bid_that_cross_are_met_by_anyone_at_the_command_line() {
     for f in [&offered, &note, &bid, &shard1] {
         std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
     }
+    // (`--dir`: every shard of the market a folder holds, a shard once: the folder has this shard's file alone.)
+    let risk = h.ok(&["board-risk", "--shard", &shard1, "--market", &market, "--committee", &committee_obj, "--price", "12", "--dir", &folder]);
+    assert!(risk.contains("1 shard(s), 120 KAS of legs at the price: with nothing at stake behind a price"), "{risk}");
     let kept = h.ok(&["exec-accounts", "--do", "meet", "--dir", &folder, "--shard", &shard1, "--market", &market, "--rounds", "1", "--now", "60000", "--daa", "60000", "--scripts", &lib_dir, "--funder", &watch, "--funding", &coin(&h, "loop", 60_000), "--out-dir", &h.p("out-loop")]);
     assert!(kept.contains("KEPT: meet of") && kept.contains("the bid pays 45 KAS for it"), "{kept}");
     // Anyone: the key `watch`, which is neither the user's nor the bidder's.

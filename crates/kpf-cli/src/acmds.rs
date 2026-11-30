@@ -1557,10 +1557,10 @@ pub fn meet_cmd(a: &Args) -> R<()> {
 /// its total stake, what of it a price needs (its quorum), its spread and its epoch. The shard `--shard`: what it
 /// holds, and its book of that market at `--price`: the units in it and what they are worth. Then the two beside
 /// each other: no script holds what stands under a committee's prices to the committee's stake
-/// (`DESIGN-COMMITTEE.md` 7), so whoever enters reads the ratio itself. Of one shard: another under the registry is
-/// asked for with its own file.
+/// (`DESIGN-COMMITTEE.md` 7), so whoever enters reads the ratio itself. Of one shard; `--dir DIR`: of every shard
+/// of the market that a folder holds as well.
 pub fn board_risk_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "shard-unchecked", "registry", "registry-unchecked", "market", "committee", "price"])?;
+    only(a, &["shard", "shard-unchecked", "registry", "registry-unchecked", "market", "committee", "price", "dir"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let m = cmarket_from(a.need("market")?)?.0;
@@ -1587,7 +1587,28 @@ pub fn board_risk_cmd(a: &Args) -> R<()> {
     } else {
         println!("beside each other: nothing is at stake behind a price of this committee");
     }
-    println!("  (of this shard alone; every shard and every market of the committee stands at the same prices)");
+    // (`--dir DIR`: every shard of the market that a folder holds, a shard once. No script holds the sum to the
+    // stake: an object that every shard wrote to would be one that every user touches. Docs 15.27.)
+    if let Some(dir) = a.get("dir") {
+        let mut seen = vec![shard.sid];
+        let (mut all, mut n) = (gross, 1);
+        for (_, l) in aload_dir(dir, &mut node, net)? {
+            let AObj::Shard(s) = &l.obj else { continue };
+            if seen.contains(&s.sid) {
+                continue;
+            }
+            seen.push(s.sid);
+            if let Some(x) = s.rows.iter().find(|x| !x.no_market() && x.key.market == m.id()) {
+                all += worth(x.gross, x.scale);
+                n += 1;
+            }
+        }
+        let times = if quorum > 0 { format!("{:.2} times what a price's signers have at stake", all as f64 / quorum as f64) } else { "with nothing at stake behind a price".to_string() };
+        println!("of every shard of the market in {dir}: {n} shard(s), {} KAS of legs at the price: {times}{}", fmt_kas(all), if quorum > 0 && all > quorum as i128 { ": MORE than those who sign it can lose" } else { "" });
+        println!("  (of the shards the folder holds; the committee's other markets stand at its prices too)");
+        return Ok(());
+    }
+    println!("  (of this shard alone; every shard and every market of the committee stands at the same prices: --dir DIR counts every shard of the market a folder holds)");
     Ok(())
 }
 
