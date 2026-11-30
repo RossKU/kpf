@@ -1,4 +1,4 @@
-"""Checks the comments of contracts/*.sil against contracts/README.md.
+"""Checks the comments of contracts/*.sil against contracts/COMMENTS.md.
 
   python tools/check-sil-comments.py [--base REF] [--all] [FILE ...]
 

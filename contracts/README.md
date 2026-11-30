@@ -1,40 +1,132 @@
 # Contracts
 
-The scripts of the thin family, in SilverScript. `artifacts/` holds what they compile to,
-`legacy/` the three families before, `legacy/positions/` the sources of the position family's
-26 scripts (their artifacts are in `artifacts/`), `probes/` scripts that only measure.
+The covenant scripts of KPF, in SilverScript, and what they compile to.
 
-Rebuild the artifacts after any change: `cargo run -p kpf-artifacts -- write`.
+## What is here, and what to audit
+
+- **The library: the 69 scripts of `contracts/*.sil`.** This is the family that is built and run (on
+  testnet-10 only). 3 of them are the objects' own scripts; the other 66 are the operations, one script
+  an operation or a few. A library's genesis writes one output or more for each operation's script under
+  one covenant id.
+- **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
+  its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
+  `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match.
+- **Not in the library, kept as the forms this one replaced. Do not audit them as current.**
+  - `legacy/positions/`: the 26 scripts of the position family (one position between two parties,
+    an order book of its own). Compiled into a library only with cargo's `legacy` feature.
+  - `legacy/`: the three families before that, each a pair, an order and a pending claim: on price
+    evidence (`KpfPair`, `KpfOpen`, `KpfPending`, `KpfLock`), with an oracle's bond and stake
+    (`KpfBond`, `KpfStake`, the `*O` scripts), and with a committee (the `*C` scripts). Their
+    artifacts are in `legacy/artifacts/`.
+  - `probes/`: scripts that only measure what the engine does.
+- **In `legacy/`, and in use: the committee.** `legacy/KpfCommittee.sil` (staked members who sign
+  prices), `legacy/KpfEpochTable.sil` (one epoch's copy of its table, which verifies a signed price)
+  and `legacy/KpfExit.sil` are what the library's scripts take a price from (`KpfTNote`, `KpfTDay`
+  and the scripts that pay the fees are held to the epoch table's template). Audit these three with
+  the library.
+
+## How the scripts fit together
+
+- **An object is a `KpfSlot`**: an account, a shard, a bid, a note, a statement. Its script is the
+  same few lines for all of them: the library's id and the hash of the object's state. It opens for
+  one thing only: an input under the library's id that names it.
+- **An operation is a script of the library, spent beside the object and written again.** It reads
+  the object's state from what the transaction shows, holds the transaction to the operation's rule,
+  and leaves a fee of 0.002 KAS in its own output. `KpfTSweep` gathers those fees into `KpfFeePool`
+  and `KpfTPay` pays them to the committee's members.
+- **A price is read only where one is disputed.** A hand-over, an offer and a bid read none. A
+  change that needs one is stated with a bond (`KpfTChange`), stands for a dispute period, and is
+  applied; a point of it that is disputed is answered with the committee's signed price (`KpfTCite`
+  shows that a chain block took the price's note).
+- The design, section by section: `docs/ARCHITECTURE-CLEARING.md`. The layouts of the states:
+  `docs/spec/forms.md`. A script's rationale: `docs/spec/scripts/<Script>.md`.
+
+## Map
+
+The objects' scripts:
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfFeePool.sil` | 137 | KpfFeePool is where a library's oracle fees gather. |
+| `KpfNote.sil` | 122 | KpfNote is a price the committee signed, written once and cited by anyone. |
+| `KpfSlot.sil` | 204 | KpfSlot is the one script of every object of the thin family. |
+
+The operations (`release`, which every one of them has, lets `KpfTSweep` take the fees a copy
+gathered):
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfTAcctEnd.sil` | 505 | KpfTAcctEnd ends a covered account that has no leg. |
+| `KpfTAddC.sil` | 630 | KpfTAddC adds coins to an object: to a covered account's margin, or to what a shard holds. |
+| `KpfTAddSpot.sil` | 1,466 | KpfTAddSpot lets tokens enter a covered account as margin. |
+| `KpfTBid.sil` | 4,808 | KpfTBid is a bid as an object: coins that wait for an account. |
+| `KpfTCEnd.sil` | 5,871 | KpfTCEnd answers the point 0 of a dispute on a statement of a covered account. |
+| `KpfTCEnter.sil` | 2,069 | KpfTCEnter answers point 0 of an entry, the end of the statement that KpfTEnterS writes. |
+| `KpfTCMark.sil` | 2,573 | KpfTCMark answers the point 0 of a mark, a gain taken out of a leg that stays. |
+| `KpfTCRow.sil` | 8,061 | KpfTCRow answers a point 2i - 1 of a dispute on a statement of a covered account. |
+| `KpfTCSplit.sil` | 2,716 | KpfTCSplit answers the point 0 of a split, one covered account made two. |
+| `KpfTCStep.sil` | 7,413 | KpfTCStep steps one covered account of a called shard. |
+| `KpfTCStep1.sil` | 3,003 | KpfTCStep1 steps one covered account of one leg of a called shard. |
+| `KpfTCTok.sil` | 3,847 | KpfTCTok answers the point 0 of a statement that a token leg leaves a covered account, and ends a sale that nobody applied. |
+| `KpfTCallEnd.sil` | 1,963 | KpfTCallEnd answers point 0 of a call. |
+| `KpfTCallEnter.sil` | 1,051 | KpfTCallEnter ends an entry that landed at or after a call's time. |
+| `KpfTCallPay.sil` | 2,461 | KpfTCallPay pays what a called shard owes, and ends its call. |
+| `KpfTChange.sil` | 1,907 | KpfTChange states a change of an object, with a bond. |
+| `KpfTChangeDispute.sil` | 1,339 | KpfTChangeDispute lets anyone dispute a stated change (KpfTChange), and lets a dispute that nobody answers lapse. |
+| `KpfTChangeLate.sil` | 795 | KpfTChangeLate ends a stated change (KpfTChange) that landed before the time it prices at, or more than the position's lateness after it. |
+| `KpfTChangeSettle.sil` | 1,579 | KpfTChangeSettle applies a stated change that nobody disputed within the position's dispute period (see KpfTChange). |
+| `KpfTCite.sil` | 3,391 | KpfTCite holds that a chain block accepted a price note, within the finality depth. |
+| `KpfTCopy.sil` | 1,035 | KpfTCopy writes more copies of a script of the library. |
+| `KpfTDay.sil` | 761 | KpfTDay writes the committee's price of a day as a note that stays, under the library's id. |
+| `KpfTDayIn.sil` | 3,838 | KpfTDayIn writes a shard's price of a day into its books, once. |
+| `KpfTDayLeg.sil` | 5,177 | KpfTDayLeg ends an option leg of a covered account at its day's price. |
+| `KpfTDrawEntry.sil` | 1,181 | KpfTDrawEntry ends a stated draw by an entry of its shard that ended and is not undone (docs/ARCHITECTURE-CLEARING.md, 14.4). |
+| `KpfTDrawNote.sil` | 1,742 | KpfTDrawNote ends a stated draw by a note to its shard that landed before the statement and is not applied. |
+| `KpfTEnterOff.sil` | 964 | KpfTEnterOff undoes an entry that ended. |
+| `KpfTEnterS.sil` | 3,152 | KpfTEnterS states the entry of a leg into a covered account, a statement of kind 10. |
+| `KpfTEnterSD.sil` | 4,421 | KpfTEnterSD states the entry of a leg with a day, an option leg, into a covered account. |
+| `KpfTJoinC.sil` | 1,625 | KpfTJoinC makes one account of two covered accounts of one user under one shard. |
+| `KpfTKind.sil` | 844 | KpfTKind ends a take (kind 1) that is stated on an account. |
+| `KpfTLeft.sil` | 1,740 | KpfTLeft applies the note that one leg left a covered account to the shard that covers it. |
+| `KpfTLeftAll.sil` | 4,511 | KpfTLeftAll applies the note that two to six legs left a covered account to the shard that covers it. |
+| `KpfTLeftAllC.sil` | 5,218 | KpfTLeftAllC applies the note that two to six legs left a covered account to a called shard. |
+| `KpfTLeftAllD.sil` | 11,922 | KpfTLeftAllD applies the note that two to six legs left a covered account, some of them option legs, to the shard that covers it. |
+| `KpfTLeftAllDC.sil` | 12,629 | KpfTLeftAllDC applies the note that two to six legs left a covered account, some of them option legs, to a called shard. |
+| `KpfTLeftC.sil` | 2,033 | KpfTLeftC applies the note that one leg left a covered account to a called shard. |
+| `KpfTLeftD.sil` | 2,761 | KpfTLeftD applies the note that one option leg left a covered account to the shard that covers it. |
+| `KpfTLeftDC.sil` | 3,055 | KpfTLeftDC applies the note that one option leg left a covered account to a called shard. |
+| `KpfTLeftVoid.sil` | 2,244 | KpfTLeftVoid spends a note of legs that no script applies, because one of its legs is no leg of the shard's books. |
+| `KpfTLeftVoidD.sil` | 4,169 | KpfTLeftVoidD spends a note of legs that no script applies, because one of its option legs is no leg of the shard's tree of dated rows. |
+| `KpfTLegMerge.sil` | 2,190 | KpfTLegMerge makes two futures legs of a covered account one. |
+| `KpfTMarkNote.sil` | 1,216 | KpfTMarkNote applies the note that a leg of a covered account was marked, to its shard. |
+| `KpfTMarkNoteC.sil` | 1,467 | KpfTMarkNoteC applies the note that a leg of a covered account was marked, to a called shard. |
+| `KpfTNote.sil` | 726 | KpfTNote writes the committee's price once, for everyone to cite. |
+| `KpfTOffer.sil` | 3,181 | KpfTOffer offers a covered account for a price, and a taker pays it. |
+| `KpfTOpenC.sil` | 684 | KpfTOpenC opens a covered account through an anchor of the registry. |
+| `KpfTOwed.sil` | 1,154 | KpfTOwed pays what a covered account owes its shard, and applies that payment to the shard. |
+| `KpfTPass.sil` | 614 | KpfTPass hands a covered account to another key. |
+| `KpfTPay.sil` | 2,075 | KpfTPay pays the library's fee pool to the members of its committee, each by its weight. |
+| `KpfTPoint.sil` | 2,667 | KpfTPoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
+| `KpfTRest.sil` | 1,070 | KpfTRest pays a note of the rest, as far as the shard holds. |
+| `KpfTRowIn.sil` | 6,577 | KpfTRowIn puts a dated row into a shard's books. |
+| `KpfTRowOut.sil` | 3,131 | KpfTRowOut takes a dated row, or a day's leaf, out of a shard's books. |
+| `KpfTShardEnd.sil` | 1,891 | KpfTShardEnd answers point 0 of a draw. |
+| `KpfTShardOpen.sil` | 789 | KpfTShardOpen opens a shard through an anchor of the registry. |
+| `KpfTShardPrice.sil` | 2,367 | KpfTShardPrice answers a point 5 to 100 of a draw's or a call's trace. |
+| `KpfTShardRow.sil` | 2,169 | KpfTShardRow answers a point 1 to 4 of a draw's or a call's trace. |
+| `KpfTShardRowD.sil` | 6,974 | KpfTShardRowD answers the point of a dated row of a draw's or a call's trace, a point 100 and k (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6). |
+| `KpfTStepEnd.sil` | 1,955 | KpfTStepEnd answers the point 0 of a take (kind 2), the end of the trace. |
+| `KpfTStepLiq.sil` | 2,488 | KpfTStepLiq answers the point 0 of a step of a liquidation (kind 3) and of a leg that leaves by its party's own statement (kind 4). |
+| `KpfTStepPrice.sil` | 1,838 | KpfTStepPrice answers a point 2i: the price of row i is right when it is within the account's tolerance g of the committee's price for the leg's market at the statement's time. |
+| `KpfTStepRow.sil` | 2,694 | KpfTStepRow answers a point 2i - 1: row i of the trace follows from row i - 1 and the leg. |
+| `KpfTSweep.sil` | 386 | KpfTSweep moves what gathered in a copy of a script of the library to the library's fee pool. |
+| `KpfTTake.sil` | 3,933 | KpfTTake answers a take (kind 1 of KpfTChange) by the committee's prices. |
+| `KpfTVaultPay.sil` | 955 | KpfTVaultPay pays a ticket. |
+
+The first sentence of each row is the first sentence of the script's own header; the bytes are
+`manifest.json`'s.
 
 ## Comments in `.sil`
 
-The rules are KOB's (`vendor/kob/docs/development.md`, "Code style", rules 1 to 4 and 11 to 13).
-They apply to new and changed scripts. A change that only applies them is a commit of its own.
-
-1. **80 columns.** Wrap comments by hand. Code lines are not wrapped for this.
-2. **Plain sentences.** Start with a capital, end with a period, one idea each. No chains of
-   clauses built from colons, semicolons or nested parentheses. Three or more things are a
-   bullet list.
-3. **The code as it is.** No dates, no review or run ids, no people, no history ("was",
-   "no longer", "since"). They belong in the commit and in `docs/`.
-4. **Why, not what.** Delete a comment that restates the next line. A rationale of more than
-   about 6 lines moves to `docs/spec/` and the comment links to it.
-5. **The header** is at most about 30 lines, between the pragma and the contract. In order:
-   - one or two sentences that say what the script is;
-   - `// Entries:` and a line or two for each entry, its name first;
-   - `// State:` or `// Reads:` where the script opens an object, with a link to
-     `docs/spec/forms.md` for the layouts;
-   - links to the design (`docs/ARCHITECTURE-CLEARING.md` and a section number).
-6. **A paragraph, a comment.** Inside an entry, the code is in paragraphs separated by one
-   blank line. Each paragraph that holds an invariant has a short comment above it that names
-   the invariant: a label of one to three words and a period, then one or two sentences.
-   Example: `// Stray guard. No other object of this id is spent.`
-   Say only what the `require`s below it enforce. `KpfTAcctEnd.sil` is the example to follow.
-7. **Comment-only edits.** Change full-line comments and blank lines only. Never touch a code
-   line, its indentation or its trailing comment. The artifacts must not change.
-
-Check a change: `python tools/check-sil-comments.py` (every script; or name the files).
-It holds a script to rules 1, 3, 5 and 7 and warns on rule 2.
-
-The position family's 26 scripts (`thin_artifacts::POSITIONS`) are in `legacy/positions/` and
-are not rewritten. `python tools/check-sil-comments.py --all` checks them too.
+How a script's comments are written is in [`COMMENTS.md`](COMMENTS.md), and
+`python tools/check-sil-comments.py` holds a script to it.
