@@ -3427,19 +3427,21 @@ books. This section asks again, row by row, of the form as it is, and writes wha
 
 | Service of the goal | In this form | On paper | Scripts, at the engine |
 |---|---|---|---|
-| One account, one risk number | a covered account of up to six legs, futures and tokens: one pot of coins, standing counted on the net, tokens counted as coins at a discount (14.2, 16.12) | yes | yes, for futures and token legs. Options are not in a covered account: section 17, on paper |
+| One account, one risk number | a covered account of up to six legs, futures and tokens: one pot of coins, standing counted on the net, tokens counted as coins at a discount (14.2, 16.12) | yes | yes, for futures, token legs and option legs (a leg with a day: `KpfTEnterSD`, 17.8j; at the engine in reviews T18 and T19, at the command line, on a node in live run 20) |
 | Any counterparty: a side is handed over without the party that stays | a hand-over (15.1): the user's side to another key, the shard not shown | yes | yes (`KpfTPass`) |
 | A clearing party takes the user's side at once | the owner (or anyone who makes a market) is the taker of a hand-over: at once, or within a lateness where the account's time is ahead (15.10) | yes | yes |
 | A leg moves between accounts | one account is made two by a statement (16.2), and the new one is joined to another (15.2): at the price of a dispute period and the join's wait | yes | yes (`KpfTCSplit`, `KpfTJoinC`: 16.7) |
 | One price | the committee's signed price, cited (4a) | yes | yes |
 | Gains are usable: margin for another position | a gain of one leg counts for the standing of the others (14.2) | yes | yes |
 | Gains are usable: taken out without closing | a mark (16.3): the leg is from now entered at a higher price and the shard is asked what it gained up to there; the band a leaving takes stays in the leg | yes | yes (`KpfTCMark`, `KpfTMarkNote`: 16.9) |
-| Spot as margin | a token leg: the tokens are owned by a vault born for them under an id of its own, count as coins at their worth less a discount, leave by a ticket, and are sold where the account owes (16.12 to 16.24) | yes | yes, at the engine with the reference token's own script (`KpfTAddSpot`, `KpfTVaultPay`, `KpfTCTok`, `KpfTOwed`). No command yet; reviewed at the engine through a split, a hand-over, a sale and a call's step (16.26) |
+| Spot as margin | a token leg: the tokens are owned by a vault born for them under an id of its own, count as coins at their worth less a discount, leave by a ticket, and are sold where the account owes (16.12 to 16.24) | yes | yes, at the engine with the reference token's own script (`KpfTAddSpot`, `KpfTVaultPay`, `KpfTCTok`, `KpfTOwed`), and at the command line (`acct-spot-add`, `acct-token-out`, `acct-token-sold`, `vault-pay`); reviewed at the engine through a split, a hand-over, a sale and a call's step (16.26). On no node |
 | A spot purchase and a futures sale in one transaction | **two transactions**: the tokens bought are margin from the block they are bought in (a deposit beside the order book's fill: the places do not collide), and the futures leg is an entry stated on that transaction's output, in the next block (16.12 (g)) | said as it is | not run (the deposit alone is) |
 | Default is handled in steps | a step takes one leg that lost, or all (14.2, kind 9) | yes | yes |
 | One bond behind many accounts | the shard, held to its requirement, called by anyone (12 to 14) | yes | yes |
 | ... touched only at its default | not so: an entry spends it (14.3), every note of a leaving or a step is applied to it, and a join shows it. What does not touch it: a hand-over, a take, a split, and the statement of a leaving or a step itself | said as it is | yes |
-| Options | on an account no shard covers (4b). Under a shard: section 17, on paper | 17 | on an account no shard covers only |
+| Options | under a shard, as legs with a day in a covered account, each market's day priced once in the shard's books (17, 17.8g to 17.8j) | 17 | yes (`KpfTEnterSD`, `KpfTDayIn`, `KpfTDayLeg`, the dated twins of the notes' scripts) |
+
+*(The table as it stood on 26 November said options under a shard were missing and spot had no command; the two rows and the first are as of 30 November. What the board and the tool gained since is section 15: 15.13 to 15.27.)*
 
 One thing is missing: options under a shard (a leg that moves, a gain taken out and spot were the others: 16.7,
 16.9, 16.23). It asks the shard's books to hold any number of rows: section 17.
