@@ -3284,7 +3284,7 @@ wait of a join was not met.
 **Not done**: a join that waits (an account just bought; a shard that is busy); a buy that says "into this
 account" and gathers by itself when its taking is in a block.
 
-### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; nothing built)
+### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; **not to be built**: the founder's word after it, "not sure it is a good plan; it may only make things complex")
 
 **Why.** A market names one committee, and that committee's quorum is its market's price: one that lies takes
 every account of its markets, and a third of its weight stops them (`DESIGN-COMMITTEE.md` 7). A committee has
@@ -3392,6 +3392,30 @@ Not decided from reading: what `KpfTNote2` costs in script units (two tables' sc
 genesis of 70 scripts and three pools is still one transaction.
 
 **Not done**: any of it.
+
+### 15.27 What a user reads before it enters: who prices a board, and what a price moves there (30 November 2026; the tool's; built)
+
+**Why.** One board, one committee: asked by the founder whether that makes chains of liquidations or a
+privileged party. A chain through the price it does not make: the price is two venues' outside, and no trade of
+the board enters it; what a committee does wrong or does not do stays within the markets that name it; a shard
+that is called has its accounts stepped, inside the shard. **A privileged party it does make**: a committee's
+quorum is the price of its markets (`DESIGN-COMMITTEE.md` 7: "a quorum that lies takes every pair of its
+markets"; "nothing caps open interest against the roster's stake"; a third of the weight stops them; the judge
+of a charge is a vote of another stake). Anyone makes a committee and a market of it, and nothing forbids a
+committee's members a shard or an account of their own board. What bounds it is the charge (`KpfCharge`:
+anyone, with a bond, that a member signed a false price; judged; the stake slashed) and that whoever enters
+looks first.
+
+**`board-risk --shard S --market M --committee R --price P`.** The committee the market names: its members,
+its stake, what of it a price needs, what stops it, its spread, its epoch and its exit time, and a warning
+where it holds less than its members claim. The shard: what it holds, and what its book of that market is
+worth at the price, the two ways together and their difference. Then the one over the other: how many times
+what a price's signers can lose stands under this shard at their price. No script reads that number; it is
+what a user has to decide by.
+
+**What it does not say.** Every shard of every market of the committee stands at the same prices: the
+command counts one. A cap an epoch, of what stands under a committee against its stake, held by a script, is
+`DESIGN-COMMITTEE.md` 8 and not built. Two committees of three (15.26) is on paper and not to be built.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

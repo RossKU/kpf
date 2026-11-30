@@ -1508,6 +1508,45 @@ pub fn meet_cmd(a: &Args) -> R<()> {
     adone(a, if own { "hit" } else { "meet" }, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(met.next), AObj::Bid(met.after)], &["KpfTMeet"])
 }
 
+/// `board-risk` (docs 15.27): what a user looks at before it enters a market under a shard: who prices it, with
+/// what at stake, and what a price moves there. The committee `--committee` of the market `--market`: its members,
+/// its total stake, what of it a price needs (its quorum), its spread and its epoch. The shard `--shard`: what it
+/// holds, and its book of that market at `--price`: the units in it and what they are worth. Then the two beside
+/// each other: no script holds what stands under a committee's prices to the committee's stake
+/// (`DESIGN-COMMITTEE.md` 7), so whoever enters reads the ratio itself. Of one shard: another under the registry is
+/// asked for with its own file.
+pub fn board_risk_cmd(a: &Args) -> R<()> {
+    only(a, &["shard", "shard-unchecked", "registry", "registry-unchecked", "market", "committee", "price"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let m = cmarket_from(a.need("market")?)?.0;
+    let r = crate::ccmds::committee_of(a, "committee", &mut node, net)?;
+    if r.id.map(|h| h.as_bytes()) != Some(m.committee_id) {
+        return Err("--committee is not the committee the market names: its prices are not this market's".into());
+    }
+    let (_, shard) = shard_of(a, &mut node, net)?;
+    let p = price(a, "price")?;
+    let (total, members) = (r.s.total(), r.s.members.iter().filter(|s| s.taken()).count());
+    let quorum = r.s.p.quorum_of(total);
+    println!("who prices it: a committee of {members} member(s) with {} KAS at stake; a price needs {} KAS of it ({:.2} %); what is not a quorum's stops it: {} KAS", fmt_kas(total as i128), fmt_kas(quorum as i128), r.s.p.quorum_bps as f64 / 100.0, fmt_kas((total - quorum + 1).max(0) as i128));
+    println!("  a signed price is within {:.2} % of what is attested; an epoch is {} DAA; a stake leaves {} DAA after it is asked back", r.s.p.spread_bps as f64 / 100.0, r.s.p.epoch, r.s.p.exit);
+    if !r.s.backed(r.value as i64) {
+        println!("  WARNING: the committee holds {} KAS and its members claim {}: it did not begin empty", fmt_kas(r.value as i128), fmt_kas(total as i128));
+    }
+    let row = shard.rows.iter().find(|x| !x.no_market() && x.key.market == m.id());
+    let worth = |units: i64, scale: i64| if scale > 0 { units as i128 * p as i128 / scale as i128 } else { 0 };
+    let (gross, net_w) = row.map_or((0, 0), |x| (worth(x.gross, x.scale), worth(x.net.abs(), x.scale)));
+    println!("what a price moves under this shard: its book of the market holds {} KAS of legs at {} (the two ways together; {} KAS of them one way more than the other); the shard holds {} KAS{}", fmt_kas(gross), fmt_kas(p as i128), fmt_kas(net_w), fmt_kas(shard.held as i128), if shard.called != 0 { "; IT IS CALLED" } else { "" });
+    if quorum > 0 {
+        let ratio = gross as f64 / quorum as f64;
+        println!("beside each other: the legs under this shard are {ratio:.2} times what a price's signers have at stake{}", if ratio > 1.0 { ": MORE stands at a price here than those who sign it can lose" } else { "" });
+    } else {
+        println!("beside each other: nothing is at stake behind a price of this committee");
+    }
+    println!("  (of this shard alone; every shard and every market of the committee stands at the same prices)");
+    Ok(())
+}
+
 /// `bid-off`: the bidder (the funder, or `--key`) spends its bid `--bid`: what it holds returns in the change.
 pub fn bid_off_cmd(a: &Args) -> R<()> {
     only(a, &["bid", "script"])?;

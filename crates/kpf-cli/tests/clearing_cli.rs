@@ -155,7 +155,8 @@ fn an_offer_and_a_bid_that_cross_are_met_by_anyone_at_the_command_line() {
     let funder = h.key("funder");
     let (me, exec, watch) = (h.key("me"), h.key("exec"), h.key("watch"));
     let committee_file = h.p("committee.json");
-    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let (cd, _) = h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let committee_obj = h.obj(&cd, "committee", 30_010);
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
@@ -192,6 +193,10 @@ fn an_offer_and_a_bid_that_cross_are_met_by_anyone_at_the_command_line() {
     assert!(out.contains("offered for 40 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    // (Docs 15.27: what a user reads before it enters. The committee of these tests has no member: nothing is at
+    // stake behind its prices, and the command says so beside the 120 KAS of legs the shard's book has at 12.)
+    let risk = h.ok(&["board-risk", "--shard", &shard1, "--market", &market, "--committee", &committee_obj, "--price", "12"]);
+    assert!(risk.contains("a committee of 0 member(s)") && risk.contains("holds 120 KAS of legs at 12") && risk.contains("nothing is at stake behind a price of this committee"), "{risk}");
     // The loop: an Executor's round over a folder that has the offered account, its note and the bid meets them
     // (docs 15.24: `--do meet`). Nothing is sent here (a dry run): the three stand for the command below.
     let folder = h.p("xmeet");

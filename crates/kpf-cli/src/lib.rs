@@ -53,6 +53,8 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   meet | hit       --account FILE --offer FILE --bid FILE   an offered account meets a bid that pays what it asks.
                    meet: anyone sends it, nobody else signs; the user is paid what it asked, the sender a keeper's
                    fee at the most. hit: the account's user signs, and is paid what the bid pays (docs 15.24)
+  board-risk       --shard FILE --market M.json --committee R.json --price KAS   before entering: who prices the
+                   market and with what at stake, and what a price moves under the shard (docs 15.27)
   book             --dir DIR --shard FILE --market M.json [--price KAS | --price-file FILE | --feed]   the board
   buy | sell       --dir DIR --shard FILE --market M.json --units N --limit KAS [--pay-max KAS] [--account FILE]
                    the best offers taken; an account handed to the best bids
@@ -685,6 +687,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         "meet" | "hit" => acmds::meet_cmd(&a),
         "bid-off" => acmds::bid_off_cmd(&a),
         "book" => acmds::book_cmd(&a),
+        "board-risk" => acmds::board_risk_cmd(&a),
         "buy" => acmds::trade_cmd(&a, true),
         "sell" => acmds::trade_cmd(&a, false),
         "acct-open" => acmds::open_cmd(&a),
