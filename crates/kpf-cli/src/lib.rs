@@ -98,6 +98,7 @@ Positions and declared claims (the thin family, the main one: docs/DESIGN-COMMIT
   lib-status       --lib GENESIS-tx.json [--registry REGISTRY-tx.json] --node URL   the live copies of each script and the
                    registry's anchors at the node this moment (one query)
   registry-sync        --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--only KEY|ADDRESS]
+                       [--begin-from DIR: a folder that read nothing yet takes another's files and place; docs 15.24a]
                    [--market1 M.json --dispute_daa 600 --bond-bps 1000 --exit-daa 864000]   the folder DIR is brought to the
                    present: if no copy of a script and no anchor moved since its last reading, nothing happened in
                    the registry and nothing is read (one list asked of the node); else the transactions that moved them are

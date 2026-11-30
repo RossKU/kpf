@@ -3314,8 +3314,16 @@ reading began: it follows the chain's accepted transactions from a block it reme
 and a half of them. A loop that starts today has no order written before it, unless it is given its file; one
 that stood still for two days begins again (`--from-now`). So "anyone meets a crossing pair" is anyone that
 was following, or was handed the two files: a maker whose order should be met by loops that come later says
-it again (takes it off and offers anew), or gives its file. An index kept by somebody (15.16's, of trades) that
-also keeps what stands is the place a new loop would begin from: not built.
+it again (takes it off and offers anew), or gives its file.
+
+**A folder that begins from another's (built; on a node).** `registry-sync --dir NEW --begin-from DIR`: the
+files of the objects that stand in somebody's folder (an index's, another loop's), its templates and its place
+in the chain are copied, and the reading goes on from that place. Nothing of the other folder is believed: an
+object's file is held to the node where it is used, and the place is one of the chain or the reading fails. What
+the other folder left out is not seen: that costs the new loop a meeting, not a coin. On the testnet a new
+folder began from the folder a loop left three hours before and read to the present: 12 objects standing, 36
+gone since; the node was asked the ids of 584,418 transactions of the chain, 50 MB in 93 calls. That is what
+three hours cost, and a day and a half is ten times it: a folder to begin from is better a recent one.
 
 ### 15.25 What a user holds, brought into one account (30 November 2026; the tool's; built; on a node after live run 31)
 

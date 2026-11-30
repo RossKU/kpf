@@ -488,7 +488,40 @@ fn begins(registry: &Registry, daa: u64) {
     println!("the folder's reading of the chain begins this moment (DAA {daa}): what entered the registry before it is known from files only (those of this machine's commands, and those given: put them in {})", registry.dir.display());
 }
 
-const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from-now", "catch-up", "market1", "dispute-daa", "bond-bps", "exit-daa", "only"];
+const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from-now", "catch-up", "begin-from", "market1", "dispute-daa", "bond-bps", "exit-daa", "only"];
+
+/// `--begin-from DIR` (docs 15.24a): a folder that has read nothing yet begins from another's: the files of the
+/// objects that stand there, its templates and its place in the chain are copied, and the reading goes on from
+/// that place. What the other folder says is not believed: a file is held to the node where it is used (an
+/// object that is not there is no object), and the place is one of the chain or the reading fails. What it left
+/// out is not seen. A folder that has a place of its own is left as it is.
+fn begin_from(dir: &str, from: &str) -> R<()> {
+    let (dir, from) = (Path::new(dir), Path::new(from));
+    if place_file(dir).exists() {
+        println!("the folder has a place in the chain of its own: --begin-from is not read");
+        return Ok(());
+    }
+    if !place_file(from).exists() {
+        return Err(format!("--begin-from {}: no folder that read the chain (it has no cursor.json)", from.display()));
+    }
+    let mut n = 0;
+    for sub in ["", "templates"] {
+        let (src, dst) = (from.join(sub), dir.join(sub));
+        let Ok(rd) = std::fs::read_dir(&src) else { continue };
+        std::fs::create_dir_all(&dst).map_err(e)?;
+        for f in rd.flatten() {
+            let path = f.path();
+            if path.is_file() && path.extension().and_then(|x| x.to_str()) == Some("json") {
+                if let Some(name) = path.file_name() {
+                    std::fs::copy(&path, dst.join(name)).map_err(e)?;
+                    n += 1;
+                }
+            }
+        }
+    }
+    println!("the folder begins from {}: {n} file(s) copied, with its place in the chain; each object's file is held to the node where it is used", from.display());
+    Ok(())
+}
 
 /// `registry-sync`: the folder `--dir` of the registry `--registry` is brought to the present. If no copy of a script and no
 /// anchor moved since the folder's last reading, nothing happened in the registry and nothing is read (one list asked of
@@ -507,6 +540,9 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     if node.is_none() {
         return Err("registry-sync reads the chain: give --node URL".into());
+    }
+    if let Some(from) = a.get("begin-from") {
+        begin_from(a.need("dir")?, from)?;
     }
     let mut registry = Registry::open(a, net)?;
     let before = standing(a, &mut node, &registry)?;
