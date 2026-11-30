@@ -3587,8 +3587,9 @@ Not covered by a test, as the reviewer said: what runs only with a node (`close_
 command is run again, an order of two rows and more, a gathering past its first join, `--begin-from`); those
 were run by hand on the testnet before the review. After it, with the corrected tool: `sell --units 2
 --at-market --account FILE` against two bids ("the best bid is at 16.69; no bid beyond 16.1893 (3 %)"; the coin,
-a part at 16.69 and a part at 16.67: 15.2 s), and a gathering of three accounts (15.25). An order of two rows
-that opens, `--begin-from` and a refusal that is not run again were not run again.
+a part at 16.69 and a part at 16.67: 15.2 s), a gathering of three accounts (15.25), and on 1 December an order
+that opens and takes two rows at the market (two keys' offers, 9.79 KAS paid in all, 6.4 s: `docs/LIVE-32.md`).
+`--begin-from` and a refusal that is not run again were not run again.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

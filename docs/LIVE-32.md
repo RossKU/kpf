@@ -74,5 +74,11 @@ After review T26 (docs 15.28), with the corrected tool: the user's three account
 command (`--with` twice: two joins, two merges, 27.5 s); `sell --units 2 --at-market --account FILE` of that
 account against two bids of another key, held to the best bid less 3 %: 15.2 s.
 
+On 1 December 2026, with the tool of `95798bb`: two accounts of one unit offered by two keys (16.8 and 16.83 KAS
+a unit; one of them sent itself a coin first, 12.9 s), and `buy --units 2 --at-market` of a third key: "no row
+beyond 17.304 KAS a unit is taken (3 %)", two rows, two transactions, 9.79 KAS paid in all, 6.4 s. Not run again
+after the review: `registry-sync --begin-from` (50 MB of ids asked of the node for three hours of chain, and the
+folders to begin from are a day old) and a command whose try sent something and was then refused.
+
 Left on the chain after it: the bidder's account of one unit, offered at 16.99; the user's bids, which hold the
 accounts they were handed. The funder holds 1,325 KAS.
