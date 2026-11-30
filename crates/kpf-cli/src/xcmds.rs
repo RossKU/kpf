@@ -239,7 +239,14 @@ impl Registry {
                 Made::Script(..) => String::new(),
             })
             .collect();
-        let blind = if under_registry { " (an object it made was NOT read: a position whose state nobody published; whoever holds its file has it)" } else { "" };
+        // (An output under the registry that the position family's reader did not read: the accounts' objects are
+        // read of the transaction's payload, by `chain_apply`, and said in the lines after this one. Only where
+        // the payload says none was an object made that nobody can read. Live run 32.)
+        let blind = match (under_registry, kpf_protocol::aobj::published(&t.tx.payload).is_empty()) {
+            (false, _) => "",
+            (true, false) => " (the accounts' objects it made are read of its payload)",
+            (true, true) => " (an object it made was NOT read: its state is in no payload; whoever holds its file has it)",
+        };
         Ok(Some(format!("  {} {}.{}: made [{}]{blind}", &t.id.to_string()[..8], r.script, r.entry, kinds.join(", "))))
     }
 }
@@ -519,7 +526,7 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
         }
     }
     place_write(&registry.dir, &Place { cursor: now, stood: seen.stand })?;
-    println!("{}: {} objects thought live, {} templates known", registry.dir.display(), registry.items.len(), registry.tpls.len());
+    println!("{}: {} of the accounts' objects stand in the folder ({} of the position family's, {} templates known)", registry.dir.display(), crate::acmds::chain_count(&registry.dir), registry.items.len(), registry.tpls.len());
     Ok(())
 }
 

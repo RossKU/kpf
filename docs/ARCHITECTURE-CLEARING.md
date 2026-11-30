@@ -3531,14 +3531,20 @@ where there is none, with `--submit` and a node, the funder sends itself half of
 at the account's time, the coin is waited for, and the command runs again, once.
 
 **What is unlike KOB, and stays.** KOB's market order is an auction a matcher fills over twenty seconds; here
-the taker's own key sends each taking, and nobody else has a part. An order that **closes** (`--account`) is
-one transaction against one bid: what is left of the account is a new account that stands a lateness before
-the next, so a close against several bids is the command again after ten seconds. An order that rests and is
-crossed later is the bid and the offer of 15.24, met by anyone's loop. No stop, no order of a time, no ladder.
+the taker's own key sends each taking, and nobody else has a part. An order that rests and is crossed later is
+the bid and the offer of 15.24, met by anyone's loop. No stop, no order of a time, no ladder.
+
+**An order that closes goes on to the next bid.** `--account FILE`: the account is handed to the best bid; where
+that bid took less than the order asks, what is left is a new account, and with a node the command waits for it
+to be in a block and hands it to the next bid. An account moves at will once in a lateness (15.10): the second
+handing goes at once, and a third waits for a coin of the funder's that lands at the account's time, which the
+tool sends. A bid that does not take the account (its floor, its template) is passed over.
 
 **On a node.** Three offers at 16.95, 16.97 and 16.99; `buy --units 2 --at-market`: the two best rows in two
 transactions, 5.9 s for the command, 10.08 KAS paid in all. An offer by a key whose coins were all older than
-its account's time: the coin sent and the offer taken in 8.9 s.
+its account's time: the coin sent and the offer taken in 8.9 s. `sell --units 2 --at-market --account FILE`
+against bids of one unit each: the coin, a part to the bid at 16.81, the rest to the bid at 16.8, in 14.0 s; two
+bids whose floor a unit was above what the account was worth at their price were passed over.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

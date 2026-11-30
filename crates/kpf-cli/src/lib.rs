@@ -485,7 +485,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
             // (What is done on an account at will shows a coin that landed at or after the account's time, and a
             // funder whose coins are all older has none: it sends itself one, once, and the command again. Found
             // after live run 32: an offer refused forty minutes after the account's last change.)
-            Err(x) if !fresh && a.has("submit") && a.has("node") && x.contains("fund with a coin that landed at or after it") => {
+            Err(x) if !fresh && a.has("submit") && a.has("node") && x.contains(acmds::LATE_COIN) => {
                 fresh = true;
                 eprintln!("the account's time asks a coin that landed at or after it, and the funder has none: it sends itself one, and the command again");
                 acmds::fresh_coin(&a)?;

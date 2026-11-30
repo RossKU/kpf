@@ -210,6 +210,15 @@ fn a_bid_for_fewer_units_is_met_by_a_part_of_an_offered_account_at_the_command_l
     let outd = h.p("out-meetpart");
     let out = h.ok(&["meet", "--account", &offered, "--offer", &note, "--bid", &bid, "--script", &script(&h, "KpfTMeetPart"), "--funder", &watch, "--funding", &coin(&h, "meet", 60_000), "--out-dir", &outd]);
     assert!(out.contains("a part of the offer meets the bid: 6 unit(s) go to the bidder") && out.contains("is paid 24 KAS, the part of what it asked, and keeps 4 unit(s), offered for 16 KAS") && out.contains("where it bid 27") && out.contains("the bid takes no more"), "{out}");
+    // (The indexer: a meeting's trade is at what its user was paid a unit, the offer's 11.5, and not at the bid's
+    // price. Review T25, P5.)
+    let seen = h.p("seen-meet");
+    std::fs::create_dir_all(&seen).unwrap();
+    for (f, n) in [(&offered, "a"), (&note, "n"), (&bid, "b")] {
+        std::fs::copy(f, format!("{seen}/{n}.json")).unwrap();
+    }
+    let out = h.ok(&["acct-read", "--tx", &tx_file(&format!("{outd}/dry-run")), "--dir", &seen, "--lib", &genesis, "--registry", &registry, "--daa", "60010"]);
+    assert!(out.contains("trade: sell 6 unit(s) at 11.5 KAS a unit (part)"), "{out}");
 }
 
 /// Docs 15.24: an account offered below what a standing bid pays for it is met by a third key (`meet`: the funder

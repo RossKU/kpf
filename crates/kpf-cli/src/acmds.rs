@@ -219,6 +219,12 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     r
 }
 
+/// How many of the accounts' objects a folder holds: the files `chain_apply` and the commands wrote there, less
+/// those gone to `spent/`.
+pub(crate) fn chain_count(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).map(|rd| rd.flatten().filter(|en| en.path().extension().and_then(|x| x.to_str()) == Some("json") && read_json(&en.path().display().to_string()).is_ok_and(|v| v.get("clearing").is_some())).count()).unwrap_or(0)
+}
+
 /// What a transaction of the chain makes of a folder (docs 15.16): the files of the accounts' objects it spends
 /// go to `spent/`, and the file of each object it publishes is written, held to the script of an output under the
 /// registry's id `rid` (a vault under an id of its own). A shard written with its tree as it was keeps the leaves
@@ -321,7 +327,19 @@ fn trade_of(gone: &[AObj], made: &[AObj]) -> Option<(String, i128, i64, i64, &'s
             return None;
         }
         let whole = !made.iter().any(|m| matches!(m, AObj::Account(y) if y.a_key != b.key && y.legs.len() == 1 && y.legs[0].market == g.market));
-        return Some((to_hex(&g.market), b.price as i128, units, g.scale, if g.dir == long { "sell" } else { "buy" }, if whole { "fill" } else { "part" }));
+        // (A meeting, docs 15.24: the bid met an offered account, whose user was paid what it asked: the trade is
+        // at the offer's price a unit, and what the bid's price is above it stays in the bid. Review T25, P5.)
+        let offered = gone.iter().find_map(|o| if let AObj::Offer(o) = o { Some(o) } else { None });
+        let account = gone.iter().find_map(|o| if let AObj::Account(x) = o { Some(x) } else { None });
+        let price = match (offered, account) {
+            (Some(o), Some(x)) if o.account == x.hash() && x.legs.len() == 1 && x.legs[0].size > 0 => {
+                let l = x.legs[0];
+                let over = (o.price as i128 - x.a_margin as i128) * l.scale as i128 / l.size as i128;
+                if l.dir == long { l.entry as i128 + over } else { l.entry as i128 - over }
+            }
+            _ => b.price as i128,
+        };
+        return Some((to_hex(&g.market), price, units, g.scale, if g.dir == long { "sell" } else { "buy" }, if whole { "fill" } else { "part" }));
     }
     let x = gone.iter().find_map(|o| if let AObj::Account(x) = o { Some(x) } else { None })?;
     let [g] = x.legs.as_slice() else { return None };
@@ -1828,8 +1846,9 @@ fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<AL
 ///     transaction a row until the order's units are taken: each whole, the last the part the order still asks
 ///     (whole units; the rest stays offered). With a node each waits for the funder's coins of the one before;
 ///   to close (`--account FILE`, the funder's own account of one leg): `buy` hands a short to a bid for shorts,
-///     `sell` a long to a bid for longs: whole, or the part the bid still takes or the order asks. One
-///     transaction: what is left of the account is a new account, which stands a lateness before the next.
+///     `sell` a long to a bid for longs: whole, or the part the bid still takes or the order asks. Where a bid
+///     took less than the order asks, what is left of the account is a new account, which stands a lateness: with
+///     a node the command waits for it and goes on to the next bid.
 /// `--at-market [--slippage 3]` in place of `--limit`: the rows from the best one to `--slippage` percent beyond
 /// it (KOB's market order: the best price now bounds the worst). `--pay-max KAS`: the most paid in all.
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
@@ -1886,6 +1905,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         let (fk, keys, fu) = funding(a, net, &mut node)?;
         // (The best bid that takes the account: one that does not (its template, its coins a unit, its floor, what
         // it holds) is passed over for the next. Review T21, Z2.)
+        let mut late = false;
         for (bl, bid) in &bids {
             let units = want.min(g.size).min(bid.left / scale * scale);
             let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -1895,20 +1915,32 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                         println!("{word} {} unit(s) at {} KAS a unit: the account is handed to the bid, and its user is paid {} KAS{}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), left_of(units));
                         return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"]);
                     }
-                    Err(x) => println!("the bid at {} KAS a unit is passed over: {x}", fmt_kas(bid.price as i128)),
+                    Err(x) => {
+                        late |= x.to_string().contains(LATE_COIN);
+                        println!("the bid at {} KAS a unit is passed over: {x}", fmt_kas(bid.price as i128));
+                    }
                 }
             } else {
                 match tb::bid_fill_part(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, &s, units, p) {
                     Ok((b, part, rest, after, pay)) => {
                         parts_hold(a, &part, &rest)?;
                         println!("{word} {} unit(s) at {} KAS a unit: that part of the account is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
-                        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &["KpfTBid"]);
+                        adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest.clone()), AObj::Bid(after)], &["KpfTBid"])?;
+                        return close_on(a, buy, &rest, want - units, scale);
                     }
-                    Err(x) => println!("the bid at {} KAS a unit is passed over: {x}", fmt_kas(bid.price as i128)),
+                    Err(x) => {
+                        late |= x.to_string().contains(LATE_COIN);
+                        println!("the bid at {} KAS a unit is passed over: {x}", fmt_kas(bid.price as i128));
+                    }
                 }
             }
         }
-        println!("no bid on the board that crosses {} KAS a unit takes this account", fmt_kas(limit as i128));
+        // (A bid passed over for the funder's coins alone: the command's refusal, which the tool answers by
+        // sending the funder a coin that landed late enough and running again.)
+        if late {
+            return Err(format!("nothing is done on the account at will before the time it says: {LATE_COIN}"));
+        }
+        println!("no bid on the board that crosses {} takes this account", if at_market { "at the market".to_string() } else { format!("{} KAS a unit", fmt_kas(limit as i128)) });
         return Ok(());
     }
     // To open: the offered accounts of the way that cross the limit, the best first, each at its price a unit.
@@ -1999,7 +2031,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         let mut r = step(&mut node);
         // (The account's time asks a coin that landed at or after it, and the funder has none: it sends itself
         // one once the chain is at that time, and the row again.)
-        if sent && r.as_ref().is_err_and(|x| x.contains("fund with a coin that landed at or after it")) {
+        if sent && r.as_ref().is_err_and(|x| x.contains(LATE_COIN)) {
             println!("the offered account's time asks a coin that landed at or after it: the funder sends itself one");
             fresh_coin_at(a, x.expiry)?;
             r = step(&mut node);
@@ -2041,6 +2073,58 @@ pub fn join_cmd(a: &Args) -> R<()> {
     println!("joined: one account of {} leg(s)", next.legs.len());
     show(&AObj::Account(next.clone()), net);
     adone(a, "acct-join", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Shard(shard)], &["KpfTJoinC"])
+}
+
+/// The words of a builder that was shown no input that landed at or after an account's time.
+pub(crate) const LATE_COIN: &str = "fund with a coin that landed at or after it";
+
+/// What an order that closes goes on with (docs 15.28): the part of the account a bid did not take is a new
+/// account. With `--submit` and a node the command waits for it to be in a block and runs again for the units
+/// left, against the next bid; where the account then says a time ahead (it moves at will once in a lateness), the
+/// funder is sent a coin that lands at that time first. Without them, or where the order is done, nothing more.
+fn close_on(a: &Args, buy: bool, rest: &Account, left: i64, scale: i64) -> R<()> {
+    if left < scale || !(a.has("submit") && a.has("node")) {
+        return Ok(());
+    }
+    let net = network(a)?;
+    let out = out_dir(a, false);
+    let file = std::fs::read_dir(&out)
+        .map_err(|x| format!("{}: {x}", out.display()))?
+        .flatten()
+        .map(|f| f.path().display().to_string())
+        .filter(|f| f.ends_with("-covered-account.json"))
+        .find(|f| {
+            let mut la = Args::default();
+            la.set("account", f);
+            let mut none: N = None;
+            matches!(aload(&la, "account", &mut none, net).map(|l| l.obj), Ok(AObj::Account(x)) if x.hash() == rest.hash())
+        })
+        .ok_or("the file of what is left of the account was not written: the order stops here")?;
+    println!("what is left of the account goes to the next bid, once it is in a block");
+    // (In a block first: the coins the taking spent are the funder's until then, and the account is nobody's.)
+    let mut la = a.with_only(&["node", "network"]);
+    la.set("account", &file);
+    let mut node = connect(&la)?;
+    let began = std::time::Instant::now();
+    while !aload(&la, "account", &mut node, net).is_ok_and(|l| l.f.daa.is_some()) {
+        if began.elapsed().as_secs() > 30 {
+            return Err("what is left of the account is in no block after thirty seconds: the order stops here; the same command with its file goes on".into());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    let mut b = a.clone();
+    b.set("account", &file);
+    b.set("units", &(left / scale).to_string());
+    // (An account moves at will once in a lateness: where what is left says a time ahead, the funder is sent a
+    // coin that lands at it, and the order goes on then.)
+    match trade_cmd(&b, buy) {
+        Err(x) if x.contains(LATE_COIN) => {
+            println!("what is left of the account stands a lateness first: the funder sends itself a coin that lands at its time");
+            fresh_coin_at(a, rest.expiry)?;
+            trade_cmd(&b, buy)
+        }
+        r => r,
+    }
 }
 
 /// What is done on an account at will shows an input that landed at or after the account's time (docs 15.10), and

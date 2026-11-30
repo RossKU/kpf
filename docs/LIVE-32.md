@@ -62,5 +62,13 @@ command, a part each) and offered its two accounts at 16.95 and 16.97 (4.1 s and
 | `buy --units 2 --at-market` by a third key | "the best row is at 16.95; no row beyond 17.4585 (3 %)"; two rows, two transactions of 5,566 bytes, 5.9 s; 10.08 KAS paid in all |
 | `buy --units 1 --at-market --into FILE` | the taking, a join refused once for its lateness (3.5 s short) and taken at the next try, a merge: 27.1 s; one account of two units |
 
-Left on the chain after it: the bidder's account of one unit, offered at 16.99; the third key's accounts of two
-units and of one. The funder holds 1,325 KAS.
+| `acct-gather` of the third key's two accounts of one unit | a join and a merge: 12.3 s |
+| `sell --units 2 --at-market --account FILE` against bids of one unit each | the tool's coin, a part handed to the bid at 16.81 (4.89 KAS paid), what was left handed to the bid at 16.8 once it was in a block (4.88 KAS): 14.0 s, one command |
+
+Found on the way and corrected: an order that closes was not sent the coin its account's time asks (the bids
+were "passed over" and the command ended with nothing done); what is left of an account was handed on before
+its taking was in a block ("UTXO ... is not at the node"). Two bids with a floor of 5 KAS a unit took no account
+of 5 KAS a unit once the price was under its entry: a bid's floor is said under the coins a unit it expects.
+
+Left on the chain after it: the bidder's account of one unit, offered at 16.99; the user's bids, which hold the
+accounts they were handed. The funder holds 1,325 KAS.
