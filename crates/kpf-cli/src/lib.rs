@@ -57,7 +57,10 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   board-risk       --shard FILE --market M.json --committee R.json --price KAS   before entering: who prices the
                    market and with what at stake, and what a price moves under the shard (docs 15.27)
   book             --dir DIR --shard FILE --market M.json [--price KAS | --price-file FILE | --feed]   the board
-  buy | sell       --dir DIR --shard FILE --market M.json --units N --limit KAS [--pay-max KAS] [--account FILE]
+  buy | sell       --dir DIR --shard FILE --market M.json --units N --limit KAS | --at-market [--slippage 3]
+                   [--pay-max KAS] [--account FILE]   (to open: every row that crosses, the best first, a
+                   transaction each until the units are taken; --at-market: from the best row to --slippage
+                   percent beyond it)
                    the best offers taken; an account handed to the best bids. --into FILE: what was taken is then
                    gathered into the user's own account FILE (acct-gather; docs 15.25)
   stated-settle | stated-dispute | stated-answer | stated-lapse | stated-late | stated-dismiss   --stated FILE
@@ -476,9 +479,17 @@ pub fn run(argv: &[String]) -> Result<(), String> {
     // it again would write what it wrote twice.)
     let several = a.command == "lib-copy" && a.get("count").and_then(|c| c.parse::<i64>().ok()).is_some_and(|c| c > 8);
     let again = a.has("submit") && a.has("node") && !a.has("script") && !several && AGAIN.contains(&a.command.as_str());
-    let mut tried = 0;
+    let (mut tried, mut fresh) = (0, false);
     loop {
         match run_one(&a) {
+            // (What is done on an account at will shows a coin that landed at or after the account's time, and a
+            // funder whose coins are all older has none: it sends itself one, once, and the command again. Found
+            // after live run 32: an offer refused forty minutes after the account's last change.)
+            Err(x) if !fresh && a.has("submit") && a.has("node") && x.contains("fund with a coin that landed at or after it") => {
+                fresh = true;
+                eprintln!("the account's time asks a coin that landed at or after it, and the funder has none: it sends itself one, and the command again");
+                acmds::fresh_coin(&a)?;
+            }
             Err(x) if again && tried < 3 && (x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed")) => {
                 tried += 1;
                 eprintln!("the node refused the transaction for an output another transaction spent: the command again, with what is at the node now ({tried} of 3)");

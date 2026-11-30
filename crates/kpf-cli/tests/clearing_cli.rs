@@ -95,6 +95,19 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     // (`--into FILE`, docs 15.25: without a node the order says what it would then gather, and gathers nothing.)
     let out = order(&h, "buy", "4", "13", &["--funder", &watch, "--into", &account1], "into", &os);
     assert!(out.contains("bought 4 unit(s) at 13 KAS a unit") && out.contains("into: with --submit and --node what the order was handed would then be brought into"), "{out}");
+    // (`--at-market`: no limit a unit: the best row, at 13, and no row more than the slippage beyond it.)
+    let at_market = |h: &H, more: &[&str], tag: &str| {
+        let (f, o) = (coin(h, &format!("mkt{tag}"), 60_000), h.p(&format!("out-mkt{tag}")));
+        let mut v = vec!["buy", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "4", "--at-market", "--script", &os, "--funding", &f, "--out-dir", &o, "--funder", &watch];
+        v.extend(more);
+        h.run(&v)
+    };
+    let (ok, out, err) = at_market(&h, &[], "a");
+    assert!(ok && out.contains("at the market: the best row is at 13 KAS a unit; no row beyond 13.39 KAS a unit is taken (3 %)") && out.contains("bought 4 unit(s) at 13 KAS a unit"), "{out}{err}");
+    let (ok, out, err) = at_market(&h, &["--limit", "13"], "c");
+    assert!(!ok && err.contains("not with --limit"), "{out}{err}");
+    let (ok, out, err) = at_market(&h, &["--slippage", "60"], "d");
+    assert!(!ok && err.contains("from 0 to 50"), "{out}{err}");
     let out = order(&h, "buy", "14", "13", &["--funder", &watch], "c", &os);
     assert!(out.contains("bought 10 unit(s) at 13 KAS a unit") && out.contains("4 unit(s) of the order are left"), "{out}");
     let out = order(&h, "sell", "10", "12", &["--funder", &me, "--account", &offered], "d", &bs);

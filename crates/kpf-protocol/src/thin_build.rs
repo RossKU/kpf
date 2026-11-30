@@ -3727,8 +3727,9 @@ pub fn shard_call_with(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, boo
 /// account itself (input 0). `Err` where neither did: the funder's coin is older than the account's last change
 /// and a lateness.
 fn at_will_input(time: i64, object_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
-    if funds.first().is_some_and(|c| c.daa as i64 >= time) {
-        Ok(2)
+    // (Any of the funder's coins, not the first alone: they are the inputs from the third on, in their order.)
+    if let Some(i) = funds.iter().position(|c| c.daa as i64 >= time) {
+        Ok(2 + i as i64)
     } else if object_daa as i64 >= time {
         Ok(0)
     } else {
@@ -3791,13 +3792,7 @@ pub fn account_offer_holding(lib: &[u8; 32], account: &OLive<Account>, script: &
 pub fn offer_take(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::covered::Offer>, script: &LibScript, to: [u8; 32], p: Payer) -> Result<(OBuilt, Account)> {
     let a = &account.s;
     let next = a.taken_by(&note.s, to, account.daa as i64)?;
-    let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
-        3
-    } else if account.daa as i64 >= a.expiry {
-        0
-    } else {
-        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
-    };
+    let f = at_will_beside(a, account.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(note.s.price), bv(to.to_vec()), iv(f), Arg::Sig(to)];
@@ -3946,13 +3941,7 @@ pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cov
         return invalid("the account's output holds less than the coins its state says: no bid pays for them");
     }
     let (next, after, pay) = a.filled(&bid.s, bid.value as i64, account.daa as i64)?;
-    let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
-        3
-    } else if account.daa as i64 >= a.expiry {
-        0
-    } else {
-        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
-    };
+    let f = at_will_beside(a, account.daa, p.funds)?;
     let b = &bid.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
@@ -3986,8 +3975,9 @@ pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScr
 /// The input that shows the account's time has come where a note or a bid stands at input 2: the funder's first
 /// coin (input 3), or the account itself.
 fn at_will_beside(a: &Account, account_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
-    if funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
-        Ok(3)
+    // (Any of the funder's coins, not the first alone: they are the inputs from the fourth on, in their order.)
+    if let Some(i) = funds.iter().position(|c| c.daa as i64 >= a.expiry) {
+        Ok(3 + i as i64)
     } else if account_daa as i64 >= a.expiry {
         Ok(0)
     } else {

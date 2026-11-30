@@ -3367,7 +3367,10 @@ one of four. In the first gathering the merge was accepted by the node and was i
 later, the join's account still standing; the command now sends its last step again where it is in no block
 after 20 s. The second gathering: 11.7 s.
 
-**Not done**: a join that waits, on a node (an account just bought; a shard that is busy); `--into` on a node.
+**`--into` and a join that waits, on a node (after live run 32, `docs/LIVE-32.md`).** A buyer holding two
+accounts bought one unit more at the market with `--into` its first: the taking, a join that was refused once
+for its lateness (3.5 s short) and taken at the next try, and the merge: 27.1 s for the one command, one account
+of two units after it. More than two accounts in one gathering: on no node.
 
 ### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; **not to be built**: the founder's word after it, "not sure it is a good plan; it may only make things complex")
 
@@ -3501,6 +3504,41 @@ what a user has to decide by.
 **What it does not say.** Every shard of every market of the committee stands at the same prices: the
 command counts one. A cap an epoch, of what stands under a committee against its stake, held by a script, is
 `DESIGN-COMMITTEE.md` 8 and not built. Two committees of three (15.26) is on paper and not to be built.
+
+### 15.28 An order that takes every row it crosses, and an order at the market (30 November 2026; the tool's; built; on a node after live run 32; read by no reviewer)
+
+**What was missing.** `buy` and `sell` took one row a command and said "the same command again takes the next
+row", and they asked a limit. KOB's ticket does neither: an order is said once and is filled against as many
+orders as it takes, and a market order says no price: it is held to the best price now and a slippage (3 % by
+default), and what is not filled comes back.
+
+**An order that opens takes every row.** `buy | sell --units N`: the offered accounts that cross, the best
+first, a transaction a row until the units are taken: each row whole, the last the part the order still asks.
+With a node each row waits for the coins the one before gave back (a second or two). A row that is refused
+(taken by another meanwhile) is passed over for the next. `--pay-max` is the most paid in all. What it leaves
+the user: an account a row; `--into FILE` gathers them all (15.25).
+
+**An order at the market.** `--at-market [--slippage 3]` in place of `--limit`: the rows from the best one to
+the slippage beyond it, whole percent. The best row itself is always taken: on a board of one far row that is
+the row. The command without `--submit` says the price first; `book --price` and `board-risk` say where the
+index is.
+
+**A coin that landed late enough, by itself.** What is done on an account at will shows an input that landed at
+or after the account's time (15.10): the funder's coins are older where the account just changed, and the
+command was refused ("fund with a coin that landed at or after it") until its user sent itself a coin. The
+tool does it: every builder takes any of the payer's coins that landed late enough (the first alone before);
+where there is none, with `--submit` and a node, the funder sends itself half of what it holds once the chain is
+at the account's time, the coin is waited for, and the command runs again, once.
+
+**What is unlike KOB, and stays.** KOB's market order is an auction a matcher fills over twenty seconds; here
+the taker's own key sends each taking, and nobody else has a part. An order that **closes** (`--account`) is
+one transaction against one bid: what is left of the account is a new account that stands a lateness before
+the next, so a close against several bids is the command again after ten seconds. An order that rests and is
+crossed later is the bid and the offer of 15.24, met by anyone's loop. No stop, no order of a time, no ladder.
+
+**On a node.** Three offers at 16.95, 16.97 and 16.99; `buy --units 2 --at-market`: the two best rows in two
+transactions, 5.9 s for the command, 10.08 KAS paid in all. An offer by a key whose coins were all older than
+its account's time: the coin sent and the offer taken in 8.9 s.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

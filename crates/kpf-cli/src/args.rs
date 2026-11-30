@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 /// Flags that take no value.
 const SWITCHES: &[&str] = &[
     "submit", "json", "brief", "priority", "show-secret", "unlist", "help", "example", "no-save", "allow-in-repo", "update",
-    "allow-dead-evidence", "accept-untraced", "any-slot", "void-ok", "unchecked", "second-price", "once", "wait", "max",
+    "allow-dead-evidence", "accept-untraced", "any-slot", "void-ok", "unchecked", "second-price", "once", "wait", "max", "at-market",
     "private", "lib-unchecked", "registry-unchecked", "mutual", "no-rest", "past-expiry", "inputs-unchecked", "from-now", "catch-up",
     "small",
 ];
@@ -65,6 +65,11 @@ impl Args {
     /// Sets a flag to one value (a command that fixes an option of the commands it runs).
     pub fn set(&mut self, name: &str, value: &str) {
         self.flags.insert(name.to_string(), vec![value.to_string()]);
+    }
+
+    /// One more value of a flag that is given several times.
+    pub fn add(&mut self, name: &str, value: &str) {
+        self.flags.entry(name.to_string()).or_default().push(value.to_string());
     }
 
     pub fn get(&self, name: &str) -> Option<&str> {

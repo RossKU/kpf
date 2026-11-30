@@ -50,3 +50,17 @@ its join and its merge.
 time); a part meeting of an account of many lots. **Left on the chain**: the library (420 KAS), 8 anchors, the
 shard, the bidder's account of four units and its three bids with no unit left (4.75, 4.75 and 1.6 KAS). The
 funder holds 1,355 KAS (the run took 567).
+
+## After the run: orders, on the same library (the author's own commands, the debug build, 12 transactions)
+
+Docs 15.28. The bidder's account of four units offered at 16.99; a user bought one unit twice (4.9 s and 5.2 s a
+command, a part each) and offered its two accounts at 16.95 and 16.97 (4.1 s and 3.6 s).
+
+| | |
+|---|---|
+| an offer by a key whose coins were older than the account's time | the tool sent the key a coin of its own and ran again: 8.9 s in all |
+| `buy --units 2 --at-market` by a third key | "the best row is at 16.95; no row beyond 17.4585 (3 %)"; two rows, two transactions of 5,566 bytes, 5.9 s; 10.08 KAS paid in all |
+| `buy --units 1 --at-market --into FILE` | the taking, a join refused once for its lateness (3.5 s short) and taken at the next try, a merge: 27.1 s; one account of two units |
+
+Left on the chain after it: the bidder's account of one unit, offered at 16.99; the third key's accounts of two
+units and of one. The funder holds 1,325 KAS.

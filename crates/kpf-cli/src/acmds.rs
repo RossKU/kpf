@@ -1823,16 +1823,19 @@ fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<AL
 }
 
 /// `buy` and `sell`: an order of `--units` at the limit `--limit` (KAS a unit) against the board of the folder
-/// `--dir` (the market `--market` under the shard `--shard`, of the registry `--registry`), by the funder. One
-/// transaction an invocation, against the best row that crosses the limit:
-///   to open (no `--account`): `buy` takes an offered long, `sell` an offered short: whole, or the part the order
-///     asks (whole units; the rest stays offered);
+/// `--dir` (the market `--market` under the shard `--shard`, of the registry `--registry`), by the funder:
+///   to open (no `--account`): `buy` takes offered longs, `sell` offered shorts, the best row first and a
+///     transaction a row until the order's units are taken: each whole, the last the part the order still asks
+///     (whole units; the rest stays offered). With a node each waits for the funder's coins of the one before;
 ///   to close (`--account FILE`, the funder's own account of one leg): `buy` hands a short to a bid for shorts,
-///     `sell` a long to a bid for longs: whole, or the part the bid still takes or the order asks.
+///     `sell` a long to a bid for longs: whole, or the part the bid still takes or the order asks. One
+///     transaction: what is left of the account is a new account, which stands a lateness before the next.
+/// `--at-market [--slippage 3]` in place of `--limit`: the rows from the best one to `--slippage` percent beyond
+/// it (KOB's market order: the best price now bounds the worst). `--pay-max KAS`: the most paid in all.
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
 /// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    only(a, &["small", "dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max", "now", "into", "wait-for"])?;
+    only(a, &["small", "dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "at-market", "slippage", "account", "script", "pay-max", "now", "into", "wait-for"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
@@ -1841,13 +1844,28 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         return Err("REFUSED: the shard is called: nothing is taken or handed over on its board".into());
     }
     let m = cmarket_from(a.need("market")?)?.0;
-    let (limit, scale) = (price(a, "limit")?, m.p.scale);
+    // (`--at-market`: no limit a unit said: the rows from the best one to `--slippage` percent beyond it, as
+    // KOB's market order is held to the best price now. Until the best row is known the limit is the market's
+    // most a price is for a buy, a sompi for a sale.)
+    let scale = m.p.scale;
+    let at_market = a.has("at-market");
+    let slip = int_or(a, "slippage", 3)?;
+    if at_market && a.has("limit") {
+        return Err("--at-market is an order of no limit: not with --limit".into());
+    }
+    if !at_market && a.has("slippage") {
+        return Err("--slippage is of an order at the market (--at-market)".into());
+    }
+    if !(0..=50).contains(&slip) {
+        return Err("--slippage: whole percent, from 0 to 50".into());
+    }
+    let mut limit = if at_market { if buy { m.p.price_max } else { 1 } } else { price(a, "limit")? };
     let want = int_or(a, "units", 0)?.checked_mul(scale).filter(|u| *u > 0).ok_or("--units: the units of the order, above nothing")?;
     let (long, short) = (kpf_protocol::state::LONG, kpf_protocol::state::SHORT);
     let word = if buy { "bought" } else { "sold" };
     let loaded = folder_under(a.need("dir")?, &ls, &mut node, net)?;
     let units_of = |u: i64| crate::args::fmt_units(u as i128, scale as i128);
-    let left_of = |done: i64| if done < want { format!("; {} unit(s) of the order are left: the same command again takes the next row", units_of(want - done)) } else { String::new() };
+    let left_of = |done: i64| if done < want { format!("; {} unit(s) of the order are left", units_of(want - done)) } else { String::new() };
     if a.has("account") {
         // To close: the funder's own account goes to the best bid of its way that crosses the limit.
         let (l, x) = account_of(a, &mut node, net)?;
@@ -1893,7 +1911,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         println!("no bid on the board that crosses {} KAS a unit takes this account", fmt_kas(limit as i128));
         return Ok(());
     }
-    // To open: the best offered account of the way that crosses the limit, at its price a unit.
+    // To open: the offered accounts of the way that cross the limit, the best first, each at its price a unit.
     let way = if buy { long } else { short };
     let now = now_of(a, &mut node)?;
     let mut rows = vec![];
@@ -1915,33 +1933,92 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         }
     }
     rows.sort_by_key(|r| if buy { r.0 } else { -r.0 });
-    let Some((unit, ol, al, o, x)) = rows.into_iter().next() else {
-        println!("no offer on the board crosses {} KAS a unit: to rest, open a bid (`kpf bid-open --way {} --price {} --units {} --coins KAS ...`)", fmt_kas(limit as i128), if buy { "long" } else { "short" }, fmt_kas(limit as i128), units_of(want));
+    if at_market {
+        // (The worst price of an order at the market: the best row's and the slippage.)
+        if let Some(best) = rows.first().map(|r| r.0) {
+            let worst = if buy { best * (100 + slip as i128) / 100 } else { best * (100 - slip as i128) / 100 };
+            rows.retain(|r| if buy { r.0 <= worst } else { r.0 >= worst });
+            limit = worst as i64;
+            println!("at the market: the best row is at {} KAS a unit; no row beyond {} KAS a unit is taken ({slip} %)", fmt_kas(best), fmt_kas(worst));
+        }
+    }
+    if rows.is_empty() {
+        println!("no offer on the board crosses {} KAS a unit: to rest, open a bid (`kpf bid-open --way {} --price {} --units {} --coins KAS ...`)", if at_market { "the market at".to_string() } else { fmt_kas(limit as i128) }, if buy { "long" } else { "short" }, if at_market { "KAS".to_string() } else { fmt_kas(limit as i128) }, units_of(want));
         return Ok(());
-    };
-    let size = x.legs[0].size;
-    let units = want.min(size) / scale * scale;
-    // (What is paid is the account's coins as well as its leg: no more than `--pay-max`, and without it no more
-    // coins than the units are worth at the limit. Review T21, Z6.)
-    let total = if units == size { o.price as i128 } else { (o.price as i128 * units as i128 + size as i128 - 1) / size as i128 };
-    let coins = x.a_margin as i128 * units as i128 / size as i128;
+    }
+    let sent = a.has("submit") && a.has("node");
     let cap = if a.has("pay-max") { price(a, "pay-max")? as i128 } else { i128::MAX };
-    if total > cap || (!a.has("pay-max") && coins > (units / scale) as i128 * limit as i128) {
-        println!("the best offer asks {} KAS for {} unit(s), {} KAS of it for the account's coins: above --pay-max, or (with none given) more coins than the units are worth at the limit. Give --pay-max KAS to take it", fmt_kas(total), units_of(units), fmt_kas(coins));
-        return Ok(());
+    let (mut done, mut paid_all, mut taken, mut before): (i64, i128, usize, Vec<_>) = (0, 0, 0, vec![]);
+    for (unit, ol, al, o, x) in rows {
+        if done >= want {
+            break;
+        }
+        let size = x.legs[0].size;
+        let units = (want - done).min(size) / scale * scale;
+        // (What is paid is the account's coins as well as its leg: no more than `--pay-max` in all, and without
+        // it no more coins than the units are worth at the limit. Review T21, Z6.)
+        let total = if units == size { o.price as i128 } else { (o.price as i128 * units as i128 + size as i128 - 1) / size as i128 };
+        let coins = x.a_margin as i128 * units as i128 / size as i128;
+        if paid_all + total > cap || (!a.has("pay-max") && coins > (units / scale) as i128 * limit as i128) {
+            println!("the next offer asks {} KAS for {} unit(s), {} KAS of it for the account's coins: above --pay-max, or (with none given) more coins than the units are worth at the limit. Give --pay-max KAS to take it", fmt_kas(total), units_of(units), fmt_kas(coins));
+            break;
+        }
+        // (A row after the first: the coins the one before paid with are spent, and what it gave back is waited
+        // for. Without a node every row is built with the same coins: what the order would do.)
+        if sent && taken > 0 {
+            let began = std::time::Instant::now();
+            loop {
+                let (_, _, fu) = funding(a, net, &mut node)?;
+                if !fu.is_empty() && fu.iter().all(|c| !before.contains(&c.outpoint)) {
+                    break;
+                }
+                if began.elapsed().as_secs() > 30 {
+                    println!("the coins the row before gave back are in no block after thirty seconds: the order stops here{}", left_of(done));
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        }
+        let mut step = |node: &mut N| -> R<()> {
+            let s = script_of(a, &ls.lib, "KpfTOffer", node, net)?;
+            let (fk, keys, fu) = funding(a, net, node)?;
+            let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+            if units == size {
+                let (b, next) = tb::offer_take(&ls.lib, &alive(al, x.clone(), false)?, &alive(ol, o, false)?, &s, fk, p).map_err(e)?;
+                println!("{word} {} unit(s) at {} KAS a unit: the offered account is taken for {} KAS{}", units_of(units), fmt_kas(unit), fmt_kas(o.price as i128), left_of(done + units));
+                adone(a, word, &b, &keys, net, node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"])?;
+            } else {
+                let (b, part, rest, note, paid) = tb::offer_take_part(&ls.lib, &alive(al, x.clone(), false)?, &alive(ol, o, false)?, &s, units, fk, p).map_err(e)?;
+                parts_hold(a, &part, &rest)?;
+                println!("{word} {} unit(s) at {} KAS a unit: that part of the offered account is taken for {} KAS; the rest stays offered{}", units_of(units), fmt_kas(unit), fmt_kas(paid as i128), left_of(done + units));
+                adone(a, word, &b, &keys, net, node, &ls.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &["KpfTOffer"])?;
+            }
+            before = fu.iter().map(|c| c.outpoint).collect();
+            Ok(())
+        };
+        let mut r = step(&mut node);
+        // (The account's time asks a coin that landed at or after it, and the funder has none: it sends itself
+        // one once the chain is at that time, and the row again.)
+        if sent && r.as_ref().is_err_and(|x| x.contains("fund with a coin that landed at or after it")) {
+            println!("the offered account's time asks a coin that landed at or after it: the funder sends itself one");
+            fresh_coin_at(a, x.expiry)?;
+            r = step(&mut node);
+        }
+        match r {
+            Ok(()) => {
+                done += units;
+                paid_all += total;
+                taken += 1;
+            }
+            // (The first row's refusal is the order's; a later row's is passed over for the next.)
+            Err(x) if taken == 0 && done == 0 && !sent => return Err(x),
+            Err(x) => println!("the offer at {} KAS a unit is passed over: {x}", fmt_kas(unit)),
+        }
     }
-    let s = script_of(a, &ls.lib, "KpfTOffer", &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    if units == size {
-        let (b, next) = tb::offer_take(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, fk, p).map_err(e)?;
-        println!("{word} {} unit(s) at {} KAS a unit: the offered account is taken for {} KAS{}", units_of(units), fmt_kas(unit), fmt_kas(o.price as i128), left_of(units));
-        return adone(a, word, &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOffer"]);
+    if taken > 1 || done < want {
+        println!("the order: {} of {} unit(s) {word} in {taken} transaction(s), {} KAS paid in all{}", units_of(done), units_of(want), fmt_kas(paid_all), if done < want { "; no other row crosses" } else { "" });
     }
-    let (b, part, rest, note, paid) = tb::offer_take_part(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, units, fk, p).map_err(e)?;
-    parts_hold(a, &part, &rest)?;
-    println!("{word} {} unit(s) at {} KAS a unit: that part of the offered account is taken for {} KAS; the rest stays offered{}", units_of(units), fmt_kas(unit), fmt_kas(paid as i128), left_of(units));
-    adone(a, word, &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &["KpfTOffer"])
+    Ok(())
 }
 
 /// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
@@ -1966,6 +2043,63 @@ pub fn join_cmd(a: &Args) -> R<()> {
     adone(a, "acct-join", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Shard(shard)], &["KpfTJoinC"])
 }
 
+/// What is done on an account at will shows an input that landed at or after the account's time (docs 15.10), and
+/// that time is a lateness after the last such thing: the account's own output landed before it, so a funder whose
+/// coins are all older has nothing to show, however long it waits. It sends itself half of what it holds once the
+/// chain is at the account's time, and the coin is waited for. (`--account FILE` is the account; with none the
+/// coin is sent at once.)
+pub fn fresh_coin(a: &Args) -> R<()> {
+    let net = network(a)?;
+    let time = match a.get("account") {
+        Some(_) => {
+            let mut none: N = None;
+            match aload(a, "account", &mut none, net).map(|l| l.obj) {
+                Ok(AObj::Account(x)) => x.expiry,
+                _ => 0,
+            }
+        }
+        None => 0,
+    };
+    fresh_coin_at(a, time)
+}
+
+/// The same, of a time said: a coin of the funder's own that landed at or after `time`.
+fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    if node.is_none() || !a.has("submit") {
+        return Err("a coin of the funder's own that landed late enough is sent with --submit and --node".into());
+    }
+    let began = std::time::Instant::now();
+    while daa_now(&mut node)? < time {
+        if began.elapsed().as_secs() > 40 {
+            return Err("the account's time is more than forty seconds ahead of the chain: the command again then".into());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let total: u64 = fu.iter().map(|c| c.amount).sum();
+    if total < 4 * 100_000_000 {
+        return Err("the funder holds less than 4 KAS: it has no coin to send itself that a block takes twice".into());
+    }
+    let newest = fu.iter().map(|c| c.daa).max().unwrap_or(0);
+    let b = tb::send(&fk, total / 2, vec![], Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let sg = b.sign(&keys).map_err(e)?;
+    finish_signed(a, "a coin of the funder's own, sent to itself", &sg, net, &mut node, true)?;
+    let began = std::time::Instant::now();
+    loop {
+        if let Ok((_, _, now)) = funding(a, net, &mut node) {
+            if now.iter().any(|c| c.daa > newest && c.daa as i64 >= time) {
+                return Ok(());
+            }
+        }
+        if began.elapsed().as_secs() > 30 {
+            return Err("the coin the funder sent itself is in no block after thirty seconds".into());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
 /// `buy --into FILE` and `sell --into FILE` (docs 15.25): what an order that opened was handed is brought into the
 /// user's own account `FILE` once its taking is in a block: `acct-gather` of the two under the order's shard (a
 /// join, which waits until both and the shard stood a lateness, then the legs of one market and way made one).
@@ -1981,7 +2115,7 @@ pub fn into_after(a: &Args, since: std::time::SystemTime) -> R<()> {
     let mut node = connect(a)?;
     let (fk, _, _) = funding(a, net, &mut node)?;
     let out = out_dir(a, false);
-    let mut taken = None;
+    let mut taken = vec![];
     for f in std::fs::read_dir(&out).map_err(|x| format!("{}: {x}", out.display()))?.flatten() {
         let path = f.path().display().to_string();
         if !path.ends_with("-covered-account.json") || f.metadata().ok().and_then(|m| m.modified().ok()).is_none_or(|t| t < since) {
@@ -1992,19 +2126,21 @@ pub fn into_after(a: &Args, since: std::time::SystemTime) -> R<()> {
         let mut none: N = None;
         if let Ok(AObj::Account(x)) = aload(&la, "account", &mut none, net).map(|l| l.obj) {
             if x.a_key == fk {
-                taken = Some(path);
+                taken.push(path);
             }
         }
     }
-    let Some(taken) = taken else {
+    if taken.is_empty() {
         println!("into: the order was handed no account: nothing is gathered");
         return Ok(());
-    };
+    }
     let mut b = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa", "shard", "wait-for"]);
     b.set("account", into);
-    b.set("with", &taken);
+    for t in &taken {
+        b.add("with", t);
+    }
     b.set("out-dir", &out.join("into").display().to_string());
-    println!("into: what the order was handed is gathered into {into}");
+    println!("into: what the order was handed ({} account(s)) is gathered into {into}", taken.len());
     gather_cmd(&b)
 }
 
