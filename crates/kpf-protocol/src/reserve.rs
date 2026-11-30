@@ -628,7 +628,7 @@ impl Shard {
     /// gate: docs 17.8j, 7).
     fn dated_gate(&self, row: &crate::books::Row, p: i64) -> Option<i64> {
         let (_, wg, asked) = self.dated_adds(row, p, false)?;
-        asked.checked_add(rate_up(wg, gross_rate(&self.t) + self.t.g_bps)?)
+        asked.checked_add(rate_up(wg, gross_rate_up(&self.t))?)
     }
 
     /// `KpfTEnterSD`: the shard with an option leg in its books (docs 17.8j, 5 and 7), `books` being its tree. The
@@ -1338,11 +1338,26 @@ pub fn gross_rate(t: &crate::cross::XTerms) -> i64 {
     ((t.mmr_bps - 3 * t.g_bps) / 2).max(0)
 }
 
-/// The requirement at its upper level (`up`: both rates counted the tolerance more; a draw and an entry are held to
+/// The rate on the gross at the upper level (docs 17.8f, S1): half of the rate on the gross and the lower rate on the
+/// net together, and the tolerance more than the rate on the gross at the least. A book set off whole then holds
+/// what one of its sides alone is asked at the lower level: a shard that held its upper requirement is at or above
+/// its lower level after any of its legs leave. (It was the rate and the tolerance: 2.25 % where this is 3.13 %,
+/// at a maintenance rate of 5 % and a tolerance of 0.5 %.)
+pub fn gross_rate_up(t: &crate::cross::XTerms) -> i64 {
+    let (lo, net) = (gross_rate(t), t.mmr_bps - t.g_bps);
+    if net >= lo + 2 * t.g_bps {
+        (lo + net + 1) / 2
+    } else {
+        lo + t.g_bps
+    }
+}
+
+/// The requirement at its upper level (`up`: the rate on the net counted the tolerance more, the rate on the gross
+/// at its upper level; a draw and an entry are held to
 /// it) or its lower (the rate on the net the tolerance less; a call is right below it), of the worth `wn` of the
 /// net units and `wg` of the gross.
 fn need_of(wn: i64, wg: i64, t: &crate::cross::XTerms, up: bool) -> Option<i64> {
-    let (rn, rg) = if up { (t.mmr_bps + t.g_bps, gross_rate(t) + t.g_bps) } else { ((t.mmr_bps - t.g_bps).max(0), gross_rate(t)) };
+    let (rn, rg) = if up { (t.mmr_bps + t.g_bps, gross_rate_up(t)) } else { ((t.mmr_bps - t.g_bps).max(0), gross_rate(t)) };
     rate_up(wn, rn)?.checked_add(rate_up(wg, rg)?)
 }
 

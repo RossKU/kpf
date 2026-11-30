@@ -339,7 +339,10 @@ contract KpfTEnterSD(int init_version) {
         // See docs/ARCHITECTURE-CLEARING.md, 17.8j (7).
         int gg = (int(byte[8](tb.slice(10, 18))) - 3 * int(byte[8](tb.slice(19, 27)))) / 2;
         if (gg < 0) { gg = 0; }
-        gg = gg + int(byte[8](tb.slice(19, 27)));
+        // The upper level of the rate on the gross: half of it and the lower
+        // rate on the net together, and the tolerance more at the least (S1).
+        // See docs/ARCHITECTURE-CLEARING.md, 17.8f.
+        if (int(byte[8](tb.slice(10, 18))) - int(byte[8](tb.slice(19, 27))) >= gg + 2 * int(byte[8](tb.slice(19, 27)))) { gg = (gg + int(byte[8](tb.slice(10, 18))) - int(byte[8](tb.slice(19, 27))) + 1) / 2; } else { gg = gg + int(byte[8](tb.slice(19, 27))); }
         int gneed = 0;
         for (gi, 0, 2, 2) {
             int gnet = rn;

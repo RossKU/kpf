@@ -242,10 +242,12 @@ fn rate_up(w: i64, r: i64) -> i64 {
     (w / BPS) * r + ((w % BPS) * r + BPS - 1) / BPS
 }
 /// What a dated row is asked alone at the price `e`, at the upper rate, with the rate on its gross: the row's gate
-/// (docs 17.8j, 7), written here from the paper (`Shard::dated_gate` is not public).
+/// (docs 17.8j, 7), written here from the paper (`Shard::dated_gate` is not public). The upper rate on the gross is
+/// the one of docs 17.8f (half of it and the lower rate on the net together, the tolerance more at the least), which
+/// closed S1: it was the rate on the gross and the tolerance.
 fn gate_of(s: &Shard, row: &Row, e: i64) -> i64 {
     let (_, wg, asked) = s.dated_adds(row, e, false).expect("the row's sums");
-    asked + rate_up(wg, kpf_protocol::reserve::gross_rate(&s.t) + s.t.g_bps)
+    asked + rate_up(wg, kpf_protocol::reserve::gross_rate_up(&s.t))
 }
 /// The shard and its books with the option leg `l` in its row, whatever the gate says: what `KpfTEnterSD` would
 /// write were the gate not there.
@@ -1605,8 +1607,9 @@ fn t18_u4_the_gate_holds_each_row_to_all_the_shard_holds() {
     for i in 0..8i64 {
         let k = key_of(&w, true, P10 / 100 * (130 + i), DAY);
         (s, b) = listed(&w, s, &b, k);
-        // (Calls far out of the money, held by users: the row is asked the rate on its gross alone, 2.25 %.)
-        let leg = leg_entered(&oleg(&w, 0, 3, 444, k.strike, P10, DAY, KAS1 / 100), T0);
+        // (Calls far out of the money, held by users: the row is asked the rate on its gross alone, at its upper level,
+        // 3.13 % by docs 17.8f where it was 2.25 %: 319 units where it was 444.)
+        let leg = leg_entered(&oleg(&w, 0, 3, 319, k.strike, P10, DAY, KAS1 / 100), T0);
         (s, b) = Shard { expiry: 0, ..s }.entered_d(&b, &leg, T0).unwrap_or_else(|e| panic!("row {i}: {e}"));
         asked += gate_of(&s, &b.row(&k).unwrap(), P10);
     }

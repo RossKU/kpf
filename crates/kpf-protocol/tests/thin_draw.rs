@@ -191,8 +191,9 @@ fn the_owner_draws_what_is_above_the_requirement_and_no_more() {
     // At 10: the net is worth 600 and 100 KAS, the gross 1,400 and 300. 5 % of 700 and 0.5 % of 1,700, and the
     // tolerance (0.5 %) of that more: 43.7175 KAS. It holds 50.
     let need = s.requirement(&PRICES).unwrap();
-    // (5.5 % of the 700 KAS the net units are worth, and 2.25 % of the 1,700 the gross are: the upper level.)
-    assert_eq!(need, 3_850_000_000 + 3_825_000_000);
+    // (5.5 % of the 700 KAS the net units are worth, and 3.13 % of the 1,700 the gross are: the upper level, with the
+    // upper rate on the gross of docs 17.8f; it was 2.25 %, 3,825,000,000.)
+    assert_eq!(need, 3_850_000_000 + 5_321_000_000);
     assert_eq!((s.equity(&PRICES), s.level(&PRICES, false)), (Some(100 * KAS1), Some(3_150_000_000 + 2_975_000_000)), "its equity is what it holds: its legs stand where they entered; the lower level is 4.5 % and 1.75 %");
     let max = s.draw_max(&PRICES);
     assert_eq!(max, 100 * KAS1 - need);
@@ -3837,7 +3838,8 @@ fn what_the_young_legs_of_an_account_gained_is_a_claim_of_the_second_class() {
 }
 
 /// 17.8c, the row's gate: a leg enters only where what its shard holds, less what it owes, is at least the upper
-/// requirement of the leg's row with the leg, at the leg's own entry (7.75 % of a leg alone, with these terms); or
+/// requirement of the leg's row with the leg, at the leg's own entry (8.63 % of a leg alone, with these terms; 7.75 %
+/// before the upper rate on the gross of docs 17.8f); or
 /// where the row is asked no more with the leg than without it. An owner's leg of any size is paid for first.
 #[test]
 fn a_leg_enters_only_where_its_shard_holds_its_rows_requirement_or_the_row_is_asked_no_more() {
@@ -3846,10 +3848,11 @@ fn a_leg_enters_only_where_its_shard_holds_its_rows_requirement_or_the_row_is_as
     let f = [fund(xk(&w.w), 33)];
     let enter = w.script("KpfTEnterS");
     let holding = |held: i64, books: Shard| OLive { s: Shard { held, ..books }, value: (held + SHARD_CARRIER) as u64, ..base.clone() };
-    // (The rates: the maintenance rate and the tolerance on the net; half the maintenance rate less three times
-    // the tolerance, and the tolerance, on the gross.)
+    // (The rates: the maintenance rate and the tolerance on the net; on the gross, the upper rate of docs 17.8f: half
+    // of the lower rates on the gross and on the net together, the tolerance more than the lower rate on the gross at
+    // the least. It was the lower rate on the gross and the tolerance.)
     let t = w.terms();
-    let (rn, rg) = (t.mmr_bps + t.g_bps, ((t.mmr_bps - 3 * t.g_bps) / 2).max(0) + t.g_bps);
+    let (rn, rg) = (t.mmr_bps + t.g_bps, kpf_protocol::reserve::gross_rate_up(&t));
     let need = |net: i64, gross: i64| (net * 10 * KAS1 * rn + 9_999) / 10_000 + (gross * 10 * KAS1 * rg + 9_999) / 10_000;
     // An entry as the script is shown it, on a shard that holds `held`: taken, or refused, at the engine. (Stated
     // past the model where the model refuses: the shard after is the one a shard that holds enough would write.)
@@ -3867,21 +3870,23 @@ fn a_leg_enters_only_where_its_shard_holds_its_rows_requirement_or_the_row_is_as
         assert_eq!(c_enter_state(&w.lib, &acct, &shard, &enter, SEED, raw(w.markets[0].committee_id, leg), 0, &[], T0, w.payer(&w.w, &f)).is_ok(), taken, "{what}: the builder");
         taken
     };
-    // A row of its own: a leg of n units at 10 asks 7.75 % of 10 n KAS of what the shard holds.
-    assert_eq!((rn + rg, need(100, 100)), (775, 775 * KAS1 / 10));
+    // A row of its own: a leg of n units at 10 asks 8.63 % of 10 n KAS of what the shard holds (7.75 % before docs
+    // 17.8f).
+    assert_eq!((rn + rg, need(100, 100)), (863, 863 * KAS1 / 10));
     assert!(entry("a leg its shard holds the requirement of", 100 * KAS1, base.s, fleg(&w, 0, 100, LONG, P10), 0));
     assert!(entry("held to the sompi", need(100, 100), base.s, fleg(&w, 0, 100, LONG, P10), 0));
     assert!(!entry("a sompi less held", need(100, 100) - 1, base.s, fleg(&w, 0, 100, LONG, P10), 0));
     assert!(!entry("a leg of 1,000 units into a shard of 20 KAS", 20 * KAS1, base.s, fleg(&w, 0, 1_000, LONG, P10 * 13 / 10), 0));
-    assert!(entry("the same, its shard paid up", 1_100 * KAS1, base.s, fleg(&w, 0, 1_000, LONG, P10 * 13 / 10), 0));
+    // (The leg asks 1,121.9 KAS: 8.63 % of 13,000. The shard was paid up with 1,100 where it asked 1,007.5.)
+    assert!(entry("the same, its shard paid up", 1_200 * KAS1, base.s, fleg(&w, 0, 1_000, LONG, P10 * 13 / 10), 0));
     // What the shard owes is not what it holds for a new leg.
     let owing = Shard { owed: 30 * KAS1, ..base.s };
     assert!(!entry("a shard that owes: what it holds less what it owes", need(100, 100) + 30 * KAS1 - 1, owing, fleg(&w, 0, 100, LONG, P10), 0));
     assert!(entry("a shard that owes, and holds that much more", need(100, 100) + 30 * KAS1, owing, fleg(&w, 0, 100, LONG, P10), 0));
     // A leg that sets its row off is not refused, whatever the shard holds: users long 200 units (the row asks
-    // 155 KAS); a short of 100 units brings it to 122.5.
+    // 172.6 KAS); a short of 100 units brings it to 148.9. (155 and 122.5 before docs 17.8f.)
     let long200 = base.s.booked(&fleg(&w, 0, 200, LONG, P10)).unwrap();
-    assert_eq!((need(200, 200), need(100, 300)), (155 * KAS1, 1_225 * KAS1 / 10));
+    assert_eq!((need(200, 200), need(100, 300)), (1_726 * KAS1 / 10, 1_489 * KAS1 / 10));
     assert!(entry("a short that sets the row off, into a shard of 1 KAS", KAS1, long200, fleg(&w, 0, 100, SHORT, P10), 0));
     assert!(!entry("a long more on a row the shard does not hold the requirement of", KAS1, long200, fleg(&w, 0, 1, LONG, P10), 0));
     // (A short that turns the row and asks more than it did is held to what the shard holds.)
@@ -3933,7 +3938,8 @@ fn a_note_is_applied_by_the_script_of_its_shards_state_and_not_by_its_twin() {
     }
 }
 
-/// S1 (review T7), in numbers, with no rate changed: a leaving raises its row's requirement and nothing asks the
+/// S1 (review T7), in numbers (the model the rate was chosen by: the third of its three is the rule since docs
+/// 17.8f, `reserve::gross_rate_up`): a leaving raises its row's requirement and nothing asks the
 /// shard to hold it. A shard that holds exactly its upper requirement (what a draw and an entry's gate leave it),
 /// after any of its legs leave at the same prices: is it below its lower level, where a call is due at once? The
 /// requirement is a rate on the worth of the net units and a rate on the worth of the gross (docs 12); the lower

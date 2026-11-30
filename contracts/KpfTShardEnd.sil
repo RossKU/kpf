@@ -224,8 +224,8 @@ contract KpfTShardEnd(int init_version) {
         int sn = int(byte[8](sd.slice(tail - 8, tail)));
 
         // The requirement. It is at its upper level. It is the maintenance rate
-        // of the net's worth and the rate on the gross of the gross's, each
-        // counted the tolerance more. What the dated rows are asked is added.
+        // and the tolerance of the net's worth, and the rate on the gross at
+        // its upper level of the gross's. What the dated rows are asked is added.
         // The rate on the gross is the maintenance rate less three times the
         // tolerance, halved. It is what a book that is set off keeps for the
         // time between one side's leaving and a call.
@@ -233,7 +233,11 @@ contract KpfTShardEnd(int init_version) {
         int rn = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
         int rg = (int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) - 3 * g) / 2;
         if (rg < 0) { rg = 0; }
-        rg = rg + g;
+        // Its upper level is half of it and the lower rate on the net
+        // together, and the tolerance more at the least: a book set off whole
+        // then holds what one of its sides alone is asked at the lower level,
+        // whichever leaves (S1). See docs/ARCHITECTURE-CLEARING.md, 17.8f.
+        if (rn - g - g >= rg + g + g) { rg = (rg + rn - g - g + 1) / 2; } else { rg = rg + g; }
         int need = (wn / BPS) * rn + ((wn % BPS) * rn + BPS - 1) / BPS + (wg / BPS) * rg + ((wg % BPS) * rg + BPS - 1) / BPS + ro;
 
         // The equity. The amount is of coins the shard holds. The shard's

@@ -293,7 +293,10 @@ contract KpfTEnterS(int init_version) {
         int gn = iAt(tb, 10) + gt;
         int gg = (iAt(tb, 10) - 3 * gt) / 2;
         if (gg < 0) { gg = 0; }
-        gg = gg + gt;
+        // The upper level of the rate on the gross: half of it and the lower
+        // rate on the net together, and the tolerance more at the least (S1).
+        // See docs/ARCHITECTURE-CLEARING.md, 17.8f.
+        if (gn - gt - gt >= gg + gt + gt) { gg = (gg + gn - gt - gt + 1) / 2; } else { gg = gg + gt; }
         int an = rn;
         if (an < 0) { an = 0 - an; }
         int an0 = iAt(row, 79);

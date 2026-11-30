@@ -336,10 +336,16 @@ fn gate_takes(w: &World, base: &OLive<Shard>, held: i64, books: Shard, leg: XLeg
 }
 
 /// The upper requirement of a row of `net` and `gross` units (whole units of the tests' markets) at the price `p`,
-/// with the terms of these tests: 5.5 % of the worth of the net and 2.25 % of the worth of the gross, each rounded up.
+/// with the terms of these tests: 5.5 % of the worth of the net and 3.13 % of the worth of the gross, each rounded up.
+/// (The rate on the gross is the upper one of docs 17.8f: half of the lower rates on the gross and on the net
+/// together; it was 2.25 %, the lower rate and the tolerance.)
 fn row_need(net: i64, gross: i64, p: i64) -> i64 {
     let up = |w: i64, r: i64| (w / 10_000) * r + ((w % 10_000) * r + 9_999) / 10_000;
-    up(net * p, 550) + up(gross * p, 225)
+    // Docs 17.8f: the maintenance rate 500, the tolerance 50 (basis points) of these tests' terms.
+    let (mmr, g) = (500, 50);
+    let lo = ((mmr - 3 * g) / 2).max(0);
+    let gross_up = if (mmr - g) >= lo + 2 * g { (lo + (mmr - g) + 1) / 2 } else { lo + g };
+    up(net * p, mmr + g) + up(gross * p, gross_up)
 }
 
 // ================================================================================================================
@@ -465,14 +471,15 @@ fn t3_f116_the_owners_young_leg_asks_nothing_and_the_honest_claim_is_paid_whole(
     // Review T7, the gate (docs 17.8c, piece (c)). The books above are written by hand: `KpfTEnterS` does not let
     // them come to be. Both, at the engine:
     //  - into the shard of 20 KAS the owner's long of 1,000 units from 10 does not enter (the row with it asks
-    //    778.875 KAS: 7.75 % of 10,050): the play fails at its entry;
-    //  - it enters where the shard holds that much, to the sompi. In that shard, paid up by 758.875 KAS of the
+    //    867.315 KAS: 8.63 % of 10,050; it was 778.875 KAS, 7.75 %, before the upper rate on the gross of docs
+    //    17.8f): the play fails at its entry;
+    //  - it enters where the shard holds that much, to the sompi. In that shard, paid up by 847.315 KAS of the
     //    owner's, the OLD leg's play (what F116 was for every leg: a price that went from 10 to 13 with nobody
-    //    calling for T) pays the honest claim of 15 its part of 778.775 over 3,015: 3.87 KAS where it was 0.099.
-    //    The young leg's play pays it whole, as above.
+    //    calling for T) pays the honest claim of 15 its part of 867.215 over 3,015: 4.31 KAS where it was 0.099
+    //    (3.87 KAS under the gate before docs 17.8f). The young leg's play pays it whole, as above.
     let with_honest = base.s.booked(&honest).unwrap();
     let need = row_need(1_005, 1_005, P10);
-    assert_eq!(need, 778_875 * KAS1 / 1_000);
+    assert_eq!(need, 867_315 * KAS1 / 1_000);
     assert!(!gate_takes(&w, &base, 20 * KAS1, with_honest, big, 0), "the owner's 1,000 units enter a shard of 20 KAS");
     assert!(gate_takes(&w, &base, need, with_honest, big, 0) && !gate_takes(&w, &base, need - 1, with_honest, big, 0), "the gate, to the sompi");
     let paid_up = OLive { s: Shard { held: need, ..books }, value: (need + SHARD_CARRIER) as u64, ..base.clone() };
@@ -487,7 +494,7 @@ fn t3_f116_the_owners_young_leg_asks_nothing_and_the_honest_claim_is_paid_whole(
     let (b, _, got, left) = claim_pay_c(&w.lib, &live, &c, &pay_s, w.payer(&w.f, &fl)).unwrap();
     signed("F116 with the gate: the honest claim beside the owner's old leg, the shard paid up", &b, &w.keys);
     println!("T7, F116 with the gate: into a shard of 20 KAS the owner's 1,000 units do not enter; the shard paid up to {need} sompi, the honest claim of 15 KAS beside the owner's old leg that gained 3,000 is paid {got} sompi (0.099 KAS before the gate)");
-    assert!(got > 387 * KAS1 / 100 && got < 388 * KAS1 / 100 && left.is_some(), "{got}");
+    assert!(got > 431 * KAS1 / 100 && got < 432 * KAS1 / 100 && left.is_some(), "{got}");
 }
 
 // ================================================================================================================
@@ -1135,9 +1142,10 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_step() {
     // KpfTCallEnd 1,853 from 3,695: no loop over the rows. KpfTShardPrice 2,700 (2,697 before R1 of review T5 was closed) from 1,810: the list's order, and
     // the committee found in the row of the entry's name.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCStep", 7_413), ("KpfTEnterS", 3118), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244), ("KpfTStepPrice", 1838)]);
+    // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
+    assert_eq!(sizes, vec![("KpfTCStep", 7_413), ("KpfTEnterS", 3152), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244), ("KpfTStepPrice", 1838)]);
     let books: Vec<(&str, usize)> = ["KpfTShardOpen", "KpfTCallPay", "KpfTShardEnd", "KpfTShardPrice", "KpfTCallEnd"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
-    assert_eq!(books, vec![("KpfTShardOpen", 789), ("KpfTCallPay", 2461), ("KpfTShardEnd", 1858), ("KpfTShardPrice", 2367), ("KpfTCallEnd", 1963)]);
+    assert_eq!(books, vec![("KpfTShardOpen", 789), ("KpfTCallPay", 2461), ("KpfTShardEnd", 1891), ("KpfTShardPrice", 2367), ("KpfTCallEnd", 1963)]);
     let base = seeded(&w);
     let (f, ff) = ([fund(xk(&w.w), 33)], [fund(xk(&w.f), 36)]);
     let leg = fleg(&w, 0, 10, LONG, P10);
@@ -1178,7 +1186,7 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_step() {
     // zero. Review T9, Q1; docs 17.8e.)
     // (Docs 17.8h: an entry stated was 5,599: its statement says a head and a place, 40 bytes, and its row is 232
     // bytes where it was 120; `KpfTEnterS` is 2 bytes more. Docs 17.8i: 5,754 with a row of 232 bytes; of 256, 24 more.)
-    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (5_912, 9_217, 9_269, 9_865)); // (Docs 15.19, a futures leg's fee: `KpfTEnterS` 79 bytes more, `KpfTCStep` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
+    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (5_946, 9_217, 9_269, 9_865)); // (Docs 17.8f, S1's rate: an entry 34 bytes more, 5,912 before: `KpfTEnterS` 3,152 from 3,118.) // (Docs 15.19, a futures leg's fee: `KpfTEnterS` 79 bytes more, `KpfTCStep` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
 }
 
 // ================================================================================================================
@@ -1278,12 +1286,13 @@ fn t3_finding_l4_an_owner_brings_a_call_about_with_its_own_leg_and_keeps_what_yo
         unreachable!("each of the two plays ends above");
     }
     // Review T7, the gate (docs 17.8c, piece (c)). The books above are written by hand. At the engine the owner's
-    // long of 1,000 units from 13 does not enter the shard of 20 KAS (the row with it asks 1,012.5375 KAS: 7.75 %
-    // of 13,065): the play fails at its entry. Paid up to that, to the sompi, the leg enters, and the shard is
+    // long of 1,000 units from 13 does not enter the shard of 20 KAS (the row with it asks 1,127.5095 KAS: 8.63 %
+    // of 13,065, where it was 1,012.5375 KAS, 7.75 %, before the upper rate on the gross of docs 17.8f): the play
+    // fails at its entry. Paid up to that, to the sompi, the leg enters, and the shard is
     // then NOT due for a call at 13 (its equity is above its lower level): the play does not
     // bring the call about. (How a call is then brought about, and what the user has: `auditT7_second.rs`.)
     let need = row_need(1_005, 1_005, p13[0]);
-    assert_eq!(need, 10_125_375 * KAS1 / 10_000);
+    assert_eq!(need, 11_275_095 * KAS1 / 10_000);
     assert!(!gate_takes(&w, &base, 20 * KAS1, alone, big, 0), "L4: the owner's 1,000 units enter a shard of 20 KAS");
     assert!(gate_takes(&w, &base, need, alone, big, 0) && !gate_takes(&w, &base, need - 1, alone, big, 0), "the gate, to the sompi");
     assert!(!Shard { held: need, ..with_own }.call_due(&p13), "paid up, the shard is due for a call with the owner's leg in");

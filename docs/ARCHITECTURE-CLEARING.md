@@ -2998,9 +2998,13 @@ every leg (`KpfTCStep` 7,413 bytes, `KpfTCRow` 8,061, `KpfTCEnd` 5,871) get a fo
 account has one at that moment, as a note of one leg has `KpfTLeft` (1,740) beside `KpfTLeftAll` (4,511). In the
 last phase, with the other sizes. Six legs an account stay as they are until options enter an account (17).
 
-**Beside, found by the same run.** The wait of an account at will is the shard's lateness, one number for a
-statement's time and for this: whether the wait can be a number of its own, shorter (a step needs a block or
-three to land, not a hundred), is to be read in the scripts before (c) is written. `acct-enter` sends its payer
+**Beside, found by the same run.** The wait of an account at will is the terms' lateness (15.10: the account
+writes the time its output landed and a lateness; two such things in a row, then a lateness between two), one
+number for a statement's time and for this. Read again after the run: it is 10 s because every run's terms say a
+lateness of 100 DAA, not because a script does; terms with a shorter one wait less, and shorten with it the time
+a statement has before it is late and what is counted from it (17.4's T). A number of its own would be a place
+more in the terms, read by every script that reads them: not done; whoever opens a shard chooses the lateness
+knowing the two. `acct-enter` sends its payer
 a coin first, every time. A plain send whose change is small weighs a quarter of a block.
 
 **Not done.** Any of it. No reviewer read this. The sizes of (c)'s transactions are not counted. Whether
@@ -4861,7 +4865,7 @@ here when it is found, with its number, and is not built:
 | `KpfTEnterS`'s stack (244 places, none to spare) | room for a line more in an entry | nothing needs it yet |
 | the most legs an account has (six) | more legs an account | every script that goes over the legs is unrolled to the most: about 540 bytes a leg more (reckoned), in every transaction of several legs |
 | the rows a shard writes whole (four) | more futures markets a shard | 105 bytes a row in every entry and every note applied |
-| **S1's rate** (17.8f): the upper rate on the gross at 3.13 % | a leaving never leaves a shard below its lower level | it is a rate, with the rates; until then S1 is open as review T7 found it |
+| **S1's rate** (17.8f): the upper rate on the gross at 3.13 % | a leaving never leaves a shard below its lower level | **done in the last phase** (17.8f) |
 | the band where legs leave apart (17.8, 1: a leg's band is at most what that leg gained) | one rule for a band, apart or together | a number, with the rates |
 | what a copy holds at a library's genesis (7 KAS a copy with 76 scripts; 8 from the 77th: the genesis is one transaction, and an output under an id weighs 4 x 10^12 over its value against a block's 500,000) | a library made for less (78 outputs of 7 KAS today: 546) | a genesis in several transactions, or fewer scripts: with the scripts' final count |
 
@@ -4894,10 +4898,16 @@ The level a call is due at does not move. (A form that asks the more of today's 
 larger sides' lower levels leaves a one-sided book at 7.75 %, for some 70 bytes in each of the two scripts;
 `KpfTEnterS` has no place of its stack to spare for it.)
 
-**Not decided:** the owner of the design agreed to "the rate" on my first number (2.75 %, a fifth more for a
-book set off), which does not close S1. The choice is 3.13 % (closed; 39 % and 11 % more), 2.75 % (narrowed:
-a call still due at once, with at the most 0.74 % less than the lower level), or nothing until the rates are
-set. Whichever: the numbers of many tests move with it, and it is reviewed at the engine.
+**Decided in the last phase (1 December 2026; the founder's word was to go on to the goal without asking, and
+the number is the author's): 3.13 %.** A leaving that leaves a shard below its lower level is a hole, and a
+rate that narrows it leaves it. The upper rate on the gross is the larger of the rate on the gross and a
+tolerance (what it was) and half of the rate on the gross and the lower rate on the net together
+(`reserve::gross_rate_up`; `KpfTShardEnd`, `KpfTEnterS`, `KpfTEnterSD`: three scripts, not two, the dated rows'
+gate with them). Where the maintenance rate is below three tolerances the first is the larger, and nothing is
+asked less than it was. It is a number: terms and a later library change it. What was first written, kept: the
+owner of the design agreed to "the rate" on my first number (2.75 %, a fifth more for a book set off), which
+does not close S1; the choice was 3.13 % (closed; 39 % and 11 % more), 2.75 % (narrowed: a call still due at
+once, with at the most 0.74 % less than the lower level), or nothing.
 
 ### 17.8g The day's price, and an ended leg (17.8, 5; second writing, after review T11; on paper)
 

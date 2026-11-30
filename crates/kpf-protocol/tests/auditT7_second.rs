@@ -337,10 +337,16 @@ fn gate_takes(w: &World, base: &OLive<Shard>, held: i64, books: Shard, leg: XLeg
 }
 
 /// The upper requirement of a row of `net` and `gross` units (whole units of the tests' markets) at the price `p`,
-/// with the terms of these tests: 5.5 % of the worth of the net and 2.25 % of the worth of the gross, each rounded up.
+/// with the terms of these tests: 5.5 % of the worth of the net and 3.13 % of the worth of the gross, each rounded up.
+/// (The rate on the gross is the upper one of docs 17.8f: half of the lower rates on the gross and on the net
+/// together; it was 2.25 %, the lower rate and the tolerance.)
 fn row_need(net: i64, gross: i64, p: i64) -> i64 {
     let up = |w: i64, r: i64| (w / 10_000) * r + ((w % 10_000) * r + 9_999) / 10_000;
-    up(net * p, 550) + up(gross * p, 225)
+    // Docs 17.8f: the maintenance rate 500, the tolerance 50 (basis points) of these tests' terms.
+    let (mmr, g) = (500, 50);
+    let lo = ((mmr - 3 * g) / 2).max(0);
+    let gross_up = if (mmr - g) >= lo + 2 * g { (lo + (mmr - g) + 1) / 2 } else { lo + g };
+    up(net * p, mmr + g) + up(gross * p, gross_up)
 }
 
 
@@ -413,13 +419,16 @@ fn kas(x: i64) -> String {
 /// without it" lets the second side of a pair in whatever the shard holds. A leg that LEAVES raises its row's
 /// requirement with no gate. At the engine, in the shard of L4 (20 KAS, a user long 5 units from 10, the price 13):
 ///  1. the owner's long of 1,000 units at the lower edge (12.935) enters only where the shard holds the row's
-///     requirement with it, 1,007.47 KAS, to the sompi (the first arm);
+///     requirement with it, 1,121.87 KAS (1,007.47 before docs 17.8f), to the sompi (the first arm);
 ///  2. the owner's short of 1,000 units at the upper edge (13.065), from another account of its own, enters a shard
-///     that holds 1 KAS (the second arm: the row is asked 592.98 where it was asked 1,017.59);
+///     that holds 1 KAS (the second arm: the row is asked 823.51 where it was asked 1,133.15; 592.98 and 1,017.59
+///     before docs 17.8f);
 ///  3. the row set off, the owner draws down to the upper requirement of the hedged books (the model's `draw_max`);
 ///  4. its short leaves by its own statement at the lower edge (stated and applied at the engine; the note is
-///     applied to the shard, which pays it): the row is one-sided again, 1,005 units, and the shard holds far less
-///     than the gate asked for that row. A call is due at once.
+///     applied to the shard, which pays it): the row is one-sided again, 1,005 units, and the shard holds less than
+///     the gate asked for that row. It showed S1: far less (734 KAS), and a call due at once. It shows it closed by
+///     the upper rate on the gross of docs 17.8f: the hedged books are drawn down to 819.41 KAS, not to 590, and
+///     the one-sided row is above its lower level (no call is due at once, at 13 or at either edge).
 /// Then the call, at the engine, with the owner's long old or young as the owner likes (it waits hedged, at no
 /// risk and with no call due, as long as it likes), the user's leg young or old, and the price as it was or 10 %
 /// up between the short's leaving and the call.
@@ -463,10 +472,19 @@ fn t7_b1_ii_a_pair_entered_and_one_side_leaving_leaves_a_row_the_gate_never_saw(
     let scale = w.markets[0].p.scale;
     assert_eq!((claim, naked.rows[0].net, naked.rows[0].gross, naked.called), (None, -1_005 * scale, 1_005 * scale, 0), "the row is one-sided, and the shard paid the note");
     let paid_short = drawn.held - naked.held;
-    // The row as it stands is one the gate was never asked: an entry that made it would have needed `need1` held.
-    assert!(naked.held < need1 * 75 / 100, "the shard holds {} of the {} the gate asks for this row", naked.held, need1);
-    assert!(naked.call_due(&[p13, 0, 0, 0]) && naked.call_due(&[hi, 0, 0, 0]) && naked.call_due(&[lo, 0, 0, 0]), "a call is due at once, at either edge");
-    println!("T7 B1 (ii): the gate asked {} KAS for the owner's long of 1,000 units at 12.935 (7.75 % of 13,000); the short entered at no cost; hedged, the owner drew {}; the short left and was paid {}: the row is one-sided and the shard holds {} KAS ({} % of the row's worth at 13), with a call due at once. The owner's own coins in the shard: {} (it paid in {}, drew {}, was paid {}).", kas(need1), kas(can), kas(paid_short), kas(naked.held), naked.held * 100 / (1_005 * p13), kas(naked.held - 20 * KAS1), kas(need1 - 20 * KAS1), kas(can), kas(paid_short));
+    // The row as it stands is one the gate was never asked: an entry that made it would have needed `need1` held, and
+    // the shard holds less (86 % of it; 734 of the 1,007.47 then asked, 73 %, before the rate of docs 17.8f).
+    assert!(naked.held < need1, "the shard holds {} of the {} the gate asks for this row", naked.held, need1);
+    // S1 IS CLOSED by the upper rate on the gross of docs 17.8f (this test showed it open: a call was due at once, at
+    // either edge, the shard holding 734 KAS of a one-sided row whose lower level is 816.56). The hedged books were
+    // drawn down to their upper requirement at 13, 819.41 KAS (the rate on the gross 3.13 %, where it was 2.25 % and
+    // the draw 272 KAS, not 157.46), and a row set off is now held what its larger side alone is asked at the lower
+    // level: so after the short's leaving the shard is above the lower level of the one-sided row at 13 (equity
+    // 883.76 over 816.56), and no call is due at 13 or at either edge.
+    let (eq13, lower13) = (naked.equity(&[p13, 0, 0, 0]).unwrap(), naked.level(&[p13, 0, 0, 0], false).unwrap());
+    assert!(eq13 >= lower13, "S1 is open: the shard is below its lower level at 13 after the leaving: {eq13} of {lower13}");
+    assert!(!naked.call_due(&[p13, 0, 0, 0]) && !naked.call_due(&[hi, 0, 0, 0]) && !naked.call_due(&[lo, 0, 0, 0]), "S1 is open: a call is due at once, at either edge");
+    println!("T7 B1 (ii): the gate asked {} KAS for the owner's long of 1,000 units at 12.935 (8.63 % of 13,000); the short entered at no cost; hedged, the owner drew {}; the short left and was paid {}: the row is one-sided and the shard holds {} KAS ({} % of the row's worth at 13), with an equity of {} over its lower level {} and no call due. The owner's own coins in the shard: {} (it paid in {}, drew {}, was paid {}).", kas(need1), kas(can), kas(paid_short), kas(naked.held), naked.held * 100 / (1_005 * p13), kas(eq13), kas(lower13), kas(naked.held - 20 * KAS1), kas(need1 - 20 * KAS1), kas(can), kas(paid_short));
 
     // The call. (T is 300: a leg entered at T0 - 300 is old at a call of T0, one entered at T0 - 100 young.)
     let shard = OLive { s: Shard { expiry: 0, ..naked }, value: (naked.held + SHARD_CARRIER) as u64, ..base.clone() };
@@ -491,26 +509,29 @@ fn t7_b1_ii_a_pair_entered_and_one_side_leaving_leaves_a_row_the_gate_never_saw(
         // band takes them back.)
         assert_eq!((r.3 .1, r.3 .2), if r.1 { (130 * KAS1, 0) } else { (0, 0) });
     }
-    // The price 10 % up between the short's leaving and the call (which is due all the while):
-    //  - the owner's long OLD: a claim of the FIRST class of 1,436.5 KAS on a shard that holds about 617: an old
-    //    user's claim of 21.86 is paid at one share (F116's shape: the leg entered more than T before the call
+    // The price 10 % up between the short's leaving and the call (a move of the price beyond the tolerance, which no
+    // rate on the gross covers: the shard is due only once it has moved, where it was due at once before docs 17.8f's
+    // rate; what the claims are paid is of the coins the shard holds, 963.66 KAS where it held 617 before):
+    //  - the owner's long OLD: a claim of the FIRST class of 1,436.5 KAS on a shard that holds about 964: an old
+    //    user's claim of 21.86 is paid at one share, 66 % (F116's shape: the leg entered more than T before the call
     //    while the shard "was not called for T", being hedged); a young user's, of the second class, NOTHING;
     //  - the owner's long YOUNG: a claim of the second class; an old user is whole; a young user is paid at one
-    //    share of what is left.
+    //    share of what is left, 73 %.
     let at = |a_old: bool, u_old: bool| rows.iter().find(|r| r.0 == "10 % up" && r.1 == a_old && r.2 == u_old).unwrap();
     let (oo, oy, yo, yy) = (at(true, true), at(true, false), at(false, true), at(false, false));
-    assert!(oo.3 .1 > 1_400 * KAS1 && oo.4 .1 > 21 * KAS1 && oo.4 .3 < oo.4 .1 * 6 / 10, "the old user beside the owner's old leg: {:?}", oo.4);
+    assert!(oo.3 .1 > 1_400 * KAS1 && oo.4 .1 > 21 * KAS1 && oo.4 .3 < oo.4 .1 * 7 / 10, "the old user beside the owner's old leg: {:?}", oo.4);
     assert_eq!((oy.4 .1, oy.4 .3), (0, 0), "S1 is closed: the young user beside the owner's old leg is paid something: {:?}", oy.4);
     assert!(oy.4 .2 > 20 * KAS1);
     assert_eq!(yo.4 .3, yo.4 .1, "the old user beside the owner's young leg is whole");
-    assert!(yy.4 .3 < yy.4 .2 * 6 / 10, "the young user beside the owner's young leg: {:?}", yy.4);
+    assert!(yy.4 .3 < yy.4 .2 * 8 / 10, "the young user beside the owner's young leg: {:?}", yy.4);
 }
 
 // ================================================================================================================
 // B1 (i): L4 as a game, with the gate and the second class.
 
 /// B1 (i). The shard of L4 (20 KAS; a user long 5 units from 10, young; the price 13: it gained 15), paid up by its
-/// owner to what the gate asks for the owner's long of 1,000 units at the lower edge of 13 (1,007.47 KAS). The
+/// owner to what the gate asks for the owner's long of 1,000 units at the lower edge of 13 (1,121.87 KAS; 1,007.47
+/// before the upper rate on the gross of docs 17.8f). The
 /// owner's leg (or a long and a short in two accounts of its own, the short at the upper edge) young; the price
 /// moves before the call's time; the call is stated at the upper edge of the moved price. Every step, note and
 /// claim at the engine; the call itself is written as its settlement writes it, WHETHER OR NOT IT IS DUE (said for
@@ -548,11 +569,12 @@ fn t7_b1_i_l4_as_a_game_with_the_gate_and_the_second_class() {
     for (both, bps, _, user, c2, held, gained) in &table {
         // The user's claim is what it gained less the band of its leg (the tolerance twice of its worth at the call).
         assert!(user.1 == 0 && *gained - user.2 > 0 && *gained - user.2 < 80 * KAS1 / 100, "the user's claim: {user:?} of {gained}");
-        if *both || *bps <= 500 {
+        if *both || *bps <= 800 {
             assert_eq!(user.3, user.2, "the user is whole (the owner's {}, {bps} bps)", if *both { "pair" } else { "long" });
         } else {
-            // The owner's long alone, a move of 8 % or more while it is young: the second class is owed more than
-            // the shard has: the user is paid its share.
+            // The owner's long alone, a move of 10 % or more while it is young (8 % or more before the upper rate on
+            // the gross of docs 17.8f: the shard holds 1,121.87 KAS where it held 1,007.47): the second class is owed
+            // more than the shard has: the user is paid its share.
             assert!(c2 > held && user.3 < user.2, "{bps} bps: {user:?}");
         }
     }
@@ -812,7 +834,11 @@ fn gate_by_hand(s: &Shard, l: &XLeg, r: usize) -> (i128, i128) {
     let worth = |n: i128| (n / sc) * e + (n % sc) * (e / sc) + ((n % sc) * (e % sc)) / sc;
     let up = |w: i128, rate: i128| (w / 10_000) * rate + ((w % 10_000) * rate + 9_999) / 10_000;
     let (g, mmr) = (s.t.g_bps as i128, s.t.mmr_bps as i128);
-    let (rn, rg) = (mmr + g, ((mmr - 3 * g) / 2).max(0) + g);
+    // The upper rate on the gross is the one of docs 17.8f (half of the lower rates on the gross and on the net
+    // together, the tolerance more than the lower rate on the gross at the least); it was the lower rate and the
+    // tolerance.
+    let lo = ((mmr - 3 * g) / 2).max(0);
+    let (rn, rg) = (mmr + g, if mmr - g >= lo + 2 * g { (lo + mmr - g + 1) / 2 } else { lo + g });
     let need = |n: i128, gr: i128| up(worth(n.abs()), rn) + up(worth(gr), rg);
     let units = if l.dir == LONG { -(l.size as i128) } else { l.size as i128 };
     (need(row.net as i128 + units, row.gross as i128 + l.size as i128), need(row.net as i128, row.gross as i128))
@@ -860,7 +886,7 @@ fn t7_b5_the_gate_on_random_rows_is_the_models_and_the_arithmetics() {
 /// B5, the leg's ENTRY as the gate's price. The gate reads the price the entry STATES, which nothing holds to the
 /// market's where it is stated (the committee's price answers it only where someone disputes its point). At the
 /// engine: an owner's long of 10,000 units "from a sompi a unit" enters a shard that holds 1 KAS (the row asks
-/// 777 sompi). The books have the leg from that transaction: at the market's price of 13 the shard has "lost" 130
+/// 865 sompi; 777 before the upper rate on the gross of docs 17.8f). The books have the leg from that transaction: at the market's price of 13 the shard has "lost" 130
 /// thousand KAS, and a call is due at once (the model). What holds it:
 ///  - the account under the entry is MARKED (its moving part a push longer): `KpfTCStep` steps no marked account
 ///    (run: the step built for the account as the entry makes it, with the marked object in its place, is
@@ -883,7 +909,7 @@ fn t7_b5_an_entry_stated_at_a_sompi_passes_the_gate() {
     let user_leg = fleg(&w, 0, 5, LONG, P10);
     let with_user = base.s.booked(&user_leg).unwrap();
     assert_eq!(gate_by_hand(&Shard { held: KAS1, ..with_user }, &silly, 0).0, row_need(10_005, 10_005, 1) as i128);
-    assert_eq!(row_need(10_005, 10_005, 1), 777);
+    assert_eq!(row_need(10_005, 10_005, 1), 865);
     assert!(gate_takes(&w, &base, KAS1, with_user, silly, 0), "a leg of 10,000 units stated at a sompi a unit enters a shard of 1 KAS");
     let after = Shard { held: 20 * KAS1, ..with_user }.entered(&silly, 0, T0).unwrap();
     assert!(after.call_due(&[p13, 0, 0, 0]) && after.equity(&[p13, 0, 0, 0]).unwrap() < -129_900 * KAS1);
@@ -913,12 +939,14 @@ fn t7_b5_an_entry_stated_at_a_sompi_passes_the_gate() {
 
 /// Finding S2. The entries at the engine (the gate), what they make due in the model (`call_due`, `requirement`).
 ///  (a) The shard of L4 holds 20 KAS, of which 15 are what its user gained: its equity at 13 is 5 KAS, and no call
-///      is due. The gate reads what is HELD: the owner's long of 2 units more at 13 enters (the row asks 7.05 KAS),
+///      is due. The gate reads what is HELD: the owner's long of 2 units more at 13 enters (the row asks 7.85 KAS),
 ///      and a call is due at once.
-///  (b) The gate reads one ROW: a long of 25 units of another market at 10 (250 KAS; its row asks 19.375) enters
-///      the same shard, and a call is due at once.
-///  (c) Four rows, one gate each: a shard that holds what ONE row of 1,000 units at 10 asks (775 KAS) takes 1,000
-///      units in each of its four rows; it is then asked four times what it holds, and a call is due at once.
+///  (b) The gate reads one ROW: a long of 23 units of another market at 10 (230 KAS; its row asks 19.849) enters
+///      the same shard, and a call is due at once. (Of 25 units, 250 KAS, the row asked 19.375; since the upper rate
+///      on the gross of docs 17.8f it asks 21.575, more than the 20 KAS the shard holds: 23 units are what enter.)
+///  (c) Four rows, one gate each: a shard that holds what ONE row of 1,000 units at 10 asks (863 KAS; 775 before docs
+///      17.8f) takes 1,000 units in each of its four rows; it is then asked four times what it holds, and a call is
+///      due at once.
 #[test]
 fn t7_s2_the_gate_is_of_what_is_held_and_of_one_row() {
     let w = world();
@@ -930,19 +958,20 @@ fn t7_s2_the_gate_is_of_what_is_held_and_of_one_row() {
     assert_eq!(l4.equity(&[p13, 0, 0, 0]), Some(5 * KAS1));
     // (a)
     let two = fleg(&w, 0, 2, LONG, p13);
-    assert_eq!(row_need(7, 7, p13), 70_525 * KAS1 / 10_000);
+    assert_eq!(row_need(7, 7, p13), 78_533 * KAS1 / 10_000);
     assert!(gate_takes(&w, &base, 20 * KAS1, l4, two, 0), "2 units more enter the shard of L4");
     let a = l4.entered(&two, 0, T0).unwrap();
     assert!(a.call_due(&[p13, 0, 0, 0]), "(a) a call is due at once");
     // (b)
-    let other = fleg(&w, 1, 25, LONG, P10);
-    assert_eq!(row_need(25, 25, P10), 19_375 * KAS1 / 1_000);
+    let other = fleg(&w, 1, 23, LONG, P10);
+    assert_eq!(row_need(23, 23, P10), 19_849 * KAS1 / 1_000);
+    assert!(row_need(24, 24, P10) > 20 * KAS1, "(a unit more and the row asks more than the shard holds)");
     assert!(gate_takes(&w, &base, 20 * KAS1, l4, other, 1), "a leg of another row enters the shard of L4");
     let b = l4.entered(&other, 1, T0).unwrap();
     assert!(b.call_due(&[p13, P10, 0, 0]), "(b) a call is due at once");
     // (c)
     let need = row_need(1_000, 1_000, P10);
-    assert_eq!(need, 775 * KAS1);
+    assert_eq!(need, 863 * KAS1);
     let mut s = Shard { held: need, ..base.s };
     for i in 0..4 {
         let big = fleg(&w, i, 1_000, LONG, P10);

@@ -7,8 +7,11 @@ within the rule when the claimer is the shard's owner, the amount is above zero,
 price above zero and within the market's limit, the shard is not called, the amount is of coins it holds, and
 its equity then (what it holds, and what its net units are worth at those prices, less what its legs were
 entered at) is at least its requirement at its upper level: the maintenance rate of the worth of every row's net
-units and the rate on the gross (half the maintenance rate less three times the tolerance) of the worth of every
-row's gross units, each counted the tolerance more. A dispute names one point:
+units, counted the tolerance more, and the rate on the gross at its upper level of the worth of every row's gross
+units. The rate on the gross is half the maintenance rate less three times the tolerance; its upper level is the
+larger of that and the tolerance, and half of that and the lower rate on the net (the maintenance rate less the
+tolerance) together: a book set off whole then holds what one of its sides alone is asked at the lower level
+(docs 17.8f). A dispute names one point:
   point 0        the end: the rule above, and the outputs (the shard holding the amount less, the amount to its
                  owner): KpfTShardEnd computes it over the four rows
   point r, 1..4  the price of row r is within the tolerance of the committee's (KpfTShardPrice, one citation; a

@@ -1276,10 +1276,13 @@ fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
     // 4,829; KpfTChange 1,728; KpfTShardRow is new. Second round: the day held as eight bytes (R1) is three bytes
     // in each of KpfTShardPrice (2,700 from 2,697) and KpfTShardRow (2,098 from 2,095); the others as they were.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTShardEnd", 1858), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 7_413), ("KpfTChange", 1907), ("KpfTShardRow", 2169)]);
+    // (Docs 17.8f, S1's rate: KpfTShardEnd 1,891 from 1,858.)
+    assert_eq!(sizes, vec![("KpfTShardEnd", 1891), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 7_413), ("KpfTChange", 1907), ("KpfTShardRow", 2169)]);
     let scale = w.markets[0].p.scale;
     let two = w.shard();
-    let four = OLive { s: Shard { rows: [two.s.rows[0], two.s.rows[1], ShardRow::of(w.head(2), 5 * scale, 5 * scale), ShardRow::of(w.head(3), -5 * scale, 5 * scale)].into(), ..two.s }, ..two.clone() };
+    // (Four markets' books are asked 100.34 KAS at the upper level since docs 17.8f's rate on the gross, 3.13 %, where
+    // they were asked 84.5: the shard of four holds 110 KAS where that of two holds 100, for the draw of 1 KAS.)
+    let four = OLive { s: Shard { held: 110 * KAS1, rows: [two.s.rows[0], two.s.rows[1], ShardRow::of(w.head(2), 5 * scale, 5 * scale), ShardRow::of(w.head(3), -5 * scale, 5 * scale)].into(), ..two.s }, value: (110 * KAS1 + SHARD_CARRIER) as u64, ..two.clone() };
     let mut out = vec![];
     for (what, shard) in [("two markets", &two), ("four markets", &four)] {
         let prices = if what == "two markets" { [P10, P10, 0, 0] } else { [P10; 4] };

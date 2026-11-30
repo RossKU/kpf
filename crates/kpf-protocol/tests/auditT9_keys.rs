@@ -340,10 +340,16 @@ fn gate_takes(w: &World, base: &OLive<Shard>, held: i64, books: Shard, leg: XLeg
 }
 
 /// The upper requirement of a row of `net` and `gross` units (whole units of the tests' markets) at the price `p`,
-/// with the terms of these tests: 5.5 % of the worth of the net and 2.25 % of the worth of the gross, each rounded up.
+/// with the terms of these tests: 5.5 % of the worth of the net and 3.13 % of the worth of the gross, each rounded up.
+/// (The rate on the gross is the upper one of docs 17.8f: half of the lower rates on the gross and on the net
+/// together; it was 2.25 %, the lower rate and the tolerance.)
 fn row_need(net: i64, gross: i64, p: i64) -> i64 {
     let up = |w: i64, r: i64| (w / 10_000) * r + ((w % 10_000) * r + 9_999) / 10_000;
-    up(net * p, 550) + up(gross * p, 225)
+    // Docs 17.8f: the maintenance rate 500, the tolerance 50 (basis points) of these tests' terms.
+    let (mmr, g) = (500, 50);
+    let lo = ((mmr - 3 * g) / 2).max(0);
+    let gross_up = if (mmr - g) >= lo + 2 * g { (lo + (mmr - g) + 1) / 2 } else { lo + g };
+    up(net * p, mmr + g) + up(gross * p, gross_up)
 }
 
 

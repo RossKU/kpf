@@ -7632,7 +7632,11 @@ fn draw_end_as_the_script45(s: &Shard, d: &Draw, claimer: &[u8; 32]) -> Option<b
         }
     }
     let g = s.t.g_bps;
-    let need = rate_up(wn, s.t.mmr_bps + g)?.checked_add(rate_up(wg, ((s.t.mmr_bps - 3 * g) / 2).max(0) + g)?)?;
+    // (Docs 17.8f: the upper rate on the gross is half of the lower rates on the gross and on the net together, the
+    // tolerance more than the lower rate on the gross at the least; it was the lower rate and the tolerance.)
+    let lo = ((s.t.mmr_bps - 3 * g) / 2).max(0);
+    let rg = if s.t.mmr_bps - g >= lo + 2 * g { (lo + s.t.mmr_bps - g + 1) / 2 } else { lo + g };
+    let need = rate_up(wn, s.t.mmr_bps + g)?.checked_add(rate_up(wg, rg)?)?;
     let has = s.held.checked_sub(d.amount)?;
     // (The engine's numbers are of 63 bits and a sign: the least 64-bit number is none of them.)
     let equity = has.checked_add(sn).filter(|v| *v > i64::MIN)?.checked_sub(s.basis).filter(|v| *v > i64::MIN)?;
@@ -7823,7 +7827,8 @@ fn t1b_r45_the_end_of_a_draw_is_the_models_on_random_books() {
     let shard = shard_made45(s, 70);
     let prices = [P10, 0, 0, 0];
     let most = s.draw_max(&prices);
-    assert_eq!(most, 50 * KAS1 - 775 * KAS1 / 100, "what it holds, less 5.5 % and 2.25 % of the worth of 100");
+    // (Docs 17.8f: the upper rate on the gross is 3.13 % where it was 2.25 %.)
+    assert_eq!(most, 50 * KAS1 - 550 * KAS1 / 100 - 100 * KAS1 * kpf_protocol::reserve::gross_rate_up(&w.terms()) / 10_000, "what it holds, less 5.5 % and 3.13 % of the worth of 100");
     let (st, d) = draw_by_hand45(&shard, most, prices, owner).unwrap();
     assert_eq!(draw_end_taken45(&w, &shard, &st, &d), Some((true, false)), "the draw of the most");
     let (st1, d1) = draw_by_hand45(&shard, most + 1, prices, owner).unwrap();
@@ -9700,7 +9705,10 @@ fn gate_open_t7(s: &Shard, l: &XLeg, r: usize) -> bool {
     let worth = |n: i128| (n / sc) * e + (n % sc) * (e / sc) + ((n % sc) * (e % sc)) / sc;
     let up = |w: i128, rate: i128| (w / 10_000) * rate + ((w % 10_000) * rate + 9_999) / 10_000;
     let (g, mmr) = (s.t.g_bps as i128, s.t.mmr_bps as i128);
-    let (rn, rg) = (mmr + g, ((mmr - 3 * g) / 2).max(0) + g);
+    // (Docs 17.8f: the upper rate on the gross is half of the lower rates on the gross and on the net together, the
+    // tolerance more than the lower rate on the gross at the least; it was the lower rate and the tolerance.)
+    let lo = ((mmr - 3 * g) / 2).max(0);
+    let (rn, rg) = (mmr + g, if mmr - g >= lo + 2 * g { (lo + mmr - g + 1) / 2 } else { lo + g });
     let need = |n: i128, gr: i128| up(worth(n.abs()), rn) + up(worth(gr), rg);
     let units = if l.dir == LONG { -(l.size as i128) } else { l.size as i128 };
     let (with, without) = (need(row.net as i128 + units, row.gross as i128 + l.size as i128), need(row.net as i128, row.gross as i128));
@@ -13962,7 +13970,8 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1907, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3118, 2282), ("KpfTEnterOff", 964, 719)]);
+    // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
+    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 1907, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3152, 2282), ("KpfTEnterOff", 964, 719)]);
 }
 
 // ================================================================================================================
@@ -14256,7 +14265,8 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R58 sizes (the script, bytes, bytes before): {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTAddC", 630), ("KpfTPass", 614), ("KpfTJoinC", 1625), ("KpfTEnterS", 3118), ("KpfTOpenC", 684)]);
+    // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTAddC", 630), ("KpfTPass", 614), ("KpfTJoinC", 1625), ("KpfTEnterS", 3152), ("KpfTOpenC", 684)]);
 }
 
 // ================================================================================================================
@@ -14704,7 +14714,8 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R59 sizes (the script, bytes, bytes before): {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 795), ("KpfTEnterS", 3118), ("KpfTChange", 1907), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2667), ("KpfTCSplit", 2716)]);
+    // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 795), ("KpfTEnterS", 3152), ("KpfTChange", 1907), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2667), ("KpfTCSplit", 2716)]);
 }
 
 // ================================================================================================================
@@ -15461,7 +15472,8 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R62 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 91 } else { 65 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1907), ("KpfTCStep", 7_413), ("KpfTEnterS", 3118), ("KpfTPoint", 2667)]);
+    // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
+    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 1907), ("KpfTCStep", 7_413), ("KpfTEnterS", 3152), ("KpfTPoint", 2667)]);
 }
 
 // ================================================================================================================
