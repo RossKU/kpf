@@ -92,6 +92,9 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("no offer on the board crosses 12.5 KAS a unit"), "{out}");
     let out = order(&h, "buy", "4", "13", &["--funder", &watch], "b", &os);
     assert!(out.contains("bought 4 unit(s) at 13 KAS a unit") && out.contains("the rest stays offered"), "{out}");
+    // (`--into FILE`, docs 15.25: without a node the order says what it would then gather, and gathers nothing.)
+    let out = order(&h, "buy", "4", "13", &["--funder", &watch, "--into", &account1], "into", &os);
+    assert!(out.contains("bought 4 unit(s) at 13 KAS a unit") && out.contains("into: with --submit and --node what the order was handed would then be brought into"), "{out}");
     let out = order(&h, "buy", "14", "13", &["--funder", &watch], "c", &os);
     assert!(out.contains("bought 10 unit(s) at 13 KAS a unit") && out.contains("4 unit(s) of the order are left"), "{out}");
     let out = order(&h, "sell", "10", "12", &["--funder", &me, "--account", &offered], "d", &bs);

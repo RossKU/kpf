@@ -57,7 +57,8 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
                    market and with what at stake, and what a price moves under the shard (docs 15.27)
   book             --dir DIR --shard FILE --market M.json [--price KAS | --price-file FILE | --feed]   the board
   buy | sell       --dir DIR --shard FILE --market M.json --units N --limit KAS [--pay-max KAS] [--account FILE]
-                   the best offers taken; an account handed to the best bids
+                   the best offers taken; an account handed to the best bids. --into FILE: what was taken is then
+                   gathered into the user's own account FILE (acct-gather; docs 15.25)
   stated-settle | stated-dispute | stated-answer | stated-lapse | stated-late | stated-dismiss   --stated FILE
                    a statement applied after its dispute period; disputed (--point, --prices); answered; ended
   shard-note       --shard FILE --note FILE [--void]   a note an account wrote applied to its shard, by anyone
@@ -688,8 +689,12 @@ fn run_one(a: &Args) -> Result<(), String> {
         "bid-off" => acmds::bid_off_cmd(&a),
         "book" => acmds::book_cmd(&a),
         "board-risk" => acmds::board_risk_cmd(&a),
-        "buy" => acmds::trade_cmd(&a, true),
-        "sell" => acmds::trade_cmd(&a, false),
+        "buy" | "sell" => {
+            // (`--into FILE`: what the order was handed is then brought into the user's own account: docs 15.25.)
+            let since = std::time::SystemTime::now();
+            acmds::trade_cmd(&a, a.command == "buy")?;
+            acmds::into_after(&a, since)
+        }
         "acct-open" => acmds::open_cmd(&a),
         "acct-add" => acmds::add_cmd(&a),
         "acct-take" => acmds::take_cmd(&a),

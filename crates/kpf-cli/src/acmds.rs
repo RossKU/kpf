@@ -1832,7 +1832,7 @@ fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<AL
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
 /// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    only(a, &["small", "dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max", "now"])?;
+    only(a, &["small", "dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "account", "script", "pay-max", "now", "into", "wait-for"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
@@ -1964,6 +1964,48 @@ pub fn join_cmd(a: &Args) -> R<()> {
     println!("joined: one account of {} leg(s)", next.legs.len());
     show(&AObj::Account(next.clone()), net);
     adone(a, "acct-join", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Shard(shard)], &["KpfTJoinC"])
+}
+
+/// `buy --into FILE` and `sell --into FILE` (docs 15.25): what an order that opened was handed is brought into the
+/// user's own account `FILE` once its taking is in a block: `acct-gather` of the two under the order's shard (a
+/// join, which waits until both and the shard stood a lateness, then the legs of one market and way made one).
+/// With no `--submit` and node it says so and does nothing. `since` is when the order began: an account's file of
+/// the order's folder written after it, whose user is the funder, is what was taken.
+pub fn into_after(a: &Args, since: std::time::SystemTime) -> R<()> {
+    let Some(into) = a.get("into") else { return Ok(()) };
+    if !(a.has("submit") && a.has("node")) {
+        println!("into: with --submit and --node what the order was handed would then be brought into {into} (acct-gather: a join, then the legs of one market and way made one)");
+        return Ok(());
+    }
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (fk, _, _) = funding(a, net, &mut node)?;
+    let out = out_dir(a, false);
+    let mut taken = None;
+    for f in std::fs::read_dir(&out).map_err(|x| format!("{}: {x}", out.display()))?.flatten() {
+        let path = f.path().display().to_string();
+        if !path.ends_with("-covered-account.json") || f.metadata().ok().and_then(|m| m.modified().ok()).is_none_or(|t| t < since) {
+            continue;
+        }
+        let mut la = Args::default();
+        la.set("account", &path);
+        let mut none: N = None;
+        if let Ok(AObj::Account(x)) = aload(&la, "account", &mut none, net).map(|l| l.obj) {
+            if x.a_key == fk {
+                taken = Some(path);
+            }
+        }
+    }
+    let Some(taken) = taken else {
+        println!("into: the order was handed no account: nothing is gathered");
+        return Ok(());
+    };
+    let mut b = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa", "shard", "wait-for"]);
+    b.set("account", into);
+    b.set("with", &taken);
+    b.set("out-dir", &out.join("into").display().to_string());
+    println!("into: what the order was handed is gathered into {into}");
+    gather_cmd(&b)
 }
 
 /// The first two legs of an account that `acct-merge` makes one: futures legs of one market, scale, limit and way.

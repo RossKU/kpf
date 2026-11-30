@@ -3341,8 +3341,12 @@ bytes, compute mass 8,834) and then the merge (3,941 bytes, 7,241), both accepte
 its end: one account of two units long from 17.015. The two accounts and the shard had stood for an hour: the
 wait of a join was not met.
 
-**Not done**: a join that waits (an account just bought; a shard that is busy); a buy that says "into this
-account" and gathers by itself when its taking is in a block.
+**`buy --into FILE`, `sell --into FILE`.** An order that opened says the user's own account: once its taking is
+sent, what it was handed (the account of the order's folder whose user is the funder) is gathered into it by
+the same command, which waits for the join as `acct-gather` does (`--wait-for`). Without a node it says what it
+would gather. On no node.
+
+**Not done**: a join that waits, on a node (an account just bought; a shard that is busy).
 
 ### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; **not to be built**: the founder's word after it, "not sure it is a good plan; it may only make things complex")
 
