@@ -1609,7 +1609,7 @@ statements; thirteen things the stating refuses; F77 and F79 closed. Found, and 
 | F80 (high) | a leg of another committee entered a shard's books: a row nobody but its maker prices (a call disputed at that row for ever; a draw counted at a price its owner signs) | `KpfTEnterS` is shown the shard's opening and holds the hash of it, of the leg's committee, and of the account's terms and periods to the shard's id |
 | F82 (high) | an entry shown to end a draw was written again, landed again, and was late: whoever showed it ended it at its user's cost, and an owner did so on purpose for half a draw's bond | a statement is not shown. **An entry writes the shard's time**: no draw is stated before it is settled or ended. `KpfTDrawEntry` (1,138 bytes) takes a marked account or the note, which have no time |
 | F81 (medium) | a marked account or a note of a leg that is in no row (a statement nobody disputed can write one) was cleared by nothing and ended every draw | `KpfTLeftVoid` (1,612 bytes): a note of legs one of which is no leg of the books is spent by anyone, the shard as it is. (Written into the two scripts that apply a note it added 1.4 kB to the one of several legs.) |
-| F83 (low) | the undo of an entry on a small account fits no transaction (three small outputs) | open: a builder's matter; the script asks "at least" |
+| F83 (low) | the undo of an entry on a small account fits no transaction (three small outputs) | closed later (review 55, below: the undo has no output of the fee, and the account and the note alone fit a block) |
 
 `KpfTEnterS` is 2,282 bytes, an entry stated 4,775. The command that opens a shard says no time (it wrote 864,000
 where the draw's time now stands).
@@ -1664,8 +1664,8 @@ tests; it was 1,291 with the old form's). Sizes: `KpfTChange` 1,417 bytes, `KpfT
 | Finding | What it is | Now |
 |---|---|---|
 | F86 (medium) | a note that says it holds what an account paid is taken at its word: the three scripts that spend a note write the shard holding that much more and never read what the note holds. A right statement writes a note that holds it; a wrong one nobody disputed writes one that holds a note's least and says anything, and whoever clears it pays the difference into the shard, or (a number too large) nothing clears it, and it ends every draw. F81 again, for a note that asks below zero | closed (reviews 53 and 54, below: the three scripts that spend a note give the shard what the note holds above its least, and no more than it says) |
-| F85 (low) | what went is still written in five scripts that stay, behind conditions nothing reaches (`KpfTStepEnd`, `KpfTStepLiq`, `KpfTStepRow`, `KpfTStepPrice`, `KpfTAcctEnd`) | open: to be taken out, so that what is handed on is the form and nothing else |
-| F83 (low) | the undo of an entry on a small account fits no transaction | open, at the builder |
+| F85 (low) | what went is still written in five scripts that stay, behind conditions nothing reaches (`KpfTStepEnd`, `KpfTStepLiq`, `KpfTStepRow`, `KpfTStepPrice`, `KpfTAcctEnd`) | taken out later (below, with F98 and F96: `KpfTStepRow` 2,693 bytes from 3,589) |
+| F83 (low) | the undo of an entry on a small account fits no transaction | closed later (review 55, below) |
 
 Said, and no finding: `KpfTAcctEnd` takes either party's signature alone, so the clearing party ends a user's
 account of no leg at will; the coins go to the user.
