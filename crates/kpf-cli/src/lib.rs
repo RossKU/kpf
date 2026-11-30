@@ -68,7 +68,7 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   shard-call | acct-call-step | shard-call-end   a shard that cannot pay is called; each account takes its step
   shard-row | shard-day | day-note | acct-day-end   option rows, a day's price, legs that ended that day
   exec-accounts    --dir DIR --shard FILE --market M.json --registry R-tx.json --node URL --funder KEY [--submit]
-                   [--do settle,late,lapse,dismiss,notes,liq,dispute,take | all] [--every 10] [--rounds N] [--take-max KAS]
+                   [--do settle,late,lapse,dismiss,notes,days,liq,dispute,take | all] [--every 10] [--rounds N] [--take-max KAS]
                    [--bond-max KAS] [--price KAS | --price-file FILE] [--watch-bps N]   an Executor's loop: it reads the
                    chain into DIR and does what is due (docs 15.17, 15.18)
   exec-offers      --dir DIR --shard FILE --market M.json --price KAS --take-max KAS   offers worth taking, taken

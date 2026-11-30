@@ -548,7 +548,7 @@ fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option
 }
 
 /// What a round of `exec-accounts` does, by `--do` (docs 15.17).
-const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismiss", "notes", "liq", "meet"];
+const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismiss", "notes", "days", "liq", "meet"];
 
 /// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
 /// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
@@ -586,6 +586,20 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     };
     let acts = int_or(a, "acts", 4)?.max(1);
     let (mut done, mut noted) = (0, false);
+    // (`days`, docs 17.8j, X4: an option leg whose day's leaf is written in the shard's books leaves at its day's
+    // price (`acct-day-end`, anyone's). Until it does its account states nothing and nothing steps it: the loop
+    // ends it the round it can be. The shard and its books as they stand, read once; the rule says which leg.)
+    let dated = if wanted.contains(&"days") {
+        let mut bb = base.clone();
+        bb.set("shard", shard_file);
+        shard_of(&bb, &mut node, net).and_then(|(_, s)| books_of(&bb, "shard", &s).map(|bk| (s, bk))).ok()
+    } else {
+        None
+    };
+    let ended = |x: &Account, value: i64, landed: i64| {
+        let (s, bk) = dated.as_ref()?;
+        (0..x.legs.len()).find(|k| kpf_protocol::thin::option_of(&x.legs[*k]).is_some() && s.day_end(bk, x, *k, value, landed).is_ok())
+    };
     let of_shard = |on: &Host| match on {
         Host::Account(x) => x.shard == Some(sid),
         Host::Marked(m) => m.0.shard == Some(sid),
@@ -690,6 +704,17 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 let r = shard_note_cmd(&b);
                 noted = r.is_ok();
                 ("shard-note", r)
+            }
+            AObj::Account(x) if !noted && x.shard == Some(sid) && ended(x, l.f.amount as i64, landed).is_some() => {
+                let k = ended(x, l.f.amount as i64, landed).unwrap_or(0);
+                b.set("account", path);
+                b.set("shard", shard_file);
+                b.set("leg", &(k + 1).to_string());
+                copy(&mut b, "KpfTDayLeg");
+                let r = day_end_cmd(&b);
+                // (It spends the shard: one a round, as a note.)
+                noted = r.is_ok();
+                ("acct-day-end", r)
             }
             AObj::Account(x) if wanted.contains(&"liq") && x.shard == Some(sid) && !x.legs.is_empty() => {
                 let (Some(m), Some((ps, p))) = (&m, &p_now) else { continue };
@@ -826,7 +851,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
 /// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. `--shard FILE` says the shard the
 /// Executor serves (any file of it: the round uses the one the folder has now); another's shard under the registry
 /// is none of its business (review T21, Z5). Without `--submit` each round shows what it would send.
-/// `--do LIST` (of take, late, settle, lapse, notes, liq, or `all`; `take` alone where none is said): what a round
+/// `--do LIST` (of take, late, settle, lapse, notes, days, liq, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "meet-min"])?;

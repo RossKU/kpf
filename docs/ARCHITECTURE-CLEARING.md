@@ -2352,7 +2352,7 @@ missing one.
 | Two positions made one (`KpfTMerge`) | `acct-merge` (two legs of a market and a way), `acct-join` (two accounts) |
 | A user leaves two positions that cancel (`KpfTNovate`); who leaves is replaced by who enters (`KpfTReplace`) | the account changes hands whole or in part: `offer-take`, `bid-fill` |
 | Two legs: joined, turned, folded, one sold (`KpfTJoin`, `KpfTTurn`, `KpfTFold`, `KpfTLeave`) | an account has up to six legs: `acct-enter`, `acct-split`, `acct-join`, `acct-pass` |
-| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, dispute, lapse, dismiss, notes, liq (below). By hand still: `fee-sweep`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
+| `exec-run --do`: match, take, novate, merge, late, lapse, settle, expire, sweep, dispute, watch, answer | `exec-accounts --do`: take, late, settle, dispute, lapse, dismiss, notes, days, liq, meet (below). By hand still: `fee-sweep`, `stated-answer`; a bid is filled by its seller, and a merge is its user's |
 
 **The Executor of accounts keeps house** (`exec-accounts --do LIST`, of take, late, settle, dispute, lapse, dismiss, notes, liq, or
 `all`; `take` alone where none is said, as before; `--acts N` transactions a round, 4). Each is the command
@@ -7118,7 +7118,7 @@ taken back (a revert), and what stands is this.
 | X1 (high) | D3 took a leg out at its day's price and D4 stepped the other at the call's, with no premium | **closed**: an ended leg leaves at its day's price alone, under a call as well (`KpfTDayLeg` takes a called shard); a call's trace counts a row of an ended day by its leaf where written |
 | X2 | A leg that gained more than the shard holds was not ended | **closed**: what the shard holds into the account, the rest a note of the rest to the user's key (the shard's owed); one case waits (X8) |
 | X3 | From the leaf's writing a draw took everything while the row had its legs | **closed**: a draw is wrong, and none is traced, while a row of an ended day has a unit |
-| X4 | An account with an ended leg is stepped by nothing; statements hold `KpfTDayIn` and `KpfTDayLeg` off for a bond a round | **narrower, open**: under a call `KpfTCStep` (6,543 bytes) lets an ended option leg stay, as a token leg, and takes the others. Where the shard is not called such an account still states nothing and is not stepped until its leg is ended; a statement a round still holds the two off |
+| X4 | An account with an ended leg is stepped by nothing; statements hold `KpfTDayIn` and `KpfTDayLeg` off for a bond a round | **narrower, open**: under a call `KpfTCStep` (6,543 bytes) lets an ended option leg stay, as a token leg, and takes the others. Where the shard is not called such an account still states nothing and is not stepped until its leg is ended; a statement a round still holds the two off. **Narrowed at the tool (1 December 2026)**: the Executor's loop ends such a leg the round its day's leaf is written (`exec-accounts --do days`: `acct-day-end`, anyone's); what is left is the time until a leaf is written, and whoever pays a bond a round to hold it off |
 | X5 (low) | Nothing reads the shard's note of the day (tag 23) | open: the last phase (out of `KpfTDayIn`) |
 | X6 | Under a call the gain was paid whole, ahead of the claims | **closed**: a called shard pays nothing; the gain less what the account owes is a claim of the first class |
 | X7 | A leg whose day fell inside a call had two ways out | **closed**: under a call `KpfTDayLeg` takes a leg of a day at or before the call's time; a later one is stepped |
@@ -7144,7 +7144,8 @@ the defect as it stood, set aside with `#[ignore]` until its reviewer turns them
   owed, and the shard owes nothing more than before. The other order leaves the same (the model).
 - **X10**: an account left with no leg pays what it holds above a note's least against what it owes.
 - **Open still**: X4 (not called: an account with an ended leg states nothing and is not stepped until the leg
-  is ended; statements hold `KpfTDayIn` and `KpfTDayLeg` off for a bond a round), X5 (the last phase), and that
+  is ended, which the loop's `days` does the round it can; statements hold `KpfTDayIn` and `KpfTDayLeg` off for
+  a bond a round), X5 (the last phase), and that
   an undisputed statement on an account whose owed is below nothing is ended by scripts that were not read for
   such a number (`KpfTCEnd` and the other ends: wrong by `KpfTCRow` where disputed).
 

@@ -1094,6 +1094,17 @@ fn an_option_is_listed_entered_and_ended_at_its_day_at_the_command_line() {
     let out = h.ok(&["shard-day", "--shard", &shard2, "--market", &market, "--day", "40000", "--script", &script(&h, "KpfTDayIn"), "--funder", &watch, "--funding", &coin(&h, "day", 200_000), "--out-dir", &outd]);
     assert!(out.contains("none is written from the time"), "{out}");
     let shard3 = h.obj(&format!("{outd}/dry-run"), "shard", 200_010);
+    // The loop ends it (`--do days`: docs 17.8j, X4), and with no leaf written does nothing.
+    for (n, shard, kept) in [(1, &shard2, false), (2, &shard3, true)] {
+        let folder = h.p(&format!("days{n}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for f in [&account1, shard] {
+            std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
+        }
+        let out = h.ok(&["exec-accounts", "--do", "days", "--dir", &folder, "--shard", shard, "--market", &market, "--rounds", "1", "--now", "200100", "--daa", "200100", "--scripts", &lib_dir, "--funder", &watch, "--funding", &coin(&h, &format!("days{n}"), 200_050), "--out-dir", &h.p(&format!("out-days{n}"))]);
+        assert_eq!(out.contains("KEPT: acct-day-end of"), kept, "{out}");
+        assert_eq!(out.contains("the account's coins change by 0 KAS"), kept, "{out}");
+    }
     // The leg is ended: by none nothing moves, and the account has no leg.
     let (d, out) = h.build(&watch, &["acct-day-end", "--account", &account1, "--shard", &shard3, "--leg", "1", "--script", &script(&h, "KpfTDayLeg")]);
     assert!(out.contains("the account's coins change by 0 KAS"), "{out}");
