@@ -3242,6 +3242,34 @@ What a meeting weighs: 6,004 bytes, a compute mass of 9,494, a storage mass of 6
 
 **Not done**: a part; an order's end after its time; a node.
 
+### 15.25 What a user holds, brought into one account (30 November 2026; the tool's; built; the path that sends, on no node)
+
+**Why.** A venue has one position a market: every fill adds to it and its entry is the average. Here whoever
+buys is handed an account, and holds as many accounts as it bought; the founder's words: bringing legs together
+looks needed, and what is rounded matters where they change hands often. The two acts exist (15.2 a join of two
+accounts of one user under one shard; 15.15 two futures legs of one market and way made one) and are the
+user's own: its signature, nobody else's part. What was missing is that they follow a buy by themselves.
+
+**`acct-gather --account A --with B --shard S`.** The join, then a merge of every two legs that can be made
+one, a transaction each, by the funder's key. With `--submit` and a node it tries the join again every five
+seconds for `--wait` seconds (60 where none is said) and waits for each transaction to be in a block before the
+next; without, it builds the join and says what it would make one after. A process that stays (`kpf shell`)
+runs it after a buy.
+
+**What it waits for, which no tool shortens.** A join asks that the two accounts and the shard each stood a
+lateness (15.10: an account just bought, ten seconds at the runs' terms), and it spends the shard: a shard that
+takes an entry or a note in every lateness takes no join (F103, left as it was). Until then the user holds its
+legs in two accounts: each is asked what it is asked alone, and a gain of the one is no margin of the other. A
+merge waits for nothing but its account's time.
+
+**What is rounded.** Units are whole lots, and a merge's entry is the price at which the sum is worth what the
+two were worth at theirs, rounded against the user: under a sompi a unit of the leg's scale. A thousand merges
+of ten lots cost their user under 0.0001 KAS in all, and a shard's books read lower by it after the leg has
+left, never higher. So it is no cost worth a rule; it is said so that it is not found later as a loss.
+
+**Not done**: the gathering sent on a node; a buy that says "into this account" and gathers by itself when its
+taking is in a block.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since

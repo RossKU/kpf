@@ -41,6 +41,8 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
                    dispute it within the dispute period). acct-mark, acct-split, acct-liq, acct-end likewise
   acct-pass        --account FILE --to KEY [--paid KAS]   the account to another key, at once, both signing
   acct-merge | acct-join   --account FILE --leg N --with N | --with FILE   two legs made one; two accounts made one
+  acct-gather      --account FILE --with FILE --shard FILE [--wait 60]   the two accounts joined and then every two
+                   legs of one market and way made one, a transaction each, by the user's own key (docs 15.25)
   acct-offer       --account FILE --price KAS | --unit-price KAS [--note-coins 5]   the account offered on the board
   offer-take | offer-off   --account FILE --offer FILE [--units N]   whoever pays takes it (or a part); its user ends it
   bid-open         --shard FILE --market M.json --way long|short --price KAS --units N --coins KAS (10 at the least)
@@ -662,6 +664,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         "acct-pass" => acmds::pass_cmd(&a),
         "acct-join" => acmds::join_cmd(&a),
         "acct-merge" => acmds::merge_cmd(&a),
+        "acct-gather" => acmds::gather_cmd(&a),
         "acct-split" => acmds::kind_cmd(&a, "acct-split"),
         "acct-mark" => acmds::kind_cmd(&a, "acct-mark"),
         "acct-token-out" => acmds::kind_cmd(&a, "acct-token-out"),

@@ -1901,6 +1901,117 @@ pub fn join_cmd(a: &Args) -> R<()> {
     adone(a, "acct-join", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Shard(shard)], &["KpfTJoinC"])
 }
 
+/// The first two legs of an account that `acct-merge` makes one: futures legs of one market, scale, limit and way.
+fn legs_to_merge(x: &Account) -> Option<(usize, usize)> {
+    let n = x.legs.len();
+    (0..n).flat_map(|i| (i + 1..n).map(move |k| (i, k))).find(|(i, k)| x.merged(*i, *k, 0).is_ok())
+}
+
+/// The newest file of an account that a step wrote into its folder.
+fn newest_account(dir: &std::path::Path) -> R<String> {
+    let mut found: Vec<(std::time::SystemTime, String)> = std::fs::read_dir(dir)
+        .map_err(|x| format!("{}: {x}", dir.display()))?
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().ends_with("-covered-account.json"))
+        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path().display().to_string())))
+        .collect();
+    found.sort();
+    found.pop().map(|x| x.1).ok_or_else(|| format!("no account's file was written in {}", dir.display()))
+}
+
+/// `acct-gather` (docs 15.25): what a user holds in two accounts under one shard is brought into one, and the legs
+/// that can be are made one: `acct-join` of `--account` and `--with` under `--shard`, then `acct-merge` of every two
+/// futures legs of one market and way, a transaction each, by the user's own key (the funder): nobody else has a
+/// part in it. A join asks that the two accounts and the shard each stood a lateness, and it spends the shard: with
+/// `--submit` and a node the command tries again every five seconds for `--wait` seconds (60) until the join is
+/// taken, and waits for each transaction to be in a block before the next. Without them it builds the join and
+/// says what it would make one after it. `--scripts DIR`: the copies of the scripts as files.
+pub fn gather_cmd(a: &Args) -> R<()> {
+    a.only(&["account", "with", "shard", "scripts", "wait", "node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"])?;
+    let net = network(a)?;
+    let sent = a.has("submit") && a.has("node");
+    let wait = int_or(a, "wait", 60)?.max(0) as u64;
+    let out = out_dir(a, false);
+    let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa"]);
+    let copy = |b: &mut Args, name: &str| {
+        if let Some(dir) = a.get("scripts") {
+            let want = format!("-script-{name}.json");
+            if let Some(f) = std::fs::read_dir(dir).ok().and_then(|rd| rd.flatten().map(|en| en.path().display().to_string()).find(|f| f.ends_with(&want))) {
+                b.set("script", &f);
+            }
+        }
+    };
+    // (A step, tried again while the chain is not there yet: an object that did not stand a lateness, a
+    // transaction not in a block.)
+    let step = |what: &str, b: &Args, run: &dyn Fn(&Args) -> R<()>| -> R<()> {
+        let began = std::time::Instant::now();
+        loop {
+            match run(b) {
+                Ok(()) => return Ok(()),
+                Err(x) if sent && began.elapsed().as_secs() < wait => {
+                    println!("gather: {what} is not taken yet ({x}): again in five seconds");
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                }
+                Err(x) => return Err(format!("{what}: {x}")),
+            }
+        }
+    };
+    let mut b = base.clone();
+    b.set("account", a.need("account")?);
+    b.set("with", a.need("with")?);
+    b.set("shard", a.need("shard")?);
+    let jdir = out.join("join");
+    b.set("out-dir", &jdir.display().to_string());
+    copy(&mut b, "KpfTJoinC");
+    step("the join", &b, &join_cmd)?;
+    if !sent {
+        // (What the join would write, read from its own file: it is in no block, so nothing is built on it.)
+        let mut la = Args::default();
+        la.set("account", &newest_account(&jdir.join("dry-run"))?);
+        let mut none: N = None;
+        let AObj::Account(x) = aload(&la, "account", &mut none, net)?.obj else { return Err("the join wrote no account".into()) };
+        match legs_to_merge(&x) {
+            Some((i, k)) => println!("gather: then its legs {} and {} would be made one (acct-merge), and so on while two are of one market and way: with --submit and --node", i + 1, k + 1),
+            None => println!("gather: no two of its legs are of one market and way: nothing more is made one"),
+        }
+        return Ok(());
+    }
+    let mut at = newest_account(&jdir)?;
+    let mut made = 0;
+    loop {
+        let mut la = base.with_only(&["node", "network"]);
+        la.set("account", &at);
+        let mut node = connect(&la)?;
+        let began = std::time::Instant::now();
+        // (The account as the last step wrote it, once the node has it.)
+        let x = loop {
+            match aload(&la, "account", &mut node, net) {
+                Ok(l) => match l.obj {
+                    AObj::Account(x) if l.f.daa.is_some() => break x,
+                    _ if began.elapsed().as_secs() >= wait => return Err("gather: the account the last step wrote is in no block yet".into()),
+                    _ => {}
+                },
+                Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("gather: {x}")),
+                Err(_) => {}
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        };
+        let Some((i, k)) = legs_to_merge(&x) else { break };
+        made += 1;
+        let mut b = base.clone();
+        b.set("account", &at);
+        b.set("leg", &(i + 1).to_string());
+        b.set("with", &(k + 1).to_string());
+        let mdir = out.join(format!("merge-{made}"));
+        b.set("out-dir", &mdir.display().to_string());
+        copy(&mut b, "KpfTLegMerge");
+        step("a merge", &b, &merge_cmd)?;
+        at = newest_account(&mdir)?;
+    }
+    println!("gathered: one account, {made} pair(s) of legs made one; its file: {at}");
+    Ok(())
+}
+
 /// Prices as a statement gives them: `--prices 10,10.5`, one a leg (or a row), in KAS.
 fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
     let v = a.need("prices")?.split(',').map(|s| kas(s.trim())).collect::<R<Vec<i64>>>()?;
