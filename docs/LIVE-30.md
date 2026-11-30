@@ -1,4 +1,4 @@
-# Live run 30: what the tool's path does a second, as a sample (testnet-10, 1 December 2026)
+# Live run 30: what the tool's path does a second, as a sample (testnet-10, 30 November 2026)
 
 Driven by a subagent from `run/live30/` (not in the repository), with the release build of `e763e8e`, on run
 29's library (65 scripts, one copy each at its start), registry, market and shard. The founder's word on its

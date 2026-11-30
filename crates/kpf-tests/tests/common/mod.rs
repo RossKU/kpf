@@ -36,9 +36,11 @@ pub fn kpf_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("KPF root")
 }
 
-/// Source of `contracts/<rel>` (for example `probes/X1Pair.sil`).
+/// Source of `contracts/<rel>` (for example `probes/X1Pair.sil`). A script of the position family is given by its name
+/// alone (`KpfTOpen.sil`) and found in `legacy/positions/`.
 pub fn contract_source(rel: &str) -> String {
-    let path = kpf_root().join("contracts").join(rel);
+    let named = rel.strip_suffix(".sil").filter(|n| !n.contains('/'));
+    let path = kpf_root().join("contracts").join(named.map_or_else(|| rel.to_string(), kpf_protocol::thin_artifacts::source_path));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).replace("\r\n", "\n")
 }
 

@@ -2,8 +2,8 @@
 
   python tools/check-sil-comments.py [--base REF] [--all] [FILE ...]
 
-Without files: every script of the account family (the position family's 26 are legacy), or with
-`--all` those too. For each file:
+Without files: every script of `contracts/` (the account family), or with `--all` the position
+family's 26 in `contracts/legacy/positions/` too. For each file:
   - rule 7: the code lines (everything but full-line comments and blank lines) are those of the
     file at `--base` (default HEAD), byte for byte;
   - rule 1: no full-line comment is wider than 80 columns;
@@ -18,10 +18,7 @@ import re
 import subprocess
 import sys
 
-POSITIONS = set("""KpfTAdd KpfTBoth KpfTClose KpfTSettle KpfTLate KpfTDispute KpfTProve KpfTLiq
-KpfTLiqSettle KpfTCure KpfTLiqDispute KpfTLiqProve KpfTExit KpfTExitEnd KpfTExitRefute KpfTMatch
-KpfTCancel KpfTMerge KpfTNovate KpfTPlace KpfTOpen KpfTJoin KpfTTurn KpfTFold KpfTLeave
-KpfTReplace""".split())
+POSITIONS_DIR = "contracts/legacy/positions/"
 HEADER_MAX = 34
 HISTORY = re.compile(r"\b[Rr]eview\b|\b(19|20)\d\d\b|\b[Rr]ound \d|\blive run\b|\b[A-Z]{1,2}\d{1,3}[a-z]?\b(?!\])")
 # Words that look like an id and are not one.
@@ -37,8 +34,12 @@ def code_of(text):
 
 
 def base_text(ref, path):
-    r = subprocess.run(["git", "show", f"{ref}:{path}"], capture_output=True)
-    return r.stdout.decode("utf-8") if r.returncode == 0 else None
+    # A position-family script is also looked for where it was before it moved there.
+    for p in (path, path.replace(POSITIONS_DIR, "contracts/")):
+        r = subprocess.run(["git", "show", f"{ref}:{p}"], capture_output=True)
+        if r.returncode == 0:
+            return r.stdout.decode("utf-8")
+    return None
 
 
 def check(path, ref):
@@ -98,7 +99,9 @@ def main():
     quiet = "--quiet" in args
     files = [a for a in args if not a.startswith("--")]
     if not files:
-        files = [f for f in sorted(glob.glob("contracts/*.sil")) if everything or os.path.basename(f)[:-4] not in POSITIONS]
+        files = sorted(glob.glob("contracts/*.sil"))
+        if everything:
+            files += sorted(glob.glob(POSITIONS_DIR + "*.sil"))
     bad = 0
     for f in files:
         errors, warnings = check(f, ref)

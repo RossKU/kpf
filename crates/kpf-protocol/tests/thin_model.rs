@@ -20,8 +20,8 @@ fn the_manifest_and_the_checksums_agree_with_the_sources() {
     assert_eq!(pinned::artifact_texts().len(), m.contracts.len());
     for (name, text) in pinned::artifact_texts() {
         let c = &m.contracts[*name];
-        let src = std::fs::read_to_string(contracts().join(format!("{name}.sil"))).unwrap().replace("\r\n", "\n");
-        assert_eq!(c.source_sha256, sha(src.as_bytes()), "contracts/{name}.sil changed: regenerate the artifacts");
+        let src = std::fs::read_to_string(contracts().join(pinned::source_path(name))).unwrap().replace("\r\n", "\n");
+        assert_eq!(c.source_sha256, sha(src.as_bytes()), "contracts/{} changed: regenerate the artifacts", pinned::source_path(name));
         assert_eq!(c.artifact_sha256, sha(text.replace("\r\n", "\n").as_bytes()), "{name}");
     }
     let sums = std::fs::read_to_string(contracts().join("artifacts/SHA256SUMS")).unwrap();

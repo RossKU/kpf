@@ -1,4 +1,4 @@
-# Live run 29: what a note holds for its user, on a node; the tool's least of 5 KAS (testnet-10, 1 December 2026)
+# Live run 29: what a note holds for its user, on a node; the tool's least of 5 KAS (testnet-10, 30 November 2026)
 
 Driven by a subagent from `run/live29/` (not in the repository), with the release build of `929b46c`: a new
 library (65 scripts, one copy each at 6 KAS; the scripts' bytes changed), a registry of 8 anchors at the tool's

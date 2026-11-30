@@ -123,6 +123,15 @@ pub const COLLECTORS: [&str; 2] = ["KpfTSweep", "KpfTPay"];
 /// docs/ARCHITECTURE-CLEARING.md, 11). They are not in a library (review T18, W1; 29 November 2026): a build with
 /// the feature `legacy` writes them in its genesis as before, for that family's tests.
 pub const POSITIONS: [&str; 26] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace"];
+/// Where the source of a script is, under `contracts/`: the position family's are in `legacy/positions/`, the others
+/// beside `KpfSlot.sil`. (The artifacts are all in `contracts/artifacts/`.)
+pub fn source_path(name: &str) -> String {
+    if POSITIONS.contains(&name) {
+        format!("legacy/positions/{name}.sil")
+    } else {
+        format!("{name}.sil")
+    }
+}
 /// The scripts of a library, in the order its genesis writes them.
 #[cfg(not(feature = "legacy"))]
 pub const SCRIPTS: [&str; 66] = ["KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBid", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1"];

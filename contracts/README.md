@@ -1,7 +1,8 @@
 # Contracts
 
 The scripts of the thin family, in SilverScript. `artifacts/` holds what they compile to,
-`legacy/` the three families before, `probes/` scripts that only measure.
+`legacy/` the three families before, `legacy/positions/` the sources of the position family's
+26 scripts (their artifacts are in `artifacts/`), `probes/` scripts that only measure.
 
 Rebuild the artifacts after any change: `cargo run -p kpf-artifacts -- write`.
 
@@ -35,4 +36,5 @@ They apply to new and changed scripts. A change that only applies them is a comm
 Check a change: `python tools/check-sil-comments.py` (every script; or name the files).
 It holds a script to rules 1, 3, 5 and 7 and warns on rule 2.
 
-The position family's 26 scripts (`thin_artifacts::POSITIONS`) are legacy and are not rewritten.
+The position family's 26 scripts (`thin_artifacts::POSITIONS`) are in `legacy/positions/` and
+are not rewritten. `python tools/check-sil-comments.py --all` checks them too.

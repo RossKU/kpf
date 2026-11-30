@@ -225,7 +225,8 @@ contract KpfTShardEnd(int init_version) {
 
         // The requirement. It is at its upper level. It is the maintenance rate
         // and the tolerance of the net's worth, and the rate on the gross at
-        // its upper level of the gross's. What the dated rows are asked is added.
+        // its upper level of the gross's. What the dated rows are asked is
+        // added.
         // The rate on the gross is the maintenance rate less three times the
         // tolerance, halved. It is what a book that is set off keeps for the
         // time between one side's leaving and a call.

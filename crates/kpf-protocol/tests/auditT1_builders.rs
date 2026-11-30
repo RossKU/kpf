@@ -10219,7 +10219,7 @@ fn t1b_r51_the_time_of_a_shard_a_draw_is_held_to_and_writes() {
     }
     let mut readers = vec![];
     for name in kpf_protocol::thin_artifacts::SCRIPTS {
-        let src = std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).expect("the source");
+        let src = std::fs::read_to_string(format!("{}/../../contracts/{}", env!("CARGO_MANIFEST_DIR"), kpf_protocol::thin_artifacts::source_path(name))).expect("the source");
         let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         if ["mv.slice(85, 93)", "sm.slice(85, 93)", "m1.slice(85, 93)", "moving.slice(85, 93)", "iAt(mv, 85)", "iAt(sm, 85)"].iter().any(|n| code.contains(n)) {
             readers.push(name);
@@ -10817,7 +10817,7 @@ fn t1b_fixed_f78_no_script_reads_a_covered_accounts_time_as_coins() {
     assert!(acct_end(&w.lib, &stated, &w.script("KpfTAcctEnd"), SIDE_A, w.payer(&w.a, &f)).is_ok_and(|b| taken30(&b, &w.keys)), "it is ended");
     let mut readers = vec![];
     for name in kpf_protocol::thin_artifacts::SCRIPTS {
-        let src = std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).expect("the source");
+        let src = std::fs::read_to_string(format!("{}/../../contracts/{}", env!("CARGO_MANIFEST_DIR"), kpf_protocol::thin_artifacts::source_path(name))).expect("the source");
         let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         if ["mv.slice(121, 129)", "mv.slice(130, 138)", "iAt(mv, 121)", "iAt(mv, 130)"].iter().any(|n| code.contains(n)) && code.contains("171") {
             readers.push(name);
@@ -13297,7 +13297,7 @@ fn t1b_fixed_f96_a_note_of_the_rest_its_shard_does_not_owe_ends_no_draw_and_is_s
 fn t1b_fixed_f85_nothing_of_the_old_form_is_left_in_the_five_scripts() {
     let (mut notes, mut sixes, mut covered): (Vec<(String, String)>, Vec<&str>, Vec<&str>) = (vec![], vec![], vec![]);
     for name in kpf_protocol::thin_artifacts::SCRIPTS {
-        let src = std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).expect("the source");
+        let src = std::fs::read_to_string(format!("{}/../../contracts/{}", env!("CARGO_MANIFEST_DIR"), kpf_protocol::thin_artifacts::source_path(name))).expect("the source");
         let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         for part in code.split("i9(NOTE_TAG) + mv.slice(138, 171) + i9(").skip(1) {
             let tag = part.split(')').next().unwrap().to_string();
@@ -13317,7 +13317,7 @@ fn t1b_fixed_f85_nothing_of_the_old_form_is_left_in_the_five_scripts() {
     }
     assert!(notes.is_empty() && sixes.is_empty() && covered.is_empty(), "F85 is open: notes of the old form {notes:?}; kind 6 in {sixes:?}; 171 bytes in {covered:?}");
     for name in ["KpfTStepEnd", "KpfTStepLiq"] {
-        let src = std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let src = std::fs::read_to_string(format!("{}/../../contracts/{}", env!("CARGO_MANIFEST_DIR"), kpf_protocol::thin_artifacts::source_path(name))).unwrap();
         assert!(src.contains("require(mv.length == 138);"), "{name}");
     }
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -15105,7 +15105,7 @@ fn t1b_r60_the_note_of_a_mark_is_applied_whatever_the_books_hold_and_moves_no_eq
     // By the sources: who writes or opens a note of kind 13.
     let mut of_13 = vec![];
     for name in kpf_protocol::thin_artifacts::SCRIPTS {
-        let src = std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).expect("the source");
+        let src = std::fs::read_to_string(format!("{}/../../contracts/{}", env!("CARGO_MANIFEST_DIR"), kpf_protocol::thin_artifacts::source_path(name))).expect("the source");
         let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         if code.contains("i9(NOTE_TAG) + mv.slice(138, 171) + i9(13)") {
             of_13.push(name);
@@ -15831,7 +15831,7 @@ fn t1b_r67_no_script_but_the_vaults_payment_takes_an_input_whose_state_is_a_vaul
     let mut table: Vec<(String, Vec<String>)> = vec![];
     let (mut vault_openers, mut unknown, mut unheld) = (vec![], vec![], vec![]);
     for name in kpf_protocol::thin_artifacts::SCRIPTS {
-        let src = std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).expect("the source");
+        let src = std::fs::read_to_string(format!("{}/../../contracts/{}", env!("CARGO_MANIFEST_DIR"), kpf_protocol::thin_artifacts::source_path(name))).expect("the source");
         let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         // (Some scripts read the state into `st` first and compare that.)
         let by_st = code.contains("byte[32] st = byte[32](rs.slice(STATE_AT, STATE_AT + 32));");

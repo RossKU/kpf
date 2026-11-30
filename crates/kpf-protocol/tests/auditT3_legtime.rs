@@ -1835,7 +1835,9 @@ fn t3r2_a_script_that_carries_the_32_bytes_unopened_cannot_tell_the_old_form() {
     // No contract outside the eight hashes rows (the sources, as they are in the tree).
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts");
     let mut opens = vec![];
-    for e in std::fs::read_dir(&dir).expect("the contracts") {
+    // (The position family's sources are in a folder of their own.)
+    let files = std::fs::read_dir(&dir).expect("the contracts").chain(std::fs::read_dir(dir.join("legacy/positions")).expect("the position family's"));
+    for e in files {
         let p = e.unwrap().path();
         if p.extension().is_some_and(|x| x == "sil") {
             let src = std::fs::read_to_string(&p).unwrap();

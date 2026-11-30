@@ -2316,7 +2316,8 @@ that family's tests are of that build (`cargo test -p kpf-protocol --features le
 `thin_builders`, `thin_proof` and `auditT1_cli` whole, and 62 tests of `auditT1_builders`, `committee_cli` and
 `auditT18_option_entry` one by one). Its sources and artifacts stay pinned and read by the audit of every entry
 (`auditT1_tests`), in either build. Its source files are not moved yet (`thin.rs` holds types both families
-use): that is the last phase's.
+use): that is the last phase's. The 26 `.sil` sources moved on 30 November 2026, to `contracts/legacy/positions/`;
+their artifacts stay in `contracts/artifacts/`.
 
 What follows of it:
 
@@ -2489,7 +2490,7 @@ phase's); a busy hour of the feed, where a reach of 50 may dispute a right state
 Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a dispute keeps to land (it took
 4 s in live run 26).
 
-### 15.19 A holding fee, said by the leg (30 November 2026; built; an entry, a leaving, an offer and a buy on a node in live run 28, to the sompi; a bid's fill, a merge and a call's step on no node)
+### 15.19 A holding fee, said by the leg (29 November 2026; built; an entry, a leaving, an offer and a buy on a node in live run 28, to the sompi; a bid's fill, a merge and a call's step on no node)
 
 **Why.** A futures leg of a covered account has no last day, and nothing is asked for holding it. Its user and its
 shard's owner both sign its entry (`KpfTEnterS`), so no owner carries a leg it did not take; but once it is in,
@@ -2730,7 +2731,7 @@ lateness (10 s; 15.10): the tool's path does about the lesser of accounts / 10 s
 A command alone takes 4.3 to 4.6 s on the driver's machine. Not measured: 0.3 x copies above one copy; more
 than eight at one moment; minutes on end.
 
-### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of 1 December: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; a leaving, an offer and a late statement on a node in live run 29; a mark and a point nobody answers on no node)
+### 15.21 What an output under an id holds, and the chain's room (30 November 2026; the founder's decision of that day: about 5 KAS, as long as nothing more is consumed; the tool's side and the scripts' built; a leaving, an offer and a late statement on a node in live run 29; a mark and a point nobody answers on no node)
 
 **The wall.** An output under a covenant id weighs 4 x 10^12 over its value in sompi (a plain one 10^12), of a
 block's 500,000, less what the inputs give back (KIP-9). It is the chain's price of a small output that stays.
@@ -2766,7 +2767,7 @@ tens of KAS; the scripts allow less.
 | a day's note, a price's note | 0.2; 1 | stays; its writer's |
 | an anchor, a shard's carrier, a copy of a script | 1; 1; what the genesis gave (10) | never leave |
 
-**Decided (the founder, 1 December 2026)**: the least rises to about 5 KAS, as long as nothing more is
+**Decided (the founder, 30 November 2026)**: the least rises to about 5 KAS, as long as nothing more is
 consumed than today. A user parks it and has it back.
 
 **Whose a note's 0.2 KAS is, read again in the scripts.** It is nobody's loss today. Whoever
@@ -2775,7 +2776,7 @@ says, and the account's coins pay none of it: in live run 28 an account of 30 KA
 note of 0.230169), and whoever applies the note has it. It is an Executor's own coins, out for a round or two.
 A note that held 5 KAS in the same form would be 5 KAS for whoever applies it first, put there by somebody else.
 
-**The form: what a note holds for its user, in the statement's bond** (built, 1 December 2026; fourteen
+**The form: what a note holds for its user, in the statement's bond** (built, 30 November 2026; fourteen
 scripts).
 
 1. **The statement.** A statement of the user's own that writes a note (kind 8, legs leave; kind 13, a leg
@@ -2860,7 +2861,7 @@ four coins of 3 KAS weighed 16,945, from two of some 15 KAS 4,050).
 | of tokens that leave (14) | the user's statement | spent by `KpfTVaultPay`, which pays nobody: off the board's path |
 | of what is owed (15), of the rest | | no key in the note; off the board's path |
 
-**By the tool alone, in any library** (built, 1 December 2026; `--small` writes what the scripts allow):
+**By the tool alone, in any library** (built, 30 November 2026; `--small` writes what the scripts allow):
 
 - an offer's note holds 5 KAS where none is said (`--note-coins`);
 - a bid is opened holding 10 KAS at the least; the part of an account that is taken and what is left of it
@@ -2875,7 +2876,7 @@ Not changed: a library's copies hold 10 KAS where none is said (4,000 a use; `li
 **Another way, for the offer alone**: no note; the price said in a mark on the account, as an entry marks it.
 One output less in an offer and in a taking. A larger change of `KpfTOffer`; not chosen.
 
-### 15.22 Who meets whom at a copy, and what a user sends (1 December 2026; on paper, a first writing; read by no reviewer; nothing built)
+### 15.22 Who meets whom at a copy, and what a user sends (30 November 2026; on paper, a first writing; read by no reviewer; nothing built)
 
 **Why.** Two parties trade and nobody else has a part in it; yet their transaction is refused because of a
 third pair's. The founder's words: with only two parties to it, why do the copies collide so; and would it not
@@ -3016,7 +3017,7 @@ a coin first, every time. A plain send whose change is small weighs a quarter of
 **Not done.** Any of it. No reviewer read this. The sizes of (c)'s transactions are not counted. Whether
 SilverScript writes the two opcodes and the tool the sighash is not tried.
 
-### 15.23 What leverage the form bears (1 December 2026; asked by the founder: a hundred times, and where the wall is; a model, no script)
+### 15.23 What leverage the form bears (30 November 2026; asked by the founder: a hundred times, and where the wall is; a model, no script)
 
 **It is the terms', not a script's.** What an account is asked at its entry is the maintenance rate and the
 tolerance of what its legs are worth (17.4): a hundred times is terms of 0.75 % and 0.25 %, where every run
@@ -4938,7 +4939,7 @@ The level a call is due at does not move. (A form that asks the more of today's 
 larger sides' lower levels leaves a one-sided book at 7.75 %, for some 70 bytes in each of the two scripts;
 `KpfTEnterS` has no place of its stack to spare for it.)
 
-**Decided in the last phase (1 December 2026; the founder's word was to go on to the goal without asking, and
+**Decided in the last phase (30 November 2026; the founder's word was to go on to the goal without asking, and
 the number is the author's): 3.13 %.** A leaving that leaves a shard below its lower level is a hole, and a
 rate that narrows it leaves it. The upper rate on the gross is the larger of the rate on the gross and a
 tolerance (what it was) and half of the rate on the gross and the lower rate on the net together

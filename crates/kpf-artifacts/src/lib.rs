@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use kpf_protocol::artifacts::{template_hash_of, KobConsts};
 use kpf_protocol::state::{Lock, Market, Open, Pair, Pending, KIND_LIQ, LONG};
+use kpf_protocol::thin_artifacts::source_path;
 use kpf_protocol::tx::pubkey_of;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -485,7 +486,7 @@ const DAY_SUF_LEN: usize = 103;
 
 fn generate_thin(r: &Path) -> Vec<(String, String)> {
     let names = ["KpfSlot", "KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCStep1", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBid", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfNote", "KpfFeePool"];
-    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join(format!("contracts/{n}.sil")))).collect();
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let code = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.clone();
     let (lib, state) = ([0x4c_u8; 32], [0x5a_u8; 32]);
     let slot_with = |l: [u8; 32], h: [u8; 32]| compile("KpfSlot", &srcs[0], &[ArtifactValue::Bytes(l.to_vec()), ArtifactValue::Bytes(h.to_vec())]);
@@ -558,7 +559,7 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
         contracts.insert(
             n.to_string(),
             json!({
-                "source": format!("contracts/{n}.sil"), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
                 "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
                 "script_len": code(&arts[i]).len(),
             }),
@@ -575,7 +576,7 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
     let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
     let mut sums = String::new();
     for (i, n) in names.iter().enumerate() {
-        sums.push_str(&format!("{}  {n}.sil\n", sha256_hex(srcs[i].as_bytes())));
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
     }
     for (i, n) in names.iter().enumerate() {
         sums.push_str(&format!("{}  artifacts/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
