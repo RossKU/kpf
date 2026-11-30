@@ -2875,6 +2875,101 @@ Not changed: a library's copies hold 10 KAS where none is said (4,000 a use; `li
 **Another way, for the offer alone**: no note; the price said in a mark on the account, as an entry marks it.
 One output less in an offer and in a taking. A larger change of `KpfTOffer`; not chosen.
 
+### 15.22 Who meets whom at a copy, and what a user sends (1 December 2026; on paper, a first writing; read by no reviewer; nothing built)
+
+**Why.** Two parties trade and nobody else has a part in it; yet their transaction is refused because of a
+third pair's. The founder's words: with only two parties to it, why do the copies collide so; and would it not
+be cleaner that a user puts on the chain what it wants and an Executor carries it, trying as often as it takes,
+as KOB does. What holds, read in the scripts and measured in live run 30:
+
+- **What is shared.** An object (`KpfSlot`) is held to one thing: an input under the library's id names it. That
+  input is a copy of the operation's script, an output, and an output turns once a block. The copies of one
+  library serve every market and every shard under it (an account's legs are of several markets: a library a
+  market would part what is one margin). An object's birth spends an anchor of the registry, an output too: 8 in
+  run 29's registry. No input is read without being spent; what `KpfTCite` reads without spending is a past
+  transaction, shown by the chain's commitment (5 kB), and data cannot run.
+- **What a collision costs today.** Commands that start together and take one copy: one is accepted each 3.0 to
+  3.4 s (0.3 a second a copy), the tool's round of connecting, reading the node, building and sending; a copy
+  turns ten times a second. Eight accounts over eight copies: 19 of 21 at the first try. Picked by chance, k
+  commands over N copies leave N(1 - (1 - 1/N)^k) of them alone: nine in ten where N is five times k.
+- **What bounds a user more than the copies.** One account moves at will once in a lateness (15.10: 100 DAA in
+  every run, 10 s), so that a step and a call's step land between two; and a command takes 4.3 to 4.6 s on the
+  driver's machine before the node has it (2.1 to 2.3 s in run 28), most of it the process's start, its
+  connection and its reading.
+- **The chain's room** is the wall behind all of them: an offer and its taking are 20,033 of a block's 500,000
+  of compute mass, 250 trades a second for every board together at ten blocks a second. The founder holds that
+  to be fair ("200 at 10 BPS, 2,000 at 100"; the room a block at 100 is the chain's to say).
+
+**Three things that can be done, the least first.**
+
+**(a) More copies, and a tool that tries again fast. No script changes.** A copy costs what the genesis gave
+each (6 KAS), is written by anyone (`lib-copy`) and stays. With N at five times the commands of one moment a
+command in ten tries again; with fifty times, one in a hundred. What a second try costs is the tool's, not the
+chain's: a process that stays (one connection, the copies and the account already read) sends again in the next
+block, 0.1 to 0.3 s, where a command started anew takes 3. So: (1) a way to run the board's commands in a
+process that stays, and the loop's rounds through one connection (each opens its own today); (2) the pick among the
+copies no waiting transaction spends, built (15.20); (3) a refusal as an orphan tried again as a collision is
+(run 30); (4) `lib-status` saying how many copies of each script a block's commands would need. This is
+statistics, not a cure: two strangers still meet now and then, and whoever writes the copies pays for all.
+
+**(b) A copy of one's own.** A copy that says a key, and serves only a transaction that spends a plain coin of
+that key (no signature more: the coin's own, of the whole transaction). Strangers never meet at it. What it
+asks: the key is in the script's state, so a copy's script is no longer the same bytes for all; `KpfTCopy`
+writes the copy of a key from a copy of none; **every script that serves users is changed** (the same lines in
+each, 60 or so of 65), and the three that hold `KpfTCite` to its bytes (`KpfTTake`, `KpfTStepPrice`,
+`KpfTShardPrice`: `CITE_SPK`) keep `KpfTCite` of no key. A user of five operations holds five copies, 30 KAS,
+back when it ends them (an end of a copy is new too: today nothing takes a copy away). Not looked at further
+here: an anchor of one's own (three scripts read an anchor), and a check by the script's hash against a root in
+`KpfSlot` in place of the id (a plain output of the user's as the copy: 224 bytes of proof an operation, and the
+committee's fee has nowhere to gather, an output of 0.002 KAS being ten blocks heavy).
+
+**(c) The user says what it wants; an Executor carries it (KOB's form).** A KOB order is an output its maker
+alone writes and anyone fills: the maker's transaction spends nothing shared and meets nobody. Here the user's
+thing is an account, an object, and nothing changes it but a transaction with a copy in it. So the user sends
+no such transaction: it signs what it wants as data, and whoever carries it builds the transaction, picks the
+copy, and tries again.
+
+- *What is signed* (`checkMsgSig`, as the committee's prices are): the operation and its terms (a sale of the
+  account at no less than a price; a hand-over to a key; a statement of a leaving), the hash of the account's
+  state as it stands (its time is in it, and every operation moves it: what is signed serves once), the least
+  the user is paid or the most it pays, the carrier's fee, and **a coin of the user's, by its outpoint**.
+- *How it ends.* A script cannot hold "no later than" (N5). The coin named is spent by the carrying transaction
+  (the script reads the input's outpoint: `OpOutpointTxId`, `OpOutpointIndex`, in the node's sources; no script
+  of ours uses them yet), signed by the user ahead for its own input and one output (`SIGHASH_SINGLE |
+  ANYONECANPAY`: in the node's sources; not used by the tool yet). The user takes its word back by spending that
+  coin itself, a plain transaction that meets nobody; its tool does so when the word's time is over. The coin
+  holds the carrier's fee and what the operation asks of the user (an offer's note, a statement's bond).
+- *Where it is said.* In the payload of a plain transaction of the user's (public, read by every Executor; no
+  script reads a payload), or handed to an Executor directly. The first is the founder's "on the chain".
+- *A buyer's word holds coins*: it is the bid (`KpfTBid`), which is filled by anyone that brings an account
+  within its terms; but its birth spends an anchor. A bid born of the bidder's own coins alone is the question
+  of a plain output held to a script by its bytes, and of what tells a true one from one written by anybody
+  (the reason an anchor is asked: N23). Open.
+- *What the carrier may do with it.* Carry it late, or not: the user's price is a limit, the word ends by the
+  coin. Take what lies between a seller's least and a buyer's most: to be said (the carrier's, as a solver's;
+  or the maker's, as KOB rounds). Ten Executors race for one word: the race is the collision, and it is theirs.
+- *What stays.* The user's own transaction, as today, for whoever has no Executor or trusts none: nothing is
+  taken away. One account still moves at will once in a lateness. A merge of two legs, a join of two accounts
+  the user's alone can be words too: what was said on 22 November (an Executor brings them together, unsigned)
+  in the form the account allows (signed ahead, carried by anyone).
+- *What it costs.* One entry more in each script a word reaches (`KpfTOffer`, `KpfTPass`, `KpfTChange`,
+  `KpfTLegMerge`, `KpfTJoinC` at the first), a signature counted (1,000 of compute mass each, of an offer's
+  9,531), a plain transaction ahead where the word is said on the chain, and an Executor alive. A new library.
+
+**What is proposed.** (a) at once: it is the tool's, it changes no script, and whatever follows needs it (an
+Executor that carries is a process that stays, over many copies). (c) is the form to design in full: it is what
+changes what a user does, from "send, be refused, send again" to "sign once". (b) is not to be built as things
+stand: it touches every script for what (a) gives in numbers and (c) gives the user anyway; it is written here
+so that it is not thought of again as new. The founder's word on (b) is asked.
+
+**Beside, found by the same run.** The wait of an account at will is the shard's lateness, one number for a
+statement's time and for this: whether the wait can be a number of its own, shorter (a step needs a block or
+three to land, not a hundred), is to be read in the scripts before (c) is written. `acct-enter` sends its payer
+a coin first, every time. A plain send whose change is small weighs a quarter of a block.
+
+**Not done.** Any of it. No reviewer read this. The sizes of (c)'s transactions are not counted. Whether
+SilverScript writes the two opcodes and the tool the sighash is not tried.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
