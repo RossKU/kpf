@@ -93,3 +93,6 @@ the eight copies of `KpfTPass` were two to it and the four of `KpfTOffer` one. "
 floor. After the correction (15 more copies of `KpfTAddC` written by one `lib-copy --count 15`, two
 transactions; 16 live): four additions at one moment, twice: 8 of 8 at the first try. Before it, the same four
 over the same sixteen: 2 of 4.
+
+**A process that stays** (`kpf shell`, docs 15.22; 4 transactions): the same four additions, a line each: 2.41,
+1.49, 1.50 and 1.49 s from the line to the node's acceptance.

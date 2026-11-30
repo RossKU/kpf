@@ -2986,6 +2986,12 @@ moment twice: eight of eight at the first try, 3.5 to 6.0 s from start to accept
 counted as met at the first try was counted with this fault** (their drivers ran on Windows): nine copies and
 eight copies were three and two to the pick, and their numbers are a floor, not the form's.
 
+*Built of (a), the third step: a process that stays* (`kpf shell`): the tool's commands, a line each from the
+standard input, in one process, the node's connection kept from line to line (one left idle is asked the network
+again before it is taken). On a node: four additions, a line each, 2.4 s the first (it connects) and 1.5 s each
+after, from the line to the node's acceptance, where a command alone took 3.5 to 6.0 s. What is left of the 1.5 s
+is what a command reads at the node, a question after another over a far connection; not looked into further.
+
 **One leg only, as a choice at an account's opening** (asked the same day): not as a kind of account (a second
 kind is the position family again, and whoever wants a second leg later opens anew). The scripts that count
 every leg (`KpfTCStep` 7,413 bytes, `KpfTCRow` 8,061, `KpfTCEnd` 5,871) get a form for one leg, taken where the

@@ -215,8 +215,69 @@ fn gcd(a: i128, b: i128) -> i128 {
     }
 }
 
+/// The words of one line of `shell`: blanks part them, and a pair of double quotes holds blanks (a path with one).
+pub fn words(line: &str) -> Result<Vec<String>, String> {
+    let (mut out, mut cur, mut open, mut any) = (Vec::new(), String::new(), false, false);
+    for c in line.chars() {
+        match c {
+            '"' => {
+                open = !open;
+                any = true;
+            }
+            c if c.is_whitespace() && !open => {
+                if any {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            c => {
+                cur.push(c);
+                any = true;
+            }
+        }
+    }
+    if open {
+        return Err("a double quote is not closed".into());
+    }
+    if any {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+/// A line's words with those every line is given (`with`): each option of `with`, its values with it, that the line
+/// does not say itself.
+pub fn given(line: &[String], with: &[String]) -> Vec<String> {
+    let name = |w: &str| w.strip_prefix("--").map(|n| n.split('=').next().unwrap_or(n).to_string());
+    let said: Vec<String> = line.iter().filter_map(|w| name(w)).collect();
+    let mut out = line.to_vec();
+    let mut keep = false;
+    for w in with {
+        if let Some(n) = name(w) {
+            keep = !said.contains(&n);
+        }
+        if keep {
+            out.push(w.clone());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_line_of_a_shell_is_parted_into_words_and_given_what_it_does_not_say() {
+        let w = |s: &str| super::words(s).unwrap();
+        assert_eq!(w("  acct-add --account \"a b/c.json\"  --amount 0.3 "), ["acct-add", "--account", "a b/c.json", "--amount", "0.3"]);
+        assert_eq!(w("x \"\" y"), ["x", "", "y"]);
+        assert!(w("").is_empty());
+        assert!(super::words("x \"y").is_err());
+        let with = w("--node ws://h:1 --network testnet-10 --submit --out-dir d");
+        assert_eq!(super::given(&w("daa"), &with), w("daa --node ws://h:1 --network testnet-10 --submit --out-dir d"));
+        assert_eq!(super::given(&w("buy --out-dir e --node=ws://k:2"), &with), w("buy --out-dir e --node=ws://k:2 --network testnet-10 --submit"));
+        assert_eq!(super::given(&w("daa"), &[]), w("daa"));
+    }
+
     use super::*;
 
     fn p(v: &[&str]) -> Result<Args, String> {

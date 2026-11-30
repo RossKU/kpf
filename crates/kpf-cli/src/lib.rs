@@ -439,6 +439,11 @@ Node (needs --node)
   daa     --node URL                                 the node's network and current DAA score
   verify  --tx TX.json                               re-verify a built transaction offline
   submit  --tx TX.json --node URL                    send a built transaction (verified locally first)
+  shell   [WORDS...]                                 this tool's commands, a line each from the standard input, in
+                                                     one process: the node's connection is kept between them (a
+                                                     command alone spends most of its seconds starting and
+                                                     connecting; docs 15.22). WORDS are given to every line that does
+                                                     not say them; `with WORDS...` changes them; `exit` ends it
 
 Units: prices, rates and KAS amounts are decimal KAS (or <n>s for exact sompi); sizes are decimal whole tokens of the
 market's scale (or <n>s for base units). Object files are written by every builder (--out-dir, default ./kpf-out).
@@ -450,6 +455,9 @@ market's scale (or <n>s for base units). Object files are written by every build
 const AGAIN: [&str; 13] = ["buy", "sell", "acct-offer", "offer-take", "offer-off", "bid-open", "bid-fill", "bid-off", "acct-pass", "acct-merge", "acct-add", "lib-copy", "fee-sweep"];
 
 pub fn run(argv: &[String]) -> Result<(), String> {
+    if argv.first().is_some_and(|c| c == "shell") {
+        return shell(&argv[1..]);
+    }
     let a = Args::parse(argv)?;
     // (A copy of a script is one output, spent once a block, and two commands that look at one moment may take
     // the same one. A command that found its copy at the node finds another: three times at the most. One given
@@ -471,6 +479,48 @@ pub fn run(argv: &[String]) -> Result<(), String> {
             r => return r,
         }
     }
+}
+
+/// `shell [WORDS...]` (docs 15.22 (a)): this tool's commands, a line each from the standard input, in one process.
+/// What a command alone spends before the node has its transaction is mostly the process's start and its
+/// connection; here the process stays and the connection is kept from one line to the next. WORDS are given to
+/// every line that does not say them (`--node URL --network testnet-10 --submit`); a line `with WORDS...` changes
+/// them, a line `exit` ends it, a line that begins with `#` is not read. After each line: `== ok` or `== error:`
+/// with its seconds. A line that fails ends nothing.
+fn shell(first: &[String]) -> Result<(), String> {
+    use std::io::{BufRead, Write};
+    let mut with: Vec<String> = first.to_vec();
+    for line in std::io::stdin().lock().lines() {
+        let line = line.map_err(|x| format!("the standard input: {x}"))?;
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let said = match args::words(t) {
+            Ok(w) if !w.is_empty() => w,
+            Ok(_) => continue,
+            Err(x) => {
+                println!("== error: {x}");
+                continue;
+            }
+        };
+        let began = std::time::Instant::now();
+        let r = match said[0].as_str() {
+            "exit" | "quit" => break,
+            "shell" => Err("a shell runs no shell".to_string()),
+            "with" => {
+                with = said[1..].to_vec();
+                Ok(())
+            }
+            _ => run(&args::given(&said, &with)),
+        };
+        match r {
+            Ok(()) => println!("== ok ({:.2} s)", began.elapsed().as_secs_f64()),
+            Err(x) => println!("== error ({:.2} s): {x}", began.elapsed().as_secs_f64()),
+        }
+        let _ = std::io::stdout().flush();
+    }
+    Ok(())
 }
 
 fn run_one(a: &Args) -> Result<(), String> {

@@ -89,8 +89,13 @@ pub(crate) fn connect(a: &Args) -> R<Option<Node<WsTransport>>> {
         None => Ok(None),
         Some(url) => {
             // (The connection this process already checked and used a moment ago is taken again: docs 15.22 (a).)
-            if let Some(t) = WsTransport::kept(url) {
-                return Ok(Some(Node::new(t)));
+            // One left idle (a shell between two lines) is asked the network again: an answer, and it is taken.
+            if let Some((t, fresh)) = WsTransport::kept(url) {
+                let mut n = Node::new(t);
+                if fresh || n.check_network().is_ok() {
+                    return Ok(Some(n));
+                }
+                WsTransport::forget();
             }
             let mut n = Node::new(WsTransport::connect(url)?);
             n.check_network()?;

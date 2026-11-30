@@ -118,17 +118,23 @@ impl WsTransport {
         Ok(WsTransport { s: Rc::new(RefCell::new(Socket { ws, next: 1, answered: None })), url: url.to_string() })
     }
 
-    /// The connection to this URL that was kept, where it answered within `KEPT_FOR` and has not failed.
-    pub fn kept(url: &str) -> Option<WsTransport> {
+    /// The connection to this URL that was kept and has not failed, and whether it answered within `KEPT_FOR`
+    /// (where it did not, whoever takes it asks the node something first: `Node::check_network`).
+    pub fn kept(url: &str) -> Option<(WsTransport, bool)> {
         KEPT.with(|k| {
             let mut k = k.borrow_mut();
-            let live = k.as_ref().is_some_and(|(u, s)| u == url.trim() && s.borrow().answered.is_some_and(|t| t.elapsed() < KEPT_FOR));
-            if !live {
+            let age = k.as_ref().filter(|(u, _)| u == url.trim()).and_then(|(_, s)| s.borrow().answered.map(|t| t.elapsed()));
+            let Some(age) = age else {
                 *k = None;
                 return None;
-            }
-            k.as_ref().map(|(u, s)| WsTransport { s: s.clone(), url: u.clone() })
+            };
+            k.as_ref().map(|(u, s)| (WsTransport { s: s.clone(), url: u.clone() }, age < KEPT_FOR))
         })
+    }
+
+    /// Lets go of the kept connection.
+    pub fn forget() {
+        KEPT.with(|k| *k.borrow_mut() = None);
     }
 
     /// Keeps this connection for whoever connects to its URL next in this thread. Call it only after
