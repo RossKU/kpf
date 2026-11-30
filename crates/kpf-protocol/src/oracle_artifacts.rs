@@ -11,12 +11,12 @@ use silverscript_abi::SilAbiArtifact;
 use crate::artifacts::Template;
 use crate::oracle::{OConsts, OKit};
 
-const MANIFEST_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/oracle/manifest.json");
-const BOND_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/oracle/KpfBond.json");
-const STAKE_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/oracle/KpfStake.json");
-const PENDING_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/oracle/KpfPendingO.json");
-const PAIR_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/oracle/KpfPairO.json");
-const OPEN_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/oracle/KpfOpenO.json");
+const MANIFEST_JSON: &str = include_str!("../../../contracts/legacy/artifacts/oracle/manifest.json");
+const BOND_JSON: &str = include_str!("../../../contracts/legacy/artifacts/oracle/KpfBond.json");
+const STAKE_JSON: &str = include_str!("../../../contracts/legacy/artifacts/oracle/KpfStake.json");
+const PENDING_JSON: &str = include_str!("../../../contracts/legacy/artifacts/oracle/KpfPendingO.json");
+const PAIR_JSON: &str = include_str!("../../../contracts/legacy/artifacts/oracle/KpfPairO.json");
+const OPEN_JSON: &str = include_str!("../../../contracts/legacy/artifacts/oracle/KpfOpenO.json");
 
 /// The five artifacts by name, as embedded text (for digest checks).
 pub fn artifact_texts() -> [(&'static str, &'static str); 5] {

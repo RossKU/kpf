@@ -13,6 +13,11 @@ use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
 const KAS1: i64 = 100_000_000;
+/// What a copy of a script holds in these libraries, and the coin that pays their genesis. (1 December 2026: the
+/// build with `legacy` writes 94 scripts, the 68 and the position family's 26: two copies of each at 15 KAS weigh
+/// 501,260 of a block's 500,000 of storage mass. 16 KAS a copy in that build; the default build's 68 as before.)
+const LIB_COPY: u64 = if cfg!(feature = "legacy") { 16 } else { 15 } * KAS1 as u64;
+const LIB_COIN: i64 = if cfg!(feature = "legacy") { 3_400 } else { 3_000 };
 
 // ---------------------------------------------------------------- E: the codec
 
@@ -278,11 +283,11 @@ fn world() -> World {
     for k in [&a, &b, &w, &f] {
         keys.add_keypair(*k);
     }
-    let funds = vec![fund(xk(&f), 200, 3_000)];
+    let funds = vec![fund(xk(&f), 200, LIB_COIN)];
     // (Round 51: 11 KAS a copy; at 10 the genesis of a library of 63 scripts in two copies is above the storage mass of a block.)
     // (Round 66: 13 KAS a copy; at 11 the genesis of a library of 70 scripts in two copies weighs 509,043.)
     // (17.8j, B3: 15 KAS a copy; at 13 the genesis of a library of 82 scripts in two copies weighs 504,472.)
-    let (g, lib) = lib_genesis(2, 15 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
+    let (g, lib) = lib_genesis(2, LIB_COPY, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = signed("library genesis", &g, &keys);
     let scripts = lib_scripts(&gs.tx, 6_000);
     let mut x = samples::position().x;
@@ -5837,10 +5842,10 @@ fn nw_of(copies: usize) -> NW {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
-    let funds = vec![fund(xk(&f), 200, 3_000)];
+    let funds = vec![fund(xk(&f), 200, LIB_COIN)];
     // (Round 51: 11 KAS a copy; at 10 the genesis of a library of 63 scripts in two copies is above the storage mass of a block.)
     // (17.8j, B3: 15 KAS a copy, as the library above.)
-    let (g, lib) = lib_genesis(copies, 15 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
+    let (g, lib) = lib_genesis(copies, LIB_COPY, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     NW { a, b, w, f, members, keys, rid, markets, table, lib, scripts: lib_scripts(&gs.tx, 6_000), genesis: gs.tx.clone(), chain: RefCell::new(vec![]) }
 }

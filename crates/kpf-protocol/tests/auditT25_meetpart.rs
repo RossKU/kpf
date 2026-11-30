@@ -262,7 +262,9 @@ impl Xs {
 }
 
 fn sil(name: &str) -> String {
-    std::fs::read_to_string(format!("{}/../../contracts/{name}.sil", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    // (The position family's sources are in `contracts/legacy/positions/`: the build with `legacy` reads them too.)
+    let at = |dir: &str| std::fs::read_to_string(format!("{}/../../contracts/{dir}{name}.sil", env!("CARGO_MANIFEST_DIR")));
+    at("").or_else(|_| at("legacy/positions/")).unwrap()
 }
 
 

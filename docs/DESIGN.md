@@ -576,7 +576,7 @@ owner at any later time (review 3, F1). What a covenant can do is tie the eviden
 
 Source: the design note `DESIGN-TWO-STEP.md` (cited `note §n`), with the resolutions below. Code:
 `contracts/legacy/KpfPair.sil` (`propose`), `contracts/legacy/KpfPending.sil`, `contracts/legacy/KpfOpen.sil` (`checkMarket`), library
-`crates/kpf-protocol/src/legacy/pending.rs`, `evidence.rs`.
+`crates/kpf-protocol/src/pending.rs`, `evidence.rs`.
 
 **What it replaces.** No evidence path settles in the evidence transaction. P5 (unilateral close) and P6
 (liquidation) become a **proposal**: `KpfPair.propose` (it replaces `onEvidence`) checks what the one-step entry
@@ -860,7 +860,7 @@ Source: the design note `DESIGN-ORACLE.md` (cited `O§n`), its book-backed part 
 (O§6), shaped as the first status of the shared bond template of `DESIGN-ORACLE-2.md` §7, with the resolutions and
 deviations below. Code: `contracts/legacy/KpfLock.sil`, `contracts/legacy/KpfPending.sil` (`guarantee`), `contracts/legacy/KpfPair.sil`
 (`propose` writes `visibleUntil` and the offer), `contracts/legacy/KpfOpen.sil` (`checkMarket`), library
-`crates/kpf-protocol/src/legacy/lock.rs`, `evidence.rs` (`guarantee`, `dispute`, `release`), command line `kpf guarantee`,
+`crates/kpf-protocol/src/lock.rs`, `evidence.rs` (`guarantee`, `dispute`, `release`), command line `kpf guarantee`,
 `dispute`, `release`, `watch`, `quote`.
 
 **What it is.** A pending claim (4.5d: a close or a liquidation, proposed with a bond) may be settled at once, without

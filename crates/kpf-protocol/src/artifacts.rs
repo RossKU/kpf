@@ -16,18 +16,18 @@ use silverscript_abi::SilAbiArtifact;
 
 use crate::error::{Error, Result};
 
-const MANIFEST_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/manifest.json");
-const PAIR_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/KpfPair.json");
-const OPEN_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/KpfOpen.json");
-const PENDING_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/KpfPending.json");
-const LOCK_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/KpfLock.json");
+const MANIFEST_JSON: &str = include_str!("../../../contracts/legacy/artifacts/manifest.json");
+const PAIR_JSON: &str = include_str!("../../../contracts/legacy/artifacts/KpfPair.json");
+const OPEN_JSON: &str = include_str!("../../../contracts/legacy/artifacts/KpfOpen.json");
+const PENDING_JSON: &str = include_str!("../../../contracts/legacy/artifacts/KpfPending.json");
+const LOCK_JSON: &str = include_str!("../../../contracts/legacy/artifacts/KpfLock.json");
 // KOB's published artifacts (the read-only checkout `vendor/kob`, never copied): the evidence orders and the reference
 // KCC-20 token program. Their ABIs build the signature scripts of the KOB and token inputs of an evidence transaction;
 // their templates decode live orders. `tests/pinned.rs` pins their digests and checks the template hashes against the
 // constants `KpfPair` was built with.
-const KOB_ASK_JSON: &str = include_str!("../../../../vendor/kob/contracts/artifacts/KobAsk.json");
-const KOB_BID_JSON: &str = include_str!("../../../../vendor/kob/contracts/artifacts/KobBid.json");
-const KCC20_JSON: &str = include_str!("../../../../vendor/kob/contracts/artifacts/KCC20Ref.json");
+const KOB_ASK_JSON: &str = include_str!("../../../vendor/kob/contracts/artifacts/KobAsk.json");
+const KOB_BID_JSON: &str = include_str!("../../../vendor/kob/contracts/artifacts/KobBid.json");
+const KCC20_JSON: &str = include_str!("../../../vendor/kob/contracts/artifacts/KCC20Ref.json");
 
 /// KOB's `KobAsk` artifact as embedded, as text (for digest checks).
 pub fn kob_ask_artifact_text() -> &'static str {

@@ -1,11 +1,10 @@
 //! The `kpf` command line (testnet-10 research prototype). See `docs/TESTNET.md`.
 
 pub mod args;
-pub mod legacy;
-pub use legacy::ccmds;
-pub use legacy::cmds;
-pub use legacy::evcmds;
-pub use legacy::ocmds;
+pub mod ccmds;
+pub mod cmds;
+pub mod evcmds;
+pub mod ocmds;
 pub mod files;
 pub mod keys;
 pub mod node;

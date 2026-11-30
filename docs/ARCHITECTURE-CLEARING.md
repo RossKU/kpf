@@ -2296,7 +2296,7 @@ legs; an ended leg's order over 240 cases by 6 orders, called and not; 20,000 pa
 | Z1 | Low | `KpfTBid.fill` paid the coins an account's state says, whatever its output held | `fill` and `part` hold the account's input to its coins |
 | Z2 | Medium (the tool) | `buy`/`sell --account` stopped at the best bid where it did not take the account: a bid of 0.4 KAS at a better price blocked the way out | the bid is passed over for the next |
 | Z3 | Low | `open` writes bids no `fill` can meet (a price above the market's limit; numbers beyond what is counted) | `bid-open` refuses them; the script is as it was (a bid is its funder's coins, which `off` returns) |
-| Z4 | Low | the rule's "a lateness old" is counted from where the account's output landed: an account that landed before the day, with two legs that gained and a shard short of coins, waits until it is landed again | **open**: an addition to the account lands it again (not run) |
+| Z4 | Low | the rule's "a lateness old" is counted from where the account's output landed: an account that landed before the day, with two legs that gained and a shard short of coins, waits until it is landed again | **run** (T27, `t27_z4_...` of `auditT27_open.rs`): an addition to the account (`KpfTAddC`) lands it again; a lateness after the day the two legs leave at the engine, in either order, for what the plain account gets and the 2 KAS added |
 | Z5 | Medium (the tool) | `exec-accounts` took "the one shard in the folder": another's shard under the registry stopped every round | the loop is told its shard (`--shard`, required) and uses that shard's file as the folder has it |
 | Z6 | Low | `buy` to open bounded the price a unit and not what is paid for an account's coins | `--pay-max`; with none, no more coins than the units are worth at the limit |
 
@@ -2316,7 +2316,14 @@ that family's tests are of that build (`cargo test -p kpf-protocol --features le
 `thin_builders`, `thin_proof` and `auditT1_cli` whole, and 62 tests of `auditT1_builders`, `committee_cli` and
 `auditT18_option_entry` one by one). Its sources and artifacts stay pinned and read by the audit of every entry
 (`auditT1_tests`), in either build. Its source files are not moved yet (`thin.rs` holds types both families
-use): that is the last phase's. The 26 `.sil` sources moved on 30 November 2026, to `contracts/legacy/positions/`;
+use): that is the last phase's. (1 December 2026: the Rust of the three earlier families, which the folders
+`src/legacy/` of the two crates held and the crate roots named again, is at the crate roots: the default build
+uses every module of it but `sim`, which alone stays in `kpf-protocol/src/legacy/`, of the build with `legacy`.
+A move of files: no test changed its answer in either build. The build with `legacy` was found with 55 tests
+failing, and had been since the library grew past 64 scripts: 52 for their libraries (that build's 94 scripts in
+two copies at 15 KAS a copy weigh 501,260 of a block's 500,000 of storage mass: 16 KAS a copy in that build's
+tests), two for the path of the sources that moved to `contracts/legacy/positions/`, one that counted one of the
+four outputs the signing spreads a change over. The tests' own numbers: no script and no builder changed.) The 26 `.sil` sources moved on 30 November 2026, to `contracts/legacy/positions/`;
 their artifacts stay in `contracts/artifacts/`.
 
 What follows of it:
@@ -2400,7 +2407,7 @@ tests of them are turned round by the author).
 | A6 | Medium | the feed wrote a middle of a venue at zero and a venue that was right; a feed that stopped left its price standing; a step had no limit | the feed writes nothing where a venue says no number or two are 3 % apart; `--price-age`; `--bond-max` |
 | A7 | Low | a price file read empty ended the round | the price is read once; the feed puts its files in place whole |
 | A8 | Medium | the coin a funder sent itself was looked for as its largest: with two coins alike it was never seen | the first coin is the freshest |
-| A9 | Low | four tests that are not of the position family run only in the build with `legacy` (`lib_check`, `registry_check`, two of `sign_apart`) | **open**: to be written over an account |
+| A9 | Low | four tests that are not of the position family run only in the build with `legacy` (`lib_check`, `registry_check`, two of `sign_apart`) | **written** (T27, five tests of `auditT27_open.rs`, of either build): over an account, a shard and a hand-over. Not the middle part of the test of F19: it needs a transaction with a coin of each machine, and none of the three has one |
 | A10 | Low | the chart page drew a file's text as markup, and read a folder of any site | text alone; a folder of its own site; the library held to its hash |
 
 A second round, by another reviewer, over the fixes and the loop's watch (below): nothing high; four medium, all
@@ -5499,7 +5506,7 @@ row opened). What was found, all low:
 | L3 | the model's rates wrapped (or panicked) at terms beyond 64 bits, where a script's same steps fail | counted without wrapping |
 | L4 | a shard opened with a tolerance below nothing has its upper level below its lower: only its owner is hurt, no account enters one by the builders | `shard-open` refuses terms the rules do not mean (a tolerance below nothing, a maintenance rate below three tolerances or above the whole, a fee outside the maintenance rate less the tolerance) |
 | L5 | `acct-call-step` asked the node for the script of one leg for every account | only where the account has one |
-| L6 | 15.21's kinds 9 and 10 by a test of their own, and the loop over a leaving at the command line, are still not written | open |
+| L6 | 15.21's kinds 9 and 10 by a test of their own, and the loop over a leaving at the command line, are still not written | written (T27): a test a kind (`auditT27_open.rs`) and the loop (`auditT27_cli.rs`). Found by it (T27-1, low): the loop's `notes` act applied no note without a node, its script being one of several and looked up in no folder; `shard-note` takes `--scripts DIR` and the loop passes it on |
 
 The reviewer's tests are `auditT23_rate`, `auditT23_step1` and `auditT23_notes` (16: the ten appliers each pay
 the note's key what it is paid and the 5 KAS, to the sompi, called or not; a call's step ends a standing leaving

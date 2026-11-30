@@ -17,7 +17,7 @@ use kpf_protocol::state::LONG;
 use kpf_protocol::thin::{Account, Pointed, Stated};
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
-use kpf_protocol::legacy::kob::TokenState;
+use kpf_protocol::kob::TokenState;
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 use std::cell::RefCell;
 

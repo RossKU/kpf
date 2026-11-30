@@ -4,7 +4,10 @@
 //! command line (`kpf-cli`) and the engine tests (`kpf-tests`).
 //!
 //! The family being built is the thin one: [`thin`] (the model of its objects) and [`thin_artifacts`] (its pinned
-//! scripts, `contracts/artifacts/`). Everything below is the three earlier families, in [`legacy`].
+//! scripts, `contracts/artifacts/`). The modules below that are not `thin*` are the committee (live: the prices every script
+//! reads), the shared types of positions and accounts (`state`, `cross`, `cmarket`, `kob`, ...) and the builders of the three
+//! earlier families, which the command line still drives. The one nobody uses is `sim`, in `legacy/` and built only with
+//! the feature `legacy`.
 //!
 //! - [`artifacts`]: the pinned compiled contracts (`contracts/legacy/artifacts/`), templates, template hashes.
 //! - [`state`]: state structs and codecs of `KpfPair`, `KpfOpen`, `KpfPending` and `KpfLock`, validation against the contracts' bounds.
@@ -40,35 +43,37 @@
 //! GTC and TWAP/DCA-interval orders at a fixed quote (IOC/FOK only in a market whose evidence life L is below 600); see `docs/TESTNET.md` for what is not.
 //!
 
+#[cfg(feature = "legacy")]
 pub mod legacy;
-pub use legacy::artifacts;
-pub use legacy::bond;
-pub use legacy::build;
-pub use legacy::cmarket;
-pub use legacy::committee;
-pub use legacy::committee_artifacts;
-pub use legacy::committee_build;
-pub use legacy::cross;
-pub use legacy::evidence;
-pub use legacy::fixtures;
-pub use legacy::judge;
-pub use legacy::kob;
-pub use legacy::lock;
-pub use legacy::oracle;
-pub use legacy::oracle_artifacts;
-pub use legacy::oracle_build;
-pub use legacy::payoff;
-pub use legacy::pending;
+#[cfg(feature = "legacy")]
 pub use legacy::sim;
-pub use legacy::state;
 pub mod aobj;
+pub mod artifacts;
+pub mod bond;
 pub mod books;
+pub mod build;
 pub mod cite;
+pub mod cmarket;
+pub mod committee;
+pub mod committee_artifacts;
+pub mod committee_build;
 pub mod covered;
+pub mod cross;
 pub mod crow;
 pub mod error;
+pub mod evidence;
+pub mod fixtures;
+pub mod judge;
+pub mod kob;
+pub mod lock;
 pub mod network;
+pub mod oracle;
+pub mod oracle_artifacts;
+pub mod oracle_build;
+pub mod payoff;
+pub mod pending;
 pub mod reserve;
+pub mod state;
 pub mod thin;
 pub mod thin_artifacts;
 pub mod thin_build;

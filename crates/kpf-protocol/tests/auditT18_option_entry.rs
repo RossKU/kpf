@@ -749,7 +749,8 @@ fn t18_w1_a_positions_payment_and_an_undone_entrys_premium_meet_at_one_place() {
     assert!(v.is_ok(), "W1 is closed: the transaction of the two is refused: {:?}", v.errors());
     assert_eq!(paid_to(&sg, &owner) as i64, pb, "W1 is open: the owner is paid {pb} for a claim that gives it {pb} and a premium of 20 KAS");
     let apart = (st_alone.tx.outputs[st.change.unwrap()].value + off_alone.tx.outputs[off.change.unwrap()].value) as i64 - 2_000 * KAS1;
-    let together = sg.tx.outputs[6].value as i64 + 3 * 40 * KAS1 - 1_000 * KAS1;
+    // (The four outputs of the builder's key, whatever each holds: the signing spreads the change over them.)
+    let together = sg.tx.outputs[6..10].iter().map(|o| o.value as i64).sum::<i64>() - 1_000 * KAS1;
     println!("W1: the owner has {pb} of {}; whoever built the transaction is {} sompi better off than by the two apart", pb + 20 * KAS1, together - apart);
     assert!(together - apart > 19 * KAS1, "W1 is open: the builder has the premium: {together} against {apart}");
 }

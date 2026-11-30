@@ -12,16 +12,16 @@ use silverscript_abi::SilAbiArtifact;
 use crate::artifacts::Template;
 use crate::cmarket::{CConsts, CKit};
 
-const MANIFEST_JSON: &str = include_str!("../../../../contracts/artifacts/committee/manifest.json");
-const EPOCH_TABLE_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfEpochTable.json");
-const EXIT_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfExit.json");
-const COMMITTEE_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfCommittee.json");
-const PENDING_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfPendingC.json");
-const PAIR_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfPairC.json");
-const OPEN_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfOpenC.json");
-const CHARGE_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfCharge.json");
-const PENDX_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfPendingX.json");
-const CROSS_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfCrossC.json");
+const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/committee/manifest.json");
+const EPOCH_TABLE_JSON: &str = include_str!("../../../contracts/artifacts/committee/KpfEpochTable.json");
+const EXIT_JSON: &str = include_str!("../../../contracts/artifacts/committee/KpfExit.json");
+const COMMITTEE_JSON: &str = include_str!("../../../contracts/artifacts/committee/KpfCommittee.json");
+const PENDING_JSON: &str = include_str!("../../../contracts/legacy/artifacts/committee/KpfPendingC.json");
+const PAIR_JSON: &str = include_str!("../../../contracts/legacy/artifacts/committee/KpfPairC.json");
+const OPEN_JSON: &str = include_str!("../../../contracts/legacy/artifacts/committee/KpfOpenC.json");
+const CHARGE_JSON: &str = include_str!("../../../contracts/artifacts/committee/KpfCharge.json");
+const PENDX_JSON: &str = include_str!("../../../contracts/legacy/artifacts/committee/KpfPendingX.json");
+const CROSS_JSON: &str = include_str!("../../../contracts/legacy/artifacts/committee/KpfCrossC.json");
 
 /// The four scripts of the committee itself: the committee, its epoch table, a stake on its way out, and the charge that a
 /// member signed a false price. Their sources are in `contracts/committee/` (`thin_artifacts::source_path`) and their

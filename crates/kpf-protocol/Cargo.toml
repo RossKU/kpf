@@ -287,3 +287,7 @@ path = "tests/auditT24_meet.rs"
 [[test]]
 name = "auditT25_meetpart"
 path = "tests/auditT25_meetpart.rs"
+
+[[test]]
+name = "auditT27_open"
+path = "tests/auditT27_open.rs"

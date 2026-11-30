@@ -19,7 +19,9 @@ const T0: i64 = 6_500;
 // (17.8j, B3: 14 KAS with a library of 81 scripts. A genesis writes a copy of every script in one transaction, and an
 // output weighs more the less it holds: 13 KAS a copy did for 80.)
 // (15 KAS a copy with a library of 88 scripts: at 14 the genesis of two copies is above a block's storage mass.)
-const FLOOR: i64 = 15 * KAS1;
+/// (1 December 2026: 16 KAS in the build with `legacy`, whose library of 94 scripts in two copies is above a block's
+/// storage mass at 15 KAS a copy.)
+const FLOOR: i64 = if cfg!(feature = "legacy") { 16 } else { 15 } * KAS1;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -100,7 +102,11 @@ fn world() -> World {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
     // (17.8j, A2: a library of 78 scripts: a third coin.)
-    let funds = vec![fund(xk(&f), 200), fund(xk(&f), 202), fund(xk(&f), 203)];
+    let mut funds = vec![fund(xk(&f), 200), fund(xk(&f), 202), fund(xk(&f), 203)];
+    // (The build with `legacy`: 94 scripts in two copies at 16 KAS are over three coins.)
+    if cfg!(feature = "legacy") {
+        funds.push(fund(xk(&f), 204));
+    }
     let (g, lib) = lib_genesis_for(2, FLOOR as u64, Some(rid.as_bytes()), Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = signed("library genesis with a fee pool", &g, &keys);
     assert_eq!(lib_check(&gs.tx).unwrap(), lib);

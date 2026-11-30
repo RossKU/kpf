@@ -4,25 +4,8 @@
 //! contracts under `contracts/legacy/`, but for the committee's own four (`committee_artifacts::COMMITTEE`), which are in
 //! `contracts/committee/`. They work and are tested; the family being built is the thin one
 //! (`contracts/*.sil`, `docs/DESIGN-COMMITTEE.md` 8a), which uses the committee's committee and epoch table until it has its
-//! own. The crate root re-exports every module here under its old path.
+//! own. Every module of those families that the default build uses (the committee's, `cross`, `state`, the builders the
+//! command line drives) is at the crate root; what is here is built only with the feature `legacy`, and the crate root
+//! re-exports it under its old path.
 
-pub mod artifacts;
-pub mod bond;
-pub mod build;
-pub mod cmarket;
-pub mod committee;
-pub mod committee_artifacts;
-pub mod committee_build;
-pub mod cross;
-pub mod evidence;
-pub mod fixtures;
-pub mod judge;
-pub mod kob;
-pub mod lock;
-pub mod oracle;
-pub mod oracle_artifacts;
-pub mod oracle_build;
-pub mod payoff;
-pub mod pending;
 pub mod sim;
-pub mod state;

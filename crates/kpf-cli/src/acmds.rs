@@ -683,6 +683,10 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             AObj::Left(_) | AObj::Stepped { .. } | AObj::Rest(_) | AObj::Claim(_) | AObj::Mark(_) | AObj::Owed(_) | AObj::Unentered(_) if wanted.contains(&"notes") && !noted => {
                 b.set("shard", shard_file);
                 b.set("note", path);
+                // (The note's script is one of several: the command finds it in the folder itself. T27, 1.)
+                if let Some(dir) = a.get("scripts") {
+                    b.set("scripts", dir);
+                }
                 let r = shard_note_cmd(&b);
                 noted = r.is_ok();
                 ("shard-note", r)
@@ -2812,7 +2816,7 @@ pub fn shard_draw_cmd(a: &Args) -> R<()> {
 /// did not enter, or what a user is owed (a note of the rest, or a claim on a called shard: the shard pays it, as
 /// far as it holds; a claim once no row has a unit and the funder's coin landed at the time of the claims).
 pub fn shard_note_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "note", "script", "void"])?;
+    only(a, &["shard", "note", "script", "scripts", "void"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
@@ -2837,11 +2841,11 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
         let holds = nl.f.amount as i64;
         let (name, b, next) = if kpf_protocol::thin::option_of(leg).is_some() {
             let bk = books_of(a, "shard", &shard)?;
-            let s = script_of(a, &l.lib, "KpfTLeftVoidD", &mut node, net)?;
+            let s = script_in(a, &l.lib, "KpfTLeftVoidD", &mut node, net)?;
             let b = tb::left_void_d(&l.lib, &live, &bk, &alive(&nl, note.clone(), false)?, &note, nhash, tag, young, k, &s, payer).map_err(e)?;
             ("KpfTLeftVoidD", b, shard.voided_d(&bk, &note, holds).unwrap_or(shard))
         } else {
-            let s = script_of(a, &l.lib, "KpfTLeftVoid", &mut node, net)?;
+            let s = script_in(a, &l.lib, "KpfTLeftVoid", &mut node, net)?;
             let b = match nl.obj.clone() {
                 AObj::Unentered(u) => tb::unentered_void(&l.lib, &live, &alive(&nl, u, false)?, &s, payer),
                 _ => tb::left_void_c(&l.lib, &live, &alive(&nl, note.clone(), false)?, tag, young, k, &s, payer),
@@ -2871,26 +2875,26 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
             match (called, dated(&note.legs)) {
                 (false, false) => {
                     let name = tb::left_script_on(&shard, note.legs.len());
-                    let (b, next, rest) = tb::left_apply(&l.lib, &live, &n, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    let (b, next, rest) = tb::left_apply(&l.lib, &live, &n, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
                     objs.extend(rest.map(AObj::Rest));
                     (name, b, next)
                 }
                 (false, true) => {
                     let name = if one { "KpfTLeftD" } else { "KpfTLeftAllD" };
-                    let (b, next, after, rest) = tb::left_apply_d(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    let (b, next, after, rest) = tb::left_apply_d(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
                     books = Some(after);
                     objs.extend(rest.map(AObj::Rest));
                     (name, b, next)
                 }
                 (true, false) => {
                     let name = tb::left_script_on(&shard, note.legs.len());
-                    let (b, next, claim) = tb::left_apply_c(&l.lib, &live, &n, tag, young, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    let (b, next, claim) = tb::left_apply_c(&l.lib, &live, &n, tag, young, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
                     objs.extend(claim.map(AObj::Claim));
                     (name, b, next)
                 }
                 (true, true) => {
                     let name = if one { "KpfTLeftDC" } else { "KpfTLeftAllDC" };
-                    let (b, next, after, claim) = tb::left_apply_dc(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, tag, young, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    let (b, next, after, claim) = tb::left_apply_dc(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, tag, young, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
                     books = Some(after);
                     objs.extend(claim.map(AObj::Claim));
                     (name, b, next)
@@ -2898,12 +2902,12 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
             }
         }
         AObj::Rest(note) if called => {
-            let (b, next, paid) = tb::claim_pay(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
+            let (b, next, paid) = tb::claim_pay(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
             println!("the called shard pays {} KAS of the note of the rest", fmt_kas(paid as i128));
             ("KpfTCallPay", b, next)
         }
         AObj::Rest(note) => {
-            let (b, next, rest) = tb::rest_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTRest", &mut node, net)?, payer).map_err(e)?;
+            let (b, next, rest) = tb::rest_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTRest", &mut node, net)?, payer).map_err(e)?;
             objs.extend(rest.map(AObj::Rest));
             ("KpfTRest", b, next)
         }
@@ -2911,7 +2915,7 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
             if let Some(t) = shard.claims_time() {
                 println!("a called shard pays its claims from the time {t}, once no row of it has a unit: the funder's first coin landed at or after it");
             }
-            let (b, next, paid, left) = tb::claim_pay_c(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
+            let (b, next, paid, left) = tb::claim_pay_c(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
             println!("the called shard pays {} KAS of the claim{}", fmt_kas(paid as i128), if left.is_some() { ": it is not whole, and goes on" } else { ": it is whole" });
             objs.extend(left.map(AObj::Claim));
             ("KpfTCallPay", b, next)
@@ -2920,7 +2924,7 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
         // or owed: a claim under a call.)
         AObj::Mark(note) => {
             let name = tb::mark_script_on(&shard);
-            let s = script_of(a, &l.lib, name, &mut node, net)?;
+            let s = script_in(a, &l.lib, name, &mut node, net)?;
             let n = alive(&nl, note, false)?;
             if called {
                 let (b, next, claim) = tb::mark_apply_c(&l.lib, &live, &n, &s, payer).map_err(e)?;
@@ -2934,21 +2938,21 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
         }
         // (What was paid of what an account owed: the shard holds it.)
         AObj::Owed(note) => {
-            let (b, next) = tb::owed_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, "KpfTOwed", &mut node, net)?, payer).map_err(e)?;
+            let (b, next) = tb::owed_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTOwed", &mut node, net)?, payer).map_err(e)?;
             ("KpfTOwed", b, next)
         }
         // (The note that a leg did not enter: the leg is taken out of the books at its entry, and nothing is paid.)
         AObj::Unentered(note) if dated(&[note.leg]) => {
             let (bk, n) = (books_of(a, "shard", &shard)?, alive(&nl, note, false)?);
             let name = if called { "KpfTLeftDC" } else { "KpfTLeftD" };
-            let s = script_of(a, &l.lib, name, &mut node, net)?;
+            let s = script_in(a, &l.lib, name, &mut node, net)?;
             let (b, next, after) = if called { tb::unentered_apply_dc(&l.lib, &live, &bk, &n, &s, payer) } else { tb::unentered_apply_d(&l.lib, &live, &bk, &n, &s, payer) }.map_err(e)?;
             books = Some(after);
             (name, b, next)
         }
         AObj::Unentered(note) => {
             let name = tb::left_script_on(&shard, 1);
-            let (b, next) = tb::unentered_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_of(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+            let (b, next) = tb::unentered_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
             (name, b, next)
         }
         other => return Err(format!("--note is a {}, not a note to a shard", other.kind())),
@@ -2963,6 +2967,21 @@ pub fn shard_note_cmd(a: &Args) -> R<()> {
     }
     objs.insert(0, AObj::Shard(next));
     adone_with(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &objs, &[name], books.as_ref())
+}
+
+/// A command's script where the command has one of several (a note's, by its kind and the shard's form): the file
+/// `--script`, the copy of that name in the folder `--scripts DIR` (as a genesis writes them: with no node there
+/// is no other way to it), or the copy found at the node. Review T27, 1.
+fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<tb::LibScript> {
+    if let (None, Some(dir)) = (a.get("script"), a.get("scripts")) {
+        let want = format!("-script-{name}.json");
+        if let Some(f) = std::fs::read_dir(dir).ok().and_then(|rd| rd.flatten().map(|en| en.path().display().to_string()).find(|f| f.ends_with(&want))) {
+            let mut b = a.clone();
+            b.set("script", &f);
+            return script_of(&b, lib, name, node, net);
+        }
+    }
+    script_of(a, lib, name, node, net)
 }
 
 /// `shard-call`: anyone (the funder, who has the terms' fee where the call is applied) states that the shard
