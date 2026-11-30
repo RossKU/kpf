@@ -3051,65 +3051,118 @@ chose it. Unlimited it is not: one over four tolerances.
 **Not done**: a model with a price that jumps (the ticks are even); the terms' bounds are not refused by the
 tool (a shard opened with a maintenance rate below three tolerances has a rate on the gross of nothing).
 
-### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; on paper; read by no reviewer; nothing built)
+### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; on paper, the second writing, after one reviewer read the first; nothing built)
 
 **Why.** The founder's words: an order is put on the chain and whoever is on the other side picks it up at its
 limit; can that not happen by itself; what KOB's basic experience has should be covered. What there is: an
 offer (15.13: an account with its price, taken by whoever pays it) and a bid (15.14: coins that wait for an
 account, filled by an account's user). Each rests and is picked up by an act of the other side. **Two that rest
-and cross stay as they are**: an offer's taking asks the taker's signature (N11), a bid's fill the user's.
+and cross stay as they are**: an offer's taking asks the taker's signature, a bid's fill the user's.
 
 **The form: `KpfTMeet`, a script of its own** (the 67th; the bid's script is 4,808 bytes and an entry more
-would be carried by every fill).
+would be carried by every fill). Two entries.
 
-- `meet(who, ageb, slotLen, terms, leg, moving, b, ask, f)`: **nobody signs; anyone sends it.** The account is
-  at `who[0]`, the bid at `who[1]`, the offer's note at `who[2]`. Everything a fill asks of the account and of
-  the bid (the account of one futures leg, of the bid's terms, market, way and limit; no more units than the bid
-  still takes; its coins a unit within the bid's most; the leg's fee within the bid's; an input that landed at
-  or after the account's time) and everything a taking asks of the note (it is this account's as it stands, of
-  its user's key, at the price `ask`).
-- **The two signatures it stands for are there already.** The bid is its bidder's leave to be handed an account
-  of those terms for those coins (a fill asks no signature of the bidder: 15.14). The note is the user's leave
-  to hand the account to whoever pays `ask` (the user signed the offer). N11's reason for the taker's signature
-  (an account handed to a key nobody has) is answered as in a fill: the key is of whoever put coins behind it.
-- **What is paid.** `pay` is what the bid pays for this account by its own rule (the account's coins and what
-  the leg is worth at the bid's price, less its entry and its fee). It crosses where `pay >= ask`.
-  - the account's user: `ask` and what the note held, as a taking pays;
-  - whoever sends: what is between, no more than the terms' least fee of a keeper (what a step pays);
-  - the bidder: the rest of what is between stays in the bid (or is paid back with it where the bid ends).
-  So a user is paid what it asked, a bidder pays no more than it bid, and nobody is paid for a wide book: what a
-  sender can have is a keeper's fee, and where the two limits meet exactly it has nothing, and the two users'
-  own tools send it (each has its fill by it).
-- **Written**: the account with the bidder's key and its time set (a fill's); the bid with the units and the
-  coins less, or nothing where it has none left (a fill's); the note spent.
-- **Whole accounts in this first form.** A part of an offered account into a bid (`part` of both) is the same
-  with the numbers of a part: after the first form is reviewed.
-- **Where it waits.** It is made at will: after an offer is written the account's time is a lateness ahead, and
-  a meeting lands after it (15.10). An order rests that long before it can be met by a bid that was there.
+**`meet(who, ageb, slotLen, terms, leg, moving, b, ask, f)`: nobody signs; anyone sends it.**
 
-**Who sends.** `kpf meet` by hand; `exec-accounts --do meet` in the loop (the book it reads is `book`'s: the
-offers and the bids of a market at the node; the pair it takes is the lowest ask against the highest bid that
-pays it; one transaction a pair); a user's own process that stays (`kpf shell`) for its own orders. No sender
-is trusted with anything: the script holds every amount and every key.
+- *The three objects.* The account at `who[0]`, the bid at `who[1]`, the offer's note at `who[2]`: three
+  inputs, no two the same, all three under the account's id (a bid is written under the anchor's id, a note
+  under its account's: the registry's). **Three inputs under that id and two outputs**: the account and the
+  bid. Every other script that spends one of the three asks another count (an offer one and two, a taking two
+  and one, a fill two and two, a part two and three, `off` one and none, a bid's opening one and two), so none
+  runs beside it, and a fourth object under the id is refused by the count.
+- *Of the account and the bid, every line of a fill* (`KpfTBid.fill`): the account as it stands, of one
+  futures leg; the bid's state of its eight fields; the leg of the bid's terms, market, scale, limit and way;
+  `size <= left`; the price above nothing and within the leg's limit; the account's output holding its coins;
+  `pay`, what the bid pays by its own rule (the coins, and what the leg is worth at the bid's price less at its
+  entry, less the leg's fee to `upto`); the leg's fee within `fmax`; the coins within `cmax` a unit; `pay` at
+  least `floor` a unit, at least a note's least, and at most what the bid holds less a note's least; an input
+  `f` that landed at or after the account's time.
+- *Of the note, every line of a taking* (`KpfTOffer.take`): it is the note of this account's state as it
+  stands, of its user's key, at the price `ask`; `ask` is a note's least or more.
+- *It crosses*: `ask <= pay`.
+- *What is paid, and where.* `fee` is the least of: the terms' least fee of a keeper (nothing where that reads
+  below nothing), a note's least, and `pay - ask`; **and nothing where the bid's key is the note's key** (a
+  wash is met, and nobody is paid for meeting a user with itself).
+  - the account's user: `ask` and what the note's output held, to its key, at the account's place from the end
+    (15.13, Y1);
+  - the bid: written again as a fill writes it, **always** (a fill ends no bid: with no unit left it stands
+    until its key takes it off), with `left - size` and holding at least what it held less `ask` and `fee`;
+  - whoever sends: no output of its own. It has what the transaction leaves, and the three lines above leave
+    it `fee` and no more.
+  So a user is paid what it asked, a bidder pays `ask` and at most a keeper's fee where it bid `pay`, and
+  what is between the two limits beyond that fee stays the bidder's.
+- *Written*: the account with the bidder's key, its time as a taking and a fill write it; the bid; the note
+  spent.
 
-**An order's end after its time (the second step; KOB's "good till").** A script holds no "no later than"
-(N5), and KOB's orders do not either: after an order's time anyone may clear it, and until somebody does it
-fills. The same here: an offer's note and a bid say a time; after it (an input that landed at or after it
-shows it) anyone spends the note, or the bid, back to its key, and is paid a keeper's fee out of it. A note's
-and a bid's state grow by the time: the offer's four entries, the bid's five, the tool and the indexer read
-them. Not in the first form.
+**`hit(...the same..., s)`: the user signs, and is paid what the bid pays.** A user whose account stands
+offered and who sees a bid above its price cannot take it by a fill (the note would stand, and a fill counts
+two inputs under the id): it would take its note off and then fill, and a sender's `meet` between the two
+pays it `ask`. `hit` is `meet` with the user's signature: the note is spent, the user is paid `pay` and what
+the note held, the bid is less by `pay`, and there is no fee.
+
+**The two leaves, as they are.** The note is the user's leave to hand the account to whoever pays `ask` (it
+signed the offer). The bid is its bidder's leave to pay for any account of its template, handed to the key it
+names; a bid's opening asks no signature, so that key is whatever its opener wrote, as in a fill today. An
+account handed to a key nobody holds keeps its leg in the shard's books (N11): a fill has that already, the
+coins behind it are the opener's, and a call steps any account. What is new is who chooses the bid: in a fill
+the user, in a meeting whoever sends. The user agreed to "whoever pays `ask`".
+
+**What a meeting is not.**
+
+- *No price or time priority.* Whoever sends takes any pair that crosses. Nobody is bound beyond its limit;
+  the bidder, not the user, has what is between (a venue gives it to whichever order came second; a script
+  cannot tell which did in a way a bidder cannot refresh).
+- *No wait of its own.* A taking, a fill and a meeting are at will: they ask an input that landed at or after
+  the account's time, and write as its time the later of what it was and the landing of the account's input
+  and a lateness. An account that stood a lateness is met in the next block. **A user takes its offer back
+  by `off` and by nothing else, and `off` races a meeting** as it races a taking today; with senders watching,
+  the race is lost more often.
+- *A note is of a state, not of an account* (Y6). An account whose state comes back (handed over and back with
+  its time unmoved) is offered again by its old note; an offer made again at another price where the account's
+  time does not move leaves two notes of one state. The tool takes the old note off before it offers again.
+- *Whole accounts.* A part of an offered account into a bid is the same with a part's numbers; its fee is to be
+  the account's fee by the units (a sender that cuts one account into many meetings is paid once in all).
+
+**Who sends, and what it must be able to read.** `kpf meet` by hand; `exec-accounts --do meet` in the loop
+(the lowest ask against the highest bid that pays it; one transaction a pair); a user's own process for its
+own orders (the user by `hit`; a bidder's process by `meet`, for a fee of its own coins back). **A sender
+builds the transaction from the account's terms, leg and moving part, and a note says only their hash**
+(15.13: "whoever offers gives the account's file with it"). So `acct-offer` writes them into the payload of
+its transaction (372 bytes; no script reads a payload), and whoever follows the chain's transactions has
+every offer; a bid's fields are in its opening's and its fills' signature scripts already. Until that is
+built "anyone" is whoever was given the file.
+
+**An order's end after its time (the second step; KOB's "good till"). To be written again before it is
+built**, with what the reviewer said: the tip of whoever clears is in the order's own state (as KOB's
+`refundTip`: nobody shows the terms beside a note) and is at most what the order holds less the least a
+payment is; a bid has a time already (`upto`, 15.19) and may need no ninth field; the time is soft (an order
+past it is met until somebody clears it: as in KOB, and to be said to users); a note's and a bid's state
+change, so a new library and what stands under the old one moved by hand; the proof (an input that landed at
+or after the time) is sound.
 
 **Not in "basic", and not here**: conditional orders (KOB's `Cond` and `Ifd` families).
 
-**What a reviewer should try**: a note of another account, or of this account as it was; a bid of another
-market, way, limit or terms; `ask` above `pay`; the user paid a sompi less; the sender paid more than a keeper's
-fee, or more than what is between; the bid written with more coins or units than the rule leaves; the account
-to another key than the bidder's; a meeting before the account's time; the same three objects under `fill` and
-`take` at once; an account of two legs; a called shard's account; a bid and a note of one user (a wash: allowed,
-it pays the fees).
+**Read by one reviewer on paper (the first writing): one High as written, eight Medium, three Low.**
 
-**Not done**: any of it. Sizes not counted (three objects, a copy and the sender's coin: some 6 to 7 kB by what
-a fill and a taking weigh).
+| | What | What was done |
+|---|---|---|
+| M1 (high as written) | the first writing ended a bid with no unit left "as a fill does": a fill ends none, and with no output of the bid its coins were the sender's | the bid is always written again |
+| M2 | the sender's fee was a sentence and no bound: copied from a fill's line, the sender had all that is between | `fee` and the bid's least, as above |
+| M3 | the counts, the three ids, the distinct places and half of a fill's lines were not said | said |
+| M4 | anyone met a user with itself and was paid for it | no fee where the two keys are one |
+| M5 | a user could not take a bid above its own offer without being met at its offer first; and what is between is the bidder's, which the first writing denied | `hit`; said as it is |
+| M6 | nobody but who has the account's file can build a meeting | the offer's payload; said |
+| M7 | "an order rests a lateness before it is met" was not so; two notes of one state | written as the scripts have it; the tool's `off` before an offer |
+| M8 | the second step: where the clearer's fee comes from, its bound, the soft time, the migration | to be written again |
+| M9 | a part's fee, farmed by cutting | pro rata, when parts are written |
+| M10 | "the key is of whoever put coins behind it": a bid's opener writes any key | said as it is |
+| M11, M12 | "each of the two has its fill by it": only the user has a fill; twins of an account are taken by one note | corrected; said |
+
+Not decided from reading, by the reviewer or the author: what a meeting weighs (to be counted at the engine
+before anything else is built on it); whether the node lets a meeting of a higher fee replace an `off` that
+waits; whether an input's DAA score is its accepting block's (a bid and an offer of one block).
+
+**Not done**: any of it.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
