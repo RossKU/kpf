@@ -3284,7 +3284,7 @@ wait of a join was not met.
 **Not done**: a join that waits (an account just bought; a shard that is busy); a buy that says "into this
 account" and gathers by itself when its taking is in a block.
 
-### 15.26 A price that two committees of three signed (30 November 2026; on paper, a first writing; read by no reviewer; nothing built)
+### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; nothing built)
 
 **Why.** A market names one committee, and that committee's quorum is its market's price: one that lies takes
 every account of its markets, and a third of its weight stops them (`DESIGN-COMMITTEE.md` 7). A committee has
@@ -3292,71 +3292,106 @@ fifteen members at the most (a node admits fifteen signature operations an input
 committee and a market of it. The founder's words: up to three committees chosen by themselves, matched at
 random an epoch; where one is stuck, the others go on with what the board needs.
 
-**What makes it small.** A price enters the library at one place: `KpfTNote.note` (and `KpfTDay.write` for a
-day's price) is spent beside a committee's epoch table spent by its `attest`, and writes the one note
-everything else reads: `blake2b(9, committee, market, time, price, spread)`. Whoever reads a price reads a
-note and holds its committee to the one its leg or its shard says. So a second way of writing a note is a
-second kind of committee, and nothing that reads one changes.
+**What makes it small.** A committee's id is read as a covenant's id in three places of the library and no
+more: `KpfTNote.note` and `KpfTDay.write`, which are spent beside a committee's epoch table spent by its
+`attest` and write a note of that committee, and `KpfTPay.pay`. Everything else takes it as 32 bytes: a
+shard's id is a hash of it (`KpfTShardOpen`, `KpfTOpenC`), an entry holds it to that id, and whoever reads a
+cited price compares the note's with it (`KpfTTake`, `KpfTStepPrice`, `KpfTShardPrice`, `KpfTDayIn`). So a second
+way of writing a note is a second kind of committee, and no script that reads one changes.
 
 **The form: a set of three committees is a committee of its own id.**
 
-- *The set's id*: `S = blake2b("kpf-set-1" + A + B + C)`, the three committees' ids in rising order, no two the
-  same. No committee has the id S (a committee's id is a covenant's, of its genesis), and no set has a
-  committee's.
-- *`KpfTNote2.note(u, v, n, A, B, C, mkt, t0, owner)`*, anyone: the inputs `u` and `v` are epoch tables of two
-  different committees of the three, each spent by its `attest` for the market and the time (every line
-  `KpfTNote` has of one, twice). The two prices are within the larger of the two spreads of each other. The
-  note is `blake2b(9, S, mkt, t0, price, spread)`: the price the lower of the two rounded mean, the spread the
-  larger of the two. Its copy goes on with the fee; one input and two outputs under the library's id, as a
-  note's.
-- *A market of a set* says S where it says its committee; so do its legs and its shard. `KpfTCite`, the
-  answers, the day's scripts and the tool read S as they read a committee's id: no change.
-- *`KpfTDay2.write`*: the same twin of `KpfTDay.write`.
-- *The fees* gather in the fee pool of S as they do for a committee. `KpfTPay3.pay`: the pool beside the three
-  committees' epoch tables, each spent by its `attest`; a third of what the pool holds above its floor to each
-  committee's members by their weights (what the rounding leaves stays). A committee that is stuck stops the
-  payment and nothing else: its two fellows are paid when it signs again.
+- *The set's id*: `S = blake2b("kpf-set-1" + A + B + C)`, the three committees' ids in rising order by a
+  function the script and the tool share (four numbers of eight bytes each, as `KpfTShardPrice` compares keys:
+  to be written out, since two strings that differ in a chunk of nothing compare equal there). No covenant has
+  the id S, and no set a committee's.
+- *`KpfTNote2.note(u, v, n, A, B, C, mkt, t0, owner)`*, anyone. The inputs `u` and `v` are epoch tables, each
+  spent by its `attest` for the market and the time, **under two different ids of the three** (the ids are
+  compared, not the inputs: two tables of one committee write nothing). Their prices `pu`, `pv` and spreads
+  `su`, `sv` as `KpfTNote` reads one. With `lo` the lower price and `s` the larger spread:
+  `(the higher - lo) x 10,000 <= s x lo` (so where one is nothing both are); the note's price is
+  `(pu + pv) / 2` rounded down; **its spread is `su + sv`**. The note is
+  `blake2b(9, S, mkt, t0, price, spread)`.
+- *`KpfTDay2.write`*: the same twin of `KpfTDay.write` (a day's note has its own tag).
+- *A market of a set* says S where it says its committee, and its shard's id is of S.
+- *The fees: three pools, and no payment of three at once.* A library has one fee pool, of the committee its
+  genesis names, whatever market an operation was of. A library made for a set has three, of A, of B and of C;
+  `KpfTSweep3` moves a third of what a copy gathered into each; `KpfTPay` as it stands pays each committee
+  alone, beside its own table. Nobody is paid twice and nobody waits for another.
 
-**What it gives.**
+**What it gives, as it is.**
 
 | | one committee | two of three |
 |---|---|---|
-| a market stops where | a third of the committee's weight does not sign | two of the three committees do not |
-| a false price needs | the committee's quorum | the quorums of two committees |
-| members behind a price | fifteen at the most | forty-five (fifteen an input) |
-| a member that signed a false price | charged, judged, slashed (`KpfCharge`) | the same: each attest is its committee's own, of its own id |
+| a market stops where | a third of the committee's weight does not sign | two of the three do not sign; or no two are within the larger spread of each other; or fewer than two have a table that holds the time (a table ends an epoch after its own, and is retired by whoever is paid for it) |
+| a false price needs | the committee's quorum | the quorums of two committees, **for a price further than about one and a half spreads from the true one**: nearer than that one committee and whoever writes the note suffice |
+| members behind a price | fifteen at the most | thirty at the most (two attests) |
+| a member that signed a false price | charged, judged, slashed | the same: a signature is over its own committee's id, and nothing of a charge reads a note. A lie of two is two charges |
 
-A committee that is stuck is the case the founder named: its epoch table is not rolled, or its members do not
-sign; whoever needs a price takes the other two's.
+- **The spread a set's market counts with is the sum of two.** Whoever writes a note takes, of three true
+  prices, the pair that suits it, and each attest lets it place its price anywhere its signers are within the
+  spread of. So a note says `su + sv`, and a market of a set takes a tolerance of four times that or more (the
+  readers ask `4 x spread <= g`): 80 basis points at spreads of 10, where a market of one committee takes 40.
+  Two true notes of one time differ, as two of one committee do today (15.5).
+- **A set is as good as its two weakest.** Three committees of one hand are one; a known one beside two of
+  nothing is the two of nothing. No script sees a committee's stake, and a committee is made with a member of
+  1 KAS and a quorum of just over half. **A set is not changed**: stake leaves after its exit time, and a third
+  that died leaves a market of two of two for good. "Where one is stuck the others go on" is so once.
+- **A time is answered while two tables hold it.** Each committee has its own epochs. A set is made of
+  committees whose epoch is at least the market's time for a proof, or a claim's time has no two tables by
+  the day it is answered. A point that no note answers lapses and both bonds go back (14.1): a statement is
+  then made again, and a disputer that keeps two committees' tables busy costs it fees and time. With one
+  committee it needs one busy.
 
-**What it does not give.** The two that sign are chosen by whoever writes the note: of three true prices it
-takes the pair that suits it, within the spread (as it chooses the time today: inside the tolerance by the
-market's choice of it). Three committees of one hand are one committee: a set is as good as its three are
-apart, and nothing on the chain says they are. Open interest is still held to no stake.
+**What the tool must do, which the first writing denied.** Whatever takes "the committee's id" to be a
+table's own id works for one committee and refuses S: signing a price (`price-sign`, `member-run`: the message
+is of the member's own committee, never of S), checking one, writing a note and a day's note, paying the fees,
+and the guard of a market's file, which recomputes its committee's id from its genesis and refuses a
+committee that did not begin empty. For a set: the market's file names three geneses, each recomputed, and S;
+a note is written with two tables; the watch finds tables by A, B and C. The guard is not dropped: a forged
+committee in a set is a forged third. Unchanged: the roll, the answer of a point, a citation, the loop, a
+shard's opening, an account's commands, the sweep's own form, a charge.
 
-**"Chosen by themselves."** Where a market is made, the tool takes the three committees with the most stake
-among those it is shown (their files, or the registry it follows), and says what each holds, its members and
-its quorum. That is a choice at the making, by whoever makes the market; a user reads the same three numbers
-before it enters (the tool is to show them: not built).
+**"Chosen by themselves."** Where a market is made the tool takes three committees among those it is shown
+and says of each its stake, its members, its quorum, its spread and its epoch, and **of the set the two
+smallest stakes**; a user is shown the same before it enters. That is a choice at the making, once.
 
-**Matched at random an epoch (a second step, on paper only when the first stands).** A market that says a
-pool and not a set, of which three serve an epoch. It asks two things this form has not: a pool whose places
-are by stake (else whoever makes a hundred committees of nothing holds the pool), and a number nobody chose
-that a script reads: the chain's sequencing commitment of the epoch's first block, which `KpfTCite` reads
-today for 5 kB. And a miner chooses a block. Whether what it buys (nobody knows a year ahead which committees
-price its market) is worth that is the question; it is not needed for a committee that is stuck.
+**Matched at random an epoch: not taken up.** A market of a pool, of which three serve an epoch by a number
+nobody chose. Read with the reviewer: (a) the number a script reads here is a chain block's commitment, and
+`KpfTCite` takes any block of twelve hours: a draw must hold itself to one block (two proofs more, some 5 kB),
+and that block's miner still chooses what is in it; (b) a pool's places must be by stake, and a stake is no
+output a script reads beside the draw: a past note of it would have to be cited; (c) **a draw is a lottery an
+epoch**: whoever holds a tenth of the pool has two of three in 2.8 % of the epochs, a fifth in 10.4 %, and
+waits for its epoch, where a set that was chosen asks two committees that are named; (d) the script that
+writes a note would read the draw, so "nothing that reads changes" ends. It buys that nobody knows which
+committees price a market next; it costs more than a stuck committee asks for. Kept here so that it is not
+thought of again as new.
 
-**What it costs.** Three scripts (70 in a library), each a twin of one that stands. A note of a set carries two
-attests where it carried one: some 2 kB more, where a price is disputed or a day ends, and on no trade. Each
-committee keeps its own epochs: a set's price of a time asks two tables that hold that time.
+**What it costs.** Three scripts (`KpfTNote2`, `KpfTDay2`, `KpfTSweep3`; 70 in a library) and a genesis with
+three pools. A note of a set carries two attests: an epoch table's script is 3,143 bytes and an attest 1,153 of
+its own, so a note is some 10 kB where it is 5.8, where a price is disputed or a day ends, and on no trade.
+The tool's part above.
 
-**What a reviewer should try**: two tables of one committee; a committee that is not of the three; the three
-said in another order, or one twice; two prices apart by more than the spread, by exactly it; a note of S
-written by `KpfTNote` (it asks a table under S's id); a committee whose id is made to be S; the fee pool of S
-paid by `KpfTPay` (the same); one committee's members paid twice by `KpfTPay3`; a set's note for a market of
-one of its committees alone, and the other way.
+**Read by one reviewer on paper (the first writing): one High, six Medium, five Low.**
 
-**Not done**: any of it. Not counted: what a note of a set and a payment to three weigh.
+| | What | What was done |
+|---|---|---|
+| S1 (high), S2 | a payment of the pool to three committees at once (`KpfTPay3`) is stuck for good by one that is dead, never signs or never was; and is a lever, and rarely payable | three pools, `KpfTSweep3`, and `KpfTPay` as it is |
+| S3 | the note's rule was not said in whole numbers | said |
+| S4 | the larger of the two spreads understates what a note's writer does with one committee of three: a note half a spread further than two honest ones allow | the note's spread is the sum; the market's tolerance and the table's row say it |
+| S5 | "the tool reads S as a committee's id" is not so for signing, checking, a note, a day's note, the fees and the market file's guard | said, with what stays |
+| S6 | a set is not changed and is as good as its two weakest | said; what the tool shows |
+| S7 | a market stops in two more ways, and a committee's short epoch makes a time unanswerable | the row; the epochs at the making |
+| S8 | thirty members and not forty-five; 4.3 kB more and not 2; a covered account's leg does not say the committee (its shard's id does); a library has several notes of one time | corrected |
+| S9 | "rising order" has no one meaning in a script; "two different" must be of the ids | said |
+| S10 | a library's fee pool is of one id, set at its genesis | said |
+| S11 | charges are as they are; a bias within the spread is judged by nobody | in the table |
+| S12 | the second step: the block is chosen, the miner chooses, a draw is a lottery, the readers change | not taken up, with the reasons |
+
+Not decided from reading: what `KpfTNote2` costs in script units (two tables' scripts hashed); whether a
+genesis of 70 scripts and three pools is still one transaction.
+
+**Not done**: any of it.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
