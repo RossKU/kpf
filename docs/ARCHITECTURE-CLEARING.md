@@ -3175,8 +3175,18 @@ and an offer of one key are met and no fee is taken (a sompi of one is refused).
 pays it 40 and takes no fee. At exactly what the bid pays the two meet for no fee. At the command line: `meet`
 by a key that is neither the user's nor the bidder's; `hit` by that key refused.
 
-**Not done**: the offer's payload (a sender still needs the account's file); `exec-accounts --do meet`; a part;
-an order's end after its time; a review of the script as built; a node.
+**Anyone can build a meeting already (M6, read again).** Every transaction of the tool says the states of
+the objects it makes in its payload (15.16; `--no-publish` leaves it out), and `registry-sync` writes their
+files from the chain: an offered account, its note and a bid are in the folder of whoever follows the registry.
+15.13's "whoever offers gives the account's file with it" was written before that.
+
+**The loop**: `exec-accounts --do meet` (or `all`). After a round's other acts, each offered account of the
+shard is held against every bid in the folder by the rule (`Account::met`), the bid that pays most for it is
+taken, the meetings that leave the sender most go first, and a bid is met once a round. What a meeting leaves
+the funder is its fee; one that leaves nothing is sent as well (the fee of the network is the funder's: a loop
+that is to send only what pays is told `--do` without `meet`).
+
+**Not done**: a part; an order's end after its time; a review of the script as built; a node.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

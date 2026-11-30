@@ -513,7 +513,7 @@ fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option
 }
 
 /// What a round of `exec-accounts` does, by `--do` (docs 15.17).
-const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismiss", "notes", "liq"];
+const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismiss", "notes", "liq", "meet"];
 
 /// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
 /// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
@@ -694,6 +694,60 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 }
             }
             Err(x) => println!("keep: {title} of {} is not done: {x}", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path)),
+        }
+    }
+    // (Docs 15.24: an offer and a bid of the shard that cross are met. Each offered account against the bid that
+    // pays most for it; the meetings that leave the sender most first; an account and a bid once a round, for a
+    // meeting spends both. The sender is the funder: what a meeting leaves it is its fee.)
+    if wanted.contains(&"meet") && done < acts {
+        let mut pairs: Vec<(i64, i64, &String, &String, &String)> = vec![];
+        for (opath, ol) in &files {
+            let AObj::Offer(o) = &ol.obj else { continue };
+            let Some((apath, al, x)) = files.iter().find_map(|(p, l)| match &l.obj {
+                AObj::Account(x) if x.hash() == o.account && x.shard == Some(sid) => Some((p, l, x)),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let landed = al.f.daa.unwrap_or(0) as i64;
+            let best = files
+                .iter()
+                .filter_map(|(bpath, bl)| match &bl.obj {
+                    AObj::Bid(bid) if bl.f.daa.is_some() => x.met(bid, bl.f.amount as i64, o, landed, false).ok().map(|met| (met.fee, met.pay, bpath)),
+                    _ => None,
+                })
+                .max_by_key(|t| (t.0, t.1));
+            if let Some((fee, pay, bpath)) = best {
+                pairs.push((fee, pay, apath, opath, bpath));
+            }
+        }
+        pairs.sort_by_key(|t| std::cmp::Reverse((t.0, t.1)));
+        let mut used: Vec<&String> = vec![];
+        for (fee, pay, apath, opath, bpath) in pairs {
+            if done >= acts {
+                println!("keep: --acts {acts} transactions this round; the rest next round");
+                break;
+            }
+            if used.contains(&bpath) {
+                continue;
+            }
+            let name = std::path::Path::new(apath).file_name().and_then(|x| x.to_str()).unwrap_or(apath);
+            let mut b = base.clone();
+            b.set("account", apath);
+            b.set("offer", opath);
+            b.set("bid", bpath);
+            copy(&mut b, "KpfTMeet");
+            match meet_cmd(&b) {
+                Ok(()) => {
+                    done += 1;
+                    used.push(bpath);
+                    println!("KEPT: meet of {name} (the bid pays {} KAS for it; {} KAS to whoever sends)", fmt_kas(pay as i128), fmt_kas(fee as i128));
+                    if a.has("submit") && a.has("node") {
+                        std::thread::sleep(std::time::Duration::from_secs(3));
+                    }
+                }
+                Err(x) => println!("keep: meet of {name} is not done: {x}"),
+            }
         }
     }
     if done == 0 {

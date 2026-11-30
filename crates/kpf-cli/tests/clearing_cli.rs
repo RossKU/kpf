@@ -192,6 +192,15 @@ fn an_offer_and_a_bid_that_cross_are_met_by_anyone_at_the_command_line() {
     assert!(out.contains("offered for 40 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    // The loop: an Executor's round over a folder that has the offered account, its note and the bid meets them
+    // (docs 15.24: `--do meet`). Nothing is sent here (a dry run): the three stand for the command below.
+    let folder = h.p("xmeet");
+    std::fs::create_dir_all(&folder).unwrap();
+    for f in [&offered, &note, &bid, &shard1] {
+        std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
+    }
+    let kept = h.ok(&["exec-accounts", "--do", "meet", "--dir", &folder, "--shard", &shard1, "--market", &market, "--rounds", "1", "--now", "60000", "--daa", "60000", "--scripts", &lib_dir, "--funder", &watch, "--funding", &coin(&h, "loop", 60_000), "--out-dir", &h.p("out-loop")]);
+    assert!(kept.contains("KEPT: meet of") && kept.contains("the bid pays 45 KAS for it"), "{kept}");
     // Anyone: the key `watch`, which is neither the user's nor the bidder's.
     let outd = h.p("out-meet");
     h.fail(&["hit", "--account", &offered, "--offer", &note, "--bid", &bid, "--script", &script(&h, "KpfTMeet"), "--funder", &watch, "--funding", &coin(&h, "hit", 60_000), "--out-dir", &h.p("out-hit")]);
