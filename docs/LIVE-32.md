@@ -1,0 +1,52 @@
+# Live run 32: a bid met by parts of an offered account, by a loop (testnet-10, 30 November 2026)
+
+Driven by a subagent from `run/live32/` (not in the repository), with the release build of `d855f23`: a library
+of 68 scripts (with `KpfTMeetPart`), a registry of 8 anchors, a shard of 60 KAS on the XAG/KAS market of run 27,
+its owner's loop, and a loop of a third key (`exec-accounts --do meet`). 21 transactions; never more than three
+commands at one moment. The numbers are the driver's report; the author ran nothing again.
+
+**The library at 6 KAS a copy**: 68 scripts (70 outputs: 420 KAS), 6,400 bytes, fee 0.03366 KAS, **storage mass
+466,621 of a block's 500,000**: one transaction still, and near its end (run 31's at 10 KAS a copy weighed
+276,001 and held 690 KAS). The registry of 8: storage mass 64,000. The shard: 10,602.
+
+**One account of four units, offered whole; three bids of one, one and two units** (docs 15.24). The user's
+account of 20 KAS, four units long from 16.92, offered at 17.07 a unit: 20.6 KAS asked, its note holding 5 KAS.
+The bids at the feed's price and 2 % (17.26, 17.25, 17.25); the terms' keeper's fee 0.1 KAS.
+
+| | the first: a part | the second: a part | the third: the whole of what was left |
+|---|---|---|---|
+| units to the bidder | 1 of 4 | 1 of 3 | 2 of 2 (`KpfTMeet`) |
+| met by the loop | 8.06 s after the offer was accepted | 22.45 s after the second bid | 14.83 s after the third bid |
+| the user paid | 5.15, a quarter of 20.6 | 5.15, a third of 15.45 | 15.3: the 10.3 left of its ask and its note's 5 |
+| the bid after | 4.75 = 10 - 5.15 - 0.1 | 4.75 | 1.6 = 12 - 10.3 - 0.1 |
+| the part's coins; the rest's | 5; 15 | 5; 10 | the account of two units, 10 |
+| the note after | 15.45 asked, holding 5 | 10.3 asked, holding 5 | none |
+| the sender's gain | 0.084363 | 0.085895 | 0.084564 |
+| bytes; compute; storage mass | 5,947; 13,637; 18,505 | 5,775; 12,105; 20,165 | 6,718; 11,568; 23,549 |
+
+Each gain is the keeper's fee less the copy's 0.002 and the network's fee; the loop's key held 30.53699011 KAS
+before and 30.79181211 after: the three to the sompi. Between a bid and its meeting it was the loop's round
+that waited, not the account's time (the bids came more than a lateness after the meeting before). The loop
+paid with every coin it held, so its meetings carry fillers and weigh more than one paid with one coin (15.24's
+4,457 and 6,004 bytes are of one coin).
+
+**What the bidder holds, brought into one account** (docs 15.25): its three accounts of 1, 1 and 2 units by
+`acct-gather`, twice: one account of four units long from 16.92, 20 KAS. The second gathering took 11.7 s for
+its join and its merge.
+
+**Found.**
+
+- **A merge that the node accepted was in no block a minute and a half later**, in the first gathering: sent
+  3.8 s after its join was in a block; the tool waited 92 s and ended "UTXO ... is not at the node (spent, or
+  not accepted yet)"; the join's account still stood, and the same merge by hand was accepted and in a block
+  in seconds. Why it was dropped is not known. Corrected after the run: a gathering sends its last step again
+  where it is in no block after 20 s (twice at the most), and says what happened where it gives up.
+- The loop's reading of the chain prints, of a part meeting, "an object it made was NOT read", and of every
+  round "0 objects thought live, 0 templates known", while it writes the files and follows the objects. Lines
+  of the position family's reader. Not corrected.
+- `acct-enter` sent its payer a coin of 2 KAS first, as before.
+
+**Not done**: a bid opened within a lateness of a meeting of the same account (the wait of the account's
+time); a part meeting of an account of many lots. **Left on the chain**: the library (420 KAS), 8 anchors, the
+shard, the bidder's account of four units and its three bids with no unit left (4.75, 4.75 and 1.6 KAS). The
+funder holds 1,355 KAS (the run took 567).

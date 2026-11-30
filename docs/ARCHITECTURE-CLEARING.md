@@ -3081,7 +3081,7 @@ answer; a reader that one venue did not answer reads half of it off.
 venues part. (The tool opens no shard on terms with a maintenance rate below three tolerances since review
 T23: 17.8f.)
 
-### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet`, `hit` and the loop built, read at the engine by a second reviewer, and on a node in live run 31; a part built after it and read at the engine by a third, on no node; an order's end not built)
+### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet`, `hit` and the loop built, read at the engine by a second reviewer, and on a node in live run 31; a part built after it, read at the engine by a third, and on a node in live run 32; an order's end not built)
 
 **Why.** The founder's words: an order is put on the chain and whoever is on the other side picks it up at its
 limit; can that not happen by itself; what KOB's basic experience has should be covered. What there is: an
@@ -3276,7 +3276,14 @@ lateness); six other entries beside a part meeting of the same objects, each ref
 | P6 (low) | a part meeting carries the note on, and weighs by what the note holds: with a note of 0.2 KAS 212,612 of a block's 500,000; of 5 KAS, the tool's, some 20 fit a block; a whole meeting 41 | said |
 | P7, P8 (low) | a part, a rest and a note each at the script's least are refused by the builder as too small to mine together; a loop given its scripts as files without this one fails that pair each round | said |
 
-**Not done**: an order's end after its time (15.24a); a node for the part (the testnet's library has 67 scripts).
+**A part on a node (live run 32, `docs/LIVE-32.md`).** One account of four units offered whole and three bids of
+one, one and two units: the loop met a part, a part, and then the whole of what was left, 8, 22 and 15 s after
+what made each possible; the user was paid a quarter of what it asked, then a third of the rest, then the rest
+and its note's 5 KAS; each bid less by that and 0.1 KAS; the loop's key gained 0.084 to 0.086 a meeting, to the
+sompi of its balance. A part meeting weighed 18,505 and 20,165 of storage mass with the note of 5 KAS.
+
+**Not done**: an order's end after its time (15.24a); a bid opened within a lateness of a meeting of the same
+account.
 
 ### 15.24a An order's end after its time, and what a loop does not see (30 November 2026; on paper; not built, and why)
 
@@ -3346,7 +3353,12 @@ sent, what it was handed (the account of the order's folder whose user is the fu
 the same command, which waits for the join as `acct-gather` does (`--wait-for`). Without a node it says what it
 would gather. On no node.
 
-**Not done**: a join that waits, on a node (an account just bought; a shard that is busy).
+**On a node again (live run 32).** A bidder's three accounts of one, one and two units, gathered twice into
+one of four. In the first gathering the merge was accepted by the node and was in no block a minute and a half
+later, the join's account still standing; the command now sends its last step again where it is in no block
+after 20 s. The second gathering: 11.7 s.
+
+**Not done**: a join that waits, on a node (an account just bought; a shard that is busy); `--into` on a node.
 
 ### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; **not to be built**: the founder's word after it, "not sure it is a good plan; it may only make things complex")
 

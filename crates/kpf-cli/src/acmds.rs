@@ -2085,11 +2085,15 @@ pub fn gather_cmd(a: &Args) -> R<()> {
     }
     let mut at = newest_account(&jdir)?;
     let mut made = 0;
+    // (The step that was sent last, to send it again: live run 32 had a merge that the node accepted and that was
+    // in no block a minute and a half later, while what it spent still stood.)
+    let mut last: (Args, bool, std::path::PathBuf) = (b.clone(), true, jdir.clone());
     loop {
         let mut la = base.with_only(&["node", "network"]);
         la.set("account", &at);
         let mut node = connect(&la)?;
         let began = std::time::Instant::now();
+        let mut again = 0u64;
         // (The account as the last step wrote it, once the node has it.)
         let x = loop {
             match aload(&la, "account", &mut node, net) {
@@ -2098,8 +2102,21 @@ pub fn gather_cmd(a: &Args) -> R<()> {
                     _ if began.elapsed().as_secs() >= wait => return Err("gather: the account the last step wrote is in no block yet".into()),
                     _ => {}
                 },
-                Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("gather: {x}")),
+                Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("gather: the account the last step wrote is in no block ({x}): its transaction was accepted by the node and did not land; what it spent may stand: run the command again")),
                 Err(_) => {}
+            }
+            // (In no block after twenty seconds: the step again, twice at the most. Where the first landed
+            // meanwhile the second is refused for what it spends, and the wait goes on.)
+            if again < 2 && began.elapsed().as_secs() >= 20 * (again + 1) {
+                again += 1;
+                println!("gather: the last transaction is in no block after {} s: it is sent again", 20 * again);
+                match if last.1 { join_cmd(&last.0) } else { merge_cmd(&last.0) } {
+                    Ok(()) => {
+                        at = newest_account(&last.2)?;
+                        la.set("account", &at);
+                    }
+                    Err(x) => println!("gather: sent again and not taken ({x})"),
+                }
             }
             std::thread::sleep(std::time::Duration::from_secs(2));
         };
@@ -2114,6 +2131,7 @@ pub fn gather_cmd(a: &Args) -> R<()> {
         copy(&mut b, "KpfTLegMerge");
         step("a merge", &b, &merge_cmd)?;
         at = newest_account(&mdir)?;
+        last = (b.clone(), false, mdir.clone());
     }
     println!("gathered: one account, {made} pair(s) of legs made one; its file: {at}");
     Ok(())
