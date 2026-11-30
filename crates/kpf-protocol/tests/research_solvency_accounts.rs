@@ -23,10 +23,35 @@
 
 const KAS: i64 = 100_000_000;
 const BPS: i64 = 10_000;
-const MMR: i64 = 500;
-const G: i64 = 50;
-const LIQ: i64 = 50;
-const GROSS: i64 = (MMR - 3 * G) / 2;
+thread_local! {
+    /// The terms' rates a test counts with, in basis points: the maintenance rate, the tolerance, the liquidation
+    /// fee. A test that says nothing has the runs' (5 %, 0.5 %, 0.5 %); a test runs in a thread of its own.
+    static TERMS: std::cell::Cell<(i64, i64, i64)> = const { std::cell::Cell::new((500, 50, 50)) };
+}
+fn set_terms(mmr: i64, tol: i64, liq: i64) {
+    TERMS.with(|t| t.set((mmr, tol, liq)));
+}
+fn mmr() -> i64 {
+    TERMS.with(|t| t.get().0)
+}
+fn tol() -> i64 {
+    TERMS.with(|t| t.get().1)
+}
+fn liq() -> i64 {
+    TERMS.with(|t| t.get().2)
+}
+fn gross() -> i64 {
+    ((mmr() - 3 * tol()) / 2).max(0)
+}
+/// The rate on the gross at the upper level (docs 17.8f; `reserve::gross_rate_up`).
+fn gross_up() -> i64 {
+    let (lo, net) = (gross(), mmr() - tol());
+    if net >= lo + 2 * tol() {
+        (lo + net + 1) / 2
+    } else {
+        lo + tol()
+    }
+}
 const MARKETS: usize = 2;
 type Prices = [i64; MARKETS];
 
@@ -72,7 +97,7 @@ impl Acct {
         self.legs.iter().enumerate().filter(|(i, _)| Some(*i) != but).map(|(_, l)| (-l.gain(p)).max(0)).sum()
     }
     fn below(&self, p: &Prices) -> bool {
-        self.coins + self.gain(p) < rate(self.worth(p), MMR - G)
+        self.coins + self.gain(p) < rate(self.worth(p), mmr() - tol())
     }
 }
 
@@ -123,7 +148,7 @@ impl World {
         self.coins - self.owed.iter().map(|o| o.1).sum::<i64>() - self.accts.iter().map(|a| a.gain(p).max(-a.coins)).sum::<i64>()
     }
     fn requirement(&self, p: &Prices, up: bool) -> i64 {
-        let (net, gross) = if up { (MMR + G, GROSS + G) } else { (MMR - G, GROSS) };
+        let (net, gross) = if up { (mmr() + tol(), gross_up()) } else { (mmr() - tol(), gross()) };
         (0..MARKETS)
             .map(|m| {
                 let n: i64 = self.legs().filter(|l| l.m == m).map(|l| l.units).sum();
@@ -155,7 +180,7 @@ impl World {
         self.accts[a].legs.push(Leg { m, units, entry: p[m], pending: false });
         self.accts[a].coins += add;
         let acct = &self.accts[a];
-        if acct.coins + acct.gain(p) < rate(acct.worth(p), MMR + G) || self.equity(p) < self.requirement(p, true) {
+        if acct.coins + acct.gain(p) < rate(acct.worth(p), mmr() + tol()) || self.equity(p) < self.requirement(p, true) {
             self.accts[a].legs.pop();
             self.accts[a].coins -= add;
             return false;
@@ -165,7 +190,7 @@ impl World {
     /// The most a user may take out of its coins.
     fn take_max(&self, a: usize, p: &Prices, r: Rules) -> i64 {
         let acct = &self.accts[a];
-        let keep = if r.two { rate(acct.worth(p), MMR + G) + acct.lost_but(p, None) } else { rate(acct.worth(p), MMR + G) - acct.gain(p) };
+        let keep = if r.two { rate(acct.worth(p), mmr() + tol()) + acct.lost_but(p, None) } else { rate(acct.worth(p), mmr() + tol()) - acct.gain(p) };
         (acct.coins - keep.max(0)).max(0)
     }
     /// Every leg of an account leaves at the prices: the shard is asked the net, once, beyond the band; or is paid
@@ -177,7 +202,7 @@ impl World {
         acct.coins -= fee;
         self.fees += fee;
         if net >= 0 {
-            let asked = net - rate(acct.worth(p), 2 * G);
+            let asked = net - rate(acct.worth(p), 2 * tol());
             if asked > 0 {
                 self.owed.push((acct.own, asked));
             }
@@ -215,11 +240,11 @@ impl World {
             self.accts[a].coins -= fee;
             self.fees += fee;
         } else {
-            let ok = if r.two { acct.coins >= rate(acct.worth(p) - l.worth(p), MMR + G) + acct.lost_but(p, Some(i)) } else { acct.coins + acct.gain(p) >= rate(acct.worth(p), MMR) };
+            let ok = if r.two { acct.coins >= rate(acct.worth(p) - l.worth(p), mmr() + tol()) + acct.lost_but(p, Some(i)) } else { acct.coins + acct.gain(p) >= rate(acct.worth(p), mmr()) };
             if !ok {
                 return false;
             }
-            let asked = gain - rate(l.worth(p), 2 * G);
+            let asked = gain - rate(l.worth(p), 2 * tol());
             if asked > 0 {
                 self.owed.push((acct.own, asked));
             }
@@ -265,15 +290,15 @@ impl World {
             }
             let acct = &self.accts[a];
             let one = (0..acct.legs.len())
-                .filter(|i| acct.legs.len() > 1 && acct.legs[*i].gain(p) < 0 && acct.coins >= rate(acct.legs[*i].worth(p), LIQ) - acct.legs[*i].gain(p) + acct.lost_but(p, Some(*i)))
+                .filter(|i| acct.legs.len() > 1 && acct.legs[*i].gain(p) < 0 && acct.coins >= rate(acct.legs[*i].worth(p), liq()) - acct.legs[*i].gain(p) + acct.lost_but(p, Some(*i)))
                 .max_by_key(|i| acct.legs[*i].worth(p));
             match one {
                 Some(i) if r.two => {
-                    let fee = rate(acct.legs[i].worth(p), LIQ);
+                    let fee = rate(acct.legs[i].worth(p), liq());
                     assert!(self.leave_one(a, i, fee, p, r));
                 }
                 _ => {
-                    let fee = rate(acct.worth(p), LIQ);
+                    let fee = rate(acct.worth(p), liq());
                     self.leave_all(a, fee, p);
                 }
             }
@@ -281,7 +306,7 @@ impl World {
         self.pay();
         if self.equity(p) < self.requirement(p, false) {
             self.calls += 1;
-            let cap = rate((0..MARKETS).map(|m| self.legs().filter(|l| l.m == m).map(|l| l.units.abs()).sum::<i64>() * p[m]).sum(), LIQ);
+            let cap = rate((0..MARKETS).map(|m| self.legs().filter(|l| l.m == m).map(|l| l.units.abs()).sum::<i64>() * p[m]).sum(), liq());
             while !self.accts.is_empty() {
                 // (A leg that has not entered leaves nothing: its entry is ended.)
                 if self.accts[0].legs.iter().any(|l| l.pending) {
@@ -368,7 +393,7 @@ fn user(g: &mut Rng, w: &World) -> Option<usize> {
 fn own_enter(w: &mut World, legs: &[(usize, i64)], p: &Prices) -> bool {
     let a = w.open(true);
     for (m, units) in legs {
-        let add = rate(units.abs() * p[*m], MMR + G);
+        let add = rate(units.abs() * p[*m], mmr() + tol());
         if !w.enter(a, *m, *units, add, p) {
             w.accts.remove(a);
             return false;
@@ -392,7 +417,7 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
                 let a = w.open(false);
                 for _ in 0..g.range(1, 3) {
                     let (m, units) = (g.range(0, 1) as usize, g.range(1, 40) * if g.range(0, 1) == 0 { 1 } else { -1 });
-                    let add = rate(units.abs() * p[m], MMR + G) + g.range(0, 1) * rate(units.abs() * p[m], 300);
+                    let add = rate(units.abs() * p[m], mmr() + tol()) + g.range(0, 1) * rate(units.abs() * p[m], 300);
                     w.enter(a, m, units, add, &p);
                 }
                 if w.accts[a].legs.is_empty() {
@@ -488,7 +513,7 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
                     }
                     // (It keeps the account at its floor, of the net, as the worth and the net move: coins of its own.)
                     if owner == Owner::Straddle {
-                        let floor = rate(w.accts[a].worth(&p), MMR + G) - w.accts[a].gain(&p);
+                        let floor = rate(w.accts[a].worth(&p), mmr() + tol()) - w.accts[a].gain(&p);
                         w.accts[a].coins = w.accts[a].coins.max(floor);
                     }
                     let i = (0..w.accts[a].legs.len()).max_by_key(|i| w.accts[a].legs[*i].gain(&p)).unwrap();
@@ -557,7 +582,10 @@ const RULES: Rules = Rules { two: true, every: 1, guard: true, life: 1 };
 /// or ends within a few dispute periods, which whoever watches sees to).
 #[test]
 fn a_leg_that_is_in_the_books_and_never_enters() {
-    for (guard, life, tick, holds) in [(false, 1, 200, false), (true, 1, 200, true), (true, 1, MMR - G, true), (true, 80, 200, false), (false, 80, 200, false)] {
+    // (Kept 80 ticks with draws ended by it: one path of the thousand left a user unpaid at the upper rate on the
+    // gross that was; at docs 17.8f's none does, the book holding more. That a long life hides a call is shown
+    // by its case, in `a_leg_that_never_enters_hides_a_call_for_as_long_as_it_is_kept_from_settling`.)
+    for (guard, life, tick, holds) in [(false, 1, 200, false), (true, 1, 200, true), (true, 1, mmr() - tol(), true), (true, 80, 200, true), (false, 80, 200, false)] {
         let (mut n, mut over, mut short) = (0, 0, 0);
         for seed in 1..=1_000u64 {
             let w = run(seed * 7_919 + tick as u64, tick, Rules { guard, life, ..RULES }, Owner::Phantom);
@@ -593,7 +621,7 @@ fn unpaid(tick: i64, r: Rules, owner: Owner, paths: u64) -> (u64, i64, i64, i64)
 #[test]
 fn with_two_tests_no_user_is_unpaid_whatever_the_owner_does_with_accounts_of_several_legs() {
     for owner in [Owner::Draws, Owner::Way, Owner::SetOff, Owner::Straddle, Owner::Spread, Owner::Feed] {
-        for tick in [50, 200, MMR - G] {
+        for tick in [50, 200, mmr() - tol()] {
             let (n, _, refused, fell) = unpaid(tick, RULES, owner, 1_000);
             println!("{owner:?}, ticks of {tick} bps, the two tests: users unpaid on {n} of 1,000 paths; no act made what the shard is good for fall (a leg of a user's refused to leave alone {refused} times)");
             assert_eq!((n, fell), (0, 0), "{owner:?}, ticks of {tick} bps");
@@ -624,19 +652,21 @@ fn with_one_test_a_leg_that_gained_leaves_alone_and_the_shard_is_good_for_less()
 fn the_case_of_review_44_in_one_account() {
     for two in [false, true] {
         let r = Rules { two, every: 1, guard: true, life: 1 };
-        let mut w = World { coins: 1_000 * KAS, ..World::default() };
+        // (1,300 KAS: at docs 17.8f's upper rate on the gross the book set off and the user's 300 units are asked
+        // 1,060 where they were asked 824, and the shard of 1,000 took no entry.)
+        let mut w = World { coins: 1_300 * KAS, ..World::default() };
         let mut p: Prices = [10 * KAS, 25 * KAS];
         assert!(own_enter(&mut w, &[(0, 1_000), (0, -1_000)], &p));
         for _ in 0..15 {
             p[0] += p[0] / BPS * 200;
             // (The owner keeps its account at its floor as what the legs are worth grows: coins of its own.)
-            w.accts[0].coins = rate(w.accts[0].worth(&p), MMR + G);
+            w.accts[0].coins = rate(w.accts[0].worth(&p), mmr() + tol());
             w.watch(&p, r);
             assert_eq!(w.accts.len(), 1, "nothing is due: the account stands on its net, and the books show a net of nothing");
         }
         // A user enters long; the owner's long leaves alone; the price rises 2 % more.
         let u = w.open(false);
-        assert!(w.enter(u, 0, 300, rate(300 * p[0], MMR + G), &p));
+        assert!(w.enter(u, 0, 300, rate(300 * p[0], mmr() + tol()), &p));
         let left = w.leave_one(0, 0, 0, &p, r);
         assert_eq!(left, !two, "the leg that gained leaves alone only with one test");
         w.pay();
@@ -648,21 +678,21 @@ fn the_case_of_review_44_in_one_account() {
     }
 }
 
-/// The same in one case. A user is long 1,000 units from 10; the owner has drawn to the upper level (775 KAS). The
+/// The same in one case. A user is long 1,000 units from 10; the owner has drawn to the upper level (863 KAS). The
 /// price rises a tick at a time for five ticks. With nothing else in the books a call is due at the first tick,
 /// and the user is paid. With a leg of the owner's own in the books that never enters, short 1,000, the books read
 /// set off and flat for as long as its entry is kept from settling: no call is due, and at the end the user is
 /// short; unless the price moves no more than the bound over that whole time (five ticks of 0.9 %).
 #[test]
 fn a_leg_that_never_enters_hides_a_call_for_as_long_as_it_is_kept_from_settling() {
-    for (life, tick, short) in [(0usize, 200, false), (1, 200, false), (5, 200, true), (5, (MMR - G) / 5, false)] {
+    for (life, tick, short) in [(0usize, 200, false), (1, 200, false), (5, 200, true), (5, (mmr() - tol()) / 5, false)] {
         let r = Rules { life, ..RULES };
         let mut w = World { coins: 5_000 * KAS, ..World::default() };
         let mut p: Prices = [10 * KAS, 25 * KAS];
         let u = w.open(false);
-        assert!(w.enter(u, 0, 1_000, rate(1_000 * p[0], MMR + G) + 2_000 * KAS, &p));
+        assert!(w.enter(u, 0, 1_000, rate(1_000 * p[0], mmr() + tol()) + 2_000 * KAS, &p));
         w.draw(&p, r);
-        assert_eq!(w.coins, rate(10_000 * KAS, MMR + G) + rate(10_000 * KAS, GROSS + G));
+        assert_eq!(w.coins, rate(10_000 * KAS, mmr() + tol()) + rate(10_000 * KAS, gross_up()));
         for t in 0..5 {
             // The owner's leg: stated where there is none, ended once it was kept as long as it can be.
             if life > 0 {
@@ -683,5 +713,29 @@ fn a_leg_that_never_enters_hides_a_call_for_as_long_as_it_is_kept_from_settling(
         w.end(&p);
         println!("a leg that never enters, kept {life} ticks, a rise of {tick} bps a tick for five: {calls} calls; the user is short {} KAS", w.short / KAS);
         assert_eq!(w.short > 0, short, "life {life}, ticks of {tick} bps");
+    }
+}
+
+/// What leverage the form bears (asked on 1 December 2026: a hundred times, and where the wall is). What an account
+/// is asked at its entry is the maintenance rate and the tolerance of its worth, so a hundred times is terms of
+/// 0.75 % and 0.25 % (a liquidation fee of 0.25 %): the same rules, no script. The model's finding carries over
+/// as it is: no user is left unpaid, whatever the owner does, while the price moves no more between two visits of
+/// whoever watches than the maintenance rate less the tolerance: half a percent here where it is 4.5 % at the
+/// runs' terms. Beyond it users are unpaid, and the table says how often: the wall of a high leverage is how
+/// far the price goes between two visits, not a rule.
+#[test]
+fn at_terms_for_a_hundred_times_no_user_is_unpaid_while_a_tick_is_within_the_maintenance_rate_less_the_tolerance() {
+    set_terms(75, 25, 25);
+    assert_eq!((mmr() + tol(), gross(), gross_up()), (100, 0, 25));
+    for owner in [Owner::Draws, Owner::Way, Owner::SetOff, Owner::Straddle, Owner::Spread, Owner::Feed] {
+        for tick in [10, 25, mmr() - tol()] {
+            let (n, _, _, fell) = unpaid(tick, RULES, owner, 1_000);
+            println!("a hundred times, {owner:?}, ticks of {tick} bps: users unpaid on {n} of 1,000 paths");
+            assert_eq!((n, fell), (0, 0), "{owner:?}, ticks of {tick} bps");
+        }
+    }
+    for tick in [75, 100, 200, 500] {
+        let (n, short, _, _) = unpaid(tick, RULES, Owner::Draws, 1_000);
+        println!("a hundred times, an owner that draws, ticks of {tick} bps: users unpaid on {n} of 1,000 paths, {short} KAS a path");
     }
 }

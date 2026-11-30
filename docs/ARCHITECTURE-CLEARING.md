@@ -3010,6 +3010,40 @@ a coin first, every time. A plain send whose change is small weighs a quarter of
 **Not done.** Any of it. No reviewer read this. The sizes of (c)'s transactions are not counted. Whether
 SilverScript writes the two opcodes and the tool the sighash is not tried.
 
+### 15.23 What leverage the form bears (1 December 2026; asked by the founder: a hundred times, and where the wall is; a model, no script)
+
+**It is the terms', not a script's.** What an account is asked at its entry is the maintenance rate and the
+tolerance of what its legs are worth (17.4): a hundred times is terms of 0.75 % and 0.25 %, where every run
+had 5 % and 0.5 % (eighteen times). No script says a rate; a shard is opened with its terms.
+
+**The wall is the tolerance, and then the clock.**
+
+- A shard's rules take the maintenance rate to be three tolerances or more (the rate on the gross is half the
+  maintenance rate less three tolerances, and nothing below that: 17.8f). So what an entry asks is four
+  tolerances at the least, and the most leverage is one over four tolerances: a hundred at 0.25 %, two hundred
+  and fifty at 0.1 %.
+- The tolerance cannot be nothing. No script reads a price: a statement says one, and the tolerance is how far
+  from the committee's it may be and not be disputed. It is as small as the price's sources agree (two venues,
+  the committee's spread), and no smaller.
+- The liquidation fee comes out of what an account has left where a step is due (the maintenance rate less the
+  tolerance): it is below that, or nobody steps.
+- **In numbers** (`research_solvency_accounts.rs`, the model of 14.2 with its rates made settable; terms of
+  0.75 %, 0.25 % and a fee of 0.25 %; an owner that draws, takes a way, sets off, straddles, spreads, or knows
+  the next price; 1,000 paths each): no user is left unpaid while the price moves no more between two visits of
+  whoever watches than the maintenance rate less the tolerance, 0.5 % here (4.5 % at the runs' terms). Beyond
+  it: none at 0.75 % and at 1 % a visit; on 15 paths of 1,000 at 2 %; on 93 at 5 %. What is unpaid is the
+  shard's to pay first, out of what it holds (it is asked 1 % of its net, not 5.5 %), and its users' loss
+  after.
+
+So the wall of a high leverage is how far the price goes between two visits: a watcher that comes every few
+seconds (15.22: a command of a process that stays is 1.5 s) against a price that moves half a percent in that
+time. There is no fund shared by all and no forced reduction of the other side (`GOAL.md`, not goals): what a
+venue covers by those, here the shard's owner carries, and a market of a high leverage is a shard whose owner
+chose it. Unlimited it is not: one over four tolerances.
+
+**Not done**: a model with a price that jumps (the ticks are even); the terms' bounds are not refused by the
+tool (a shard opened with a maintenance rate below three tolerances has a rate on the gross of nothing).
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
