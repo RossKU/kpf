@@ -3144,7 +3144,9 @@ the user, in a meeting whoever sends. The user agreed to "whoever pays `ask`".
   cannot tell which did in a way a bidder cannot refresh).
 - *No wait of its own.* A taking, a fill and a meeting are at will: they ask an input that landed at or after
   the account's time, and write as its time the later of what it was and the landing of the account's input
-  and a lateness. An account that stood a lateness is met in the next block. **A user takes its offer back
+  and a lateness. An account that stood a lateness is met in the next block, by a sender that holds a coin
+  which landed since its time (the loop makes itself none: one whose coins are all older meets nothing until
+  it is sent one). **A user takes its offer back
   by `off` and by nothing else, and `off` races a meeting** as it races a taking today; with senders watching,
   the race is lost more often.
 - *A note is of a state, not of an account* (Y6). An account whose state comes back (handed over and back with
@@ -3194,8 +3196,9 @@ waits; whether an input's DAA score is its accepting block's (a bid and an offer
 
 **Built (the first step).** `KpfTMeet` (4,032 bytes, the 67th script; `meet`, `hit`, `release`),
 `Account::met`, `thin_build::meet`, `kpf meet` and `kpf hit`. A meeting is 6,004 bytes: the account, the
-script's copy, the bid, the note and the sender's coin in; the account, the copy, the bid, the change and the
-user's payment out. At the engine (`auditT21_board`, three tests): an offer at 35 and a bid that pays 40 for the
+script's copy, the bid, the note and the sender's coin in; the account, the copy, the bid, the sender's change
+and a filler of its own, and the user's payment out (six: the filler keeps the payment at the last place). At
+the engine (`auditT21_board`, three tests): an offer at 35 and a bid that pays 40 for the
 account are met by a third key, which alone signs; the user is paid 35 and what its note held, the bid is less
 by 35 and the terms' keeper's fee, and the sender's change is its coin and that fee less the network's and the
 copy's; refused: the user a sompi less, the bid left a sompi less, the account to the sender's key, a fee or an
@@ -3216,7 +3219,28 @@ taken, the meetings that leave the sender most go first, and a bid is met once a
 the funder is its fee; one that leaves nothing is sent as well (the fee of the network is the funder's: a loop
 that is to send only what pays is told `--do` without `meet`).
 
-**Not done**: a part; an order's end after its time; a review of the script as built; a node.
+**Read at the engine by a reviewer (T24; the script as built, the model, the builder, the loop): nothing
+High, nothing Medium.** Every statement of a fill and of a taking is in a meeting, or is one of the thirteen
+that the rule changes (the counts, the two signatures, what is paid and what the bid is less by). On 505
+random cases (a keeper's fee from below nothing to the largest number, what is between from nothing to a note's
+least and beyond, one key behind both in 138, the bid holding exactly what it pays and a note's least in 201)
+the model's fee, payment and the bid's remainder are the script's to the sompi, each refused a sompi off, and
+the sender's gain is the fee less the network's and the copy's on every one; 145 of `hit`. Two meetings in one
+transaction, a bid met by two accounts, a fourth object under the id, a fill beside a meeting of the same
+three: refused. Its 19 tests are `auditT24_meet`.
+
+| | What | What was done |
+|---|---|---|
+| K1 (low) | the loop sent meetings that leave it nothing: 0.014 KAS lost each, and anyone writes a pair that crosses for nothing | `--meet-min` (0.02 KAS where none is said): a meeting that leaves less is not sent by the loop |
+| K2 (low) | the builder showed the time by the sender's first coin only | by any of its coins; said above who meets "in the next block" |
+| K3 (low) | two notes of one state gave the loop one account twice a round | an account once a round |
+| K4 (low) | the outputs of a meeting were said as five | six |
+| K5 (low) | a meeting reads nothing of the shard (a called shard's account is met, as it is filled and taken); the fee is waived by the keys alone (a user of two keys pays it) | said here |
+
+What a meeting weighs: 6,004 bytes, a compute mass of 9,494, a storage mass of 6,226 (a fill 6,521 bytes and
+10,651; a taking 4,670 and 8,590). Forty-one of them a block by their bytes.
+
+**Not done**: a part; an order's end after its time; a node.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

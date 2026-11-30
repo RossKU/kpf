@@ -3854,8 +3854,10 @@ pub fn meet(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered
 /// As `meet`, with the outcome given (a test writes one the rule does not make).
 pub fn meet_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, met: &crate::covered::Met, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let a = &account.s;
-    let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
-        4
+    // (Any of the payer's coins that landed at or after the account's time shows it, not the first alone: review
+    // T24, K2. They are the inputs from the fifth on, in their order.)
+    let f = if let Some(i) = p.funds.iter().position(|c| c.daa as i64 >= a.expiry) {
+        4 + i as i64
     } else if account.daa as i64 >= a.expiry {
         0
     } else if bid.daa as i64 >= a.expiry {

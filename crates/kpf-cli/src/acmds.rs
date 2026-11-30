@@ -722,16 +722,26 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             }
         }
         pairs.sort_by_key(|t| std::cmp::Reverse((t.0, t.1)));
+        // (What a meeting must leave whoever sends it: a meeting costs its sender the network's fee and what the
+        // copy keeps, some 0.014 KAS, and anyone writes a bid and an offer that cross and pay nothing. Review
+        // T24, K1.)
+        let meet_min = if a.has("meet-min") { price(a, "meet-min")? } else { 2_000_000 };
         let mut used: Vec<&String> = vec![];
         for (fee, pay, apath, opath, bpath) in pairs {
             if done >= acts {
                 println!("keep: --acts {acts} transactions this round; the rest next round");
                 break;
             }
-            if used.contains(&bpath) {
+            // (An account and a bid once a round: a meeting spends both. Two notes of one state name one
+            // account: review T24, K3.)
+            if used.contains(&bpath) || used.contains(&apath) {
                 continue;
             }
             let name = std::path::Path::new(apath).file_name().and_then(|x| x.to_str()).unwrap_or(apath);
+            if fee < meet_min {
+                println!("keep: meet of {name} leaves whoever sends it {} KAS, below --meet-min ({} KAS): not sent (its user or its bidder sends it)", fmt_kas(fee as i128), fmt_kas(meet_min as i128));
+                continue;
+            }
             let mut b = base.clone();
             b.set("account", apath);
             b.set("offer", opath);
@@ -741,6 +751,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 Ok(()) => {
                     done += 1;
                     used.push(bpath);
+                    used.push(apath);
                     println!("KEPT: meet of {name} (the bid pays {} KAS for it; {} KAS to whoever sends)", fmt_kas(pay as i128), fmt_kas(fee as i128));
                     if a.has("submit") && a.has("node") {
                         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -766,7 +777,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
 /// `--do LIST` (of take, late, settle, lapse, notes, liq, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps"])?;
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "meet-min"])?;
     let wanted: Vec<&str> = match a.get("do") {
         None => vec!["take"],
         Some("all") => KEEP_DO.to_vec(),
