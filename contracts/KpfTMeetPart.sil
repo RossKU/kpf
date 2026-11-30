@@ -14,7 +14,7 @@ pragma silverscript ^0.1.0;
 //       the bidder with their part of the coins. The rest stays its user's
 //       and is offered for the rest of the price by a note that is written.
 //       The user is paid the part of `ask`, rounded up. The bid is less by
-//       that and by a fee, which whoever sends keeps.
+//       that and by a fee as a meeting's, which whoever sends keeps.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -209,13 +209,12 @@ contract KpfTMeetPart(int init_version) {
         // They cross. The user asked no more for the part than the bid pays.
         require(p1 <= pay);
 
-        // The fee of whoever sends. It is the part of the terms' least fee of
-        // a keeper by the units, no more than a note's least and than what is
-        // between the two limits. A bid and an offer of one key pay none.
+        // The fee of whoever sends. It is a meeting's: the terms' least fee of
+        // a keeper, no more than a note's least and than what is between the
+        // two limits. A bid and an offer of one key pay none.
         int fee = int(byte[8](tb.slice(KEEPER_AT, KEEPER_AT + 8)));
         if (fee < 0) { fee = 0; }
         if (fee > NOTE_MIN) { fee = NOTE_MIN; }
-        fee = (fee / size) * units + ((fee % size) * units) / size;
         if (fee > pay - p1) { fee = pay - p1; }
         if (byte[](key) == mv.slice(1, 33)) { fee = 0; }
 

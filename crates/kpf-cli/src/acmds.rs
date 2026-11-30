@@ -1499,7 +1499,7 @@ pub fn bid_fill_cmd(a: &Args) -> R<()> {
 /// no more than what is between the two limits; nothing where the bid is the user's own). `hit`: the account's user
 /// (the funder) signs, and is paid what the bid pays. The account is the bidder's after either.
 pub fn meet_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "offer", "bid", "script"])?;
+    only(a, &["small", "account", "offer", "bid", "script"])?;
     let own = a.command == "hit";
     let net = network(a)?;
     let mut node = connect(a)?;
@@ -1515,6 +1515,9 @@ pub fn meet_cmd(a: &Args) -> R<()> {
         let s = script_of(a, &l.lib, "KpfTMeetPart", &mut node, net)?;
         let (fk, keys, fu) = funding(a, net, &mut node)?;
         let (b, met) = tb::meet_part(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &alive(&ol, o, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        // (The tool writes no part and no rest that holds less than its floor, as a fill and a taking of a part:
+        // an output under an id weighs by what it holds. `--small` lifts it. Review T25, P4.)
+        parts_hold(a, &met.part, &met.rest)?;
         let scale = met.part.legs[0].scale as i128;
         println!("a part of the offer meets the bid: {} unit(s) go to the bidder; the account's user is paid {} KAS, the part of what it asked, and keeps {} unit(s), offered for {} KAS; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid takes no more", crate::args::fmt_units(met.part.legs[0].size as i128, scale), fmt_kas(met.ask as i128), crate::args::fmt_units(met.rest.legs[0].size as i128, scale), fmt_kas(met.note.price as i128), fmt_kas((met.ask + met.fee) as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128));
         return adone(a, "meet", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(met.part), AObj::Account(met.rest), AObj::Bid(met.after), AObj::Offer(met.note)], &["KpfTMeetPart"]);

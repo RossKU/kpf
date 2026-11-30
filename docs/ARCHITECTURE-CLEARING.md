@@ -3081,7 +3081,7 @@ answer; a reader that one venue did not answer reads half of it off.
 venues part. (The tool opens no shard on terms with a maintenance rate below three tolerances since review
 T23: 17.8f.)
 
-### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet`, `hit` and the loop built, read at the engine by a second reviewer, and on a node in live run 31; a part built after it, at the engine, read by no reviewer and on no node; an order's end not built)
+### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet`, `hit` and the loop built, read at the engine by a second reviewer, and on a node in live run 31; a part built after it and read at the engine by a third, on no node; an order's end not built)
 
 **Why.** The founder's words: an order is put on the chain and whoever is on the other side picks it up at its
 limit; can that not happen by itself; what KOB's basic experience has should be covered. What there is: an
@@ -3153,8 +3153,8 @@ the user, in a meeting whoever sends. The user agreed to "whoever pays `ask`".
 - *A note is of a state, not of an account* (Y6). An account whose state comes back (handed over and back with
   its time unmoved) is offered again by its old note; an offer made again at another price where the account's
   time does not move leaves two notes of one state. The tool takes the old note off before it offers again.
-- *Whole accounts.* A part of an offered account into a bid is the same with a part's numbers; its fee is to be
-  the account's fee by the units (a sender that cuts one account into many meetings is paid once in all).
+- *Whole accounts, and parts by a script of their own* (below: `KpfTMeetPart`). A part's fee is a meeting's:
+  the first writing's "by the units, so that a sender is paid once in all" did not hold (review T25).
 
 **Who sends, and what it must be able to read.** `kpf meet` by hand; `exec-accounts --do meet` in the loop
 (the lowest ask against the highest bid that pays it; one transaction a pair); a user's own process for its
@@ -3248,21 +3248,35 @@ untouched for five minutes. A user's own `hit` on a bid opened above its ask was
 and paid it what the bid pays; the loop, a round behind, found the pair spent. A bid and an offer of one key
 were not met by the loop ("below --meet-min").
 
-**A part (built after the run).** `KpfTMeetPart.part`, a script of its own (2,385 bytes, the 68th), sent by
+**A part (built after the run).** `KpfTMeetPart.part`, a script of its own (2,363 bytes, the 68th), sent by
 anyone and signed by nobody: where a bid still takes fewer units than an offered account has, **those units, all
-of them and no other number** (whoever sends chooses none: the first writing's worry of a sender that cuts one
-account into many meetings has no place), go to the bidder with their part of the coins; the rest stays its
-user's and a note is written that offers it for the rest of the price. Every line of `KpfTBid.part` and of
-`KpfTOffer.part`; three inputs and four outputs under the account's id. The user is paid the part of what it
-asked, rounded up; the bid is less by that and by a fee: the part of the terms' keeper's fee by the units,
-bounded as a meeting's, and nothing where the bid is the user's own. A user's own meeting of a part is its
-fill of a part (`bid-fill --units`), after which it takes its note off. `kpf meet` and the loop take the script
-of a part by themselves. At the engine: six units of ten at a bid of 12 and an ask of 35: the bid pays 24 for
-them, the user is paid 21 and keeps four units offered for 14, the sender has six tenths of the fee; each of
-five outputs a sompi short, the rest to another key, a fee, a price of the rest's note, the bid's units and the
-part's units off the rule's: refused. 4,479 bytes. On no node; read by no reviewer.
+of them and no other number** (whoever sends chooses none), go to the bidder with their part of the coins; the
+rest stays its user's and a note is written that offers it for the rest of the price. Every line of
+`KpfTBid.part` and of `KpfTOffer.part`; three inputs and four outputs under the account's id. The user is paid
+the part of what it asked, rounded up; the bid is less by that and by **a meeting's fee** (the terms' keeper's
+fee, a note's least at the most, no more than what is between, nothing where the bid is the user's own). A
+user's own meeting of a part is its fill of a part (`bid-fill --units`), after which it takes its note off.
+`kpf meet` and the loop take the script of a part by themselves; the tool writes no part and no rest below its
+floor of 5 KAS (`--small`). A part meeting is 4,457 bytes.
 
-**Not done**: an order's end after its time; a review and a node for the part.
+**Read at the engine by a reviewer (T25; the part as first built, its fee a part of the keeper's fee by the
+units): nothing High; two Medium, both of that fee.** Its 20 tests are `auditT25_meetpart`: every line of the
+two `part` entries is in it or is one the rule changes; 66 changes of one output or one field, each refused;
+520 random cases in four scales, the model's to the sompi, and for each accepted one the same units by
+`KpfTBid.part` and by `KpfTOffer.part` pay what this pays; a chain of parts (two quick meetings, then one a
+lateness); six other entries beside a part meeting of the same objects, each refused.
+
+| | What | What was done |
+|---|---|---|
+| P1 (medium) | "a sender is paid once in all" was not so: a part's fee was by the units of the account **as it stands**, and the last meeting of an account is a whole one: ten units met as nine parts and a whole paid 2.93 keeper's fees | **the fee of a part is a meeting's**, and it is said as it is: each meeting, whole or part, pays its sender a keeper's fee at the most, out of its own bidder's price. A fee by the units was no bound in all, and left a bid of few units against a large account to no sender (a loop sends nothing that leaves it less than its costs) |
+| P2 (medium) | a sender with a bid of its own cut the account first, and another bidder's one unit then paid a larger part of the fee | with one fee a meeting there is nothing to raise: a bidder pays a keeper's fee at the most for a meeting, cut first or not |
+| P3 (low) | an account of some 38 lots or more at a scale of 10^8 is refused by the script's own arithmetic (a remainder times the units beyond 63 bits), as a bid's part and an offer's part refuse it; the model counts in 128 bits and takes it | said: such an account is met whole, or sold in parts by its user's own split first |
+| P4 (low) | `meet` wrote a part and a rest below the tool's floor | held to it, as a fill and a taking of a part |
+| P5 (low) | the trade the index reads off a meeting is said at the bid's price, where the user was paid its ask | not corrected: within what is between the two limits |
+| P6 (low) | a part meeting carries the note on, and weighs by what the note holds: with a note of 0.2 KAS 212,612 of a block's 500,000; of 5 KAS, the tool's, some 20 fit a block; a whole meeting 41 | said |
+| P7, P8 (low) | a part, a rest and a note each at the script's least are refused by the builder as too small to mine together; a loop given its scripts as files without this one fails that pair each round | said |
+
+**Not done**: an order's end after its time (15.24a); a node for the part (the testnet's library has 67 scripts).
 
 ### 15.24a An order's end after its time, and what a loop does not see (30 November 2026; on paper; not built, and why)
 

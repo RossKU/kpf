@@ -808,8 +808,8 @@ fn docs_15_24_the_script_of_a_meeting() {
 /// Docs 15.24, a part. A bid that still takes six units meets an offered account of ten: `KpfTMeetPart.part`,
 /// which nobody signs and whose units are the bid's own (whoever sends chooses none). Six units go to the bidder
 /// with six tenths of the coins; four stay the user's, offered for the rest of the price by a note that is
-/// written; the user is paid six tenths of what it asked, rounded up; the bid is less by that and by six tenths
-/// of the terms' keeper's fee, and takes no more. Each line a sompi off is refused.
+/// written; the user is paid six tenths of what it asked, rounded up; the bid is less by that and by a meeting's
+/// fee, and takes no more. Each line a sompi off is refused.
 #[test]
 fn docs_15_24_a_bid_that_takes_fewer_units_is_met_by_a_part_of_the_account() {
     let w = world();
@@ -820,8 +820,8 @@ fn docs_15_24_a_bid_that_takes_fewer_units_is_met_by_a_part_of_the_account() {
     // (The script of the whole refuses it, and so does its builder: the bid takes fewer units than the account has.)
     assert!(meet(&w.lib, &acct, &bid, &note, &w.script("KpfTMeet"), false, w.payer(&w.c, &coins)).is_err());
     let (b, met) = meet_part(&w.lib, &acct, &bid, &note, &script, w.payer(&w.c, &coins)).unwrap();
-    let fee = keeper * 6 / 10;
-    assert_eq!((met.pay, met.ask, met.fee), (24 * KAS1, 21 * KAS1, fee), "the bid pays 12 of coins and 12 of the six units' gain; six tenths of 35 asked");
+    let fee = keeper;
+    assert_eq!((met.pay, met.ask, met.fee), (24 * KAS1, 21 * KAS1, fee), "the bid pays 12 of coins and 12 of the six units' gain; six tenths of 35 asked; a meeting's fee");
     assert_eq!((met.part.legs[0].size, met.part.a_margin, met.part.a_key), (6 * scale, 12 * KAS1, xk(&w.f)));
     assert_eq!((met.rest.legs[0].size, met.rest.a_margin, met.rest.a_key), (4 * scale, 8 * KAS1, xk(&w.w)));
     assert_eq!((met.after.left, met.note.price, met.note.account), (0, 14 * KAS1, met.rest.hash()));
@@ -835,7 +835,7 @@ fn docs_15_24_a_bid_that_takes_fewer_units_is_met_by_a_part_of_the_account() {
     let last = sg.tx.outputs.len() - 1;
     assert_eq!(out(last), (21 * KAS1 as u64, kpf_protocol::tx::p2pk_spk(&xk(&w.w))), "the user: the part of what it asked");
     let change: u64 = sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.c))).map(|o| o.value).sum();
-    assert_eq!(change as i64, coins[0].amount as i64 + fee - sg.fee as i64 - 200_000, "the sender has the part of the keeper's fee and no more");
+    assert_eq!(change as i64, coins[0].amount as i64 + fee - sg.fee as i64 - 200_000, "the sender has the keeper's fee and no more");
 
     for (what, k, dv) in [("the user paid a sompi less", last, -1i64), ("the bid left a sompi less", 3, -1), ("the part a sompi short", 0, -1), ("the rest a sompi short", 2, -1), ("the note of the rest a sompi short", 4, -1)] {
         let mut t = b.clone();
@@ -866,6 +866,6 @@ fn docs_15_24_a_bid_that_takes_fewer_units_is_met_by_a_part_of_the_account() {
     let coins = [KeyUtxo { daa: at, ..fund(xk(&w.c), 43) }];
     assert!(meet_part(&w.lib, &acct, &bid, &note, &script, w.payer(&w.c, &coins)).is_err());
     assert!(meet(&w.lib, &acct, &bid, &note, &w.script("KpfTMeet"), false, w.payer(&w.c, &coins)).is_ok(), "it is met whole");
-    assert_eq!(kpf_protocol::thin_artifacts::kit().script("KpfTMeetPart").unwrap().len(), 2_385);
+    assert_eq!(kpf_protocol::thin_artifacts::kit().script("KpfTMeetPart").unwrap().len(), 2_363);
 }
 

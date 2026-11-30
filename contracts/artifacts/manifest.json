@@ -465,10 +465,10 @@
     },
     "KpfTMeetPart": {
       "artifact": "KpfTMeetPart.json",
-      "artifact_sha256": "d4af8e3ea297d37f3b647c550ca4968ce61e5c40ead1bba852739a7fcfe0f56d",
-      "script_len": 2385,
+      "artifact_sha256": "7487d6d8d80509f06aa1452b8eb55e158a94e8a2e3548523b8617ec46c89157e",
+      "script_len": 2363,
       "source": "contracts/KpfTMeetPart.sil",
-      "source_sha256": "5fc63413fc8664b5df50732f3b2e90007cf085487a756ed8de7423a364836df3"
+      "source_sha256": "35a9f0c351412a2ae03554ac8968ad4f87c61ccb02b2bd687cbe5c48df873810"
     },
     "KpfTMerge": {
       "artifact": "KpfTMerge.json",
