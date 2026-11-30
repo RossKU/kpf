@@ -165,6 +165,24 @@ impl Transport for WsTransport {
     }
 }
 
+/// Which of `len` things alike a command takes, from the clock's nanoseconds and the process's number: every
+/// bit of the two reaches the answer. (They were XORed and taken modulo `len`: a Windows clock counts in hundreds
+/// of nanoseconds and its process numbers are multiples of four, so the answer was a multiple of four, and sixteen
+/// copies were four. Found after live run 30: four commands over sixteen copies, two met.)
+pub fn pick_of(nanos: u64, pid: u32, len: usize) -> usize {
+    let mut z = nanos ^ ((pid as u64) << 32) ^ 0x9e37_79b9_7f4a_7c15;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    (z % len.max(1) as u64) as usize
+}
+
+/// `pick_of` at this moment, in this process.
+pub fn pick(len: usize) -> usize {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    pick_of(nanos, std::process::id(), len)
+}
+
 /// Node operations on any transport.
 pub struct Node<T: Transport> {
     pub t: T,
@@ -416,6 +434,22 @@ mod tests {
         assert_eq!(n.t.asked[0].0, "getUtxosByAddresses");
         assert_eq!(n.t.asked[1].0, "submitTransaction");
         assert_eq!(n.t.asked[1].1["allowOrphan"], false);
+    }
+
+    #[test]
+    fn a_pick_among_sixteen_reaches_each_of_them_from_a_clock_of_hundreds_and_process_numbers_of_fours() {
+        let mut seen = [0u32; 16];
+        for t in 0..400u64 {
+            for p in 1..40u32 {
+                seen[pick_of(1_795_997_829_000_000_000 + t * 100, p * 4, 16)] += 1;
+            }
+        }
+        let n = 400 * 39;
+        assert!(seen.iter().all(|c| *c > n / 16 * 8 / 10 && *c < n / 16 * 12 / 10), "each of sixteen about as often as another: {seen:?}");
+        // What it was: the two XORed, modulo the count. Four of sixteen.
+        let old: std::collections::HashSet<usize> = (0..400u64).flat_map(|t| (1..40usize).map(move |p| (((t * 100) as usize) ^ (p * 4).wrapping_mul(2_654_435_761)) % 16)).collect();
+        assert_eq!(old.len(), 4);
+        assert_eq!(pick_of(7, 7, 0), 0);
     }
 
     #[test]

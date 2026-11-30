@@ -2963,11 +2963,34 @@ copy, and tries again.
   `KpfTLegMerge`, `KpfTJoinC` at the first), a signature counted (1,000 of compute mass each, of an offer's
   9,531), a plain transaction ahead where the word is said on the chain, and an Executor alive. A new library.
 
-**What is proposed.** (a) at once: it is the tool's, it changes no script, and whatever follows needs it (an
-Executor that carries is a process that stays, over many copies). (c) is the form to design in full: it is what
-changes what a user does, from "send, be refused, send again" to "sign once". (b) is not to be built as things
-stand: it touches every script for what (a) gives in numbers and (c) gives the user anyway; it is written here
-so that it is not thought of again as new. The founder's word on (b) is asked.
+**What was decided** (the founder's word of the same day, after (a) to (c) were said to it). **(a) is the
+form: many copies, written once and left**: "fifty or a hundred, the chance of two meeting made small, and no
+third party's part in it". The copies of a script are all one script and hold nothing that two of them must
+agree on (a copy is a chain of its own: what changes in it is the fee it gathered), so a hundred side by side
+are a hundred operations a block and nothing to keep in step. (b) and (c) are not built: (b) touches every
+script for what the numbers give; (c) puts a carrier where two parties were enough. Both stay written here so
+that neither is thought of again as new. What (a) leaves as it is: one account at will once in a lateness; the
+seconds of a command; one signature a transaction. A hundred copies of a script are 600 KAS that stay (6 KAS
+each as this library gives): for the library that is kept, not for one that a change of scripts ends.
+
+*Built of (a), the second step*: `lib-copy --count K` to 200, a transaction of eight after another, each tried
+again until the one before is in a block; a command sent again after a collision waits 0.1 s where it waited
+0.6 (the node that refused holds the other transaction and says what it spends).
+
+*Found by it, and corrected: the pick among the copies took a quarter of them.* It was the clock's nanoseconds
+XORed with the process's number, modulo the count; on Windows the clock counts in hundreds of nanoseconds and a
+process's number is a multiple of four, so the pick was a multiple of four: sixteen copies were four, eight were
+two. Four additions at one moment over sixteen copies of `KpfTAddC`: two met (3.6 of 4 pass alone by the count).
+The two are now mixed so that every bit reaches the pick (`node::pick_of`, with its test); after it, four at one
+moment twice: eight of eight at the first try, 3.5 to 6.0 s from start to acceptance. **What runs 28 and 30
+counted as met at the first try was counted with this fault** (their drivers ran on Windows): nine copies and
+eight copies were three and two to the pick, and their numbers are a floor, not the form's.
+
+**One leg only, as a choice at an account's opening** (asked the same day): not as a kind of account (a second
+kind is the position family again, and whoever wants a second leg later opens anew). The scripts that count
+every leg (`KpfTCStep` 7,413 bytes, `KpfTCRow` 8,061, `KpfTCEnd` 5,871) get a form for one leg, taken where the
+account has one at that moment, as a note of one leg has `KpfTLeft` (1,740) beside `KpfTLeftAll` (4,511). In the
+last phase, with the other sizes. Six legs an account stay as they are until options enter an account (17).
 
 **Beside, found by the same run.** The wait of an account at will is the shard's lateness, one number for a
 statement's time and for this: whether the wait can be a number of its own, shorter (a step needs a block or

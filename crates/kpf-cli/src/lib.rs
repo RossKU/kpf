@@ -62,8 +62,9 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   exec-offers      --dir DIR --shard FILE --market M.json --price KAS --take-max KAS   offers worth taking, taken
   acct-show        --object FILE [--prices FILE]   what an account, a shard, a bid, an offer or a statement says
   acct-read        --tx FILE --dir DIR   the files of what a transaction made. candles: --dir DIR --market M.json
-  lib-copy         --lib GENESIS-tx.json --copy NAME [--count K]   K more copies of a script (8 at the most), paid by
-                   the funder: a script's copies are the operations of it one block takes (docs 15.20)
+  lib-copy         --lib GENESIS-tx.json --copy NAME [--count K]   K more copies of a script (8 a transaction; up to 200,
+                   a transaction after another, with --submit), paid by the funder: a script's copies are the
+                   operations of it one block takes (docs 15.20)
 
 Positions and declared claims (the thin family, the main one: docs/DESIGN-COMMITTEE.md 8a)
   lib-create       [--copies 2] [--value 10] [--committee ID]  a library: copies of each script under one covenant id.
@@ -453,14 +454,19 @@ pub fn run(argv: &[String]) -> Result<(), String> {
     // (A copy of a script is one output, spent once a block, and two commands that look at one moment may take
     // the same one. A command that found its copy at the node finds another: three times at the most. One given
     // its copy as a file is not sent again: its files are what it was told.)
-    let again = a.has("submit") && a.has("node") && !a.has("script") && AGAIN.contains(&a.command.as_str());
+    // (`lib-copy` of more copies than a transaction writes sends several and tries each again itself: the whole of
+    // it again would write what it wrote twice.)
+    let several = a.command == "lib-copy" && a.get("count").and_then(|c| c.parse::<i64>().ok()).is_some_and(|c| c > 8);
+    let again = a.has("submit") && a.has("node") && !a.has("script") && !several && AGAIN.contains(&a.command.as_str());
     let mut tried = 0;
     loop {
         match run_one(&a) {
             Err(x) if again && tried < 3 && (x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed")) => {
                 tried += 1;
                 eprintln!("the node refused the transaction for an output another transaction spent: the command again, with what is at the node now ({tried} of 3)");
-                std::thread::sleep(std::time::Duration::from_millis(600));
+                // (The node refused because it holds the other transaction: what that spends it now says, and the
+                // command leaves it aside. No wait is needed for that.)
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
             r => return r,
         }

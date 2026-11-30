@@ -119,8 +119,7 @@ pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], 
         return Err(format!("no {what} under the id {} is at the node this moment (each is in a transaction not yet in a block, or none was made): ask again", to_hex(id)));
     }
     // (By the clock and by the process: commands started in the same instant differ in the second.)
-    let pick = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0) ^ (std::process::id() as usize).wrapping_mul(2_654_435_761)) % list.len();
-    let u = &list[pick];
+    let u = &list[crate::node::pick(list.len())];
     Ok(ObjFile { op: u.op, amount: u.amount, daa: Some(u.daa), covenant_id: Hash::from_bytes(*id), redeem })
 }
 
@@ -627,22 +626,57 @@ fn fee_pool_now(a: &Args, node: &mut N, net: Network, lib: &[u8; 32]) -> R<(Vec<
     Ok((copies, fee_pool))
 }
 
-/// `lib-copy --copy NAME [--count K]` (docs 15.20): K more copies of the script NAME of the library (one, where
-/// no count is said; eight a transaction at the most), each holding what the copy they are of holds, paid by the
-/// funder. Every operation spends a copy of its script and an output is spent once a block: the copies of a script
-/// are the operations of it one block takes. Of the copies at the node the one that holds least is copied. Anyone.
+/// The most copies one `lib-copy` writes, a transaction after another.
+pub const COPY_AT_ONCE: i64 = 200;
+
+/// `lib-copy --copy NAME [--count K]` (docs 15.20, 15.22 (a)): K more copies of the script NAME of the library (one,
+/// where no count is said), each holding what the copy they are of holds, paid by the funder. Every operation
+/// spends a copy of its script and an output is spent once a block: the copies of a script are the operations of
+/// it one block takes. Of the copies at the node the one that holds least is copied. Anyone. A transaction writes
+/// eight at the most: more are written one transaction after another (sent, each waiting for the one before to be
+/// in a block: the copier's own copy and the funder's change are its outputs).
 pub fn lib_copy_cmd(a: &Args) -> R<()> {
     only(a, &["lib", "lib-unchecked", "copy", "count"])?;
+    let k = crate::cmds::int_or(a, "count", 1)?;
+    let many = tb::COPY_MANY as i64;
+    if (1..=many).contains(&k) {
+        return lib_copy_once(a, k);
+    }
+    if !(1..=COPY_AT_ONCE).contains(&k) {
+        return Err(format!("--count: 1 to {COPY_AT_ONCE} copies a command ({many} a transaction)"));
+    }
+    if !a.has("submit") || !a.has("node") {
+        return Err(format!("--count {k}: more than {many} copies are several transactions, each built on the one before: with --submit and --node (a dry run shows one: --count {many} or less)"));
+    }
+    let mut left = k;
+    while left > 0 {
+        let n = left.min(many);
+        let mut tried = 0;
+        loop {
+            match lib_copy_once(a, n) {
+                Ok(()) => break,
+                // (The transaction before is not in a block yet: its outputs are not at the node, or the node still
+                // lists what it spent.)
+                Err(x) if tried < 30 && (x.contains("ask again") || x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed") || x.contains("no UTXO")) => {
+                    tried += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(1000));
+                }
+                Err(x) => return Err(format!("{} of {k} copies written, then: {x}", k - left)),
+            }
+        }
+        left -= n;
+        println!("{} of {k} copies written", k - left);
+    }
+    Ok(())
+}
+
+fn lib_copy_once(a: &Args, k: i64) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let lib = lib_of(a)?;
     let want = a.need("copy")?;
     if !pinned::SCRIPTS.contains(&want) || pinned::COLLECTORS.contains(&want) {
         return Err(format!("--copy {want}: a script of the library (the two that collect the oracle fees are not copied)"));
-    }
-    let k = crate::cmds::int_or(a, "count", 1)?;
-    if !(1..=tb::COPY_MANY as i64).contains(&k) {
-        return Err(format!("--count: one transaction writes 1 to {} copies; the command again writes more", tb::COPY_MANY));
     }
     let n = node.as_mut().ok_or("the copies are read at the node: give --node URL")?;
     let list = n.utxos(&fee_pool_addrs(None, net))?;
