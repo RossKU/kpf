@@ -1,4 +1,5 @@
-//! `kpf-artifacts write` regenerates `contracts/legacy/artifacts/`; `kpf-artifacts check` compares a fresh compile with it.
+//! `kpf-artifacts write` regenerates `contracts/legacy/artifacts/`; `kpf-artifacts check` compares a fresh compile with it;
+//! `kpf-artifacts size FILE.sil ...` says the bytes each source compiles to (a script whose one value is its version).
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
@@ -19,8 +20,13 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("size") => {
+            for f in std::env::args().skip(2) {
+                println!("{} {f}", kpf_artifacts::size_of(std::path::Path::new(&f)));
+            }
+        }
         _ => {
-            eprintln!("usage: kpf-artifacts write | check");
+            eprintln!("usage: kpf-artifacts write | check | size FILE.sil ...");
             std::process::exit(2);
         }
     }

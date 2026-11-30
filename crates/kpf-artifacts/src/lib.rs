@@ -50,6 +50,13 @@ fn compile(name: &str, src: &str, ctor: &[ArtifactValue]) -> SilAbiArtifact {
     compile_to_sil_abi_artifact_with_options(src, ctor, CompileOptions::default()).unwrap_or_else(|e| panic!("compile {name}: {e:?}"))
 }
 
+/// The bytes of the script a source compiles to, with the one value most scripts of the library have (their
+/// version, 1): the last phase's measure of what a change to a source gives, before anything is pinned.
+pub fn size_of(path: &Path) -> usize {
+    let a = compile(&path.display().to_string(), &read_norm(path), &[ArtifactValue::Int(1)]);
+    a.contracts.values().next().expect("one contract").compiled.bytecode.len()
+}
+
 fn sample_market() -> Market {
     Market {
         token_cov_id: kaspa_hash([0xc1; 32]),
