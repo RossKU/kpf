@@ -2912,6 +2912,13 @@ copies no waiting transaction spends, built (15.20); (3) a refusal as an orphan 
 (run 30); (4) `lib-status` saying how many copies of each script a block's commands would need. This is
 statistics, not a cure: two strangers still meet now and then, and whoever writes the copies pays for all.
 
+*Built of (a), the first step*: a process keeps its connection to the node (checked to run testnet-10 once, taken
+again while it answered within 15 s), so a command sent again, and a loop's next round, do not connect anew. On
+a node: four additions at one moment over the one copy of `KpfTAddC` were accepted 5.0, 6.8, 8.9 and 10.8 s
+after their start: a round of 1.8 to 2.0 s where it was 2.9 to 3.4 (0.5 a second a copy where it was 0.3). What
+is left of a round is the tool's reading of everything again and its wait of 0.6 s; not done: a second try that
+reads only the copies again, and a process that stays for a user's commands.
+
 **(b) A copy of one's own.** A copy that says a key, and serves only a transaction that spends a plain coin of
 that key (no signature more: the coin's own, of the whole transaction). Strangers never meet at it. What it
 asks: the key is in the script's state, so a copy's script is no longer the same bytes for all; `KpfTCopy`

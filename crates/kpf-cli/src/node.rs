@@ -10,8 +10,10 @@
 //! `<- {"id":1,"method":"getUtxosByAddresses","params":{...}}` or `<- {"id":1,"error":{"message":"..."}}`.
 //! `getUtxosByAddresses` needs a node started with `--utxoindex`.
 
+use std::cell::RefCell;
 use std::net::TcpStream;
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use kpf_protocol::network::Network;
 use serde_json::{json, Value};
@@ -22,6 +24,9 @@ use crate::files::{parse_utxos, ListedUtxo};
 use kaspa_consensus_core::tx::{Transaction, TransactionId};
 
 pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// A connection this process keeps is taken again only if it answered within this long: one left idle longer may
+/// have been closed by the node, and a new one costs a second.
+pub const KEPT_FOR: Duration = Duration::from_secs(15);
 /// Addresses per `getUtxosByAddresses` request.
 pub const ADDRESS_CHUNK: usize = 50;
 
@@ -83,10 +88,22 @@ pub fn parse_reply(text: &str, id: u64) -> Result<Reply, String> {
     }
 }
 
-/// The websocket transport.
-pub struct WsTransport {
+struct Socket {
     ws: WebSocket<MaybeTlsStream<TcpStream>>,
     next: u64,
+    /// When it last answered; `None` once it failed or was closed.
+    answered: Option<Instant>,
+}
+
+thread_local! {
+    /// The one connection this thread keeps (docs 15.22 (a)): a command sent again after a collision, and the rounds
+    /// of a loop, do not connect anew. Kept only once its node was checked to run testnet-10.
+    static KEPT: RefCell<Option<(String, Rc<RefCell<Socket>>)>> = const { RefCell::new(None) };
+}
+
+/// The websocket transport.
+pub struct WsTransport {
+    s: Rc<RefCell<Socket>>,
     url: String,
 }
 
@@ -98,21 +115,49 @@ impl WsTransport {
             let _ = s.set_read_timeout(Some(TIMEOUT));
             let _ = s.set_write_timeout(Some(TIMEOUT));
         }
-        Ok(WsTransport { ws, next: 1, url: url.to_string() })
+        Ok(WsTransport { s: Rc::new(RefCell::new(Socket { ws, next: 1, answered: None })), url: url.to_string() })
+    }
+
+    /// The connection to this URL that was kept, where it answered within `KEPT_FOR` and has not failed.
+    pub fn kept(url: &str) -> Option<WsTransport> {
+        KEPT.with(|k| {
+            let mut k = k.borrow_mut();
+            let live = k.as_ref().is_some_and(|(u, s)| u == url.trim() && s.borrow().answered.is_some_and(|t| t.elapsed() < KEPT_FOR));
+            if !live {
+                *k = None;
+                return None;
+            }
+            k.as_ref().map(|(u, s)| WsTransport { s: s.clone(), url: u.clone() })
+        })
+    }
+
+    /// Keeps this connection for whoever connects to its URL next in this thread. Call it only after
+    /// `Node::check_network` passed on it.
+    pub fn keep(&self) {
+        KEPT.with(|k| *k.borrow_mut() = Some((self.url.trim().to_string(), self.s.clone())));
     }
 }
 
 impl Transport for WsTransport {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        let id = self.next;
-        self.next += 1;
-        self.ws.send(Message::text(request(id, method, params).to_string())).map_err(|e| format!("node {}: {e}", shown(&self.url)))?;
+        let mut s = self.s.borrow_mut();
+        let id = s.next;
+        s.next += 1;
+        s.answered = None;
+        s.ws.send(Message::text(request(id, method, params).to_string())).map_err(|e| format!("node {}: {e}", shown(&self.url)))?;
         loop {
-            match self.ws.read().map_err(|e| format!("node {}: {e}", shown(&self.url)))? {
-                Message::Text(t) => match parse_reply(t.as_str(), id)? {
-                    Reply::Other => continue,
-                    Reply::Ok(p) => return Ok(p),
-                },
+            match s.ws.read().map_err(|e| format!("node {}: {e}", shown(&self.url)))? {
+                // (A refusal by the node is an answer: the connection is as good as it was.)
+                Message::Text(t) => {
+                    let r = parse_reply(t.as_str(), id);
+                    if !matches!(r, Ok(Reply::Other)) {
+                        s.answered = Some(Instant::now());
+                    }
+                    match r? {
+                        Reply::Other => continue,
+                        Reply::Ok(p) => return Ok(p),
+                    }
+                }
                 Message::Close(_) => return Err(format!("node {} closed the connection before answering", shown(&self.url))),
                 _ => continue,
             }

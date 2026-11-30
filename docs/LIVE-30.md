@@ -82,3 +82,8 @@ measured above it (the commands were too few to fill four copies or eight).
 copy; a mark, a leaving, the loop. **Left on the chain**: 8 accounts of 5 KAS (four of one unit long), 8 copies
 of `KpfTPass` and 4 of `KpfTOffer`. The funder holds 3,169 KAS (3,000 asked of the testnet's bank arrived
 before the run).
+
+**After the run, with the connection kept** (docs 15.22 (a); the build after `32a2ac8`; 7 transactions sent, 4
+accepted): four additions of 0.3 KAS at one moment, each to another account, over the one copy of `KpfTAddC`:
+accepted 5.0, 6.8, 8.9 and 10.8 s after their start, with 0, 1, 2 and 3 rounds again. A round is 1.8 to 2.0 s
+where it was 2.9 to 3.4. An addition: 1,985 bytes, compute mass 5,185, storage mass about 1,000.

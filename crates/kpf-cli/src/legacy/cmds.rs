@@ -88,8 +88,13 @@ pub(crate) fn connect(a: &Args) -> R<Option<Node<WsTransport>>> {
     match a.get("node") {
         None => Ok(None),
         Some(url) => {
+            // (The connection this process already checked and used a moment ago is taken again: docs 15.22 (a).)
+            if let Some(t) = WsTransport::kept(url) {
+                return Ok(Some(Node::new(t)));
+            }
             let mut n = Node::new(WsTransport::connect(url)?);
             n.check_network()?;
+            n.t.keep();
             Ok(Some(n))
         }
     }
