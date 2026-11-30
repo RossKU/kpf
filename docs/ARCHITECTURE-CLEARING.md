@@ -3363,7 +3363,7 @@ made one before the next). What it makes of whatever a user holds under one shar
 market and a way**. What it does not do, because each is a choice and not a tidying: a long and a short of one
 market stay two legs (they are asked what they can lose together, 17.4, and each pays its own fee: to end both
 is a leaving, a statement); a leg is not moved to another account (that is a split, a statement, 16.2); legs
-under two shards are two accounts. More than two accounts at once: built, on no node.
+under two shards are two accounts.
 
 **`buy --into FILE`, `sell --into FILE`.** An order that opened says the user's own account: once its taking is
 sent, what it was handed (the account of the order's folder whose user is the funder) is gathered into it by
@@ -3378,7 +3378,8 @@ after 20 s. The second gathering: 11.7 s.
 **`--into` and a join that waits, on a node (after live run 32, `docs/LIVE-32.md`).** A buyer holding two
 accounts bought one unit more at the market with `--into` its first: the taking, a join that was refused once
 for its lateness (3.5 s short) and taken at the next try, and the merge: 27.1 s for the one command, one account
-of two units after it. More than two accounts in one gathering: on no node.
+of two units after it. Three accounts of one unit in one gathering (`--with` twice): two joins and two merges,
+the second join refused once for its lateness: 27.5 s, one account of three units.
 
 ### 15.26 A price that two committees of three signed (30 November 2026; on paper, the second writing, after one reviewer read the first; **not to be built**: the founder's word after it, "not sure it is a good plan; it may only make things complex")
 
@@ -3577,7 +3578,10 @@ shows an account's time was read right for every builder that names a coin of th
 
 Not covered by a test, as the reviewer said: what runs only with a node (`close_on`, the coin, the two ways a
 command is run again, an order of two rows and more, a gathering past its first join, `--begin-from`); those
-were run by hand on the testnet before the review, and not again after it but for what is said below.
+were run by hand on the testnet before the review. After it, with the corrected tool: `sell --units 2
+--at-market --account FILE` against two bids ("the best bid is at 16.69; no bid beyond 16.1893 (3 %)"; the coin,
+a part at 16.69 and a part at 16.67: 15.2 s), and a gathering of three accounts (15.25). An order of two rows
+that opens, `--begin-from` and a refusal that is not run again were not run again.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

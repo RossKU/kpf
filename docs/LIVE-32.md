@@ -70,5 +70,9 @@ were "passed over" and the command ended with nothing done); what is left of an 
 its taking was in a block ("UTXO ... is not at the node"). Two bids with a floor of 5 KAS a unit took no account
 of 5 KAS a unit once the price was under its entry: a bid's floor is said under the coins a unit it expects.
 
+After review T26 (docs 15.28), with the corrected tool: the user's three accounts of one unit gathered by one
+command (`--with` twice: two joins, two merges, 27.5 s); `sell --units 2 --at-market --account FILE` of that
+account against two bids of another key, held to the best bid less 3 %: 15.2 s.
+
 Left on the chain after it: the bidder's account of one unit, offered at 16.99; the user's bids, which hold the
 accounts they were handed. The funder holds 1,325 KAS.
