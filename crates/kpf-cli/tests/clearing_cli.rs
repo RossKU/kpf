@@ -1388,6 +1388,10 @@ fn an_account_is_joined_and_handed_over_at_the_command_line() {
     // it would make one after: here nothing, the second account having no leg.)
     let gathered = h.ok(&["acct-gather", "--account", &first, "--with", &second, "--shard", &shard1, "--scripts", &lib_dir, "--funder", &me, "--funding", &coin(&h, "gather", 41_000), "--daa", "41000", "--out-dir", &h.p("out-gather")]);
     assert!(gathered.contains("joined: one account of 1 leg(s)") && gathered.contains("no two of its legs are of one market and way"), "{gathered}");
+    // (Several accounts: `--with` once each. Without a node the first join is built and the rest said.)
+    let many = h.ok(&["acct-gather", "--account", &first, "--with", &second, "--with", &second, "--shard", &shard1, "--scripts", &lib_dir, "--funder", &me, "--funding", &coin(&h, "gather2", 41_000), "--daa", "41000", "--out-dir", &h.p("out-gather2")]);
+    assert!(many.contains("joined: one account of 1 leg(s)") && many.contains("then the other 1 of --with would be joined to it"), "{many}");
+    assert!(h.fail(&["acct-gather", "--account", &first, "--shard", &shard1]).contains("--with FILE"));
     // The two accounts of the one user become one: the leg of the first, the coins of both.
     let (d, out) = h.build(&me, &["acct-join", "--account", &first, "--with", &second, "--shard", &shard1, "--script", &script(&h, "KpfTJoinC"), "--daa", "41000"]);
     assert!(out.contains("joined: one account of 1 leg(s)"), "{out}");

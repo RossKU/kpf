@@ -3348,6 +3348,15 @@ bytes, compute mass 8,834) and then the merge (3,941 bytes, 7,241), both accepte
 its end: one account of two units long from 17.015. The two accounts and the shard had stood for an hour: the
 wait of a join was not met.
 
+**Several accounts, and what "tidy" comes to.** `acct-gather --account A --with B --with C ...`: the accounts
+joined one after another, and after every join the legs of one market and way made one, so that many accounts of
+a few markets fit the six legs an account has (a join of more than six legs in all is refused, and the legs are
+made one before the next). What it makes of whatever a user holds under one shard: **one account, a leg a
+market and a way**. What it does not do, because each is a choice and not a tidying: a long and a short of one
+market stay two legs (they are asked what they can lose together, 17.4, and each pays its own fee: to end both
+is a leaving, a statement); a leg is not moved to another account (that is a split, a statement, 16.2); legs
+under two shards are two accounts. More than two accounts at once: built, on no node.
+
 **`buy --into FILE`, `sell --into FILE`.** An order that opened says the user's own account: once its taking is
 sent, what it was handed (the account of the order's folder whose user is the funder) is gathered into it by
 the same command, which waits for the join as `acct-gather` does (`--wait-for`). Without a node it says what it

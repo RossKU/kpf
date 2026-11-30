@@ -2026,13 +2026,15 @@ fn newest_account(dir: &std::path::Path) -> R<String> {
     found.pop().map(|x| x.1).ok_or_else(|| format!("no account's file was written in {}", dir.display()))
 }
 
-/// `acct-gather` (docs 15.25): what a user holds in two accounts under one shard is brought into one, and the legs
-/// that can be are made one: `acct-join` of `--account` and `--with` under `--shard`, then `acct-merge` of every two
-/// futures legs of one market and way, a transaction each, by the user's own key (the funder): nobody else has a
-/// part in it. A join asks that the two accounts and the shard each stood a lateness, and it spends the shard: with
-/// `--submit` and a node the command tries again every five seconds for `--wait-for` seconds (60) until the join is
-/// taken, and waits for each transaction to be in a block before the next. Without them it builds the join and
-/// says what it would make one after it. `--scripts DIR`: the copies of the scripts as files.
+/// `acct-gather` (docs 15.25): what a user holds in several accounts under one shard is brought into one, and the
+/// legs that can be are made one: `acct-join` of `--account` and the first `--with`, then `acct-merge` of every two
+/// futures legs of one market and way, then the next `--with` joined to what that made, and so on: a transaction
+/// each, by the user's own key (the funder): nobody else has a part in it. Legs are made one after every join, so
+/// that many accounts of a few markets fit the six legs an account has. A join asks that the two accounts and the
+/// shard each stood a lateness, and it spends the shard: with `--submit` and a node the command tries again every
+/// five seconds for `--wait-for` seconds (60) until a join is taken, waits for each transaction to be in a block
+/// before the next, and sends one again that is in no block after twenty seconds. Without them it builds the first
+/// join and says what it would do after it. `--scripts DIR`: the copies of the scripts as files.
 pub fn gather_cmd(a: &Args) -> R<()> {
     a.only(&["account", "with", "shard", "scripts", "wait-for", "node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"])?;
     let net = network(a)?;
@@ -2040,6 +2042,10 @@ pub fn gather_cmd(a: &Args) -> R<()> {
     let wait = int_or(a, "wait-for", 60)?.max(0) as u64;
     let out = out_dir(a, false);
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa"]);
+    let withs = a.all("with");
+    if withs.is_empty() {
+        return Err("--with FILE: the account (or accounts: --with once each) brought into --account".into());
+    }
     let copy = |b: &mut Args, name: &str| {
         if let Some(dir) = a.get("scripts") {
             let want = format!("-script-{name}.json");
@@ -2063,77 +2069,87 @@ pub fn gather_cmd(a: &Args) -> R<()> {
             }
         }
     };
-    let mut b = base.clone();
-    b.set("account", a.need("account")?);
-    b.set("with", a.need("with")?);
-    b.set("shard", a.need("shard")?);
-    let jdir = out.join("join");
-    b.set("out-dir", &jdir.display().to_string());
-    copy(&mut b, "KpfTJoinC");
-    step("the join", &b, &join_cmd)?;
-    if !sent {
-        // (What the join would write, read from its own file: it is in no block, so nothing is built on it.)
-        let mut la = Args::default();
-        la.set("account", &newest_account(&jdir.join("dry-run"))?);
-        let mut none: N = None;
-        let AObj::Account(x) = aload(&la, "account", &mut none, net)?.obj else { return Err("the join wrote no account".into()) };
-        match legs_to_merge(&x) {
-            Some((i, k)) => println!("gather: then its legs {} and {} would be made one (acct-merge), and so on while two are of one market and way: with --submit and --node", i + 1, k + 1),
-            None => println!("gather: no two of its legs are of one market and way: nothing more is made one"),
-        }
-        return Ok(());
-    }
-    let mut at = newest_account(&jdir)?;
-    let mut made = 0;
-    // (The step that was sent last, to send it again: live run 32 had a merge that the node accepted and that was
-    // in no block a minute and a half later, while what it spent still stood.)
-    let mut last: (Args, bool, std::path::PathBuf) = (b.clone(), true, jdir.clone());
-    loop {
-        let mut la = base.with_only(&["node", "network"]);
-        la.set("account", &at);
-        let mut node = connect(&la)?;
-        let began = std::time::Instant::now();
-        let mut again = 0u64;
-        // (The account as the last step wrote it, once the node has it.)
-        let x = loop {
-            match aload(&la, "account", &mut node, net) {
-                Ok(l) => match l.obj {
-                    AObj::Account(x) if l.f.daa.is_some() => break x,
-                    _ if began.elapsed().as_secs() >= wait => return Err("gather: the account the last step wrote is in no block yet".into()),
-                    _ => {}
-                },
-                Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("gather: the account the last step wrote is in no block ({x}): its transaction was accepted by the node and did not land; what it spent may stand: run the command again")),
-                Err(_) => {}
-            }
-            // (In no block after twenty seconds: the step again, twice at the most. Where the first landed
-            // meanwhile the second is refused for what it spends, and the wait goes on.)
-            if again < 2 && began.elapsed().as_secs() >= 20 * (again + 1) {
-                again += 1;
-                println!("gather: the last transaction is in no block after {} s: it is sent again", 20 * again);
-                match if last.1 { join_cmd(&last.0) } else { merge_cmd(&last.0) } {
-                    Ok(()) => {
-                        at = newest_account(&last.2)?;
-                        la.set("account", &at);
-                    }
-                    Err(x) => println!("gather: sent again and not taken ({x})"),
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_secs(2));
-        };
-        let Some((i, k)) = legs_to_merge(&x) else { break };
-        made += 1;
+    let mut at = a.need("account")?.to_string();
+    let (mut made, mut shard_at) = (0, a.need("shard")?.to_string());
+    for (n, with) in withs.iter().enumerate() {
         let mut b = base.clone();
         b.set("account", &at);
-        b.set("leg", &(i + 1).to_string());
-        b.set("with", &(k + 1).to_string());
-        let mdir = out.join(format!("merge-{made}"));
-        b.set("out-dir", &mdir.display().to_string());
-        copy(&mut b, "KpfTLegMerge");
-        step("a merge", &b, &merge_cmd)?;
-        at = newest_account(&mdir)?;
-        last = (b.clone(), false, mdir.clone());
+        b.set("with", with);
+        b.set("shard", &shard_at);
+        let jdir = out.join(format!("join-{}", n + 1));
+        b.set("out-dir", &jdir.display().to_string());
+        copy(&mut b, "KpfTJoinC");
+        step("the join", &b, &join_cmd)?;
+        if !sent {
+            // (What the join would write, read from its own file: it is in no block, so nothing is built on it.)
+            let mut la = Args::default();
+            la.set("account", &newest_account(&jdir.join("dry-run"))?);
+            let mut none: N = None;
+            let AObj::Account(x) = aload(&la, "account", &mut none, net)?.obj else { return Err("the join wrote no account".into()) };
+            match legs_to_merge(&x) {
+                Some((i, k)) => println!("gather: then its legs {} and {} would be made one (acct-merge), and so on while two are of one market and way: with --submit and --node", i + 1, k + 1),
+                None => println!("gather: no two of its legs are of one market and way: nothing more is made one"),
+            }
+            if withs.len() > 1 {
+                println!("gather: then the other {} of --with would be joined to it, each in its turn: with --submit and --node", withs.len() - 1);
+            }
+            return Ok(());
+        }
+        at = newest_account(&jdir)?;
+        // (A join writes the shard again: the next join shows it as this one left it.)
+        if let Some(s) = std::fs::read_dir(&jdir).ok().and_then(|rd| rd.flatten().map(|f| f.path().display().to_string()).find(|f| f.ends_with("-shard.json"))) {
+            shard_at = s;
+        }
+        // (The step that was sent last, to send it again: live run 32 had a merge that the node accepted and that
+        // was in no block a minute and a half later, while what it spent still stood.)
+        let mut last: (Args, bool, std::path::PathBuf) = (b.clone(), true, jdir.clone());
+        loop {
+            let mut la = base.with_only(&["node", "network"]);
+            la.set("account", &at);
+            let mut node = connect(&la)?;
+            let began = std::time::Instant::now();
+            let mut again = 0u64;
+            // (The account as the last step wrote it, once the node has it.)
+            let x = loop {
+                match aload(&la, "account", &mut node, net) {
+                    Ok(l) => match l.obj {
+                        AObj::Account(x) if l.f.daa.is_some() => break x,
+                        _ if began.elapsed().as_secs() >= wait => return Err("gather: the account the last step wrote is in no block yet".into()),
+                        _ => {}
+                    },
+                    Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("gather: the account the last step wrote is in no block ({x}): its transaction was accepted by the node and did not land; what it spent may stand: run the command again")),
+                    Err(_) => {}
+                }
+                // (In no block after twenty seconds: the step again, twice at the most. Where the first landed
+                // meanwhile the second is refused for what it spends, and the wait goes on.)
+                if again < 2 && began.elapsed().as_secs() >= 20 * (again + 1) {
+                    again += 1;
+                    println!("gather: the last transaction is in no block after {} s: it is sent again", 20 * again);
+                    match if last.1 { join_cmd(&last.0) } else { merge_cmd(&last.0) } {
+                        Ok(()) => {
+                            at = newest_account(&last.2)?;
+                            la.set("account", &at);
+                        }
+                        Err(x) => println!("gather: sent again and not taken ({x})"),
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            };
+            let Some((i, k)) = legs_to_merge(&x) else { break };
+            made += 1;
+            let mut b = base.clone();
+            b.set("account", &at);
+            b.set("leg", &(i + 1).to_string());
+            b.set("with", &(k + 1).to_string());
+            let mdir = out.join(format!("merge-{made}"));
+            b.set("out-dir", &mdir.display().to_string());
+            copy(&mut b, "KpfTLegMerge");
+            step("a merge", &b, &merge_cmd)?;
+            at = newest_account(&mdir)?;
+            last = (b.clone(), false, mdir.clone());
+        }
     }
-    println!("gathered: one account, {made} pair(s) of legs made one; its file: {at}");
+    println!("gathered: one account of {} account(s), {made} pair(s) of legs made one; its file: {at}", withs.len() + 1);
     Ok(())
 }
 
