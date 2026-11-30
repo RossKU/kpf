@@ -2198,6 +2198,10 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
         kpf_protocol::covered::KIND_C_LEAVE => "a leaving of a covered account",
         kpf_protocol::covered::KIND_C_STEP => "a step of a covered account",
         kpf_protocol::covered::KIND_C_ENTER => "an entry into a covered account",
+        kpf_protocol::covered::KIND_C_SPLIT => "a split of a covered account: a leg leaves for an account of its own",
+        kpf_protocol::covered::KIND_C_MARK => "a mark of a covered account: a leg entered anew, what it gained asked of the shard",
+        kpf_protocol::covered::KIND_C_TOK_OUT => "tokens leave a covered account",
+        kpf_protocol::covered::KIND_C_TOK_SOLD => "tokens of a covered account sold in a step",
         _ => "of no kind",
     };
     println!("  {kind}, stated by {} for the time {} with a bond of {} KAS; applied after {} DAA undisputed", p2pk_address(&st.claimer, net), st.t0, fmt_kas(st.bond as i128), st.window);

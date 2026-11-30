@@ -3081,7 +3081,7 @@ answer; a reader that one venue did not answer reads half of it off.
 venues part. (The tool opens no shard on terms with a maintenance rate below three tolerances since review
 T23: 17.8f.)
 
-### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet` and `hit` built, at the engine and at the command line; the offer's payload, the loop and an order's end not built; on no node)
+### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet`, `hit` and the loop built, read at the engine by a second reviewer, and on a node in live run 31; a part and an order's end not built)
 
 **Why.** The founder's words: an order is put on the chain and whoever is on the other side picks it up at its
 limit; can that not happen by itself; what KOB's basic experience has should be covered. What there is: an
@@ -3144,9 +3144,10 @@ the user, in a meeting whoever sends. The user agreed to "whoever pays `ask`".
   cannot tell which did in a way a bidder cannot refresh).
 - *No wait of its own.* A taking, a fill and a meeting are at will: they ask an input that landed at or after
   the account's time, and write as its time the later of what it was and the landing of the account's input
-  and a lateness. An account that stood a lateness is met in the next block, by a sender that holds a coin
-  which landed since its time (the loop makes itself none: one whose coins are all older meets nothing until
-  it is sent one). **A user takes its offer back
+  and a lateness. An account that stood a lateness before it was offered is met in the next block: its own
+  output shows its time (live run 31: two met by a loop whose coins were all older). One that was changed
+  within a lateness of its offer is met by a sender that holds a coin which landed since its time, and by no
+  other until that time has passed. **A user takes its offer back
   by `off` and by nothing else, and `off` races a meeting** as it races a taking today; with senders watching,
   the race is lost more often.
 - *A note is of a state, not of an account* (Y6). An account whose state comes back (handed over and back with
@@ -3240,7 +3241,14 @@ three: refused. Its 19 tests are `auditT24_meet`.
 What a meeting weighs: 6,004 bytes, a compute mass of 9,494, a storage mass of 6,226 (a fill 6,521 bytes and
 10,651; a taking 4,670 and 8,590). Forty-one of them a block by their bytes.
 
-**Not done**: a part; an order's end after its time; a node.
+**On a node (live run 31, `docs/LIVE-31.md`).** Two offers below two bids were met by a loop of a third key 6.2
+and 18.7 s after each offer was accepted; each user was paid its ask and its note's 5 KAS to the sompi, the bid
+was less by the ask and 0.1 KAS, and the loop's key gained 0.084 a meeting. Two offers above the bids stood
+untouched for five minutes. A user's own `hit` on a bid opened above its ask was accepted 6.9 s after the bid
+and paid it what the bid pays; the loop, a round behind, found the pair spent. A bid and an offer of one key
+were not met by the loop ("below --meet-min").
+
+**Not done**: a part; an order's end after its time.
 
 ### 15.25 What a user holds, brought into one account (30 November 2026; the tool's; built; the path that sends, on no node)
 

@@ -44,7 +44,8 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   acct-gather      --account FILE --with FILE --shard FILE [--wait 60]   the two accounts joined and then every two
                    legs of one market and way made one, a transaction each, by the user's own key (docs 15.25)
   acct-offer       --account FILE --price KAS | --unit-price KAS [--note-coins 5]   the account offered on the board
-  offer-take | offer-off   --account FILE --offer FILE [--units N]   whoever pays takes it (or a part); its user ends it
+  offer-take       --account FILE --offer FILE --shard FILE [--units N]   whoever pays takes it (or a part of it)
+  offer-off        --offer FILE   its user ends it: the note is spent and what it held returns
   bid-open         --shard FILE --market M.json --way long|short --price KAS --units N --coins KAS (10 at the least)
                    --anchor FILE | --registry R-tx.json --node URL
                    [--coins-a-unit KAS] [--floor-a-unit KAS] [--fee-max-a-unit KAS --fee-days N]   an order to buy
