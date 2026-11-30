@@ -71,3 +71,8 @@ stands again. The two keys' balances moved by exactly that and their fees.
 meetings in one round; `acct-gather`. **Left on the chain**: the library (90 outputs of 10 KAS), 16 anchors, the
 shard, three bids of the bidder's (1.46, 12 and 4.07 KAS), five accounts of 5 KAS. The funder holds 1,922 KAS
 (the run took 1,157: 910 in the library, the registry and the copies, the rest in the shard and the keys).
+
+**After the run: what a user holds brought into one account** (docs 15.25; the build of the commit after; two
+transactions). The bidder's two accounts of the two meetings, one unit long from 17.01 and from 17.02, by
+`acct-gather`: joined (5,164 bytes, compute mass 8,834, storage mass 861) and their legs made one (3,941 bytes,
+7,241, 1,537): one account of two units long from 17.015, 16.1 s from the command to its end.

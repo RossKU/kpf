@@ -1923,14 +1923,14 @@ fn newest_account(dir: &std::path::Path) -> R<String> {
 /// that can be are made one: `acct-join` of `--account` and `--with` under `--shard`, then `acct-merge` of every two
 /// futures legs of one market and way, a transaction each, by the user's own key (the funder): nobody else has a
 /// part in it. A join asks that the two accounts and the shard each stood a lateness, and it spends the shard: with
-/// `--submit` and a node the command tries again every five seconds for `--wait` seconds (60) until the join is
+/// `--submit` and a node the command tries again every five seconds for `--wait-for` seconds (60) until the join is
 /// taken, and waits for each transaction to be in a block before the next. Without them it builds the join and
 /// says what it would make one after it. `--scripts DIR`: the copies of the scripts as files.
 pub fn gather_cmd(a: &Args) -> R<()> {
-    a.only(&["account", "with", "shard", "scripts", "wait", "node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"])?;
+    a.only(&["account", "with", "shard", "scripts", "wait-for", "node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"])?;
     let net = network(a)?;
     let sent = a.has("submit") && a.has("node");
-    let wait = int_or(a, "wait", 60)?.max(0) as u64;
+    let wait = int_or(a, "wait-for", 60)?.max(0) as u64;
     let out = out_dir(a, false);
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa"]);
     let copy = |b: &mut Args, name: &str| {

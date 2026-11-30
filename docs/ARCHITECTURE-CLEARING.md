@@ -3250,7 +3250,7 @@ were not met by the loop ("below --meet-min").
 
 **Not done**: a part; an order's end after its time.
 
-### 15.25 What a user holds, brought into one account (30 November 2026; the tool's; built; the path that sends, on no node)
+### 15.25 What a user holds, brought into one account (30 November 2026; the tool's; built; on a node after live run 31)
 
 **Why.** A venue has one position a market: every fill adds to it and its entry is the average. Here whoever
 buys is handed an account, and holds as many accounts as it bought; the founder's words: bringing legs together
@@ -3260,7 +3260,7 @@ user's own: its signature, nobody else's part. What was missing is that they fol
 
 **`acct-gather --account A --with B --shard S`.** The join, then a merge of every two legs that can be made
 one, a transaction each, by the funder's key. With `--submit` and a node it tries the join again every five
-seconds for `--wait` seconds (60 where none is said) and waits for each transaction to be in a block before the
+seconds for `--wait-for` seconds (60 where none is said) and waits for each transaction to be in a block before the
 next; without, it builds the join and says what it would make one after. A process that stays (`kpf shell`)
 runs it after a buy.
 
@@ -3275,8 +3275,14 @@ two were worth at theirs, rounded against the user: under a sompi a unit of the 
 of ten lots cost their user under 0.0001 KAS in all, and a shard's books read lower by it after the leg has
 left, never higher. So it is no cost worth a rule; it is said so that it is not found later as a loss.
 
-**Not done**: the gathering sent on a node; a buy that says "into this account" and gathers by itself when its
-taking is in a block.
+**On a node (after live run 31, with its library and shard).** The bidder of that run held two accounts it had
+been handed by two meetings, one unit long each from 17.01 and from 17.02. `acct-gather`: the join (5,164
+bytes, compute mass 8,834) and then the merge (3,941 bytes, 7,241), both accepted, 16.1 s from the command to
+its end: one account of two units long from 17.015. The two accounts and the shard had stood for an hour: the
+wait of a join was not met.
+
+**Not done**: a join that waits (an account just bought; a shard that is busy); a buy that says "into this
+account" and gathers by itself when its taking is in a block.
 
 ### 15.26 A price that two committees of three signed (30 November 2026; on paper, a first writing; read by no reviewer; nothing built)
 
