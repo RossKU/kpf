@@ -29,4 +29,6 @@ Check a change: `python tools/check-sil-comments.py` (every script; or name the 
 It holds a script to rules 1, 3, 5 and 7 and warns on rule 2.
 
 The position family's 26 scripts (`thin_artifacts::POSITIONS`) are in `legacy/positions/` and
-are not rewritten. `python tools/check-sil-comments.py --all` checks them too.
+are not rewritten. The committee's 4 (`committee_artifacts::COMMITTEE`) are in `committee/`; they
+were written before these rules and are not rewritten yet. `python tools/check-sil-comments.py
+--all` checks them too.

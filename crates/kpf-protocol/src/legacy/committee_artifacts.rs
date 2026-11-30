@@ -1,7 +1,8 @@
-//! The pinned compiled artifacts of the committee family (`contracts/legacy/artifacts/committee/`): the committee `KpfCommittee`,
-//! its `KpfEpochTable` and `KpfExit`, and `KpfOpenC`, `KpfPairC`, `KpfPendingC` (docs/DESIGN-COMMITTEE.md), with their own
-//! manifest and `SHA256SUMS`. `kpf-artifacts check` (and its test) recompiles them and fails on any difference;
-//! regenerate with `CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write`.
+//! The pinned compiled artifacts of the committee family (`docs/DESIGN-COMMITTEE.md`): the committee `KpfCommittee`, its
+//! `KpfEpochTable`, `KpfExit` and `KpfCharge`, in `contracts/artifacts/committee/`, and `KpfOpenC`, `KpfPairC`,
+//! `KpfPendingC`, `KpfPendingX` and `KpfCrossC` (the committee markets), in `contracts/legacy/artifacts/committee/`, each
+//! directory with its own manifest and `SHA256SUMS`. `kpf-artifacts check` (and its test) recompiles them and fails on any
+//! difference; regenerate with `CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write`.
 
 use std::sync::OnceLock;
 
@@ -11,16 +12,22 @@ use silverscript_abi::SilAbiArtifact;
 use crate::artifacts::Template;
 use crate::cmarket::{CConsts, CKit};
 
-const MANIFEST_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/manifest.json");
-const EPOCH_TABLE_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfEpochTable.json");
-const EXIT_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfExit.json");
-const COMMITTEE_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfCommittee.json");
+const MANIFEST_JSON: &str = include_str!("../../../../contracts/artifacts/committee/manifest.json");
+const EPOCH_TABLE_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfEpochTable.json");
+const EXIT_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfExit.json");
+const COMMITTEE_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfCommittee.json");
 const PENDING_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfPendingC.json");
 const PAIR_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfPairC.json");
 const OPEN_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfOpenC.json");
-const CHARGE_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfCharge.json");
+const CHARGE_JSON: &str = include_str!("../../../../contracts/artifacts/committee/KpfCharge.json");
 const PENDX_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfPendingX.json");
 const CROSS_JSON: &str = include_str!("../../../../contracts/legacy/artifacts/committee/KpfCrossC.json");
+
+/// The four scripts of the committee itself: the committee, its epoch table, a stake on its way out, and the charge that a
+/// member signed a false price. Their sources are in `contracts/committee/` (`thin_artifacts::source_path`) and their
+/// artifacts in `contracts/artifacts/committee/`; the other five of the nine below are the committee markets', in
+/// `contracts/legacy/`.
+pub const COMMITTEE: [&str; 4] = ["KpfCommittee", "KpfEpochTable", "KpfExit", "KpfCharge"];
 
 /// The nine artifacts by name, as embedded text (for digest checks).
 pub fn artifact_texts() -> [(&'static str, &'static str); 9] {
@@ -68,7 +75,7 @@ pub struct CManifest {
 
 pub fn manifest() -> &'static CManifest {
     static M: OnceLock<CManifest> = OnceLock::new();
-    M.get_or_init(|| serde_json::from_str(MANIFEST_JSON).expect("contracts/legacy/artifacts/committee/manifest.json"))
+    M.get_or_init(|| serde_json::from_str(MANIFEST_JSON).expect("contracts/artifacts/committee/manifest.json"))
 }
 
 macro_rules! base {

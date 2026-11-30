@@ -123,11 +123,14 @@ pub const COLLECTORS: [&str; 2] = ["KpfTSweep", "KpfTPay"];
 /// docs/ARCHITECTURE-CLEARING.md, 11). They are not in a library (review T18, W1; 29 November 2026): a build with
 /// the feature `legacy` writes them in its genesis as before, for that family's tests.
 pub const POSITIONS: [&str; 26] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace"];
-/// Where the source of a script is, under `contracts/`: the position family's are in `legacy/positions/`, the others
-/// beside `KpfSlot.sil`. (The artifacts are all in `contracts/artifacts/`.)
+/// Where the source of a script is, under `contracts/`: the position family's are in `legacy/positions/`, the
+/// committee's four (`committee_artifacts::COMMITTEE`) in `committee/`, the others beside `KpfSlot.sil`. (The
+/// artifacts are all in `contracts/artifacts/`, the committee's in its `committee/`.)
 pub fn source_path(name: &str) -> String {
     if POSITIONS.contains(&name) {
         format!("legacy/positions/{name}.sil")
+    } else if crate::committee_artifacts::COMMITTEE.contains(&name) {
+        format!("committee/{name}.sil")
     } else {
         format!("{name}.sil")
     }

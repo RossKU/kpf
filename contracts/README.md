@@ -10,20 +10,28 @@ The covenant scripts of KPF, in SilverScript, and what they compile to.
   one covenant id.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
-  `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match.
+  `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The
+  committee's four have theirs in `artifacts/committee/`, with a manifest and `SHA256SUMS` of their own.
+- **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
+  the library: the library's scripts take a price from the committee (`KpfTNote`, `KpfTDay` and the
+  scripts that pay the fees are held to the epoch table's template).
+  - `committee/KpfCommittee.sil` holds the stake of the members who sign prices, and writes the epoch
+    tables.
+  - `committee/KpfEpochTable.sil` is one epoch's copy of the member table, which verifies a signed
+    price.
+  - `committee/KpfExit.sil` is the stake of a member that left or was outbid, on its way out.
+  - `committee/KpfCharge.sil` is the charge that a member signed a false price. The stake judge that
+    rules on it, `legacy/KpfStake.sil`, stays in `legacy/` with the oracle family's scripts and is
+    to be audited with the charge.
 - **Not in the library, kept as the forms this one replaced. Do not audit them as current.**
   - `legacy/positions/`: the 26 scripts of the position family (one position between two parties,
     an order book of its own). Compiled into a library only with cargo's `legacy` feature.
   - `legacy/`: the three families before that, each a pair, an order and a pending claim: on price
     evidence (`KpfPair`, `KpfOpen`, `KpfPending`, `KpfLock`), with an oracle's bond and stake
-    (`KpfBond`, `KpfStake`, the `*O` scripts), and with a committee (the `*C` scripts). Their
-    artifacts are in `legacy/artifacts/`.
+    (`KpfBond`, `KpfStake`, the `*O` scripts), and with a committee (`KpfOpenC`, `KpfPairC`,
+    `KpfPendingC`, `KpfCrossC`, `KpfPendingX`). Their artifacts are in `legacy/artifacts/`. The one
+    script of them that is in use is `KpfStake`, the judge of the committee's charge.
   - `probes/`: scripts that only measure what the engine does.
-- **In `legacy/`, and in use: the committee.** `legacy/KpfCommittee.sil` (staked members who sign
-  prices), `legacy/KpfEpochTable.sil` (one epoch's copy of its table, which verifies a signed price)
-  and `legacy/KpfExit.sil` are what the library's scripts take a price from (`KpfTNote`, `KpfTDay`
-  and the scripts that pay the fees are held to the epoch table's template). Audit these three with
-  the library.
 
 ## How the scripts fit together
 

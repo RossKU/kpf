@@ -3,7 +3,8 @@
   python tools/check-sil-comments.py [--base REF] [--all] [FILE ...]
 
 Without files: every script of `contracts/` (the account family), or with `--all` the position
-family's 26 in `contracts/legacy/positions/` too. For each file:
+family's 26 in `contracts/legacy/positions/` and the committee's 4 in `contracts/committee/` too.
+For each file:
   - rule 7: the code lines (everything but full-line comments and blank lines) are those of the
     file at `--base` (default HEAD), byte for byte;
   - rule 1: no full-line comment is wider than 80 columns;
@@ -19,6 +20,7 @@ import subprocess
 import sys
 
 POSITIONS_DIR = "contracts/legacy/positions/"
+COMMITTEE_DIR = "contracts/committee/"
 HEADER_MAX = 34
 HISTORY = re.compile(r"\b[Rr]eview\b|\b(19|20)\d\d\b|\b[Rr]ound \d|\blive run\b|\b[A-Z]{1,2}\d{1,3}[a-z]?\b(?!\])")
 # Words that look like an id and are not one.
@@ -34,8 +36,8 @@ def code_of(text):
 
 
 def base_text(ref, path):
-    # A position-family script is also looked for where it was before it moved there.
-    for p in (path, path.replace(POSITIONS_DIR, "contracts/")):
+    # A script of the position family or of the committee is also looked for where it was before it moved.
+    for p in (path, path.replace(POSITIONS_DIR, "contracts/"), path.replace(COMMITTEE_DIR, "contracts/legacy/")):
         r = subprocess.run(["git", "show", f"{ref}:{p}"], capture_output=True)
         if r.returncode == 0:
             return r.stdout.decode("utf-8")
@@ -101,7 +103,7 @@ def main():
     if not files:
         files = sorted(glob.glob("contracts/*.sil"))
         if everything:
-            files += sorted(glob.glob(POSITIONS_DIR + "*.sil"))
+            files += sorted(glob.glob(POSITIONS_DIR + "*.sil")) + sorted(glob.glob(COMMITTEE_DIR + "*.sil"))
     bad = 0
     for f in files:
         errors, warnings = check(f, ref)

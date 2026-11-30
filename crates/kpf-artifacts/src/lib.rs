@@ -353,14 +353,26 @@ fn generate_oracle(r: &Path) -> Vec<(String, String)> {
     files
 }
 
-/// The committee family (docs/DESIGN-COMMITTEE.md), pinned under `contracts/legacy/artifacts/committee/` with its own manifest
-/// and `SHA256SUMS`: the committee `KpfCommittee`, its `KpfEpochTable` and `KpfExit`, and `KpfPendingC`, `KpfPairC`, `KpfOpenC`,
-/// each compiled with the build constants of the ones it pins (KpfOpenC -> KpfPairC -> KpfPendingC, KpfEpochTable;
-/// KpfCommittee -> KpfEpochTable, KpfExit).
+/// Where the source of a script of the committee family is, under `contracts/`: the committee's four are in `committee/`
+/// (`thin_artifacts::source_path`), the committee markets' five in `legacy/`.
+fn committee_source(name: &str) -> String {
+    if kpf_protocol::committee_artifacts::COMMITTEE.contains(&name) {
+        source_path(name)
+    } else {
+        format!("legacy/{name}.sil")
+    }
+}
+
+/// The committee family (docs/DESIGN-COMMITTEE.md), each compiled with the build constants of the ones it pins (KpfOpenC ->
+/// KpfPairC -> KpfPendingC, KpfEpochTable; KpfCommittee -> KpfEpochTable, KpfExit, KpfCharge). Two directories, each with its
+/// own manifest and `SHA256SUMS`: the committee itself (`KpfCommittee`, its `KpfEpochTable`, `KpfExit` and `KpfCharge`),
+/// pinned under `contracts/artifacts/committee/` and read from `contracts/committee/`; and the committee markets
+/// (`KpfPendingC`, `KpfPairC`, `KpfOpenC`, `KpfPendingX`, `KpfCrossC`), pinned under `contracts/legacy/artifacts/committee/`
+/// and read from `contracts/legacy/`.
 fn generate_committee(r: &Path) -> Vec<(String, String)> {
     use kpf_protocol::cmarket::{samples, CConsts};
     let names = ["KpfEpochTable", "KpfExit", "KpfCommittee", "KpfPendingC", "KpfPairC", "KpfOpenC", "KpfCharge", "KpfPendingX", "KpfCrossC"];
-    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join(format!("contracts/legacy/{n}.sil")))).collect();
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(committee_source(n)))).collect();
     let k1 = pubkey_of(&[1; 32]).unwrap();
     let epoch_table = compile("KpfEpochTable", &srcs[0], &samples::epoch_table().ctor());
     let (tt, tp, ts) = facts(&epoch_table);
@@ -433,43 +445,51 @@ fn generate_committee(r: &Path) -> Vec<(String, String)> {
     let arts = [&epoch_table, &exit, &committee, &pending, &pair, &open, &charge, &pendx, &cross];
     let json = |a: &SilAbiArtifact| format!("{}\n", serde_json::to_string(a).expect("artifact json"));
     let jsons: Vec<String> = arts.iter().map(|a| json(a)).collect();
-    let mut contracts = serde_json::Map::new();
-    for (i, n) in names.iter().enumerate() {
-        let c = &arts[i].contracts.values().next().expect("one contract").compiled;
-        let (hash, pre, suf) = facts(arts[i]);
-        contracts.insert(
-            n.to_string(),
-            json!({
-                "source": format!("contracts/legacy/{n}.sil"), "source_sha256": sha256_hex(srcs[i].as_bytes()),
-                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
-                "template_hash": hex(&hash), "prefix_len": pre, "suffix_len": suf, "state_len": c.state_span.len,
-            }),
-        );
+    let compiler = format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", pair.compiler_version);
+    let mut files = Vec::new();
+    for committee_itself in [true, false] {
+        let own: Vec<usize> = (0..names.len()).filter(|&i| kpf_protocol::committee_artifacts::COMMITTEE.contains(&names[i]) == committee_itself).collect();
+        let dir = if committee_itself { "artifacts/committee" } else { "legacy/artifacts/committee" };
+        let mut contracts = serde_json::Map::new();
+        for &i in &own {
+            let c = &arts[i].contracts.values().next().expect("one contract").compiled;
+            let (hash, pre, suf) = facts(arts[i]);
+            contracts.insert(
+                names[i].to_string(),
+                json!({
+                    "source": format!("contracts/{}", committee_source(names[i])), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                    "artifact": format!("{}.json", names[i]), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                    "template_hash": hex(&hash), "prefix_len": pre, "suffix_len": suf, "state_len": c.state_span.len,
+                }),
+            );
+        }
+        let mut manifest = json!({
+            "format": if committee_itself { "kpf-artifacts/committee-1" } else { "kpf-artifacts/committee-markets-1" },
+            "compiler": compiler,
+            "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+            "contracts": contracts,
+        });
+        if committee_itself {
+            manifest["tags"] = json!({
+                "attest": hex(&consts.attest_tag),
+                "committee_slash": hex(&cc.committee_slash), "committee_clear": hex(&cc.committee_clear),
+                "exit_slash": hex(&cc.exit_slash), "exit_clear": hex(&cc.exit_clear),
+            });
+            manifest["lengths"] = json!({ "committee": cc.committee_len, "exit": cc.exit_len });
+        }
+        let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+        let mut sums = String::new();
+        for &i in &own {
+            sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), committee_source(names[i])));
+        }
+        for &i in &own {
+            sums.push_str(&format!("{}  {dir}/{}.json\n", sha256_hex(jsons[i].as_bytes()), names[i]));
+        }
+        sums.push_str(&format!("{}  {dir}/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+        files.extend(own.iter().map(|&i| (format!("{dir}/{}.json", names[i]), jsons[i].clone())));
+        files.push((format!("{dir}/manifest.json"), manifest_text));
+        files.push((format!("{dir}/SHA256SUMS"), sums));
     }
-    let manifest = json!({
-        "format": "kpf-artifacts/committee-1",
-        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", pair.compiler_version),
-        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
-        "contracts": contracts,
-        "tags": {
-            "attest": hex(&consts.attest_tag),
-            "committee_slash": hex(&cc.committee_slash), "committee_clear": hex(&cc.committee_clear),
-            "exit_slash": hex(&cc.exit_slash), "exit_clear": hex(&cc.exit_clear),
-        },
-        "lengths": { "committee": cc.committee_len, "exit": cc.exit_len },
-    });
-    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
-    let mut sums = String::new();
-    for (i, n) in names.iter().enumerate() {
-        sums.push_str(&format!("{}  legacy/{n}.sil\n", sha256_hex(srcs[i].as_bytes())));
-    }
-    for (i, n) in names.iter().enumerate() {
-        sums.push_str(&format!("{}  legacy/artifacts/committee/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
-    }
-    sums.push_str(&format!("{}  legacy/artifacts/committee/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
-    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("legacy/artifacts/committee/{n}.json"), j)).collect();
-    files.push(("legacy/artifacts/committee/manifest.json".into(), manifest_text));
-    files.push(("legacy/artifacts/committee/SHA256SUMS".into(), sums));
     files
 }
 

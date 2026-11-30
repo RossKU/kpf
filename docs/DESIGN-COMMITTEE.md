@@ -1,7 +1,7 @@
 # KPF committee markets: prices signed by a staked roster (design note and build log)
 
 Status: stage 1 is built: the contracts and their engine tests (`roster_tests`, `committee_tests`,
-`committee_paths_tests`, `c_experiments_tests`), the pinned artifacts (`contracts/legacy/artifacts/committee/`), the builders
+`committee_paths_tests`, `c_experiments_tests`), the pinned artifacts (`contracts/artifacts/committee/`, and the markets' in `contracts/legacy/artifacts/committee/`), the builders
 (`committee_build.rs`), the commands (`roster-*`, `tick-*`, `c-*`; `committee_cli`), seven review rounds with their fixes
 (`audit/REVIEW-C1.md` to `REVIEW-C7.md`, section 9; the fourth found nothing above a note for the price path, the
 seventh for the slashes) and a live run on testnet-10
