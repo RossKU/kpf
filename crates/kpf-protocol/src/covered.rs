@@ -1272,6 +1272,22 @@ impl Account {
         self.passed(to, landed)
     }
 
+    /// `KpfTMeet.meet` and `.hit` (docs 15.24): this account, which `offer` is of, meets `bid`, which holds `held`.
+    /// Nobody signs a meeting (`own` false): the bid is its bidder's leave and the offer's note the user's. The
+    /// account's user is paid what it asked; whoever sends has a fee out of what is between the two limits, no
+    /// more than the terms' least fee of a keeper and than a note's least, and none where the bid's key is the
+    /// user's; the bidder keeps the rest. Where the user signs (`own`: `hit`) it is paid what the bid pays, and
+    /// there is no fee. The account and the bid after are a fill's.
+    pub fn met(&self, bid: &Bid, held: i64, offer: &Offer, landed: i64, own: bool) -> Result<Met> {
+        self.taken_by(offer, bid.key, landed)?;
+        let (next, after, pay) = self.filled(bid, held, landed)?;
+        if offer.price < NOTE_MIN || offer.price > pay {
+            return Err(Error::Invalid(format!("the two do not cross: the offer asks {} and the bid pays {pay} for this account", offer.price)));
+        }
+        let fee = if own || bid.key == self.a_key { 0 } else { self.t.keeper_fee_min.max(0).min(NOTE_MIN).min(pay - offer.price) };
+        Ok(Met { next, after, pay, ask: offer.price, fee, own })
+    }
+
     /// `KpfTBid.fill` (docs 15.14): this covered account of one futures leg handed to the bid's key, the bid
     /// holding `held`: the account in the bidder's hands, the bid after, and what the account's user is paid: the
     /// account's coins and what its leg gained at the bid's price.
@@ -1726,6 +1742,35 @@ impl Marked {
 
 /// The kind of a bid.
 pub const NOTE_BID: i64 = 25;
+
+/// What a meeting makes of an offered account and a bid (`Account::met`; docs 15.24).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Met {
+    /// The account in the bidder's hands.
+    pub next: Account,
+    /// The bid after: the units less.
+    pub after: Bid,
+    /// What the bid pays for the account by its own rule.
+    pub pay: i64,
+    /// What the offer asks.
+    pub ask: i64,
+    /// What whoever sends has.
+    pub fee: i64,
+    /// The user signed (`hit`).
+    pub own: bool,
+}
+
+impl Met {
+    /// What the account's user is paid, beside what its note held.
+    pub fn paid(&self) -> i64 {
+        if self.own { self.pay } else { self.ask }
+    }
+
+    /// What the bid holds less.
+    pub fn less(&self) -> i64 {
+        if self.own { self.pay } else { self.ask + self.fee }
+    }
+}
 
 /// A bid (docs 15.14): coins that wait for an account of one futures leg of the shard `sid`, of the template `tpl`
 /// (an account's terms, its leg's market, scale and limit) and the way `way`. `key`, the bidder, has the account;

@@ -456,6 +456,13 @@
       "source": "contracts/legacy/positions/KpfTMatch.sil",
       "source_sha256": "8b192e19df7086baab76873ffebfc5ce6481eff459808147387874ae97e0b9ec"
     },
+    "KpfTMeet": {
+      "artifact": "KpfTMeet.json",
+      "artifact_sha256": "b0c7fd630bbae4947b4824c5f4c3ea0b1baaa8844d07d7eb1e5be78166ef1e45",
+      "script_len": 4032,
+      "source": "contracts/KpfTMeet.sil",
+      "source_sha256": "1f5c90df58ffc5fa595e5d031f483559a916c52a992806f06780267996726a76"
+    },
     "KpfTMerge": {
       "artifact": "KpfTMerge.json",
       "artifact_sha256": "9f1e797e2974e8820300b60ad7164ff00e4f27d5ea79bd47b3a3e03cf7f51695",

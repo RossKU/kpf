@@ -3051,7 +3051,7 @@ chose it. Unlimited it is not: one over four tolerances.
 **Not done**: a model with a price that jumps (the ticks are even). (The tool opens no shard on terms
 with a maintenance rate below three tolerances since review T23: 17.8f.)
 
-### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; on paper, the second writing, after one reviewer read the first; nothing built)
+### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet` and `hit` built, at the engine and at the command line; the offer's payload, the loop and an order's end not built; on no node)
 
 **Why.** The founder's words: an order is put on the chain and whoever is on the other side picks it up at its
 limit; can that not happen by itself; what KOB's basic experience has should be covered. What there is: an
@@ -3162,7 +3162,21 @@ Not decided from reading, by the reviewer or the author: what a meeting weighs (
 before anything else is built on it); whether the node lets a meeting of a higher fee replace an `off` that
 waits; whether an input's DAA score is its accepting block's (a bid and an offer of one block).
 
-**Not done**: any of it.
+**Built (the first step).** `KpfTMeet` (4,032 bytes, the 67th script; `meet`, `hit`, `release`),
+`Account::met`, `thin_build::meet`, `kpf meet` and `kpf hit`. A meeting is 6,004 bytes: the account, the
+script's copy, the bid, the note and the sender's coin in; the account, the copy, the bid, the change and the
+user's payment out. At the engine (`auditT21_board`, three tests): an offer at 35 and a bid that pays 40 for the
+account are met by a third key, which alone signs; the user is paid 35 and what its note held, the bid is less
+by 35 and the terms' keeper's fee, and the sender's change is its coin and that fee less the network's and the
+copy's; refused: the user a sompi less, the bid left a sompi less, the account to the sender's key, a fee or an
+ask a sompi off the rule's, the bid left a unit more, `hit` without the user's signature, an ask above what the
+bid pays, the note of another account's state, an input that landed a block before the account's time. A bid
+and an offer of one key are met and no fee is taken (a sompi of one is refused). `hit`, signed by the user,
+pays it 40 and takes no fee. At exactly what the bid pays the two meet for no fee. At the command line: `meet`
+by a key that is neither the user's nor the bidder's; `hit` by that key refused.
+
+**Not done**: the offer's payload (a sender still needs the account's file); `exec-accounts --do meet`; a part;
+an order's end after its time; a review of the script as built; a node.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

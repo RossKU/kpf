@@ -47,6 +47,9 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
                    --anchor FILE | --registry R-tx.json --node URL
                    [--coins-a-unit KAS] [--floor-a-unit KAS] [--fee-max-a-unit KAS --fee-days N]   an order to buy
   bid-fill | bid-off   --account FILE --bid FILE [--units N]   an account (or a part) handed to the bid; its user ends it
+  meet | hit       --account FILE --offer FILE --bid FILE   an offered account meets a bid that pays what it asks.
+                   meet: anyone sends it, nobody else signs; the user is paid what it asked, the sender a keeper's
+                   fee at the most. hit: the account's user signs, and is paid what the bid pays (docs 15.24)
   book             --dir DIR --shard FILE --market M.json [--price KAS | --price-file FILE | --feed]   the board
   buy | sell       --dir DIR --shard FILE --market M.json --units N --limit KAS [--pay-max KAS] [--account FILE]
                    the best offers taken; an account handed to the best bids
@@ -452,7 +455,7 @@ market's scale (or <n>s for base units). Object files are written by every build
 /// Runs one invocation (without the program name); prints to stdout.
 /// The commands of the board and of an account at will, each one transaction: sent again where the node refused the
 /// transaction for an output another transaction spent (docs 15.20).
-const AGAIN: [&str; 13] = ["buy", "sell", "acct-offer", "offer-take", "offer-off", "bid-open", "bid-fill", "bid-off", "acct-pass", "acct-merge", "acct-add", "lib-copy", "fee-sweep"];
+const AGAIN: [&str; 15] = ["buy", "sell", "acct-offer", "offer-take", "offer-off", "bid-open", "bid-fill", "bid-off", "meet", "hit", "acct-pass", "acct-merge", "acct-add", "lib-copy", "fee-sweep"];
 
 pub fn run(argv: &[String]) -> Result<(), String> {
     if argv.first().is_some_and(|c| c == "shell") {
@@ -675,6 +678,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         "candles" => acmds::candles_cmd(&a),
         "bid-open" => acmds::bid_open_cmd(&a),
         "bid-fill" => acmds::bid_fill_cmd(&a),
+        "meet" | "hit" => acmds::meet_cmd(&a),
         "bid-off" => acmds::bid_off_cmd(&a),
         "book" => acmds::book_cmd(&a),
         "buy" => acmds::trade_cmd(&a, true),

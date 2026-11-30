@@ -1415,6 +1415,34 @@ pub fn bid_fill_cmd(a: &Args) -> R<()> {
     adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &["KpfTBid"])
 }
 
+/// `meet` and `hit` (docs 15.24): the account `--account`, which stands offered by the note `--offer`, meets the
+/// bid `--bid`. `meet`: anyone (the funder) sends it and nobody else signs: the account's user is paid what it asked
+/// and what its note held, the bid is less by that and by a fee the funder keeps (the terms' least fee of a keeper,
+/// no more than what is between the two limits; nothing where the bid is the user's own). `hit`: the account's user
+/// (the funder) signs, and is paid what the bid pays. The account is the bidder's after either.
+pub fn meet_cmd(a: &Args) -> R<()> {
+    only(a, &["account", "offer", "bid", "script"])?;
+    let own = a.command == "hit";
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_of(a, &mut node, net)?;
+    let (ol, o) = offer_of(a, &mut node, net)?;
+    let (bl, bid) = bid_of(a, &mut node, net)?;
+    if ol.lib != l.lib || bl.lib != l.lib {
+        return Err("--offer and --bid are of the account's library".into());
+    }
+    let s = script_of(a, &l.lib, "KpfTMeet", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, met) = tb::meet(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &alive(&ol, o, false)?, &s, own, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let scale = met.next.legs[0].scale as i128;
+    if own {
+        println!("the account meets the bid by its user's own hand: its user is paid {} KAS, what the bid pays (it asked {}), and what its note held; the bid still takes {} unit(s)", fmt_kas(met.pay as i128), fmt_kas(met.ask as i128), crate::args::fmt_units(met.after.left as i128, scale));
+    } else {
+        println!("the offer and the bid meet: the account's user is paid {} KAS, what it asked, and what its note held; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid still takes {} unit(s)", fmt_kas(met.ask as i128), fmt_kas(met.less() as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128), crate::args::fmt_units(met.after.left as i128, scale));
+    }
+    adone(a, if own { "hit" } else { "meet" }, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(met.next), AObj::Bid(met.after)], &["KpfTMeet"])
+}
+
 /// `bid-off`: the bidder (the funder, or `--key`) spends its bid `--bid`: what it holds returns in the change.
 pub fn bid_off_cmd(a: &Args) -> R<()> {
     only(a, &["bid", "script"])?;

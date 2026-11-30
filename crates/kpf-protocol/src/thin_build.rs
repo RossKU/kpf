@@ -3836,6 +3836,56 @@ pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate
     d.finish()
 }
 
+/// `KpfTMeet.meet` (`own` false: nobody signs, anyone sends) and `.hit` (`own`: the account's user signs): an
+/// account that stands offered meets a bid (docs 15.24). Input 0 the account, input 2 the bid, input 3 the offer's
+/// note; output 0 the account in the bidder's hands, output 2 the bid again, less what it paid; the last output the
+/// account's user's: what it asked (or, where it signed, what the bid pays) and what its note held. The payer's
+/// first coin (input 4), the account or the bid landed at or after the account's time. What the transaction
+/// leaves its payer is the meeting's fee.
+pub fn meet(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, script: &LibScript, own: bool, p: Payer) -> Result<(OBuilt, crate::covered::Met)> {
+    let a = &account.s;
+    if (account.value as i64) < a.a_margin {
+        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+    }
+    let met = a.met(&bid.s, bid.value as i64, &note.s, account.daa as i64, own)?;
+    Ok((meet_as(lib, account, bid, note, &met, script, p)?, met))
+}
+
+/// As `meet`, with the outcome given (a test writes one the rule does not make).
+pub fn meet_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, met: &crate::covered::Met, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let a = &account.s;
+    let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= a.expiry) {
+        4
+    } else if account.daa as i64 >= a.expiry {
+        0
+    } else if bid.daa as i64 >= a.expiry {
+        2
+    } else {
+        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
+    };
+    let b = &bid.s;
+    let [leg] = a.legs.as_slice() else { return invalid("a meeting is of an account of one leg") };
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let who: Vec<u8> = [0i64, 2, 3].iter().flat_map(|w| sm8(*w)).collect();
+    let mut args = vec![
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(leg)), bv(a.moving()), bv(b.key.to_vec()),
+        iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(met.ask), iv(f),
+    ];
+    if met.own {
+        args.push(Arg::Sig(a.a_key));
+    }
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTMeet", if met.own { "hit" } else { "meet" }, args, 0)?;
+    d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
+    d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(2)], "note", 0);
+    d.out(account.value, hash_spk(lib, &met.next.hash()), Some((0, id)), "account", None);
+    keep(&mut d, script, lid)?;
+    let less = u64::try_from(met.less()).ok().filter(|l| *l <= bid.value).ok_or_else(|| Error::Invalid("the bid holds less than the meeting takes of it".into()))?;
+    d.out(bid.value - less, hash_spk(lib, &met.after.hash()), Some((0, id)), "bid", None);
+    d.fund(p.funds, &p.change_to);
+    d.last(met.paid() + note.value as i64, &a.a_key, "what the account's user is paid, and what its note held", &p.change_to);
+    d.finish()
+}
+
 /// `KpfTBid.fill`: the user of an account of one futures leg hands it to the bid's key and is paid what it is
 /// worth at the bid's price, in the last output. Input 0 the account, input 2 the bid; output 0 the account in the
 /// bidder's hands, output 2 the bid again. The funder's first coin (input 3) or the account landed at or after the
