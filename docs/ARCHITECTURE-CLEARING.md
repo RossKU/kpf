@@ -3084,9 +3084,41 @@ answer; a reader that one venue did not answer reads half of it off.
   price of a second" that anyone computes again later is not to be had from them: a reader records as it goes,
   and the tolerance is what two records differ by.
 
-**Not done**: a day of news; a model with a price that jumps (the ticks are even); the feed's rule where the
-venues part. (The tool opens no shard on terms with a maintenance rate below three tolerances since review
-T23: 17.8f.)
+**A price that moves as the feed did, and one that jumps** (1 December 2026; the model's ticks were even:
+`with_a_price_that_moves_as_the_feed_did_and_with_a_jump`, in `research_solvency_accounts.rs`). A visit's move
+is drawn from what the feed moved in a visit's time (the log grown to 13,108 readings, 37 hours to 30 November
+22:29 UTC, a range of 5.9 %; over 10 s the most was 51.7 basis points still, over 300 s 143.1), eighty visits a
+path, a thousand paths an owner, the six owners:
+
+| | a visit every 10 s | 30 s | 60 s | 300 s |
+|---|---|---|---|---|
+| the runs' terms (5 %, 0.5 %): users unpaid | on none of 6,000 paths | none | none | none |
+| a hundred times (0.75 %, 0.25 %): users unpaid | none | none | none | on 1 of 6,000, 1.0 KAS |
+
+With a jump besides, either way, in one visit of eighty in each of the two markets (so on most paths; an owner
+that only draws, 1,000 paths; unpaid on so many paths, and what is unpaid on such a path: the mean and the
+most, in KAS; at a visit every 10 s, the three other times within three paths of it):
+
+| a jump of | the runs' terms | a hundred times |
+|---|---|---|
+| 1 % | none | 1 path (0.4) |
+| 2 % | none | 6 paths (2.9; 9.4) |
+| 5 % | none | 13 paths (13.1; 36.4) |
+| 10 % | 2 paths (1.3; 1.5) | 15 paths (31.7; 81.4) |
+
+- As the feed moved, how often somebody watches did not matter at the runs' terms, and at a hundred times a
+  watcher every minute was enough on those 37 hours.
+- A jump is one visit's whatever the time between visits: what it is held against is the maintenance rate less
+  the tolerance (4.5 % and 0.5 %), not the watcher. Beyond it an account owes more than it holds, the shard pays
+  out of what it holds, and users are unpaid on the paths where that is not enough: about one path in a hundred
+  at a hundred times, by some tens of KAS of a shard that began with 500. Who loses first is the shard's owner
+  (the model counts users unpaid, not what the owner lost).
+- What the model does not have: a jump that comes with others (a day that moves 10 % in an hour is many jumps),
+  books larger than the shard's coins bear, and a watcher that fails. The numbers are of its users (one to
+  forty units a leg at 10 and 25 KAS) against its shard.
+
+**Not done**: a day of news (the log goes on: `run/feedlog`); the feed's rule where the venues part. (The tool
+opens no shard on terms with a maintenance rate below three tolerances since review T23: 17.8f.)
 
 ### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet`, `hit` and the loop built, read at the engine by a second reviewer, and on a node in live run 31; a part built after it, read at the engine by a third, and on a node in live run 32; an order's end not built)
 

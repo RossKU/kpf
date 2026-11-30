@@ -53,6 +53,36 @@ fn gross_up() -> i64 {
     }
 }
 const MARKETS: usize = 2;
+
+/// A price that does not move by even ticks (docs 15.23, "not done" until 1 December 2026): a visit's move is drawn
+/// from what the XAG/KAS feed moved over a visit's time (`run/feedlog`, 13,108 readings ten seconds apart, 29
+/// November 09:10 to 30 November 22:29 UTC: the points `QS`, in hundredths of a percent of the readings, and the move
+/// at each in millionths of the price, straight between two points), and one visit in `jump_in` has a jump of
+/// `jump` basis points with it, either way (a day of news: the log has none).
+#[derive(Clone, Copy)]
+struct Walk {
+    q: &'static [i64; 25],
+    jump_in: i64,
+    jump: i64,
+}
+const QS: [i64; 25] = [0, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 9500, 9750, 9900, 9950, 9975, 9990, 9995, 10000];
+const MOVED_10S: [i64; 25] = [-5173, -2412, -2122, -1661, -1362, -1101, -814, -604, -411, -233, -132, -58, 0, 57, 132, 232, 408, 595, 777, 1060, 1306, 1539, 1940, 2320, 3407];
+const MOVED_30S: [i64; 25] = [-6040, -4431, -3663, -3099, -2496, -2016, -1408, -1062, -753, -455, -269, -132, -7, 117, 267, 454, 752, 1074, 1371, 1807, 2178, 2578, 3325, 3653, 4484];
+const MOVED_60S: [i64; 25] = [-9834, -6513, -5610, -4470, -3574, -2858, -2020, -1482, -1066, -643, -392, -194, -15, 170, 376, 652, 1073, 1446, 1863, 2587, 3247, 3766, 4363, 4718, 6146];
+const MOVED_300S: [i64; 25] = [-14308, -13173, -12572, -11127, -8818, -6007, -4353, -3400, -2393, -1401, -873, -457, -54, 346, 784, 1347, 2215, 3070, 4097, 5608, 7144, 8282, 9666, 10242, 11085];
+thread_local! {
+    /// The walk a test's paths take: none is the even ticks of `run`'s `tick`.
+    static WALK: std::cell::Cell<Option<Walk>> = const { std::cell::Cell::new(None) };
+}
+/// A market's price a visit later.
+fn moved(g: &mut Rng, p: i64, tick: i64) -> i64 {
+    let Some(w) = WALK.with(|w| w.get()) else { return p + p / BPS * g.range(-tick, tick) };
+    let u = g.range(0, 9_999);
+    let k = QS.iter().rposition(|x| *x <= u).unwrap().min(QS.len() - 2);
+    let ppm = w.q[k] + (w.q[k + 1] - w.q[k]) * (u - QS[k]) / (QS[k + 1] - QS[k]);
+    let jump = if w.jump_in > 0 && g.range(1, w.jump_in) == 1 { w.jump * 100 * if g.range(0, 1) == 0 { 1 } else { -1 } } else { 0 };
+    p + p / 1_000_000 * (ppm + jump)
+}
 type Prices = [i64; MARKETS];
 
 fn rate(w: i64, r: i64) -> i64 {
@@ -409,7 +439,7 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
     const T: usize = 80;
     let mut born = 0usize;
     for t in 0..T {
-        let next: Prices = [p[0] + p[0] / BPS * g.range(-tick, tick), p[1] + p[1] / BPS * g.range(-tick, tick)];
+        let next: Prices = [moved(&mut g, p[0], tick), moved(&mut g, p[1], tick)];
         let before = w.good_for(&p);
         // Users: accounts of one to three legs; a leg more on what the others gained; a leg out, or all; coins out.
         match g.range(0, 8) {
@@ -738,4 +768,52 @@ fn at_terms_for_a_hundred_times_no_user_is_unpaid_while_a_tick_is_within_the_mai
         let (n, short, _, _) = unpaid(tick, RULES, Owner::Draws, 1_000);
         println!("a hundred times, an owner that draws, ticks of {tick} bps: users unpaid on {n} of 1,000 paths, {short} KAS a path");
     }
+}
+
+/// The same with a price that moves as the feed's did, and with a jump (docs 15.23). Eighty visits a path, a thousand
+/// paths: at the runs' terms (5 % and 0.5 %) and at terms for a hundred times (0.75 % and 0.25 %), a watcher that
+/// comes every 10, 30, 60 and 300 seconds. What holds, and is asserted: as the feed moved, no user is unpaid at the
+/// runs' terms at any of the four; at terms for a hundred times, at a visit every ten seconds. The rest is counted
+/// and said: it is a market's choice of terms against how often somebody watches.
+#[test]
+fn with_a_price_that_moves_as_the_feed_did_and_with_a_jump() {
+    let walks: [(&str, &'static [i64; 25]); 4] = [("10 s", &MOVED_10S), ("30 s", &MOVED_30S), ("60 s", &MOVED_60S), ("300 s", &MOVED_300S)];
+    // (The paths on which a user is unpaid, and what is unpaid on such a path, in KAS: the mean and the most.)
+    let count = |owners: &[Owner]| {
+        let (mut n, mut sum, mut most, mut called) = (0u64, 0i64, 0i64, 0u64);
+        for o in owners {
+            for seed in 1..=1_000u64 {
+                let w = run(seed * 7_919, 0, RULES, *o);
+                called += (w.calls > 0) as u64;
+                if w.short > 0 {
+                    n += 1;
+                    sum += w.short;
+                    most = most.max(w.short);
+                }
+            }
+        }
+        (n, format!("{:.1} KAS a path of those, {:.1} at the most; the shard called on {called}", sum as f64 / n.max(1) as f64 / KAS as f64, most as f64 / KAS as f64))
+    };
+    let all = [Owner::Draws, Owner::Way, Owner::SetOff, Owner::Straddle, Owner::Spread, Owner::Feed];
+    for (terms, name) in [((500, 50, 50), "the runs' terms"), ((75, 25, 25), "a hundred times")] {
+        set_terms(terms.0, terms.1, terms.2);
+        for (every, q) in walks {
+            WALK.with(|w| w.set(Some(Walk { q, jump_in: 0, jump: 0 })));
+            let (n, short) = count(&all);
+            println!("{name}, a visit every {every}, as the feed moved: users unpaid on {n} of 6,000 paths (six owners), {short}");
+            if terms.0 == 500 || every == "10 s" {
+                assert_eq!(n, 0, "{name}, {every}");
+            }
+            // (A jump in one visit of eighty: once a path, as often as not.)
+            for jump in [100, 200, 500, 1_000] {
+                WALK.with(|w| w.set(Some(Walk { q, jump_in: 80, jump })));
+                let (n, short) = count(&[Owner::Draws]);
+                println!("    with a jump of {jump} bps in one visit of eighty: users unpaid on {n} of 1,000 paths (an owner that draws), {short}");
+                if terms.0 == 500 && jump <= 200 {
+                    assert_eq!(n, 0, "{name}, {every}, a jump of {jump}");
+                }
+            }
+        }
+    }
+    WALK.with(|w| w.set(None));
 }
