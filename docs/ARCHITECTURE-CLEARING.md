@@ -2993,10 +2993,16 @@ after, from the line to the node's acceptance, where a command alone took 3.5 to
 is what a command reads at the node, a question after another over a far connection; not looked into further.
 
 **One leg only, as a choice at an account's opening** (asked the same day): not as a kind of account (a second
-kind is the position family again, and whoever wants a second leg later opens anew). The scripts that count
-every leg (`KpfTCStep` 7,413 bytes, `KpfTCRow` 8,061, `KpfTCEnd` 5,871) get a form for one leg, taken where the
-account has one at that moment, as a note of one leg has `KpfTLeft` (1,740) beside `KpfTLeftAll` (4,511). In the
-last phase, with the other sizes. Six legs an account stay as they are until options enter an account (17).
+kind is the position family again, and whoever wants a second leg later opens anew). A script that goes over
+every leg gets a form for one leg, taken where the account has one at that moment, as a note of one leg has
+`KpfTLeft` (1,740) beside `KpfTLeftAll` (4,511). Read after it was said: of the three large ones only `KpfTCStep`
+(7,413 bytes: a step under a call) goes over six legs; `KpfTCRow` (8,061) and `KpfTCEnd` (5,871) answer a point
+of one row and have no loop: they are large by the kinds they hold (17.8e's "an operation a script"). **Built:
+`KpfTCStep1`**, the 66th script: `KpfTCStep` with its loop written once, 3,003 bytes; the tool takes it where
+the account has one leg. At the engine, in the random accounts of round 54's test: every account of one leg is
+stepped by it as by the other, the call and the note the same outputs, in its three forms (as it stands, under
+a statement, under a disputed one); an account of two to six legs is refused by it. Six legs an account stay as
+they are until options enter an account (17).
 
 **Beside, found by the same run.** The wait of an account at will is the terms' lateness (15.10: the account
 writes the time its output landed and a lateness; two such things in a row, then a lateness between two), one

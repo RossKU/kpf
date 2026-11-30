@@ -4026,6 +4026,9 @@ pub fn call_step<T>(lib: &[u8; 32], obj: &OLive<T>, account: &Account, stood: Op
     let v = (obj.value as i64).checked_sub(bonds).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("the object holds less than its bonds".into()))?;
     let over = stood.map(|(st, pointed)| (st.bond, st.claimer, pointed.is_some()));
     let step = account.call_step_at(&call.s, v, over, obj.daa as i64).ok_or_else(|| Error::Invalid("no step of this account under this call: another shard's, no leg, or a leg of no row of the call".into()))?;
+    if script.s == "KpfTCStep1" && account.legs.len() != 1 {
+        return invalid("KpfTCStep1 steps an account of one leg: this one is stepped by KpfTCStep");
+    }
     Ok((call_step_as(lib, obj, account, stood, call, &step, script, p)?, step))
 }
 
@@ -4047,7 +4050,10 @@ pub fn call_step_as<T>(lib: &[u8; 32], obj: &OLive<T>, account: &Account, stood:
         None => args.extend([iv(0), iv(0), bv(vec![0; 32]), bv(vec![0; 32]), iv(0), bv(vec![0; 32]), iv(0), iv(0), iv(0)]),
     }
     args.extend([bv(dkey.to_vec()), iv(point)]);
-    let (id, lid) = enter_hash(&mut d, lib, obj, &h, "account", script, "KpfTCStep", "step", args, 0)?;
+    // (An account of one leg is stepped by the script of one leg where that is the copy given: a sixth of the
+    // other's lines. The other steps it as well.)
+    let name = if script.s == "KpfTCStep1" { "KpfTCStep1" } else { "KpfTCStep" };
+    let (id, lid) = enter_hash(&mut d, lib, obj, &h, "account", script, name, "step", args, 0)?;
     d.contract(call, OWhich::T(SLOT), pinned::kit().object(lib, &call.s.hash()), "go", vec![iv(1), iv(1)], "call", 0);
     d.out(call.value, hash_spk(lib, &call.s.hash()), Some((0, id)), "call", None);
     keep(&mut d, script, lid)?;

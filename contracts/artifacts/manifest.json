@@ -106,6 +106,13 @@
       "source": "contracts/KpfTCStep.sil",
       "source_sha256": "e0eed836a685830d7153b342fdc6b847dd65c90b8948f83605d1f7cd36761f82"
     },
+    "KpfTCStep1": {
+      "artifact": "KpfTCStep1.json",
+      "artifact_sha256": "95e8e1be23b19743d8cbc0e4f323f17e2d9d9c0f348f41ec4f4dd7e651a6a2e8",
+      "script_len": 3003,
+      "source": "contracts/KpfTCStep1.sil",
+      "source_sha256": "e43569eaf9e6a4dd7124404b00b9da59afbe2208652b85c298f80b48ca488e8e"
+    },
     "KpfTCTok": {
       "artifact": "KpfTCTok.json",
       "artifact_sha256": "0890437bb38d1d701c49e17faf8cb6bc98095377a4c4f4e0d8a9b7d87f165d1b",

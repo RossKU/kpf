@@ -426,8 +426,10 @@ fn an_entry_that_was_not_settled_is_ended_under_a_call_at_the_command_line() {
     let (account2, note) = (h.obj(&d, "covered account", 34_130), h.obj(&d, "note that a leg did not enter", 34_130));
     let (d, _) = h.build(&watch, &["shard-note", "--shard", &called, "--note", &note, "--script", &script(&h, "KpfTLeftC")]);
     let called2 = h.obj(&d, "shard", 34_140);
-    // The account is stepped under the call, and its note applied: the ten units gained 45 KAS.
-    let (d, out) = h.build(&watch, &["acct-call-step", "--account", &account2, "--call", &call, "--script", &script(&h, "KpfTCStep")]);
+    // The account is stepped under the call, and its note applied: the ten units gained 45 KAS. (It has one leg:
+    // by the script of one leg, `KpfTCStep1`; the other tests of this file give the script of six, which steps an
+    // account of one leg as well.)
+    let (d, out) = h.build(&watch, &["acct-call-step", "--account", &account2, "--call", &call, "--script", &script(&h, "KpfTCStep1")]);
     assert!(out.contains("its legs gained 45 KAS"), "{out}");
     let step = h.obj(&d, "steps note", 34_150);
     let (_, out) = h.build(&watch, &["shard-note", "--shard", &called2, "--note", &step, "--script", &script(&h, "KpfTLeftC")]);

@@ -1,0 +1,492 @@
+pragma silverscript ^0.1.0;
+
+// KpfTCStep1 steps one covered account of one leg of a called shard. Anyone
+// steps it, in one transaction and by no statement. It is KpfTCStep for an
+// account of one leg, and a sixth of its lines: where a shard is called every
+// account under it is stepped, and most have one leg.
+//
+// Entries:
+//   step(who, ageb, slotLen, terms, legs, at, moving, ctime, body, form,
+//        kind, t0, arg, outs, bond, claimer, window, late, held, dkey, point)
+//       Nobody signs. The transaction shows the call (ctime, body), the
+//       object under the shard's id that a call writes. The call is spent and
+//       written again as it is. `at` is the call's row of each leg, 8 bytes a
+//       leg. `form` is 0 for the account, 1 for a statement on it, 2 for a
+//       statement disputed. The account is spent as it stands, or under a
+//       statement of its own kinds that landed at or after the call's time.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Every leg leaves at the call's price for its row. There is no band: one
+// price for every account. A statement of the account that landed at or after
+// the call's time is ended, and its bonds go back. The time is that of its
+// output in the chain. A statement that landed before the call's time is
+// answered and applied as any, and the account is stepped after.
+// The payments come in this order. What the account lost goes to the shard,
+// the terms' least fee of a keeper goes to whoever steps, and the rest goes to
+// the user.
+// The note that the legs left is written as a statement's end writes it. It
+// asks what the legs gained, which a called shard counts as a claim. Below
+// zero it holds what the account paid.
+//
+// Reads: a covered account of a called shard, and the call.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 14.6.
+// Rationale: docs/spec/scripts/KpfTCStep.md.
+contract KpfTCStep1(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    // What starts the state of a statement.
+    int constant CHANGE_TAG = 10;
+    // What starts the state of a statement that is disputed.
+    int constant POINT_TAG = 11;
+    int constant NOTE_TAG = 12;
+    // What a call writes where a note has its kind.
+    int constant CALL = 11;
+    // Where the terms hold the least fee of a keeper.
+    int constant KEEPER_AT = 37;
+    // What is less than this is not paid by an output of its own. Beside a
+    // note and the call, a block takes no smaller output.
+    int constant PAY_MIN = 20000000;
+    int constant LEFT = 6;
+    int constant REST = 7;
+    // The lateness of a statement that stands again after a point of it was
+    // answered right.
+    int constant LATE_AGAIN = 499999999999;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    // The least a note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry step(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, byte[] at, byte[171] moving, int ctime, byte[] body, int form, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] claimer, int window, int late, int held, byte[32] dkey, int point) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The account is at input j, and the call at input n. Two
+        // of the three places name the call.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+
+        // The slots. Each object is the slot at its input. The terms, the
+        // moving part and the call's body are shown.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] cb = byte[](body);
+
+        // The list. The call's object holds the list of the call's prices, 56
+        // bytes each, and four at most (docs/ARCHITECTURE-CLEARING.md, 17.8b).
+        require(cb.length % 56 == 0);
+        require(cb.length <= 224);
+
+        // The call. It is the object of the account's shard, written with the
+        // time ctime and the list.
+        require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(CALL) + i9(ctime) + p33(blake2b(cb))) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // The legs. Each of the account's legs leaves at the call's price for
+        // its row. The account has one leg, shown at 111 bytes, and the call's
+        // row of it is shown at 8 bytes.
+        int count = int(byte[8](mv.slice(121, 129)));
+        require(count >= 1);
+        require(count <= 1);
+        require(legs.length == 111 * count);
+        require(at.length == 8 * count);
+
+        // The sums. The chain of the legs, and what they gained, are folded as
+        // the legs are read.
+        byte[32] g = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
+        int gain = 0;
+        int ygain = 0;
+        // The sum of the young legs' larger worths, at the entry or at the
+        // call's price. It is their band's base.
+        int ymax = 0;
+        // T, the time a leg must have entered before the call to be old. It is
+        // twice a lateness and a dispute period.
+        int ywin = 2 * (int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))));
+        // The chain of the futures legs, which the note names. The chain of the
+        // token legs, which the account goes on with. And how many token legs
+        // there are (docs/ARCHITECTURE-CLEARING.md, 16.18).
+        byte[32] gf = g;
+        byte[32] gt = g;
+        int nt = 0;
+        for (i, 0, 1, 1) {
+            if (i < count) {
+                byte[] lg = legs.slice(111 * i, 111 * i + 111);
+                g = blake2b(byte[](g) + lg);
+                int dir = int(byte[8](lg.slice(94, 102)));
+                // Staying legs. A token leg stays. So does an option leg whose
+                // day is at or before the call's time. It has ended, and it
+                // leaves at its day's price, `KpfTDayLeg`, once its account is
+                // stepped.
+                int stays = 0;
+                if (dir == 7) { stays = 1; }
+                if (dir >= 3 && dir <= 6 && int(byte[8](lg.slice(42, 50))) <= ctime) { stays = 1; }
+                if (stays == 1) {
+                    // A token leg is in no row of the call. It stays with the
+                    // account.
+                    nt = nt + 1;
+                    gt = blake2b(byte[](gt) + lg);
+                } else {
+                // The row. The leg joins the chain of the futures legs. Its row
+                // is within the list.
+                gf = blake2b(byte[](gf) + lg);
+                int r = int(byte[8](at.slice(8 * i, 8 * i + 8)));
+                require(r >= 0);
+                require(56 * r + 56 <= cb.length);
+
+                // The price. The list has for the leg's market the name its row
+                // has, its price's limit, and no day. The list is in order with
+                // no market twice, so whoever steps has one entry to show.
+                require(cb.slice(56 * r, 56 * r + 32) == lg.slice(1, 33));
+                require(cb.slice(56 * r + 32, 56 * r + 40) == lg.slice(76, 84));
+                require(cb.slice(56 * r + 40, 56 * r + 48) == byte[](0 as byte[8]));
+                int p = int(byte[8](cb.slice(56 * r + 48, 56 * r + 56)));
+
+                // The leg. It is a futures leg, or an option leg, a call or a
+                // put, held or written (docs/ARCHITECTURE-CLEARING.md, 17.8j,
+                // 11). Its way is 1 to 6. Its scale, size and entry price are
+                // above zero, and the price is not below zero.
+                int sc = int(byte[8](lg.slice(67, 75)));
+                int size = int(byte[8](lg.slice(85, 93)));
+                int e = int(byte[8](lg.slice(103, 111)));
+                require(dir >= 1);
+                require(dir <= 6);
+                require(sc > 0);
+                require(size > 0);
+                require(e > 0);
+                require(p >= 0);
+
+                // The gain. A long leg gains the worth of its size at the
+                // call's price less the worth at its entry. The others gain the
+                // reverse.
+                int wp = (size / sc) * p + (size % sc) * (p / sc) + ((size % sc) * (p % sc)) / sc;
+                int we = (size / sc) * e + (size % sc) * (e / sc) + ((size % sc) * (e % sc)) / sc;
+                int dl = wp - we;
+                if (dir != DIR_LONG) { dl = we - wp; }
+
+                // The fee of a futures leg for being held, to the call's time.
+                // The leg says how long before its time the fee is counted
+                // from, and the fee a unit a day. It owes a day's fee by the
+                // whole ticks of 864 since, a million at the most, over a
+                // thousand, rounded up
+                // (docs/ARCHITECTURE-CLEARING.md, 15.19).
+                if (dir <= 2) {
+                    int hfu = int(byte[8](lg.slice(50, 58)));
+                    if (hfu > 0) {
+                        int hfc = (size / sc) * hfu + (size % sc) * (hfu / sc) + ((size % sc) * (hfu % sc)) / sc;
+                        if (hfc > 0) {
+                            int hfd = ctime - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
+                            if (hfd > 0) {
+                                int hft = hfd / 864;
+                                if (hft > 1000000) { hft = 1000000; }
+                                dl = dl - ((hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000);
+                            }
+                        }
+                    }
+                }
+                if (dir >= 3) {
+                    // An option leg of a day after the call's time is worth
+                    // what it is exercised at the call's price less the same at
+                    // its entry, by its units. That is for its user where it
+                    // holds the option, and against it where it wrote it. No
+                    // premium moves. Where the leg is young, the band's base is
+                    // the underlying's worth, as for a futures leg, `wp` and
+                    // `we` above.
+                    int xp = p - int(byte[8](lg.slice(50, 58)));
+                    int xe = e - int(byte[8](lg.slice(50, 58)));
+                    if (dir >= 5) {
+                        xp = int(byte[8](lg.slice(50, 58))) - p;
+                        xe = int(byte[8](lg.slice(50, 58))) - e;
+                    }
+                    if (xp < 0) { xp = 0; }
+                    if (xe < 0) { xe = 0; }
+                    dl = (size / sc) * xp + (size % sc) * (xp / sc) + ((size % sc) * (xp % sc)) / sc - ((size / sc) * xe + (size % sc) * (xe / sc) + ((size % sc) * (xe % sc)) / sc);
+                    if (dir == 4 || dir == 6) { dl = 0 - dl; }
+                }
+
+                // Young legs. A leg that entered less than T before the call's
+                // time is young. T is twice a lateness and a dispute period.
+                // The young legs of an account are counted together
+                // (docs/ARCHITECTURE-CLEARING.md, 17.9).
+                if (int(byte[8](lg.slice(34, 42))) > ctime - ywin) {
+                    ygain = ygain + dl;
+                    if (wp > we) { ymax = ymax + wp; } else { ymax = ymax + we; }
+                } else {
+                    gain = gain + dl;
+                }
+                }
+            }
+        }
+
+        // The young legs together. They are paid where they lost. Where they
+        // gained it is a claim of the second class, less their band. The band
+        // is twice the tolerance of the sum of their larger worths, rounded up
+        // once. Nothing of it is set off against what the account owes, and
+        // nothing of it is paid by or to the account
+        // (docs/ARCHITECTURE-CLEARING.md, 17.8c).
+        if (ygain < 0) { gain = gain + ygain; }
+        int yask = 0;
+        if (ygain > 0) {
+            int g2 = 2 * int(byte[8](tb.slice(19, 27)));
+            yask = ygain - ((ymax / 10000) * g2 + ((ymax % 10000) * g2 + 9999) / 10000);
+            if (yask < 0) { yask = 0; }
+        }
+
+        // A futures leg. The account has one at the least. An account of token
+        // legs alone has nothing in the call's rows.
+        require(nt < count);
+
+        // The objects. The account and the call are of one id, and no other
+        // object of it is spent. The account's state is the hash of its terms,
+        // the chain of its legs and its moving part.
+        byte[32] acct = blake2b(p33(blake2b(tb + p33(g))) + mv);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+        int v = tx.inputs[j].value;
+
+        // The form. The slot the account is spent from carries its state for
+        // the form 0, and the state of the statement for the others.
+        require(form >= 0);
+        require(form <= 2);
+        if (form == 0) {
+            require(acct == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        } else {
+            // The statement. It is of the account's own kinds, 7 to 9 and 12 to
+            // 15, and it is ended.
+            require(kind >= 7);
+            require(kind <= 9 || kind == 12 || kind == 13 || kind == 14 || kind == 15);
+
+            // Its time. Its own time is at or after the call's time. Or it
+            // stands as it was stated, and landed at or after the call's time.
+            // One that stands again, or is disputed, is an object no older than
+            // the answer or the dispute, so it is held to its own time.
+            int after = 0;
+            if (t0 >= ctime) { after = 1; }
+            if (form == 1 && late < LATE_AGAIN) {
+                if (OpTxInputDaaScore(j) >= ctime) { after = 1; }
+            }
+            require(after == 1);
+
+            // The state. The bond is above zero. The statement's state is the
+            // one the slot carries, with the point of a dispute where it is
+            // disputed.
+            require(bond > 0);
+            byte[32] c0 = blake2b(i9(CHANGE_TAG) + p33(acct) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(claimer) + i9(window) + i9(late) + i9(held));
+            if (form == 2) {
+                c0 = blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point));
+            }
+            require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+            // The bonds. The output holds form times the bond, and the account
+            // has what is left.
+            require(v >= form * bond);
+            v = v - form * bond;
+        }
+
+        // The loss. What the account lost is paid to the shard, out of its
+        // coins as far as they go, a note's least staying.
+        int room = int(byte[8](mv.slice(67, 75))) - NOTE_MIN;
+        // An account that holds token legs goes on. It keeps a KAS of its coins
+        // back, and owes that much more, so that its output is one a block
+        // takes beside the call and the note.
+        if (nt > 0) { room = room - 100000000; }
+        if (room < 0) { room = 0; }
+        int pay = 0;
+        int asked = gain;
+        if (gain < 0) {
+            pay = 0 - gain;
+            if (pay > room) { pay = room; }
+            asked = 0 - pay;
+        }
+
+        // A short output. An output that holds less than its account says pays
+        // what it holds.
+        if (pay > v) {
+            pay = v;
+            asked = 0 - pay;
+        }
+        int rest = v - pay;
+
+        // The note's least. It is the account's own, the one that stays in it
+        // while it has a leg. Whoever steps adds nothing, except where the
+        // output holds less than that.
+        int least = NOTE_MIN;
+        if (least > rest) { least = rest; }
+        rest = rest - least;
+
+        // The fee. It is the terms' least fee of a keeper, no more than a
+        // note's least, out of what is left. It is no output. What the
+        // transaction leaves is whoever steps's, who funds it.
+        int fee = int(byte[8](tb.slice(KEEPER_AT, KEEPER_AT + 8)));
+        if (fee < 0) { fee = 0; }
+        if (fee > NOTE_MIN) { fee = NOTE_MIN; }
+        if (nt > 0) {
+            // No fee comes out of the KAS kept back.
+            int spare = rest - 100000000;
+            if (spare < 0) { spare = 0; }
+            if (fee > spare) { fee = spare; }
+        }
+        if (fee > rest) { fee = rest; }
+        int user = rest - fee;
+
+        // The bonds. Those of a statement that is ended go back. The claimer's
+        // goes to the user in one output with the user's coins where the user
+        // stated it, and to the claimer's key otherwise. The disputer's goes to
+        // the disputer's key.
+        int cbond = 0;
+        int dbond = 0;
+        if (form >= 1) {
+            if (byte[](claimer) == mv.slice(1, 33)) { user = user + bond; } else { cbond = bond; }
+        }
+        if (form == 2) { dbond = bond; }
+
+        // Token legs go on. An account that holds them goes on with them. What
+        // is left of its coins stays in it, with no payment to its user's key.
+        // What its futures legs lost beyond what the coins paid, it owes its
+        // shard. A step that makes it owe writes its time. A sale of what it
+        // holds is stated at or after it.
+        int owes = int(byte[8](mv.slice(76, 84)));
+        require(owes >= 0);
+
+        // The owed. What the account owes its shard is set against what its
+        // legs ask of it.
+        int setoff = 0;
+        if (asked > 0) {
+            setoff = asked;
+            if (setoff > owes) { setoff = owes; }
+            asked = asked - setoff;
+        }
+
+        // The account goes on. An account with token legs is a third output
+        // under the id. It holds what is left of its coins, at least a KAS. It
+        // owes what it owed less what was set off, and more by what its futures
+        // legs lost beyond what the coins paid. Where it owes more, its time is
+        // no earlier than a lateness and a dispute period after the score of
+        // input j.
+        if (nt > 0) {
+            int more = 0 - setoff;
+            if (gain < 0) { more = 0 - gain - pay; }
+            int qt = int(byte[8](mv.slice(130, 138)));
+            if (more > 0) {
+                int grace = OpTxInputDaaScore(j) + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111)));
+                if (qt < grace) { qt = grace; }
+            }
+            int stay = user;
+            int lowest = stay;
+            if (lowest < 100000000) { lowest = 100000000; }
+            int c2 = OpCovOutputIdx(id, 2);
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(gt))) + mv.slice(0, 67) + byte[](stay as byte[8]) + mv.slice(75, 76) + byte[]((owes + more) as byte[8]) + mv.slice(84, 121) + byte[](nt as byte[8]) + mv.slice(129, 130) + byte[](qt as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].value >= lowest);
+            user = 0;
+        }
+
+        // Small payments. A payment of less than a note's least is not asked.
+        // It is whoever steps's.
+        if (user < PAY_MIN) { user = 0; }
+        if (cbond < PAY_MIN) { cbond = 0; }
+        if (dbond < PAY_MIN) { dbond = 0; }
+
+        // The call and the note. Three outputs stand under the id where the
+        // account goes on with token legs, and two otherwise. The first is the
+        // call as it is. The second is the note that the legs left, and it
+        // holds a note's least and what the account paid.
+        if (nt > 0) {
+            require(OpCovOutputCount(id) == 3);
+        } else {
+            require(OpCovOutputCount(id) == 2);
+        }
+        int c = OpCovOutputIdx(id, 0);
+        int c1 = OpCovOutputIdx(id, 1);
+        require(tx.outputs[c].scriptPubKey == tx.inputs[n].scriptPubKey);
+        require(tx.outputs[c].value >= tx.inputs[n].value);
+        require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(9) + p33(gf) + mv.slice(0, 33) + i9(asked) + i9(yask))) + ns.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c1].value >= NOTE_MIN + pay);
+
+        // The payments. They are the last outputs, found from the end of the
+        // outputs at 4 * j. They pay the user, and the bonds of a statement
+        // that is ended.
+        int m = tx.outputs.length - 1 - 4 * j;
+        if (user > 0) {
+            require(m >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
+            require(tx.outputs[m].value >= user);
+            m = m - 1;
+        }
+        if (cbond > 0) {
+            require(m >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
+            require(tx.outputs[m].value >= cbond);
+            m = m - 1;
+        }
+        if (dbond > 0) {
+            require(m >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
+            require(tx.outputs[m].value >= dbond);
+        }
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only KpfTSweep and KpfTCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

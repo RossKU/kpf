@@ -2351,7 +2351,17 @@ pub fn call_step_cmd(a: &Args) -> R<()> {
         println!("the entry is ended under the call: the marked account is left (`kpf acct-enter-off` undoes it), and its bonds return");
         return adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &[AObj::Marked(m), AObj::Called(call.s)], &["KpfTCallEnter"]);
     }
-    let s = script_of(a, &l.lib, "KpfTCStep", &mut node, net)?;
+    // (An account of one leg has a script of its own, a sixth of the other's lines.)
+    let one = match &l.obj {
+        AObj::Account(x) | AObj::Stated { on: Host::Account(x), .. } | AObj::Pointed { on: Host::Account(x), .. } => x.legs.len() == 1,
+        _ => false,
+    };
+    // (The script of six legs steps it as well: it is taken where its copy is the one given, or where no copy of
+    // the script of one is found, as in a library made before it.)
+    let (stepper, s) = match (one, script_of(a, &l.lib, "KpfTCStep1", &mut node, net)) {
+        (true, Ok(s)) => ("KpfTCStep1", s),
+        _ => ("KpfTCStep", script_of(a, &l.lib, "KpfTCStep", &mut node, net)?),
+    };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, step) = match l.obj.clone() {
@@ -2364,7 +2374,7 @@ pub fn call_step_cmd(a: &Args) -> R<()> {
     println!("stepped under the call: its legs gained {} KAS (the note asks {}); it pays the shard {} KAS, and its user has {} KAS", fmt_kas(step.gain as i128), fmt_kas(step.note.asked as i128), fmt_kas(step.pay as i128), fmt_kas(step.user as i128));
     let mut objs = vec![AObj::Called(call.s), AObj::Stepped { note: step.note.clone(), young: step.young }];
     objs.extend(step.after.clone().map(AObj::Account));
-    adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTCStep"])
+    adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &objs, &[stepper])
 }
 
 /// `shard-call-end`: anyone ends the call `--call` of the shard `--shard`, no row of which has a unit and which
