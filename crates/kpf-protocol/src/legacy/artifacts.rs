@@ -4,7 +4,7 @@
 //! `SilAbiArtifact` JSON of each contract compiled with a fixed sample state), a manifest with source and artifact
 //! digests, the template prefix and suffix lengths and the template hashes, and `SHA256SUMS`. They are embedded here.
 //! `kpf-artifacts check` (and its test) recompiles the sources with the vendored compiler and fails if one byte
-//! differs. Regenerate with `cargo run -p kpf-artifacts -- write` (see `README.md`).
+//! differs. Regenerate with `cargo run -p kpf-artifacts -- write` (see `docs/README.md`).
 //!
 //! An instance of a template is `prefix || state || suffix`. The state is a fixed sequence of canonical pushes
 //! (`0x08` + 8-byte script number, `0x20` + 32 bytes), see [`crate::state`].

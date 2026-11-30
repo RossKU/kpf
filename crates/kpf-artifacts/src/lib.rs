@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use silverscript_abi::{ArtifactValue, SilAbiArtifact};
 use silverscript_lang::compiler::{compile_to_sil_abi_artifact_with_options, CompileOptions};
 
-/// The commit of the KOB checkout the compiler and the evidence templates come from (`README.md`).
+/// The commit of the KOB checkout the compiler and the evidence templates come from (`docs/README.md`).
 pub const KOB_COMMIT: &str = "ed16148";
 
 pub fn root() -> PathBuf {
