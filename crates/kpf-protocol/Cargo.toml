@@ -267,3 +267,15 @@ path = "tests/auditT20_offer.rs"
 [[test]]
 name = "auditT21_board"
 path = "tests/auditT21_board.rs"
+
+[[test]]
+name = "auditT23_rate"
+path = "tests/auditT23_rate.rs"
+
+[[test]]
+name = "auditT23_step1"
+path = "tests/auditT23_step1.rs"
+
+[[test]]
+name = "auditT23_notes"
+path = "tests/auditT23_notes.rs"

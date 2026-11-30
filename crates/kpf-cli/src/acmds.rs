@@ -2101,6 +2101,13 @@ pub fn shard_open_cmd(a: &Args) -> R<()> {
     let lib = lib_of(a)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let m = cmarket_from(a.need("market1")?)?.0;
+    // (No script holds a shard's terms to anything: `KpfTShardOpen` writes what it is given. With a tolerance
+    // below nothing the upper level of a requirement is below the lower, and a maintenance rate below three
+    // tolerances has a rate on the gross of nothing. Review T23, L4; docs 15.23.)
+    let t = terms_of(&m, None);
+    if t.g_bps < 0 || t.mmr_bps > 10_000 || t.mmr_bps < t.g_bps.saturating_mul(3) || t.liq_fee_bps < 0 || t.liq_fee_bps > t.mmr_bps - t.g_bps {
+        return Err(format!("the market's terms open no shard: the tolerance ({} bps) is nothing or more, the maintenance rate ({} bps) three tolerances or more and the whole at the most, and the liquidation fee ({} bps) within the maintenance rate less the tolerance", t.g_bps, t.mmr_bps, t.liq_fee_bps));
+    }
     let anchor = anchor_of(a, &lib, &mut node, net)?;
     let s = script_of(a, &lib, "KpfTShardOpen", &mut node, net)?;
     // (A shard is of one committee: the market's, whose prices every account under it is counted at.)
@@ -2358,8 +2365,8 @@ pub fn call_step_cmd(a: &Args) -> R<()> {
     };
     // (The script of six legs steps it as well: it is taken where its copy is the one given, or where no copy of
     // the script of one is found, as in a library made before it.)
-    let (stepper, s) = match (one, script_of(a, &l.lib, "KpfTCStep1", &mut node, net)) {
-        (true, Ok(s)) => ("KpfTCStep1", s),
+    let (stepper, s) = match one.then(|| script_of(a, &l.lib, "KpfTCStep1", &mut node, net)) {
+        Some(Ok(s)) => ("KpfTCStep1", s),
         _ => ("KpfTCStep", script_of(a, &l.lib, "KpfTCStep", &mut node, net)?),
     };
     let (fk, keys, fu) = funding(a, net, &mut node)?;

@@ -3048,8 +3048,8 @@ time. There is no fund shared by all and no forced reduction of the other side (
 venue covers by those, here the shard's owner carries, and a market of a high leverage is a shard whose owner
 chose it. Unlimited it is not: one over four tolerances.
 
-**Not done**: a model with a price that jumps (the ticks are even); the terms' bounds are not refused by the
-tool (a shard opened with a maintenance rate below three tolerances has a rate on the gross of nothing).
+**Not done**: a model with a price that jumps (the ticks are even). (The tool opens no shard on terms
+with a maintenance rate below three tolerances since review T23: 17.8f.)
 
 ### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; on paper, the second writing, after one reviewer read the first; nothing built)
 
@@ -5062,6 +5062,29 @@ asked less than it was. It is a number: terms and a later library change it. Wha
 owner of the design agreed to "the rate" on my first number (2.75 %, a fifth more for a book set off), which
 does not close S1; the choice was 3.13 % (closed; 39 % and 11 % more), 2.75 % (narrowed: a call still due at
 once, with at the most 0.74 % less than the lower level), or nothing.
+
+**Read at the engine by a reviewer (T23; the three scripts, the model, `KpfTCStep1` of 15.22, 15.21's tests left
+undone, and every entry's first arguments): nothing High, nothing Medium.** The three scripts and the model are
+one function: 2,503,301 pairs of a maintenance rate and a tolerance against the rule in 128 bits, and the
+engine on 500 statements of an entry, a dated entry and a draw's end at terms of every kind (a rate below a
+tolerance, below three, below nothing; none; too large for 64 bits, where the engine takes neither verdict).
+No other script counts a requirement at its upper level. `KpfTEnterS` runs at its deepest (four rows, a fee, a
+row opened). What was found, all low:
+
+| | What | What was done |
+|---|---|---|
+| L1 | **"at the same prices" is all that holds.** A pair entered at 13 and drawn to its upper requirement; the short leaves 0.5 % above the draw's price: at the leaving's own price the shard is 2.76 KAS below its lower level (6.83 at 1 %). No call is due in any of ten such leavings, a call's price being moved the tolerance in the shard's favour: nothing is lost | said here: S1 is closed for the prices a draw was made at, and within the tolerance a shard reads a few KAS under its lower level without being called |
+| L2 | five scripts' rationales gave the upper level as it was | corrected |
+| L3 | the model's rates wrapped (or panicked) at terms beyond 64 bits, where a script's same steps fail | counted without wrapping |
+| L4 | a shard opened with a tolerance below nothing has its upper level below its lower: only its owner is hurt, no account enters one by the builders | `shard-open` refuses terms the rules do not mean (a tolerance below nothing, a maintenance rate below three tolerances or above the whole, a fee outside the maintenance rate less the tolerance) |
+| L5 | `acct-call-step` asked the node for the script of one leg for every account | only where the account has one |
+| L6 | 15.21's kinds 9 and 10 by a test of their own, and the loop over a leaving at the command line, are still not written | open |
+
+The reviewer's tests are `auditT23_rate`, `auditT23_step1` and `auditT23_notes` (16: the ten appliers each pay
+the note's key what it is paid and the 5 KAS, to the sompi, called or not; a call's step ends a standing leaving
+and the whole bond is the user's; a take, a split and the token kinds have no 5 KAS). An input read as another
+(15.22's hazard): of 147 entries, 75 begin with the three places and the age, 64 are `release`, and of the
+eight others none begins as an entry that names an object does.
 
 ### 17.8g The day's price, and an ended leg (17.8, 5; second writing, after review T11; on paper)
 

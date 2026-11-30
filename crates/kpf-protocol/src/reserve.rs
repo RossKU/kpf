@@ -1335,7 +1335,9 @@ fn rate_up(w: i64, r: i64) -> Option<i64> {
 /// The rate on the gross: half the maintenance rate less three times the tolerance. What a book that is set off
 /// keeps for the time between one side's leaving and a call (`docs/ARCHITECTURE-CLEARING.md` 12).
 pub fn gross_rate(t: &crate::cross::XTerms) -> i64 {
-    ((t.mmr_bps - 3 * t.g_bps) / 2).max(0)
+    // (Counted without wrapping: a shard is opened with any terms, and a script's same steps fail where they do
+    // not fit 64 bits. Review T23, L3.)
+    (t.mmr_bps.saturating_sub(t.g_bps.saturating_mul(3)) / 2).max(0)
 }
 
 /// The rate on the gross at the upper level (docs 17.8f, S1): half of the rate on the gross and the lower rate on the
@@ -1344,11 +1346,11 @@ pub fn gross_rate(t: &crate::cross::XTerms) -> i64 {
 /// its lower level after any of its legs leave. (It was the rate and the tolerance: 2.25 % where this is 3.13 %,
 /// at a maintenance rate of 5 % and a tolerance of 0.5 %.)
 pub fn gross_rate_up(t: &crate::cross::XTerms) -> i64 {
-    let (lo, net) = (gross_rate(t), t.mmr_bps - t.g_bps);
-    if net >= lo + 2 * t.g_bps {
-        (lo + net + 1) / 2
+    let (lo, net) = (gross_rate(t), t.mmr_bps.saturating_sub(t.g_bps));
+    if net >= lo.saturating_add(t.g_bps.saturating_mul(2)) {
+        lo.saturating_add(net).saturating_add(1) / 2
     } else {
-        lo + t.g_bps
+        lo.saturating_add(t.g_bps)
     }
 }
 
@@ -1357,7 +1359,7 @@ pub fn gross_rate_up(t: &crate::cross::XTerms) -> i64 {
 /// it) or its lower (the rate on the net the tolerance less; a call is right below it), of the worth `wn` of the
 /// net units and `wg` of the gross.
 fn need_of(wn: i64, wg: i64, t: &crate::cross::XTerms, up: bool) -> Option<i64> {
-    let (rn, rg) = if up { (t.mmr_bps + t.g_bps, gross_rate_up(t)) } else { ((t.mmr_bps - t.g_bps).max(0), gross_rate(t)) };
+    let (rn, rg) = if up { (t.mmr_bps.saturating_add(t.g_bps), gross_rate_up(t)) } else { (t.mmr_bps.saturating_sub(t.g_bps).max(0), gross_rate(t)) };
     rate_up(wn, rn)?.checked_add(rate_up(wg, rg)?)
 }
 
