@@ -175,6 +175,11 @@ impl Transport for WsTransport {
 /// bit of the two reaches the answer. (They were XORed and taken modulo `len`: a Windows clock counts in hundreds
 /// of nanoseconds and its process numbers are multiples of four, so the answer was a multiple of four, and sixteen
 /// copies were four. Found after live run 30: four commands over sixteen copies, two met.)
+/// The transactions this process had a node accept. A command that is run again for a refusal (a copy another
+/// transaction took, a coin that landed too early) is run again only where it sent nothing: an order of several
+/// transactions that is run again whole buys twice. Review T26, A.
+pub static SENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub fn pick_of(nanos: u64, pid: u32, len: usize) -> usize {
     let mut z = nanos ^ ((pid as u64) << 32) ^ 0x9e37_79b9_7f4a_7c15;
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -293,7 +298,9 @@ impl<T: Transport> Node<T> {
     /// Submits a transaction (`RpcTransaction` JSON) and returns the id the node reports.
     pub fn submit(&mut self, rpc_tx: &Value) -> Result<String, String> {
         let p = self.t.call("submitTransaction", json!({ "transaction": rpc_tx, "allowOrphan": false }))?;
-        p.get("transactionId").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("no transactionId in {p}"))
+        let id = p.get("transactionId").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("no transactionId in {p}"))?;
+        SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(id)
     }
 }
 

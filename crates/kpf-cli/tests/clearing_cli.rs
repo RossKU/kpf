@@ -657,6 +657,8 @@ mod audit_t20;
 mod review_t22;
 #[path = "review_t22b.rs"]
 mod review_t22b;
+#[path = "auditT26_orders.rs"]
+mod audit_t26;
 
 struct H {
     dir: PathBuf,

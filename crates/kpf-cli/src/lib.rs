@@ -482,16 +482,19 @@ pub fn run(argv: &[String]) -> Result<(), String> {
     let again = a.has("submit") && a.has("node") && !a.has("script") && !several && AGAIN.contains(&a.command.as_str());
     let (mut tried, mut fresh) = (0, false);
     loop {
+        // (Run again only where this try sent nothing: review T26, A.)
+        let before = node::SENT.load(std::sync::atomic::Ordering::Relaxed);
+        let sent_nothing = || node::SENT.load(std::sync::atomic::Ordering::Relaxed) == before;
         match run_one(&a) {
             // (What is done on an account at will shows a coin that landed at or after the account's time, and a
             // funder whose coins are all older has none: it sends itself one, once, and the command again. Found
             // after live run 32: an offer refused forty minutes after the account's last change.)
-            Err(x) if !fresh && a.has("submit") && a.has("node") && x.contains(acmds::LATE_COIN) => {
+            Err(x) if !fresh && sent_nothing() && a.has("submit") && a.has("node") && x.contains(acmds::LATE_COIN) => {
                 fresh = true;
                 eprintln!("the account's time asks a coin that landed at or after it, and the funder has none: it sends itself one, and the command again");
                 acmds::fresh_coin(&a)?;
             }
-            Err(x) if again && tried < 3 && (x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed")) => {
+            Err(x) if again && sent_nothing() && tried < 3 && (x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed")) => {
                 tried += 1;
                 eprintln!("the node refused the transaction for an output another transaction spent: the command again, with what is at the node now ({tried} of 3)");
                 // (The node refused because it holds the other transaction: what that spends it now says, and the

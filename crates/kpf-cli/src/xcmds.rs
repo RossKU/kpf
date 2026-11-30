@@ -504,6 +504,10 @@ fn begin_from(dir: &str, from: &str) -> R<()> {
     if !place_file(from).exists() {
         return Err(format!("--begin-from {}: no folder that read the chain (it has no cursor.json)", from.display()));
     }
+    // (The place first: what the other folder reads while its files are copied is then read again from the chain,
+    // and not thought read. Review T26, F.)
+    std::fs::create_dir_all(dir).map_err(e)?;
+    let place = std::fs::read(place_file(from)).map_err(e)?;
     let mut n = 0;
     for sub in ["", "templates"] {
         let (src, dst) = (from.join(sub), dir.join(sub));
@@ -511,7 +515,7 @@ fn begin_from(dir: &str, from: &str) -> R<()> {
         std::fs::create_dir_all(&dst).map_err(e)?;
         for f in rd.flatten() {
             let path = f.path();
-            if path.is_file() && path.extension().and_then(|x| x.to_str()) == Some("json") {
+            if path.is_file() && path.extension().and_then(|x| x.to_str()) == Some("json") && path != place_file(from) {
                 if let Some(name) = path.file_name() {
                     std::fs::copy(&path, dst.join(name)).map_err(e)?;
                     n += 1;
@@ -519,6 +523,7 @@ fn begin_from(dir: &str, from: &str) -> R<()> {
             }
         }
     }
+    std::fs::write(place_file(dir), place).map_err(e)?;
     println!("the folder begins from {}: {n} file(s) copied, with its place in the chain; each object's file is held to the node where it is used", from.display());
     Ok(())
 }

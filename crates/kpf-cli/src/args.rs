@@ -67,6 +67,11 @@ impl Args {
         self.flags.insert(name.to_string(), vec![value.to_string()]);
     }
 
+    /// Takes a flag away (a command that runs itself again with another).
+    pub fn unset(&mut self, name: &str) {
+        self.flags.remove(name);
+    }
+
     /// One more value of a flag that is given several times.
     pub fn add(&mut self, name: &str, value: &str) {
         self.flags.entry(name.to_string()).or_default().push(value.to_string());

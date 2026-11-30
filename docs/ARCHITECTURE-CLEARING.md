@@ -3516,7 +3516,7 @@ index's), each once. A cap an epoch, of what stands under a committee against it
 what the goal says no user should have to touch (`GOAL.md`, "Not goals": one pool that every trade touches).
 The number is read; it is not enforced. Two committees of three (15.26) is on paper and not to be built.
 
-### 15.28 An order that takes every row it crosses, and an order at the market (30 November 2026; the tool's; built; on a node after live run 32; read by no reviewer)
+### 15.28 An order that takes every row it crosses, and an order at the market (30 November 2026; the tool's; built; on a node after live run 32; read by one reviewer, T26, and corrected)
 
 **What was missing.** `buy` and `sell` took one row a command and said "the same command again takes the next
 row", and they asked a limit. KOB's ticket does neither: an order is said once and is filled against as many
@@ -3556,6 +3556,28 @@ transactions, 5.9 s for the command, 10.08 KAS paid in all. An offer by a key wh
 its account's time: the coin sent and the offer taken in 8.9 s. `sell --units 2 --at-market --account FILE`
 against bids of one unit each: the coin, a part to the bid at 16.81, the rest to the bid at 16.8, in 14.0 s; two
 bids whose floor a unit was above what the account was worth at their price were passed over.
+
+**Review T26 (one reviewer, of the tool's changes of the day: these orders, the coin, the gathering of 15.25,
+`--begin-from` of 15.24a, `board-risk --dir`; its tests in `auditT26_orders.rs`).** The builders' input that
+shows an account's time was read right for every builder that names a coin of the payer's.
+
+| | | What was found | What was done |
+|---|---|---|---|
+| A | High | a command is run again whole for a refusal of the node (a copy another transaction took) or for a coin that landed too early; `buy` and `sell` are now several transactions and a gathering after them: a refusal of the gathering would have bought the order's units again, three times at the most | a command is run again only where its try had the node accept nothing (the process counts what it sent) |
+| B | High | the slippage of an order at the market held the rows of an order that opens and not the bids of one that closes: a sale went on to a bid at half the best one's price | the bids are held to the best bid's price and the slippage, whether that bid takes the account or not, and what goes on to the next bid is held to the same price |
+| C | Medium | with a node, a first row that was refused was "passed over" and the order ended as done with nothing bought; a coin that could not be sent ended the order after rows were taken | nothing taken and a row refused is the order's refusal; a row whose coin fails is passed over |
+| D | Medium | a gathering's merge after a merge was refused for a minute and failed: its account's time is a lateness after the merge before, and the funder's coins landed before it | the step is sent a coin that lands at the account's time, once |
+| E | Medium | a `hit` was recorded at the offer's price; its user was paid the bid's | a meeting of a whole account is recorded at what its transaction paid the user |
+| F | Low | `--begin-from` copied the other folder's place among its files: what that folder read meanwhile was thought read | the place is read first and written last |
+| G | Low | the next join of a gathering took the first shard's file of the folder, not the newest | the newest |
+| H | Low | at the market, a best price below nothing dropped the best row | the slippage is of the price's size |
+| I | Low | `--pay-max` counts what the rows ask: not a copy's 0.002 KAS, the network's fee or a coin the funder sends itself | said here; not changed |
+| J | Low | with `--funding FILE` and a node, a second row waited thirty seconds for coins that could not come | the order stops after its first row and says so |
+| K | Low | `--into` with an order that closes gathered the files of what was left of the account, which are spent | refused: `--into` is of an order that opens |
+
+Not covered by a test, as the reviewer said: what runs only with a node (`close_on`, the coin, the two ways a
+command is run again, an order of two rows and more, a gathering past its first join, `--begin-from`); those
+were run by hand on the testnet before the review, and not again after it but for what is said below.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
