@@ -3278,6 +3278,80 @@ left, never higher. So it is no cost worth a rule; it is said so that it is not 
 **Not done**: the gathering sent on a node; a buy that says "into this account" and gathers by itself when its
 taking is in a block.
 
+### 15.26 A price that two committees of three signed (30 November 2026; on paper, a first writing; read by no reviewer; nothing built)
+
+**Why.** A market names one committee, and that committee's quorum is its market's price: one that lies takes
+every account of its markets, and a third of its weight stops them (`DESIGN-COMMITTEE.md` 7). A committee has
+fifteen members at the most (a node admits fifteen signature operations an input), and anyone makes a
+committee and a market of it. The founder's words: up to three committees chosen by themselves, matched at
+random an epoch; where one is stuck, the others go on with what the board needs.
+
+**What makes it small.** A price enters the library at one place: `KpfTNote.note` (and `KpfTDay.write` for a
+day's price) is spent beside a committee's epoch table spent by its `attest`, and writes the one note
+everything else reads: `blake2b(9, committee, market, time, price, spread)`. Whoever reads a price reads a
+note and holds its committee to the one its leg or its shard says. So a second way of writing a note is a
+second kind of committee, and nothing that reads one changes.
+
+**The form: a set of three committees is a committee of its own id.**
+
+- *The set's id*: `S = blake2b("kpf-set-1" + A + B + C)`, the three committees' ids in rising order, no two the
+  same. No committee has the id S (a committee's id is a covenant's, of its genesis), and no set has a
+  committee's.
+- *`KpfTNote2.note(u, v, n, A, B, C, mkt, t0, owner)`*, anyone: the inputs `u` and `v` are epoch tables of two
+  different committees of the three, each spent by its `attest` for the market and the time (every line
+  `KpfTNote` has of one, twice). The two prices are within the larger of the two spreads of each other. The
+  note is `blake2b(9, S, mkt, t0, price, spread)`: the price the lower of the two rounded mean, the spread the
+  larger of the two. Its copy goes on with the fee; one input and two outputs under the library's id, as a
+  note's.
+- *A market of a set* says S where it says its committee; so do its legs and its shard. `KpfTCite`, the
+  answers, the day's scripts and the tool read S as they read a committee's id: no change.
+- *`KpfTDay2.write`*: the same twin of `KpfTDay.write`.
+- *The fees* gather in the fee pool of S as they do for a committee. `KpfTPay3.pay`: the pool beside the three
+  committees' epoch tables, each spent by its `attest`; a third of what the pool holds above its floor to each
+  committee's members by their weights (what the rounding leaves stays). A committee that is stuck stops the
+  payment and nothing else: its two fellows are paid when it signs again.
+
+**What it gives.**
+
+| | one committee | two of three |
+|---|---|---|
+| a market stops where | a third of the committee's weight does not sign | two of the three committees do not |
+| a false price needs | the committee's quorum | the quorums of two committees |
+| members behind a price | fifteen at the most | forty-five (fifteen an input) |
+| a member that signed a false price | charged, judged, slashed (`KpfCharge`) | the same: each attest is its committee's own, of its own id |
+
+A committee that is stuck is the case the founder named: its epoch table is not rolled, or its members do not
+sign; whoever needs a price takes the other two's.
+
+**What it does not give.** The two that sign are chosen by whoever writes the note: of three true prices it
+takes the pair that suits it, within the spread (as it chooses the time today: inside the tolerance by the
+market's choice of it). Three committees of one hand are one committee: a set is as good as its three are
+apart, and nothing on the chain says they are. Open interest is still held to no stake.
+
+**"Chosen by themselves."** Where a market is made, the tool takes the three committees with the most stake
+among those it is shown (their files, or the registry it follows), and says what each holds, its members and
+its quorum. That is a choice at the making, by whoever makes the market; a user reads the same three numbers
+before it enters (the tool is to show them: not built).
+
+**Matched at random an epoch (a second step, on paper only when the first stands).** A market that says a
+pool and not a set, of which three serve an epoch. It asks two things this form has not: a pool whose places
+are by stake (else whoever makes a hundred committees of nothing holds the pool), and a number nobody chose
+that a script reads: the chain's sequencing commitment of the epoch's first block, which `KpfTCite` reads
+today for 5 kB. And a miner chooses a block. Whether what it buys (nobody knows a year ahead which committees
+price its market) is worth that is the question; it is not needed for a committee that is stuck.
+
+**What it costs.** Three scripts (70 in a library), each a twin of one that stands. A note of a set carries two
+attests where it carried one: some 2 kB more, where a price is disputed or a day ends, and on no trade. Each
+committee keeps its own epochs: a set's price of a time asks two tables that hold that time.
+
+**What a reviewer should try**: two tables of one committee; a committee that is not of the three; the three
+said in another order, or one twice; two prices apart by more than the spread, by exactly it; a note of S
+written by `KpfTNote` (it asks a table under S's id); a committee whose id is made to be S; the fee pool of S
+paid by `KpfTPay` (the same); one committee's members paid twice by `KpfTPay3`; a set's note for a market of
+one of its committees alone, and the other way.
+
+**Not done**: any of it. Not counted: what a note of a set and a payment to three weigh.
+
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
