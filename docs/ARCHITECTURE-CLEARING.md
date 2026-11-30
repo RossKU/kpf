@@ -3048,8 +3048,38 @@ time. There is no fund shared by all and no forced reduction of the other side (
 venue covers by those, here the shard's owner carries, and a market of a high leverage is a shard whose owner
 chose it. Unlimited it is not: one over four tolerances.
 
-**Not done**: a model with a price that jumps (the ticks are even). (The tool opens no shard on terms
-with a maintenance rate below three tolerances since review T23: 17.8f.)
+**What moves between two readers, and between two visits: the clock, not the sources** (the founder's word
+of 30 November, against the author's first thought of a spread signed with every price: a market's sources
+are fixed by its definition, `markets/xag-kas.feed.txt`, so two honest readers differ by when they read and by
+nothing else). Measured on one day of this feed (`run/feedlog`: 7,474 readings ten seconds apart, 29 November
+09:10 to 30 November 06:26 UTC, a Sunday and a Monday morning: the weekend's thin books are in it and no day of
+news is; the day's range 4.1 %), in basis points of the price:
+
+| over | half the moves below | 99 % below | 99.9 % below | the most | above 25 | above 50 |
+|---|---|---|---|---|---|---|
+| 10 s | 1.8 | 14.4 | 25.8 | 51.7 | 0.12 % of the times | 0.01 % |
+| 30 s | 3.4 | 26.8 | 44.8 | 60.4 | 1.18 % | 0.05 % |
+| 60 s | 5.1 | 38.1 | 65.1 | 98.3 | 3.52 % | 0.29 % |
+| 300 s | 11.0 | 95.3 | 131.7 | 143.1 | 18.1 % | 4.5 % |
+
+The two venues stood 10.8 apart at the middle reading, 24.2 at the 99th of a hundred and 41.7 at the most:
+more than the price moves in ten seconds. The price is their middle, so that is no disagreement while both
+answer; a reader that one venue did not answer reads half of it off.
+
+- **For a hundred times** (a tolerance of 25, a step due 50 below an entry's level): a watcher that comes every
+  ten seconds met a move beyond 50 once in the day; every minute, in 0.29 % of its visits. Two readers ten
+  seconds apart were more than a tolerance apart in 0.12 % of the times; a reader of one venue is within it.
+- **For the runs' terms** (50 and 450) nothing in the day came near.
+- What the tool does that the definition does not say: the feed takes each venue's latest price when it asks
+  ("the price at the DAA score t0" is the definition's), so a reader's price is of its own second; and it
+  writes nothing where the venues are more than 3 % apart, so whoever watches by it stops there. Neither was
+  met in the day (the most apart was 0.42 %). Each venue gives its past by the minute and no finer, so "the
+  price of a second" that anyone computes again later is not to be had from them: a reader records as it goes,
+  and the tolerance is what two records differ by.
+
+**Not done**: a day of news; a model with a price that jumps (the ticks are even); the feed's rule where the
+venues part. (The tool opens no shard on terms with a maintenance rate below three tolerances since review
+T23: 17.8f.)
 
 ### 15.24 An offer and a bid that cross are filled by anyone (30 November 2026; the second writing, after one reviewer read the first on paper; `meet` and `hit` built, at the engine and at the command line; the offer's payload, the loop and an order's end not built; on no node)
 
