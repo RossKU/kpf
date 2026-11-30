@@ -3264,6 +3264,38 @@ part's units off the rule's: refused. 4,479 bytes. On no node; read by no review
 
 **Not done**: an order's end after its time; a review and a node for the part.
 
+### 15.24a An order's end after its time, and what a loop does not see (30 November 2026; on paper; not built, and why)
+
+**An order's end** (15.24's second step, written again with its reviewer's M8). Today an order stands until
+its key takes it off, or, an offer, until its account changes. KOB's orders say a time, after which anyone
+clears one for a tip; until somebody does, it is filled: a soft end. What the same would take here:
+
+- *A bid* needs no new field. It says a time already (`upto`, to which a fill counts a leg's fee: 15.19), and
+  its template is the hash of its terms and its leg's market, scale and limit: whoever clears shows those, the
+  script reads the terms' keeper's fee from them, and after `upto` (an input that landed at or after it) the
+  bid is spent, its coins paid to its key less that fee, the fee at the most what the bid holds less the least
+  a payment is. One entry (a script of its own, as a meeting is). A bid that says no time (`upto` of nothing,
+  which a bid for legs of no fee says) has no end but its key's.
+- *An offer* needs two fields in its note, a time and a tip: a note says the hash of its account's state and
+  not the terms, and an account that changed since leaves nobody able to show them. A note's state is hashed by
+  `KpfTOffer`'s four entries, by `KpfTMeet` and by `KpfTMeetPart`: six places, the tool, and every note that
+  stands under the library before.
+- *What either gives*: an order of a user who went away is cleared by somebody else, and until it is, it is
+  met at its limit, as today. No script holds "not after".
+
+**Not built.** An order that stands until it is taken off is a rule a user can hold in its head, and what an end
+adds is a keeper's errand and a soft promise. The bid's half is small and is the first to build if it is
+asked; the offer's half changes a state six scripts hash. The founder's word of the day on a larger thing of
+this kind (15.26): it may only make things complex.
+
+**What a loop does not see.** A loop's folder is the registry as the chain showed it since the folder's
+reading began: it follows the chain's accepted transactions from a block it remembers, and a node keeps a day
+and a half of them. A loop that starts today has no order written before it, unless it is given its file; one
+that stood still for two days begins again (`--from-now`). So "anyone meets a crossing pair" is anyone that
+was following, or was handed the two files: a maker whose order should be met by loops that come later says
+it again (takes it off and offers anew), or gives its file. An index kept by somebody (15.16's, of trades) that
+also keeps what stands is the place a new loop would begin from: not built.
+
 ### 15.25 What a user holds, brought into one account (30 November 2026; the tool's; built; on a node after live run 31)
 
 **Why.** A venue has one position a market: every fill adds to it and its entry is the average. Here whoever
