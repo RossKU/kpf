@@ -1,0 +1,263 @@
+pragma silverscript ^0.1.0;
+
+// KpfTMeetPart fills what a bid still takes with a part of an account that
+// stands offered, where the account has more units than that. The bid is its
+// bidder's leave and the offer's note its user's, so nobody signs. No price is
+// read, and the shard is not shown.
+//
+// Entries:
+//   part(who, ageb, slotLen, terms, leg, moving, key, way, price, left,
+//        cmax, floor, fmax, upto, ask, f)
+//       Anyone sends it. The account is at who[0], the bid at who[1] and the
+//       offer's note at who[2]. `key` to `upto` are the bid's eight fields.
+//       The units are the bid's `left`, fewer than the account's. They go to
+//       the bidder with their part of the coins. The rest stays its user's
+//       and is offered for the rest of the price by a note that is written.
+//       The user is paid the part of `ask`, rounded up. The bid is less by
+//       that and by a fee, which whoever sends keeps.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// The account and the bid are held to every line of KpfTBid.part, and the
+// note to every line of KpfTOffer.part. Whoever sends chooses nothing.
+// Reads: a covered account, its offer's note and a bid.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 15.24.
+contract KpfTMeetPart(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The kind of the note of an offer.
+    int constant NOTE_OFFER = 24;
+    // The kind of a bid.
+    int constant NOTE_BID = 25;
+    // The least a note holds.
+    int constant NOTE_MIN = 20000000;
+    // Where the terms hold the least fee of a keeper.
+    int constant KEEPER_AT = 37;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The script of the object at input j, read from the end of its signature
+    // script and held to what the input pays to.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It is written again at its own place under the
+    // library's id, and it holds the fee more.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // What an object of the state `h` pays to.
+    function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
+        return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
+    }
+
+    // The account is shown, and the time it is written with. An input f landed
+    // at or after its time. The time written is the later of what it was and
+    // the landing of the account's input and a lateness.
+    function timeOf(byte[] rs, byte[32] fixed, byte[] mv, int j, int f) : int {
+        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        require(mv.slice(76, 84) == byte[](0 as byte[8]));
+        require(mv.slice(34, 66) != byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        int wt = int(byte[8](mv.slice(85, 93)));
+        require(OpTxInputDaaScore(f) >= wt);
+        int w = OpTxInputDaaScore(j) + int(byte[8](mv.slice(94, 102)));
+        if (w > wt) { wt = w; }
+        return wt;
+    }
+
+    // The leg's fee to the time `upto`, as KpfTBid counts it.
+    function feeOf(byte[] lg, int units, int sc, int upto) : int {
+        int hfee = 0;
+        int hfu = int(byte[8](lg.slice(50, 58)));
+        if (hfu > 0) {
+            int hfc = (units / sc) * hfu + (units % sc) * (hfu / sc) + ((units % sc) * (hfu % sc)) / sc;
+            if (hfc > 0) {
+                int hfd = upto - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
+                if (hfd > 0) {
+                    int hft = hfd / 864;
+                    if (hft > 1000000) { hft = 1000000; }
+                    hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000;
+                }
+            }
+        }
+        return hfee;
+    }
+
+    // The state of an account of `units` of the leg and `coins`, by the key
+    // `kb`, at the time `wt`. The rest of the account is as it was.
+    function partOf(byte[] tb, byte[] lg, byte[] mv, int units, int coins, byte[] kb, int wt) : byte[32] {
+        byte[] z8 = byte[](0 as byte[8]);
+        return blake2b(p33(blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg.slice(0, 85) + byte[](units as byte[8]) + lg.slice(93, 111))))) + kb + mv.slice(33, 67) + byte[](coins as byte[8]) + mv.slice(75, 85) + byte[](wt as byte[8]) + mv.slice(93, 171));
+    }
+
+    entry part(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int fmax, int upto, int ask, int f) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Three objects. The account is at input j, the bid at input n and the
+        // note at input q. No two are one input.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        int q = int(byte[8](who.slice(16, 24)));
+        require(n != j);
+        require(q != j);
+        require(q != n);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] qs = slotOf(q, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] lg = byte[](leg);
+        byte[] tb = byte[](terms);
+        byte[] z8 = byte[](0 as byte[8]);
+
+        // The account. It has one leg, and its time has come.
+        int wt = timeOf(rs, blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg))), mv, j, f);
+        require(int(byte[8](mv.slice(121, 129))) == 1);
+
+        // Stray guard. The three are under one id, and no other object of it
+        // is spent. Four are written. Every other script that spends one of
+        // the three asks another count.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpInputCovenantId(q) == id);
+        require(OpCovInputCount(id) == 3);
+        require(OpCovOutputCount(id) == 4);
+
+        // The bid. It is of the account's shard, and of the terms, market,
+        // scale and limit of the account's leg.
+        byte[] bh = i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price);
+        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)));
+
+        // The note. It is the offer of this account as it stands, by its
+        // user's key, at the price `ask`.
+        require(byte[32](qs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(ask)));
+
+        // The units. They are all the bid still takes, whole, and fewer than
+        // the account's. Whoever sends chooses no number.
+        require(way == 1 || way == 2);
+        require(int(byte[8](lg.slice(94, 102))) == way);
+        int size = int(byte[8](lg.slice(85, 93)));
+        int sc = int(byte[8](lg.slice(67, 75)));
+        int xe = int(byte[8](lg.slice(103, 111)));
+        int units = left;
+        require(sc > 0);
+        require(units > 0);
+        require(units < size);
+        require(units % sc == 0);
+        require(price > 0);
+        require(price <= int(byte[8](lg.slice(76, 84))));
+
+        // The coins. The part has its share of them, and each of the part and
+        // the rest holds a note's least.
+        int coins = int(byte[8](mv.slice(67, 75)));
+        require(tx.inputs[j].value >= coins);
+        int c1 = (coins / size) * units + ((coins % size) * units) / size;
+        require(c1 >= NOTE_MIN);
+        require(coins - c1 >= NOTE_MIN);
+
+        // What the bid pays for the part. Its coins, and what its units are
+        // worth at the bid's price less at their entry, less their fee.
+        int u = units / sc;
+        int pay = c1 + u * price - u * xe;
+        if (way == 2) { pay = c1 + u * xe - u * price; }
+        require(int(byte[8](lg.slice(50, 58))) <= fmax);
+        pay = pay - feeOf(lg, units, sc, upto);
+
+        // The bid's bounds. The coins a unit, the least a unit, and what the
+        // bid holds.
+        require(c1 <= u * cmax);
+        require(pay >= u * floor);
+        require(pay >= NOTE_MIN);
+        require(pay <= tx.inputs[n].value - NOTE_MIN);
+
+        // The part of the price, rounded up. It and the rest of the price are
+        // each a note's least or more.
+        int p1 = (ask / size) * units + ((ask % size) * units + size - 1) / size;
+        require(p1 >= NOTE_MIN);
+        require(ask - p1 >= NOTE_MIN);
+
+        // They cross. The user asked no more for the part than the bid pays.
+        require(p1 <= pay);
+
+        // The fee of whoever sends. It is the part of the terms' least fee of
+        // a keeper by the units, no more than a note's least and than what is
+        // between the two limits. A bid and an offer of one key pay none.
+        int fee = int(byte[8](tb.slice(KEEPER_AT, KEEPER_AT + 8)));
+        if (fee < 0) { fee = 0; }
+        if (fee > NOTE_MIN) { fee = NOTE_MIN; }
+        fee = (fee / size) * units + ((fee % size) * units) / size;
+        if (fee > pay - p1) { fee = pay - p1; }
+        if (byte[](key) == mv.slice(1, 33)) { fee = 0; }
+
+        // The part. It is the bidder's, with its coins.
+        int c0 = OpCovOutputIdx(id, 0);
+        int c1o = OpCovOutputIdx(id, 1);
+        int c2 = OpCovOutputIdx(id, 2);
+        int c3 = OpCovOutputIdx(id, 3);
+        require(tx.outputs[c0].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, units, c1, mv.slice(0, 1) + byte[](key), wt), slotLen));
+        require(tx.outputs[c0].value >= c1);
+
+        // The rest. It stays its user's, with the rest of the coins.
+        byte[32] h2 = partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt);
+        require(tx.outputs[c1o].scriptPubKey == spkOf(rs, h2, slotLen));
+        require(tx.outputs[c1o].value >= tx.inputs[j].value - c1);
+
+        // The bid. It is written again with no unit left, and it holds what it
+        // held less what it paid.
+        require(tx.outputs[c2].scriptPubKey == spkOf(ns, blake2b(bh + i9(left - units) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
+        require(tx.outputs[c2].value >= tx.inputs[n].value - p1 - fee);
+
+        // The note of the rest. It offers the rest for the rest of the price,
+        // and holds what the note held.
+        require(tx.outputs[c3].scriptPubKey == spkOf(qs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h2) + mv.slice(0, 33) + i9(ask - p1)), slotLen));
+        require(tx.outputs[c3].value >= tx.inputs[q].value);
+
+        // The user. It is paid the part of the price at the account's place
+        // from the end.
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
+        require(tx.outputs[m].value >= p1);
+        goesOn();
+    }
+
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

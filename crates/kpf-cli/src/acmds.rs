@@ -713,7 +713,12 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             let best = files
                 .iter()
                 .filter_map(|(bpath, bl)| match &bl.obj {
-                    AObj::Bid(bid) if bl.f.daa.is_some() => x.met(bid, bl.f.amount as i64, o, landed, false).ok().map(|met| (met.fee, met.pay, bpath)),
+                    // (The whole account, or where the bid takes fewer units than it has, a part of it.)
+                    AObj::Bid(bid) if bl.f.daa.is_some() => x
+                        .met(bid, bl.f.amount as i64, o, landed, false)
+                        .ok()
+                        .map(|met| (met.fee, met.pay, bpath))
+                        .or_else(|| x.met_part(bid, bl.f.amount as i64, o, landed).ok().map(|met| (met.fee, met.pay, bpath))),
                     _ => None,
                 })
                 .max_by_key(|t| (t.0, t.1));
@@ -747,6 +752,14 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             b.set("offer", opath);
             b.set("bid", bpath);
             copy(&mut b, "KpfTMeet");
+            // (With the scripts as files, the copy of the script of a part where the meeting is of one.)
+            if let (Some((_, al)), Some((_, bl))) = (files.iter().find(|(p, _)| p == apath), files.iter().find(|(p, _)| p == bpath)) {
+                if let (AObj::Account(x), AObj::Bid(bid)) = (&al.obj, &bl.obj) {
+                    if x.legs.first().is_some_and(|g| bid.left < g.size) {
+                        copy(&mut b, "KpfTMeetPart");
+                    }
+                }
+            }
             match meet_cmd(&b) {
                 Ok(()) => {
                     done += 1;
@@ -1495,6 +1508,16 @@ pub fn meet_cmd(a: &Args) -> R<()> {
     let (bl, bid) = bid_of(a, &mut node, net)?;
     if ol.lib != l.lib || bl.lib != l.lib {
         return Err("--offer and --bid are of the account's library".into());
+    }
+    // (A bid that still takes fewer units than the account has is met by a part of it: `KpfTMeetPart`, which
+    // nobody signs and whose units are the bid's. A user's own `hit` is of the whole.)
+    if !own && x.legs.first().is_some_and(|g| bid.left < g.size) {
+        let s = script_of(a, &l.lib, "KpfTMeetPart", &mut node, net)?;
+        let (fk, keys, fu) = funding(a, net, &mut node)?;
+        let (b, met) = tb::meet_part(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &alive(&ol, o, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let scale = met.part.legs[0].scale as i128;
+        println!("a part of the offer meets the bid: {} unit(s) go to the bidder; the account's user is paid {} KAS, the part of what it asked, and keeps {} unit(s), offered for {} KAS; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid takes no more", crate::args::fmt_units(met.part.legs[0].size as i128, scale), fmt_kas(met.ask as i128), crate::args::fmt_units(met.rest.legs[0].size as i128, scale), fmt_kas(met.note.price as i128), fmt_kas((met.ask + met.fee) as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128));
+        return adone(a, "meet", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(met.part), AObj::Account(met.rest), AObj::Bid(met.after), AObj::Offer(met.note)], &["KpfTMeetPart"]);
     }
     let s = script_of(a, &l.lib, "KpfTMeet", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;

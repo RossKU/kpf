@@ -4,8 +4,8 @@ The covenant scripts of KPF, in SilverScript, and what they compile to.
 
 ## What is here, and what to audit
 
-- **The library: the 70 scripts of `contracts/*.sil`.** This is the family that is built and run (on
-  testnet-10 only). 3 of them are the objects' own scripts; the other 67 are the operations, one script
+- **The library: the 71 scripts of `contracts/*.sil`.** This is the family that is built and run (on
+  testnet-10 only). 3 of them are the objects' own scripts; the other 68 are the operations, one script
   an operation or a few. A library's genesis writes one output or more for each operation's script under
   one covenant id.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
@@ -109,6 +109,7 @@ gathered):
 | `KpfTMarkNote.sil` | 1,216 | KpfTMarkNote applies the note that a leg of a covered account was marked, to its shard. |
 | `KpfTMarkNoteC.sil` | 1,467 | KpfTMarkNoteC applies the note that a leg of a covered account was marked, to a called shard. |
 | `KpfTMeet.sil` | 4,032 | KpfTMeet fills a bid with an account that stands offered. |
+| `KpfTMeetPart.sil` | 2,385 | KpfTMeetPart fills what a bid still takes with a part of an account that stands offered, where the account has more units than that. |
 | `KpfTNote.sil` | 726 | KpfTNote writes the committee's price once, for everyone to cite. |
 | `KpfTOffer.sil` | 3,181 | KpfTOffer offers a covered account for a price, and a taker pays it. |
 | `KpfTOpenC.sil` | 684 | KpfTOpenC opens a covered account through an anchor of the registry. |

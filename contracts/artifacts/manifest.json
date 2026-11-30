@@ -463,6 +463,13 @@
       "source": "contracts/KpfTMeet.sil",
       "source_sha256": "1f5c90df58ffc5fa595e5d031f483559a916c52a992806f06780267996726a76"
     },
+    "KpfTMeetPart": {
+      "artifact": "KpfTMeetPart.json",
+      "artifact_sha256": "d4af8e3ea297d37f3b647c550ca4968ce61e5c40ead1bba852739a7fcfe0f56d",
+      "script_len": 2385,
+      "source": "contracts/KpfTMeetPart.sil",
+      "source_sha256": "5fc63413fc8664b5df50732f3b2e90007cf085487a756ed8de7423a364836df3"
+    },
     "KpfTMerge": {
       "artifact": "KpfTMerge.json",
       "artifact_sha256": "9f1e797e2974e8820300b60ad7164ff00e4f27d5ea79bd47b3a3e03cf7f51695",

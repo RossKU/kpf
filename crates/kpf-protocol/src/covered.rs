@@ -1288,6 +1288,27 @@ impl Account {
         Ok(Met { next, after, pay, ask: offer.price, fee, own })
     }
 
+    /// `KpfTMeetPart.part` (docs 15.24): what `bid`, which holds `held`, still takes is fewer units than this account,
+    /// which `offer` is of, has: those units go to the bidder with their part of the coins, the rest stays its
+    /// user's and is offered for the rest of the price. Nobody signs, and whoever sends chooses nothing: the units
+    /// are the bid's. The user is paid the part of what it asked, rounded up; the fee of whoever sends is the part
+    /// of the terms' least fee of a keeper by the units, bounded as a meeting's.
+    pub fn met_part(&self, bid: &Bid, held: i64, offer: &Offer, landed: i64) -> Result<MetPart> {
+        let units = bid.left;
+        let (_, _, note, ask) = self.taken_part(offer, units, bid.key, landed)?;
+        let (part, rest, after, pay) = self.filled_part(bid, held, units, landed)?;
+        if note.account != rest.hash() {
+            return Err(Error::Invalid("the rest of a part taken is not the rest of a part filled".into()));
+        }
+        if ask > pay {
+            return Err(Error::Invalid(format!("the two do not cross: the offer asks {ask} for the part and the bid pays {pay}")));
+        }
+        let size = self.legs[0].size as i128;
+        let whole = self.t.keeper_fee_min.max(0).min(NOTE_MIN) as i128;
+        let fee = if bid.key == self.a_key { 0 } else { ((whole * units as i128 / size) as i64).min(pay - ask) };
+        Ok(MetPart { part, rest, after, note, pay, ask, fee })
+    }
+
     /// `KpfTBid.fill` (docs 15.14): this covered account of one futures leg handed to the bid's key, the bid
     /// holding `held`: the account in the bidder's hands, the bid after, and what the account's user is paid: the
     /// account's coins and what its leg gained at the bid's price.
@@ -1758,6 +1779,25 @@ pub struct Met {
     pub fee: i64,
     /// The user signed (`hit`).
     pub own: bool,
+}
+
+/// What a meeting of a part makes (`Account::met_part`; docs 15.24).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetPart {
+    /// The part, in the bidder's hands.
+    pub part: Account,
+    /// The rest, its user's.
+    pub rest: Account,
+    /// The bid after: no unit left.
+    pub after: Bid,
+    /// The note of the rest: the rest of the price.
+    pub note: Offer,
+    /// What the bid pays for the part by its own rule.
+    pub pay: i64,
+    /// The part of what the offer asks, which the user is paid.
+    pub ask: i64,
+    /// What whoever sends has.
+    pub fee: i64,
 }
 
 impl Met {

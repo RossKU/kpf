@@ -652,6 +652,11 @@ fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_
 /// at 12 a unit for twelve units, holding 100 KAS: it pays 40 KAS for this account. The account and the note as
 /// the offer's transaction wrote them, the bid, and the time from which a meeting is taken.
 fn crossing(w: &World, ask: i64, bidder: [u8; 32]) -> (OLive<Account>, OLive<kpf_protocol::covered::Offer>, OLive<Bid>, u64) {
+    crossing_of(w, ask, bidder, 12)
+}
+
+/// As `crossing`, the bid for `units` units.
+fn crossing_of(w: &World, ask: i64, bidder: [u8; 32], units: i64) -> (OLive<Account>, OLive<kpf_protocol::covered::Offer>, OLive<Bid>, u64) {
     let base = seeded(w);
     let l1 = fleg(w, 0, 10, LONG, P10);
     let shard = live(&base, base.s.booked(&l1).unwrap());
@@ -661,7 +666,7 @@ fn crossing(w: &World, ask: i64, bidder: [u8; 32]) -> (OLive<Account>, OLive<kpf
     let sg = signed("an account offered", &b, &w.keys);
     let landed = a1.daa + 10;
     let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
-    let bid = Bid { sid: shard.s.sid, key: bidder, tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
+    let bid = Bid { sid: shard.s.sid, key: bidder, tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: units * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     (acct, note, opened(w, &shard, &bid, 100 * KAS1, 36), offered.expiry as u64)
 }
 
@@ -789,7 +794,7 @@ fn docs_15_24_a_user_met_with_itself_pays_no_fee_and_its_own_meeting_pays_it_wha
 fn docs_15_24_the_script_of_a_meeting() {
     let k = kpf_protocol::thin_artifacts::kit();
     assert_eq!(k.script("KpfTMeet").unwrap().len(), 4_032);
-    assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.last(), Some(&"KpfTMeet"));
+    assert!(kpf_protocol::thin_artifacts::SCRIPTS.contains(&"KpfTMeet"));
     let w = world();
     let (acct, note, bid, at) = crossing(&w, 35 * KAS1, xk(&w.f));
     // The account filled by its user's own hand while its note stands: a fill of two inputs, the note left.
@@ -798,5 +803,69 @@ fn docs_15_24_the_script_of_a_meeting() {
     signed("a fill beside a standing note", &b, &only(&w.w));
     assert_eq!(pay, 40 * KAS1);
     let _ = note;
+}
+
+/// Docs 15.24, a part. A bid that still takes six units meets an offered account of ten: `KpfTMeetPart.part`,
+/// which nobody signs and whose units are the bid's own (whoever sends chooses none). Six units go to the bidder
+/// with six tenths of the coins; four stay the user's, offered for the rest of the price by a note that is
+/// written; the user is paid six tenths of what it asked, rounded up; the bid is less by that and by six tenths
+/// of the terms' keeper's fee, and takes no more. Each line a sompi off is refused.
+#[test]
+fn docs_15_24_a_bid_that_takes_fewer_units_is_met_by_a_part_of_the_account() {
+    let w = world();
+    let (ask, keeper, scale) = (35 * KAS1, w.terms().keeper_fee_min, w.markets[0].p.scale);
+    let (acct, note, bid, at) = crossing_of(&w, ask, xk(&w.f), 6);
+    let script = w.script("KpfTMeetPart");
+    let coins = [KeyUtxo { daa: at, ..fund(xk(&w.c), 41) }];
+    // (The script of the whole refuses it, and so does its builder: the bid takes fewer units than the account has.)
+    assert!(meet(&w.lib, &acct, &bid, &note, &w.script("KpfTMeet"), false, w.payer(&w.c, &coins)).is_err());
+    let (b, met) = meet_part(&w.lib, &acct, &bid, &note, &script, w.payer(&w.c, &coins)).unwrap();
+    let fee = keeper * 6 / 10;
+    assert_eq!((met.pay, met.ask, met.fee), (24 * KAS1, 21 * KAS1, fee), "the bid pays 12 of coins and 12 of the six units' gain; six tenths of 35 asked");
+    assert_eq!((met.part.legs[0].size, met.part.a_margin, met.part.a_key), (6 * scale, 12 * KAS1, xk(&w.f)));
+    assert_eq!((met.rest.legs[0].size, met.rest.a_margin, met.rest.a_key), (4 * scale, 8 * KAS1, xk(&w.w)));
+    assert_eq!((met.after.left, met.note.price, met.note.account), (0, 14 * KAS1, met.rest.hash()));
+    let sg = signed("a part of an offer met with a bid, signed by whoever sends and by nobody else", &b, &only(&w.c));
+    println!("a meeting of a part: {} bytes, fee {} sompi, {} inputs and {} outputs", sg.mass.size, sg.fee, sg.tx.inputs.len(), sg.tx.outputs.len());
+    let out = |k: usize| (sg.tx.outputs[k].value, sg.tx.outputs[k].script_public_key.clone());
+    assert_eq!(out(0), (12 * KAS1 as u64, hash_spk(&w.lib, &met.part.hash())), "the part, the bidder's");
+    assert_eq!(out(2), (8 * KAS1 as u64, hash_spk(&w.lib, &met.rest.hash())), "the rest, its user's");
+    assert_eq!(out(3), ((100 * KAS1 - 21 * KAS1 - fee) as u64, hash_spk(&w.lib, &met.after.hash())), "the bid, less the part's price and the fee");
+    assert_eq!(out(4), (note.value, hash_spk(&w.lib, &met.note.hash())), "the note of the rest, holding what the note held");
+    let last = sg.tx.outputs.len() - 1;
+    assert_eq!(out(last), (21 * KAS1 as u64, kpf_protocol::tx::p2pk_spk(&xk(&w.w))), "the user: the part of what it asked");
+    let change: u64 = sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.c))).map(|o| o.value).sum();
+    assert_eq!(change as i64, coins[0].amount as i64 + fee - sg.fee as i64 - 200_000, "the sender has the part of the keeper's fee and no more");
+
+    for (what, k, dv) in [("the user paid a sompi less", last, -1i64), ("the bid left a sompi less", 3, -1), ("the part a sompi short", 0, -1), ("the rest a sompi short", 2, -1), ("the note of the rest a sompi short", 4, -1)] {
+        let mut t = b.clone();
+        t.tx.outputs[k].value = (t.tx.outputs[k].value as i64 + dv) as u64;
+        assert!(!accepted(&t, &only(&w.c)), "{what}");
+    }
+    let mut t = b.clone();
+    t.tx.outputs[2].script_public_key = hash_spk(&w.lib, &Account { a_key: xk(&w.c), ..met.rest.clone() }.hash());
+    assert!(!accepted(&t, &only(&w.c)), "the rest to the sender's key");
+    for (what, m2) in [
+        ("a fee a sompi more", kpf_protocol::covered::MetPart { fee: fee + 1, ..met.clone() }),
+        ("the user paid a sompi less by the rule's own builder", kpf_protocol::covered::MetPart { ask: met.ask - 1, fee: met.fee + 1, ..met.clone() }),
+        ("the note of the rest at a price a sompi less", kpf_protocol::covered::MetPart { note: kpf_protocol::covered::Offer { price: met.note.price - 1, ..met.note }, ..met.clone() }),
+        ("the bid left with a unit", kpf_protocol::covered::MetPart { after: Bid { left: scale, ..met.after }, ..met.clone() }),
+        ("a unit more to the bidder", kpf_protocol::covered::MetPart { part: Account { legs: vec![kpf_protocol::cross::XLeg { size: 7 * scale, ..met.part.legs[0] }], ..met.part.clone() }, ..met.clone() }),
+    ] {
+        let t = meet_part_as(&w.lib, &acct, &bid, &note, &m2, &script, w.payer(&w.c, &coins)).unwrap();
+        assert!(!accepted(&t, &only(&w.c)), "{what}");
+    }
+    // One key behind both: no fee.
+    let (acct, note, bid, at) = crossing_of(&w, ask, xk(&w.w), 6);
+    let coins = [KeyUtxo { daa: at, ..fund(xk(&w.c), 42) }];
+    let (b, met) = meet_part(&w.lib, &acct, &bid, &note, &script, w.payer(&w.c, &coins)).unwrap();
+    assert_eq!(met.fee, 0);
+    signed("a part met with a bid of its user's own", &b, &only(&w.c));
+    // A bid that takes as many units as the account has, or more, is no part's.
+    let (acct, note, bid, at) = crossing_of(&w, ask, xk(&w.f), 10);
+    let coins = [KeyUtxo { daa: at, ..fund(xk(&w.c), 43) }];
+    assert!(meet_part(&w.lib, &acct, &bid, &note, &script, w.payer(&w.c, &coins)).is_err());
+    assert!(meet(&w.lib, &acct, &bid, &note, &w.script("KpfTMeet"), false, w.payer(&w.c, &coins)).is_ok(), "it is met whole");
+    assert_eq!(kpf_protocol::thin_artifacts::kit().script("KpfTMeetPart").unwrap().len(), 2_385);
 }
 

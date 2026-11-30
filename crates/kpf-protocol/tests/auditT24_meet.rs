@@ -659,7 +659,7 @@ fn k_3_no_other_script_of_the_library_spends_three_objects_of_a_registry_but_a_j
     }
     println!("three inputs of an id: {threes:?}");
     println!("scripts that count no id but the library's: {unchecked:?}");
-    assert_eq!(threes, vec!["KpfTJoinC", "KpfTMeet"]);
+    assert_eq!(threes, vec!["KpfTJoinC", "KpfTMeet", "KpfTMeetPart"]);
     // Those that count none of a registry's: price notes and the library's own housekeeping.
     for n in &unchecked {
         let src = sil(n);
