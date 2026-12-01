@@ -1,18 +1,26 @@
-//! The commands of accounts of two, step 1 (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11; the feature `two`). As every
+//! The commands of accounts of two, steps 1 and 2 (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11, -STEP2.md 6.3; the feature
+//! `two`). As every
 //! command of the account family: offline unless `--node` is given, nothing submitted without `--submit`, every
 //! transaction verified in the script engine first, a copy of a script and an anchor found at the node where no file
 //! names one, the funder's coins read from the node or from `--funding`, and the files of what a transaction makes
 //! written under `--out-dir` (under its `dry-run/` unless the node accepted the transaction). On testnet-10 alone
 //! (section 11, the founder's word: "it may be used on the testnet"): a node or a submission on any other network is
-//! refused. In step 1 an account of two is ended by both signatures and by nothing else: a side that never signs
-//! holds the other's margin for good.
+//! refused. Since step 2 an account of two is also ended by one side alone, by a statement (a close alone, a step by
+//! the other side), and a gain is taken by one; a side is handed to a newcomer that signs.
 //!
 //! The file of an object of two is an object's file (`kpf-object/1`: its UTXO and its redeem script) with the
 //! object's state (`two`, `TwoObj::encode`) and its library; an order's holds its template's 201 bytes too. A copy
 //! of a script is a file of its own (`--script`): after a transaction, the copy it used is the file of the output at
-//! the copy's index. An anchor's file is the thin family's, as `registry-create` writes it.
+//! the copy's index. An anchor of two's file is an object of two of kind 28; a statement's holds the account as the
+//! statement binds it (its stater's time written), the statement and its words.
 
 use std::path::Path;
+
+use kpf_protocol::committee::blake2b;
+use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
+use kpf_protocol::thin::leg_bytes;
+use kpf_protocol::thin_build::{self as thb, Anchor};
+use kpf_protocol::two::{anchor_two_hash, stater_of, ATake, Pointed, Stated, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_TAKE};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
@@ -20,9 +28,9 @@ use kpf_protocol::error::{from_hex, hex32, to_hex};
 use kpf_protocol::network::{p2pk_address, Network};
 use kpf_protocol::oracle_build::{OLive, OSigned};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::{TObj, ORACLE_FEE};
+use kpf_protocol::thin::ORACLE_FEE;
 use kpf_protocol::thin_artifacts as pinned;
-use kpf_protocol::thin_build::{hash_spk, registry_anchors, registry_genesis, LibScript, Payer, ANCHOR_VALUE_MIN};
+use kpf_protocol::thin_build::{hash_spk, LibScript, Payer, ANCHOR_VALUE_MIN};
 use kpf_protocol::tx::KeyUtxo;
 use kpf_protocol::two::{both_paid, past_end, Two, TwoObj, TwoOrder, TwoRest, TwoTemplate, NOTE_MIN};
 use kpf_protocol::two_build as tb;
@@ -33,16 +41,17 @@ use crate::args::{fmt_kas, parse_amount, Args};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
 use crate::files::{read_json, write_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, now, only, out_dir, rate};
-use crate::tcmds::{anchor_of, file_of, found, side_of, tx_file, write_made, Made, N};
+use crate::tcmds::{file_of, found, side_of, tx_file, N};
 
 pub const HELP: &str = "
-Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, and -STEP1; the build with the feature `two`)
+Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, -STEP1 and -STEP2; the build with the feature `two`)
   Every command below takes --funder KEY, --node URL or --funding FILE, [--submit] and [--out-dir DIR]. A copy of
   its script is found at the node; --script FILE names one. TESTNET-10 ALONE: a node or --submit on any other
-  network is refused. In step 1 an account of two ends by both signatures and by nothing else: a side that never
-  signs holds the other's margin for good.
+  network is refused. An account of two ends by both signatures, by a close alone or by a step by the other side;
+  a side states nothing again for twice the life of a statement (its time, written when it states).
   two-lib          [--anchors N] [--script-value KAS] | --lib GENESIS-tx.json   a library of the default build's 75
-                   scripts and the five, and a registry of it (with --lib: a registry of that library alone)
+                   scripts and the ten (85), and a registry of two of it, anchors of tag 28 (with --lib: a registry
+                   of that library alone)
   two-order        --market M.json --way long|short --units N --limit KAS --margin KAS [--ask-bps N] [--keep-bps N]
                    [--tip KAS] [--least N] [--end DAA | --days N] [--dispute-daa 600] [--bond-bps 1000] [--small]
                    --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE)   an order for an account of
@@ -61,20 +70,44 @@ Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, and -STEP1; the build wi
   two-add          --account FILE --side a|b --amount KAS   anyone adds to a side's margin (0.2 KAS or more)
   two-close        --account FILE --to-a KAS --to-b KAS --key A --key B   both sign; the two parts are all the
                    account holds
+  two-take         --account FILE --side a|b [--amount KAS | --keep KAS] (--t0 DAA --price KAS | --tick-log FILE)
+                   [--key K]   the side's key states a gain taken out above its floor (0.1 KAS at the least);
+                   refused before the side's time
+  two-leave        --account FILE --side a|b (--t0 DAA --price KAS | --tick-log FILE) [--key K]   the side's key
+                   closes the account alone at the price stated; each side is paid its due once it is applied
+  two-liq          --account FILE --side a|b (--t0 DAA --price KAS | --tick-log FILE) [--key K]   the OTHER side's
+                   key steps the side, below its maintenance less the tolerance; the account ends, the fee the
+                   stepper's
+  two-dispute      --stated FILE (--point N | --price KAS)   a bond as large as the claimer's; or the first point
+                   wrong at the price
+  two-answer       --stated FILE [--at N] [--note FILE --node URL]   the end, a row, or a price with a citation
+  two-settle | two-late | two-lapse | two-dismiss   --stated FILE   applied after its dispute period; ended as late;
+                   a point nobody answered (both bonds back); a dispute that came too late
+  two-pass         --account FILE --side a|b --to KEY [--price KAS] [--partial FILE]   the side's key and the
+                   newcomer sign (the newcomer funds and pays the leaver); the one that stays is not asked. With
+                   --partial the newcomer signs first, and the leaver lands it: two-cosign --tx FILE --lib GENESIS
+                   --key LEAVER --node URL --submit
+  two-watch        (--account FILE | --stated FILE) (--price KAS | --tick-log FILE) [--daa NOW]
+                   [--do dispute,answer,settle]   one pass over one account or statement: what stands on it, judged
+                   at the price, and what the funder's tool sends of it
 ";
 
 /// The commands here that send one transaction: sent again where the node refused it for an output another
 /// transaction spent, and this try sent nothing (`run`, docs 15.20). `two-lib` sends two.
-pub const AGAIN: [&str; 6] = ["two-order", "two-match", "two-off", "two-end", "two-add", "two-close"];
+pub const AGAIN: [&str; 15] = ["two-order", "two-match", "two-off", "two-end", "two-add", "two-close", "two-take", "two-leave", "two-liq", "two-dispute", "two-answer", "two-settle", "two-late", "two-lapse", "two-dismiss"];
 
 /// The least the tool writes under an id (docs 15.21), unless `--small`.
 const TOOL_MIN: i64 = 500_000_000;
 
 /// The options of a command, and its network: testnet-10 alone where a node is named or a transaction sent (the
-/// paper's section 11). No file is written partly signed: both keys are given here.
+/// paper's section 11). No file is written partly signed but a hand-over's: both keys are given here.
 fn opts(a: &Args, extra: &[&str]) -> R<Network> {
-    if a.has("partial") {
-        return Err("accounts of two are not written partly signed in step 1: give both keys here (--key twice)".into());
+    opts_with(a, extra, false)
+}
+
+fn opts_with(a: &Args, extra: &[&str], partial: bool) -> R<Network> {
+    if a.has("partial") && !partial {
+        return Err("this transaction of two is not written partly signed: give both keys here (--key twice). A hand-over is (two-pass --partial)".into());
     }
     only(a, extra)?;
     let said = a.get("network").unwrap_or("testnet-10");
@@ -86,7 +119,7 @@ fn opts(a: &Args, extra: &[&str]) -> R<Network> {
 }
 
 /// The library `--lib` names: the file of its genesis (`two-lib` writes it: `<txid>-tx.json`), read and held to the
-/// 80 scripts and nothing else (`two_lib_check`), or a bare id with `--lib-unchecked` alone.
+/// 85 scripts and nothing else (`two_lib_check`), or a bare id with `--lib-unchecked` alone.
 fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
     if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -97,7 +130,7 @@ fn lib_of(a: &Args) -> R<[u8; 32]> {
         return hex32(v).map_err(e);
     }
     let id = tb::two_lib_check(&tx_file(v)?).map_err(|x| format!("{v}: {x}"))?;
-    println!("library {}: its genesis writes the 80 scripts of a library with accounts of two and nothing else under its id", to_hex(&id));
+    println!("library {}: its genesis writes the 85 scripts of a library with accounts of two and nothing else under its id", to_hex(&id));
     Ok(id)
 }
 
@@ -142,6 +175,9 @@ fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
     let least = match &obj {
         TwoObj::Order(o) => o.margin + o.tip,
         TwoObj::Account(x) => x.pot(),
+        TwoObj::Anchor => ANCHOR_VALUE_MIN as i64,
+        TwoObj::Stated { st, .. } => st.held + st.bond,
+        TwoObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
     };
     if (f.amount as i64) < least {
         return Err(format!("{path}: REFUSED: the object holds {} KAS and its state says at least {}", fmt_kas(f.amount as i128), fmt_kas(least as i128)));
@@ -178,14 +214,11 @@ enum Made2 {
     Obj(usize, TwoObj, Option<TwoTemplate>),
     /// The copy of a script, gone on.
     Script(usize, &'static str),
-    /// An anchor of the registry.
-    Anchor(usize),
 }
 
 /// The files of what `tx` made, in `dir`.
 fn write_two(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Network, dir: &Path) -> R<()> {
     let tag: String = tx.id().to_string().chars().take(8).collect();
-    let mut anchors = vec![];
     for m in made {
         let (i, name, v) = match m {
             Made2::Obj(i, o, t) => {
@@ -206,16 +239,12 @@ fn write_two(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Network, dir
                 v["library"] = Value::from(to_hex(lib));
                 (*i, format!("script-{n}"), v)
             }
-            Made2::Anchor(i) => {
-                anchors.push(Made::Obj(*i, TObj::Anchor));
-                continue;
-            }
         };
         let p = dir.join(format!("{tag}-out{i}-{name}.json"));
         write_json(&p, &v)?;
         println!("written: {}", p.display());
     }
-    write_made(tx, &anchors, lib, net, dir)
+    Ok(())
 }
 
 /// Verifies, prints, saves and (with `--submit`) sends the signed transaction, then writes the files of what it
@@ -253,17 +282,17 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::two_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "two-lib: a library with accounts of two", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} (80 scripts: the default build's 75 and KpfTPlace2, KpfTMatch2, KpfTOff2, KpfTAdd2, KpfTBoth2; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
+        println!("library {} (85 scripts: the default build's 75 and KpfTPlace2, KpfTMatch2, KpfTOff2, KpfTAdd2, KpfTBoth2, KpfTChange2, KpfTStepEnd2, KpfTStepLiq2, KpfTStepPrice2, KpfTPass2; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `two-lib --lib`
         // with the genesis' file makes the registry alone.)
         (lib, vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: gs.tx.id(), index: 0 }, amount: gs.tx.outputs[0].value, daa: 0, key: fk }])
     };
-    let (r, rid) = registry_genesis(&lib, anchors, ANCHOR_VALUE_MIN, Payer { funds: &funds, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let made: Vec<Made2> = registry_anchors(&r.tx, &lib, 0).iter().map(|x| Made2::Anchor(x.op.index as usize)).collect();
+    let (r, rid) = tb::two_registry_genesis(&lib, anchors, ANCHOR_VALUE_MIN, Payer { funds: &funds, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let made: Vec<Made2> = tb::two_registry_anchors(&r.tx, &lib, 0).iter().map(|x| Made2::Obj(x.op.index as usize, TwoObj::Anchor, None)).collect();
     let rs = r.sign(&keys).map_err(e)?;
-    sent(a, "two-lib: a registry of the library", &rs, net, &mut node, &lib, &made)?;
-    println!("registry {}: {anchors} anchors of the library, {} KAS each. Its genesis' file (the second written above) is --registry; the library's is --lib", to_hex(&rid), fmt_kas(ANCHOR_VALUE_MIN as i128));
+    sent(a, "two-lib: a registry of two of the library", &rs, net, &mut node, &lib, &made)?;
+    println!("registry {}: {anchors} anchors of two (tag 28) of the library, {} KAS each. Its genesis' file (the second written above) is --registry; the library's is --lib", to_hex(&rid), fmt_kas(ANCHOR_VALUE_MIN as i128));
     Ok(())
 }
 
@@ -307,14 +336,14 @@ pub fn order_cmd(a: &Args) -> R<()> {
         let path = a.get("anchor").ok_or("give --lib GENESIS-tx.json (an anchor of --registry is then found at the node), or --anchor FILE")?;
         hex32(read_json(path)?.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`: not an anchor's file"))?).map_err(e)?
     };
-    let anchor = anchor_of(a, &lib, &mut node, net)?;
+    let anchor = anchor_two_of(a, &lib, &mut node, net)?;
     let s = script_in(a, &lib, "KpfTPlace2", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let o = TwoOrder { tpl: tpl.hash(), owner: fk, way, left, limit: price(a, "limit")?, margin, tip, ask: int_or(a, "ask-bps", 0)?, keep: int_or(a, "keep-bps", 0)?, least, end };
     o.check().map_err(e)?;
     let b = tb::two_place(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "two-order", &sg, net, &mut node, &lib, &[Made2::Obj(0, TwoObj::Order(o), Some(tpl)), Made2::Script(1, "KpfTPlace2"), Made2::Anchor(2)])?;
+    sent(a, "two-order", &sg, net, &mut node, &lib, &[Made2::Obj(0, TwoObj::Order(o), Some(tpl)), Made2::Script(1, "KpfTPlace2"), Made2::Obj(2, TwoObj::Anchor, None)])?;
     println!("NOTE: the most the account of two can pay you is the other side's margin, at least the cushion this order asks; no cover");
     println!("NOTE: only two-off protects an order whose limit is stale or whose end is past: until somebody ends it, it is matched at whatever price within both limits its sender picks");
     Ok(())
@@ -483,4 +512,611 @@ pub fn close_cmd(a: &Args) -> R<()> {
     println!("A ({}) is paid {} KAS and B ({}) {} KAS: all the account holds", p2pk_address(&x.a_key, net), fmt_kas(to_a as i128), p2pk_address(&x.b_key, net), fmt_kas(to_b as i128));
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "two-close", &sg, net, &mut node, &l.lib, &[Made2::Script(1, "KpfTBoth2")])
+}
+
+// ================================================================ step 2 (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds)
+//
+// The statements on an account of two (`two-take`, `two-leave`, `two-liq`), what follows them (`two-dispute`,
+// `two-answer`, `two-settle`, `two-late`, `two-lapse`, `two-dismiss`), a side handed on (`two-pass`, partly signed,
+// then `two-cosign`), and one pass over one account or statement (`two-watch`). The generic part of the covered
+// family's `stated-*` commands is their builders' (`thin_build::point_dispute`, `stated_settle`, `stated_late`,
+// `point_lapse`, `point_dismiss`, `step_row_at`), which these commands use as they are (through `two_build`'s names
+// for them); the covered commands themselves read files of `aobj`, which knows no object of two (step 1, 11).
+
+/// The format of a partly signed transaction of two (`two-pass --partial`), which `two-cosign` reads.
+pub const TWO_PARTIAL: &str = "kpf-two-partial/1";
+
+/// An anchor of a registry of two: `--anchor FILE` (an anchor of two's file), held to the registry `--registry`
+/// (the file of its genesis, read and held to anchors of two of `lib` and nothing else); or, without `--anchor`, one
+/// of that registry found at the node. As `tcmds::anchor_of` (review T1b, F14), for anchors of tag 28.
+fn anchor_two_of(a: &Args, lib: &[u8; 32], node: &mut N, net: Network) -> R<Anchor> {
+    let checked = |path: &str| -> R<[u8; 32]> {
+        let id = tb::two_registry_check(&tx_file(path)?, lib).map_err(|x| format!("{path}: {x}"))?;
+        println!("registry {}: its genesis writes anchors of two of this library and nothing else under its id", to_hex(&id));
+        Ok(id)
+    };
+    if !a.has("anchor") {
+        let path = a.get("registry").ok_or("give --anchor FILE, or --registry REGISTRY-tx.json and --node URL to find an anchor of that registry at the node")?;
+        let id = checked(path)?;
+        let f = found(node, net, pinned::kit().object(lib, &anchor_two_hash()), &id, "anchor of the registry of two", "anchor")?;
+        if f.amount < ANCHOR_VALUE_MIN {
+            return Err("the anchor found holds less than an anchor does".into());
+        }
+        println!("anchor: the one at {}:{}, found at the node", f.op.transaction_id, f.op.index);
+        return Ok(OLive { s: (), value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) });
+    }
+    let l = load(a.need("anchor")?, node, net)?;
+    if !matches!(l.obj, TwoObj::Anchor) {
+        return Err(format!("--anchor is an {}, not an anchor of two (an anchor of a registry of the covered form is no way in: docs/DESIGN-BILATERAL-STEP2.md 1.1)", l.obj.kind()));
+    }
+    if l.lib != *lib {
+        return Err("--anchor is of another library".into());
+    }
+    match a.get("registry") {
+        Some(path) => {
+            if l.f.covenant_id.as_bytes() != checked(path)? {
+                return Err("REFUSED: --anchor is not of the registry --registry begins".into());
+            }
+        }
+        None if a.has("registry-unchecked") => println!("WARNING: the registry of this anchor ({}) was NOT checked (--registry-unchecked)", l.f.covenant_id),
+        None => return Err("REFUSED: the anchor's registry is not checked. Give the file of the registry's genesis transaction (--registry <txid>-tx.json: `two-lib` writes it), which is read and held to anchors of two and nothing else; or --registry-unchecked, if you checked it yourself".into()),
+    }
+    Ok(live(&l, ()))
+}
+
+/// The time and the price a statement is of: `--t0 DAA` and `--price KAS`; or the feed's last tick (`--tick-log
+/// FILE`, docs 15.23), its time and its reading. With neither time, the node's (ten DAA ago).
+fn tick_of(a: &Args, node: &mut N) -> R<(i64, i64)> {
+    let t0 = crate::acmds::t0_auto(a, node, None)?;
+    Ok((t0, price_of(a)?))
+}
+
+/// The price: `--price KAS`, or the feed's reading of its last tick (`--tick-log FILE`).
+fn price_of(a: &Args) -> R<i64> {
+    if a.has("price") {
+        price(a, "price")
+    } else if a.has("tick-log") {
+        Ok(crate::acmds::tick_pick(a)?.1)
+    } else {
+        Err("give --price KAS (the price of the statement's time), or --tick-log FILE (the feed's last tick)".into())
+    }
+}
+
+/// The statement of the file at `path`: what it binds, the statement and its words, and the disputed point if any.
+#[allow(clippy::type_complexity)]
+fn stated_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, Two, Stated, Vec<u8>, Option<Pointed>)> {
+    let l = load(path, node, net)?;
+    match l.obj.clone() {
+        TwoObj::Stated { on, st, said } => Ok((l, on, st, said, None)),
+        TwoObj::Pointed { on, q, said } => Ok((l, on, q.st, said, Some(q))),
+        o => Err(format!("{path} is an {}, not a statement of two", o.kind())),
+    }
+}
+
+fn side_word(side: i64) -> &'static str {
+    if side == SIDE_A {
+        "A"
+    } else {
+        "B"
+    }
+}
+
+fn kind_word(kind: i64) -> &'static str {
+    match kind {
+        KIND_ACCOUNT_TAKE => "a take (kind 2)",
+        KIND_ACCOUNT_LIQ => "a step (kind 3)",
+        _ => "a close alone (kind 4)",
+    }
+}
+
+/// What a statement says of itself, before it is sent or when it is watched.
+fn show_stated(on: &Two, st: &Stated, tk: &ATake, landed: Option<u64>) {
+    let stater = stater_of(st.kind, tk.side);
+    println!("{} on side {}, stated by side {} at the price {} KAS of DAA {}; bond {} KAS", kind_word(st.kind), side_word(tk.side), side_word(stater), tk.rows.last().map(|r| fmt_kas(r.a as i128)).unwrap_or_default(), st.t0, fmt_kas(st.bond as i128));
+    println!("side {}'s time is written into the account it binds: it states nothing of a time before DAA {}, whatever becomes of this statement (docs/DESIGN-BILATERAL-STEP2.md 10, U2)", side_word(stater), on.time_of(stater).unwrap_or(0));
+    for (i, o) in st.outs.list().iter().enumerate() {
+        if o.key {
+            println!("  entry {i}: {} KAS to {}", fmt_kas(o.value as i128), if o.to == on.a_key { "A" } else if o.to == on.b_key { "B" } else { "another key" });
+        } else {
+            println!("  entry {i}: the account goes on, holding {} KAS", fmt_kas(o.value as i128));
+        }
+    }
+    if let Some(d) = landed {
+        println!("applied by anyone once it stood {} DAA nobody disputing it (from DAA {}); disputed by DAA {} at the latest", st.window, d as i64 + st.window, st.last_dispute());
+    }
+}
+
+/// `two-take`, `two-leave`, `two-liq`: a statement on `--account` of `--side` at the price of `--t0` (or of the
+/// feed's tick). A take and a close alone are the side's own key's; a step on a side is the other side's.
+pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
+    let net = opts(a, &["account", "side", "amount", "keep", "price", "t0", "script"])?;
+    let mut node = connect(a)?;
+    let (l, x) = account_at(a, &mut node, net)?;
+    let side = side_of(a.need("side")?)?;
+    let (t0, p) = tick_of(a, &mut node)?;
+    if a.has("tick-log") && x.t.g_bps < 25 {
+        println!("NOTE: the account's tolerance is {} basis points: two readers of one tick differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
+    }
+    let prices = vec![p; x.legs.len()];
+    let stater = stater_of(kind, side);
+    if t0 < x.time_of(stater).unwrap_or(0) {
+        let d = x.time_of(stater).unwrap_or(0) - t0;
+        return Err(format!("REFUSED: side {} states nothing of a time before DAA {} (its last statement's time and twice the longest a statement lives): {d} DAA after this one, about {} s. Nothing is sent", side_word(stater), x.time_of(stater).unwrap_or(0), d / 10 + 1));
+    }
+    let script = script_in(a, &l.lib, "KpfTChange2", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let claimer = x.key_of(stater).ok_or("a side is a or b")?;
+    if !keys.has(&claimer) {
+        return Err(format!("REFUSED: {} is stated by side {}'s key ({}), which is not given: --key FILE (or as --funder)", kind_word(kind), side_word(stater), p2pk_address(&claimer, net)));
+    }
+    let acct = live(&l, x.clone());
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, st, tk) = match kind {
+        KIND_ACCOUNT_TAKE => {
+            let max = x.take_max(side, &prices);
+            let amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("keep") { price(a, "keep")? } else { 0 }).max(0) };
+            println!("side {} takes {} KAS (the most it takes at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
+            tb::two_take(&l.lib, &acct, &script, side, amount, &prices, t0, pay).map_err(e)?
+        }
+        _ => {
+            let (b, st, tk, end) = if kind == KIND_ACCOUNT_LIQ { tb::two_liq(&l.lib, &acct, &script, side, &prices, t0, pay) } else { tb::two_leave(&l.lib, &acct, &script, side, &prices, t0, pay) }.map_err(e)?;
+            println!("the account ends: A is paid {} KAS, B {} KAS, the fee {} KAS; {} KAS to whoever applies it", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(end.fee as i128), fmt_kas((end.to_applier + acct.value as i64 - x.pot()) as i128));
+            (b, st, tk)
+        }
+    };
+    let on = x.bound(kind, side, t0);
+    show_stated(&on, &st, &tk, None);
+    let sg = b.sign(&keys).map_err(e)?;
+    let title = match kind {
+        KIND_ACCOUNT_TAKE => "two-take",
+        KIND_ACCOUNT_LIQ => "two-liq",
+        _ => "two-leave",
+    };
+    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, TwoObj::Stated { on, st, said: tk.said() }, None), Made2::Script(1, "KpfTChange2")])
+}
+
+/// `two-dispute`: the funder disputes one point of the statement `--stated` with a bond as large as the claimer's:
+/// `--point N`, or the first point that is wrong at `--price` (the committee's for the statement's time).
+pub fn dispute_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["stated", "point", "price", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, q) = stated_at(a.need("stated")?, &mut node, net)?;
+    if q.is_some() {
+        return Err("the statement is disputed already".into());
+    }
+    let tk = ATake::read(&said).ok_or("the statement's words are not a take's or an end's")?;
+    let point = if a.has("point") {
+        int_or(a, "point", 0)?
+    } else {
+        let c = vec![price(a, "price")?; on.legs.len()];
+        on.wrong_point(st.kind, &tk, &st.claimer, &st.outs, st.held, &c).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
+    };
+    let script = script_in(a, &l.lib, "KpfTPoint", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
+    let (b, q) = tb::two_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.window);
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "two-dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, TwoObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfTPoint")])
+}
+
+/// How a row of a trace on `x` is opened: the chain before it and the leg (`None`: a chain of none of its legs).
+fn opening_two(x: &Two, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
+    let mut prev = [0u8; 32];
+    for l in &x.legs {
+        let next = blake2b(&[&prev[..], &leg_bytes(l)].concat());
+        if next == *g {
+            return Some((prev, *l));
+        }
+        prev = next;
+    }
+    (*g == [0; 32]).then(|| ([0; 32], x.legs[0]))
+}
+
+/// `two-answer`: anyone answers a point of the disputed statement `--stated`: the point disputed, or `--at N`, another
+/// that is wrong. The end (0) by `KpfTStepEnd2` or `KpfTStepLiq2`, a row by `KpfTStepRow`, a price by
+/// `KpfTStepPrice2` with the committee's price in the citation of `--note` (a price note's file; `--node`).
+pub fn answer_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["stated", "at", "note", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, q) = stated_at(a.need("stated")?, &mut node, net)?;
+    let q = q.ok_or("the statement is not disputed: `kpf two-dispute` first")?;
+    let at = int_or(a, "at", q.point)?;
+    let tk = ATake::read(&said).ok_or("the statement's words are not a take's or an end's")?;
+    let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, right, name, cited) = if at == 0 {
+        let name = if st.kind == KIND_ACCOUNT_TAKE { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
+        let s = script_in(a, &l.lib, name, &mut node, net)?;
+        let (b, r) = tb::two_answer_end(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
+        (b, r, name, false)
+    } else if at % 2 == 1 || (at as usize + 1) / 2 > tk.rows.len() {
+        let i = ((at + 1) / 2) as usize;
+        let g = tk.rows.get(i - 1).map(|r| r.g).unwrap_or([0; 32]);
+        let (prev, leg) = opening_two(&on, &g).ok_or("the row carries a chain that is none of the account's: nobody opens it. The row after it (or the end, if it is the last) is the point that is wrong: answer that one (--at)")?;
+        let s = script_in(a, &l.lib, "KpfTStepRow", &mut node, net)?;
+        let (b, r) = tb::two_answer_row(&l.lib, &obj, &tk, at, &prev, &leg, &s, fk, p, None).map_err(e)?;
+        (b, r, "KpfTStepRow", false)
+    } else {
+        if at != q.point {
+            return Err("a price is answered only where it is the point disputed".into());
+        }
+        let n = node.as_mut().ok_or("a price is answered with the committee's: --note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
+        let (cited, commit) = crate::ncmds::cited_of(a.need("note")?, n)?;
+        kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
+        let copy = crate::ncmds::copy_at(&l.lib, "KpfTCite", &mut node, net, &[])?;
+        let s = script_in(a, &l.lib, "KpfTStepPrice2", &mut node, net)?;
+        let (b, r) = tb::two_answer_price(&l.lib, &obj, &on, &tk, &s, (&copy, &cited), fk, p, None).map_err(e)?;
+        (b, r, "KpfTStepPrice2", true)
+    };
+    let made = if right {
+        println!("answered: the point {at} is RIGHT: the statement stands again, and the claimer has a quarter of the disputer's bond");
+        TwoObj::Stated { on, st: st.again(), said }
+    } else {
+        println!("answered: the point {at} is WRONG: the account again (its stater's time written); the disputer's bond back, half of the claimer's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
+        TwoObj::Account(on)
+    };
+    let sg = b.sign(&keys).map_err(e)?;
+    let mut m = vec![Made2::Obj(0, made, None), Made2::Script(1, name)];
+    if cited {
+        m.push(Made2::Script(2, "KpfTCite"));
+    }
+    sent(a, "two-answer", &sg, net, &mut node, &l.lib, &m)
+}
+
+/// `two-settle`: anyone applies the statement `--stated` nobody disputed, once it stood a dispute period (or at once,
+/// standing again after the last time to dispute it): a take's account goes on as stated, an end's payments are
+/// made, and the bond goes back to the claimer.
+pub fn settle_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["stated", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, q) = stated_at(a.need("stated")?, &mut node, net)?;
+    if q.is_some() {
+        return Err("the statement is disputed: it is answered (two-answer) or lapses (two-lapse)".into());
+    }
+    let tk = ATake::read(&said).ok_or("the statement's words are not a take's or an end's")?;
+    let script = script_in(a, &l.lib, "KpfTChangeSettle", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
+    let b = tb::two_settle(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let mut made = vec![Made2::Script(1, "KpfTChangeSettle")];
+    let first = st.outs.list()[0];
+    if !first.key {
+        match on.took(tk.side, tk.amount, &tk.rows).filter(|x| x.hash() == first.to) {
+            Some(after) => {
+                println!("applied as stated: the account goes on (A {} KAS, B {} KAS), {} KAS to the claimer; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
+                made.insert(0, Made2::Obj(0, TwoObj::Account(after), None));
+            }
+            None => println!("WARNING: the statement writes a state that is no take of this account the tool reads: applied as stated, and no file is written of it"),
+        }
+    } else {
+        println!("applied as stated: the account ends; its bond of {} KAS back to the claimer", fmt_kas(st.bond as i128));
+        for o in st.outs.list() {
+            println!("  {} KAS to {}", fmt_kas(o.value as i128), if o.to == on.a_key { "A" } else if o.to == on.b_key { "B" } else { "another key" });
+        }
+    }
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "two-settle", &sg, net, &mut node, &l.lib, &made)
+}
+
+/// `two-late`: anyone ends the statement `--stated`, which landed outside the lateness of its time: the account
+/// as it binds it (its stater's time written), half of the bond to the funder.
+pub fn late_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["stated", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, _, q) = stated_at(a.need("stated")?, &mut node, net)?;
+    if q.is_some() {
+        return Err("the statement is disputed: it is answered (two-answer) or lapses (two-lapse)".into());
+    }
+    let script = script_in(a, &l.lib, "KpfTChangeLate", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
+    let b = tb::two_late(&l.lib, &obj, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("ended as late: the account again, its stater's time written; half of the bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "two-late", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, TwoObj::Account(on), None), Made2::Script(1, "KpfTChangeLate")])
+}
+
+/// `two-lapse` (`dismiss` false) and `two-dismiss`: a disputed point nobody answered within the dispute period
+/// lapses, the account again (its stater's time written) and both bonds back; a dispute that landed after the last
+/// time to dispute is dismissed, the statement standing again.
+pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
+    let net = opts(a, &["stated", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, q) = stated_at(a.need("stated")?, &mut node, net)?;
+    let q = q.ok_or("the statement is not disputed: it is applied (two-settle)")?;
+    let script = script_in(a, &l.lib, "KpfTPoint", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, made, title) = if dismiss {
+        let b = tb::two_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
+        println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
+        (b, TwoObj::Stated { on, st: st.again(), said }, "two-dismiss")
+    } else {
+        let b = tb::two_lapse(&l.lib, &obj, &script, p).map_err(e)?;
+        println!("lapsed: nobody answered; the account again, its stater's time written, and both bonds back (the committee's limit: docs/DESIGN-BILATERAL-STEP2.md 8)");
+        (b, TwoObj::Account(on), "two-lapse")
+    };
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfTPoint")])
+}
+
+/// `two-pass`: the side `--side` of `--account` is handed to `--to` (docs/DESIGN-BILATERAL-STEP2.md 3): the key alone
+/// changes. The newcomer funds and pays the leaver `--price` KAS in the same transaction; the side's key and the
+/// newcomer's sign, each the whole; the side that stays is not asked. Both keys here (`--key`), or the newcomer
+/// first (`--partial FILE`, the newcomer the funder) and the leaver last, who lands it (`two-cosign --tx FILE`).
+pub fn pass_cmd(a: &Args) -> R<()> {
+    let net = opts_with(a, &["account", "side", "to", "price", "script"], true)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_at(a, &mut node, net)?;
+    let landed = l.f.known_daa()?;
+    let side = side_of(a.need("side")?)?;
+    let to = crate::keys::party(a.need("to")?, net)?;
+    let paid = if a.has("price") { price(a, "price")? } else { 0 };
+    let script = script_in(a, &l.lib, "KpfTPass2", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let acct = OLive { daa: landed, ..live(&l, x.clone()) };
+    let r = rate(a)?;
+    let (_, next) = tb::two_pass(&l.lib, &acct, &script, side, to, paid, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
+        let y = Two { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() };
+        tb::two_pass(&l.lib, &OLive { s: y, ..acct.clone() }, &script, side, f(to), paid, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+    };
+    let w = kpf_protocol::two::worth(x.legs[0].size, x.legs[0].entry, x.legs[0].scale).max(1);
+    let (held_to, asked) = if side == SIDE_A { (x.b_cushion, x.a_cushion) } else { (x.a_cushion, x.b_cushion) };
+    println!("side {} to {}: the newcomer is held to the cushion of {} KAS ({} basis points of the worth at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg, the prices and the side's time (DAA {}) are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128, x.time_of(side).unwrap_or(0));
+    println!("the newcomer pays the leaver {} KAS in the same transaction; nothing is done on the account at will before DAA {} after it", fmt_kas(paid as i128), next.at_will);
+    let made = [Made2::Obj(0, TwoObj::Account(next.clone()), None), Made2::Script(1, "KpfTPass2")];
+    let Some(path) = a.get("partial") else {
+        let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
+        return sent(a, "two-pass", &sg, net, &mut node, &l.lib, &made);
+    };
+    if a.has("submit") {
+        return Err("--partial writes a transaction for the leaver to sign last: it is not submitted here (drop --submit)".into());
+    }
+    let (part, size) = thb::sign_apart(&|f| mk(f).map_err(kpf_protocol::Error::Invalid), &keys).map_err(e)?;
+    println!("== two-pass (partly signed)");
+    println!("txid {}  bytes {size} when whole", part.tx.id());
+    for (i, k) in part.open.iter().map(|(i, k)| (*i, *k)).chain(part.open_sigs.iter().map(|(i, _, k)| (*i, *k))) {
+        println!("  in {i}: waits for the signature of {}", p2pk_address(&k, net));
+    }
+    let v = serde_json::json!({
+        "format": TWO_PARTIAL,
+        "title": "two-pass",
+        "network": net.name(),
+        "library": to_hex(&l.lib),
+        "partial": serde_json::to_value(&part).map_err(e)?,
+        "states": [to_hex(&TwoObj::Account(x.clone()).encode()), to_hex(&TwoObj::Account(next).encode())],
+    });
+    write_json(Path::new(path), &v)?;
+    println!("written: {path}");
+    println!("the leaver signs last and lands it: `kpf two-cosign --tx {path} --lib GENESIS-tx.json --key LEAVER --node URL --submit`. To take the newcomer's signature back, spend its coin before that");
+    Ok(())
+}
+
+/// `two-cosign`: whoever must still sign a partly signed transaction of two (`two-pass --partial`) reads what it does,
+/// signs, and with `--submit` lands it. Every input and output is a plain coin, a script of the library of 85, or an
+/// object of two whose state the file gives; anything else is refused. The inputs are looked up at the node.
+pub fn cosign_cmd(a: &Args) -> R<()> {
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa"])?;
+    let net = opts_with(&a.with_only(&["network", "submit", "node"]), &[], false)?;
+    let mut node = connect(a)?;
+    let path = a.need("tx")?;
+    let v = read_json(path)?;
+    if v["format"].as_str() != Some(TWO_PARTIAL) {
+        return Err(format!("{path} is not a partly signed transaction of two ({TWO_PARTIAL})"));
+    }
+    if v["network"].as_str() != Some(net.name()) {
+        return Err(format!("{path} is for the network {}, not {}", v["network"], net.name()));
+    }
+    let lib = lib_of(a)?;
+    if v["library"].as_str() != Some(to_hex(&lib).as_str()) {
+        return Err(format!("REFUSED: {path} is of the library {}, not the one --lib names. Nothing was signed", v["library"]));
+    }
+    let part: kpf_protocol::oracle_build::OPartial = serde_json::from_value(v["partial"].clone()).map_err(|x| format!("{path}: {x}"))?;
+    part.check_signed().map_err(|x| format!("REFUSED: {x}"))?;
+    let keys = crate::keys::keyset(&a.all("key"))?;
+    let pool: Vec<TwoObj> = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| TwoObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<TwoObj>>>()).unwrap_or(Ok(vec![]))?;
+    let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| tb::two_lib_names().into_iter().find(|n| tb::two_script_spk(n).ok().as_ref() == Some(spk));
+    let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| hash_spk(&lib, &o.hash()) == *spk);
+    println!("== two-cosign (the writer calls it {:?}; what follows is read from the transaction)", v["title"].as_str().unwrap_or(""));
+    if part.tx.inputs.len() != part.entries.len() {
+        return Err("REFUSED: the file's inputs and their UTXO entries do not match".into());
+    }
+    let mut ids = vec![];
+    for (i, en) in part.entries.iter().enumerate() {
+        let spk = &en.script_public_key;
+        let (open, waits) = (part.open.iter().any(|(j, _)| *j == i), part.open_sigs.iter().any(|(j, _, _)| *j == i));
+        if let Some(k) = kpf_protocol::tx::p2pk_key(spk) {
+            if en.covenant_id.is_some() || waits {
+                return Err(format!("REFUSED: input {i} is a plain coin the file puts under a covenant id, or lists among the signatures a script waits for. Nothing was signed"));
+            }
+            println!("  in  {i}: {} KAS of {}{}", fmt_kas(en.amount as i128), p2pk_address(&k, net), if open && keys.has(&k) { "   YOU SIGN THIS" } else { "" });
+            continue;
+        }
+        if open {
+            return Err(format!("REFUSED: input {i} is left to a key and is not a plain coin of it. Nothing was signed"));
+        }
+        if let Some(name) = script_at(spk) {
+            if en.covenant_id.map(|c| c.as_bytes()) != Some(lib) {
+                return Err(format!("REFUSED: input {i} has the script {name} and is not under the library's id. Nothing was signed"));
+            }
+            println!("  in  {i}: the script {name} of the library");
+            for (_, _, k) in part.open_sigs.iter().filter(|(j, _, _)| *j == i) {
+                println!("         it waits for the signature of {}{}", p2pk_address(k, net), if keys.has(k) { "   YOU SIGN THIS" } else { "" });
+            }
+            continue;
+        }
+        let Some(o) = object_at(spk) else {
+            return Err(format!("REFUSED: input {i} is neither a plain coin, a script of the library, nor an object of two whose state the file gives. Nothing was signed"));
+        };
+        let Some(id) = en.covenant_id.filter(|_| !waits) else { return Err(format!("REFUSED: input {i} is an {} under no covenant id. Nothing was signed", o.kind())) };
+        ids.push(id);
+        println!("  in  {i}: {} KAS in an {}: {o:?}", fmt_kas(en.amount as i128), o.kind());
+    }
+    match &mut node {
+        Some(n) => {
+            let mut addrs: Vec<String> = part.entries.iter().filter_map(|en| kpf_protocol::network::spk_address(&en.script_public_key, net)).collect();
+            addrs.sort();
+            addrs.dedup();
+            let list = n.utxos(&addrs)?;
+            for (i, en) in part.entries.iter().enumerate() {
+                let op = part.tx.inputs[i].previous_outpoint;
+                let Some(u) = list.iter().find(|u| u.op == op && u.spk.as_ref() == Some(&en.script_public_key)) else {
+                    return Err(format!("REFUSED: input {i} ({}:{}) is not at the node with the script the file gives it. Nothing was signed", op.transaction_id, op.index));
+                };
+                if u.amount != en.amount || u.covenant_id != en.covenant_id {
+                    return Err(format!("REFUSED: input {i} is not at the node what the file says it is. Nothing was signed"));
+                }
+            }
+            println!("at the node: every input is there as the file says");
+        }
+        None if a.has("inputs-unchecked") => println!("WARNING: the inputs were NOT looked up (--inputs-unchecked)"),
+        None => return Err("REFUSED: the inputs must be looked up at the node (--node URL): a signature holds for the outpoints, whatever they hold. Or --inputs-unchecked. Nothing was signed".into()),
+    }
+    let mut made = vec![];
+    for (i, o) in part.tx.outputs.iter().enumerate() {
+        let spk = &o.script_public_key;
+        if let Some(k) = kpf_protocol::tx::p2pk_key(spk) {
+            if o.covenant.is_some() {
+                return Err(format!("REFUSED: output {i} is a plain output under a covenant id. Nothing was signed"));
+            }
+            println!("  out {i}: {} KAS to {}{}", fmt_kas(o.value as i128), p2pk_address(&k, net), if keys.has(&k) { "   (you)" } else { "" });
+            continue;
+        }
+        if let Some(name) = script_at(spk) {
+            if part.bound(i).map(|c| c.as_bytes()) != Some(lib) {
+                return Err(format!("REFUSED: output {i} has the script {name} and does not go on under the library's id. Nothing was signed"));
+            }
+            println!("  out {i}: the script {name} goes on");
+            made.push(Made2::Script(i, name));
+            continue;
+        }
+        let Some(obj) = object_at(spk) else {
+            return Err(format!("REFUSED: output {i} is neither a plain output, a script of the library, nor an object whose state the file gives. Nothing was signed"));
+        };
+        if !part.bound(i).is_some_and(|c| ids.contains(&c)) {
+            return Err(format!("REFUSED: output {i} is an {} not under the id of an object spent. Nothing was signed", obj.kind()));
+        }
+        println!("  out {i}: {} KAS in an {}: {obj:?}", fmt_kas(o.value as i128), obj.kind());
+        made.push(Made2::Obj(i, obj.clone(), None));
+    }
+    if !(part.open.iter().any(|(_, k)| keys.has(k)) || part.open_sigs.iter().any(|(_, _, k)| keys.has(k))) {
+        return Err("nothing in this transaction waits for a key given with --key: nothing was signed".into());
+    }
+    let more = part.sign_more(&keys).map_err(e)?;
+    if !more.open.is_empty() || !more.open_sigs.is_empty() {
+        let out = a.get("out").ok_or("signatures are still missing: give --out FILE for the file to pass on")?;
+        let mut w = v.clone();
+        w["partial"] = serde_json::to_value(&more).map_err(e)?;
+        write_json(Path::new(out), &w)?;
+        println!("signed, and still to be signed: written to {out}");
+        return Ok(());
+    }
+    let sg = more.finished().map_err(e)?;
+    sent(a, "two-cosign", &sg, net, &mut node, &lib, &made)
+}
+
+/// `two-watch`: one pass over one account or one statement (docs/DESIGN-BILATERAL-STEP2.md 6.3): what stands on it,
+/// judged at `--price` (or the feed's tick), and what the funder's tool sends of it (`--do dispute,answer,settle`):
+/// a statement wrong at the price is disputed at its first wrong point; a point of the funder's own statement that
+/// is disputed and right is answered (the end or a row; a price asks `two-answer --note`); a statement nobody
+/// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
+pub fn watch_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["account", "stated", "price", "t0", "do", "script"])?;
+    let mut node = connect(a)?;
+    let wants: Vec<&str> = a.get("do").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
+    if let Some(bad) = wants.iter().find(|w| !["dispute", "answer", "settle"].contains(w)) {
+        return Err(format!("--do takes dispute, answer and settle, not `{bad}`"));
+    }
+    let now = now(a, &mut node)? as i64;
+    let me = crate::cmds::funder_and_keys(a, false)?.map(|f| f.key).unwrap_or([0; 32]);
+    let p = price_of(a)?;
+    if let Some(path) = a.get("account") {
+        let l = load(path, &mut node, net)?;
+        let TwoObj::Account(x) = l.obj else { return Err(format!("--account is an {}, not an account of two", l.obj.kind())) };
+        let c = vec![p; x.legs.len()];
+        println!("an account of two at {} KAS (DAA {now}): A's margin {} KAS, B's {} KAS", fmt_kas(p as i128), fmt_kas(x.a_margin as i128), fmt_kas(x.b_margin as i128));
+        for side in [SIDE_A, SIDE_B] {
+            let t = x.time_of(side).unwrap_or(0);
+            let free = if now >= t { "free to state".to_string() } else { format!("states nothing before DAA {t}") };
+            let max = x.take_max(side, &c);
+            let liq = x.liq(side, &c, now, l.f.amount as i64).is_ok();
+            let leave = x.leave(side, &c, now, l.f.amount as i64).is_ok();
+            println!("  side {}: {free}; takes up to {} KAS; closes alone: {}; stepped by the other side: {}", side_word(side), fmt_kas(max as i128), if leave { "yes" } else { "no" }, if liq { "YES (two-liq)" } else { "no" });
+        }
+        if !wants.is_empty() {
+            println!("nothing stands on the account: there is nothing to dispute, answer or apply");
+        }
+        return Ok(());
+    }
+    let path = a.need("stated").map_err(|_| "give --account FILE or --stated FILE".to_string())?;
+    let (l, on, st, said, q) = stated_at(path, &mut node, net)?;
+    let tk = ATake::read(&said).ok_or("the statement's words are not a take's or an end's")?;
+    let landed = l.f.known_daa()?;
+    show_stated(&on, &st, &tk, if q.is_none() { Some(landed) } else { None });
+    let c = vec![p; on.legs.len()];
+    let wrong = on.wrong_point(st.kind, &tk, &st.claimer, &st.outs, st.held, &c);
+    let mut next = a.clone();
+    next.unset("do");
+    next.unset("price");
+    next.unset("t0");
+    next.unset("tick-log");
+    next.unset("daa");
+    next.unset("account");
+    match q {
+        None if !st.in_time(landed) => println!("it landed outside the lateness of its time: anyone ends it as late (two-late), for half its bond"),
+        None => match wrong {
+            Some(pt) if st.claimer != me => {
+                println!("WRONG at {} KAS: its point {pt} (0 the end, 2i - 1 a row, 2i a price)", fmt_kas(p as i128));
+                if (landed as i64) >= st.last_dispute() || now > st.last_dispute() {
+                    println!("but the last time to dispute it is past (DAA {}): a dispute is dismissed", st.last_dispute());
+                } else if wants.contains(&"dispute") {
+                    next.set("point", &pt.to_string());
+                    return dispute_cmd(&next);
+                } else {
+                    println!("dispute it: kpf two-dispute --stated {path} --point {pt}");
+                }
+            }
+            Some(pt) => println!("your own statement is wrong at this price at its point {pt}: a dispute of it would be answered against you"),
+            None if now >= landed as i64 + st.window || (landed as i64) >= st.last_dispute() => {
+                println!("the rule's at this price, and it stood its dispute period: anyone applies it");
+                if wants.contains(&"settle") {
+                    return settle_cmd(&next);
+                }
+                println!("apply it: kpf two-settle --stated {path}");
+            }
+            None => println!("the rule's at this price; applied by anyone from DAA {}", landed as i64 + st.window),
+        },
+        Some(q) => {
+            println!("disputed at its point {} by {}", q.point, if q.disputer == me { "you" } else { "another key" });
+            let answerable = |pt: i64| pt == 0 || pt % 2 == 1 || (pt as usize + 1) / 2 > tk.rows.len();
+            if now >= landed as i64 + st.window {
+                println!("nobody answered within the dispute period: it lapses (kpf two-lapse --stated {path}), the account again, both bonds back");
+                return Ok(());
+            }
+            match wrong {
+                None if answerable(q.point) => {
+                    println!("the statement is the rule's at this price: its point {} is answered RIGHT, and the disputer's bond is lost", q.point);
+                    if wants.contains(&"answer") {
+                        return answer_cmd(&next);
+                    }
+                    println!("answer it: kpf two-answer --stated {path}");
+                }
+                None => println!("its price is answered with the committee's: kpf two-answer --stated {path} --note NOTE.json --node URL"),
+                Some(w) if answerable(w) => {
+                    println!("WRONG at its point {w}: anyone answers it so, the account again");
+                    if wants.contains(&"answer") {
+                        next.set("at", &w.to_string());
+                        return answer_cmd(&next);
+                    }
+                    println!("answer it: kpf two-answer --stated {path} --at {w}");
+                }
+                Some(w) => println!("WRONG at its price, point {w}: answered with the committee's price note (kpf two-answer --stated {path} --note NOTE.json --node URL)"),
+            }
+        }
+    }
+    Ok(())
 }

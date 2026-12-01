@@ -1,0 +1,242 @@
+//! Accounts of two, step 2, at the command line (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds; the
+//! feature `two`): the whole story offline, on files (`--funding FILE` in place of the node, the files' `daa` set as a
+//! node would say it). A library of 85 and a registry of two; two pairs of orders, each matched into an account. On
+//! the first: A takes a gain by a statement, applied by `two-watch --do settle`; A states nothing again before its
+//! time; B's side is handed to N, partly signed by N and landed by B (`two-cosign`); N closes alone, applied. On the
+//! second: A cannot step itself; B steps A, A disputes the end, it is answered right, and it is applied. Every
+//! command refuses a network but testnet-10.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+const KAS: u64 = 100_000_000;
+
+#[test]
+fn the_story_of_two_accounts_of_two() {
+    let mut h = H::new("story2");
+    let (funder, a, b, c, n) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("n"));
+    let market = h.market();
+    let help = h.ok(&["help"]);
+    for cmd in ["two-take", "two-leave", "two-liq", "two-dispute", "two-answer", "two-settle", "two-pass", "two-watch"] {
+        assert!(help.contains(cmd), "the help has no {cmd}");
+    }
+    let lib = h.lib(&funder, 4);
+    let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    // Two pairs of orders: A long 10 units at 10 KAS and B short, 20 KAS of margin each, a dispute period of 50 DAA.
+    let mut place = script(&h, "KpfTPlace2");
+    let mut orders = vec![];
+    for (i, (who, way)) in [(&a, "long"), (&b, "short"), (&a, "long"), (&b, "short")].into_iter().enumerate() {
+        let args = ["two-order", "--way", way, "--market", &market, "--units", "10", "--limit", "10", "--margin", "20", "--dispute-daa", "50", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
+        let (d, _) = h.build(who, &args);
+        orders.push(h.obj(&d, "order-of-two", 30_100 + 100 * i as u64));
+        place = h.obj(&d, "script-KpfTPlace2", 30_100 + 100 * i as u64);
+    }
+    let mut m = script(&h, "KpfTMatch2");
+    let mut accounts = vec![];
+    for k in 0..2 {
+        let (d, out) = h.build(&funder, &["two-match", "--long", &orders[2 * k], "--short", &orders[2 * k + 1], "--script", &m, "--daa", "30500"]);
+        assert!(out.contains("an account of two"), "{out}");
+        accounts.push(h.obj(&d, "account-of-two", 30_600));
+        m = h.obj(&d, "script-KpfTMatch2", 30_600);
+    }
+    let change2 = script(&h, "KpfTChange2");
+    let settle = script(&h, "KpfTChangeSettle");
+
+    // Testnet-10 alone.
+    for net in ["mainnet", "testnet-11"] {
+        let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--t0", "31000", "--price", "11", "--script", &change2, "--network", net, "--submit"]);
+        assert!(err.contains("REFUSED: accounts of two are sent to testnet-10 alone"), "{err}");
+    }
+
+    // A takes 10 KAS at 11 KAS (t0 31,000): A's time is written into the account the statement binds.
+    let (d, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2]);
+    assert!(out.contains("side A takes 10 KAS (the most it takes at 11 KAS: 23.95 KAS)") && out.contains("it states nothing of a time before DAA 31400"), "{out}");
+    let stated = h.obj(&d, "statement-of-two", 31_010);
+    // B steps nothing, and nobody disputes: applied by a watch once it stood its dispute period.
+    let (_, out) = h.run_ok(&a, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31030"]);
+    assert!(out.contains("the rule's at this price; applied by anyone from DAA 31060"), "{out}");
+    let (_, out) = h.run_ok(&c, &["two-watch", "--stated", &stated, "--price", "13", "--daa", "31030"]);
+    assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("dispute it: kpf two-dispute"), "{out}");
+    let (d, out) = h.build(&c, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31100", "--do", "settle", "--script", &settle]);
+    assert!(out.contains("applied as stated: the account goes on (A 20 KAS, B 10 KAS), 10 KAS to the claimer; its bond of 4 KAS back"), "{out}");
+    assert_eq!(paid(&d, &a), 14 * KAS, "the amount and the bond");
+    let after = h.obj(&d, "account-of-two", 31_200);
+    // A again, before its time: refused when stated.
+    let err = h.refused(&a, &["two-take", "--account", &after, "--side", "a", "--amount", "1", "--t0", "31399", "--price", "11", "--script", &change2]);
+    assert!(err.contains("REFUSED: side A states nothing of a time before DAA 31400"), "{err}");
+
+    // B's side to N for 2 KAS: N signs first (partly), B last and lands it; A is not asked.
+    let pass = script(&h, "KpfTPass2");
+    let partial = h.p("pass.json");
+    let fund = h.funding_at(1_000, 31_200);
+    let out_dir = h.p("pass-out");
+    let out = h.ok(&["two-pass", "--account", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
+    assert!(out.contains("waits for the signature of") && out.contains("two-cosign"), "{out}");
+    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
+    assert!(err.contains("nothing in this transaction waits for a key given"), "A is not asked: {err}");
+    let out = h.ok(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &out_dir]);
+    assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted"), "{out}");
+    let landed = format!("{out_dir}/dry-run");
+    assert_eq!(paid(&landed, &b), 2 * KAS, "the leaver paid in the same transaction");
+    let handed = h.obj(&landed, "account-of-two", 31_300);
+    // N closes alone at 11: A is paid its 20 KAS, N its 10 KAS and its bond.
+    let (d, out) = h.build(&n, &["two-leave", "--account", &handed, "--side", "b", "--t0", "31500", "--price", "11", "--script", &change2]);
+    assert!(out.contains("the account ends: A is paid 20 KAS, B 10 KAS, the fee 0 KAS"), "{out}");
+    let closed = h.obj(&d, "statement-of-two", 31_510);
+    let (d, out) = h.build(&c, &["two-settle", "--stated", &closed, "--script", &settle]);
+    assert!(out.contains("applied as stated: the account ends"), "{out}");
+    assert_eq!((paid(&d, &a), paid(&d, &n)), (20 * KAS, 13 * KAS));
+
+    // The second account: A cannot step itself; B steps A at 8.2, A disputes the end, it is answered right; applied.
+    let err = h.refused(&a, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--script", &change2]);
+    assert!(err.contains("is stated by side B's key"), "{err}");
+    let (d, out) = h.build(&b, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--script", &change2]);
+    assert!(out.contains("A is paid 1.59 KAS, B 38 KAS, the fee 0.41 KAS"), "{out}");
+    let step = h.obj(&d, "statement-of-two", 31_010);
+    let (d, _) = h.build(&a, &["two-dispute", "--stated", &step, "--point", "0", "--script", &script(&h, "KpfTPoint")]);
+    let disputed = h.obj(&d, "disputed-statement-of-two", 31_020);
+    let (_, out) = h.run_ok(&c, &["two-watch", "--stated", &disputed, "--price", "8.2", "--daa", "31030"]);
+    assert!(out.contains("its point 0 is answered RIGHT"), "{out}");
+    let (d, out) = h.build(&c, &["two-answer", "--stated", &disputed, "--script", &script(&h, "KpfTStepLiq2")]);
+    assert!(out.contains("the point 0 is RIGHT"), "{out}");
+    assert!(outs_to(&d, &c).contains(&KAS), "a quarter of A's bond to who answered (the funder)");
+    let again = h.obj(&d, "statement-of-two", 31_030);
+    let (d, _) = h.build(&c, &["two-settle", "--stated", &again, "--script", &settle]);
+    assert_eq!((paid(&d, &a), paid(&d, &b)), (159_000_000, 38 * KAS + 41_000_000 + 4 * KAS), "A its rest, B its due, the fee and its bond");
+}
+
+struct H {
+    dir: PathBuf,
+    n: usize,
+}
+impl Drop for H {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+/// A library and its registry as `two-lib` writes them: the folder of its files, the two genesis transactions, the
+/// anchors.
+struct Lib {
+    dir: String,
+    genesis: String,
+    registry: String,
+    anchors: Vec<String>,
+}
+impl H {
+    fn new(tag: &str) -> H {
+        let dir = std::env::temp_dir().join(format!("kpf-two2-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        H { dir, n: 0 }
+    }
+    fn p(&self, name: &str) -> String {
+        self.dir.join(name).display().to_string()
+    }
+    fn run(&self, args: &[&str]) -> (bool, String, String) {
+        let o = Command::new(env!("CARGO_BIN_EXE_kpf")).args(args).output().expect("run kpf");
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let (ok, out, err) = self.run(args);
+        assert!(ok, "kpf {args:?} failed:\n{err}\n{out}");
+        out
+    }
+    fn fail(&self, args: &[&str]) -> String {
+        let (ok, out, err) = self.run(args);
+        assert!(!ok, "kpf {args:?} should have failed:\n{out}");
+        err
+    }
+    fn key(&self, name: &str) -> String {
+        let path = self.p(&format!("{name}.key.json"));
+        self.ok(&["keygen", "--out", &path]);
+        path
+    }
+    fn market(&mut self) -> String {
+        let funder = self.p("funder.key.json");
+        let committee = self.p("committee.json");
+        self.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee]);
+        let feed = self.p("feed.txt");
+        std::fs::write(&feed, FEED).unwrap();
+        let market = self.p("market.json");
+        self.ok(&["c-market", "--committee", &committee, "--feed", &feed, "--out", &market]);
+        market
+    }
+    fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
+        let n = anchors.to_string();
+        let (dir, out) = self.build(funder, &["two-lib", "--anchors", &n]);
+        assert!(out.contains("85 scripts") && out.contains("anchors of two (tag 28)"), "{out}");
+        let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+        assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
+        let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
+        assert_eq!(anchors_files.len(), anchors);
+        Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
+    }
+    fn funding_at(&mut self, kas: u64, daa: u64) -> String {
+        self.n += 1;
+        let txid = format!("{:064x}", 0x8e0_0000u64 + self.n as u64);
+        let path = self.p(&format!("funding-{}.json", self.n));
+        std::fs::write(&path, serde_json::to_string(&json!([{ "txid": txid, "index": 0, "amount": kas * KAS, "daa": daa }])).unwrap()).unwrap();
+        path
+    }
+    fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, 0);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
+    }
+    /// A command that may send nothing (`two-watch`): run with a funder and its coins.
+    fn run_ok(&mut self, funder: &str, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, 0);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        (format!("{out}/dry-run"), self.ok(&a))
+    }
+    fn refused(&mut self, funder: &str, args: &[&str]) -> String {
+        let fund = self.funding_at(100_000, 0);
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund]);
+        self.fail(&a)
+    }
+    fn objs(&self, dir: &str, kind: &str, daa: u64) -> Vec<String> {
+        let want = format!("-{}.json", kind.replace(' ', "-"));
+        let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want) && !p.file_name().unwrap().to_string_lossy().contains(&format!("-disputed{want}"))).collect();
+        all.sort();
+        for f in &all {
+            let mut v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+            v["daa"] = json!(daa);
+            std::fs::write(f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        }
+        all.iter().map(|f| f.display().to_string()).collect()
+    }
+    fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
+    }
+}
+
+fn read(f: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
+}
+/// The values of the plain outputs of a dry run's transaction to a key.
+fn outs_to(dir: &str, key_file: &str) -> Vec<u64> {
+    let tx = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("a transaction").display().to_string();
+    let v = read(&tx);
+    let k = read(key_file)["publicKey"].as_str().expect("a key file's publicKey").to_string();
+    v["transaction"]["outputs"].as_array().expect("outputs").iter().filter(|o| o["scriptPublicKey"].as_str().is_some_and(|s| s.contains(&k))).map(|o| o["value"].as_u64().unwrap()).collect()
+}
+/// What the transaction of a dry run pays to a key (sompi), in plain outputs.
+fn paid(dir: &str, key_file: &str) -> u64 {
+    let tx = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("a transaction").display().to_string();
+    let v = read(&tx);
+    let k = read(key_file)["publicKey"].as_str().expect("a key file's publicKey").to_string();
+    v["transaction"]["outputs"].as_array().expect("outputs").iter().filter(|o| o["scriptPublicKey"].as_str().is_some_and(|s| s.contains(&k))).map(|o| o["value"].as_u64().unwrap()).sum()
+}
+
+const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";

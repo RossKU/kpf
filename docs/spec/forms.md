@@ -31,8 +31,11 @@ A number is 8 bytes after `0x08`.
 
 ## An account of two
 
-Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP1.md`): `KpfTMatch2` writes it,
-`KpfTAdd2` and `KpfTBoth2` open it. No script of the default build's library takes it.
+Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP1.md` and `-STEP2.md`): `KpfTMatch2`
+writes it, `KpfTAdd2`, `KpfTBoth2`, `KpfTChange2`, `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2` and
+`KpfTPass2` open it (each by its type, `byte[183]`). `KpfTAdd2` writes it again with a margin raised, `KpfTPass2`
+with a key handed on, and a take applied (`KpfTChangeSettle`, as `KpfTStepEnd2` holds it) with margins and an
+entry moved. No script of the default build's library takes it.
 
 Its moving part is 183 bytes: the 138 of a position (84..93 the time at will, as a covered account
 has it), then the two prices promised, the count of legs and a time a side. The form is the length:
@@ -53,8 +56,13 @@ has it), then the two prices promised, the count of legs and a time a side. The 
 | 138..147 | 139 | A's price: up to it A was promised that B is not bust | A's price |
 | 147..156 | 148 | B's price: down to it B was promised that A is not bust | B's price |
 | 156..165 | 157 | the count of legs | 1 |
-| 165..174 | 166 | A's time | 0 |
+| 165..174 | 166 | A's time: before it A states nothing | 0 |
 | 174..183 | 175 | B's time | 0 |
+
+A side's time is written when it states (`KpfTChange2`): the statement binds the account with the stater's
+time set to `t0 + 2 (lateness + 2 dispute periods)`, and every end that gives the account back (wrong, lapsed,
+late) gives that one. The stater is the side said for a take (kind 2) and a close alone (kind 4), the other side
+for a step (kind 3).
 
 "At" is where a number's 8 bytes begin. Its fixed part is a covered account's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer
@@ -87,6 +95,41 @@ The template, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(comm
 the scale (at 157) and the price limit (at 166); the lateness (at 175, the terms' at 73), the
 dispute period (at 184) and the bond rate (at 193). Two orders meet only where both hashed the same
 201 bytes. The leg a match writes is the template's 90..174, then the units, 1 (long) and the price.
+
+## An anchor of two
+
+A slot whose state is `blake2b(push8(28))`. `KpfTPlace2` spends it and writes it again with an order beside
+it; no other script spends one (`KpfTOpenC`, `KpfTShardOpen` and `KpfTBidOpen` ask `blake2b(push8(7))`). A
+registry of two is a genesis that writes anchors of two and nothing else under its id (`two_registry_check`).
+
+## A statement on an account of two
+
+Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP2.md` 2). `KpfTChange2` writes it. Its
+state is a stated change's, as `KpfTChange` writes one:
+
+`blake2b(push8(10) + push(position) + push8(kind) + push8(t0) + push(blake2b(said)) + push(blake2b(outs)) + push8(bond) + push(claimer) + push8(window) + push8(late) + push8(held))`,
+
+where `position` is the account's state with the stater's time written, `window` and `late` the account's
+dispute period and lateness, and `held` what the account's output held. A point of it disputed is
+`blake2b(push8(11) + push(c0) + push(dkey) + push8(point))` (`KpfTPoint`). The kinds are those of an account no
+shard covers, told apart from them by the length of the moving part `position` hashes:
+
+| Kind | What | Stated by | Its first entry | Answered at its end by |
+|---|---|---|---|---|
+| 2 | a take | the side said | the account as it goes on (flag 0) | `KpfTStepEnd2` |
+| 3 | a step: the leg leaves, the account ends | the other side | a payment (flag 1) | `KpfTStepLiq2` |
+| 4 | a close alone: the same, no fee | the side said | a payment (flag 1) | `KpfTStepLiq2` |
+
+`said` is 116 bytes and rows of 112: the side, the amount (the fee of a step) and the leg that leaves (0 for a
+take, 1 for an end), 8 bytes each; the market of the leg that leaves as a leg has it (84 bytes) and side B's units
+in it (8), all zero for a take; then the rows. A row is the price stated (8), A's gain over the legs up to it
+(8), the worth each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
+chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
+`KpfTStepRow` (2i - 1) and `KpfTStepPrice2` (2i, with a citation).
+
+`outs` is one to four entries of 41 bytes: a flag (0 the account as it goes on, 1 a payment), 32 bytes (a state's
+hash, or a key) and the value. An end pays, in this order, A's due, B's due and the stepper's fee, each where it is
+0.1 KAS or more; a side's due below that is added to the other side's first.
 
 ## The fixed part
 

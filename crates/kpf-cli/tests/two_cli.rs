@@ -1,6 +1,6 @@
 //! Accounts of two, step 1, at the command line (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11; the feature `two`): the
 //! paths a node takes, run on files (`--funding FILE` in place of the node, the files' `daa` set as a node would say
-//! it). A library of 80 and a registry; A places a long with an end, B a short; the match is refused past the long's
+//! it). A library of 85 and a registry of two; A places a long with an end, B a short; the match is refused past the long's
 //! end without `--past-end` (2.3, F7) and made with it; C adds to B's side; A and B close it, all of it to the two
 //! (review T28-6). An order ended after its end, one taken off by its owner, two matched from a folder. A node or a
 //! submission on any network but testnet-10 is refused, and an end in the past (S9).
@@ -215,10 +215,10 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["two-lib", "--anchors", &n]);
-        assert!(out.contains("80 scripts"), "{out}");
+        assert!(out.contains("85 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
-        let anchors_files = self.objs(&dir, "anchor", 30_050);
+        let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
         assert_eq!(anchors_files.len(), anchors);
         Lib { dir, registry: txs[1].clone(), anchors: anchors_files }
     }

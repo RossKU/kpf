@@ -15,6 +15,13 @@
       "source": "contracts/KpfTBoth2.sil",
       "source_sha256": "523bc74a7a4cd001020a9054b5205baa39af93e6c2e8267726b0d9f5d72cde4e"
     },
+    "KpfTChange2": {
+      "artifact": "KpfTChange2.json",
+      "artifact_sha256": "214030990e41adf6bded29cbebe39bc882d2d854d085cda315cae878d47da3cd",
+      "script_len": 1568,
+      "source": "contracts/KpfTChange2.sil",
+      "source_sha256": "4779a979f96d27412eb7bad56708c3631d1e8e855d90f6474705453229104a53"
+    },
     "KpfTMatch2": {
       "artifact": "KpfTMatch2.json",
       "artifact_sha256": "128571103142d3cfaf15018bc282589c81900d39e87f975b621c05ca37d04104",
@@ -29,12 +36,40 @@
       "source": "contracts/KpfTOff2.sil",
       "source_sha256": "73cd526ba800045fbd6da66312f520634e3c50ef6a8ce680ceb9544ea4a0dd76"
     },
+    "KpfTPass2": {
+      "artifact": "KpfTPass2.json",
+      "artifact_sha256": "1f73773e18b3dd899e23e6e94d60b847cd3a5d5a07a1908e97e04ad80f51142e",
+      "script_len": 665,
+      "source": "contracts/KpfTPass2.sil",
+      "source_sha256": "6f9b25cf3002c636c4c274a7c1bc64f8fe0a11127b84ca86e6e4d2c3b4ed27e8"
+    },
     "KpfTPlace2": {
       "artifact": "KpfTPlace2.json",
-      "artifact_sha256": "ef2b3d938a00a1accaa232d5640afed2f99448a155361aa2e91294a5fa9c8dba",
-      "script_len": 841,
+      "artifact_sha256": "6f4f155ee989171d8aa27f72709ea5990b189aadb1af4378befde9c0272e74c0",
+      "script_len": 842,
       "source": "contracts/KpfTPlace2.sil",
-      "source_sha256": "92e38c5e0b3c80ba46aee37818edeed19126a3ab5e39cecfd6b4a6f377d662ab"
+      "source_sha256": "45f980325ecff350e0308c275411a4ace111e0d7b6fe067e975f94b0cb0c0eb6"
+    },
+    "KpfTStepEnd2": {
+      "artifact": "KpfTStepEnd2.json",
+      "artifact_sha256": "20ead16dd4474fdabedb9c50d0d430730672c2feb36834a83cce736aa972f6ea",
+      "script_len": 1979,
+      "source": "contracts/KpfTStepEnd2.sil",
+      "source_sha256": "92825adf96f7c270b77325f662ac98515b0ef5e651fde670b1a32ecfdd09d086"
+    },
+    "KpfTStepLiq2": {
+      "artifact": "KpfTStepLiq2.json",
+      "artifact_sha256": "ce88d32f37411e5fd2f9754f96ac2cfbc955ab399a214d860ca0ab5cc4935b21",
+      "script_len": 2412,
+      "source": "contracts/KpfTStepLiq2.sil",
+      "source_sha256": "5da763f769eb8f749bef0eb81917589c297eb0ce4781cc9c64fa0e007a172725"
+    },
+    "KpfTStepPrice2": {
+      "artifact": "KpfTStepPrice2.json",
+      "artifact_sha256": "16ee98739bc2cf1f68350ec99854dcd37d50c307ce6a444beff1d67e8752cf56",
+      "script_len": 1599,
+      "source": "contracts/KpfTStepPrice2.sil",
+      "source_sha256": "2c5b048712bd429ef3f9f65dfe9f590e22ea8ee595d02cf7d065c7298e197205"
     }
   },
   "format": "kpf-artifacts/two-1",

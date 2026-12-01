@@ -16,10 +16,10 @@ use kaspa_consensus_core::Hash;
 use kpf_protocol::cross::{XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{sm8, LONG, SHORT};
-use kpf_protocol::thin_build::{hash_spk, registry_anchors, registry_genesis, Anchor, LibScript, Payer};
+use kpf_protocol::thin_build::{hash_spk, Anchor, LibScript, Payer};
 use kpf_protocol::two::*;
 use kpf_protocol::two_artifacts::TWO;
-use kpf_protocol::two_build::{self as tb, code_of, two_lib_check, two_lib_copy, two_lib_genesis, two_lib_names, two_lib_scripts, two_match_as};
+use kpf_protocol::two_build::{self as tb, code_of, two_lib_check, two_lib_copy, two_lib_genesis, two_lib_names, two_lib_scripts, two_match_as, two_registry_anchors as registry_anchors, two_registry_genesis as registry_genesis};
 use kpf_protocol::tx::{bv, iv, p2pk_spk, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use silverscript_abi::{ArtifactValue, TypeArtifact};
@@ -611,7 +611,8 @@ fn two_forms_apart() {
             }
         }
     }
-    assert_eq!(taken, ["KpfTAdd2.add", "KpfTBoth2.both"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
+    // (Step 2's five take an account of two by type as well: docs/DESIGN-BILATERAL-STEP2.md 2.2 and 3.)
+    assert_eq!(taken, ["KpfTAdd2.add", "KpfTBoth2.both", "KpfTChange2.state", "KpfTStepEnd2.answer", "KpfTStepLiq2.answer", "KpfTStepPrice2.answer", "KpfTPass2.pass"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
     assert_eq!(listed, LISTED.iter().map(|(n, _)| *n).collect::<BTreeSet<_>>(), "a script of LISTED takes no moving part of any length any more");
     println!("{checked} parameters that hold a moving part refused every other form at their checks and took their own past them; {runs} parameters of the library refused 183 bytes");
     assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");
@@ -1463,21 +1464,23 @@ fn two_story() {
 #[test]
 fn two_library() {
     let w = world();
-    assert_eq!(two_lib_names().len(), 80);
-    assert_eq!(two_lib_check(&w.genesis).expect("the library of 80"), w.lib);
+    // (Step 2 grows the library to 85: docs/DESIGN-BILATERAL-STEP2.md 10, U1. `two2_library` holds step 2's five.)
+    assert_eq!(two_lib_names().len(), 85);
+    assert_eq!(two_lib_check(&w.genesis).expect("the library of 85"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     let funds = vec![fund(xk(&w.f), 50)];
     let (g, _) = kpf_protocol::thin_build::lib_genesis(1, 10 * KAS as u64, w.payer(&w.f, &funds)).expect("a default library");
     let names: Vec<&str> = kpf_protocol::thin_build::lib_scripts(&g.tx, 6_000).iter().map(|s| s.s).collect();
     assert!(TWO.iter().all(|n| !names.contains(n)), "a default library holds none of the five");
-    let sizes = TWO.map(|n| code_of(n).expect("pinned").len());
-    assert_eq!(sizes, [841, 2_996, 1_370, 549, 420], "the compiled sizes");
-    for n in TWO {
+    let sizes: Vec<usize> = TWO[..5].iter().map(|n| code_of(n).expect("pinned").len()).collect();
+    // (`KpfTPlace2` is 842 bytes since step 2: its anchor's tag, 28, is a push where 7 was an opcode.)
+    assert_eq!(sizes, [842, 2_996, 1_370, 549, 420], "the compiled sizes");
+    for &n in &TWO[..5] {
         assert_eq!(kpf_protocol::two_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfTCopy asks");
     }
     let mut copy = w.script("KpfTCopy");
-    for (i, n) in TWO.iter().enumerate() {
+    for (i, n) in TWO[..5].iter().enumerate() {
         let b = two_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w, &w.f, 51 + i as u32))).expect("copies");
         let sg = ok(&format!("copies of {n}"), &b, &w.keys);
         let made = two_lib_scripts(&sg.tx, 6_200);
@@ -1558,7 +1561,8 @@ fn two_sizes() {
     let sizes = [place.mass.size, mat.mass.size, add.mass.size, both.mass.size];
     let storage = [place.mass.storage, mat.mass.storage, add.mass.storage, both.mass.storage];
     println!("sizes (bytes): placement {}, match {}, addition {}, close {}; storage masses {storage:?}", sizes[0], sizes[1], sizes[2], sizes[3]);
-    assert_eq!(sizes, [1_891, 4_483, 1_580, 1_593]);
+    // (A placement is a byte more since step 2: `KpfTPlace2` pushes the anchor's tag, 28, where 7 was an opcode.)
+    assert_eq!(sizes, [1_892, 4_483, 1_580, 1_593]);
     // At the scripts' least: an account and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);

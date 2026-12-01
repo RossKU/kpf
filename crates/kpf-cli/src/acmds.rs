@@ -2533,7 +2533,7 @@ fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
 /// `--prices`: whoever watches by the same feed holds it to the same tick's reading, and two readers of one tick
 /// differ by when it reached them and by nothing else. The tick is a fresh one (read within eight seconds), or the
 /// command is refused: a feed that stopped states nothing. Picked once a command.
-fn tick_pick(a: &Args) -> R<(i64, i64)> {
+pub(crate) fn tick_pick(a: &Args) -> R<(i64, i64)> {
     static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
     PICK.get_or_init(|| {
         let f = a.need("tick-log")?;
@@ -2583,7 +2583,7 @@ fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
 /// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
 /// funder's first coin landed) is of that coin's time, no later; it lands within a lateness of it, so a coin that
 /// landed long ago makes no entry: the funder sends itself one. Any other statement is of ten DAA ago.
-fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
+pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
     if a.has("t0") {
         return t0_of(a);
     }

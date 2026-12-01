@@ -1,12 +1,16 @@
-//! Accounts of two users, step 1 (docs/DESIGN-BILATERAL-STEP1.md; its section 10 holds over the sections above it;
-//! the mandate is docs/DESIGN-BILATERAL.md 13): the model of an order of two, of the match that makes two crossing
-//! orders an account of two of one futures leg (`KpfTMatch2`), of margin added by anyone (`KpfTAdd2`), and of an
-//! order taken off or ended (`KpfTOff2`). Every amount a script checks is computed here with the scripts' integer
-//! arithmetic, so that a test can hold the two to each other.
+//! Accounts of two users, steps 1 and 2 (docs/DESIGN-BILATERAL-STEP1.md and -STEP2.md; the section 10 of each holds
+//! over the sections above it; the mandate is docs/DESIGN-BILATERAL.md 13): the model of an order of two, of the match
+//! that makes two crossing orders an account of two of one futures leg (`KpfTMatch2`), of margin added by anyone
+//! (`KpfTAdd2`), of an order taken off or ended (`KpfTOff2`); and, in step 2, of the statements on an account of two
+//! (`KpfTChange2`: a take, a step by the other side, a close alone) and their ends (`KpfTStepEnd2`, `KpfTStepLiq2`),
+//! the time a side, and a side handed to a newcomer (`KpfTPass2`). Every amount a script checks is computed here with
+//! the scripts' integer arithmetic, so that a test can hold the two to each other.
 //!
 //! Nothing here touches the 138-byte position, the covered account (171) or their readers (`thin`, `covered`,
-//! `aobj`): an account of two is a form of its own, 183 bytes of moving part, told apart by its length alone.
-//! The whole module is of the cargo feature `two` (review S1: in no library of the default build).
+//! `aobj`): an account of two is a form of its own, 183 bytes of moving part, told apart by its length alone. The
+//! statements reuse `thin`'s `Stated`, `Pointed`, `ATake`, `Row` and `Outs` (the same kinds 2 to 4 and the same
+//! words, told apart by the length of the moving part the position hashes). The whole module is of the cargo
+//! feature `two` (review S1: in no library of the default build).
 
 use crate::committee::blake2b;
 use crate::cross::{Cross, XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
@@ -620,6 +624,33 @@ pub fn two_match(tpl: &TwoTemplate, long: &TwoOrder, long_value: i64, short: &Tw
 pub enum TwoObj {
     Order(TwoOrder),
     Account(Two),
+    /// An anchor of a registry of two (step 2, 1.1).
+    Anchor,
+    /// A statement on an account of two (step 2): the account as the statement binds it (the stater's time
+    /// written), the statement, and what it says.
+    Stated { on: Two, st: Stated, said: Vec<u8> },
+    /// Such a statement, one point of it disputed (`KpfTPoint`).
+    Pointed { on: Two, q: Pointed, said: Vec<u8> },
+}
+
+/// An account's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes.
+fn account_bytes(a: &Two) -> Vec<u8> {
+    [a.terms(), vec![a.legs.len() as u8], a.legs.iter().flat_map(leg_bytes).collect(), a.moving()].concat()
+}
+
+/// An account read from the front of `rest`, and how many bytes it took.
+fn account_read(rest: &[u8]) -> Result<(Two, usize)> {
+    let bad = |why: &str| Error::Decode(format!("not the state of an object of two: {why}"));
+    if rest.len() < 91 {
+        return Err(bad("an account's length"));
+    }
+    let k = rest[90] as usize;
+    let end = 91 + 111 * k + TWO_MOVING_LEN;
+    if rest.len() < end {
+        return Err(bad("an account's length"));
+    }
+    let legs = rest[91..91 + 111 * k].chunks(111).map(crate::thin::leg_read).collect::<Option<Vec<_>>>().ok_or_else(|| bad("a leg"))?;
+    Ok((Two::from_parts(&rest[..90], legs, &rest[91 + 111 * k..end])?, end))
 }
 
 impl TwoObj {
@@ -627,6 +658,9 @@ impl TwoObj {
         match self {
             TwoObj::Order(o) => o.hash(),
             TwoObj::Account(a) => a.hash(),
+            TwoObj::Anchor => anchor_two_hash(),
+            TwoObj::Stated { st, .. } => st.hash(),
+            TwoObj::Pointed { q, .. } => q.hash(),
         }
     }
 
@@ -634,15 +668,23 @@ impl TwoObj {
         match self {
             TwoObj::Order(_) => "order of two",
             TwoObj::Account(_) => "account of two",
+            TwoObj::Anchor => "anchor of two",
+            TwoObj::Stated { .. } => "statement of two",
+            TwoObj::Pointed { .. } => "disputed statement of two",
         }
     }
 
     /// Kind 26 an order (its template's hash, the owner's key, nine pushed numbers); kind 27 an account (its 90
-    /// bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes).
+    /// bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes); kind 28 an anchor of two (nothing more);
+    /// kind 29 a statement (the account as it binds it, the statement, what it says); kind 30 a statement disputed
+    /// at a point (the same, with the disputer's key and the point before what it says).
     pub fn encode(&self) -> Vec<u8> {
         match self {
             TwoObj::Order(o) => [vec![26], o.tpl.to_vec(), o.owner.to_vec(), [o.way, o.left, o.limit, o.margin, o.tip, o.ask, o.keep, o.least, o.end].iter().flat_map(|v| i9(*v)).collect()].concat(),
-            TwoObj::Account(a) => [vec![27], a.terms(), vec![a.legs.len() as u8], a.legs.iter().flat_map(leg_bytes).collect(), a.moving()].concat(),
+            TwoObj::Account(a) => [vec![27], account_bytes(a)].concat(),
+            TwoObj::Anchor => vec![ANCHOR_TWO_TAG as u8],
+            TwoObj::Stated { on, st, said } => [vec![29], account_bytes(on), stated_bytes(st), said.clone()].concat(),
+            TwoObj::Pointed { on, q, said } => [vec![30], account_bytes(on), stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
         }
     }
 
@@ -660,17 +702,499 @@ impl TwoObj {
                 Ok(TwoObj::Order(o))
             }
             27 => {
-                if rest.len() < 91 {
+                let (a, end) = account_read(rest)?;
+                if end != rest.len() {
                     return Err(bad("an account's length"));
                 }
-                let k = rest[90] as usize;
-                if rest.len() != 91 + 111 * k + TWO_MOVING_LEN {
-                    return Err(bad("an account's length"));
+                Ok(TwoObj::Account(a))
+            }
+            28 if rest.is_empty() => Ok(TwoObj::Anchor),
+            29 | 30 => {
+                let (on, at) = account_read(rest)?;
+                let (st, n) = stated_read(&rest[at..]).ok_or_else(|| bad("a statement"))?;
+                let mut at = at + n;
+                let q = if *kind == 30 {
+                    if rest.len() < at + 40 {
+                        return Err(bad("a disputed point"));
+                    }
+                    let q = Pointed { st, disputer: rest[at..at + 32].try_into().expect("32"), point: int8(&rest[at + 32..at + 40]) };
+                    at += 40;
+                    Some(q)
+                } else {
+                    None
+                };
+                let said = rest[at..].to_vec();
+                if st.position != on.hash() || st.arg != blake2b(&said) || ATake::read(&said).is_none() {
+                    return Err(bad("the statement is not of the account and the words its file gives"));
                 }
-                let legs = rest[91..91 + 111 * k].chunks(111).map(crate::thin::leg_read).collect::<Option<Vec<_>>>().ok_or_else(|| bad("a leg"))?;
-                Ok(TwoObj::Account(Two::from_parts(&rest[..90], legs, &rest[91 + 111 * k..])?))
+                Ok(match q {
+                    Some(q) => TwoObj::Pointed { on, q, said },
+                    None => TwoObj::Stated { on, st, said },
+                })
             }
             _ => Err(bad("unknown kind")),
         }
     }
+}
+
+// ================================================================ step 2: statements, a hand-over, a registry of its own
+//
+// docs/DESIGN-BILATERAL-STEP2.md; its section 10 (U1 to U6) holds over the sections above it: no step over a
+// statement (no `KpfTOver2`); a take below the least payment is refused; a side's time is written when it states,
+// into the account the statement binds, and every end restores that account; a step (kind 3) is stated by the OTHER
+// side's key alone and is held to that side's time; kinds 3 and 4 take a first flag of 1 and the entries sum to no
+// more than the account holds; a side's due below the least is added to the other side's entry.
+
+pub use crate::thin::{ATake, Out, Outs, Pointed, Row, Stated, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_TAKE};
+
+/// The tag of an anchor of a registry of two (1.1): its state is `blake2b(i9(28))`, which only `KpfTPlace2` spends.
+pub const ANCHOR_TWO_TAG: i64 = 28;
+/// The least bond of a statement on an account of two (2.5): a note's least, so that half of it is a payment.
+pub const TWO_BOND_MIN: i64 = NOTE_MIN;
+
+/// The state of an anchor of a registry of two.
+pub fn anchor_two_hash() -> [u8; 32] {
+    blake2b(&i9(ANCHOR_TWO_TAG))
+}
+
+/// The bond of a statement on an account of two whose pot is `pot`: the pot at the bond rate, rounded down, and a
+/// note's least at the least (`KpfTChange2`).
+pub fn two_bond(pot: i64, bond_bps: i64) -> i64 {
+    ((pot / BPS) * bond_bps + ((pot % BPS) * bond_bps) / BPS).max(TWO_BOND_MIN)
+}
+
+/// The side that states a statement of `kind` on `side`: the side itself for a take (2) and a close alone (4), the
+/// other side for a step (3: review U2, iii).
+pub fn stater_of(kind: i64, side: i64) -> i64 {
+    if kind == KIND_ACCOUNT_LIQ {
+        3 - side
+    } else {
+        side
+    }
+}
+
+/// What an end (kind 3 or 4) pays, in this order of its entries (2.7 with review U4): A's due, B's due, the fee to
+/// the stepper; each where it is `PAY_MIN` or more, a side's due below it being added to the other side's first.
+/// `to_applier` is what no entry pays of the pot (whoever applies the statement has it, and what the account holds
+/// beyond its pot).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TwoEnd {
+    pub pay_a: i64,
+    pub pay_b: i64,
+    pub fee: i64,
+    pub to_applier: i64,
+}
+
+/// Why `KpfTChange2` refuses a statement (`None`: it takes it, its claimer's signature aside).
+pub fn change_refusal(a: &Two, kind: i64, t0: i64, said: &[u8], outs: &[u8], claimer: &[u8; 32], held: i64) -> Option<&'static str> {
+    if !(KIND_ACCOUNT_TAKE..=KIND_ACCOUNT_LEAVE).contains(&kind) {
+        return Some("a statement on an account of two is of kind 2, 3 or 4");
+    }
+    if !(0..LOCK_TIME_THRESHOLD).contains(&t0) {
+        return Some("a time below zero or at 500,000,000,000 and up");
+    }
+    if !(0..LATE_AGAIN).contains(&a.t.late_daa) {
+        return Some("the lateness is out of range");
+    }
+    if said.len() < 116 || (said.len() - 116) % 112 != 0 || said[24] != 0x20 || said[57] != 0x20 || said[90] != 0x08 || said[99] != 0x08 {
+        return Some("what is said is not of the length and form of kinds 2 to 4");
+    }
+    let side = int8(&said[..8]);
+    if side != SIDE_A && side != SIDE_B {
+        return Some("the side said is not 1 or 2");
+    }
+    let st = stater_of(kind, side);
+    if a.key_of(st) != Some(*claimer) {
+        return Some("the claimer is not the stater's key (the side's own for a take or a close alone, the other side's for a step)");
+    }
+    if t0 < a.time_of(st).unwrap_or(i64::MAX) {
+        return Some("the stater's time has not come");
+    }
+    if kind == KIND_ACCOUNT_TAKE && int8(&said[8..16]) < PAY_MIN {
+        return Some("a take below the least payment");
+    }
+    if outs.len() < 41 || outs.len() > 164 || outs.len() % 41 != 0 {
+        return Some("the outputs are not one to four entries of 41 bytes");
+    }
+    if (kind == KIND_ACCOUNT_TAKE && outs[0] > 1) || (kind != KIND_ACCOUNT_TAKE && outs[0] != 1) {
+        return Some("the first entry's flag is not the kind's (0 or 1 for a take, 1 for a step and a close)");
+    }
+    let mut sum: i128 = 0;
+    for (i, e) in outs.chunks(41).enumerate() {
+        if i > 0 && e[0] != 1 {
+            return Some("an entry after the first is not a payment");
+        }
+        let v = int8(&e[33..41]);
+        if v < PAY_MIN {
+            return Some("an entry pays below 0.1 KAS");
+        }
+        sum += v as i128;
+    }
+    if outs[0] == 0 && int8(&outs[33..41]) < NOTE_MIN {
+        return Some("the account as it goes on holds less than a note's least");
+    }
+    if sum > held as i128 {
+        return Some("the entries sum to more than the account holds");
+    }
+    // (The bond, the pot at the rate: its arithmetic overflows only on a pot no script writes.)
+    if a.a_margin.checked_add(a.b_margin).is_none() {
+        return Some("the pot overflows");
+    }
+    if a.next_time(t0).is_none() {
+        return Some("the stater's time written overflows");
+    }
+    None
+}
+
+impl Two {
+    /// The time before which `side` states nothing (at 166 or 175).
+    pub fn time_of(&self, side: i64) -> Option<i64> {
+        match side {
+            SIDE_A => Some(self.a_time),
+            SIDE_B => Some(self.b_time),
+            _ => None,
+        }
+    }
+
+    /// The time a statement of `t0` writes at its stater's place: `t0` and twice the longest a statement lives, its
+    /// lateness and two dispute periods (`KpfTCEnd`'s rule, 2.3).
+    pub fn next_time(&self, t0: i64) -> Option<i64> {
+        self.dispute_daa.checked_mul(2)?.checked_add(self.t.late_daa)?.checked_mul(2)?.checked_add(t0)
+    }
+
+    /// The account a statement of `kind` on `side` of the time `t0` binds (review U2, i): this one with the
+    /// stater's time written. Every end that restores the account restores this one.
+    pub fn bound(&self, kind: i64, side: i64, t0: i64) -> Two {
+        let mut b = self.clone();
+        let t = self.next_time(t0).unwrap_or(i64::MAX);
+        match stater_of(kind, side) {
+            SIDE_A => b.a_time = t,
+            _ => b.b_time = t,
+        }
+        b
+    }
+
+    /// The form a statement shows (`KpfTChange2`'s `form`): the terms and the root of the legs, 122 bytes.
+    pub fn form(&self) -> Vec<u8> {
+        [self.terms(), self.legs_root().to_vec()].concat()
+    }
+
+    /// The trace at the prices `a` (one a leg) of a statement that leaves the leg `skip` out (0: none).
+    pub fn trace_without(&self, a: &[i64], skip: i64) -> Vec<Row> {
+        let mut rows: Vec<Row> = vec![];
+        for (i, (l, p)) in self.legs.iter().zip(a).enumerate() {
+            rows.push(crate::thin::row_after(rows.last().unwrap_or(&Row::ZERO), l, *p, skip == i as i64 + 1));
+        }
+        rows
+    }
+
+    /// The trace of a take at the prices `a`.
+    pub fn trace(&self, a: &[i64]) -> Vec<Row> {
+        self.trace_without(a, 0)
+    }
+
+    /// The account as `crate::thin::Account` reads its legs (no shard; the cushions where the 138 form has its asks),
+    /// for the rows of a trace (`rows_wrong_point`), which read the legs and the tolerance alone.
+    fn shell(&self) -> crate::thin::Account {
+        crate::thin::Account {
+            t: self.t,
+            legs: self.legs.clone(),
+            a_key: self.a_key,
+            b_key: self.b_key,
+            a_margin: self.a_margin,
+            b_margin: self.b_margin,
+            expiry: self.at_will,
+            dispute_daa: self.dispute_daa,
+            bond_bps: self.bond_bps,
+            a_min_counter: self.a_cushion,
+            b_min_counter: self.b_cushion,
+            shard: None,
+        }
+    }
+
+    /// A take's floor of `side` by the last row (`KpfTStepEnd2`): the maintenance of the worth it is asked it of at
+    /// the maintenance rate and the tolerance, rounded up, and what the options it holds were counted at; or the
+    /// cushion the other side asked of it where that is more (B's ask at 130 for A, A's at 121 for B).
+    pub fn floor(&self, side: i64, last: &Row) -> i64 {
+        let (w, e) = last.asked(side);
+        (rate_up(w, self.t.mmr_bps + self.t.g_bps) + e).max(if side == SIDE_A { self.b_cushion } else { self.a_cushion })
+    }
+
+    /// What `side` is due by the last row: `clamp(am + gain, 0, pot)`, B the rest.
+    fn due_by(&self, side: i64, last: &Row) -> i64 {
+        let due_a = (self.a_margin + last.gain).clamp(0, self.pot());
+        if side == SIDE_A {
+            due_a
+        } else {
+            self.pot() - due_a
+        }
+    }
+
+    /// The most `side` takes out at the prices `a`: its due less its floor (no less than nothing).
+    pub fn take_max(&self, side: i64, a: &[i64]) -> i64 {
+        let rows = self.trace(a);
+        let Some(last) = rows.last() else { return 0 };
+        (self.due_by(side, last) - self.floor(side, last).min(self.due_by(side, last))).max(0)
+    }
+
+    /// The account once a take of `amount` by `side` with these rows is applied (`KpfTStepEnd2`'s arithmetic): the
+    /// gain moved to A's margin, the amount out of the side's, the legs' entries at the rows' prices, the rest as it
+    /// is (the stater's time written where `self` is the bound account). `None` where a margin falls below zero.
+    pub fn took(&self, side: i64, amount: i64, rows: &[Row]) -> Option<Two> {
+        let last = rows.last()?;
+        let (mut am, mut bm) = (self.a_margin + last.gain, self.b_margin - last.gain);
+        match side {
+            SIDE_A => am -= amount,
+            SIDE_B => bm -= amount,
+            _ => return None,
+        }
+        if am < 0 || bm < 0 || rows.len() != self.legs.len() {
+            return None;
+        }
+        let legs = self.legs.iter().zip(rows).map(|(l, r)| XLeg { entry: r.a, ..*l }).collect();
+        Some(Two { legs, a_margin: am, b_margin: bm, ..self.clone() })
+    }
+
+    /// `KpfTStepEnd2`: whether the end of a take is right on this account as the statement binds it (`self`, the
+    /// stater's time written), holding `held` when it was stated.
+    pub fn take_end_right(&self, tk: &ATake, claimer: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        let Some(last) = tk.rows.last() else { return false };
+        let Some(key) = self.key_of(tk.side) else { return false };
+        let pot = self.pot();
+        let due = self.due_by(tk.side, last);
+        let floor = self.floor(tk.side, last).min(due);
+        if tk.skip != 0 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.count != 1 || held < pot || key != *claimer || tk.amount < PAY_MIN || due - tk.amount < floor {
+            return false;
+        }
+        let (mut am, mut bm) = (self.a_margin + last.gain, self.b_margin - last.gain);
+        if tk.side == SIDE_A {
+            am -= tk.amount;
+        } else {
+            bm -= tk.amount;
+        }
+        if am < 0 || bm < 0 {
+            return false;
+        }
+        // The next state by the last row's second chain (the script has no legs to rebuild).
+        let next = Two { a_margin: am, b_margin: bm, ..self.clone() };
+        let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&last.h)].concat())), next.moving()].concat());
+        Outs::of(&[Out { key: false, to: h, value: held - tk.amount }, Out { key: true, to: *claimer, value: tk.amount }]).is_some_and(|o| o == *outs)
+    }
+
+    /// `KpfTStepLiq2`'s arithmetic of an end (kind 3, a step on `side` stated by the other side's key `claimer`; kind
+    /// 4, a close alone by `side`'s own): what each is paid, or `None` where the rule does not let the account end so.
+    /// `self` is the account as the statement binds it.
+    pub fn ended(&self, kind: i64, side: i64, skip: i64, rows: &[Row], claimer: &[u8; 32]) -> Option<TwoEnd> {
+        let last = rows.last()?;
+        if (side != SIDE_A && side != SIDE_B) || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.count != 1 || skip != 1 {
+            return None;
+        }
+        let first = rows[0];
+        let (wka, wkb) = (first.wa, first.wb);
+        if wka < 0 || wkb < 0 {
+            return None;
+        }
+        let wk = wka.max(wkb);
+        let other = 3 - side;
+        let ((ws, es), (wo, eo)) = (last.asked(side), last.asked(other));
+        let pot = self.pot();
+        let raw = self.a_margin + last.gain;
+        let owed = (raw - pot).max(0);
+        let lack = (-raw).max(0);
+        let mut am = raw.clamp(0, pot);
+        let mut bm = pot - am;
+        let mine = if side == SIDE_A { am } else { bm };
+        let (es, eo) = if side == SIDE_A { ((es - owed).max(0), (eo - lack).max(0)) } else { ((es - lack).max(0), (eo - owed).max(0)) };
+        let rate_lo = (self.t.mmr_bps - self.t.g_bps).max(0);
+        let lo = rate_up(ws, rate_lo) + es;
+        let lo_other = rate_up(wo, rate_lo) + eo;
+        let fee = match kind {
+            KIND_ACCOUNT_LIQ => {
+                if self.key_of(other) != Some(*claimer) || mine >= lo {
+                    return None;
+                }
+                ((wk / BPS) * self.t.liq_fee_bps + ((wk % BPS) * self.t.liq_fee_bps) / BPS).min(mine)
+            }
+            KIND_ACCOUNT_LEAVE => {
+                if self.key_of(side) != Some(*claimer) || (mine < rate_up(ws, self.t.mmr_bps + self.t.g_bps) + es && pot - mine >= lo_other) {
+                    return None;
+                }
+                0
+            }
+            _ => return None,
+        };
+        if side == SIDE_A {
+            am -= fee;
+        } else {
+            bm -= fee;
+        }
+        // Review U4: a side's due below the least is added to the other side's entry.
+        if am < PAY_MIN {
+            bm += am;
+            am = 0;
+        }
+        if bm < PAY_MIN {
+            am += bm;
+            bm = 0;
+        }
+        let (pay_a, pay_b, fee_paid) = (if am >= PAY_MIN { am } else { 0 }, if bm >= PAY_MIN { bm } else { 0 }, if fee >= PAY_MIN { fee } else { 0 });
+        Some(TwoEnd { pay_a, pay_b, fee, to_applier: pot - pay_a - pay_b - fee_paid })
+    }
+
+    /// The entries an end writes, in their order (`None`: no entry of 0.1 KAS or more; such an end is not stated).
+    pub fn end_outs(&self, e: &TwoEnd, claimer: &[u8; 32]) -> Option<Outs> {
+        let mut v = vec![];
+        if e.pay_a >= PAY_MIN {
+            v.push(Out { key: true, to: self.a_key, value: e.pay_a });
+        }
+        if e.pay_b >= PAY_MIN {
+            v.push(Out { key: true, to: self.b_key, value: e.pay_b });
+        }
+        if e.fee >= PAY_MIN {
+            v.push(Out { key: true, to: *claimer, value: e.fee });
+        }
+        Outs::of(&v)
+    }
+
+    /// `KpfTStepLiq2`: whether the end of a step or a close alone is right on this account as the statement binds it.
+    pub fn liq_end_right(&self, kind: i64, tk: &ATake, claimer: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        if held < self.pot() {
+            return false;
+        }
+        let Some(e) = self.ended(kind, tk.side, tk.skip, &tk.rows, claimer) else { return false };
+        tk.amount == e.fee && self.end_outs(&e, claimer).is_some_and(|o| o == *outs)
+    }
+
+    /// The end twin's verdict of a statement of `kind` on this account as it binds it.
+    pub fn end_right(&self, kind: i64, tk: &ATake, claimer: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        if kind == KIND_ACCOUNT_TAKE {
+            self.take_end_right(tk, claimer, outs, held)
+        } else {
+            self.liq_end_right(kind, tk, claimer, outs, held)
+        }
+    }
+
+    /// The first point of a statement on this account (as it binds it) that is wrong at the committee's prices `c`
+    /// (one a leg): 0 the end, 2i - 1 row i, 2i the price of row i; the rows by `KpfTStepRow`'s and
+    /// `KpfTStepPrice2`'s rules (`thin::Account::rows_wrong_point` on a shell of no shard). `None`: the rule's.
+    pub fn wrong_point(&self, kind: i64, tk: &ATake, claimer: &[u8; 32], outs: &Outs, held: i64, c: &[i64]) -> Option<i64> {
+        if !self.end_right(kind, tk, claimer, outs, held) {
+            return Some(0);
+        }
+        self.shell().rows_wrong_point(kind, tk, c)
+    }
+
+    /// The statement a stater's tool makes: refused where `KpfTChange2` refuses it (`change_refusal`) or where its
+    /// end would be answered wrong at the prices it states.
+    fn statement(&self, kind: i64, tk: &ATake, outs: &Outs, t0: i64, held: i64) -> Result<Stated> {
+        self.check()?;
+        let claimer = self.key_of(stater_of(kind, tk.side)).ok_or_else(|| Error::Invalid("a statement is of side a (1) or b (2)".into()))?;
+        if let Some(why) = change_refusal(self, kind, t0, &tk.said(), &outs.bytes(), &claimer, held) {
+            return no(format!("KpfTChange2 refuses it: {why}"));
+        }
+        let b = self.bound(kind, tk.side, t0);
+        if !b.end_right(kind, tk, &claimer, outs, held) {
+            return no("its end would be answered wrong at the prices it states");
+        }
+        Ok(Stated { position: b.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: two_bond(self.pot(), self.bond_bps), claimer, held })
+    }
+
+    /// The statement (kind 2) that `side` takes `amount` out at the prices `a` (one a leg) of the time `t0`, of this
+    /// account holding `held`: its first entry the account as it goes on (as bound, the stater's time written), the
+    /// second the amount to the side's key. Refused below the least payment, above the side's floor, before its time.
+    pub fn take(&self, side: i64, amount: i64, a: &[i64], t0: i64, held: i64) -> Result<(Stated, ATake)> {
+        if a.len() != self.legs.len() {
+            return no("a take states one price a leg");
+        }
+        let tk = ATake { side, amount, rows: self.trace(a), skip: 0, leave: None };
+        let key = self.key_of(side).ok_or_else(|| Error::Invalid("a take is by side a (1) or b (2)".into()))?;
+        let b = self.bound(KIND_ACCOUNT_TAKE, side, t0);
+        let after = b.took(side, amount, &tk.rows).ok_or_else(|| Error::Invalid("the take leaves a margin below zero at the prices it states".into()))?;
+        let outs = Outs::of(&[Out { key: false, to: after.hash(), value: held - amount }, Out { key: true, to: key, value: amount }]).ok_or_else(|| Error::Invalid("the take's outputs".into()))?;
+        Ok((self.statement(KIND_ACCOUNT_TAKE, &tk, &outs, t0, held)?, tk))
+    }
+
+    /// The statement that the one leg leaves at the prices `a` of `t0` and the account ends: by `side`'s own key
+    /// (kind 4, a close alone) or, `side` below its maintenance, by the other side's (kind 3, a step).
+    fn ends_by(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Stated, ATake, TwoEnd)> {
+        if a.len() != self.legs.len() || self.legs.is_empty() {
+            return no("an end states one price a leg");
+        }
+        let claimer = self.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
+        let rows = self.trace_without(a, 1);
+        let b = self.bound(kind, side, t0);
+        let e = b.ended(kind, side, 1, &rows, &claimer).ok_or_else(|| {
+            Error::Invalid(if kind == KIND_ACCOUNT_LIQ { "the side is not below its maintenance less the tolerance at the prices stated: no step".into() } else { "the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close alone".into() })
+        })?;
+        let outs = b.end_outs(&e, &claimer).ok_or_else(|| Error::Invalid("no entry of the end would pay 0.1 KAS or more: the two close by both".into()))?;
+        let l = &self.legs[0];
+        let tk = ATake { side, amount: e.fee, rows, skip: 1, leave: Some((crate::reserve::Head::of(l), crate::reserve::units_of(l))) };
+        Ok((self.statement(kind, &tk, &outs, t0, held)?, tk, e))
+    }
+
+    /// A close alone (kind 4) by `side`.
+    pub fn leave(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Stated, ATake, TwoEnd)> {
+        self.ends_by(KIND_ACCOUNT_LEAVE, side, a, t0, held)
+    }
+
+    /// A step (kind 3) on `side`, stated by the other side's key.
+    pub fn liq(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Stated, ATake, TwoEnd)> {
+        self.ends_by(KIND_ACCOUNT_LIQ, side, a, t0, held)
+    }
+
+    /// `KpfTPass2`: `side` handed to the key `to` (3). `landed` is the DAA the account's input landed at, `f_landed`
+    /// that of the input the transaction shows, `held` what the account holds. The key alone changes, and the time
+    /// at will is written: the later of it and `landed` plus the lateness.
+    pub fn passed(&self, side: i64, to: [u8; 32], landed: i64, f_landed: i64, held: i64) -> Result<Two> {
+        if to == self.a_key || to == self.b_key {
+            return no("a side is handed to neither key of the account: the other side's makes an account of one owner, the leaver's own moves only the time at will");
+        }
+        if held < self.pot() {
+            return no("the account holds less than its two margins: it is handed to nobody");
+        }
+        if f_landed < self.at_will {
+            return no(format!("nothing is done on the account at will before DAA {}: show an input that landed at or after it", self.at_will));
+        }
+        let mut next = self.clone();
+        match side {
+            SIDE_A => next.a_key = to,
+            SIDE_B => next.b_key = to,
+            _ => return no("a side is a (1) or b (2)"),
+        }
+        next.at_will = self.at_will.max(landed.checked_add(self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+        Ok(next)
+    }
+}
+
+/// The bytes a statement's file keeps of a `Stated`: the position, the kind, the time, the hash of what is said, the
+/// count and bytes of the outputs, the bond, the claimer, the dispute period, the lateness and what was held.
+fn stated_bytes(s: &Stated) -> Vec<u8> {
+    let o = s.outs.bytes();
+    [s.position.to_vec(), sm8(s.kind).to_vec(), sm8(s.t0).to_vec(), s.arg.to_vec(), vec![(o.len() / 41) as u8], o, sm8(s.bond).to_vec(), s.claimer.to_vec(), sm8(s.window).to_vec(), sm8(s.late).to_vec(), sm8(s.held).to_vec()].concat()
+}
+
+fn stated_read(b: &[u8]) -> Option<(Stated, usize)> {
+    if b.len() < 81 {
+        return None;
+    }
+    let n = b[80] as usize;
+    let end = 81 + 41 * n + 8 + 32 + 24;
+    if b.len() < end || n == 0 || n > 4 {
+        return None;
+    }
+    let outs = Outs::read(&b[81..81 + 41 * n])?;
+    let at = 81 + 41 * n;
+    let s = Stated {
+        position: b[..32].try_into().ok()?,
+        kind: int8(&b[32..40]),
+        t0: int8(&b[40..48]),
+        arg: b[48..80].try_into().ok()?,
+        outs,
+        bond: int8(&b[at..at + 8]),
+        claimer: b[at + 8..at + 40].try_into().ok()?,
+        window: int8(&b[at + 40..at + 48]),
+        late: int8(&b[at + 48..at + 56]),
+        held: int8(&b[at + 56..at + 64]),
+    };
+    Some((s, end))
 }

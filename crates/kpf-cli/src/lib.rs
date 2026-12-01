@@ -803,6 +803,30 @@ fn run_one(a: &Args) -> Result<(), String> {
         "two-add" => twocmds::add_cmd(a),
         #[cfg(feature = "two")]
         "two-close" => twocmds::close_cmd(a),
+        #[cfg(feature = "two")]
+        "two-take" => twocmds::state_cmd(a, kpf_protocol::two::KIND_ACCOUNT_TAKE),
+        #[cfg(feature = "two")]
+        "two-leave" => twocmds::state_cmd(a, kpf_protocol::two::KIND_ACCOUNT_LEAVE),
+        #[cfg(feature = "two")]
+        "two-liq" => twocmds::state_cmd(a, kpf_protocol::two::KIND_ACCOUNT_LIQ),
+        #[cfg(feature = "two")]
+        "two-dispute" => twocmds::dispute_cmd(a),
+        #[cfg(feature = "two")]
+        "two-answer" => twocmds::answer_cmd(a),
+        #[cfg(feature = "two")]
+        "two-settle" => twocmds::settle_cmd(a),
+        #[cfg(feature = "two")]
+        "two-late" => twocmds::late_cmd(a),
+        #[cfg(feature = "two")]
+        "two-lapse" => twocmds::lapse_cmd(a, false),
+        #[cfg(feature = "two")]
+        "two-dismiss" => twocmds::lapse_cmd(a, true),
+        #[cfg(feature = "two")]
+        "two-pass" => twocmds::pass_cmd(a),
+        #[cfg(feature = "two")]
+        "two-cosign" => twocmds::cosign_cmd(a),
+        #[cfg(feature = "two")]
+        "two-watch" => twocmds::watch_cmd(a),
         other => Err(format!("unknown command `{other}` (try `kpf help`)")),
     }
 }

@@ -284,16 +284,20 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The five scripts of accounts of two, step 1 (docs/DESIGN-BILATERAL-STEP1.md; the feature `two`): pinned under
-/// `contracts/artifacts/two/` with a manifest and `SHA256SUMS` of their own, in no library of the default build
-/// (review S1). Each is compiled as a library holds it (version 1).
+/// The ten scripts of accounts of two, steps 1 and 2 (docs/DESIGN-BILATERAL-STEP1.md and -STEP2.md; the feature
+/// `two`): pinned under `contracts/artifacts/two/` with a manifest and `SHA256SUMS` of their own, in no library of
+/// the default build (review S1). Each is compiled as a library holds it (version 1); `KpfTStepPrice2` with the
+/// address of the default library's `KpfTCite` before it, as `KpfTStepPrice` is.
 #[cfg(feature = "two")]
-pub const TWO: [&str; 5] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2"];
+pub const TWO: [&str; 10] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2", "KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"];
 
 #[cfg(feature = "two")]
 fn generate_two(r: &Path) -> Vec<(String, String)> {
     let srcs: Vec<String> = TWO.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
-    let arts: Vec<SilAbiArtifact> = TWO.iter().zip(&srcs).map(|(n, s)| compile(n, s, &[ArtifactValue::Int(1)])).collect();
+    // (What reads a citation holds the citing input to the pinned KpfTCite's script, as `generate_thin` does.)
+    let cite = kpf_protocol::tx::p2sh_spk(kpf_protocol::thin_artifacts::kit().script("KpfTCite").expect("KpfTCite is pinned"));
+    let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
+    let arts: Vec<SilAbiArtifact> = TWO.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfTStepPrice2" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut contracts = serde_json::Map::new();

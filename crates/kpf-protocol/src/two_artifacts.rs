@@ -1,11 +1,12 @@
-//! The pinned compiled scripts of accounts of two, step 1 (`contracts/artifacts/two/`, written and checked by
+//! The pinned compiled scripts of accounts of two, steps 1 and 2 (`contracts/artifacts/two/`, written and checked by
 //! `kpf-artifacts --features two`): a list of their own, in no library of the default build (review S1 of
-//! docs/DESIGN-BILATERAL-STEP1.md). A library that holds them is the library of the default build and these five
-//! (`two_build::two_lib_genesis`), for the engine only in step 1.
+//! docs/DESIGN-BILATERAL-STEP1.md). A library that holds them is the library of the default build and these ten
+//! (`two_build::two_lib_genesis`): 85 scripts, on testnet-10 alone.
 //!
-//! Script sizes (compiled bytes, version 1), as pinned: `KpfTPlace2` 841, `KpfTMatch2` 2,996, `KpfTOff2` 1,370,
-//! `KpfTAdd2` 549, `KpfTBoth2` 420 (the paper's estimates: 800, 2,900, 1,250, 650, 420). `two_library` holds them
-//! to these numbers.
+//! Script sizes (compiled bytes, version 1), as pinned: `KpfTPlace2` 842 (841 before its anchor's tag was 28),
+//! `KpfTMatch2` 2,996, `KpfTOff2` 1,370, `KpfTAdd2` 549, `KpfTBoth2` 420; step 2's `KpfTChange2` 1,568,
+//! `KpfTStepEnd2` 1,979, `KpfTStepLiq2` 2,412, `KpfTStepPrice2` 1,599, `KpfTPass2` 665 (the paper's estimates: 1,450,
+//! 2,150, 2,700, 1,600, 750). `two_library` and `two2_library` hold them to these numbers.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -13,16 +14,22 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use silverscript_abi::SilAbiArtifact;
 
-/// The five scripts, in the order a library's genesis writes them after the default library's.
-pub const TWO: [&str; 5] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2"];
+/// The ten scripts, in the order a library's genesis writes them after the default library's: step 1's five, then
+/// step 2's five (docs/DESIGN-BILATERAL-STEP2.md 0, with its section 10: no `KpfTOver2`).
+pub const TWO: [&str; 10] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2", "KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/two/manifest.json");
-const TEXTS: [(&str, &str); 5] = [
+const TEXTS: [(&str, &str); 10] = [
     ("KpfTPlace2", include_str!("../../../contracts/artifacts/two/KpfTPlace2.json")),
     ("KpfTMatch2", include_str!("../../../contracts/artifacts/two/KpfTMatch2.json")),
     ("KpfTOff2", include_str!("../../../contracts/artifacts/two/KpfTOff2.json")),
     ("KpfTAdd2", include_str!("../../../contracts/artifacts/two/KpfTAdd2.json")),
     ("KpfTBoth2", include_str!("../../../contracts/artifacts/two/KpfTBoth2.json")),
+    ("KpfTChange2", include_str!("../../../contracts/artifacts/two/KpfTChange2.json")),
+    ("KpfTStepEnd2", include_str!("../../../contracts/artifacts/two/KpfTStepEnd2.json")),
+    ("KpfTStepLiq2", include_str!("../../../contracts/artifacts/two/KpfTStepLiq2.json")),
+    ("KpfTStepPrice2", include_str!("../../../contracts/artifacts/two/KpfTStepPrice2.json")),
+    ("KpfTPass2", include_str!("../../../contracts/artifacts/two/KpfTPass2.json")),
 ];
 
 #[derive(Clone, Debug, Deserialize)]
@@ -50,7 +57,7 @@ pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the five.
+/// (name, the artifact's text) of the ten.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }
@@ -60,7 +67,7 @@ fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
     A.get_or_init(|| TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/two/{n}.json: {e}")))).collect())
 }
 
-/// The pinned artifact of one of the five (its ABI encodes the signature script of an entry).
+/// The pinned artifact of one of the ten (its ABI encodes the signature script of an entry).
 pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
     bases().get(name)
 }
@@ -70,12 +77,12 @@ fn codes() -> &'static BTreeMap<&'static str, Vec<u8>> {
     C.get_or_init(|| bases().iter().map(|(n, a)| (*n, a.contracts.values().next().expect("one contract").compiled.bytecode.clone())).collect())
 }
 
-/// The bytes of one of the five.
+/// The bytes of one of the ten.
 pub fn script(name: &str) -> Option<&'static [u8]> {
     codes().get(name).map(|v| v.as_slice())
 }
 
-/// The name of one of the five, as `&'static str`.
+/// The name of one of the ten, as `&'static str`.
 pub fn named(name: &str) -> Option<&'static str> {
     TWO.into_iter().find(|n| *n == name)
 }

@@ -622,3 +622,104 @@ open rows): `KpfTCEnd` checks and writes an account's time only where a statemen
 half a bond; kind 9 is anyone's and held to no time. A user holds off its own step for about half a bond a
 round, apart from a call's step, which goes over. The rule (i) above is its answer; it is a change to the 75.
 
+## 11. As built at the engine (read by no reviewer at the engine yet)
+
+Built behind the cargo feature `two`, as section 10 has it: five new scripts and `KpfTPlace2` changed (anchors of
+tag 28), pinned under `contracts/artifacts/two/` by `kpf-artifacts --features two` (its `check` passes); the library
+of the feature is 85 (the default build's 75 and the ten); the model and builders in `two.rs` and `two_build.rs`; the
+commands of 6.3 in `twocmds.rs`; the tests of 6.4 as section 10 amends them in `two_step2.rs` (31 tests: 6.4's, as section 10 amends them, with a random test of the model against each new script) and the
+whole story at the command line in `kpf-cli/tests/two2_cli.rs`. The default build is as it was: 879 tests
+passed and none failed; with `--features two`, 949 (917 before: 31 at the engine and 1 at the command line more).
+
+| | compiled (estimate) | arguments | most of the stack a run asked (of 244) |
+|---|---|---|---|
+| `KpfTPlace2` | 842 (841 before: 28 is a push where 7 was an opcode) | 15 | |
+| `KpfTChange2` | 1,568 (1,450) | 12 | 106 |
+| `KpfTStepEnd2` | 1,979 (2,150) | 19 | 112 |
+| `KpfTStepLiq2` | 2,412 (2,700) | 20 | 118 |
+| `KpfTStepPrice2` | 1,599 (1,600) | 22 | 111 |
+| `KpfTPass2` | 665 (750) | 10 | 40 |
+
+The compiler's own analysis refuses a script that could ask more than 244 places on any path of any branch; all
+five compiled at their first writing, and no block was needed. No run came near the limit (118 at the most).
+
+| Transaction (signed, as the mass calculator counts it) | bytes | storage mass |
+|---|---|---|
+| a placement (step 1's, now through an anchor of two) | 1,892 | 45,754 |
+| a take stated, a close alone stated | 3,133 | 4,683 |
+| a step stated | 3,174 | 4,683 |
+| a take applied (the account goes on, the amount and the bond paid) | 2,691 | 8,607 |
+| a close alone applied (two payments and the bond) | 2,656 | 7,340 |
+| a step applied (three payments and the bond) | 2,749 | 37,216 |
+| an end at the least applied (three payments of 0.1 KAS, a bond of 0.2) | 2,748 | 353,763 of 500,000 |
+| a point disputed (`KpfTPoint`) | 3,658 | 4,607 |
+| a take's end answered (`KpfTStepEnd2`) | 3,582 | 24,016 |
+| a step's or a close's end answered (`KpfTStepLiq2`) | 4,016 | 24,016 |
+| a row answered (`KpfTStepRow`) | 4,167 | 24,016 |
+| a price answered (`KpfTStepPrice2` beside `KpfTCite`) | 7,989 | 27,795 |
+| a point lapsed (`KpfTPoint`) | 3,762 | 9,774 |
+| a statement ended as late (`KpfTChangeLate`) | 1,837 | 9,107 |
+| a hand-over (`KpfTPass2`) | 1,908 | 14,774 |
+
+The paper's estimates (5.1): a statement 2.9 kB, applied 2.6, its end answered 3.7, a price 7.9, a hand-over 1.8.
+
+**Departures from the paper (with section 10), each with its reason.**
+
+1. **No time is read by the end twins.** 5.3 had `KpfTStepEnd2` answer wrong "a time `t0` before the side's; a
+   time written other than `t0 + 2 (lateness + 2 periods)`", and `KpfTStepLiq2` "for kind 4, a time before the
+   side's". Under U2 (i) the time is checked and written when stated, into the account the end twins are shown;
+   `t0` can no longer be compared with the side's time there, and the take's end carries the bound account's tail
+   (84..183) as it is, so the time written and the other side's time go on unchanged. A check of the time written
+   at the end would read the statement's lateness, which is above its mark once a point was answered right: a
+   right take disputed a second time would be answered wrong. The checks of the stater's key and of `t0` against
+   its time are `KpfTChange2`'s.
+2. **`KpfTStepPrice2` has 22 arguments**, not 23: `KpfTStepPrice`'s `seed` was read by the covered branch alone,
+   which 2.2 drops.
+3. **The sum of the entries is held for every kind** (U3 names kinds 3 and 4 for the first flag; the sum is read as
+   a rule of every statement: a right take's entries sum to exactly what the account holds).
+4. **Two small dues (U4).** A's due below 0.1 KAS is added to B's; then B's, still below, to A's; what is still
+   below is no entry (whoever applies). A fee below 0.1 KAS is no entry (2.7): U4 names a side's due. The step's
+   fee goes to the stepper in an entry of its own, after B's (the paper's order), although the stepper is now the
+   other side (U2, iii): one output more than a merged entry would be.
+5. **The model's signatures**: `Two::liq(side, a, t0, held)` has no stepper (U2, iii); `Two::end_right` has no
+   `t0` (1 above); `Two::over`, `TwoOver` and `two_over` are not built (U1). `Two::passed` takes `held`. A
+   statement the model makes is refused where its end would be answered wrong (as `two_match` refuses what the
+   match refuses); the tests build the others by hand. 6.2's `two_answer_end` and `two_answer_liq` are one
+   builder, `two_answer_end`, which names the twin by the statement's kind.
+6. **The files.** `TwoObj` gains an anchor of two (28), a statement (29) and a disputed one (30); a statement's file
+   holds the account as the statement binds it (its stater's time written), which every end gives back.
+7. **The commands.** `two-answer --stated FILE [--at N] [--note FILE]` where 6.3 wrote `--point FILE [--cite
+   FILE]`; `two-settle | two-late | two-lapse | two-dismiss` take `--stated FILE` for a statement and a disputed one
+   alike; `two-dispute` takes `--point N` or `--price KAS`; the leaver lands a partly signed hand-over with
+   `two-cosign` (the default `cosign` reads files of `aobj`). `two-watch` takes `--price` or `--tick-log`, and
+   `--daa` for the present.
+8. **The generic commands reused**: the covered family's `stated-settle`, `stated-dispute`, `stated-lapse`,
+   `stated-late` read files of `aobj`, which knows no object of two (step 1, 11). The `two-*` commands use their
+   builders as they are (`thin_build::point_dispute`, `stated_settle`, `stated_late`, `point_lapse`,
+   `point_dismiss`, `step_row_at`), under `two_build`'s names for them; nothing of them is copied.
+9. **The comment checker** holds `KpfTPlace2.sil`'s one changed code line (the anchor's tag) against HEAD (rule
+   7, comment-only edits): it holds once the change is committed. The five new scripts pass every rule, with no
+   warning.
+
+**Hazards found** (not named by the paper).
+
+- **A side holds the other's hand-over off by additions to its own margin** (U2 called it "not confirmed";
+  `two2_pass_raced`). Once the time at will has come, A's hand-over and an addition of 0.2 KAS by B to B's own
+  margin are both taken against the same output; whichever lands first spends it, and the newcomer and the leaver
+  sign again over the account the addition wrote. A second addition, to an account that landed less than a
+  lateness ago, moves the time at will a lateness on, and the hand-over waits for it. B's coins stay B's margin: B
+  pays fees alone (S5's "whoever holds an account busy pays its two users" does not hold of a side that adds to
+  itself). A's exits (a close alone, a step) are statements, not held to the time at will: this holds a hand-over
+  off, not an exit. Options: (a) leave it a race for fees, as section 10
+  lists it (my choice for step 2: an exit stays open, and a hand-over is the newcomer's and the leaver's to retry);
+  (b) an addition by a side to its own margin moves no time at will (a change to `KpfTAdd2`, of step 1); (c) a
+  hand-over held to a time of its own, not the time at will.
+- **The time at the end** (departure 1): the paper's first draft would have answered a right take wrong at its
+  second dispute; avoided by U2's own design.
+
+**What is not tested.** Nothing of step 2 on a node (testnet-10). A price answered at the command line (a citation
+is read at a node: `two-answer --note`); the engine tests answer prices with citations. `--tick-log` in the new
+commands (`acmds`' reader, tested there). `two-watch --do dispute` and `--do answer` at the command line (they run
+`two-dispute` and `two-answer`, which are run directly). `two-cosign` against a node (the test uses
+`--inputs-unchecked`). The static analysis' own count of places (the compiler says only when a script is past
+244). Several legs (2b).

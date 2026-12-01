@@ -130,3 +130,8 @@ required-features = ["legacy"]
 name = "two_cli"
 path = "tests/two_cli.rs"
 required-features = ["two"]
+
+[[test]]
+name = "two2_cli"
+path = "tests/two2_cli.rs"
+required-features = ["two"]

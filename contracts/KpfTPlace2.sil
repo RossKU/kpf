@@ -1,8 +1,8 @@
 pragma silverscript ^0.1.0;
 
-// KpfTPlace2 places an order for an account of two. The order enters the
-// registry through an anchor, in its owner's name, and holds its margin and
-// a tip for whoever moves it. No price is read.
+// KpfTPlace2 places an order for an account of two. The order enters a
+// registry of two through an anchor of its own tag, in its owner's name, and
+// holds its margin and a tip for whoever moves it. No price is read.
 // The order's state is blake2b of the tag 26 and:
 //   - the hash of its template, its owner's key and its way, 1 long, 2 short
 //   - left, the units it still takes, and its limit price
@@ -19,8 +19,9 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
-// Reads: an anchor of the registry. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-BILATERAL-STEP1.md, 2 and 10.
+// Reads: an anchor of a registry of two. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-BILATERAL-STEP1.md, 2 and 10, and
+// docs/DESIGN-BILATERAL-STEP2.md, 1.
 contract KpfTPlace2(int init_version) {
     int version = init_version;
 
@@ -84,11 +85,12 @@ contract KpfTPlace2(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
-    // The anchor takes the order. An anchor is a slot whose state is the hash
-    // of the number 7. It goes on as it is, and one object more stands under
-    // its id. That object holds at least v.
+    // The anchor takes the order. An anchor of two is a slot whose state is
+    // the hash of the number 28, which no other script spends. It goes on as
+    // it is, and one object more stands under its id. That object holds at
+    // least v.
     function enters(int j, byte[] rs, int slotLen, byte[32] h, int v) {
-        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(7)));
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(28)));
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 2);
