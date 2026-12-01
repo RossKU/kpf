@@ -588,5 +588,7 @@ objects of tag 26; a node.
 After T28's findings were applied (the tests sharpened, a close that pays exactly what the account holds, the
 commands opened to testnet-10 alone; 897 tests with the feature, 859 without): a library of the 80 and a
 registry, two orders, a match by a third key (5.1 s), an addition (4.0 s) and a close by both (2.8 s). Each as
-the engine had it. An order taken off or ended, a part of an order and step 2 are not run.
+the engine had it. A second round the same day: a part of an order (3.5 s), what rests taken off by its
+owner (2.8 s), an order ended by a third key after its end (12.0 s with the coin it sends itself). An end
+tried before its time and step 2 are not run.
 
