@@ -3626,7 +3626,7 @@ a part at 16.69 and a part at 16.67: 15.2 s), a gathering of three accounts (15.
 that opens and takes two rows at the market (two keys' offers, 9.79 KAS paid in all, 6.4 s: `docs/LIVE-32.md`).
 `--begin-from` and a refusal that is not run again were not run again.
 
-### 15.29 What bounds a quorum that lies: a cap on what shards let out, not on what stands (1 December 2026; research asked by the founder; a model and a conclusion for now, written twice; no script; read by no reviewer)
+### 15.29 What bounds a quorum that lies: a cap on what shards let out, not on what stands (1 December 2026; research asked by the founder; a model and a conclusion for now, in four parts; no script; read by no reviewer)
 
 **The question.** `DESIGN-COMMITTEE.md` 7: "a quorum that lies takes every pair of its markets; nothing caps
 open interest against the roster's stake". 15.27 left the number to be read by whoever enters, for a sum a
@@ -3690,22 +3690,51 @@ carries about fourteen times its quorum's stake in legs. A cap on the open inter
 60 %. The stake is of the flow: what a committee sells is a bucket, which is also what its seats could be paid
 for (a fee by the bucket; `DESIGN-COMMITTEE.md` has no income that grows with what a committee carries).
 
-**What it does not do, and what is not known.**
-- It does not make whole an honest account that was stepped at a false price: its coins are in the shard, not
-  with the liar. What a shard let out wrongly is known to it (its bucket's count) and could be paid back into
-  it from the slashed stake; an account's own loss asks the true price of that time, which no object holds.
-  Restitution is `DESIGN-COMMITTEE.md` 8: not designed.
-- It holds only while a false price is charged and judged rightly within the 24 epochs: the judge is a vote of
-  another stake, as before. A lie that lasts longer takes a refill an epoch more.
-- The numbers are of 40 calm hours. A day of news moves more than 3 % in an epoch: payments then wait, at the
-  time users want them most. The feed's log has no such day yet; the burst is a number to choose again with
-  one.
-- Buckets are asked first come first served: a shard's owner that asks more than it needs keeps others out. A
-  fee by the bucket is the answer on paper; not modelled.
-- The honest flow modelled is the worst (every gain out in its epoch). What users do (a gain stays as margin
-  until a leg leaves or is marked) is less, and is not measured.
-- To build: two numbers in a shard's state and a line in each of the twelve scripts that pay out of a shard, a
-  script for the cap object: a new library and its review. Not begun: this is the paper and the model.
+**Those who did not lie made whole (the third part; on paper and in the model).** After a false price is
+judged its signers' stake is a pot. A transaction that used the false tick is cited, and the quorum that sits
+after the slash signs the price of that time on demand, as it signs any price: the difference is what the
+transaction moved wrongly.
+- An account stepped at the false price claims of its shard what it paid in beyond the true price (the shard
+  holds it: nothing took it out beyond the bucket), and of the pot the fee its stepper took.
+- A shard claims of the pot what it let out beyond the true price: its bucket bounds it.
+- A note written at the false price and not yet paid is spent with nothing paid.
+
+In the model (5,000 lies of 2 % to 60 % above the price, liars long and stepping the honest shorts; a stake of
+what the buckets let out and the steps' fees at the most, 7.4 % of the gross): every honest account and the
+shard hold what they held, the pot is enough in every world, and the liars are behind in every world. With no
+bucket the same stake is short in 2,940 of the 5,000, and there somebody who did not lie is short.
+
+**Who gets a bucket, and a stake that leaves (the fourth part).** A bucket is of a **season**, as long as a
+seat's exit takes (24 epochs: a seat that leaves says so a season before, so what a quorum has at stake in the
+next season is known in this one). A shard asks its bucket of the next season in this one and pays a **rent**
+by what the bucket lets out, to the committee's fee pool; a bucket not asked again is free. So whoever asks all
+of a season pays the rent of all of it and has none of the season after unless it pays again, and nothing is
+allotted beyond a season's stake (the model: 500 runs of 30 seasons of stakes that rise and fall).
+
+**What a jump costs in time.** A shard all one way owes its users the jump of its gross at once; the bucket
+pays the burst and the rest at the refill. With 3 % and 0.15 %:
+
+| a jump of | a shard all one way is paid whole in | a shard set off |
+|---|---|---|
+| 3 % and less | at once | at once |
+| 5 % | 14 epochs (70 minutes) | at once |
+| 10 % | 47 epochs (four hours) | 14 epochs |
+| 20 % | 114 epochs (nine and a half hours) | 47 epochs |
+
+That is the dial: a larger stake buys larger buckets, and a wait is what a small one costs on the day of a jump.
+What a shard does not hold waits today as well.
+
+**What is still not known.**
+- It holds while a false price is charged and judged rightly within the 24 epochs, and while the quorum that
+  sits after says the true price of that time: the judge is a vote of another stake, and a price of a past
+  second is what its readers recorded (15.23). A lie that lasts longer takes a refill an epoch more.
+- The model of restitution has one shard, legs entered at one price, liars one way. An honest account that
+  took a gain at the false price keeps it: the shard's claim of the pot covers it, within the bucket.
+- The numbers are of 40 calm hours; the rent's size is not chosen; the honest flow modelled is the worst
+  (every gain out in its epoch), and what users do is not measured.
+- To build: two numbers in a shard's state and a line in each of the twelve scripts that pay out of a shard,
+  a script for the cap object and its seasons, the pot and its claims (a citation, `KpfTCite`'s, and the
+  quorum's price of a past time): a new library and its review. Not begun: this is the paper and the model.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

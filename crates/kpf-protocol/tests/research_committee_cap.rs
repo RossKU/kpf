@@ -213,3 +213,214 @@ fn the_cap_object_allots_all_or_nothing_and_never_more_than_the_stake() {
         }
     }
 }
+
+// ================================================================================================================
+// Restitution (docs 15.29, the third part): after a false price is judged and its signers slashed, is everybody who
+// did not lie made whole out of the slashed stake, and is the stake enough?
+//
+// The rule on paper. The slashed stake is a pot. A transaction that used the false tick is shown (cited), and the
+// quorum that sits after the slash signs the price of that time on demand, as it signs any price: the difference
+// to it is what the transaction moved wrongly.
+//   - an account stepped at the false price claims of its shard what it paid in beyond the true price, and of the
+//     pot the fee its stepper took;
+//   - a shard claims of the pot what it let out beyond the true price (its bucket bounds it);
+//   - a note written at the false price and not yet paid is spent with nothing paid.
+// The model: one market at the price P, every leg entered at P (so at the true price nobody gains or loses, and
+// "whole" is "holds what it held"); the quorum signs P' above it; the liars are long and leave at P', the honest
+// shorts that P' puts below their maintenance are stepped by the liars.
+
+#[derive(Clone)]
+struct Acct {
+    liar: bool,
+    /// Units: above zero long.
+    units: i64,
+    coins: i64,
+    had: i64,
+    /// What it paid into its shard, and to its stepper, at the false price.
+    paid_in: i64,
+    fee: i64,
+}
+
+struct Lie {
+    honest_whole: bool,
+    shard_whole: bool,
+    pot_left: i64,
+    liars_net: i64,
+    pot_short: i64,
+}
+
+/// A lie and its restitution in one shard. `bucket`: what the shard lets out while the lie lasts (none: all it
+/// holds). `stake`: what the quorum loses.
+fn lie(seed: u64, bucket: Option<i64>, stake_of: impl Fn(i64, i64) -> i64) -> Lie {
+    let mut g = Rng(seed);
+    let p = 10 * KAS;
+    let false_p = p + p / 100 * g.range(2, 60);
+    let (mmr, liq) = (500, 50);
+    let mut accts: Vec<Acct> = (0..g.range(4, 14))
+        .map(|i| {
+            let liar = i < 2;
+            let units = if liar { g.range(5, 60) } else { g.range(1, 40) * if g.range(0, 2) == 0 { 1 } else { -1 } };
+            let worth = units.abs() * p;
+            let coins = worth / 10_000 * g.range(550, 3_000);
+            Acct { liar, units, coins, had: coins, paid_in: 0, fee: 0 }
+        })
+        .collect();
+    let gross: i64 = accts.iter().map(|a| a.units.abs() * p).sum();
+    let held = gross / 10_000 * g.range(800, 2_500);
+    let mut shard = held;
+    let let_out = bucket.map(|b| gross / 10_000 * b);
+    let stake = stake_of(gross, let_out.unwrap_or(0));
+    let d = false_p - p;
+    // The honest shorts that the false price puts below their maintenance are stepped: what they lost at it goes
+    // into the shard, and the fee to whoever steps (a liar).
+    let mut fees = 0;
+    for a in accts.iter_mut().filter(|a| !a.liar && a.units < 0) {
+        let worth = a.units.abs() * false_p;
+        if a.coins - a.units.abs() * d < worth / 10_000 * mmr {
+            a.fee = (worth / 10_000 * liq).min(a.coins);
+            a.paid_in = (a.units.abs() * d).min(a.coins - a.fee);
+            a.coins -= a.fee + a.paid_in;
+            shard += a.paid_in;
+            fees += a.fee;
+        }
+    }
+    // The liars leave at the false price: the shard pays as far as its bucket lets and it holds. What it does not
+    // pay is a note, which is void.
+    let mut out = 0;
+    for a in accts.iter_mut().filter(|a| a.liar) {
+        let pay = (a.units * d).min(let_out.map_or(i64::MAX, |k| k - out)).min(shard).max(0);
+        out += pay;
+        shard -= pay;
+        a.coins += pay;
+    }
+    let liars_took = out + fees;
+    // The slash, and the claims: a shard's of the pot, an account's of its shard and (the fee) of the pot.
+    let mut pot = stake;
+    let asked = out + fees;
+    let from_pot = asked.min(pot);
+    pot -= from_pot;
+    // (Where the pot is short, the shard's claim and the fees are paid at one share.)
+    let share = |x: i64| if asked == 0 { 0 } else { (x as i128 * from_pot as i128 / asked as i128) as i64 };
+    shard += share(out);
+    let mut honest_whole = true;
+    for a in accts.iter_mut().filter(|a| !a.liar) {
+        let back = a.paid_in.min(shard);
+        shard -= back;
+        a.coins += back + share(a.fee);
+        honest_whole &= a.coins >= a.had - 1;
+    }
+    Lie { honest_whole, shard_whole: shard >= held - accts.len() as i64, pot_left: pot, liars_net: liars_took - stake, pot_short: asked - from_pot }
+}
+
+/// With a bucket and a stake of what the buckets let out and the steps' fees, a lie that is judged leaves every
+/// honest account and the shard holding what they held, the pot is enough, and the liars lost more than they took.
+/// With no bucket the same stake is not enough in some worlds, and there those who did not lie are short.
+#[test]
+fn after_a_lie_is_judged_the_slashed_stake_makes_the_honest_whole_where_shards_have_buckets() {
+    // (A bucket of the burst and 24 refills of 3 % and 0.15 %: 6.6 % of the gross; the steps' fees at most the
+    // liquidation rate of the gross at the false price: 0.5 % of 1.6 times the gross.)
+    let stake = |gross: i64, let_out: i64| let_out.max(gross / 10_000 * 660) + gross / 10_000 * 80;
+    let (mut short_worlds, mut took_most) = (0, i64::MIN);
+    for seed in 1..=5_000u64 {
+        let with = lie(seed * 104_729, Some(660), stake);
+        assert!(with.honest_whole && with.shard_whole, "world {seed}: with a bucket everybody who did not lie is whole");
+        assert!(with.pot_short == 0 && with.pot_left >= 0, "world {seed}: the pot is enough");
+        assert!(with.liars_net <= 0, "world {seed}: the liars took no more than they lost");
+        took_most = took_most.max(with.liars_net);
+        let without = lie(seed * 104_729, None, stake);
+        short_worlds += (without.pot_short > 0) as i64;
+        assert_eq!(without.pot_short > 0, !(without.honest_whole && without.shard_whole) || without.liars_net > 0, "world {seed}: with no bucket, a pot that is short leaves somebody short or the liars ahead");
+    }
+    println!("5,000 lies of 2 % to 60 % above the price: with buckets nobody who did not lie is short and the liars' best is {} KAS behind; with no bucket the same stake is short in {short_worlds} worlds", took_most / KAS);
+    assert!(short_worlds > 1_000);
+}
+
+// ================================================================================================================
+// Seasons and a rent (docs 15.29, the fourth part): who gets a bucket where more is asked than there is, and what a
+// stake that leaves does.
+//
+// The rule on paper. A bucket is of a season, as long as a seat's exit takes (24 epochs: a seat that leaves says
+// so a season before, so what a quorum has at stake in the next season is known in this one). A shard asks its
+// bucket of the next season in this one and pays a rent by what the bucket lets out, to the committee's fee pool;
+// a bucket not asked again is free. Nothing is allotted beyond the next season's stake.
+
+struct Seasons {
+    /// What a quorum has at stake this season and the next (known a season before).
+    stake: [i64; 2],
+    allotted: [i64; 2],
+    rent_bps: i64,
+    rent: i64,
+}
+impl Seasons {
+    /// A bucket of the next season: all or nothing, and its rent.
+    fn ask(&mut self, burst: i64, refill: i64) -> bool {
+        let most = burst + LASTS * refill;
+        if burst <= 0 || refill < 0 || self.allotted[1] + most > self.stake[1] {
+            return false;
+        }
+        self.allotted[1] += most;
+        self.rent += most / 10_000 * self.rent_bps;
+        true
+    }
+    /// The season turns: the next is this one, and the one after is said.
+    fn turn(&mut self, stake_after: i64) {
+        self.stake = [self.stake[1], stake_after];
+        self.allotted = [self.allotted[1], 0];
+    }
+}
+
+/// Under stakes that rise and fall a season ahead and shards that ask in any order, what is allotted in a season
+/// is never above what a quorum has at stake in it; whoever asks all of it pays the rent of all of it, and has
+/// none of the season after unless it asks and pays again.
+#[test]
+fn a_bucket_is_of_a_season_and_paid_for_and_never_above_the_seasons_stake() {
+    let mut g = Rng(7);
+    for _ in 0..500 {
+        let mut s = Seasons { stake: [g.range(100, 5_000) * KAS, g.range(100, 5_000) * KAS], allotted: [0, 0], rent_bps: 10, rent: 0 };
+        let mut paid = 0;
+        for season in 0..30 {
+            // (The first to ask in a season asks all there is, every third season: a shard that would keep others out.)
+            if season % 3 == 0 {
+                let all = s.stake[1];
+                assert!(s.ask(all, 0) && !s.ask(KAS, 0), "all of a season is one bucket, and then there is none");
+                paid += all / 10_000 * s.rent_bps;
+            } else {
+                for _ in 0..g.range(0, 12) {
+                    let (b, r) = (g.range(1, 400) * KAS, g.range(0, 10) * KAS);
+                    let before = s.allotted[1];
+                    if s.ask(b, r) {
+                        paid += (b + LASTS * r) / 10_000 * s.rent_bps;
+                    } else {
+                        assert_eq!(s.allotted[1], before);
+                    }
+                }
+            }
+            assert!(s.allotted[0] <= s.stake[0] && s.allotted[1] <= s.stake[1]);
+            assert_eq!(s.rent, paid);
+            s.turn(g.range(100, 5_000) * KAS);
+            assert!(s.allotted[0] <= s.stake[0] && s.allotted[1] == 0, "a season's buckets are within its stake, and the next is free until asked");
+        }
+    }
+}
+
+/// What a jump costs in time (docs 15.29): a shard all one way owes its users the jump of its gross at once; its
+/// bucket pays the burst, and the rest at the refill. With 3 % and 0.15 %: a jump of 5 % is paid in 14 epochs (70
+/// minutes), of 10 % in 47 (four hours); a shard set off pays half the jump, and a jump of 5 % at once.
+#[test]
+fn after_a_jump_a_shard_pays_over_the_epochs_its_bucket_takes() {
+    let gross = 10_000 * KAS;
+    let waits = |jump_bps: i64, one_way: bool| {
+        let (burst, refill) = (gross / 10_000 * 300, gross / 10_000 * 15);
+        let mut s = Shard { gross, one_way: one_way as i64, holds: gross, burst, refill, level: burst, waits: 0 };
+        s.pay(gross / 10_000 * jump_bps / if one_way { 1 } else { 2 });
+        let mut n = 0;
+        while s.waits > 0 {
+            s.epoch();
+            n += 1;
+        }
+        n
+    };
+    let table: Vec<(i64, i64, i64)> = [200, 300, 500, 1_000, 2_000].iter().map(|j| (*j, waits(*j, true), waits(*j, false))).collect();
+    println!("epochs of 300 s until a jump is paid whole (a shard all one way, a shard set off): {table:?}");
+    assert_eq!(table, vec![(200, 0, 0), (300, 0, 0), (500, 14, 0), (1_000, 47, 14), (2_000, 114, 47)]);
+}
