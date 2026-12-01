@@ -520,6 +520,8 @@ This model was written for the position family. It does not yet cover, and is to
   that are disputed (`DESIGN-BILATERAL.md` 11.3; `ARCHITECTURE-CLEARING.md` 15.29, research only).
 
 There is no runbook for either family. Reviews T23 and later are recorded in the design documents' own sections
-and have no file under `docs/audit/`. Corrections not yet read by a reviewer after they were made: Y12 and Y13
-(review T20), the correction of T29-7 (`DESIGN-BILATERAL-STEP2.md` 14).
+and have no file under `docs/audit/`. (Corrected the same day: Y12 and Y13 were read by review T21, and T29-7's correction by T29's third round.)
+
+**This file is of the position family and is kept as it was. The threat model of the whole is
+`THREAT_MODEL-WHOLE.md`, and the runbook `RUNBOOK.md`** (2 December 2026).
 

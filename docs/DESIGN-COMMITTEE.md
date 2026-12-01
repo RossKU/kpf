@@ -504,6 +504,8 @@ account and no longer on a range, and every entry of the pair is to be thought t
 
 ### 8a. Size: what a transaction carries (measured, not built)
 
+**State, 2 December 2026** (this heading's words are of its day): built, now legacy and frozen. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 A fee is paid by the byte (two grams a byte at the relay floor: 0.002 KAS a kilobyte), and a P2SH spend carries its
 whole script. Measured over every transaction the command-line tests build (`KPF_COST_LOG=FILE cargo test -p
 kpf-cli --test committee_cli`):

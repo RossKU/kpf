@@ -853,6 +853,8 @@ of the shard), the band, the committee in the shard's id.
 
 ## 12. A shard held to its requirement all the time (26 November 2026; on paper and in numbers, nothing built)
 
+**State, 2 December 2026** (this heading's words are of its day): built in 13's form. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 What section 6a promises and does not keep: a user of a shard is paid what it is owed whatever the shard's owner
 does. Reviews 37 to 41 are why it does not (section 11, at its end). This section is the form that would, what
 was checked of it in numbers, and what is not known. It replaces nothing yet.
@@ -985,6 +987,8 @@ Order: review of the second model (round 43: section 13, at its head); the scrip
 13); then scripts.
 
 ## 13. The smallest form of section 12, as scripts (26 November 2026; on paper, after review 43)
+
+**State, 2 December 2026** (this heading's words are of its day): on paper, then built at the engine. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 **Review 43** attacked the second model (`tests/auditT1_solvency.rs`, module `second`) and the draft of this
 section:
@@ -1254,6 +1258,8 @@ enter and its applying; the three ways an entry not settled ends a draw. Then th
 with no leg, and `KpfTLegAdd` and the old entry go (stage 6), which closes F68 and gives review 46 what it asked.
 
 ## 14. The rest of the form, whole, on paper (26 November 2026; third writing, after reviews 48 and 49; nothing of it built)
+
+**State, 2 December 2026** (this heading's words are of its day): built (14.10). (`THREAT_MODEL-WHOLE.md` 5.4)
 
 What is built and reviewed: the shard's arithmetic, the note that legs left, a covered account's take, leaving
 and step (section 13, stages 1 to 3; committed). What follows is everything else, as one design, to be reviewed
@@ -2047,6 +2053,8 @@ tests, 169 seconds; with the features 1,295, 894 seconds; none failed. Sizes: `K
 
 ### 15.13 An order as an object: an account offered and taken (`KpfTOffer`; 28 November 2026; built at the engine and the command line, read by no reviewer yet)
 
+**State, 2 December 2026** (this heading's words are of its day): read by T20. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 15.3 left the order as an object to the commands. A hand-over needs two signatures on one transaction: an offer
 to take is a partly signed hand-over (step E5, the first part), which names the taker. An offer **anyone** may
 take cannot be a signature: it is an object.
@@ -2098,6 +2106,8 @@ that changed; the price paid to another key or short of what the note held; `tak
 note written by another script under the id; an offer of an account that owes, or of a shard.
 
 ### 15.14 A board: a bid as an object (`KpfTBid`; 28 November 2026; built at the engine and the command line, read by no reviewer)
+
+**State, 2 December 2026** (this heading's words are of its day): read by T21. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 **What was asked** (28 November 2026): that an order feels as one on a perpetual's board: a price and a size, both
 ways, resting or at once. What 15.13 gives is one side of it: an account for sale, whole. A user that wants in
@@ -2161,6 +2171,8 @@ of a `left` or a price no `fill` can meet; a bid's coins taken by a `fill` that 
 
 ### 15.15 Sizes: legs of one market and one way made one (`KpfTLegMerge`; built at the engine and the command line, read by no reviewer)
 
+**State, 2 December 2026** (this heading's words are of its day): read by T21. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 A user that wants 37 units takes accounts of 20, 10, 5 and 2 (offers of a clearing party's stock) and joins them
 (15.2): four legs of its six, and a bid takes accounts of one leg. 15.3 (N7) said how the count goes back to one.
 
@@ -2212,6 +2224,8 @@ beside `KpfTAddSpot`; not run at the engine either); `acct-token-sold` in a step
 draw's or a call's trace (`KpfTShardRowD`); an answer of a price (it reads a citation at a node: at testnet).
 
 ### 15.16 The board in the tool (no script; built at the command line, 29 November 2026; the loop's reading of a node not run)
+
+**State, 2 December 2026** (this heading's words are of its day): run on a node from live run 19. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 - **`book`**: over a folder of files (the offers and the accounts they are of, the bids) of one shard and one
   market, the two sides by price a unit (15.14's table), with the units and what taking each asks of the user.
@@ -2888,6 +2902,8 @@ One output less in an offer and in a taking. A larger change of `KpfTOffer`; not
 
 ### 15.22 Who meets whom at a copy, and what a user sends (30 November 2026; on paper, a first writing; read by no reviewer; nothing built)
 
+**State, 2 December 2026** (this heading's words are of its day): parts built and read (T23). (`THREAT_MODEL-WHOLE.md` 5.4)
+
 **Why.** Two parties trade and nobody else has a part in it; yet their transaction is refused because of a
 third pair's. The founder's words: with only two parties to it, why do the copies collide so; and would it not
 be cleaner that a user puts on the chain what it wants and an Executor carries it, trying as often as it takes,
@@ -3438,6 +3454,8 @@ account.
 
 ### 15.24a An order's end after its time, and what a loop does not see (30 November 2026; on paper; not built, and why)
 
+**State, 2 December 2026** (this heading's words are of its day): the end not built; `--begin-from` built. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 **An order's end** (15.24's second step, written again with its reviewer's M8). Today an order stands until
 its key takes it off, or, an offer, until its account changes. KOB's orders say a time, after which anyone
 clears one for a tip; until somebody does, it is filled: a soft end. What the same would take here:
@@ -3737,6 +3755,8 @@ that opens and takes two rows at the market (two keys' offers, 9.79 KAS paid in 
 
 ### 15.29 What bounds a quorum that lies: a cap on what shards let out, not on what stands (1 December 2026; research asked by the founder; a model and a conclusion for now, in four parts; no script; read by no reviewer)
 
+**State, 2 December 2026** (this heading's words are of its day): read in part (BIL 10.5). (`THREAT_MODEL-WHOLE.md` 5.4)
+
 **The question.** `DESIGN-COMMITTEE.md` 7: "a quorum that lies takes every pair of its markets; nothing caps
 open interest against the roster's stake". 15.27 left the number to be read by whoever enters, for a sum a
 script holds is an object every shard writes to. Asked again: is there a bound a script can hold, with no
@@ -3860,6 +3880,8 @@ What a shard does not hold waits today as well.
   quorum's price of a past time): a new library and its review. Not begun: this is the paper and the model.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
+
+**State, 2 December 2026** (this heading's words are of its day): built. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 Section 10 asked of each service of `GOAL.md` whether the forms of that day carried it. The form has changed since
 (sections 12 to 15): a covered account holds its user's coins and futures legs, and the other side is a shard's
@@ -4148,6 +4170,8 @@ what it owes less what its legs were entered at is as before; a note that asks o
 
 ### 16.12 Spot as margin under a shard: the whole of it on paper (27 November 2026; nothing built)
 
+**State, 2 December 2026** (this heading's words are of its day): built in steps 1 to 5. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 This replaces 16.5's sketch, and is as review 61 left it (16.13). It is written against the reference KCC-20
 (`vendor/kob/contracts/kcc20/KCC20Ref.sil`) and against how the order book in `vendor/kob` keeps custody of such
 tokens (`contracts/orders/KobAsk.sil`, `KobBid.sil`; its vectors: an ask placed 4,002 bytes, filled 5,534,
@@ -4379,6 +4403,8 @@ A sale stated (the statement holds the account and the bond), applied by its cla
 applied, ended at its life (half the bond to whoever ends it) and not a block before.
 
 ### 16.17 Step 4 on paper: an account that owes (27 November 2026; replaces 16.12 (f); nothing built)
+
+**State, 2 December 2026** (this heading's words are of its day): built (16.19). (`THREAT_MODEL-WHOLE.md` 5.4)
 
 16.12 (f), "the rule of the coins", had the call's step refuse an account that holds tokens and whose coins do
 not pay, until somebody bought the tokens. Building it showed what it rests on: a buyer. A token nobody buys (it
@@ -4695,6 +4721,8 @@ ticket's place; the output that is born said to be under an existing vault's id;
 vault owns; the marked account and a shard in the account's place. The default workspace: 639 tests, none failed.
 
 ## 17. Options under a shard, and the books in a tree (27 November 2026; third writing, on paper; a model in numbers, no script)
+
+**State, 2 December 2026** (this heading's words are of its day): built. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 The goal's first row is that everything a user holds (spot, futures, options) is netted in one account, behind one
 bond, and that margin is asked for the net risk only. Futures and spot are there (sections 13 to 16). Options are
@@ -5225,6 +5253,8 @@ not need the tree; the tree needs traces. Four commits, each with every test of 
 
 ### 17.8b A draw and a call as traces, on four rows (17.8a, 2; on paper, reviewed)
 
+**State, 2 December 2026** (this heading's words are of its day): built, read at the engine (T5). (`THREAT_MODEL-WHOLE.md` 5.4)
+
 Today a draw says 40 bytes (an amount and a price a row), and one script, `KpfTShardEnd`, computes its end over
 the four rows: five points (the end, and a price a row). A call the same (`KpfTCallEnd`), and its object holds
 the four rows' heads and prices (368 bytes). This is what they become, with the rows still four and written
@@ -5295,6 +5325,8 @@ every market moving the owner's way 12.3 of 15.3 at 1 % and 9.1 of 16.0 at 2 % (
 It counts what is held and not the equity, and a row at a time: it bounds a leg, it is not the rule of 12.
 
 ### 17.8c The claims of a called shard, and the row's gate (17.8a, 3; on paper, reviewed)
+
+**State, 2 December 2026** (this heading's words are of its day): built (T6). (`THREAT_MODEL-WHOLE.md` 5.4)
 
 Today a called shard owes one number (what its notes asked and it did not pay), and a claim is paid its amount
 by what the shard holds over what it owes, once no row has a unit, and is spent. Three things are wrong with
@@ -5392,6 +5424,8 @@ the two common paths by about 5 %.
 The checks of each script, as lists to build from, are in `docs/audit/REVIEW-T4-tree.md` ("Third round").
 
 ### 17.8d The tree, in two stages (17.8a, 4; on paper, for review)
+
+**State, 2 December 2026** (this heading's words are of its day): built (T9, T10). (`THREAT_MODEL-WHOLE.md` 5.4)
 
 The model of the tree is `books.rs` (no script reads it yet): the key (60 bytes: the market, the day, what the
 row is of, the strike), the row (the key, its market's scale and price's limit, the net, the gross, what its
@@ -5624,6 +5658,8 @@ Measured: `KpfTRows` 6,086 bytes (review T8 reckoned 2.2 to 2.7 kB), a row put i
 
 ### 17.8e The common paths made lighter (decided 28 November 2026; on paper)
 
+**State, 2 December 2026** (this heading's words are of its day): decided and partly built. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 An operation's transaction carries the whole script of the operation: about half of every transaction is
 script, and the scripts grew with every hole that was closed. What only a called shard needs, and what only
 books of many rows need, stands in the scripts every entry and every leaving pays for. The yardstick is the
@@ -5784,6 +5820,8 @@ and the whole bond is the user's; a take, a split and the token kinds have no 5 
 eight others none begins as an entry that names an object does.
 
 ### 17.8g The day's price, and an ended leg (17.8, 5; second writing, after review T11; on paper)
+
+**State, 2 December 2026** (this heading's words are of its day): built and run. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 17.5 says what holds; this says the objects and the transactions, and what of it is built now. The first
 writing (kept below, with the review's table) let every transaction take the day's note it liked, and a
@@ -5990,6 +6028,8 @@ it is written above.** It is rewritten before any script (not yet done):
 | D9 to D11 | the keeper's fee's order and time; what a library's move strands; what 17.8g drops of 17.5 (the entry's part of the band at the day; a call's trace where no price was written; a leg whose day came before a call) | said in the rewriting |
 
 ### 17.8h The account's side, how it is built (17.8, 6; on paper, for review)
+
+**State, 2 December 2026** (this heading's words are of its day): built. (`THREAT_MODEL-WHOLE.md` 5.4)
 
 17.4 says the rule, and the model has it in numbers (`research_options.rs`: `asked_as`, `lacks`, `due_stepped`).
 This says the row, the head of a statement, the test of each end, and the order. Nothing of it is built.
@@ -6270,6 +6310,8 @@ rate on a worth (17.5); if stage 2 does not read it, it leaves the row in the la
 
 ### 17.8i The option leg in an account, how it is built (17.8h's stage 2; on paper, for review)
 
+**State, 2 December 2026** (this heading's words are of its day): built. (`THREAT_MODEL-WHOLE.md` 5.4)
+
 17.2 to 17.5 say what an option leg is and what holds; 17.8h has the row and the ends for futures and tokens,
 with the options' numbers at nothing. This says what an option leg adds to a row, what each end does with it,
 and what changes of 17.8h now that a step is by what is asked (review T13, W3). Nothing of it is built. An
@@ -6491,6 +6533,8 @@ reached: prices stated the tolerance off with options (W4), a hand-over or a joi
 legs, the end of a sale (15) at the engine, block weights, and O9, which stands as review T14 left it.
 
 ### 17.8j The seventh step, whole: the dated rows, an option's entry, its leaving, its day, a call (on paper, for review; nothing of it built)
+
+**State, 2 December 2026** (this heading's words are of its day): built (T19). (`THREAT_MODEL-WHOLE.md` 5.4)
 
 **Where it starts.** An account knows an option leg whole (17.8i, reviews T14 and T15): its row, the ends, a
 step. Nothing lets one in: `KpfTCRow` says the leg an entry says is wrong where it is an option; the shard's
@@ -7508,7 +7552,8 @@ other ended option leg's day is **a lateness old**: a call that lands after is o
 (a statement lands within a lateness of its time, or anyone ends it), so that those legs are ended under it too
 and none is left to a step, which an account that is owed refuses (Y2). Before that the leg waits: a lateness at
 the most, and for nothing that is another's to do (Y9, Y13). Under a call, while another ended leg is left, a leg
-that lost takes no coin (Y3). **Not read by a reviewer**: with 15.14's.
+that lost takes no coin (Y3). **Not read by a reviewer**: with 15.14's. (Read since by review T21, with 15.14:
+`docs/audit/REVIEW-T21-board.md`; said 2 December 2026.)
 
 ### 17.9 Of the form that is built: a leg entered, and a call (F116, high: closed at the call's step; L1 and L4 open)
 
