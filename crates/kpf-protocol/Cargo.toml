@@ -323,3 +323,8 @@ path = "tests/research_round4.rs"
 name = "two_step1"
 path = "tests/two_step1.rs"
 required-features = ["two"]
+
+[[test]]
+name = "auditT28_two"
+path = "tests/auditT28_two.rs"
+required-features = ["two"]

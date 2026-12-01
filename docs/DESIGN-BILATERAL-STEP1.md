@@ -560,3 +560,26 @@ read by `two.rs`); the builders do not verify at the engine themselves (the test
 engine, the `two-*` commands take `--node` and `--submit` on testnet-10, with a library of the 80 that a build
 with the feature writes. The default library stays the 75. Not the mainnet.
 
+## 12. Read at the engine (review T28; 2 December 2026; one reviewer; its ten tests in `auditT28_two.rs`)
+
+**Nothing critical, high or medium in the five scripts.** Every way it tried to take or to lock coins against
+this paper was refused, and the model took and refused what the engine did: 2,000 random matches (1,883 run:
+292 taken, 1,591 refused by both; forged orders with every range off by one, units above what is left, prices
+outside each limit, templates past their bounds, self-matches), 300 additions, 300 ends, 1,000 parts of one
+unit (margin, tip and surplus kept to the sompi; a sender's choice of units moves nothing from an owner). No
+script of the 75 reads tag 26 or 183 bytes; the feature's gate is real. Its verdict: step 1 may go to
+testnet-10 with no script changed.
+
+| | | What was found | To do |
+|---|---|---|---|
+| T28-1 | medium | the test `two_forms_apart` proves nothing: every other argument is zero, so each script fails at its first line before it reads the account (it "refuses" `KpfTAdd2` shown the right account too). The protection holds by reading the compiler; a later script that took 183 bytes would not be caught | the test given real arguments and one script that is to pass; **before step 2** |
+| T28-2 | low | "not of the whole" is tested with bytes no signature check takes: the checks are sound (the reviewer's test with real signatures of the other kinds) | valid signatures of other kinds in the tests |
+| T28-3 | low | units above what an order has left are refused in the tests by another line; the line itself works (the reviewer's test) | the short given a surplus in that test |
+| T28-4 | low | only the long's `keep` is varied | the mirror |
+| T28-5 | low | the match reads a template's numbers by place and not its push bytes: a template with a wrong push is matched where the tool refuses it. Only owners that hashed such bytes meet so | said here: a template's form is the tool's; a script of step 2 does not trust a fixed part's push bytes |
+| T28-6 | low | `two-close` pays what the two say and gives what is left of the account to whoever funds | refused unless the two parts are all the account holds: **with the change that opens `--submit`** |
+| T28-7 | low | `docs/spec/forms.md` has no order of tag 26 and no layout of 183; no `docs/spec/scripts/KpfTMatch2.md` | to be written |
+
+Not checked by it: storage mass beyond what the tests print; an Executor or an index on a registry that holds
+objects of tag 26; a node.
+
