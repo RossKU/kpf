@@ -1,0 +1,192 @@
+# Two users in one account as the main path (on paper; 2 December 2026)
+
+Status: a design on paper and two models (`crates/kpf-protocol/tests/research_bilateral.rs`). No script, no
+command. Read by no reviewer yet. It follows the founder's words of 2 December 2026:
+
+- "The base is two who each post margin; a shard is brought in where there is nobody on the other side. About
+  nine to one."
+- "A side is replaced, shard or no shard: that is a must."
+- "What a winner is not paid: a guarantee bought of a shard looked clean. For 100 %, so many percent."
+- "Positions are tidied in stages where there is a sort."
+
+## 0. What stands today, and why this is written
+
+Since 25 and 26 November every account is a **covered** account: its user's coins and legs on one side, a
+shard's books on the other (`ARCHITECTURE-CLEARING.md` 11 to 15). The form of two users (a **two-party**
+account: two keys, two margins, a moving part of 138 bytes) is in the model and in the statements of kinds 1 to
+4, and nothing opens one: "an account that no shard covers has no opening" (6b). The board (`KpfTOffer*`,
+`KpfTBid*`, `KpfTMeet`, `KpfTHit`, `KpfTMeetPart`) takes a covered account of one leg only. What the founder
+describes is the position family's shape (orders matched between two users; an Executor takes a side where
+nobody does), which left the library on 29 November and is frozen.
+
+So the ratio built is ten shards to nothing, and the one meant is one to nine. What follows makes the
+two-party account the form an order becomes, and gives a shard two smaller roles: the taker where nobody is
+there, and the seller of a cover.
+
+## 1. Why two forms, and what each is for
+
+| | Two-party account | Covered account (a shard on the other side) |
+|---|---|---|
+| Who must exist | two users of opposite views | somebody with capital that takes every user |
+| Coins held for a matched pair | the two margins | the two margins and the shard's requirement (6.26 % of a side where set off) |
+| A loss beyond a margin | the winner is not paid it (section 4) | the shard pays first |
+| A third signature | none | the owner's, at every entry |
+| One user's legs with many others, counted together | no: an account is of two | yes: that is what a shard's books are |
+| Whoever has a privilege | nobody | the owner (reviews 37 to 41: an owner with accounts of its own) |
+
+A market that asks nobody's capital but its users' begins with two users. A shard is then what it is good at:
+one party that carries what does not match, netted in its books, and that sells what a two-party account
+lacks. Which share each takes is the market's to find; nothing here fixes it.
+
+## 2. The life of a two-party account
+
+Road taken (after an inventory of both bodies of code, 2 December): the two-party account is completed inside
+the account family, and the position family's logic is carried over as new scripts that take 138 bytes and pay
+at the account family's places (`-4*j`). Not: un-freezing the position family (two legs, whole liquidation, no
+option, answers of 9 to 13 kB, F41 open, the other family's places).
+
+| Step | What exists | What is to be written | Who signs |
+|---|---|---|---|
+| An order | the position family's `KpfTPlace` (a pattern) | an order object: a way, units, a price, the margin it brings, the least margin it asks of the other side, an end (GTD, KOB's soft end), a least fill | its user |
+| Two orders that cross become an account | `KpfTMatch` (a pattern: nobody signs, one transaction) | the match into a two-party account; a part of an order stays | nobody; whoever sends is paid a tip |
+| An order met by nobody | `exec-run --do take` (a pattern) | a shard's owner takes it into a covered account (section 5), or a maker's order does | the taker |
+| Margin added | `KpfTAddC` (covered) | the same for 138 bytes; it also cures a step that is stated | whoever adds |
+| A gain taken out | kind 2 and its answers (in the library; engine only) | a run on a node | the side |
+| Closed by both | `KpfTBoth` (a pattern) | the same for an account of several legs | both |
+| Closed alone | kind 4, a leg at a time | the end of an account whose last leg left | the side |
+| **A side replaced** | `KpfTNovate`, `KpfTReplace`, `KpfTLeave` (patterns); `KpfTPass` (covered) | section 3 | the one that leaves, or nobody |
+| Stepped | kind 3 (in the library; engine only) | the cure above | anyone |
+| Tidied | `merged`, `folded`, `novated` (patterns) | section 6 | nobody |
+
+Known holes of the two-party form that this must close before a node: a statement that stands keeps every
+other change off the account (M1: the account's time, which solved it for a covered account, is to be given to
+138 bytes); an account of no leg has no end; F58; F102; an option leg has no last day.
+
+## 3. A side is replaced: a must, in both forms
+
+An account is of two, and a user leaves without asking the other. Three cases, one rule:
+
+- **A user's side of a two-party account** goes to whoever takes it (an order that closes is met by an order
+  that opens: one transaction closes one and puts the newcomer in its place, as `KpfTReplace` did). The one
+  that stays is asked nothing and is no worse: the newcomer brings at least the margin the stayer's order asked
+  ("the least margin of the other side"), and the leaver is paid or pays the difference to the price.
+- **A user's side of a covered account**: as today (a hand-over, an offer taken).
+- **A shard's side** goes to a user: the owner that took an order because nobody was there offers its side on
+  the board, and whoever takes it makes the account a two-party one (the shard's row is reduced in the same
+  transaction; the newcomer posts its margin). This is what keeps a shard at one part in ten: it holds a side
+  until somebody comes. The other way (a user's counterparty leaves and nobody takes its side) a shard's owner
+  may take it.
+
+So the board has one kind of thing on it, "a side of an account, for a price", whoever holds the other side;
+an order says what other sides it accepts (section 5).
+
+## 4. What a winner is not paid
+
+In a two-party account what a side is due is held within the pot: `due = clamp(margin + gain, 0, pot)`. A
+price that passes the loser's margin between two visits leaves the winner short of the rest. Three means, each
+doing something else.
+
+**(a) The stop's depth.** A side is stepped when its margin is down to what the terms leave. The runs' terms
+(5 % and 0.5 %) step a side once it lost about 18 % of its margin, with 4.5 % of the worth left; terms for a
+hundred times step at 50 % lost with 0.5 % left. A shallower stop is the founder's "only as shallow as 20 %".
+The model (20,000 accounts a row; the price walks as the feed did until a jump at a time nobody chose):
+
+| terms | a jump of 2 % | of 5 % | of 10 % | accounts still open at the jump |
+|---|---|---|---|---|
+| 18 times, stepped at 18 % lost | nobody short | short on 14 % of the accounts, 0.03 % of the worth at the mean | all short, 4.5 % | 10 % |
+| 50 times, stepped at 20 % lost | short on 41 %, 0.07 % | all short, 3 % | all short, 8 % | 2.5 % |
+| 100 times, stepped at 50 % lost | all short, 1 % | 4 % | 9 % | 3.3 % |
+| 100 times, stepped at 20 % lost | all short, 1 % | 4 % | 9 % | 1.1 % |
+
+What the depth buys is against a walk, not against a jump: a jump leaves the winner short by the jump less the
+loser's margin, whatever the stop. What a shallow stop changes is how many accounts are still open (at a
+hundred times one in a hundred lasts a day): a market of small lots at a high leverage is a market of short
+lives, which is what its users come for.
+
+**(b) The bound said.** A two-party account is a contract that pays no more than the other side's margin.
+That is read before entering (an order says the least margin it asks of the other side; the board shows what a
+side's counterparty holds), and it is what a user of small lots at a high leverage buys: the most it loses is
+what it put in, and nothing is asked after. No rule changes; the tool says it.
+
+**(c) A cover bought of a shard** (the founder's choice of the day). A side that wants what (b) cuts buys a
+cover: where its account ends with the other side's margin short, the cover pays the rest, up to its cap.
+
+- **A cover is a ticket.** A shard's owner writes tickets in one transaction of its own (so many, each of a
+  cap, of a market and a season), and the shard's books count the caps written: its requirement is asked on
+  them. Tickets are offered on the board for a premium. A user's account takes a ticket when it is opened or
+  later (the ticket names the account's side); no transaction of a user touches the shard. A ticket is shown
+  to the shard only where it pays: **the bond is touched at a default and at nothing else**, which is the row
+  of the goal that was never had ("one bond behind many accounts, touched only at its default"), and the count
+  that research B1 could not have without an object every account touches is had by writing the tickets
+  beforehand.
+- **What it pays**, in the model, of the worth of the account, at one jump:
+
+| terms | a jump of | the winner is short | a cover capped at 1 % pays | at 2 % | at 5 % |
+|---|---|---|---|---|---|
+| 100 times | 2 % | 1 % | 0.91 to 0.97 % | all | all |
+| 100 times | 5 % | 4 % | 1 % | 2 % | all |
+| 100 times | 10 % | 9 % | 1 % | 2 % | 5 % |
+| 18 times | 10 % | 4.5 % | 1 % | 2 % | 4.47 % |
+
+  So "100 %" is a cap as large as the jump one wants to be whole through, less the other side's margin; and
+  its fair premium a season is how often such a jump comes in a season times what the ticket pays. The feed's
+  log (40 hours) has no jump: the premium is a seller's number, and the board is where it is found.
+- **What a shard holds for tickets.** The tickets of one way pay together at a jump that way, and those of
+  the other way do not: the requirement is on the larger of the two ways' caps. Against carrying the legs
+  themselves it has no inventory to hedge and signs no entry: less capital and less work, which is what would
+  have more parties open one.
+- **A lie of the committee** makes a false shortfall and has tickets paid: that is coins out of a shard, and
+  15.29's bucket bounds it as it bounds every other. In the two-party account itself a false price moves coins
+  only between the two: whoever signs it must be one of them, and takes the other's margin at the most.
+
+Not known: what a shard is asked a ticket (the rate on the caps; a model with jumps that come together across
+markets, which every market quoted in KAS has); a ticket whose account was handed on (it follows the side, or
+ends); who writes the true price a ticket's payment is held to (a statement, disputed as any).
+
+## 5. One board
+
+An order says a way, units, a price, the margin it brings, and what it accepts on the other side:
+
+- a user's order (a two-party account is made), with the least margin asked of it;
+- a shard's side (a covered account), of shards whose terms pass what the order says (the maintenance rate and
+  the tolerance at the least; a holding fee at the most; the committee);
+- with a ticket or without.
+
+A market order takes the rows it accepts best first, one transaction a row, as 15.28. Where nothing it accepts
+stands, it rests, or it is refused: the user's choice.
+
+## 6. Positions made few by a sort
+
+A user that trades often has many accounts with many others. Three rules, each a transaction nobody signs
+(whoever sends is paid a tip), applied in rounds after sorting by the two users:
+
+1. the accounts of the same two users, the same market and way, are one (the entry the mean of the entries,
+   rounded against whoever asked nothing);
+2. the two ways between two users leave the difference, and the entries' difference is paid;
+3. a user that is long with one and short with another goes out of the middle for the units both have: the two
+   that stay face each other, and the one between settles the difference of the two entries.
+
+In the model (300 books of 20 to 200 positions among three to eight users) two rounds at the most leave every
+user on one side only and a position a pair of a long user and a short one (15 at the most, of 200), and after
+every round every user has the units it had and is worth what it was at every price. A square of four (two
+long, two short, all facing) stays: taking it out would have two users face who did not.
+
+What the model does not have: margins. Rule 3 gives a stayer another counterparty: it is the replacement of
+section 3, and holds what that holds (the newcomer's margin at least what the stayer asked). This is where
+the position family's high findings were (F15, F16, F18: a pot of several legs divided with nobody signing) and
+where F41 is still open: rules 1 to 3 are for accounts of one leg first.
+
+## 7. What is cut, and the order
+
+Cut from the first writing: an account of several legs matched or replaced by nobody's signature (one leg
+first; several legs by both signatures); a ticket that pays into an account still open; tickets across
+markets.
+
+Order, each read by a reviewer before the next: (1) this paper; (2) the order object and the match into a
+two-party account of one leg, margin added, closed by both, at the engine; (3) a side replaced, both forms,
+and the board over both; (4) M1, the cure, the end of an account of no leg; (5) the three rules of section 6
+for one leg; (6) the ticket; (7) a node.
+
+The bytes of 138 and 171 mean different things at the same places (121 and 130: two asks, or a count and a
+time). Every script that is to take both says which it reads by the length it is shown, and the reviewer of
+each step is asked that first.
