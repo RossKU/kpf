@@ -3153,7 +3153,8 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   last tick and at its reading (a test: it is the statement its user would have given by hand; a feed whose
   last tick is eight seconds old states nothing). The score counted on by a clock between two askings ten
   seconds apart was off by more than 20 DAA at one asking in ten (it goes seven to twelve a second): a tick of
-  two seconds is listened to, not counted.
+  two seconds is listened to, not counted. On a node (`docs/LIVE-32.md`): a leaving stated at the feed's last
+  tick was accepted in 4.1 s and applied by the loop on the same log in 7.2 s.
 - **A tick of 100 DAA does not fit a lateness of 100**: a statement lands within its lateness of its time, and
   the last tick is fifty DAA old at the middle and a hundred at the most before the statement is built: half
   of them would land late. So a tick is a fifth to a half of the lateness (20 to 50 DAA: a reading takes 0.2 s

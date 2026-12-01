@@ -80,5 +80,11 @@ beyond 17.304 KAS a unit is taken (3 %)", two rows, two transactions, 9.79 KAS p
 after the review: `registry-sync --begin-from` (50 MB of ids asked of the node for three hours of chain, and the
 folders to begin from are a day old) and a command whose try sent something and was then refused.
 
+On 2 December 2026, with the release build of `2081ee4` and the feed reading by ticks of 20 DAA (`tools/feed
+--tick 20`, listening to `kpf daa --follow`): a leaving stated with `--tick-log` and no `--t0`, no `--prices`
+("the feed's tick 637662820: the statement is of that time, at 16.32112771 KAS"), accepted in 4.1 s; the loop
+(`exec-accounts --do settle --price-log` on the same log) applied it once its dispute period was over, 7.2 s.
+The note it wrote is not applied here.
+
 Left on the chain after it: the bidder's account of one unit, offered at 16.99; the user's bids, which hold the
 accounts they were handed. The funder holds 1,325 KAS.
