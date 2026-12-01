@@ -723,3 +723,37 @@ commands (`acmds`' reader, tested there). `two-watch --do dispute` and `--do ans
 `two-dispute` and `two-answer`, which are run directly). `two-cosign` against a node (the test uses
 `--inputs-unchecked`). The static analysis' own count of places (the compiler says only when a script is past
 244). Several legs (2b).
+
+## 12. Read at the engine (review T29; 2 December 2026; one reviewer; its twelve tests in `auditT29_two.rs`)
+
+**Verdict: not to the testnet as a path for users before T29-1 is corrected and T29-2 decided.** The model and
+the engine agreed on every case run: 2,025 random cases of the reviewer's own generator (966 statements, 550
+ends of which 158 right to the sompi, 60 prices answered at the edges of the tolerance and of the limit, 329
+hand-overs, 120 folds), and the fold of U4 over 1,657 ends in the model (the pot kept to the sompi; a due moves
+to the other side only below 0.1 KAS).
+
+| | | What goes wrong | To do |
+|---|---|---|---|
+| **T29-1** | **high** | **The bond is the pot's, and anyone adds to a side with no bound.** B adds 900 KAS to its OWN margin (the coins stay B's). A's close alone and A's dispute of anything B states then ask 94 KAS where they asked 4. B states a false close alone that pays the whole 940 to itself; a dispute posting 4 is refused; where nobody posts 94 within the period it is applied: A gets nothing of its 20 and B its bond back. Without the theft, an A that does not hold a tenth of the swollen pot neither closes, takes nor disputes | The bond is of **twice the lesser of the two margins**, not of the pot (`KpfTChange2`, the model): what a side pays to dispute or to state is the rate of its own margin at the most |
+| **T29-2** | medium | The builder's hazard, measured: two additions of 0.2 KAS to oneself a lateness win the race against a signed hand-over every round (five latenesses: ten additions, 0.0568 KAS of fees, 2 KAS parked; about 98 KAS a day at a lateness of 100 DAA). **The hold has no end.** S5's reason ("whoever holds an account busy pays its two users") is false of an addition to one's own margin | **A hand-over is not held to the time additions move** (the reviewer's option c): the one that leaves and the newcomer land it in the lateness after an addition, in which nothing more is added. Not (b): an addition that moves no time is repeated without end, against statements too |
+| T29-3 | medium | Seven checks no test of `two_step2` would miss: an end's `skip` and `count` (`KpfTStepEnd2` 211, 215; `KpfTStepLiq2` 215, 216: the first alone refuses a take that drops its leg, whose row is answered right), the length of the entries and the output's value at a statement (`KpfTChange2` 186-187, 226: without them an account locked, or coins taken when stating), the form (132-133) | The reviewer's tests cover them, but the counts of inputs and outputs (by reading): a test with two accounts of one id in one transaction |
+| T29-4 | medium | The tool checks `--price` against nothing. `two-watch --do dispute` with a typo disputes a right statement and loses the dispute's bond; `two-take`, `two-leave`, `two-liq` with a typo are answered wrong: the bond lost and the side's time written for two lives | A price beyond the tolerance of the last tick or of the statement's own is refused unless forced; `--do dispute` asks the tick's log |
+| T29-5 | low | Nothing holds the one that leaves to the price agreed: a partly signed hand-over that pays it nothing is signed unless it reads the outputs | `two-cosign --price`, refused below |
+| T29-6 | low, as designed | A false statement nobody disputes takes all the margin of the side that does not watch, in each kind. A take whose first entry has flag 0 writes ANY state under the registry (an order placed through an anchor so written; an account with B's key replaced by C's, closed by A and C). A take with a first flag of 1 is always wrong at its end | A take's first flag of 1 refused when stated. Asked of the builder beyond the review: **a take's first entry held, when stated, to the account itself with the taker's margin less the amount and its time**, so that an undisputed false take lies of its amount alone |
+
+**Found sound**: the time a side written when stated and kept through a settle, a wrong answer, a lapse, a late
+end, a dismissal, two right answers; a statement with the time not written, lower, or in the other side's
+place refused; outputs that move the other side's time, the time at will or the stater's own answered wrong; a
+side that steps itself refused; a wrong step comes back with the stepper's time written and half its bond to
+whoever answered; a statement of one kind shown as another refused by each generic script; wrong objects in
+the account's place; a hand-over with an output changed after both signed; no line a twin dropped refuses an
+attack the twin takes.
+
+**The longest hold within the bound**: a right take of 0.1 KAS of one's own surplus, landed at the end of its
+lateness, holds the other side's close 150 DAA of every 400 (a life is 200), for fees. Without a bound: the
+hand-over (T29-2), every exit of a side without the coins of the bond (T29-1), any statement under a silent
+committee (decision 4).
+
+Not checked: a node; the commands were read, not run; whether T29-1 is true of the forms of 138 and 171 bytes
+of the default 75.
+

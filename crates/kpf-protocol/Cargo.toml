@@ -341,3 +341,8 @@ required-features = ["two"]
 name = "two_step2"
 path = "tests/two_step2.rs"
 required-features = ["two"]
+
+[[test]]
+name = "auditT29_two"
+path = "tests/auditT29_two.rs"
+required-features = ["two"]
