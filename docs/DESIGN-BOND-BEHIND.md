@@ -1,0 +1,446 @@
+# One bond behind many accounts: a claim that matures, sold to whoever fronts it (on paper; a model)
+
+Status: written after the decisions of 3 December 2026 (`DESIGN-WHOLE.md`, "Decided"), to answer the founder's
+question of that day: "'One bond behind many positions': what of it? Isn't the form where a lie takes everything,
+together with a logic of RESTITUTION, the more efficient one?", in the frame the founder then stated whole:
+"Keep one-to-one. A shard may be used. THE MARGIN IS BEHIND, and a party can hold separate legs with SEVERAL
+people. The trade-offs are judged one by one." Nothing of scripts is built by it. Read by no reviewer. Its model is
+`crates/kpf-protocol/tests/research_bond_behind.rs` (standard library alone; nine tests, all pass: `rustc
+--edition 2021 --test -O FILE -o OUT.exe`, then `OUT.exe --nocapture`); it copies `research_whole.rs`'s feed and
+flow and reproduces its numbers to the digit (its first test), and uses the allowance as decided (5 % at once, 2 %
+an hour), not that model's 10 %.
+
+**The answer first.**
+- **Restitution as such is not the efficient form.** A lie that takes everything leaves nothing to take back (a
+  stranger's bond of 0.2 KAS, X13, X15), and the evidence that a price was false PERISHES: a price of a time can be
+  attested only while its epoch table stands, two epochs at the most (`contracts/committee/KpfEpochTable.sil` 18,
+  74, 112-117), and a citation reads a block for about twelve hours (`KpfTCite.sil` 3-8; `RESEARCH-UNIFIED-MARGIN.md`
+  40-42). So "a long window in which a watch that sleeps for hours disputes at leisure" does not hold as the idea was
+  put (1.3): a window helps only if the claim's own price is KEPT on chain.
+- **In this shape it is**: every coin a reserve pays is first a CLAIM (a note of the rest with two fields more) that
+  is paid only after a day AND once the committee's price of its own time is kept on chain and agrees with it; a
+  winner that wants coins at once sells the claim, in one transaction, to a fronter that checked it. Then the capital
+  stays behind (one reserve at its requirement); a false price is never paid, with no watch at all; a lying quorum's
+  payouts are voided where its verdict comes within the day; a winner is paid at once for about 0.05 to 0.1 % and
+  some 0.03 KAS (3).
+- **It is cheaper where the allowance is worst, and only there.** At a jump of 10 % on a book 70 % one way, fronting
+  of 2,800 KAS beside the reserve's 2,132 pays every winner at once; the allowance would need 42,800 for that, and with
+  the same 4,932 in its reserve still pays the last winner after 26 hours. On an ordinary bad day the two cost about
+  the same; where users hold a day the allowance is cheaper (3.2).
+- **The founder's frame is sound and is mostly the covered form read by side** (4b): each side of a one-to-one
+  account is in the box or behind; "behind" is a reserve under the party's own books, which is what a shard's owner
+  has. As built a one-way party pays 8.63 % behind where the box asks 5.5 %; with the gross's rate on the part set
+  off alone (S1 still holds, asserted) it is 5.5 %, and a hedged pair in one market 6.26 % against 11.
+- **The goal's first item comes back to a degree** (5), not as `GOAL.md` 47 wrote it ("touched only at its
+  default"): one reserve behind many accounts, bounded and prompt, at the price of a fronter's coins for a day and a
+  committee signature for each payment.
+
+## 0. What this rests on
+
+Three things were not had together (`DESIGN-WHOLE.md` Part 3, 326-362): (i) behind, (ii) bounded, (iii) prompt.
+The allowance chose (i) and (ii) and gave (iii) up on bad days: at the requirement, a shard all one way on the
+path's worst day makes 87 % of epochs wait, up to 21.2 h, at twice 39 %, 4.4 h (the model; Z9's 4.4 h reproduced). The
+trilemma is of the SHARD's clock: whatever can leave the shard at once for an honest winner can leave at once for a
+lie (3.3, 415-422). Nothing says the WINNER's clock must be the shard's. The founder's own first direction was this:
+"A user leaves at once by `assign`: it signs its side over to an executor, which pays the user in the same
+transaction ... a missing quorum is the executor's problem, not the user's" (`DESIGN-COMMITTEE.md` 161-163), with
+Executors ten or more, competing, their terms public.
+
+## 1. The window
+
+### 1.1 What matures late
+
+| Option | Cost | What it leaves |
+|---|---|---|
+| every payment out of a shard to a key: a leaving's and a mark's gain, an ended option's gain, a note of the rest, a call's share, a draw | every winner waits W or sells | the account's own coins (a take; the coins of a leaving of every leg) leave at once |
+| that, and the account's own coins too | every exit waits W or sells, for coins the shard never fronted | nothing more by no payer (K8) for leavings |
+| only payments above a share of the shard | a lie split into small claims passes | |
+
+CHOSEN HERE: **every coin a shard pays, the owner's draw among them, and not the account's own coins**, because the
+shard's coins are what is behind and what a lie reaches through a payer (15.29: every payout spends the shard), while
+a user's own margin is its own and holding it a day would make every exit wait for nothing the shard fronted.
+
+**How, in the scripts' terms.** Today a payer applies the note to the books and pays at once, writing a note of the
+rest only where the shard is short (`KpfTLeft.sil` 198-235; `KpfTRest.sil` 109-135). Under the window every payer
+applies the books at once (the leg leaves its row, so the requirement never counts a leg that left) and writes the
+WHOLE ask as a note of the rest; only `KpfTRest` (and `KpfTCallPay` under a call) pays, once the note matured. The
+note of the rest (`i9(7) + key + amount + three numbers`, `KpfTRest.sil` 101) takes two fields more: **`matures`**
+(a DAA) and **`priced`** (the hash of the committee, market, time t0, price and legs it was paid on). The payer
+checks maturity as scripts already check age: an input that landed at or after it (`OpTxInputDaaScore(f) >= ...`,
+`KpfTAdd2.sil` 102), some 25 bytes. So the maturity is one field checked by ONE script; the eleven payers of 1.2 to
+12.6 kB lose their payment output and gain the two fields: about nothing.
+
+### 1.2 From when, and how long
+
+From the claim's writing (the note applied), not the statement's t0: the books and the claim are written in one
+transaction. What each length bounds:
+
+| W | A price lie, found by a citation (1.3) | A lying quorum (verdict at 13 h at the earliest, no latest: LIMITS 2.3) | A fronter's time cost at 30 % a year |
+|---|---|---|---|
+| 1 h | nothing more than a watch of two periods: evidence perishes in two epochs | its claims of the first 12 h are paid | 0.003 % |
+| 6 h | the same | the first 7 h | 0.02 % |
+| 13 h | the same; beyond the citation's twelve hours unless kept | none where the charge came in the lie's first minutes | 0.045 % |
+| 24 h | the same | none where the verdict comes within a day of each claim (a charge up to 11 h late) | 0.08 % |
+| none bounds | | a verdict delayed by contests (each change of lead a round of 12 h: LIMITS 2.3) | |
+
+CHOSEN HERE: **W of a day (864,000 DAA), a library least that a shard may lengthen**, because it is the only one of
+the four that outlasts an uncontested verdict with room to charge it, costs a fronter under a tenth of a percent, and
+is the same day as Q of "no price since S" (decision 6), one number for the founder.
+
+### 1.3 What perishes: why a sleeping watch is not enough
+
+A price lie is found only by the committee's note of the statement's own t0 (K2): the note is written while the
+epoch table that serves t0 stands (`attest`: `from <= t0 < until`; `retire`, anyone's, a window after `until`), so
+within two epochs; a citation of it reads its block within the finality depth, about twelve hours; past that only an
+object written from it stays (`KpfTDay.sil` 3-19; `ARCHITECTURE-CLEARING.md` 5959-5960). W lengthens neither.
+
+| A liar that probes a watch down once a day (shard 2,132 KAS; net a day, KAS) | 5 min | 10 min | 19 min | 30 min | 1 h | 6 h |
+|---|---|---|---|---|---|---|
+| (A) the hardened rules and the allowance as decided | -4 | +41 | +47 | +55 | +77 | +290 |
+| (Bo) the window, a price found by citation (no rate / the rate at maturity, ten days) | -69 | -69 | -69 | +2,063 / +2,046 | the same | the same |
+| (Bk) the window, the price kept before payment | the shard loses nothing at any gap | | | | | |
+
+(`evidence_perishes_...`.) With the citation the window lengthens the gap a watch may have from about two minutes to
+about nineteen (two epochs, the probe's and the lie's), and a gap beyond it lets an unprovable claim through that
+takes everything, or drains at the rate's pace for days: **worse than the allowance**. Only a kept price makes the
+watch unnecessary.
+
+### 1.4 What disputes a claim, and what "undo" means
+
+| | Option | For | Against |
+|---|---|---|---|
+| (o) | optimistic: paid at maturity unless voided by a citation of its t0 | no signature where nobody doubts | a watch must have a note written within two epochs (1.3) |
+| (k) | **kept**: paid only once the committee's price of its t0 is kept (a 32-byte object written from a citation, as `KpfTDay`) and within the tolerance of its price | no watch for any price lie; the holder does it, who wants to be paid | the committee signs at every payment (it signs when asked, not as a feed: `ARCHITECTURE-CLEARING.md` 5961; and a citation answers a dispute, never rides in a statement: the founder's word of 25 November); a note and a citation, some 11 kB and 0.02 KAS a claim time, shared by claims of one time |
+| (o)+(k) | optimistic, with a flagged claim paid only once kept | signatures only where flagged | the holder must then answer a flag within twelve hours: a watch of its own |
+
+CHOSEN HERE: **(k)**, because it is the only form in which a lie of a price takes nothing with nobody watching,
+which is what "safe to fund by somebody who does not watch every second" asked (HARDENING 2), and because its cost
+falls on the payment that needs it. The holder's tool asks for the note when it states (it is online then) and keeps
+the price at any time within twelve hours; a fronter that buys does it in its stead. **The payer also caps** a claim
+at what its futures legs gained at the kept price (`KpfTMarkNote`'s arithmetic, some 150 bytes), so a sum stated
+wrong pays no more than the price allows.
+
+**Undo.** A claim whose kept price shows its price beyond the tolerance is VOIDED by anyone (`KpfTClaimVoid`):
+nothing is paid, `owed` falls by its amount, the least bond it holds goes half to whoever voids and half to the
+shard. **The account is not undone**: it stays as the false statement left it (the leg left the books at its entry,
+`KpfTLeft.sil` 145-157). The liar loses its whole claim, the true part with the false, and its bond; the shard keeps
+coins it owed the liar honestly, which is the restitution. An honest user never meets this: its tool states within
+the tolerance of the feed.
+
+### 1.5 The hardening's rules beside it
+
+| Rule (HARDENING, as reviewed) | Under the claim |
+|---|---|
+| (c) who states; decision 5 | stays |
+| (b) outputs held when stated, the twin `KpfTChangeC` | stays: a leg nobody entered (H3) is a lie of the account, not of a price; the twin also writes t0 and the price into the note |
+| (a) a bond of a fifth of T | **not needed on a payment**: a false price is never paid; the least bond (0.2 KAS) against noise |
+| (e) 600 DAA; Z2 the grid | stay; the grid matters more: a claim's t0 must be a time members sign |
+| b4, the lapse by kind | stays for the account's own statements |
+| (d) the allowance at payment | **moves to maturity**, in the one script that pays (6) |
+
+### 1.6 What a window does not help
+
+What leaves by no payer (H4, K8, CS12): a take of the user's own coins at a false price, a token out, a loser's loss
+understated; each bounded by the liar's own coins and caught, as now, by a watch within 600 DAA. Users stepped at a
+false price (by the owner alone, decision 5): their margins stay in the shard (4), and no script can price them back.
+
+## 2. The claim as an object that is sold
+
+**The sale.** `KpfTClaimPass`: one transaction both sign (the holder and the buyer), spending the claim and writing
+it again with the buyer's key, the price paid to the holder in the same transaction (`KpfTPass`'s pattern, 614
+bytes; atomic: neither signs a transaction that does not pay it). A part may be sold: the sale writes two claims of
+one `priced` and `matures`, the parts summing to the whole. The offered side's pattern (an offer the holder signs
+once, taken by one signature: `DESIGN-BILATERAL-REST.md` 2) is for a standing offer to any fronter: later.
+
+**What the buyer checks, from the chain alone, in seconds**: the claim (amount, maturity, holder); `priced`'s
+preimage (legs, price, t0) and that the note of t0 was written or is kept; the cap (the legs' gain at that price);
+the shard's coins against what it owes (`owed` counts every claim); whether it is called; whether a charge stands on
+that committee's tick. **And off chain**: whether the committee's price agrees with the feed (Binance, Hyperliquid),
+which is what no script can read and what makes a quorum's lie a fronter's to refuse.
+
+**What it risks**: a verdict that voids the kept price (only where the committee lied beyond what its own check
+showed); the shard short at maturity (paid as far as it holds; at a hundred times the reserve holds 14 to 23 % of a
+10 % jump, `a_jump_...`); the shard called (one share, 14.6); the rate's queue at maturity. **Sold twice**: a claim is
+one output; the second sale is a double spend. **Voided by a proof the seller knew**: the proof is a kept price or a
+verdict, both on chain before the buyer signs. **The seller robbed**: it signs the whole transaction with its payment.
+
+**A claim as collateral** (a user re-entering with it): an account would hold another object as margin, and coins
+from a claim turned into an account's coins would leave by a take at once, past the window. CHOSEN HERE: **not now**,
+because the sale does the same for a discount of a tenth of a percent: a user that stays sells and re-enters.
+
+## 3. The fronters
+
+**Who**: anyone with coins; Executors (the founder's "ten or more, competing"); **the shard's owner first**, whose
+coins outside the shard then pay its winners at once and are reached by nobody: it buys only claims it checked. How
+many: enough to hold the capital of 3.2; one is enough for safety, since a fronter is never relied on to stop a lie.
+CHOSEN HERE: **fronting relied on for promptness, never for safety**; quotes off chain, a standing bid object later.
+
+### 3.1 The discount
+
+`d = amount x r x (W + the queue) / a year + a sale (some 0.006 KAS) + a kept price (0.02 KAS)` plus the risks of 2
+(`the_discount_a_fronter_asks`). At a day: a claim of 10 / 100 / 1,000 KAS costs 0.029 / 0.053 / 0.300 KAS at 10 % a
+year (0.29 / 0.053 / 0.030 %), 0.034 / 0.108 / 0.848 at 30 % (0.34 / 0.108 / 0.085 %). A jump's claim (10 %, 70 % one
+way, twice the requirement) is held 56 h with the queue: 0.19 % at 30 %. Under 10 KAS the fixed costs dominate.
+
+### 3.2 The capital: fronting against reserve
+
+Forty users of 1,000 KAS, 28 short and 12 long, requirement 2,132 KAS; each leaves every `hold` with its leg's gain
+and enters again; the path's worst day (-5.4 %) is theirs (`honest_winners_...`). In all, for no honest wait:
+
+| Users leave every | (A) the reserve the allowance needs | (B) requirement + fronting, W 6 h / 13 h / 24 h | (A) at the requirement with the day's fronting added |
+|---|---|---|---|
+| epoch (the worst flow) | 7,783 (3.7x) | 5,285 / 7,632 / 11,678 | no wait |
+| hour | 6,134 (2.9x) | 3,323 / 3,824 / 4,785 | 5 % of epochs, 0.9 h |
+| 4 h | 6,265 (2.9x) | 3,006 / 3,268 / 3,660 | 23 %, 7.7 h |
+| day | 2,724 (1.3x) | 2,519 / 2,825 / 2,915 | no wait |
+
+And a jump of 10 % in one tick (`a_jump_...`):
+
+| Book, reserve | (A) at once / half / all | (A) reserve that pays it at once | (B) fronting; paid at maturity | (A) with that fronting added to its reserve |
+|---|---|---|---|---|
+| balanced, 1,252 | 58 % / at once / 60.8 h | 18,000 (14x) | 2,000; all | 63 % / at once / 13.7 h |
+| 70 % one way, 2,132 | 27 % / 18.8 h / never | 42,800 (20x) | 2,800; 99.7 % | 32 % / 5.6 h / 25.9 h |
+| 70 % one way, 4,264 | 31 % / 7.0 h / 32.3 h | 42,800 | 2,800; all | 36 % / 3.0 h / 15.5 h |
+| a hundred times, 70 %, 260 | 5 % / never / never (86 % never) | 53,600 (206x) | 2,800; 14 % | fronting makes the wait known, not the sum larger |
+
+**Said honestly**: on ordinary days fronting is about the same coins moved; it is cheaper by a shorter W or by users
+that leave often, dearer where every gain leaves every epoch (the allowance passes coins received straight through;
+a claim waits whatever comes in). **At a jump it is not the same coins**: the same 4,932 KAS in the reserve still
+pay the last winner after 26 h, because a rate releases honest and false coins at one pace and a buyer's check does
+not. Fronting capital is also shared: a fronter's coins turn over every W across every shard it serves (though a
+jump strikes every shard of a market at once).
+
+**No fronter**: the winner waits W, a time it knows when it enters, then the rate's queue where a jump matured with
+it. Under the allowance alone it waits in a queue it cannot foresee, 21.2 h on the path's worst day all one way at the
+requirement. CHOSEN HERE: **the board shows W and the best standing quote before an entry**.
+
+## 4. Restitution
+
+**(a) A user's or a stranger's false price nobody disputes**: never paid (1.4); the liar loses its claim and the
+least bond. What it takes by no payer (1.6) is its own coins. **(b) A fronter fooled**: falls on the fronter; it
+bought what it checked; nobody else is made whole from it, nor needs to be. **(c) A lying quorum** (`a_lying_quorum_
+...`; the owner the accomplice, stepping its forty users at the false price, 2,200 KAS of margins in, and asking
+everything out; of the reserve 2,132 KAS, the margins beyond 100 %):
+
+| Form | Lie of 13 h | Lie of 48 h |
+|---|---|---|
+| (A) the allowance as decided | 129.8 % | 164.9 % |
+| (B) a window of 1 / 6 / 13 / 24 h, no rate | 203 / 203 / 0 / 0 % | 203 % |
+| (C) the window and the rate at maturity, 1 / 6 / 13 / 24 h | 126.6 / 95.4 / 0 / 0 % | 163.6 / 160.0 / 151.1 / 129.1 % |
+
+With W of a day a lie whose verdict comes within it pays nothing: every claim it wrote is voided by the verdict
+(`KpfTClaimVoid`, reading the verdict the judge delivers to the object its charge names: `judge.rs` 579-580, to be
+read), and the stepped margins stay in the shard, so the slashed stake is owed for no payout at all; 15.29's stake of
+a fifth of the gross was sized for 13 h of payouts the window no longer lets out. Beyond the window, with no rate the
+first matured claim takes everything (B), the reason the rate stays (C). **What W does to fronters**: they must price
+a quorum's lie, and do it by refusing claims whose kept price their feed contradicts. **Who is not made whole**: a
+user stepped at a false price is closed at it; its coins are in the shard, but its due at the TRUE price needs the
+true price of a past time, which nobody can have attested after two epochs unless a watcher kept it then (15.29's
+third part assumed otherwise, 3836-3842).
+
+**(d) A silent quorum** (K1, K2, Z2). Under (k) a claim is paid only once kept, so a silence DELAYS a payment and
+forfeits nothing; a lapse of a dispute costs no bond, since no dispute is needed. Both ways:
+- *an honest claim under silence* waits; CHOSEN HERE: **it may be kept by a note of any time within an epoch after
+  its own, and is then paid the lesser of what it states and what its legs gained at that price; with none, after Q
+  (a day) at its account's last strike**. It loses the move since its last mark: a day's median 2.16 %, the most
+  5.42 % of the leg's worth; struck hourly, 0.40 % and 2.20 % (`a_silent_quorum_...`).
+- *a false claim under an aimed silence* gains at most the best price of the next epoch, capped at what it stated:
+  an epoch moved 0.71 % at the 99th of a hundred (asserted under two tolerances), 1.27 % at the most.
+
+### 4c. If the parties behind, the fronters and a quorum are the same few
+
+The founder's feeling: "a large share of the BEHIND positions will be run by custodian-like parties that also sit
+on the committee". Read at its worst (keys are cheap; no rule tells them apart). **What stops being true**: a
+fronter's check stops nothing, since it is the liar; a kept price is the quorum's own (1.4 holds against users and
+strangers only); a silence or a refused citation (K1, K2) favours the side behind that keeps its claims and delays
+its counterparties' to their last strike; a lying quorum takes every box it faces, and here it faces most of them
+as the owner that steps them (decision 5), the stepped margins landing in ITS OWN reserve, which the window holds
+but which it draws out later at true prices unless a verdict ties them. **What is better**: the liar has something
+to take back, its seat's stake and its reserve. A reserve is answerable for a seat's lie only if it names the seat
+itself (a pledge the board shows); unnamed, only the stake answers, so 15.29's stake restated on this basis is no
+longer a fifth of the gross for payouts the window voids, but **the box margins the quorum's markets face: 5.5 % of
+that gross at the runs' terms, 1.0 % at a hundred times**, paid back at the true price only where someone kept it.
+
+| Bound | Holds when the committee is the parties behind |
+|---|---|
+| a side in the box loses its box and no more; a pair whose other side is not one of them | yes |
+| "no price since S" ends a silence after Q at the last strike | yes (the move since goes to whoever lost, K6) |
+| the rate at maturity | yes, as a pace |
+| the window W against a verdict; the stake's restitution | only if the judge's stake is not theirs too |
+| the price kept at payment; a fronter's check; a committee named per account by both sides | no: only as good as the committee's independence, which nothing on chain shows |
+
+**Shown to a user in the box** before it signs: the committee of the terms, each seat's weight and stake, the
+judge's stake, and the sentence "the party behind you may hold seats of it; nothing can show it does not". **What
+removes it**: a price carried in blocks by miners (`DESIGN-COMMITTEE.md` 1027-1065, the founder's end state; what
+it needs is not established) is attested by work that a custodian cannot hold as cheaply as keys, so the party
+behind is no longer the price; until then every protection of this paper against a quorum is a limit.
+
+## 4b. Each side in the box or behind (the founder's frame)
+
+**Read so**: a side's margin is (a) IN THE BOX: coins in the account, bounded to it; or (b) BEHIND: one reserve of
+that party's, held to a requirement on its own net and gross books, behind all its legs with all its counterparties:
+what a shard is for its owner today. Each account stays one-to-one. (box, box) is the account of two; (box, behind)
+is the covered account (the user in the box, the owner behind); (behind, box) is the same account read the other way:
+a trader that wants to be behind opens a shard of its own and its counterparties enter covered accounts under it
+(its entries it signs as owner: they are its own trades). (behind, behind) is new.
+
+**Sound, and what it needs.** The family is sound where "behind" is a rule a counterparty can read (the requirement,
+the call, one share at default) and where what a reserve pays cannot be taken by a lie: the claim of 1 to 4. What a
+shard's owner carries today, and what of it an ordinary party behind must:
+
+| Duty of a party behind | Today (the owner) | Behind, light |
+|---|---|---|
+| signs every entry (`KpfTEnterS`, 14.3) | yes | stays, and is no burden: each entry is its own trade, carried by its order |
+| keeps books (rows, `owed`) | scripts, by notes anyone applies | the loop applies its notes (a keeper's fee) |
+| held to the requirement | a draw no higher, a call below the lower level, by anyone | the script; the loop warns and adds coins |
+| watches its accounts' statements; answers disputes (K1) | its loop | its loop, as any side of two (600 DAA); **no watch for payments** (1.4) |
+| one entry a lateness; four markets a reserve | yes (W3; `DESIGN-SHARD-SERVICES.md` 3.1) | stays: a party of more markets holds two reserves |
+| the least reserve | the requirement and 1 KAS of carrier | the same, at the rule below |
+
+**The requirement of a party behind** (`a_party_behind_...`; `reserve.rs` 1339-1366): as built the gross's rate is
+asked on the whole gross, so one leg one way is asked 8.63 % where the box asks 5.5 %; behind is then DEARER for a
+one-way trader. With the gross's rate on the part of the gross that is set off alone, one way is 5.5 %, long and
+short of one market 6.26 % of a side (11.0 in two boxes), long 1 and short 0.5 5.88 % (8.25); S1, what the gross's
+rate is for (17.8f), holds over 200,000 random books and leavings (asserted); the worked shard falls from 2,132 to
+1,631 KAS. Legs of different markets save nothing: the requirement adds up by market (17.4; N7).
+
+**What a counterparty of a side behind is promised, and sees before it enters**: the reserve's coins over its upper
+and lower levels on its net and gross; what it owes in claims; whether it is called; W and the best fronting quote;
+the rate at maturity; its committee and stake (3e). It is promised a rule and no coins: its gain is a claim on that
+reserve, paid after W as far as the reserve holds, and at a call at one share with every other counterparty of that
+party. **It shares that party's default with them: an unpaid gain is not coins** (`DESIGN-WHOLE.md` 3.3). So it is
+accepted leg by leg, knowingly: an order says "a side in the box only" or "behind accepted, at this multiple of the
+requirement" (a field of the order's terms, both orders hash).
+
+**Both sides behind.** Nothing is in the box; every payment either way is a claim, kept and capped, against the
+loser's reserve: a lie of a price takes nothing, and K8 closes (no coins of a side's leave a box). Each reserve counts
+the leg by a note of its own (an entry writes a note to each; each applies its own; no script reads two reserves),
+with 14.4's lag between, during which neither may draw. A default of one reserve is a call on it: every leg of it
+stepped, one a block (forty in 4 s, 3.1), each counterparty's gain a claim at one share; a counterparty behind
+counts that claim at nothing until paid, so one default can call the next: **the cascade is the price of being behind
+on both sides**, and the board must show each reserve's other counterparties' size.
+
+**Active and passive** (the founder: "users are active, a shard is passive"): a second axis, separate from where.
+
+| | Active: it chooses each leg and its time | Passive: it takes what comes, by a rule set once |
+|---|---|---|
+| **In the box** | a trader in a pair. Runs its loop; signs orders, takes, closes. Risks its pot to an undisputed lie (T29-9); its counterparty pays 65 % of a 10 % jump on the ask alone (P1). Promised: the margin in the box. Window: not needed (a take in a statement's life). **Built** (steps 1, 2 of two); with strangers after step 3 | a resting order (`KpfTPlace2`), filled by anyone's match or a taker's fill (step 3). Passive only until filled: after that a box asks a watch, or a delegate (step 7). Earns its limit's spread |
+| **Behind** | **the founder's wish**: a trader with one reserve, legs with several. Runs its loop and tops up; signs its own entries. Earns its trades and the netting within a market (6.26 % for a hedged pair). Risks a call closing all its legs; its counterparties share its default. **Served most by this paper**: its counterparties' gains paid at once by fronters while its coins stay behind. Built as the covered form; safe after step 1 and the claim; the narrower requirement and (behind, behind) wait | a liquidity provider: a shard by rule. **Not yet a form** (W's verdict): a chooser leaves at the tolerance's best price (W1, +23.8 bp a leg; step 4's one-sided check closes it, at 7 to 15.5 bp to honest users, W6); fills of its own requests (W2); one entry a lateness locks draws (W3, quiet windows); a lean paid only at entry (W4); next-tick fills checked on one side (N5); at a hundred times no spread above 9 bp (N6). Earns +0.06 to +0.30 % a day where requests are filled; an owner that does nothing against a crowd 80 % one way and jumps of 10 % loses 0.59 % a day, 37.5 % at the worst (W7; a lean of 25 bp: 15.2 %). The claim serves it (no watch for payments); it waits `KpfTEnterR` and a decision |
+
+**The trade-offs, one by one** (each the founder's):
+
+| Question | Options and costs | Recommended |
+|---|---|---|
+| 1. The requirement of a side behind | as built (8.63 % one way: dearer than the box) / the gross's rate on the set-off part (5.5 %; 2,132 to 1,631 for the worked shard; S1 holds) / a multiple shown | **the set-off part**, read by a reviewer against 17.8f first |
+| 2. W, and fronting relied on | a day (voids a 13-h lie; fronters 0.08 %) / 13 h (no room to charge) / none (the allowance alone, waits) | **a day; fronting for promptness, never safety** |
+| 3. The price kept at payment | kept (no watch; a signature and 0.02 KAS a payment) / by citation (a watch within two epochs) | **kept** |
+| 4. One-sidedness priced | a lean in script (W4's hole) / a holding fee (15.19) / the requirement on the net alone | **the requirement and the owner's fee; a lean only with a rule shard** |
+| 5. Who may be behind | anyone / a least reserve / shards only | **anyone, at its requirement and the carrier**; the order chooses |
+| 6. A side behind's counterparties at its default | one share (14.6) / older claims first / a cover | **one share, shown** |
+| 7. The allowance beside the window | at maturity (bounds a late verdict: 48 h, 129 % not 203 %) / dropped / at payment as decided | **at maturity** |
+| 8. What the board shows | the reserve over its levels, claims owed, W, the best quote, the rate's level, its other counterparties' size, called; an order's "box only" | **all of it** |
+| 9. Both behind | now / after the claim is built and read | **after**: a new length (the 216 bytes: 2.1 row 11) in seventeen scripts |
+
+**Decision 9 said again?** Yes. "Hardened as it is, not made again along the dial" was taken when "behind" meant
+waits (P4); in this frame the covered form IS (box, behind), and an ordinary trader behind is its owner. The
+smallest path: the 75 with step 1 (as decided); the claim (6) in place of step 5; the narrower requirement (one
+function and the scripts that count it, to be listed); orders that say "box only" or "behind accepted"; then
+(behind, behind) by the 216-byte length. The ten scripts of two are (box, box) and do not change.
+
+## 5. The capital, in the whole design's table
+
+`DESIGN-WHOLE.md` Part 3's columns, with the last reading's corrections (Z4: twice the requirement is not "about
+pairs"); forty users of 1,000 KAS, balanced / 70 % one way, the runs' terms:
+
+| Form | Coins a user holds | Coins a clearing party holds | An undisputed lie takes | A lying quorum takes in 13 h | A winner at a jump of 5 % / 10 % | Who runs what |
+|---|---|---|---|---|---|---|
+| **10. A side behind, paid by claims that mature (W a day, the price kept, fronted; the rate at maturity)** | in the box: 5.5 % / 1.0 % at entry, the least bond, no fifth; behind: 5.5 % one way, 6.26 % a hedged pair in one market (the narrower rule) | **the requirement alone, 1,252 / 2,132** (1,631 at 70 % by the narrower rule), no multiple; beside it, fronters' coins for a day, outside: 783 to 2,653 on the path, 1,400 / 2,800 at the jump | of payments nothing, with no watch; by no payer its own coins (K8) | of payments nothing where the verdict comes within the day; stepped margins (2,200) stay in the reserve, not priced back; 48 h: 1.3 times the reserve | at once with a fronter, less 0.05 to 0.2 %; without, after a day, then the rate's queue (10 %, 70 %: half 18.8 h more, 0.3 % never). At a hundred times the reserve holds 14 to 23 % of a 10 % jump | the holder's tool asks the note and keeps the price; fronters check and buy; the party behind tops up and answers its accounts' disputes; no watch for payments |
+
+**Does it give "one bond behind many accounts" back as `GOAL.md` wrote it?** To a degree. A clearing party, or any
+party behind, holds one reserve at its requirement behind its accounts with many counterparties, a lie of a price
+takes nothing from it, and its winners are paid at once by fronters, so (i), (ii) and (iii) are had together for
+prices. It is not a bond "touched only at its default" (`GOAL.md` 47): every gain is paid out of it after a day,
+fronters' coins stand beside it for that day, and between two parties both in the box nothing changes.
+
+## 6. Against what was decided on 3 December
+
+**Decision 7** (the allowance, 5 % and 2 % an hour). Not replaced, moved: **a window and a rate**, the rate applied
+at maturity in the one script that pays. Its role shrinks from every lie to a verdict later than W (48 h: 129 % of
+the reserve where the allowance alone lets 165 %, the window alone 203 %). Its cost moves from users to fronters (a
+day's claims at a jump wait in its queue after maturity) and from thirteen payers to two. **Decision 10** (the goal's
+item deferred): to be said again, as "one reserve behind many accounts, by claims that mature": the founder decides
+whether that is the item it meant.
+
+**The order of building.** Step 1 is needed either way, confirmed, and its grid line (Z2) matters more: a claim's t0
+must be a time members sign. Steps 2 and 3 (pairs) do not change. Step 4 (the twin) is still needed (H3), lighter:
+no bond of a fifth; it writes t0 and the price into the note. **Step 5 becomes the claim**: `KpfTKeep`, `KpfTRest`
+changed, the payers writing claims, `KpfTClaimPass`, `KpfTClaimVoid`. "Nothing of worth in a shard before step 5"
+reads "before the claim". The narrower requirement and both sides behind come after, each by a decision.
+
+## 7. What the founder is told
+
+1. Your frame holds: every account is between two; each side's margin is in the box or behind; behind is one reserve
+   under your own books, which is what a shard's owner has today. Anyone may be behind; each counterparty accepts it.
+2. What makes behind safe without making winners wait: everything a reserve pays is a claim paid after a day, and
+   only once its price is on chain; a winner sells it at once to a fronter for about 0.05 to 0.1 % and 0.03 KAS.
+3. A false price is then never paid, and nobody must watch for it. A lying committee's payments are cancelled if
+   its verdict comes within the day.
+4. Restitution alone would not do it: the proof of a price is gone in ten minutes and a liar's coins at once; the
+   day is what keeps something to give back.
+5. At a jump of 10 %, 2,800 KAS of fronting beside the reserve pays every winner at once; the allowance would need
+   42,800. On an ordinary day the two cost about the same.
+6. Behind costs a one-way trader 8.63 % as built against 5.5 % in the box; with one rule changed, 5.5 %, and a
+   hedged pair in one market 6.26 % against 11. Different markets save nothing.
+7. A counterparty of a side behind shares that party's default with its other counterparties: an unpaid gain is not
+   coins. The board shows the reserve, and an order may say "box only".
+8. What stays: a take of your own coins at a false price; a verdict later than a day (the rate you decided, kept at
+   maturity, bounds it); users stepped at a false price are not priced back.
+9. Active or passive is a second choice: a trader behind is had from what is built and this paper; a passive
+   provider waits the rule shard (W1 to W7).
+10. Yours to decide: the day's window, a committee signature for every payment, the requirement's rule, and whether
+    "one bond behind many accounts" comes back as the first item.
+
+## Open for the reviewer
+
+1. Does every coin a shard pays pass a payer that can be made to write a claim (draws through `KpfTChangeSettle`'s
+   payment entries; `KpfTDrawNote`; `KpfTVaultPay`; a call's step paying a fee)? Which pays a key directly?
+2. Can a verdict be read by a script and tied to a kept price's (committee, market, t0)? `judge.rs` 579-580 delivers
+   it to the object the charge names: is that object a kept price, or a note?
+3. The narrower requirement: does anything beyond S1 (a call's step, the band, `KpfTEnterS`'s gate) rest on the
+   gross's rate being asked of a one-way book?
+4. The kept price's `t0` within one epoch after a claim's own: is the edge (0.71 % at the 99th) worth it against
+   "after Q at the last strike" alone?
+5. Does the cap (the legs' gain at the kept price) fit `KpfTRest` for six legs with options, or only futures?
+6. The rate at maturity lets coins received fill its level (H6): does a false step's coin then leave at once after
+   W, as 2.10 (3) feared at payment?
+7. Is `KpfTDay` itself the kept price (its `t0` any time, `KpfTDay.sil` 21-24), so that no new script is needed?
+8. A fronter that checks the feed refuses a quorum's lie; does a lie within the fronter's band but beyond the
+   charge's (D11) leave fronters holding voided claims?
+9. Both behind: is the cascade of 4b bounded by anything a script holds, or only by what the board shows?
+10. The worst flow (every gain out in its epoch) makes a day's window dearer than the allowance: is it the flow to
+    size fronting by?
+
+## What changes in which script
+
+| Script | Change | Size (estimates; nothing compiled) |
+|---|---|---|
+| `KpfTRest` | pays a claim only after `matures`, with a kept price of `priced` within the tolerance, capped at the legs' gain, through the rate | 1,070 to about 1,800 bytes |
+| `KpfTCallPay` | the same under a call | 2,461, about 400 more |
+| `KpfTLeft`, `C`, `D`, `DC`; `KpfTLeftAll`, `C`, `D`, `DC`; `KpfTMarkNote`, `C`; `KpfTDayLeg` | no payment: the whole ask a claim with `matures` and `priced` | the payment output out, two fields in: about nothing |
+| `KpfTChange` (2,014 in the working tree) | a draw's payment entry a claim | some 40 more |
+| `KpfTChangeC` (step 4, new) | t0 and the price in the note of a leaving or mark; no bond of a fifth | as step 4 said, less the fifth |
+| `KpfTShardOpen` | W at its least, with 600 DAA | some 40 more |
+| the books, 21 scripts | the rate's two numbers (27 to 45 bytes), as step 5 planned; or an object of its own (H9) | a constant each |
+| **`KpfTKeep`** (new; or `KpfTDay` as it is) | a price kept: written from a citation while it holds, copied | about 800 (`KpfTDay` 761) |
+| **`KpfTClaimPass`** (new) | a claim, whole or in part, to a buyer that pays in the transaction | about 700 (`KpfTPass` 614) |
+| **`KpfTClaimVoid`** (new) | a claim voided by a kept price beyond its tolerance, or by a verdict | about 1,200, the verdict's reading not designed |
+| later: an order's "box only"; the narrower requirement; the 216-byte length for both behind | 4b | to be listed by a reviewer |
+
+The library: 78 as decided, three new: 81 (80 if `KpfTDay` serves). Step 5 as decided changed thirteen payers by
+some 80 bytes each and ten more by a constant; this changes two payers by some 500 bytes, eleven by about nothing.
+
+## Not established
+
+The verdict's reading by a script; `KpfTDay` as the kept price; the cap for option legs; any size here (nothing is
+compiled); the narrower requirement against everything that reads the gross's rate; a day of news (the feed's 56.7
+hours have none); how many fronters come, and at what rate; whether members will sign a note for every payment.
