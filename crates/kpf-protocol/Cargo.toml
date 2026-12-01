@@ -320,6 +320,14 @@ name = "research_round4"
 path = "tests/research_round4.rs"
 
 [[test]]
+name = "research_cover2"
+path = "tests/research_cover2.rs"
+
+[[test]]
+name = "research_passive_shard"
+path = "tests/research_passive_shard.rs"
+
+[[test]]
 name = "two_step1"
 path = "tests/two_step1.rs"
 required-features = ["two"]
