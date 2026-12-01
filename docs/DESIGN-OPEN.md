@@ -48,3 +48,11 @@ on the testnet.** What is built stays as it is (the default library of 75; behin
 5. **I**: the threat model and a runbook over the whole; the stale headings; the reviews' files.
 6. One reading of the whole by a reviewer that has read none of it. Then the founder decides what is built, and
    in what order; **H** with the last phase.
+
+## Where it stands (the end of 2 December 2026)
+
+Every matter above has its paper and its reviewer's section, and the whole has been read once by a reader that
+had read none of it: `DESIGN-WHOLE.md`, whose last section holds, with `THREAT_MODEL-WHOLE.md` and
+`RUNBOOK.md`. Nothing of scripts was built from them and nothing run on a node. What waits is the founder:
+the decisions of `DESIGN-WHOLE.md` Part 6 as its last section corrects them.
+

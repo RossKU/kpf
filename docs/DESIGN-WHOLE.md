@@ -725,3 +725,66 @@ when it fails at a jump its winners are paid at a share.
 10. **Part 3's table**: its row 2 at a jump is arithmetic of this paper, and its row 6 after a jump is one model
     of one book; a second book (several markets, users at twice the ask, a jump over several ticks) may move
     "days" to "hours" or to "never".
+
+## The last reading, and what it changes (2 December 2026; one reader that had read none of it; Z1 to Z13)
+
+**Where this section and the sections above differ, this section holds.** Verdict: **the founder does not
+decide from the sections above as they stand.** Decision 7 (build step 1) can be taken now with Z1, Z8 and
+Z12 corrected. Decisions 3, 4, 5 and 8 and the arrangement wait for Z2 to Z6: they ask no new research, but
+they change what step 4 holds, the order of the steps, and what the founder is told. No high finding of the
+six reviews was dropped (the table at the end); the low ones not carried are T29-11, R10 to R12, K9, K10, N9,
+N10.
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **Z1** | high | Step 1 does not close X15 (ii): only a draw (kind 5) becomes the owner's. A stranger's CALL (kind 11, anyone's) carries any outputs as a draw did (`KpfTChange` 241-270 checks neither the claimer nor the outputs; `KpfTChangeSettle` applies what is stated), for a bond of 10 KAS at the most | (ii) is narrowed, not closed. H4's floor on a call's bond moves into step 1 (the same script, one line) |
+| **Z2** | high | Under the bonds-back rule (b4) any liar makes its own price point unanswerable: a point is answered only by a citation of its exact time (K2), members sign on a grid of 100 DAA alone, and no script holds a statement's time to that grid. So the model's "a committee that speaks" is not the testnet's state, and its silence column (a shard of 600 KAS loses 259 a day at a watch of 0.99) is true of ANY liar, not of a silent third alone | A statement's time held to the grid (a line each in `KpfTChange` and `KpfTChange2`), or the claimer's loss kept where a point lapses off the grid; b4 built only with that; Part 7 says what a silence lets out |
+| **Z3** | high | "Nothing of worth before step 4" is too early: step 4 brings b4 without the allowance (under a silence and a watch of 0.99 a shard of 600 KAS is lost in a day). And pairs with strangers wait for T29-8 and T29-10, which the sections above never say | **Nothing of worth in a shard before step 5 (the allowance); pairs with strangers after step 3** |
+| **Z4** | high | "Twice the requirement is about what cushions in forty pairs cost": for a book 70 % one way it is 4,264 KAS against 3,080: at the advised multiple the capital saved by a shard is gone. And twice the reserve doubles what one gap of the watch gives a prober (+365 KAS a day for ten minutes; a daily gap of 200 s already pays) | Both said with decision 4 |
+| **Z5** | high | Decision 8 rewrites the amendment's clauses alone. `GOAL.md` still makes "one bond behind many accounts" the hard part and the first item of work, and the arrangement quietly declines it; and its new first row ("everything netted is a shard's service") contradicts N7 and N8 | **The founder is asked, in so many words, to drop or to defer that item**; the row corrected |
+| **Z6** | high | "One layer of rules" is not one: pairs bar strangers from stating steps, and on a covered account a step is still anyone's (why a lying quorum's accomplice steps every covered user, and why X15 (iv) stays open until step 4) | Offered to the founder: steps and sales (kinds 9 and 15) by the user or the owner alone, in step 1 (about 20 bytes). Its cost: Executors no longer compete for covered steps until a delegation exists |
+| Z7 | medium to high | A liar shields its lie: it disputes it itself at a RIGHT point as it lands and answers that point right at the deadline; the statement is applied at once. A watch that only cites the price in time wins 0.52 at rounds up to 35 s; one that answers the shield's point itself and then disputes wins 1.00 and 0.95 | A duty of the loop; the model's p corrected |
+| Z8 | medium | "Burned, left to the miners" cannot be held: no script bounds a fee, so the half goes to whoever sends the lapse, usually the disputer, which doubles K1. And K2's other channel (an accomplice that disputes) stays open until step 4 | An output to the burn script, as `KpfCommittee` does; K2 said half closed |
+| Z9 | medium | After step 1 alone a shard of 100 KAS already pays a prober where the watch has a daily gap of five minutes; a loop whose own transactions show when it is down makes probing free. The allowance was chosen without the prober: 5 % at once and 2 % an hour halves what a gap gives (+152 against +365) for waits of 4.4 h instead of 2.8 | The prober added to decision 4 |
+| Z10 | medium | "Yes, 6.0 %" is of a book of two markets: it needs decision 1 (a gather across markets), and its shares at a jump take the pot at its average: at its cushion and a hundred times one pot pays 40 % at a jump of 5 % and 20 % at 10 %, no better than the purse's | "6.0 % where gathered across markets; 40 to 76 %" |
+| Z11 | medium | Two things "decided here" are the founder's: a script's floor of 1,000 basis points on a template's bond rate (the tool already refuses below 500: it protects nobody and takes a choice away), and 600 DAA on pairs (a take's life goes from about 15 s to about 130: the goal's fourth row and "usability first") | Both moved to the founder's decisions |
+| Z12 | medium | Step 1 is a new library: shards of the present one stay open to X15 (i) with no clock; and a shard opened below 600 DAA would then freeze every statement on it | The present shards hold nothing of worth (the testnet's coins); `shard-open` refuses below 600 |
+| Z13 | low | Seven of the model's nine tests assert identities; at twice the requirement the committee's stake of a fifth is twice what is exposed, not three times; the library is 79 | |
+
+**The first step, as corrected** (the same two scripts of the 75): a dispute period below 600 DAA refused; a
+draw by the owner alone and the user's kinds by the user alone; **a call's bond no less than a hundredth of
+what the shard holds; a statement's time held to the members' grid; the pool's half of a lapsed bond to a
+real burn output; and, if the founder agrees, steps and sales by the user or the owner alone**. The tool the
+same day: the loop watches the whole registry, ANSWERS disputes, counters a shield, states at the grid's
+times alone; every command refuses a period below 600 DAA. What still passes after it, each with about a
+minute for a watch of the whole registry: a leg nobody entered (0.2 KAS), a mark below nothing (0.5), and,
+unless Z6 is taken, a stranger's step (0.2). It does not make a shard safe.
+
+**Ten lines to the founder** (the reader's, kept as written):
+1. Today anyone can empty any shard. (The testnet's shards hold test coins alone.)
+2. Step 1 is worth building: every lie then stands at least a minute. It does not make shards safe.
+3. Keep nothing of worth in a shard until the allowance (step 5), not step 4.
+4. The safety numbers assume the committee answers any disputed price within a minute. Nothing makes members
+   do that, and a liar can pick a moment nobody signed. One line fixes it.
+5. A third of the committee going quiet can drain a shard by about 40 % a day.
+6. Pairs, with all your legs against the same counterparty in one margin, are cheapest. The "6 %" assumes you
+   allow gathering across markets.
+7. "One margin behind Alice and Bob" is a program moving your own coins. It nets nothing, and your
+   counterparties get less in a jump.
+8. A shard told to hold twice its requirement needs about as much capital as pairs, more if its book is
+   one-sided. The goal's first item, "one bond behind many accounts", is not delivered: drop it or defer it,
+   openly.
+9. Decide yourself: the wait of 600 DAA on pairs (about two minutes a take), the bond's floor, and whether
+   strangers may step on shards.
+10. Decide 1, 2, 5, 6 and 7 as recommended; hold 3, 4 and 8 until the corrections are in.
+
+**The reviews' high and critical findings in this design**: H1 step 1; H2, H3 and X15 (iii), (iv) step 4;
+H4 a limit, with the call's bond now in step 1; K1 and X14 by the tool, step 1 and step 4; K2 half closed by
+step 1; K3 step 4; R1 step 7, R2 step 2; N1, N2 limits (no cover now); N5 step 3; P1, P4 the founder's
+decisions; P2 not built; P3 the tool; P5 the first recommendation; X11, X12 step 4; X13 steps 4 and 5 and a
+limit.
+
+**Not checked by the last reader**: nothing was run at the engine or on a node; the two step papers, the live
+runs and `DESIGN-COMMITTEE.md` were not read whole; whether the members' grid is published fast enough to
+cite; the reviewers' own models, which no file keeps.
+
