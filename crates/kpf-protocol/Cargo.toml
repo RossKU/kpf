@@ -299,3 +299,7 @@ path = "tests/research_committee_cap.rs"
 [[test]]
 name = "research_bilateral"
 path = "tests/research_bilateral.rs"
+
+[[test]]
+name = "research_netting"
+path = "tests/research_netting.rs"

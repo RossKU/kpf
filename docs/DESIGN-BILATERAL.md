@@ -1,7 +1,7 @@
 # Two users in one account as the main path (on paper; 2 December 2026)
 
-Status: a design on paper and two models (`crates/kpf-protocol/tests/research_bilateral.rs`). No script, no
-command. Read by no reviewer yet. It follows the founder's words of 2 December 2026:
+Status: a design on paper and models (`crates/kpf-protocol/tests/research_bilateral.rs`,
+`research_netting.rs`). No script, no command. Read once on paper: **not fit to build** (section 8). It follows the founder's words of 2 December 2026:
 
 - "The base is two who each post margin; a shard is brought in where there is nobody on the other side. About
   nine to one."
@@ -190,3 +190,68 @@ for one leg; (6) the ticket; (7) a node.
 The bytes of 138 and 171 mean different things at the same places (121 and 130: two asks, or a count and a
 time). Every script that is to take both says which it reads by the length it is shown, and the reviewer of
 each step is asked that first.
+
+## 8. After the first review: not fit to build, and a third shape (2 December 2026)
+
+**The review** (one reviewer, on paper; findings B1 to B17): not fit to build. In short: a cover is paid on
+numbers the two holders of an account choose (their entry, their margins, their committee and periods, the
+moment a cover is taken, a loser nobody steps: B1, B2, critical); the requirement on covers is the sum of the
+two ways and not the larger (B3); a shard's side handed to a user is a draw by another name (B4); a side
+replaced is to be a hand-over, the key alone changing, and not a strike again (B5); a lie of the committee
+takes the margins of every user that faces the liar, which 15.29's bucket does not bound (B6); the form goes
+against the goal's first and fourth rows (B7); the models leave out margins (B8), the overshoot at a visit and
+the band (B9); a cover is what the research of 25 November called a reserve an account, which saves nothing
+against asking the other side for that margin (B13). Sections 3 to 6 stand as first written, with these
+against them; none is answered here yet.
+
+**B7, said plainly.** A user long with one and short with another has no risk, and two margins: each account
+is a box of its own, the other user of one cannot reach what the first is owed in the other, and a script
+reads only what it spends. Counting a user's boxes together asks an object all of them touch: a pool (not a
+goal), or a party in the middle (a shard).
+
+**A third shape: a box a user** (asked by the founder: can it be solved at the root). A user's coins are in
+one box of its own, with books as a shard has them (its units each way, a market a row); a position is a line
+between two users' boxes; what a box is asked is counted on its lines together. Every user is then what a
+shard is, and a shard is a box with many lines: one form, and the ratio of nine to one is of sizes.
+
+The same positions in the three shapes (`research_netting.rs`: 40 users, 120 lines, 200 books; a margin of
+5.5 % on what a user's units come to together; a shard holding 6.26 % of a side; every line settled at a
+jump, a box that cannot pay all paying each line one share, and so on until the payments stand):
+
+| users that trade both ways | coins asked, of the lines' worth | a jump of 10 %: not paid | to how many of 40 | short for another's failing | a jump of 20 %: not paid |
+|---|---|---|---|---|---|
+| A. an account a pair | 11.0 % | 4.50 % | 38 | none | 14.50 % |
+| B. a hub (a shard) | 13.7 % | nothing | none | none | nothing |
+| C. a box a user, nothing asked on the gross | 4.0 % | 2.55 % | 35 | 3.4 | 9.02 % |
+| C. a box a user, 1.75 % on the gross | 7.5 % | 0.49 % | 25 | 0.8 | 5.19 % |
+
+| users of one way each | coins asked | a jump of 10 %: not paid | a jump of 20 %: not paid |
+|---|---|---|---|
+| A. an account a pair | 11.0 % | 4.50 % | 14.50 % |
+| B. a hub (a shard) | 20.8 % | nothing | 6.49 % |
+| C. a box a user, nothing on the gross | 11.0 % | 4.50 % | 14.50 % |
+| C. a box a user, 1.75 % on the gross | 14.5 % | 2.75 % | 12.75 % |
+
+What it says:
+- **Counting together is itself what protects.** Where users trade both ways, an account a pair has every
+  line's loser pay out of that line's margin and every line's winner wait on it: what is not paid is of the
+  gross. A box pays and is paid on what its lines come to: a third of the coins, and less left unpaid.
+- **It has a price: a failing is passed on.** A box that is owed by one that fails cannot pay its own lines:
+  three users of forty are short for another's failing at a jump of 10 %, where in an account a pair nobody
+  is (a loss stops at the two). A rate on the gross buys most of it back.
+- **Where every user is of one way there is nothing to count**, and a box is an account a pair to the unit.
+  Then only somebody's capital in the middle pays what a jump takes, and a hub asks twice the coins.
+- A hub is the shape that leaves least unpaid and asks most. It is a box a user where one box has every line.
+
+**What is not known of a box a user**, each a question for the next round and none answered:
+- a line is opened and settled by a transaction that spends two boxes: whether two orders can be matched by
+  nobody's signature into both, and what a box busy with its own lines costs its other lines;
+- a gain counted before it is paid is a promise of another box: whether a box may open lines on it, or only on
+  coins, and how often lines are marked so that the difference is small;
+- who watches a box and calls it, and what its lines are closed at;
+- a side replaced puts a line on another box: what the one that stays is promised of the box it is given;
+- the committee's lie (B6) is as in the other shapes.
+
+Nothing of this section is decided. The founder's word of the day: it is research still; several things are
+to be thought through.
+
