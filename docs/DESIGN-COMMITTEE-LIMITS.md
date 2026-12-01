@@ -343,3 +343,32 @@ account struck often.
 - **The watch** (matter B): under a silence a watcher that disputes in time helps nobody; nothing of B is assumed
   here but that it exists.
 - **Nothing of A changes the account of two's lapse** (both bonds back, the stater's time written).
+
+## The review of this paper, and what it changes (2 December 2026; one reviewer, on paper; K1 to K10)
+
+**Where this section and the sections above differ, this section holds.** Verdict: the factual core stands,
+and what is built is worse than the paper said (K1, K2); the recommendations do not go into the whole design
+as written: b4 as written opens a hold by strangers for almost nothing (K3), a2 leaves a shard's owner with
+nothing under a silence and lets a third of the weight move value unchargeably (K6), and the numbers of d2 and
+of the allowance conflict with `DESIGN-COMMITTEE.md` 5a and with `DESIGN-STATEMENT-HARDENING.md` (K4, K5).
+With K3 to K7 changed they can go in. Part 4's numbers were recomputed and are right.
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **K1** | **high, OF WHAT IS BUILT** (`ARCHITECTURE-CLEARING.md` open row X14) | On a covered account a RIGHT statement whose price point is disputed and not answered in time loses its whole bond: half to the disputer, half kept in the copy, swept to the fee pool and paid to the committee's members by weight (`KpfTPoint` 178-200; `KpfTSweep`; `KpfTPay`). The stater cannot rescue its own price point: only a citation of the statement's exact `t0` answers it. A round of about 75 s at the least bond: the user loses 0.21 KAS, the disputer gains 0.08, the pool 0.10; at a bond of 10 KAS: 10.01, 4.98 and 5. The loser of a step does it to its stepper, an owner to every leaving that gains. **It is the default state, not an outage**: the loop does not answer disputes ("by hand still: `stated-answer`", 15.17) | b4 for the user's own kinds (K3), and the copy's half on a lapse goes to the other party or is burned, never to the pool |
+| **K2** | **high, OF WHAT IS BUILT** | A citation must be of the statement's own `t0`, so five seats of fifteen refuse chosen times: the silence is aimed, not an outage. Refusing to sign cannot be charged (5a judges a signed price alone), and it pays them twice: through an accomplice that disputes, and through the pool | as K1 |
+| **K3** | high, of the paper | b4 gave kinds 9 and 15 both bonds back, and the hardening paper writes no time for those kinds: under a silence a stranger states a false step every 75 s for about 0.009 KAS; the user disputes each (about 23 KAS a day) or the step is applied (X13), and `KpfTPass` refuses the account meanwhile. Today the same costs the stranger 9.6 KAS an hour | b4 for kinds 7, 8, 12, 13 and 14 only; kinds 9 and 15 stay at the stater's cost as 5 and 11, or a lapsed step writes a step's time of the account |
+| K4 | medium | The two papers conflict: the hardening paper's watcher is paid "T/20 when a lie lapses" and its p is "disputed in time", where under b4 a watcher is paid only where a citation comes in time; it lists `KpfTPoint` as not changed, and b4 changes it; its allowance (10 % at once and 2 % an hour) lets 36 % out in 13 hours, above this paper's 20 %; it leaves draws out of the allowance, this paper assumes them in | one model of the two papers together, before either is built |
+| K5 | medium | d2's numbers: a charge nobody contests within an hour ends; thirteen hours ask a stake of NO of 100 KAS or more, seven days old, for each of five charges, lost to 125 of YES: about 550 KAS at risk, and 50 KAS buy an hour at the most | refusing a suspension still stands |
+| K6 | medium | "The owner has the call" fails under a silence (a call is kind 11 and lapses at the caller's cost): a user that never claims locks the shard's reserve. And a2 turns a silence of Q by a THIRD of the weight, which nobody can charge, into a transfer to whoever lost since the last strike (a lie asks 67 % and is slashed) | the owner may claim a2 on its own accounts; part 5 says the transfer as a limit |
+| K7 | medium | a2 is refuted by a citation, and members sign for disputes alone: in a quiet market a claim succeeds under a working committee | members sign for a2's refutations too; a claim that lands before its own S is ended (the first form's rule) |
+| K8 | medium | "A take takes nothing of another's" is wrong: `KpfTCEnd` 317-320 counts the requirement and the losses at the STATED prices, so a false price lets a user take out the margin that covers its losses; a later step pays the shard "as far as they go", and that loss leaves by no payer, so no allowance bounds it (15.29's table repeats the error) | said in the table of lies; to the hardening paper |
+| K9, K10 | low | Two notes of one tick more than twice the spread apart name the overlapping seats and `KpfCommittee.forfeit` removes them with no judge: a bonded suspension on equivocation adds nothing. 15.26 to be corrected; the library would be 79 with the hardening paper's twin; "15 % through" is below 15.29's 15.7 % | |
+
+**The ten questions, as the reviewer answered them**: 1 a defect (the covered kinds came in by their numbers;
+the reasons given were of a draw and an entry); 2 yes; 3 no: under a silence nothing can be called, so the
+owner is given a2; 4 a term with a floor the scripts hold, a day or more; 5 it is worth more to a user the more
+it lost since the last mark: the owner prices it by how often it marks; 6 acceptable (about 40 s in every 260);
+7 not shown; 8 "bounded by log to the base 1.25 of the stake over 100 KAS, rounds of twelve hours"; 9 the
+allowance bounds it as any outflow; the stake never pays for it; 10 yes.
+
