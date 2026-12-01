@@ -654,11 +654,11 @@ pub fn two_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Two, tk: &ATa
 /// `KpfTPass2.pass`: `side`'s key (`s`) hands its side to `to` (`t`); both sign the whole, the one that stays does
 /// not. The newcomer funds (`p`, the payer, whose change it is) and pays the leaver `price` in the same transaction
 /// (output 2, where it is above nothing). The payer's first coin, or the account's input, landed at or after the
-/// time at will. Returns the transaction and the account as it goes on.
+/// side's time (review T29-2: not the time at will). Returns the transaction and the account as it goes on.
 pub fn two_pass(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i64, to: [u8; 32], price: i64, p: Payer) -> Result<(OBuilt, Two)> {
     let a = &account.s;
     let leaver = a.key_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
-    let f = landed_at_or_after(a.at_will, account.daa, p.funds, 2)?;
+    let f = landed_at_or_after(a.time_of(side).unwrap_or(0), account.daa, p.funds, 2)?;
     let f_landed = if f == 0 { account.daa } else { p.funds[f as usize - 2].daa };
     let next = a.passed(side, to, account.daa as i64, f_landed as i64, account.value as i64)?;
     if price < 0 {

@@ -1,11 +1,13 @@
 //! Review T29 at the engine: accounts of two, step 2 (docs/DESIGN-BILATERAL-STEP2.md; its section 10 holds, section 11
 //! is what was built). Independent of `two_step2.rs`: its own generator (splitmix64) and seeds, its own forced
 //! transactions. Each test says whether it shows the scripts sound or documents a defect as it stands (a test that
-//! documents a defect PASSES while asserting the defective behaviour, and names the finding).
+//! documents a defect PASSES while asserting the defective behaviour, and names the finding). Since the findings were
+//! corrected (docs/DESIGN-BILATERAL-STEP2.md 13), every such test asserts the corrected behaviour against the same
+//! attack: T29-1, T29-2 and T29-6 here; T29-3's test of two accounts of one id is added.
 
 use std::cell::RefCell;
 
-use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint, UtxoEntry};
+use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint, TransactionOutput, UtxoEntry};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::cite;
 use kpf_protocol::cmarket::CMarket;
@@ -14,7 +16,7 @@ use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{sm8, LONG, SHORT};
 use kpf_protocol::thin::price_right;
-use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
+use kpf_protocol::thin_build::{self as thb, hash_spk, Cited, LibScript, Payer};
 use kpf_protocol::two::*;
 use kpf_protocol::two_build::{self as tb, two_lib_genesis, two_lib_scripts};
 use kpf_protocol::tx::{bv, iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
@@ -246,7 +248,7 @@ fn paid_to(sg: &OSigned, k: &[u8; 32]) -> i64 {
 }
 
 fn raw_stated(x: &Two, kind: i64, tk: &ATake, outs: Outs, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: two_bond(x.pot(), x.bond_bps), claimer, held }
+    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held }
 }
 fn take_outs(b: &Two, side: i64, amount: i64, rows: &[Row], held: i64, claimer: [u8; 32]) -> Outs {
     let after = b.took(side, amount, rows).unwrap_or_else(|| Two { a_margin: 0, ..b.clone() });
@@ -292,48 +294,106 @@ fn states(w: &W, account: &OLive<Two>, st: &Stated, said: &[u8]) -> bool {
 
 // ======================================================================================== T29-1 (high)
 
-/// T29-1 (documents a defect): the bond of every statement and of every dispute is the pot at the bond rate
-/// (`KpfTChange2` lines 214-216), and the pot is raised by anyone, unsigned and without bound, through `KpfTAdd2`.
-/// B adds 900 KAS to its OWN margin (its coins stay its own); from then A's close alone posts 94 KAS where it posted
-/// 4, and so does A's dispute of anything B states. B states a false close alone paying the whole account to itself;
-/// unless someone posts 94 KAS within the dispute period, it is applied and A, whose margin is 20 KAS, has nothing.
+/// T29-1 (corrected: docs/DESIGN-BILATERAL-STEP2.md 13): the bond of every statement and of every dispute is of twice
+/// the lesser margin (`KpfTChange2`; `KpfTPoint` posts the statement's), not of the pot. The reviewer's attack: B adds
+/// 900 KAS to its OWN margin (its coins stay its own), nobody signing. A's close alone still posts 4 KAS (the 94 KAS
+/// the pot would ask is refused). B states a false close alone paying the whole account to itself, posting 4 KAS; A
+/// disputes it posting 4 KAS (a sompi less is refused), it is answered wrong at its end, the account comes back with
+/// B's time written, A has its bond back and whoever answered half of B's; A then closes alone, posting 4 KAS, for
+/// its 20 KAS. Harmless: what B adds to itself moves no bond.
 #[test]
 fn t29_1_bond_follows_a_pot_either_side_raises() {
     let w = world();
     let acct = w.base();
     let x = &acct.s;
-    assert_eq!(two_bond(x.pot(), x.bond_bps), 4 * KAS);
+    assert_eq!(two_bond(x.a_margin, x.b_margin, x.bond_bps), 4 * KAS);
     let (ab, added) = tb::two_add(&w.lib, &acct, &w.script("KpfTAdd2"), SIDE_B, 900 * KAS, w.payer(&w.b, &coin(&w.b, 410))).expect("an addition");
     let sg = ok("B adds 900 KAS to its own margin, nobody signing", &ab, &w.keys);
     let big = nth(&sg, 0, added.clone(), 6_100);
     let held = big.value as i64;
     assert_eq!((added.a_margin, added.b_margin), (20 * KAS, 920 * KAS));
-    // A's close alone at the entry's price: the bond is 94 KAS, and the 4 KAS bond of before is refused.
+    // A's close alone at the entry's price: the bond is 4 KAS still, and the pot's 94 KAS is refused.
     let (lst, ltk, e) = added.leave(SIDE_A, &at(P10), T0, held).expect("A closes alone");
-    assert_eq!((lst.bond, e.pay_a, e.pay_b), (94 * KAS, 20 * KAS, 920 * KAS));
-    assert!(states(&w, &big, &lst, &ltk.said()), "A's close with a bond of 94 KAS");
-    assert!(!states(&w, &big, &Stated { bond: 4 * KAS, ..lst }, &ltk.said()), "A's close with the bond of before");
+    assert_eq!((lst.bond, e.pay_a, e.pay_b), (4 * KAS, 20 * KAS, 920 * KAS));
+    assert!(states(&w, &big, &lst, &ltk.said()), "A's close with a bond of 4 KAS");
+    assert!(!states(&w, &big, &Stated { bond: 94 * KAS, ..lst }, &ltk.said()), "A's close with the pot's bond");
     // B's false close alone: the whole account to B.
     let (fst, ftk) = raw_end(&added, KIND_ACCOUNT_LEAVE, SIDE_B, P10, 0, &[(x.b_key, held)], T0, held, x.b_key);
-    assert!(!added.bound(KIND_ACCOUNT_LEAVE, SIDE_B, T0).end_right(KIND_ACCOUNT_LEAVE, &ftk, &fst.claimer, &fst.outs, held), "the model: wrong at its end");
+    assert_eq!(fst.bond, 4 * KAS);
+    assert!(!states(&w, &big, &Stated { bond: 94 * KAS, ..fst }, &ftk.said()), "B's close with the pot's bond");
+    let on = added.bound(KIND_ACCOUNT_LEAVE, SIDE_B, T0);
+    assert!(!on.end_right(KIND_ACCOUNT_LEAVE, &ftk, &fst.claimer, &fst.outs, held), "the model: wrong at its end");
     let s = w.stated(&big, &fst, &ftk.said());
-    // A's dispute posts B's bond, 94 KAS: one posting 4 KAS is refused.
-    let (db, _) = tb::two_point(&w.lib, &s, &w.script("KpfTPoint"), xk(&w.a), 0, w.payer(&w.a, &coin(&w.a, 411))).expect("a dispute");
-    ok("A's dispute posting 94 KAS", &db, &w.keys);
-    refused_at("A's dispute posting 4 KAS", &set_value(&db, 0, s.value + 4 * KAS as u64), &w.keys, 1);
-    // Nobody posts it: applied after the dispute period.
-    let sg = ok("B's false close applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 412))).expect("applied"), &w.keys);
-    assert_eq!(paid_to(&sg, &x.a_key), 0, "A, whose margin was 20 KAS, has nothing");
-    assert_eq!(paid_to(&sg, &x.b_key), held + 94 * KAS, "B has the account and its bond");
-    println!("T29-1: after B adds 900 KAS to itself, every statement and dispute posts {} KAS (A's margin: 20 KAS)", lst.bond as f64 / KAS as f64);
+    // A's dispute posts B's bond, 4 KAS: a sompi less is refused.
+    let (db, q) = tb::two_point(&w.lib, &s, &w.script("KpfTPoint"), xk(&w.a), 0, w.payer(&w.a, &coin(&w.a, 411))).expect("a dispute");
+    let dsg = ok("A's dispute posting 4 KAS", &db, &w.keys);
+    assert_eq!(dsg.tx.outputs[0].value, s.value + 4 * KAS as u64);
+    refused_at("A's dispute posting a sompi less than 4 KAS", &set_value(&db, 0, s.value + 4 * KAS as u64 - 1), &w.keys, 1);
+    // Answered wrong at its end: the account again, B's time written; A's bond back, half of B's to who answered.
+    let pq = nth(&dsg, 0, q, DISPUTED);
+    let (b, right) = tb::two_answer_end(&w.lib, &pq, &on, &ftk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 412)), None).expect("an answer");
+    assert!(!right);
+    let sg = ok("B's false close answered wrong", &b, &w.keys);
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &on.hash()), "the account again, B's time written");
+    assert_eq!(sg.tx.outputs[0].value as i64, held);
+    assert_eq!(paid_to(&sg, &x.a_key), 4 * KAS, "A's bond back");
+    assert!(paid_to(&sg, &xk(&w.c)) >= 2 * KAS, "half of B's bond to who answered");
+    // A closes alone at once, posting 4 KAS, for its 20 KAS.
+    let back = nth(&sg, 0, on.clone(), 7_000);
+    let (l2, lt2, e2) = on.leave(SIDE_A, &at(P10), T0 + 1, held).expect("A closes");
+    assert_eq!((l2.bond, e2.pay_a), (4 * KAS, 20 * KAS));
+    assert!(states(&w, &back, &l2, &lt2.said()), "A's close after B's false one");
+    println!("T29-1 corrected: after B adds 900 KAS to itself, every statement and dispute posts {} KAS (A's margin: 20 KAS); B's false close cost it {} KAS", lst.bond as f64 / KAS as f64, fst.bond as f64 / KAS as f64);
+}
+
+/// T29-1, what the lesser margin leaves (measured; docs/DESIGN-BILATERAL-STEP2.md 13): a side lowers the bond only by
+/// lowering its OWN margin, here by a right take down to its floor at the entry's price (5.5 KAS: the maintenance with
+/// the tolerance, above the 5 KAS B asked of A). A's next statement then posts 1.1 KAS where the pot's rule asked 2.55,
+/// and B's dispute of it the same: A's false close alone paying itself the whole account (B's 20 KAS among it) stakes
+/// 1.1 KAS, is stated at A's time and not before, and is answered wrong; the pot's bond is refused. A watched B loses
+/// nothing and pays less to dispute; against a B that does not watch no bond ever helped (an undisputed statement is
+/// applied and its bond goes back).
+#[test]
+fn t29_1_small_bond_by_a_take() {
+    let w = world();
+    let acct = w.base();
+    let x = &acct.s;
+    let held = acct.value as i64;
+    let max = x.take_max(SIDE_A, &at(P10));
+    assert_eq!(max, 145 * KAS / 10);
+    let (st, tk) = x.take(SIDE_A, max, &at(P10), T0, held).expect("A's right take down to its floor");
+    let s = w.stated(&acct, &st, &tk.said());
+    let sg = ok("applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 413))).expect("applied"), &w.keys);
+    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, max, &tk.rows).expect("taken");
+    assert_eq!((after.a_margin, after.b_margin, after.a_time), (55 * KAS / 10, 20 * KAS, T0 + 400));
+    let next = nth(&sg, 0, after.clone(), 7_000);
+    let nh = next.value as i64;
+    let pot = after.pot();
+    let pot_rule = (pot / 10_000) * after.bond_bps + ((pot % 10_000) * after.bond_bps) / 10_000;
+    assert_eq!((two_bond(after.a_margin, after.b_margin, after.bond_bps), pot_rule), (11 * KAS / 10, 255 * KAS / 100));
+    // A's false close alone: the whole account to A, before its time and at it.
+    for (t1, at_its_time) in [(T0 + 399, false), (T0 + 400, true)] {
+        let (fst, ftk) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, P10, 0, &[(x.a_key, nh)], t1, nh, x.a_key);
+        assert_eq!(fst.bond, 11 * KAS / 10);
+        assert_eq!(states(&w, &next, &fst, &ftk.said()), at_its_time, "A's false close at {t1}");
+        if at_its_time {
+            assert!(!states(&w, &next, &Stated { bond: pot_rule, ..fst }, &ftk.said()), "the pot's bond");
+            end_is(&w, "A's false close after its take", &after, &fst, &ftk, false);
+        }
+    }
+    println!("T29-1 residual: after a right take to its floor A states for {} KAS (the pot's rule: {} KAS) against B's {} KAS", 1.1, pot_rule as f64 / KAS as f64, after.b_margin / KAS);
 }
 
 // ======================================================================================== the committee-less path
 
-/// Item 5 (as designed, said in KAS): an undisputed false statement of each kind, applied by `KpfTChangeSettle` as it
-/// is. On the base account (20 KAS a side) the side that does not watch loses its whole margin, 20 KAS, in every kind;
-/// a take of flag 0 writes ANY state under the registry of two: here an anchor of two (tag 28), through which an
-/// order is then placed, and an account whose B key is C's, closed by A and C alone.
+/// Item 5 with T29-6 corrected (docs/DESIGN-BILATERAL-STEP2.md 13): a take's outputs are held when stated to those its
+/// end holds it to. The reviewer's false takes are refused by `KpfTChange2` and by the model: a first entry of flag 1
+/// (the account ended, all to A); an anchor of two written where the account goes on (an order was placed through it);
+/// the account with C for B's key (it was closed by A and C); and the account with B's time, a cushion, the time at
+/// will or A's key moved. What an undisputed false take still does, said in KAS: it lies of its amount and its last
+/// row (here the price, 12 KAS where the committee says 10: B's 20 KAS moved to A and taken out), and writes this
+/// account and nothing else, its keys, cushions, prices and B's time as they were. Kinds 4 and 3 as designed: the side
+/// that does not watch loses its whole margin, 20 KAS.
 #[test]
 fn t29_unwatched_false_statements() {
     let w = world();
@@ -345,25 +405,35 @@ fn t29_unwatched_false_statements() {
         ok("applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, n))).expect("applied"), &w.keys)
     };
     let p = P10;
-    // Kind 2, first flag 1: the account ends, all to A.
     let tk = ATake { side: SIDE_A, amount: PAY_MIN, rows: x.trace(&at(p)), skip: 0, leave: None };
-    let st = raw_stated(x, KIND_ACCOUNT_TAKE, &tk, Outs::of(&[Out { key: true, to: x.a_key, value: held }]).unwrap(), T0, held, x.a_key);
-    let sg = settle(&st, &tk, 420);
-    assert_eq!((paid_to(&sg, &x.a_key) - st.bond, paid_to(&sg, &x.b_key)), (held, 0), "a take of flag 1: B loses 20 KAS");
-    // Kind 2, flag 0, an anchor of two: an order is placed through it.
-    let st = raw_stated(x, KIND_ACCOUNT_TAKE, &tk, Outs::of(&[Out { key: false, to: anchor_two_hash(), value: KAS }, Out { key: true, to: x.a_key, value: held - KAS }]).unwrap(), T0, held, x.a_key);
-    let sg = settle(&st, &tk, 421);
-    assert_eq!(sg.tx.outputs[0].script_public_key, tb::anchor_two_spk(&w.lib));
-    let anchor: Anchor = nth(&sg, 0, (), 6_700);
-    let o = TwoOrder { tpl: w.tpl().hash(), owner: xk(&w.c), way: LONG, left: SC, limit: P10, margin: 5 * KAS, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
-    ok("an order placed through the anchor a false take wrote", &tb::two_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &o, w.payer(&w.c, &coin(&w.c, 422))).expect("placed"), &w.keys);
-    // Kind 2, flag 0, the account with C for B's key: closed by A and C.
-    let forged = Two { b_key: xk(&w.c), ..x.clone() };
-    let st = raw_stated(x, KIND_ACCOUNT_TAKE, &tk, Outs::of(&[Out { key: false, to: forged.hash(), value: held }]).unwrap(), T0, held, x.a_key);
-    let sg = settle(&st, &tk, 423);
-    let f = nth(&sg, 0, forged, 6_700);
-    let both = ok("the forged account closed by A and C", &tb::two_both(&w.lib, &f, &w.script("KpfTBoth2"), held, 0, w.payer(&w.f, &coin(&w.f, 424))).expect("built"), &w.keys);
-    assert_eq!((paid_to(&both, &x.a_key), paid_to(&both, &x.b_key)), (held, 0));
+    let refused_take = |outs: Outs, what: &str| {
+        let st = raw_stated(x, KIND_ACCOUNT_TAKE, &tk, outs, T0, held, x.a_key);
+        assert!(change_refusal(x, KIND_ACCOUNT_TAKE, T0, &tk.said(), &st.outs.bytes(), &x.a_key, held).is_some(), "{what}: the model");
+        assert!(!states(&w, &acct, &st, &tk.said()), "{what}: KpfTChange2");
+    };
+    // Kind 2, first flag 1: the account would end, all to A.
+    refused_take(Outs::of(&[Out { key: true, to: x.a_key, value: held }]).unwrap(), "a take of flag 1");
+    // Kind 2, flag 0, an anchor of two in the account's place.
+    refused_take(Outs::of(&[Out { key: false, to: anchor_two_hash(), value: KAS }, Out { key: true, to: x.a_key, value: held - KAS }]).unwrap(), "an anchor of two written");
+    // Kind 2, flag 0, the account with C for B's key, and the account with one field moved.
+    let right = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, PAY_MIN, &tk.rows).expect("the take");
+    refused_take(Outs::of(&[Out { key: false, to: Two { b_key: xk(&w.c), ..x.clone() }.hash(), value: held }]).unwrap(), "the account with C for B's key, all of it");
+    for (bad, what) in [(Two { b_key: xk(&w.c), ..right.clone() }, "C for B's key"), (Two { a_key: xk(&w.c), ..right.clone() }, "C for A's key"), (Two { b_time: 9_999, ..right.clone() }, "B's time moved"), (Two { a_cushion: right.a_cushion + 1, ..right.clone() }, "a cushion moved"), (Two { at_will: 7_777, ..right.clone() }, "the time at will moved"), (Two { a_time: right.a_time - 1, ..right.clone() }, "A's time a DAA less")] {
+        refused_take(Outs::of(&[Out { key: false, to: bad.hash(), value: held - PAY_MIN }, Out { key: true, to: x.a_key, value: PAY_MIN }]).unwrap(), what);
+    }
+    // The take as its end holds it: stated.
+    let good = raw_stated(x, KIND_ACCOUNT_TAKE, &tk, Outs::of(&[Out { key: false, to: right.hash(), value: held - PAY_MIN }, Out { key: true, to: x.a_key, value: PAY_MIN }]).unwrap(), T0, held, x.a_key);
+    assert!(states(&w, &acct, &good, &tk.said()), "the take as its end holds it");
+    // What an undisputed false take still does: a false price. Right at its end at 12 KAS, wrong at its price.
+    let p12 = P10 * 12 / 10;
+    let (st, ftk) = x.take(SIDE_A, x.take_max(SIDE_A, &at(p12)), &at(p12), T0, held).expect("right at its end at 12 KAS");
+    let wrong = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).wrong_point(KIND_ACCOUNT_TAKE, &ftk, &st.claimer, &st.outs, held, &at(p));
+    assert!(wrong.is_some_and(|pt| pt > 0), "wrong at a row or a price, not at its end: {wrong:?}");
+    let sg = settle(&st, &ftk, 420);
+    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, ftk.amount, &ftk.rows).expect("taken");
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()), "this account and nothing else");
+    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_time, after.a_cushion, after.b_cushion, after.a_price, after.b_price), (0, x.a_key, x.b_key, x.b_time, x.a_cushion, x.b_cushion, x.a_price, x.b_price));
+    assert_eq!(paid_to(&sg, &x.a_key) - st.bond, ftk.amount, "B's 20 KAS moved to A by the price, and taken out");
     // Kind 4 by A, kind 3 by B (on A, who stands well above its maintenance).
     let (st, tk) = raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &[(x.a_key, held)], T0, held, x.a_key);
     let sg = settle(&st, &tk, 425);
@@ -632,10 +702,12 @@ fn t29_twins_and_patterns() {
 // ======================================================================================== the hand-over
 
 /// Item 6: a hand-over both signed, an output changed after (the leaver's payment a sompi less, the account's value
-/// a sompi more): refused (sound); the leaver paid nothing: taken (as designed: no script holds the price); an anchor
-/// of two, an order and a statement shown in place of the account to `KpfTAdd2`, `KpfTPass2`, `KpfTChange2`,
-/// `KpfTBoth2`: refused (sound). The builder's hazard measured: per lateness B wins two races with two additions to
-/// its own margin, and the hand-over waits; the bond of every statement grows by a tenth of what B adds (T29-1).
+/// a sompi more): refused (sound); the leaver paid nothing: taken (as designed: no script holds the price; the tool
+/// does, `two-cosign --price`, T29-5); an anchor of two, an order and a statement shown in place of the account to
+/// `KpfTAdd2`, `KpfTPass2`, `KpfTChange2`, `KpfTBoth2`: refused (sound). The builder's hazard, corrected (T29-2):
+/// B's two additions to its own margin move the time at will a lateness on, and the hand-over, held to A's own time,
+/// lands at once over the account the second wrote, while B's third addition waits: the one that adds loses the race;
+/// and what B adds to itself moves no bond (T29-1).
 #[test]
 fn t29_hand_over() {
     let w = world();
@@ -668,25 +740,156 @@ fn t29_hand_over() {
             refused_at(&format!("{name} shown {what}"), &swap_in(&w, b, 0, &h, 6_000), &w.keys, 1);
         }
     }
-    // The race, measured over five latenesses: an addition to an account that landed a lateness ago keeps the time
-    // at will; a second moves it a lateness on; the hand-over is held to it.
+    // The race: an addition to an account that landed a lateness ago keeps the time at will; a second moves it a
+    // lateness on. The hand-over, held to A's own time, is not held to that one.
     let mut a = OLive { s: Two { at_will: 7_000, ..x.clone() }, ..acct.clone() };
-    let (mut adds, mut fees, mut now) = (0, 0u64, 7_000u64);
-    for round in 0..5u32 {
-        for k in 0..2u32 {
-            let (ab, next) = tb::two_add(&w.lib, &a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), 480 + 2 * round + k, now)])).expect("an addition");
-            let sg = ok("B adds to itself", &ab, &w.keys);
-            fees += sg.fee + ORACLE_FEE as u64;
-            adds += 1;
-            a = nth(&sg, 0, next, now);
-        }
-        assert!(tb::two_pass(&w.lib, &a, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &vec![fund_at(xk(&w.n), 490 + round, now + 99)])).is_err(), "round {round}: the hand-over waits");
-        assert_eq!(a.s.at_will, now as i64 + 100);
-        now += 100;
+    let now = 7_000u64;
+    let mut fees = 0u64;
+    for k in 0..2u32 {
+        let (ab, next) = tb::two_add(&w.lib, &a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), 480 + k, now)])).expect("an addition");
+        let sg = ok("B adds to itself", &ab, &w.keys);
+        fees += sg.fee + ORACLE_FEE as u64;
+        a = nth(&sg, 0, next, now);
     }
-    let bond = two_bond(a.s.pot(), a.s.bond_bps);
-    println!("hand-over held 5 latenesses by {adds} additions of 0.2 KAS to B's own margin: B paid {} KAS of fees and copies and parked {} KAS of its own; A's bond to state is now {} KAS (4 before)", fees as f64 / KAS as f64, adds as f64 * 0.2, bond as f64 / KAS as f64);
-    assert_eq!(bond, 4 * KAS + 10 * NOTE_MIN / 10);
+    assert_eq!(a.s.at_will, now as i64 + 100);
+    // B's third addition a DAA before the time at will: refused by the builder and, its coin moved there, by the script.
+    assert!(tb::two_add(&w.lib, &a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), 482, now + 99)])).is_err());
+    let (third, _) = tb::two_add(&w.lib, &a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), 483, now + 100)])).expect("an addition at the time");
+    let mut early = third.clone();
+    early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), now + 99, false, None);
+    refused_at("B's third addition a DAA before the time at will", &early, &w.keys, 1);
+    // The hand-over signed again over the account B's second addition wrote, its coin of the same DAA: taken at once.
+    let (pb, handed) = tb::two_pass(&w.lib, &a, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &vec![fund_at(xk(&w.n), 490, now)])).expect("a hand-over at once");
+    ok("the hand-over lands in the lateness in which nothing more is added", &pb, &w.keys);
+    assert_eq!((handed.a_key, handed.at_will, handed.a_time), (xk(&w.n), now as i64 + 100, now as i64 + 100), "the time at will as B's additions wrote it; A's time written");
+    assert_eq!(pb.tx.inputs[0].previous_outpoint, third.tx.inputs[0].previous_outpoint, "the hand-over and B's third addition spend the same output");
+    let bond = two_bond(a.s.a_margin, a.s.b_margin, a.s.bond_bps);
+    println!("T29-2 corrected: B's two additions of 0.2 KAS ({} KAS of fees and copies) hold the hand-over off for no DAA; A's bond to state is {} KAS (4 before)", fees as f64 / KAS as f64, bond as f64 / KAS as f64);
+    assert_eq!(bond, 4 * KAS, "what B adds to itself moves no bond");
+}
+
+/// T29-2, what the hand-over's time protected, kept (review 55's N1 of the covered form, and 15.10's F104): a hand-over
+/// costs no bond, so a side handed on in every block (between two of its own keys) would keep the other side's
+/// statements, a step among them, racing a new output in every block. Held to the side's own time and writing it, a
+/// side is handed on twice in a row at the most, then a lateness between two: A to N, N back to A at once, then A to
+/// N again a DAA before the time the second wrote is refused (by the builder and by the script), at it taken. A side
+/// that stated waits for the time its statement wrote. The stayer is held by none of it: B steps the side at once.
+#[test]
+fn t29_2_hand_overs_in_a_row() {
+    let w = world();
+    let x = Two { at_will: 9_000, ..w.base().s };
+    let acct = at_daa(&w, &x, x.pot(), 6_000, 700);
+    let pass = |a: &OLive<Two>, to: [u8; 32], who: &Keypair, n: u32, daa: u64| tb::two_pass(&w.lib, a, &w.script("KpfTPass2"), SIDE_A, to, 0, w.payer(who, &vec![fund_at(xk(who), n, daa)]));
+    // A to N: the time at will (9,000) holds no hand-over; the account landed at 6,000: A's time written 6,100.
+    let (b1, n1) = pass(&acct, xk(&w.n), &w.n, 701, 7_000).expect("A to N");
+    let s1 = ok("A to N, the time at will ahead", &b1, &w.keys);
+    assert_eq!((n1.a_time, n1.at_will), (6_100, 9_000));
+    // N back to A at once: the account landed at 7,000, A's time written 7,100.
+    let a1 = nth(&s1, 0, n1.clone(), 7_000);
+    let (b2, n2) = pass(&a1, x.a_key, &w.a, 702, 7_000).expect("N back to A");
+    let s2 = ok("N back to A at once", &b2, &w.keys);
+    assert_eq!(n2.a_time, 7_100);
+    // A to N again: a DAA before 7,100 refused, at it taken.
+    let a2 = nth(&s2, 0, n2.clone(), 7_001);
+    assert!(pass(&a2, xk(&w.n), &w.n, 703, 7_099).is_err(), "the builder: a third in a row waits");
+    let (b3, _) = pass(&a2, xk(&w.n), &w.n, 704, 7_100).expect("a lateness on");
+    ok("A to N a lateness on", &b3, &w.keys);
+    let mut early = b3.clone();
+    early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);
+    refused_at("a third hand-over a DAA before the time the second wrote", &early, &w.keys, 1);
+    // B steps the side at once: B's time is B's, and no hand-over of A's moves it.
+    let (sst, stk, _) = n2.liq(SIDE_A, &at(P10 * 82 / 100), 7_000, a2.value as i64).expect("B steps A");
+    assert!(states(&w, &a2, &sst, &stk.said()), "the stayer's step, at once");
+    // A side that stated waits for its own time: A's take applied wrote T0 + 400.
+    let taken = at_daa(&w, &Two { a_time: T0 + 400, ..x.clone() }, x.pot(), 6_000, 705);
+    assert!(pass(&taken, xk(&w.n), &w.n, 706, (T0 + 399) as u64).is_err());
+    let (b4, _) = pass(&taken, xk(&w.n), &w.n, 707, (T0 + 400) as u64).expect("at A's time");
+    ok("handed over at A's time", &b4, &w.keys);
+    let mut early = b4.clone();
+    early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), (T0 + 399) as u64, false, None);
+    refused_at("handed over a DAA before A's time", &early, &w.keys, 1);
+}
+
+/// `b`'s inputs after `a`'s and its outputs from the index of its first input on (fillers of `a`'s change key between),
+/// every index `b`'s plans and outputs name moved on: each operation as it was, beside the other, in one transaction.
+fn merged(a: &OBuilt, b: &OBuilt, filler: &[u8; 32]) -> OBuilt {
+    let n = a.tx.inputs.len();
+    let mut m = a.clone();
+    while m.tx.outputs.len() < n {
+        m.tx.outputs.push(TransactionOutput { value: KAS as u64, script_public_key: spk(filler), covenant: None });
+        m.output_labels.push("filler".into());
+    }
+    assert_eq!(m.tx.outputs.len(), n, "a's outputs fit before b's");
+    let who = bv(&[sm8(n as i64), sm8(n as i64), sm8(n as i64)].concat());
+    for (k, i) in b.tx.inputs.iter().enumerate() {
+        m.tx.inputs.push(i.clone());
+        m.entries.push(b.entries[k].clone());
+        m.input_labels.push(b.input_labels[k].clone());
+        let mut p = b.plans[k].clone();
+        if let OPlan::Contract { args, entry, .. } = &mut p {
+            match *entry {
+                "go" => args[0] = iv(n as i64 + 1),
+                "pass" => {
+                    args[0] = who.clone();
+                    args[7] = iv(n as i64 + 2);
+                }
+                _ => args[0] = who.clone(),
+            }
+        }
+        m.plans.push(p);
+    }
+    for (k, o) in b.tx.outputs.iter().enumerate() {
+        let mut o = o.clone();
+        if let Some(c) = &mut o.covenant {
+            c.authorizing_input += n as u16;
+        }
+        m.tx.outputs.push(o);
+        m.output_labels.push(b.output_labels[k].clone());
+    }
+    m.tx.lock_time = m.tx.lock_time.max(b.tx.lock_time);
+    m
+}
+
+/// T29-3 (the counts of inputs and outputs, `KpfTChange2`'s `becomes` and `KpfTPass2`'s): two accounts of one id,
+/// each the same account (two equal matches between A and B write two), stated on, or handed over, in one
+/// transaction. Each operation alone is taken; the two in one transaction are refused by both copies; and so where
+/// the second object written is dropped and its coins paid to A, which every other check would take (each copy reads
+/// the first output under the id, and both would find the same one). The same two accounts under two ids, in one
+/// transaction: taken.
+#[test]
+fn t29_3_two_accounts_of_one_id() {
+    let w = world();
+    let x = w.base().s;
+    let pot = x.pot();
+    let other = Hash::from_bytes([0x61; 32]);
+    let (st, tk) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, pot).expect("a take");
+    for name in ["KpfTChange2", "KpfTPass2"] {
+        let copy2 = LibScript { op: op(730), ..w.script(name) };
+        let build = |acct: &OLive<Two>, script: &LibScript, n: u32| -> OBuilt {
+            if name == "KpfTChange2" {
+                tb::two_state(&w.lib, acct, script, &st, &tk.said(), w.payer(&w.a, &coin(&w.a, n))).expect("a statement")
+            } else {
+                tb::two_pass(&w.lib, acct, script, SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, n))).expect("a hand-over").0
+            }
+        };
+        let (a1, a2) = (at_daa(&w, &x, pot, 6_000, 731), at_daa(&w, &x, pot, 6_000, 732));
+        let (b1, b2) = (build(&a1, &w.script(name), 733), build(&a2, &copy2, 734));
+        ok(&format!("{name}: the first alone"), &b1, &w.keys);
+        ok(&format!("{name}: the second alone"), &b2, &w.keys);
+        assert_eq!(b1.tx.outputs[0].script_public_key, b2.tx.outputs[0].script_public_key, "{name}: the two write the same object");
+        let n = b1.tx.inputs.len();
+        let both = merged(&b1, &b2, &xk(&w.f));
+        for i in [1, n + 1] {
+            refused_at(&format!("{name}: two accounts of one id, copy at {i}"), &both, &w.keys, i);
+        }
+        let mut theft = both.clone();
+        theft.tx.outputs[n] = TransactionOutput { value: theft.tx.outputs[n].value, script_public_key: spk(&x.a_key), covenant: None };
+        for i in [1, n + 1] {
+            refused_at(&format!("{name}: the second object dropped, its coins to A, copy at {i}"), &theft, &w.keys, i);
+        }
+        let b3 = build(&OLive { id: Some(other), ..a2.clone() }, &copy2, 735);
+        ok(&format!("{name}: two accounts of two ids in one transaction"), &merged(&b1, &b3, &xk(&w.f)), &w.keys);
+    }
 }
 
 // ======================================================================================== the fold (U4)
@@ -819,10 +1022,17 @@ fn t29_random_state() {
             left -= val;
             v.push((flag, val));
         }
-        let outs: Vec<u8> = v.iter().flat_map(|(f, val)| [&[*f][..], &[0x44; 32], &sm8(*val)].concat()).collect();
+        let mut outs: Vec<u8> = v.iter().flat_map(|(f, val)| [&[*f][..], &[0x44; 32], &sm8(*val)].concat()).collect();
+        // (T29-6: a take's outputs are held when stated. Half the near takes are given those its end holds it to, so
+        // that takes are taken as well as refused.)
+        if near && kind == 2 && r.one_in(2) {
+            if let Some(o) = take_outs_of(&x, side, t0, &said, &claimer, held) {
+                outs = o;
+            }
+        }
         let Some(o) = Outs::read(&outs) else { continue };
         let pos_side = if side == 1 || side == 2 { side } else { 1 };
-        let st = Stated { position: x.bound(kind, pos_side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: two_bond(x.pot(), x.bond_bps), claimer, held };
+        let st = Stated { position: x.bound(kind, pos_side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held };
         let want = change_refusal(&x, kind, t0, &said, &outs, &claimer, held);
         let got = states(&w, &acct, &st, &said);
         assert_eq!(got, want.is_none(), "case {i}: kind {kind} side {side} t0 {t0} amount {amount} outs {v:?} held {held} pot {}: the engine {got}, the model {want:?}", x.pot());
@@ -934,9 +1144,10 @@ fn t29_random_price() {
     assert_eq!(cases, 60);
 }
 
-/// Item 8, `KpfTPass2` against `Two::passed` (320 cases and more): the time at will about the landing and the coin a DAA
-/// about it, what is held a sompi about the pot, both sides, the newcomer one of the account's keys or not, and the
-/// account with one field off by one (which the hand-over must carry).
+/// Item 8, `KpfTPass2` against `Two::passed` (320 cases and more), with T29-2 corrected: the side's time about the
+/// landing and the coin a DAA about it, the other side's time and the time at will anywhere (neither holds a hand-over
+/// now), what is held a sompi about the pot, both sides, the newcomer one of the account's keys or not, and the account
+/// with one field off by one (which the hand-over must carry).
 #[test]
 fn t29_random_pass() {
     let w = world();
@@ -944,19 +1155,20 @@ fn t29_random_pass() {
     let (mut taken, mut refused) = (0, 0);
     for i in 0..500u32 {
         let Some(x0) = random_two(&w, &mut r) else { continue };
+        let side = r.pick(&[SIDE_A, SIDE_B]);
         let wt = r.pick(&[0i64, 6_500, 7_000, 7_001]);
-        let mut x = Two { at_will: wt, a_time: r.pick(&[0, 9_000]), ..x0 };
+        let (other, will) = (r.pick(&[0i64, 9_000]), r.pick(&[0i64, 9_000]));
+        let mut x = Two { at_will: will, a_time: if side == SIDE_A { wt } else { other }, b_time: if side == SIDE_A { other } else { wt }, ..x0 };
         if r.one_in(3) {
             x.b_cushion += 1;
         }
         let held = x.pot() + r.pick(&[0, 0, 1, -1, KAS]);
         let landed = r.pick(&[6_000u64, 6_999, 7_000, 7_001]);
-        let side = r.pick(&[SIDE_A, SIDE_B]);
         let to = r.pick(&[xk(&w.n), xk(&w.n), xk(&w.n), x.a_key, x.b_key]);
         let coin_at = r.pick(&[wt.max(1) as u64 - 1, wt as u64, wt as u64 + 1]);
-        let f_landed = if landed as i64 >= x.at_will { landed as i64 } else { coin_at as i64 };
+        let f_landed = if landed as i64 >= wt { landed as i64 } else { coin_at as i64 };
         let want = x.passed(side, to, landed as i64, f_landed, held).ok();
-        let ok_x = Two { at_will: 0, ..x.clone() };
+        let ok_x = Two { at_will: 0, a_time: 0, b_time: 0, ..x.clone() };
         let base = at_daa(&w, &ok_x, ok_x.pot(), landed, 4_000 + i);
         let (b, _) = tb::two_pass(&w.lib, &base, &w.script("KpfTPass2"), side, xk(&w.n), 0, w.payer(&w.n, &vec![fund_at(xk(&w.n), 95, coin_at)])).expect("built");
         let mut c = b.clone();
@@ -967,25 +1179,26 @@ fn t29_random_pass() {
         if let OPlan::Contract { args, .. } = &mut c.plans[1] {
             args[4] = bv(&x.moving());
             args[6] = bv(&to);
-            args[7] = iv(if landed as i64 >= x.at_will { 0 } else { 2 });
+            args[7] = iv(if landed as i64 >= wt { 0 } else { 2 });
             args[9] = Arg::Sig(to);
         }
         let next = want.clone().unwrap_or_else(|| {
             let mut y = x.clone();
             if side == SIDE_A {
-                y.a_key = to
+                (y.a_key, y.a_time) = (to, wt.max(landed as i64 + 100));
             } else {
-                y.b_key = to
+                (y.b_key, y.b_time) = (to, wt.max(landed as i64 + 100));
             }
-            y.at_will = x.at_will.max(landed as i64 + 100);
             y
         });
         c.tx.outputs[0] = kaspa_consensus_core::tx::TransactionOutput { value: held as u64, script_public_key: hash_spk(&w.lib, &next.hash()), covenant: c.tx.outputs[0].covenant };
         let got = accepted(&c, &w.keys);
-        assert_eq!(got, want.is_some(), "case {i}: side {side} at will {wt} landed {landed} coin {coin_at} held {held} pot {}", x.pot());
+        assert_eq!(got, want.is_some(), "case {i}: side {side} its time {wt} landed {landed} coin {coin_at} held {held} pot {}", x.pot());
         if got {
             taken += 1;
-            assert_eq!((next.a_cushion, next.b_cushion, next.a_price, next.b_price, next.a_time, next.b_time, next.a_margin, next.b_margin), (x.a_cushion, x.b_cushion, x.a_price, x.b_price, x.a_time, x.b_time, x.a_margin, x.b_margin));
+            let (mine, theirs) = if side == SIDE_A { ((next.a_time, x.a_time), (next.b_time, x.b_time)) } else { ((next.b_time, x.b_time), (next.a_time, x.a_time)) };
+            assert_eq!(mine.0, mine.1.max(landed as i64 + 100), "case {i}: the side's time written");
+            assert_eq!((next.a_cushion, next.b_cushion, next.a_price, next.b_price, theirs.0, next.at_will, next.a_margin, next.b_margin), (x.a_cushion, x.b_cushion, x.a_price, x.b_price, theirs.1, x.at_will, x.a_margin, x.b_margin));
         } else {
             refused += 1;
         }

@@ -4,9 +4,10 @@
 //! (`two_build::two_lib_genesis`): 85 scripts, on testnet-10 alone.
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfTPlace2` 842 (841 before its anchor's tag was 28),
-//! `KpfTMatch2` 2,996, `KpfTOff2` 1,370, `KpfTAdd2` 549, `KpfTBoth2` 420; step 2's `KpfTChange2` 1,568,
-//! `KpfTStepEnd2` 1,979, `KpfTStepLiq2` 2,412, `KpfTStepPrice2` 1,599, `KpfTPass2` 665 (the paper's estimates: 1,450,
-//! 2,150, 2,700, 1,600, 750). `two_library` and `two2_library` hold them to these numbers.
+//! `KpfTMatch2` 2,996, `KpfTOff2` 1,370, `KpfTAdd2` 549, `KpfTBoth2` 420; step 2's `KpfTChange2` 1,842 (1,568
+//! before review T29's bond of the lesser margin and a take's outputs held when stated), `KpfTStepEnd2` 1,979,
+//! `KpfTStepLiq2` 2,412, `KpfTStepPrice2` 1,599, `KpfTPass2` 678 (665 before it waited for the side's own time) (the
+//! paper's estimates: 1,450, 2,150, 2,700, 1,600, 750). `two_library` and `two2_library` hold them to these numbers.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

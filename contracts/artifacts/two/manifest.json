@@ -17,10 +17,10 @@
     },
     "KpfTChange2": {
       "artifact": "KpfTChange2.json",
-      "artifact_sha256": "214030990e41adf6bded29cbebe39bc882d2d854d085cda315cae878d47da3cd",
-      "script_len": 1568,
+      "artifact_sha256": "bfa85d4e9ae8a2553f003f1ba5fb53b80e44afc0ccaef6c11858ab0f6cad955f",
+      "script_len": 1842,
       "source": "contracts/KpfTChange2.sil",
-      "source_sha256": "4779a979f96d27412eb7bad56708c3631d1e8e855d90f6474705453229104a53"
+      "source_sha256": "c7a17367e0b652184e6ea5e57e8eb61ac1a346c67028d30b48277c9a8d29bd3a"
     },
     "KpfTMatch2": {
       "artifact": "KpfTMatch2.json",
@@ -38,10 +38,10 @@
     },
     "KpfTPass2": {
       "artifact": "KpfTPass2.json",
-      "artifact_sha256": "1f73773e18b3dd899e23e6e94d60b847cd3a5d5a07a1908e97e04ad80f51142e",
-      "script_len": 665,
+      "artifact_sha256": "ea5fcf70d54e8ae23236b1259f2546133fa53ccd83b77cca7542c68f964e7523",
+      "script_len": 678,
       "source": "contracts/KpfTPass2.sil",
-      "source_sha256": "6f9b25cf3002c636c4c274a7c1bc64f8fe0a11127b84ca86e6e4d2c3b4ed27e8"
+      "source_sha256": "73496c275414d37d1d71630dda370a9c9ba5dd6da1a227d071cd564164e791be"
     },
     "KpfTPlace2": {
       "artifact": "KpfTPlace2.json",

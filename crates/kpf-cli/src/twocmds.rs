@@ -78,18 +78,23 @@ Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, -STEP1 and -STEP2; the b
   two-liq          --account FILE --side a|b (--t0 DAA --price KAS | --tick-log FILE) [--key K]   the OTHER side's
                    key steps the side, below its maintenance less the tolerance; the account ends, the fee the
                    stepper's
+                   A --price of these three is held to the feed's last tick (--tick-log FILE): further than the
+                   account's tolerance from it, or with no tick to hold it to, it is refused unless --force
   two-dispute      --stated FILE (--point N | --price KAS)   a bond as large as the claimer's; or the first point
-                   wrong at the price
+                   wrong at the price (held to the tick, or to the statement's own price, unless --force)
   two-answer       --stated FILE [--at N] [--note FILE --node URL]   the end, a row, or a price with a citation
   two-settle | two-late | two-lapse | two-dismiss   --stated FILE   applied after its dispute period; ended as late;
                    a point nobody answered (both bonds back); a dispute that came too late
   two-pass         --account FILE --side a|b --to KEY [--price KAS] [--partial FILE]   the side's key and the
                    newcomer sign (the newcomer funds and pays the leaver); the one that stays is not asked. With
                    --partial the newcomer signs first, and the leaver lands it: two-cosign --tx FILE --lib GENESIS
-                   --key LEAVER --node URL --submit
+                   --key LEAVER --price KAS --node URL --submit (refused where the leaver is paid less than --price).
+                   A side is handed on from its own time, which no addition moves
   two-watch        (--account FILE | --stated FILE) (--price KAS | --tick-log FILE) [--daa NOW]
                    [--do dispute,answer,settle]   one pass over one account or statement: what stands on it, judged
-                   at the price, and what the funder's tool sends of it
+                   at the price, and what the funder's tool sends of it. A --price further than the tolerance from
+                   the tick, or from the statement's own price, is refused unless --force; --do dispute asks
+                   --tick-log
 ";
 
 /// The commands here that send one transaction: sent again where the node refused it for an output another
@@ -571,6 +576,37 @@ fn tick_of(a: &Args, node: &mut N) -> R<(i64, i64)> {
     Ok((t0, price_of(a)?))
 }
 
+/// Review T29-4: a price typed by hand (`--price`) is held to the feed's last tick (`--tick-log`), or where there is
+/// none to `reference` (a statement's own price, for a watch or a dispute): one further than the account's tolerance
+/// (`g_bps`) from it is refused unless `--force`. With neither, a statement's price is refused unless `--force`: a
+/// price checked against nothing is answered wrong where it is typed wrong, and its bond is lost. The feed's own
+/// reading (`--tick-log` and no `--price`) is used as it is.
+fn price_checked(a: &Args, p: i64, g_bps: i64, reference: Option<(i64, &str)>) -> R<()> {
+    if !a.has("price") {
+        return Ok(());
+    }
+    let (r, what) = if a.has("tick-log") {
+        (crate::acmds::tick_pick(a)?.1, "the feed's last tick")
+    } else if let Some(x) = reference {
+        x
+    } else if a.has("force") {
+        println!("WARNING: --price {} KAS is held to nothing (no --tick-log): taken as it is (--force)", fmt_kas(p as i128));
+        return Ok(());
+    } else {
+        return Err(format!("REFUSED: --price {} KAS is held to nothing: give --tick-log FILE (the feed's last tick), and the price is held to it within the account's tolerance ({g_bps} basis points). A price typed wrong is answered wrong: the bond lost and the side's time written for two lives. --force if you mean it. Nothing is sent", fmt_kas(p as i128)));
+    };
+    let off = (p as i128 - r as i128).abs() * 10_000;
+    if off <= r as i128 * g_bps as i128 {
+        return Ok(());
+    }
+    let bps = off / (r as i128).max(1);
+    if a.has("force") {
+        println!("WARNING: --price {} KAS is {bps} basis points from {what} ({} KAS), beyond the tolerance of {g_bps}: taken as it is (--force)", fmt_kas(p as i128), fmt_kas(r as i128));
+        return Ok(());
+    }
+    Err(format!("REFUSED: --price {} KAS is {bps} basis points from {what} ({} KAS), beyond the account's tolerance of {g_bps}: a typing error is answered against you and costs the bond. Nothing is sent; --force if that is the market", fmt_kas(p as i128), fmt_kas(r as i128)))
+}
+
 /// The price: `--price KAS`, or the feed's reading of its last tick (`--tick-log FILE`).
 fn price_of(a: &Args) -> R<i64> {
     if a.has("price") {
@@ -629,11 +665,12 @@ fn show_stated(on: &Two, st: &Stated, tk: &ATake, landed: Option<u64>) {
 /// `two-take`, `two-leave`, `two-liq`: a statement on `--account` of `--side` at the price of `--t0` (or of the
 /// feed's tick). A take and a close alone are the side's own key's; a step on a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["account", "side", "amount", "keep", "price", "t0", "script"])?;
+    let net = opts(a, &["account", "side", "amount", "keep", "price", "t0", "script", "force"])?;
     let mut node = connect(a)?;
     let (l, x) = account_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
     let (t0, p) = tick_of(a, &mut node)?;
+    price_checked(a, p, x.t.g_bps, None)?;
     if a.has("tick-log") && x.t.g_bps < 25 {
         println!("NOTE: the account's tolerance is {} basis points: two readers of one tick differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
     }
@@ -678,7 +715,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
 /// `two-dispute`: the funder disputes one point of the statement `--stated` with a bond as large as the claimer's:
 /// `--point N`, or the first point that is wrong at `--price` (the committee's for the statement's time).
 pub fn dispute_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["stated", "point", "price", "script"])?;
+    let net = opts(a, &["stated", "point", "price", "script", "force"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a.need("stated")?, &mut node, net)?;
     if q.is_some() {
@@ -688,7 +725,9 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let point = if a.has("point") {
         int_or(a, "point", 0)?
     } else {
-        let c = vec![price(a, "price")?; on.legs.len()];
+        let p = price(a, "price")?;
+        price_checked(a, p, on.t.g_bps, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
+        let c = vec![p; on.legs.len()];
         on.wrong_point(st.kind, &tk, &st.claimer, &st.outs, st.held, &c).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
     };
     let script = script_in(a, &l.lib, "KpfTPoint", &mut node, net)?;
@@ -866,8 +905,8 @@ pub fn pass_cmd(a: &Args) -> R<()> {
     };
     let w = kpf_protocol::two::worth(x.legs[0].size, x.legs[0].entry, x.legs[0].scale).max(1);
     let (held_to, asked) = if side == SIDE_A { (x.b_cushion, x.a_cushion) } else { (x.a_cushion, x.b_cushion) };
-    println!("side {} to {}: the newcomer is held to the cushion of {} KAS ({} basis points of the worth at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg, the prices and the side's time (DAA {}) are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128, x.time_of(side).unwrap_or(0));
-    println!("the newcomer pays the leaver {} KAS in the same transaction; nothing is done on the account at will before DAA {} after it", fmt_kas(paid as i128), next.at_will);
+    println!("side {} to {}: the newcomer is held to the cushion of {} KAS ({} basis points of the worth at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg and the prices are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128);
+    println!("the newcomer pays the leaver {} KAS in the same transaction; the side's time is DAA {} after it (DAA {} before): its newcomer states, and hands it on again, from then (docs/DESIGN-BILATERAL-STEP2.md 13, T29-2)", fmt_kas(paid as i128), next.time_of(side).unwrap_or(0), x.time_of(side).unwrap_or(0));
     let made = [Made2::Obj(0, TwoObj::Account(next.clone()), None), Made2::Script(1, "KpfTPass2")];
     let Some(path) = a.get("partial") else {
         let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
@@ -892,7 +931,7 @@ pub fn pass_cmd(a: &Args) -> R<()> {
     });
     write_json(Path::new(path), &v)?;
     println!("written: {path}");
-    println!("the leaver signs last and lands it: `kpf two-cosign --tx {path} --lib GENESIS-tx.json --key LEAVER --node URL --submit`. To take the newcomer's signature back, spend its coin before that");
+    println!("the leaver signs last and lands it: `kpf two-cosign --tx {path} --lib GENESIS-tx.json --key LEAVER --price {} --node URL --submit`. To take the newcomer's signature back, spend its coin before that", fmt_kas(paid as i128));
     Ok(())
 }
 
@@ -900,7 +939,7 @@ pub fn pass_cmd(a: &Args) -> R<()> {
 /// signs, and with `--submit` lands it. Every input and output is a plain coin, a script of the library of 85, or an
 /// object of two whose state the file gives; anything else is refused. The inputs are looked up at the node.
 pub fn cosign_cmd(a: &Args) -> R<()> {
-    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa"])?;
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price"])?;
     let net = opts_with(&a.with_only(&["network", "submit", "node"]), &[], false)?;
     let mut node = connect(a)?;
     let path = a.need("tx")?;
@@ -926,6 +965,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         return Err("REFUSED: the file's inputs and their UTXO entries do not match".into());
     }
     let mut ids = vec![];
+    let (mut spent, mut written): (Vec<TwoObj>, Vec<TwoObj>) = (vec![], vec![]);
     for (i, en) in part.entries.iter().enumerate() {
         let spk = &en.script_public_key;
         let (open, waits) = (part.open.iter().any(|(j, _)| *j == i), part.open_sigs.iter().any(|(j, _, _)| *j == i));
@@ -954,6 +994,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         };
         let Some(id) = en.covenant_id.filter(|_| !waits) else { return Err(format!("REFUSED: input {i} is an {} under no covenant id. Nothing was signed", o.kind())) };
         ids.push(id);
+        spent.push(o.clone());
         println!("  in  {i}: {} KAS in an {}: {o:?}", fmt_kas(en.amount as i128), o.kind());
     }
     match &mut node {
@@ -1002,9 +1043,34 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         }
         println!("  out {i}: {} KAS in an {}: {obj:?}", fmt_kas(o.value as i128), obj.kind());
         made.push(Made2::Obj(i, obj.clone(), None));
+        written.push(obj.clone());
     }
     if !(part.open.iter().any(|(_, k)| keys.has(k)) || part.open_sigs.iter().any(|(_, _, k)| keys.has(k))) {
         return Err("nothing in this transaction waits for a key given with --key: nothing was signed".into());
+    }
+    // Review T29-5: the one that leaves a side, signing here, is held to the price agreed (`--price`): what the
+    // transaction pays its key less what it spends of it.
+    let leavers: Vec<[u8; 32]> = spent
+        .iter()
+        .filter_map(|o| if let TwoObj::Account(x) = o { Some(x) } else { None })
+        .flat_map(|x| written.iter().filter_map(move |o| if let TwoObj::Account(y) = o { Some((x, y)) } else { None }))
+        .flat_map(|(x, y)| [(x.a_key != y.a_key && x.b_key == y.b_key).then_some(x.a_key), (x.b_key != y.b_key && x.a_key == y.a_key).then_some(x.b_key)])
+        .flatten()
+        .filter(|k| keys.has(k))
+        .collect();
+    match (leavers.first(), a.has("price")) {
+        (Some(k), true) => {
+            let want = price(a, "price")?;
+            let to_it: i128 = part.tx.outputs.iter().filter(|o| kpf_protocol::tx::p2pk_key(&o.script_public_key) == Some(*k)).map(|o| o.value as i128).sum();
+            let of_it: i128 = part.entries.iter().filter(|en| kpf_protocol::tx::p2pk_key(&en.script_public_key) == Some(*k)).map(|en| en.amount as i128).sum();
+            if to_it - of_it < want as i128 {
+                return Err(format!("REFUSED: you leave a side here ({}) and are paid {} KAS net, less than the price agreed (--price {} KAS). Nothing was signed", p2pk_address(k, net), fmt_kas(to_it - of_it), fmt_kas(want as i128)));
+            }
+            println!("you leave a side ({}) and are paid {} KAS net: the price agreed is {} KAS", p2pk_address(k, net), fmt_kas(to_it - of_it), fmt_kas(want as i128));
+        }
+        (Some(k), false) => return Err(format!("REFUSED: you leave a side here ({}): say the price agreed (--price KAS; 0 for nothing), and the transaction is held to it. Nothing was signed", p2pk_address(k, net))),
+        (None, true) => return Err("--price is the price agreed for a side you leave, and no side of a key given is handed on here. Nothing was signed".into()),
+        (None, false) => {}
     }
     let more = part.sign_more(&keys).map_err(e)?;
     if !more.open.is_empty() || !more.open_sigs.is_empty() {
@@ -1025,11 +1091,15 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `two-answer --note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn watch_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["account", "stated", "price", "t0", "do", "script"])?;
+    let net = opts(a, &["account", "stated", "price", "t0", "do", "script", "force"])?;
     let mut node = connect(a)?;
     let wants: Vec<&str> = a.get("do").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
     if let Some(bad) = wants.iter().find(|w| !["dispute", "answer", "settle"].contains(w)) {
         return Err(format!("--do takes dispute, answer and settle, not `{bad}`"));
+    }
+    // Review T29-4: a dispute is sent at the feed's tick alone, never at a price typed by hand.
+    if wants.contains(&"dispute") && !a.has("tick-log") {
+        return Err("REFUSED: --do dispute disputes at the feed's last tick alone: give --tick-log FILE. A dispute at a price typed wrong is answered right against you and loses its bond. Nothing is sent".into());
     }
     let now = now(a, &mut node)? as i64;
     let me = crate::cmds::funder_and_keys(a, false)?.map(|f| f.key).unwrap_or([0; 32]);
@@ -1037,6 +1107,10 @@ pub fn watch_cmd(a: &Args) -> R<()> {
     if let Some(path) = a.get("account") {
         let l = load(path, &mut node, net)?;
         let TwoObj::Account(x) = l.obj else { return Err(format!("--account is an {}, not an account of two", l.obj.kind())) };
+        // (An account's watch sends nothing: a typed price is held to the tick where there is one.)
+        if a.has("tick-log") {
+            price_checked(a, p, x.t.g_bps, None)?;
+        }
         let c = vec![p; x.legs.len()];
         println!("an account of two at {} KAS (DAA {now}): A's margin {} KAS, B's {} KAS", fmt_kas(p as i128), fmt_kas(x.a_margin as i128), fmt_kas(x.b_margin as i128));
         for side in [SIDE_A, SIDE_B] {
@@ -1055,6 +1129,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
     let path = a.need("stated").map_err(|_| "give --account FILE or --stated FILE".to_string())?;
     let (l, on, st, said, q) = stated_at(path, &mut node, net)?;
     let tk = ATake::read(&said).ok_or("the statement's words are not a take's or an end's")?;
+    price_checked(a, p, on.t.g_bps, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
     let landed = l.f.known_daa()?;
     show_stated(&on, &st, &tk, if q.is_none() { Some(landed) } else { None });
     let c = vec![p; on.legs.len()];
@@ -1066,6 +1141,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
     next.unset("tick-log");
     next.unset("daa");
     next.unset("account");
+    next.unset("force");
     match q {
         None if !st.in_time(landed) => println!("it landed outside the lateness of its time: anyone ends it as late (two-late), for half its bond"),
         None => match wrong {

@@ -757,3 +757,102 @@ committee (decision 4).
 Not checked: a node; the commands were read, not run; whether T29-1 is true of the forms of 138 and 171 bytes
 of the default 75.
 
+## 13. T29's findings corrected (2 December 2026; at the engine; read by no reviewer yet)
+
+Behind the feature `two`, as section 12 asked; the default build is as it was (879 tests passed, none failed), and
+with `--features two` 964 passed and none failed (961 before: three tests more in `auditT29_two.rs`). Two
+scripts changed, `KpfTChange2` (1,568 bytes compiled, now 1,842) and `KpfTPass2` (665, now 678), pinned again under
+`contracts/artifacts/two/` (`kpf-artifacts --features two check` passes); none of the 75 and no other script of the
+ten. **Where this section and the sections above differ, this section holds.**
+
+| | What changed | Where |
+|---|---|---|
+| **T29-1** | **The bond of a statement on an account of two is twice the lesser of the two margins** at the bond rate, rounded down, 0.2 KAS at the least (it was the pot's). A dispute posts the claimer's bond (`KpfTPoint` 142-143, unchanged) and every end reads it from the statement's hash, so the dispute follows with no change to the 75 | `KpfTChange2`; `two_bond(a_margin, b_margin, rate)` |
+| **T29-2** | **A hand-over waits for the side's own time** (at 166 for A, 175 for B) **and writes it**: the later of it and the account's input's landing and the lateness. It no longer reads or writes the time at will, which is the additions' alone (option c; `KpfTAdd2` unchanged: not option b) | `KpfTPass2`; `Two::passed`; `two_pass` |
+| T29-3 | The reviewer's tests kept; the one it asked added: two accounts of one id in one transaction (`t29_3_two_accounts_of_one_id`) | tests |
+| T29-4, T29-5 | The tool: a typed `--price` held to the tick or the statement; `--do dispute` at the tick alone; `two-cosign --price` | `twocmds.rs` |
+| **T29-6** | **A take's outputs are held when stated** to those its end holds it to: a first flag of 1 is refused, and so is any first entry other than this account as the take writes it | `KpfTChange2`; `change_refusal`, `take_outs_of` |
+
+**The bond's base (T29-1), as reasoned.** The bond is one number: `KpfTPoint` makes a disputer post the claimer's,
+so a base of its own for each (the other side's margin for the stater, the stater's for the disputer) would need a
+twin of `KpfTPoint` and of every end. With one number, each side should state (its exits: a close alone, a take) and
+dispute what the other states for no more than a rate of its own stake, whatever the other adds to its own margin.
+Any base above the lesser margin is above the rate of one side's own margin, and the other side raises it by adding
+to itself: the side with less is priced out of its disputes (the pot's base: T29-1) or of its exits (the other
+side's margin as the stater's base: B adds 900 KAS and A's close posts 184). A floor that follows what a statement
+pays out fails the same way: the larger entry of an honest close is the swollen side's due. So the lesser margin is
+the largest base that prices no side out, and twice it keeps a balanced account's bond as it was (4 KAS on 20 a
+side). The reviewer's attack is harmless (`t29_1_bond_follows_a_pot_either_side_raises`): after B adds 900 KAS to
+itself A closes alone for 4 KAS, the pot's 94 is refused, and B's false close alone is disputed for 4 KAS and
+answered wrong. **What it leaves**, the adversarial case asked: a side lowers the bond only by lowering its OWN
+margin, by a right take down to its floor (the cushion the other asked of it, and the maintenance with the
+tolerance; the take writes its time two lives on) or by losing. Measured (`t29_1_small_bond_by_a_take`): A at its
+floor, 5.5 KAS against B's 20, states for 1.1 KAS where the pot's rule asked 2.55, and a false close paying itself
+B's 20 KAS stakes 1.1 KAS (near bust, the floor of 0.2). Against a B that watches this is no worse: a disputed
+falsehood is answered wrong whatever the bond, and B posts less to dispute it. Against a B that does not watch no
+bond ever helped: an undisputed statement is applied and its bond goes back. It is worse in one way only: a stater
+that gambles on not being watched risks less, about a twentieth of what it could take here where it was a tenth.
+The least it can bring the bond to by a take is set by the cushion the other side asked of it: a user that wants a
+larger stake of its counterparty asks a larger cushion. Built: the lesser.
+
+**What the hand-over's time protected (T29-2).** A hand-over posts no bond and says no price. Held to no time, a
+side would hand its side between two of its own keys in every block, and the other side's statements, a step among
+them, would race a new output in every block: the covered form's N1 (`ARCHITECTURE-CLEARING.md` 15.1: "it waits a
+lateness after the last thing done at will") and F104 (15.10 and 15.11: an output's age is no clock, a time
+written in the object is). Dropping the check was not safe; replacing it is: (i) N1's bound is kept on a clock only
+the side moves (its statements and its hand-overs): twice in a row at the most, then a lateness between two
+(`t29_2_hand_overs_in_a_row`: a third a DAA early refused by the script); (ii) no addition moves it, so the race is
+lost by the one that adds: after B's second addition the time at will holds B's third, and the hand-over signed
+again lands at once (`t29_hand_over`, `two2_pass_raced`); (iii) the other side's time is not written, so the one that
+stays states, and steps the newcomer's side, as before; (iv) what one party can respend in a burst is three (two
+additions and a hand-over, or the reverse: each after the first finds the account freshly landed), where it was two;
+the stayer's statement, one signature signed again at once, lands between. What it costs: a side that has stated
+hands on no earlier than its statement's time (two lives after it at the most); a newcomer of an account that landed
+less than a lateness ago states from a lateness after that landing (`two2_pass_then`: 7,100 where the take's time was
+6,900). Not built, an alternative: the earlier of the side's time and the time at will, both written, which waits
+after a statement only while the other side keeps adding.
+
+**T29-6, what a right take may change, read first.** Its leg's entry (the fixed part's root becomes the last row's
+second chain), both margins (A's gain moved, the amount out), what the account holds (less the amount), and the
+stater's time (already in the account the statement binds). The rule as asked ("the same fixed part ... legs ... the
+taker's margin less the amount") would refuse every right take at a price other than the entry's, so it was not
+built. Built: the take's first entry is exactly the one `KpfTStepEnd2` writes from the statement's own last row (its
+lines 220-223, 241-249 and 270), holding what the account held less the amount, and the second is the amount to the
+claimer;
+a take has a row (a take of none was answered wrong at its end, and is now refused when stated). A false take nobody
+disputes lies of its amount and its last row alone (the price, the gain, the legs re-struck) and writes this account
+and nothing else (`t29_unwatched_false_statements`: the reviewer's anchor and replaced key, a cushion, either time and
+the time at will moved: each refused; a take at 12 KAS where the committee says 10 still moves B's 20 KAS to A and
+takes it out, as a false close alone takes it). The stack: no run asked more than before (106 of 244).
+
+**The tool (T29-4, T29-5).** `two-take`, `two-leave`, `two-liq` hold a `--price` to the feed's last tick
+(`--tick-log`) within the account's tolerance, and refuse one with no tick to hold it to; `two-watch` and
+`two-dispute` hold it to the tick, or to the statement's own price; each is taken past with `--force` (a switch of the
+build with the feature `two`, `args.rs`). `two-watch --do dispute` disputes at the tick alone. `two-cosign` refuses to
+sign for a key that leaves a side unless `--price` says the price agreed, and refuses where that key is paid less, net
+of what it spends (`two2_cli`: a typed 11.5 against a tick of 11, 454 basis points; 13 against a statement of 11;
+the leaver asking 2.5 and paid 2). The tick log is now run at the command line, and `--do dispute` too.
+
+| Transaction | bytes | storage mass |
+|---|---|---|
+| a take stated, a close alone stated | 3,407 (3,133 before) | 4,683 |
+| a step stated | 3,448 (3,174) | 4,683 |
+| a hand-over | 1,921 (1,908) | 14,774 |
+
+The other transactions of section 11 are as they were. **The code lines changed** (`tools/check-sil-comments.py`
+reports them by rule 7 until they are committed; no other rule is broken, no warning): `KpfTChange2`, the check of
+the first flag (five lines) taken out, the bond's two lines become four, the bound account (one line, which was
+`position`), the take's outputs (seventeen lines) and `becomes` (one line); `KpfTPass2`, `WILL_AT` become `ATIME_AT`
+and `BTIME_AT`, two lines of `tAt`, the time read (one line) and the account written (one line).
+
+**Left.** No reviewer has read this section at the engine; nothing of step 2 has run on a node. T29-1's residual
+above (a stater that lowers its own margin gambles cheaper). T29-5 holds the leaver through its tool alone: no script
+holds a price. **The forms of the default 75, read only** (section 12's "not checked"): the covered account (171) is
+not open to T29-1's attack. Its bond is of the user's margin alone (`KpfTChange` 176-190: the pot is the two numbers,
+the second being what the account owes its shard, and for kinds 7 to 15 but 11 with anything owed, the first
+alone), and only side A's key, the user's, adds to it (`KpfTAddC` 125-131), never while it owes its shard (107-111);
+the shard holds no margin in the account. A step (9) and a call (11) on it post a rate of the user's margin (a call
+at most a hundred keepers' fees, 192-199); a dispute posts the claimer's bond (`KpfTPoint` 142-143; `KpfTCEnd` reads
+it from the hash, 163). Nobody but the user moves the base. Its mirror remains, for a reviewer: the user may raise
+its own margin, and so the bond a disputer of the user's own statements posts, by the rate of what it adds.
+

@@ -4,7 +4,10 @@
 //! the first: A takes a gain by a statement, applied by `two-watch --do settle`; A states nothing again before its
 //! time; B's side is handed to N, partly signed by N and landed by B (`two-cosign`); N closes alone, applied. On the
 //! second: A cannot step itself; B steps A, A disputes the end, it is answered right, and it is applied. Every
-//! command refuses a network but testnet-10.
+//! command refuses a network but testnet-10. Review T29-4 and T29-5 (docs/DESIGN-BILATERAL-STEP2.md 13): a typed
+//! `--price` is held to the feed's last tick (`--tick-log`) or, for a watch and a dispute, to the statement's own,
+//! unless `--force`; `two-watch --do dispute` disputes at the tick alone; the leaver's `two-cosign` says the price
+//! agreed and signs nothing that pays it less.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -50,21 +53,51 @@ fn the_story_of_two_accounts_of_two() {
         assert!(err.contains("REFUSED: accounts of two are sent to testnet-10 alone"), "{err}");
     }
 
-    // A takes 10 KAS at 11 KAS (t0 31,000): A's time is written into the account the statement binds.
-    let (d, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2]);
+    // Review T29-4: a price typed by hand is held to the feed's last tick, within the account's tolerance (50 basis
+    // points), unless --force; with no tick to hold it to, it is refused unless --force.
+    let t11 = h.tick(31_000, "11");
+    let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.5", "--tick-log", &t11, "--script", &change2]);
+    assert!(err.contains("REFUSED: --price 11.5 KAS is 454 basis points from the feed's last tick (11 KAS)"), "{err}");
+    let t11 = h.tick(31_000, "11");
+    let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.5", "--tick-log", &t11, "--script", &change2, "--force"]);
+    assert!(out.contains("WARNING: --price 11.5 KAS is 454 basis points from the feed's last tick"), "{out}");
+    let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2]);
+    assert!(err.contains("REFUSED: --price 11 KAS is held to nothing"), "{err}");
+    let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2, "--force"]);
+    assert!(out.contains("WARNING: --price 11 KAS is held to nothing"), "{out}");
+
+    // A takes 10 KAS at 11 KAS (t0 31,000), the feed's tick saying 11: A's time is written into the account the
+    // statement binds.
+    let t11 = h.tick(31_000, "11");
+    let (d, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--tick-log", &t11, "--script", &change2]);
     assert!(out.contains("side A takes 10 KAS (the most it takes at 11 KAS: 23.95 KAS)") && out.contains("it states nothing of a time before DAA 31400"), "{out}");
     let stated = h.obj(&d, "statement-of-two", 31_010);
     // B steps nothing, and nobody disputes: applied by a watch once it stood its dispute period.
     let (_, out) = h.run_ok(&a, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31030"]);
     assert!(out.contains("the rule's at this price; applied by anyone from DAA 31060"), "{out}");
-    let (_, out) = h.run_ok(&c, &["two-watch", "--stated", &stated, "--price", "13", "--daa", "31030"]);
+    // A watch's typed price is held to the statement's own (T29-4): 13 KAS is refused unless --force.
+    let err = h.refused(&c, &["two-watch", "--stated", &stated, "--price", "13", "--daa", "31030"]);
+    assert!(err.contains("REFUSED: --price 13 KAS is 1818 basis points from the statement's own price (11 KAS)"), "{err}");
+    let (_, out) = h.run_ok(&c, &["two-watch", "--stated", &stated, "--price", "13", "--daa", "31030", "--force"]);
     assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("dispute it: kpf two-dispute"), "{out}");
+    // A dispute is sent by a watch at the feed's tick alone; a typed price to two-dispute is held as a watch's.
+    let point = script(&h, "KpfTPoint");
+    let err = h.refused(&c, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31030", "--do", "dispute", "--script", &point]);
+    assert!(err.contains("REFUSED: --do dispute disputes at the feed's last tick alone"), "{err}");
+    let t13 = h.tick(31_000, "13");
+    let (_, out) = h.build(&c, &["two-watch", "--stated", &stated, "--tick-log", &t13, "--daa", "31030", "--do", "dispute", "--script", &point]);
+    assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("the point 2 is disputed"), "a watch disputes at the tick: {out}");
+    let err = h.refused(&c, &["two-dispute", "--stated", &stated, "--price", "13", "--script", &point]);
+    assert!(err.contains("REFUSED: --price 13 KAS is 1818 basis points from the statement's own price"), "{err}");
+    let (_, out) = h.build(&c, &["two-dispute", "--stated", &stated, "--price", "13", "--script", &point, "--force"]);
+    assert!(out.contains("the point 2 is disputed"), "{out}");
     let (d, out) = h.build(&c, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31100", "--do", "settle", "--script", &settle]);
     assert!(out.contains("applied as stated: the account goes on (A 20 KAS, B 10 KAS), 10 KAS to the claimer; its bond of 4 KAS back"), "{out}");
     assert_eq!(paid(&d, &a), 14 * KAS, "the amount and the bond");
     let after = h.obj(&d, "account-of-two", 31_200);
     // A again, before its time: refused when stated.
-    let err = h.refused(&a, &["two-take", "--account", &after, "--side", "a", "--amount", "1", "--t0", "31399", "--price", "11", "--script", &change2]);
+    let t11 = h.tick(31_399, "11");
+    let err = h.refused(&a, &["two-take", "--account", &after, "--side", "a", "--amount", "1", "--t0", "31399", "--price", "11", "--tick-log", &t11, "--script", &change2]);
     assert!(err.contains("REFUSED: side A states nothing of a time before DAA 31400"), "{err}");
 
     // B's side to N for 2 KAS: N signs first (partly), B last and lands it; A is not asked.
@@ -76,23 +109,34 @@ fn the_story_of_two_accounts_of_two() {
     assert!(out.contains("waits for the signature of") && out.contains("two-cosign"), "{out}");
     let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("nothing in this transaction waits for a key given"), "A is not asked: {err}");
-    let out = h.ok(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &out_dir]);
-    assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted"), "{out}");
+    // Review T29-5: the leaver says the price agreed, and signs nothing that pays it less.
+    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &out_dir]);
+    assert!(err.contains("REFUSED: you leave a side here") && err.contains("say the price agreed"), "{err}");
+    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--price", "2.5", "--inputs-unchecked", "--out-dir", &out_dir]);
+    assert!(err.contains("and are paid 2 KAS net, less than the price agreed (--price 2.5 KAS)"), "{err}");
+    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--price", "2", "--inputs-unchecked", "--out-dir", &out_dir]);
+    assert!(err.contains("nothing in this transaction waits for a key given"), "{err}");
+    let out = h.ok(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--price", "2", "--inputs-unchecked", "--out-dir", &out_dir]);
+    assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted") && out.contains("are paid 2 KAS net: the price agreed is 2 KAS"), "{out}");
     let landed = format!("{out_dir}/dry-run");
     assert_eq!(paid(&landed, &b), 2 * KAS, "the leaver paid in the same transaction");
     let handed = h.obj(&landed, "account-of-two", 31_300);
-    // N closes alone at 11: A is paid its 20 KAS, N its 10 KAS and its bond.
-    let (d, out) = h.build(&n, &["two-leave", "--account", &handed, "--side", "b", "--t0", "31500", "--price", "11", "--script", &change2]);
+    // N closes alone at 11: A is paid its 20 KAS, N its 10 KAS and its bond, 2 KAS (twice the lesser margin, N's 10
+    // KAS, at 1,000 basis points: review T29-1; the pot's rule asked 3).
+    let t11 = h.tick(31_500, "11");
+    let (d, out) = h.build(&n, &["two-leave", "--account", &handed, "--side", "b", "--t0", "31500", "--price", "11", "--tick-log", &t11, "--script", &change2]);
     assert!(out.contains("the account ends: A is paid 20 KAS, B 10 KAS, the fee 0 KAS"), "{out}");
     let closed = h.obj(&d, "statement-of-two", 31_510);
     let (d, out) = h.build(&c, &["two-settle", "--stated", &closed, "--script", &settle]);
     assert!(out.contains("applied as stated: the account ends"), "{out}");
-    assert_eq!((paid(&d, &a), paid(&d, &n)), (20 * KAS, 13 * KAS));
+    assert_eq!((paid(&d, &a), paid(&d, &n)), (20 * KAS, 12 * KAS));
 
     // The second account: A cannot step itself; B steps A at 8.2, A disputes the end, it is answered right; applied.
-    let err = h.refused(&a, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--script", &change2]);
+    let t82 = h.tick(31_000, "8.2");
+    let err = h.refused(&a, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--tick-log", &t82, "--script", &change2]);
     assert!(err.contains("is stated by side B's key"), "{err}");
-    let (d, out) = h.build(&b, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--script", &change2]);
+    let t82 = h.tick(31_000, "8.2");
+    let (d, out) = h.build(&b, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--tick-log", &t82, "--script", &change2]);
     assert!(out.contains("A is paid 1.59 KAS, B 38 KAS, the fee 0.41 KAS"), "{out}");
     let step = h.obj(&d, "statement-of-two", 31_010);
     let (d, _) = h.build(&a, &["two-dispute", "--stated", &step, "--point", "0", "--script", &script(&h, "KpfTPoint")]);
@@ -172,6 +216,14 @@ impl H {
         let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
         assert_eq!(anchors_files.len(), anchors);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
+    }
+    /// A feed's log as `tools/feed --tick` writes it: its last tick `tick` at `price` KAS, read now.
+    fn tick(&mut self, tick: u64, price: &str) -> String {
+        self.n += 1;
+        let path = self.p(&format!("ticks-{}.log", self.n));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_millis();
+        std::fs::write(&path, format!("{{\"tick\": {tick}, \"t\": {now}, \"p\": {price}}}\n")).unwrap();
+        path
     }
     fn funding_at(&mut self, kas: u64, daa: u64) -> String {
         self.n += 1;

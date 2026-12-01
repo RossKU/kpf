@@ -2,11 +2,13 @@ pragma silverscript ^0.1.0;
 
 // KpfTChange2 states a change of an account of two, with a bond: a take
 // (kind 2), a step that ends the line (kind 3) or a close alone (kind 4). The
-// claimer says what the account becomes and why, and nothing is computed
-// here. The stater's time is written into the account the statement binds,
-// so it stays whatever becomes of the statement. A point of it is disputed
-// (KpfTPoint) and answered, it is applied (KpfTChangeSettle), or it is ended
-// as late (KpfTChangeLate).
+// claimer says what the account becomes and why. Of a take, the outputs are
+// held to what its end computes from its last row, so that a take nobody
+// disputes writes no other state. Nothing else stated is computed here. The
+// stater's time is written into the account the statement binds, so it stays
+// whatever becomes of the statement. A point of it is disputed (KpfTPoint)
+// and answered, it is applied (KpfTChangeSettle), or it is ended as late
+// (KpfTChangeLate).
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, claimer,
@@ -179,17 +181,10 @@ contract KpfTChange2(int init_version) {
             require(int(byte[8](said.slice(8, 16))) >= PAY_MIN);
         }
 
-        // The outputs. `outs` is one to four entries of 41 bytes. A take's
-        // first is the account as it goes on (0) or a payment (1). A step's and
-        // a close's are payments: the account ends. The others are payments.
+        // The outputs. `outs` is one to four entries of 41 bytes.
         require(outs.length >= 41);
         require(outs.length <= 164);
         require(outs.length % 41 == 0);
-        if (kind == 2) {
-            require(outs.slice(0, 1) == byte[](0x00) || outs.slice(0, 1) == byte[](0x01));
-        } else {
-            require(outs.slice(0, 1) == byte[](0x01));
-        }
 
         // What is paid. Each entry pays at least PAY_MIN, and the account as
         // it goes on holds a note's least. The entries sum to no more than the
@@ -209,21 +204,50 @@ contract KpfTChange2(int init_version) {
         }
         require(sum <= held);
 
-        // The bond. It is the pot at the account's bond rate, rounded down,
-        // and a note's least at the least.
-        int pot = iAt(mv, AMARGIN_AT) + iAt(mv, BMARGIN_AT);
-        int bond = (pot / BPS) * iAt(mv, BOND_AT) + ((pot % BPS) * iAt(mv, BOND_AT)) / BPS;
+        // The bond. It is twice the lesser of the two margins at the account's
+        // bond rate, rounded down, and a note's least at the least. What a
+        // side adds to its own margin moves no bond, so that neither side is
+        // asked more than twice the rate of its own margin to state or to
+        // dispute, the least aside.
+        int lesser = iAt(mv, AMARGIN_AT);
+        if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
+        lesser = lesser + lesser;
+        int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
         if (bond < NOTE_MIN) { bond = NOTE_MIN; }
 
         // The stater's time. The account the statement binds has the stater's
         // time written: t0 and twice the longest a statement lives, its
         // lateness and two dispute periods. The other side's is as it was.
         int window = iAt(mv, DISPUTE_AT);
-        byte[32] position = blake2b(p33(fixed) + mv.slice(0, timeAt) + byte[]((t0 + 2 * (late + 2 * window)) as byte[8]) + mv.slice(timeAt + 8, 183));
+        byte[] bound = mv.slice(0, timeAt) + byte[]((t0 + 2 * (late + 2 * window)) as byte[8]) + mv.slice(timeAt + 8, 183);
+
+        // A take's outputs. They are those its end holds it to. The first is
+        // the account as the statement binds it, its leg at the price of the
+        // last row and A's gain there moved to A's margin, the amount out of
+        // the side's margin, no margin below zero, holding the amount less. The
+        // second is the amount to the claimer. A step's and a close's first
+        // entry is a payment, as the account ends.
+        if (kind == 2) {
+            require(said.length >= 228);
+            byte[] row = said.slice(said.length - 112, said.length);
+            int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
+            int bm = iAt(mv, BMARGIN_AT) - iAt(row, 8);
+            int amount = iAt(said, 8);
+            if (side == 1) {
+                am = am - amount;
+            } else {
+                bm = bm - amount;
+            }
+            require(am >= 0);
+            require(bm >= 0);
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + bound.slice(0, 67) + byte[](am as byte[8]) + byte[](0x08) + byte[](bm as byte[8]) + bound.slice(84, 183))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](claimer) + byte[](amount as byte[8]));
+        } else {
+            require(outs.slice(0, 1) == byte[](0x01));
+        }
 
         // The change. The object goes on under the hash of the change, and it
         // holds the bond more. The copy goes on.
-        becomes(j, rs, slotLen, changeHash(position, kind, t0, blake2b(said), blake2b(outs), bond, claimer, window, late, held), held + bond);
+        becomes(j, rs, slotLen, changeHash(blake2b(p33(fixed) + bound), kind, t0, blake2b(said), blake2b(outs), bond, claimer, window, late, held), held + bond);
         goesOn();
     }
 

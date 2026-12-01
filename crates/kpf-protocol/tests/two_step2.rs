@@ -329,7 +329,7 @@ fn two2_take() {
     let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
     assert_eq!(st.position, bound.hash(), "the statement binds the account with A's time written");
     assert_eq!((bound.a_time, bound.b_time), (T0 + 2 * (100 + 2 * 50), 0));
-    assert_eq!(st.bond, 4 * KAS, "the pot at the bond rate");
+    assert_eq!(st.bond, 4 * KAS, "twice the lesser margin at the bond rate (review T29-1): the pot's on a balanced account");
     assert_eq!(bound.wrong_point(KIND_ACCOUNT_TAKE, &tk, &st.claimer, &st.outs, st.held, &at(p)), None, "the statement is the rule's");
     // Applied, nobody disputing it.
     let live = nth(&sg, 0, st, LANDED);
@@ -413,7 +413,7 @@ fn take_outs(b: &Two, side: i64, amount: i64, rows: &[Row], held: i64, claimer: 
 /// the rule says of it.
 #[allow(clippy::too_many_arguments)]
 fn raw_stated(x: &Two, kind: i64, tk: &ATake, outs: Outs, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: two_bond(x.pot(), x.bond_bps), claimer, held }
+    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held }
 }
 
 /// The take of `amount` by `side` at `p` as it is given.
@@ -640,11 +640,8 @@ fn two2_state() {
     let said = tk.said();
     for (bad, what) in [([said.clone(), vec![0]].concat(), "a byte more"), (said[..said.len() - 1].to_vec(), "a byte less"), (said[..116].to_vec(), "no row")] {
         let s = Stated { arg: blake2b(&bad), ..st };
-        if what == "no row" {
-            // (No row is of the form: a take with no trace is answered wrong at its end.)
-            assert!(states(&w, &acct, &s, &bad), "{what}: of the form");
-            continue;
-        }
+        // (No row is of the form, and a take with no row is refused since review T29-6: its outputs are held to its
+        // last row when stated. Kinds 3 and 4 with no row are of the form, and answered wrong at their end.)
         assert!(!states(&w, &acct, &s, &bad), "{what}");
     }
     for at_ in [24usize, 57, 90, 99] {
@@ -1004,8 +1001,8 @@ fn two2_more_than_pot() {
 
 // ----------------------------------------------------------------------------------------------- a hand-over
 
-/// A's side handed to N: A and N sign, B does not; the key alone changes and the time at will is written; the
-/// leaver is paid in the same transaction.
+/// A's side handed to N: A and N sign, B does not; the key alone changes and A's time is written (review T29-2: the
+/// side's own, not the time at will); the leaver is paid in the same transaction.
 #[test]
 fn two2_pass() {
     let w = world();
@@ -1018,7 +1015,7 @@ fn two2_pass() {
     }
     let sg = ok("handed over, B not asked", &b, &keys);
     println!("a hand-over: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-    assert_eq!(next, Two { a_key: xk(&w.n), at_will: 6_000 + 100, ..x.clone() }, "the key and the time at will alone change");
+    assert_eq!(next, Two { a_key: xk(&w.n), a_time: 6_000 + 100, ..x.clone() }, "the key and A's time alone change");
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value, &hash_spk(&w.lib, &next.hash())));
     assert_eq!((sg.tx.outputs[2].value as i64, &sg.tx.outputs[2].script_public_key), (5 * KAS, &kpf_protocol::tx::p2pk_spk(&x.a_key)), "the leaver paid");
     // B's side to N.
@@ -1028,16 +1025,16 @@ fn two2_pass() {
 }
 
 /// A hand-over is refused without A's or N's signature (or one of another kind: review U5), to B's key or A's own,
-/// under a statement, with an input landed a block before the time at will, with any other byte changed, and
-/// holding a sompi less.
+/// under a statement, with an input landed a block before A's time (review T29-2: the side's own, not the time at
+/// will, which is ahead here and holds nothing), with any other byte changed, and holding a sompi less.
 #[test]
 fn two2_pass_refused() {
     let w = world();
-    let x = Two { at_will: 7_000, ..w.base().s };
+    let x = Two { a_time: 7_000, at_will: 9_000, ..w.base().s };
     let acct = at_daa(&w, &x, x.pot(), 6_000, 340);
     let f = vec![fund_at(xk(&w.n), 82, 7_000)];
     let (b, next) = tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &f)).expect("a hand-over");
-    assert_eq!(next.at_will, 7_000, "the later of the time and the landing and the lateness");
+    assert_eq!((next.a_time, next.at_will), (7_000, 9_000), "the later of A's time and the landing and the lateness; the time at will as it was");
     let sg = ok("handed over", &b, &w.keys);
     // The signatures: index 8 the side's, 9 the newcomer's.
     refused_at("without A's signature", &with_arg(&b, 1, 8, Arg::Sig(xk(&w.c))), &w.keys, 1);
@@ -1054,14 +1051,14 @@ fn two2_pass_refused() {
     // Under a statement.
     let (st, _) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), 7_000, x.pot()).expect("a take");
     refused_at("under a statement", &swap_in(&w, &b, 0, &st.hash(), 6_000), &w.keys, 1);
-    // An input landed a block before the time at will.
+    // An input landed a block before A's time.
     let mut early = b.clone();
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 6_999, false, None);
     refused_at("a coin of 6,999", &early, &w.keys, 1);
-    // Any other byte of the account written: each of the moving part's but the side's key and the time at will.
+    // Any other byte of the account written: each of the moving part's but the side's key and the side's time.
     let mv = next.moving();
     let mut n = 0;
-    for i in (0..183).filter(|i| !(1..33).contains(i) && !(85..93).contains(i)) {
+    for i in (0..183).filter(|i| !(1..33).contains(i) && !(166..174).contains(i)) {
         let mut m = mv.clone();
         m[i] ^= 0x01;
         let h = blake2b(&[&[0x20u8][..], &next.fixed_hash(), &m].concat());
@@ -1084,12 +1081,13 @@ fn two2_pass_stayer() {
         let next = x.passed(SIDE_A, xk(&w.n), 6_000, 6_000, x.pot()).expect("handed on");
         let p = r.range(1, 3 * P10);
         let due_b = |y: &Two| y.pot() - y.due_a(p);
-        assert_eq!((due_b(&x), x.a_cushion, x.b_cushion, x.a_price, x.b_price, x.b_time), (due_b(&next), next.a_cushion, next.b_cushion, next.a_price, next.b_price, next.b_time), "case {i}");
-        assert_eq!(next.a_time, x.a_time, "the newcomer inherits the side's time");
+        assert_eq!((due_b(&x), x.a_cushion, x.b_cushion, x.a_price, x.b_price, x.b_time, x.at_will), (due_b(&next), next.a_cushion, next.b_cushion, next.a_price, next.b_price, next.b_time, next.at_will), "case {i}");
+        assert_eq!(next.a_time, x.a_time.max(6_100), "the newcomer inherits the side's time, written at the least a lateness after the account landed (review T29-2)");
     }
 }
 
-/// N, A's newcomer, states only from A's time on; A's key states and signs a close no more.
+/// N, A's newcomer, states only from A's time on (review T29-2: the hand-over writes it, the later of A's time and a
+/// lateness after the account landed: 7,100 here, past the take's T0 + 400); A's key states and signs a close no more.
 #[test]
 fn two2_pass_then() {
     let w = world();
@@ -1104,13 +1102,13 @@ fn two2_pass_then() {
     let live = nth(&sg, 0, after.clone(), 7_000);
     let (b, next) = tb::two_pass(&w.lib, &live, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 91))).expect("handed over");
     let sg = ok("handed over", &b, &w.keys);
-    assert_eq!(next.a_time, T0 + 400);
+    assert_eq!(next.a_time, 7_100);
     let held = sg.tx.outputs[0].value as i64;
     let nl = nth(&sg, 0, next.clone(), 7_100);
-    assert!(next.take(SIDE_A, KAS, &at(p), T0 + 399, held).is_err());
-    let (r1, rt1) = raw_take(&next, SIDE_A, KAS, p, T0 + 399, held);
+    assert!(next.take(SIDE_A, KAS, &at(p), 7_099, held).is_err());
+    let (r1, rt1) = raw_take(&next, SIDE_A, KAS, p, 7_099, held);
     assert!(!states(&w, &nl, &r1, &rt1.said()), "N before A's time");
-    let (ok1, okt) = next.take(SIDE_A, KAS, &at(p), T0 + 400, held).expect("N at A's time");
+    let (ok1, okt) = next.take(SIDE_A, KAS, &at(p), 7_100, held).expect("N at A's time");
     assert!(states(&w, &nl, &ok1, &okt.said()), "N at A's time");
     assert!(!states(&w, &nl, &Stated { claimer: x.a_key, ..ok1 }, &okt.said()), "A's key states no more");
     let both = tb::two_both(&w.lib, &nl, &w.script("KpfTBoth2"), held / 2, held - held / 2, w.payer(&w.f, &coin(&w.f, 92))).expect("built");
@@ -1236,9 +1234,16 @@ fn two2_random_state() {
             left -= val;
             v.push((flag, val));
         }
-        let outs: Vec<u8> = v.iter().flat_map(|(f, val)| [&[*f][..], &[0x33; 32], &sm8(*val)].concat()).collect();
+        let mut outs: Vec<u8> = v.iter().flat_map(|(f, val)| [&[*f][..], &[0x33; 32], &sm8(*val)].concat()).collect();
+        // (Review T29-6: a take's outputs are held when stated. Half the near takes are given those its end holds it
+        // to, so that takes are taken as well as refused.)
+        if near && kind == 2 && r.range(0, 1) == 0 {
+            if let Some(o) = take_outs_of(&x, side, t0, &said, &claimer, held) {
+                outs = o;
+            }
+        }
         let Some(o) = Outs::read(&outs) else { continue };
-        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: two_bond(x.pot(), x.bond_bps), claimer, held };
+        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held };
         let want = change_refusal(&x, kind, t0, &said, &outs, &claimer, held).is_none();
         // (A step's time is its stater's: the account bound is the model's for kinds 2 to 4.)
         let st = if (2..=4).contains(&kind) && (side == 1 || side == 2) { Stated { position: x.bound(kind, side, t0).hash(), ..st } } else { st };
@@ -1339,7 +1344,7 @@ fn two2_random_price() {
 }
 
 /// `KpfTPass2` against `Two::passed` over random hand-overs: the side, the newcomer, what is held, when the coin
-/// landed.
+/// landed against the side's own time (review T29-2), the other side's time and the time at will anywhere.
 #[test]
 fn two2_random_pass() {
     let w = world();
@@ -1347,16 +1352,18 @@ fn two2_random_pass() {
     let (mut taken, mut refused_n) = (0, 0);
     for i in 0..200u32 {
         let Some(x0) = random_two(&w, &mut r, 20) else { continue };
-        let x = Two { at_will: r.pick(&[0, 6_500, 7_000]), ..x0 };
+        let side = r.pick(&[SIDE_A, SIDE_B]);
+        let t = r.pick(&[0, 6_500, 7_000]);
+        let (other, will) = (r.pick(&[0, 9_000]), r.pick(&[0, 6_500, 9_000]));
+        let x = Two { at_will: will, a_time: if side == SIDE_A { t } else { other }, b_time: if side == SIDE_A { other } else { t }, ..x0 };
         let held = x.pot() + r.pick(&[0, 0, KAS, -1]);
         let landed = r.pick(&[6_000u64, 6_900, 7_000]);
-        let side = r.pick(&[SIDE_A, SIDE_B]);
         let to = r.pick(&[xk(&w.n), xk(&w.n), x.a_key, x.b_key]);
         let coin_at = r.pick(&[6_999u64, 7_000, 7_500]);
-        let f_landed = if landed as i64 >= x.at_will { landed as i64 } else { coin_at as i64 };
+        let f_landed = if landed as i64 >= t { landed as i64 } else { coin_at as i64 };
         let want = x.passed(side, to, landed as i64, f_landed, held).ok();
         // (Built for the newcomer, whatever the rule: then the key, the coin and the output given as the case says.)
-        let ok_x = Two { at_will: 0, ..x.clone() };
+        let ok_x = Two { at_will: 0, a_time: 0, b_time: 0, ..x.clone() };
         let base = at_daa(&w, &ok_x, ok_x.pot(), landed, 900 + i);
         let (b, _) = tb::two_pass(&w.lib, &base, &w.script("KpfTPass2"), side, xk(&w.n), 0, w.payer(&w.n, &vec![fund_at(xk(&w.n), 95, coin_at)])).expect("built");
         let mut c = b.clone();
@@ -1367,13 +1374,21 @@ fn two2_random_pass() {
         if let OPlan::Contract { args, .. } = &mut c.plans[1] {
             args[4] = bv(&x.moving());
             args[6] = bv(&to);
-            args[7] = iv(if landed as i64 >= x.at_will { 0 } else { 2 });
+            args[7] = iv(if landed as i64 >= t { 0 } else { 2 });
             args[9] = Arg::Sig(to);
         }
-        let next = want.clone().unwrap_or_else(|| { let mut y = x.clone(); if side == SIDE_A { y.a_key = to } else { y.b_key = to }; y.at_will = x.at_will.max(landed as i64 + 100); y });
+        let next = want.clone().unwrap_or_else(|| {
+            let mut y = x.clone();
+            if side == SIDE_A {
+                (y.a_key, y.a_time) = (to, t.max(landed as i64 + 100));
+            } else {
+                (y.b_key, y.b_time) = (to, t.max(landed as i64 + 100));
+            }
+            y
+        });
         c.tx.outputs[0] = kaspa_consensus_core::tx::TransactionOutput { value: held as u64, script_public_key: hash_spk(&w.lib, &next.hash()), covenant: c.tx.outputs[0].covenant };
         let got = accepted(&c, &w.keys);
-        assert_eq!(got, want.is_some(), "case {i}: side {side} at will {} landed {landed} coin {coin_at} held {} of {}: the engine {got}", x.at_will, held, x.pot());
+        assert_eq!(got, want.is_some(), "case {i}: side {side} its time {t} landed {landed} coin {coin_at} held {} of {}: the engine {got}", held, x.pot());
         if got {
             taken += 1;
         } else {
@@ -1561,7 +1576,7 @@ fn two2_library() {
     let five = &TWO[5..];
     assert_eq!(five, ["KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [1_568, 1_979, 2_412, 1_599, 665], "the compiled sizes");
+    assert_eq!(sizes, [1_842, 1_979, 2_412, 1_599, 678], "the compiled sizes (review T29: KpfTChange2 and KpfTPass2)");
     let args = [("KpfTChange2", "state", 12), ("KpfTStepEnd2", "answer", 19), ("KpfTStepLiq2", "answer", 20), ("KpfTStepPrice2", "answer", 22), ("KpfTPass2", "pass", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::two_artifacts::base(n).expect("pinned");
@@ -1643,36 +1658,42 @@ fn two2_sizes() {
 }
 
 /// A hazard the paper names as not confirmed (review U2: "additions racing a partly signed hand-over, for fees"),
-/// confirmed: once the time at will has come, a hand-over of A's side and an addition by B to B's own margin are
-/// both taken against the same output; whichever lands first spends it, and the hand-over is signed again by both.
-/// An addition to an account that landed a lateness ago keeps the time; a second one, to the account the first
-/// wrote, moves it a lateness on, and the hand-over waits for it. What B adds stays B's margin: B pays the fee alone.
+/// confirmed at the engine and corrected (review T29-2): a hand-over of A's side and an addition by B to B's own
+/// margin are both taken against the same output; whichever lands first spends it, and the hand-over is signed
+/// again by both. An addition to an account that landed a lateness ago keeps the time at will; a second one, to the
+/// account the first wrote, moves it a lateness on. The hand-over waits for A's own time, which no addition moves: it
+/// lands at once over the account B's second addition wrote, while B's third addition waits for the time at will.
+/// What B adds stays B's margin, and moves no bond.
 #[test]
 fn two2_pass_raced() {
     let w = world();
     let x = Two { at_will: 7_000, ..w.base().s };
     let acct = at_daa(&w, &x, x.pot(), 6_000, 380);
     let pass_at = |a: &OLive<Two>, n: u32, daa: u64| tb::two_pass(&w.lib, a, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &vec![fund_at(xk(&w.n), n, daa)]));
-    let add_at = |a: &OLive<Two>, n: u32, daa: u64| tb::two_add(&w.lib, a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), n, daa)])).expect("an addition");
+    let add_at = |a: &OLive<Two>, n: u32, daa: u64| tb::two_add(&w.lib, a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), n, daa)]));
     let (pass, _) = pass_at(&acct, 150, 7_000).expect("a hand-over");
-    ok("the hand-over, once the time has come", &pass, &w.keys);
-    let (add, added) = add_at(&acct, 151, 7_000);
+    ok("the hand-over", &pass, &w.keys);
+    let (add, added) = add_at(&acct, 151, 7_000).expect("an addition");
     ok("B's addition to its own margin, at the same time", &add, &w.keys);
     assert_eq!(pass.tx.inputs[0].previous_outpoint, add.tx.inputs[0].previous_outpoint, "both spend the account's output");
     assert_eq!((added.b_margin, added.at_will), (x.b_margin + NOTE_MIN, 7_000), "B's coins stay B's; the account landed a lateness ago: the time stays");
     // The addition landed at 7,000: the hand-over is signed again over the account it wrote, and races a second
-    // addition, which moves the time to 7,100.
+    // addition, which moves the time at will to 7,100.
     let next = at_daa(&w, &added, added.pot(), 7_000, 381);
     let (again, _) = pass_at(&next, 152, 7_000).expect("signed again");
     ok("the hand-over signed again", &again, &w.keys);
-    let (add2, added2) = add_at(&next, 153, 7_000);
+    let (add2, added2) = add_at(&next, 153, 7_000).expect("a second addition");
     ok("B's second addition", &add2, &w.keys);
     assert_eq!((again.tx.inputs[0].previous_outpoint, added2.at_will), (add2.tx.inputs[0].previous_outpoint, 7_100));
+    // Over the account the second wrote: the hand-over at once, the third addition only at 7,100.
     let third = at_daa(&w, &added2, added2.pot(), 7_000, 382);
-    assert!(pass_at(&third, 154, 7_099).is_err(), "the hand-over waits a lateness");
-    let (late, _) = pass_at(&third, 155, 7_100).expect("at the new time");
-    ok("the hand-over a lateness later", &late, &w.keys);
-    let mut early = late.clone();
+    let (now, handed) = pass_at(&third, 154, 7_000).expect("at once");
+    ok("the hand-over at once, in the lateness in which nothing more is added", &now, &w.keys);
+    assert_eq!((handed.at_will, handed.a_time), (7_100, 7_100));
+    assert!(add_at(&third, 155, 7_099).is_err(), "B's third addition waits a lateness");
+    let (add3, _) = add_at(&third, 156, 7_100).expect("at the new time");
+    let mut early = add3.clone();
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);
-    refused_at("the hand-over a DAA before the new time", &early, &w.keys, 1);
+    refused_at("B's third addition a DAA before the new time", &early, &w.keys, 1);
+    assert_eq!(two_bond(added2.a_margin, added2.b_margin, added2.bond_bps), two_bond(x.a_margin, x.b_margin, x.bond_bps), "what B adds to itself moves no bond");
 }

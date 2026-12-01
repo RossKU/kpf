@@ -1,22 +1,24 @@
 pragma silverscript ^0.1.0;
 
 // KpfTPass2 hands a side of an account of two to a newcomer. The key at the
-// side's place becomes `to`, the time at will is written again, and nothing
+// side's place becomes `to`, the side's time is written again, and nothing
 // else of the account changes: the margins, the leg and its entry, both
-// cushions, both prices, the count and both times are as they were.
+// cushions, both prices, the count, the other side's time and the time at
+// will are as they were.
 //
 // Entries:
 //   pass(who, ageb, slotLen, fixed, moving, side, to, f, s, t)
 //       The side's key signs (s), and so does the newcomer (t), each the
 //       whole transaction. The side that stays does not sign. Input f landed
-//       at or after the account's time at will. No price is read or said.
+//       at or after the side's time. No price is read or said.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
 // What the two pay each other is theirs: plain coins in the same transaction,
-// which both sign or neither. A hand-over is made at will, so it waits as an
-// addition does. An account under a statement is another object, and an
-// account that holds less than its pot is handed to nobody.
+// which both sign or neither. A hand-over waits for the side's own time,
+// which only the side moves, so that no addition holds it off and no side is
+// handed on in every block. An account under a statement is another object,
+// and an account that holds less than its pot is handed to nobody.
 // Reads: an account of two, its moving part of 183 bytes.
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-BILATERAL-STEP2.md, 3.
@@ -28,12 +30,13 @@ contract KpfTPass2(int init_version) {
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     byte constant SIGHASH_ALL = 0x01;
-    // Where the moving part has A's margin, B's, the time at will and the
-    // lateness.
+    // Where the moving part has A's margin, B's, the lateness and each side's
+    // time.
     int constant AMARGIN_AT = 67;
     int constant BMARGIN_AT = 76;
-    int constant WILL_AT = 85;
     int constant LATE_AT = 94;
+    int constant ATIME_AT = 166;
+    int constant BTIME_AT = 175;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -87,28 +90,32 @@ contract KpfTPass2(int init_version) {
         byte[] mv = byte[](moving);
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
-        // The side. Side 1 is A's key and side 2 is B's.
+        // The side. Side 1 is A's key and A's time, and side 2 is B's.
         int at = 1;
+        int tAt = ATIME_AT;
         if (side != 1) {
             require(side == 2);
             at = 34;
+            tAt = BTIME_AT;
         }
 
         // The newcomer. It is neither key of the account. The other side's
         // would make an account of one owner, and the leaver's own would move
-        // only the time at will.
+        // only its time.
         require(byte[](to) != mv.slice(1, 33));
         require(byte[](to) != mv.slice(34, 66));
 
         // What it holds. The account holds at least its two margins.
         require(tx.inputs[j].value >= int(byte[8](mv.slice(AMARGIN_AT, AMARGIN_AT + 8))) + int(byte[8](mv.slice(BMARGIN_AT, BMARGIN_AT + 8))));
 
-        // The time. Input f landed at or after the account's time at will. The
-        // time written is the later of that time and the landing of the
-        // account's input and the lateness.
+        // The time. It is the side's own, which no addition moves and nothing
+        // of the other side's. Input f landed at or after it. The time written
+        // there is the later of it and the landing of the account's input and
+        // the lateness: a side is handed on twice in a row at the most, then a
+        // lateness between two. The time at will is the additions'.
         require(f >= 0);
         require(f < tx.inputs.length);
-        int wt = int(byte[8](mv.slice(WILL_AT, WILL_AT + 8)));
+        int wt = int(byte[8](mv.slice(tAt, tAt + 8)));
         require(OpTxInputDaaScore(f) >= wt);
         int w = OpTxInputDaaScore(j) + int(byte[8](mv.slice(LATE_AT, LATE_AT + 8)));
         if (w > wt) { wt = w; }
@@ -119,13 +126,13 @@ contract KpfTPass2(int init_version) {
         signedBy(t, byte[](to));
 
         // The account goes on. One object stays under its id, with `to` at the
-        // side's place and the time at will written. The rest is as it was,
+        // side's place and the side's time written. The rest is as it was,
         // and it holds at least what it held.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fixed) + mv.slice(0, at) + byte[](to) + mv.slice(at + 32, WILL_AT) + byte[](wt as byte[8]) + mv.slice(WILL_AT + 8, 183))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fixed) + mv.slice(0, at) + byte[](to) + mv.slice(at + 32, tAt) + byte[](wt as byte[8]) + mv.slice(tAt + 8, 183))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value);
 
         // The copy goes on.

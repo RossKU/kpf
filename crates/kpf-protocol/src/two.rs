@@ -743,7 +743,9 @@ impl TwoObj {
 // statement (no `KpfTOver2`); a take below the least payment is refused; a side's time is written when it states,
 // into the account the statement binds, and every end restores that account; a step (kind 3) is stated by the OTHER
 // side's key alone and is held to that side's time; kinds 3 and 4 take a first flag of 1 and the entries sum to no
-// more than the account holds; a side's due below the least is added to the other side's entry.
+// more than the account holds; a side's due below the least is added to the other side's entry. Its section 13 (review
+// T29's findings corrected): the bond is of twice the lesser margin, not of the pot; a take's outputs are held when
+// stated to those its end holds it to; a hand-over waits for the side's own time, not the time at will.
 
 pub use crate::thin::{ATake, Out, Outs, Pointed, Row, Stated, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_TAKE};
 
@@ -757,10 +759,49 @@ pub fn anchor_two_hash() -> [u8; 32] {
     blake2b(&i9(ANCHOR_TWO_TAG))
 }
 
-/// The bond of a statement on an account of two whose pot is `pot`: the pot at the bond rate, rounded down, and a
-/// note's least at the least (`KpfTChange2`).
-pub fn two_bond(pot: i64, bond_bps: i64) -> i64 {
-    ((pot / BPS) * bond_bps + ((pot % BPS) * bond_bps) / BPS).max(TWO_BOND_MIN)
+/// The bond of a statement on an account of two whose margins are `a_margin` and `b_margin` (review T29-1): twice the
+/// lesser margin at the bond rate, rounded down, and a note's least at the least (`KpfTChange2`). A dispute posts the
+/// same (`KpfTPoint`). What a side adds to its own margin moves no bond, so that neither side is asked more than twice
+/// the rate of its own margin, the least aside. `None` where the script's arithmetic overflows (a state no script
+/// writes).
+pub fn two_bond_of(a_margin: i64, b_margin: i64, bond_bps: i64) -> Option<i64> {
+    let l = a_margin.min(b_margin).checked_mul(2)?;
+    let hi = (l / BPS).checked_mul(bond_bps)?;
+    let lo = (l % BPS).checked_mul(bond_bps)? / BPS;
+    Some(hi.checked_add(lo)?.max(TWO_BOND_MIN))
+}
+
+/// `two_bond_of`, or `i64::MAX` where it overflows (no such statement is stated).
+pub fn two_bond(a_margin: i64, b_margin: i64, bond_bps: i64) -> i64 {
+    two_bond_of(a_margin, b_margin, bond_bps).unwrap_or(i64::MAX)
+}
+
+/// The outputs `KpfTChange2` holds a take (kind 2) to when it is stated (review T29-6), as its end holds them
+/// (`KpfTStepEnd2`): the account `a` as a statement of `t0` by `side` binds it, its leg at the price of the last row of
+/// `said`, A's gain there moved to A's margin, the amount said out of the side's margin, holding `held` less the
+/// amount; then the amount to `claimer`. `None` where `said` has no row, a margin would fall below zero, or the
+/// arithmetic overflows: each refused when stated. A take nobody disputes so lies of its amount and its last row (the
+/// price, the gain, the legs re-struck) alone, and writes no state under the registry but this account's.
+pub fn take_outs_of(a: &Two, side: i64, t0: i64, said: &[u8], claimer: &[u8; 32], held: i64) -> Option<Vec<u8>> {
+    if said.len() < 116 + 112 {
+        return None;
+    }
+    let row = &said[said.len() - 112..];
+    let (gain, amount) = (int8(&row[8..16]), int8(&said[8..16]));
+    let mut am = a.a_margin.checked_add(gain)?;
+    let mut bm = a.b_margin.checked_sub(gain)?;
+    if side == SIDE_A {
+        am = am.checked_sub(amount)?;
+    } else {
+        bm = bm.checked_sub(amount)?;
+    }
+    if am < 0 || bm < 0 {
+        return None;
+    }
+    let b = Two { a_margin: am, b_margin: bm, ..a.bound(KIND_ACCOUNT_TAKE, side, t0) };
+    let h: [u8; 32] = row[80..112].try_into().ok()?;
+    let next = blake2b(&[p33(&blake2b(&[a.terms(), p33(&h)].concat())), b.moving()].concat());
+    Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?).to_vec(), vec![1u8], claimer.to_vec(), sm8(amount).to_vec()].concat())
 }
 
 /// The side that states a statement of `kind` on `side`: the side itself for a take (2) and a close alone (4), the
@@ -816,8 +857,8 @@ pub fn change_refusal(a: &Two, kind: i64, t0: i64, said: &[u8], outs: &[u8], cla
     if outs.len() < 41 || outs.len() > 164 || outs.len() % 41 != 0 {
         return Some("the outputs are not one to four entries of 41 bytes");
     }
-    if (kind == KIND_ACCOUNT_TAKE && outs[0] > 1) || (kind != KIND_ACCOUNT_TAKE && outs[0] != 1) {
-        return Some("the first entry's flag is not the kind's (0 or 1 for a take, 1 for a step and a close)");
+    if kind != KIND_ACCOUNT_TAKE && outs[0] != 1 {
+        return Some("the first entry of a step or a close is not a payment (flag 1)");
     }
     let mut sum: i128 = 0;
     for (i, e) in outs.chunks(41).enumerate() {
@@ -836,12 +877,16 @@ pub fn change_refusal(a: &Two, kind: i64, t0: i64, said: &[u8], outs: &[u8], cla
     if sum > held as i128 {
         return Some("the entries sum to more than the account holds");
     }
-    // (The bond, the pot at the rate: its arithmetic overflows only on a pot no script writes.)
-    if a.a_margin.checked_add(a.b_margin).is_none() {
-        return Some("the pot overflows");
+    // (The bond, twice the lesser margin at the rate: its arithmetic overflows only on margins no script writes.)
+    if two_bond_of(a.a_margin, a.b_margin, a.bond_bps).is_none() {
+        return Some("the bond overflows");
     }
     if a.next_time(t0).is_none() {
         return Some("the stater's time written overflows");
+    }
+    // Review T29-6: a take's outputs are those its end holds it to, its first the account (flag 0).
+    if kind == KIND_ACCOUNT_TAKE && take_outs_of(a, side, t0, said, claimer, held).as_deref() != Some(outs) {
+        return Some("a take's outputs are not the account as it goes on and the amount to the claimer, as its end holds them");
     }
     None
 }
@@ -1096,7 +1141,7 @@ impl Two {
         if !b.end_right(kind, tk, &claimer, outs, held) {
             return no("its end would be answered wrong at the prices it states");
         }
-        Ok(Stated { position: b.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: two_bond(self.pot(), self.bond_bps), claimer, held })
+        Ok(Stated { position: b.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: two_bond(self.a_margin, self.b_margin, self.bond_bps), claimer, held })
     }
 
     /// The statement (kind 2) that `side` takes `amount` out at the prices `a` (one a leg) of the time `t0`, of this
@@ -1142,26 +1187,29 @@ impl Two {
         self.ends_by(KIND_ACCOUNT_LIQ, side, a, t0, held)
     }
 
-    /// `KpfTPass2`: `side` handed to the key `to` (3). `landed` is the DAA the account's input landed at, `f_landed`
-    /// that of the input the transaction shows, `held` what the account holds. The key alone changes, and the time
-    /// at will is written: the later of it and `landed` plus the lateness.
+    /// `KpfTPass2`: `side` handed to the key `to` (3, with review T29-2). `landed` is the DAA the account's input landed
+    /// at, `f_landed` that of the input the transaction shows, `held` what the account holds. The key alone changes,
+    /// and the side's own time is written: the later of it and `landed` plus the lateness. A hand-over waits for the
+    /// side's time, which only the side moves (its statements and its hand-overs): no addition holds it off, and a
+    /// side is handed on twice in a row at the most, then a lateness between two. The time at will is the additions'.
     pub fn passed(&self, side: i64, to: [u8; 32], landed: i64, f_landed: i64, held: i64) -> Result<Two> {
         if to == self.a_key || to == self.b_key {
-            return no("a side is handed to neither key of the account: the other side's makes an account of one owner, the leaver's own moves only the time at will");
+            return no("a side is handed to neither key of the account: the other side's makes an account of one owner, the leaver's own moves only its time");
         }
         if held < self.pot() {
             return no("the account holds less than its two margins: it is handed to nobody");
         }
-        if f_landed < self.at_will {
-            return no(format!("nothing is done on the account at will before DAA {}: show an input that landed at or after it", self.at_will));
+        let t = self.time_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
+        if f_landed < t {
+            return no(format!("the side is handed on no earlier than its time, DAA {t}: show an input that landed at or after it"));
         }
+        let w = t.max(landed.checked_add(self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         let mut next = self.clone();
-        match side {
-            SIDE_A => next.a_key = to,
-            SIDE_B => next.b_key = to,
-            _ => return no("a side is a (1) or b (2)"),
+        if side == SIDE_A {
+            (next.a_key, next.a_time) = (to, w);
+        } else {
+            (next.b_key, next.b_time) = (to, w);
         }
-        next.at_will = self.at_will.max(landed.checked_add(self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         Ok(next)
     }
 }
