@@ -127,7 +127,7 @@ fn world() -> World {
     // (In the order of their keys: the rows a test puts at the places 0, 1, 2 are the first rows of a trace. Docs 17.8d.)
     let mut markets: Vec<CMarket> = (0..4u8).map(|i| CMarket::testnet(rid.as_bytes(), [0xc0 + i; 32])).collect();
     markets.sort_by_key(|m| kpf_protocol::books::Key::futures(m.id()).numbers());
-    let funds = vec![fund(xk(&f), 200)];
+    let funds = if cfg!(feature = "legacy") { vec![fund(xk(&f), 200), fund(xk(&f), 251)] } else { vec![fund(xk(&f), 200)] };
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     World { c, w, f, keys, markets, lib, scripts: lib_scripts(&gs.tx, 6_000) }

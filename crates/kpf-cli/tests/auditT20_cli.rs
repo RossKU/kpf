@@ -43,6 +43,7 @@ fn t20_y5_exec_offers_takes_an_account_that_is_not_under_its_shards_covenant_id(
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 33_310);
     let offer_s = script(&h, "KpfTOffer");
+    let take_s = script(&h, "KpfTOfferTake");
     let outd = h.p("out-offer");
     h.ok(&["acct-offer", "--account", &account1, "--price", "7", "--script", &offer_s, "--funder", &me, "--funding", &coin(&h, "offer", 50_000), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
@@ -70,13 +71,13 @@ fn t20_y5_exec_offers_takes_an_account_that_is_not_under_its_shards_covenant_id(
     let by_registry: [&str; 2] = ["--registry", &registry];
     let round = |h: &H, dir: &str, shard: &str, more: &[&str], tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("round{tag}"), 60_000), h.p(&format!("out-round{tag}")));
-        let mut v = vec!["exec-offers", "--dir", dir, "--shard", shard, "--market", &market, "--price", "10", "--take-max", "30", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        let mut v = vec!["exec-offers", "--dir", dir, "--shard", shard, "--market", &market, "--price", "10", "--take-max", "30", "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
         v.extend(more);
         h.run(&v)
     };
     let take = |h: &H, account: &str, offer: &str, more: &[&str], tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("take{tag}"), 60_000), h.p(&format!("out-take{tag}")));
-        let mut v = vec!["offer-take", "--account", account, "--offer", offer, "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        let mut v = vec!["offer-take", "--account", account, "--offer", offer, "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
         v.extend(more);
         h.run(&v)
     };

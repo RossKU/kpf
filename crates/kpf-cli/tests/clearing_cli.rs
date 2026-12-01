@@ -48,7 +48,7 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 33_310);
     // The clearing party's bid: longs, fifteen units at 12, a hundred KAS in it.
-    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBidOpen")]);
     assert!(out.contains("takes accounts of one long leg"), "{out}");
     let bid = h.obj(&d, "bid", 40_000);
     // The user offers its long at 13 a unit: its coins, 25, and what the leg gained there, 30.
@@ -81,24 +81,23 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("INDEX 12.5 KAS: the best ask  +4.00 %, the best bid  -4.00 %, their middle  +0.00 %"), "{out}");
     // `buy` and `sell`, an order of units at a limit: nothing crosses 12.5; four units are bought at 13 (a part of
     // the offered ten), and the same account would be sold into the bid at 12.
-    let order = |h: &H, cmd: &str, units: &str, limit: &str, more: &[&str], tag: &str, script: &str| -> String {
+    let order = |h: &H, cmd: &str, units: &str, limit: &str, more: &[&str], tag: &str, scripts: &str| -> String {
         let (f, o) = (coin(h, &format!("order{tag}"), 60_000), h.p(&format!("out-order{tag}")));
-        let mut v = vec![cmd, "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", units, "--limit", limit, "--script", script, "--funding", &f, "--out-dir", &o];
+        let mut v = vec![cmd, "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", units, "--limit", limit, "--scripts", scripts, "--funding", &f, "--out-dir", &o];
         v.extend(more);
         h.ok(&v)
     };
-    let (os, bs) = (script(&h, "KpfTOffer"), script(&h, "KpfTBid"));
-    let out = order(&h, "buy", "4", "12.5", &["--funder", &watch], "a", &os);
+    let out = order(&h, "buy", "4", "12.5", &["--funder", &watch], "a", &lib_dir);
     assert!(out.contains("no offer on the board crosses 12.5 KAS a unit"), "{out}");
-    let out = order(&h, "buy", "4", "13", &["--funder", &watch], "b", &os);
+    let out = order(&h, "buy", "4", "13", &["--funder", &watch], "b", &lib_dir);
     assert!(out.contains("bought 4 unit(s) at 13 KAS a unit") && out.contains("the rest stays offered"), "{out}");
     // (`--into FILE`, docs 15.25: without a node the order says what it would then gather, and gathers nothing.)
-    let out = order(&h, "buy", "4", "13", &["--funder", &watch, "--into", &account1], "into", &os);
+    let out = order(&h, "buy", "4", "13", &["--funder", &watch, "--into", &account1], "into", &lib_dir);
     assert!(out.contains("bought 4 unit(s) at 13 KAS a unit") && out.contains("into: with --submit and --node what the order was handed would then be brought into"), "{out}");
     // (`--at-market`: no limit a unit: the best row, at 13, and no row more than the slippage beyond it.)
     let at_market = |h: &H, more: &[&str], tag: &str| {
         let (f, o) = (coin(h, &format!("mkt{tag}"), 60_000), h.p(&format!("out-mkt{tag}")));
-        let mut v = vec!["buy", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "4", "--at-market", "--script", &os, "--funding", &f, "--out-dir", &o, "--funder", &watch];
+        let mut v = vec!["buy", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "4", "--at-market", "--scripts", &lib_dir, "--funding", &f, "--out-dir", &o, "--funder", &watch];
         v.extend(more);
         h.run(&v)
     };
@@ -108,17 +107,17 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(!ok && err.contains("not with --limit"), "{out}{err}");
     let (ok, out, err) = at_market(&h, &["--slippage", "60"], "d");
     assert!(!ok && err.contains("from 0 to 50"), "{out}{err}");
-    let out = order(&h, "buy", "14", "13", &["--funder", &watch], "c", &os);
+    let out = order(&h, "buy", "14", "13", &["--funder", &watch], "c", &lib_dir);
     assert!(out.contains("bought 10 unit(s) at 13 KAS a unit") && out.contains("4 unit(s) of the order are left"), "{out}");
-    let out = order(&h, "sell", "10", "12", &["--funder", &me, "--account", &offered], "d", &bs);
+    let out = order(&h, "sell", "10", "12", &["--funder", &me, "--account", &offered], "d", &lib_dir);
     assert!(out.contains("sold 10 unit(s) at 12 KAS a unit") && out.contains("its user is paid 45 KAS"), "{out}");
-    let out = order(&h, "sell", "3", "12", &["--funder", &me, "--account", &offered], "e", &bs);
+    let out = order(&h, "sell", "3", "12", &["--funder", &me, "--account", &offered], "e", &lib_dir);
     assert!(out.contains("sold 3 unit(s) at 12 KAS a unit") && out.contains("keeps 7 unit(s)"), "{out}");
-    let out = order(&h, "sell", "3", "12.5", &["--funder", &me, "--account", &offered], "f", &bs);
+    let out = order(&h, "sell", "3", "12.5", &["--funder", &me, "--account", &offered], "f", &lib_dir);
     assert!(out.contains("no bid on the board crosses 12.5 KAS a unit"), "{out}");
     // Another user takes three units of the ten (a part): 7.5 KAS of its coins go with them, and 16.5 KAS are paid.
     let outd = h.p("out-part");
-    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &shard1, "--registry", &registry, "--script", &script(&h, "KpfTOffer"), "--funder", &watch, "--funding", &coin(&h, "part", 60_000), "--out-dir", &outd]);
+    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &shard1, "--registry", &registry, "--script", &script(&h, "KpfTOfferPart"), "--funder", &watch, "--funding", &coin(&h, "part", 60_000), "--out-dir", &outd]);
     assert!(out.contains("3 unit(s) of it taken for 16.5 KAS") && out.contains("the rest stays offered for 38.5 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     // (The part is output 0 and the rest, which stays its user's, output 2.)
@@ -132,7 +131,7 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(asks.contains("13 KAS") && asks.contains("7 unit(s)"), "{out}");
     // The user sells five of its seven at once into the bid: 12.5 KAS of coins and the 10 they gained at 12.
     let outd = h.p("out-fill");
-    let out = h.ok(&["bid-fill", "--account", &rest, "--bid", &bid, "--units", "5", "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
+    let out = h.ok(&["bid-fill", "--account", &rest, "--bid", &bid, "--units", "5", "--script", &script(&h, "KpfTBidPart"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
     assert!(out.contains("its user is paid 22.5 KAS and keeps 2 unit(s); the bid still takes 10 unit(s)"), "{out}");
     let d = format!("{outd}/dry-run");
     let (rest2, bid1) = (mine(&h, &d, &me, 70_010), h.obj(&d, "bid", 70_010));
@@ -144,7 +143,7 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     assert!(out.contains("trade: sell 5 unit(s) at 12 KAS a unit (part)"), "{out}");
     // And the last two, whole: 5 KAS of coins and the 4 they gained.
     let outd = h.p("out-fill2");
-    let out = h.ok(&["bid-fill", "--account", &rest2, "--bid", &bid1, "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill2", 80_000), "--out-dir", &outd]);
+    let out = h.ok(&["bid-fill", "--account", &rest2, "--bid", &bid1, "--script", &script(&h, "KpfTBidFill"), "--funder", &me, "--funding", &coin(&h, "fill2", 80_000), "--out-dir", &outd]);
     assert!(out.contains("its user is paid 9 KAS; the bid still takes 8 unit(s)"), "{out}");
     let d = format!("{outd}/dry-run");
     let (handed, bid2) = (h.obj(&d, "covered account", 80_010), h.obj(&d, "bid", 80_010));
@@ -157,9 +156,9 @@ fn a_board_of_an_offer_and_a_bid_at_the_command_line() {
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
     assert!(!asks.contains("unit(s)") && bids.contains("12 KAS") && bids.contains("8 unit(s)"), "{out}");
     // The same account fills no bid twice, and the bidder alone spends the bid.
-    h.fail(&["bid-fill", "--account", &rest2, "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "again", 90_000), "--out-dir", &h.p("out-again")]);
-    h.fail(&["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid"), "--funder", &watch, "--funding", &coin(&h, "notmine", 90_001), "--out-dir", &h.p("out-notmine")]);
-    let (_, out) = h.build(&exec, &["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBid")]);
+    h.fail(&["bid-fill", "--account", &rest2, "--bid", &bid2, "--script", &script(&h, "KpfTBidFill"), "--funder", &watch, "--funding", &coin(&h, "again", 90_000), "--out-dir", &h.p("out-again")]);
+    h.fail(&["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBidOff"), "--funder", &watch, "--funding", &coin(&h, "notmine", 90_001), "--out-dir", &h.p("out-notmine")]);
+    let (_, out) = h.build(&exec, &["bid-off", "--bid", &bid2, "--script", &script(&h, "KpfTBidOff")]);
     assert!(out.contains("the bid is spent"), "{out}");
 }
 /// Docs 15.24, a part: a bid that takes six units and an offered account of ten are met by a third key
@@ -198,7 +197,7 @@ fn a_bid_for_fewer_units_is_met_by_a_part_of_an_offered_account_at_the_command_l
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 33_310);
     // The clearing party's bid: longs, six units at 12, a hundred KAS in it.
-    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "6", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "6", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBidOpen")]);
     assert!(out.contains("takes accounts of one long leg"), "{out}");
     let bid = h.obj(&d, "bid", 40_000);
     // The user offers its ten units at 11.5 a unit: 40 KAS asked. The bid takes six: it pays 27 for them.
@@ -258,7 +257,7 @@ fn an_offer_and_a_bid_that_cross_are_met_by_anyone_at_the_command_line() {
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 33_310);
     // The clearing party's bid: longs, fifteen units at 12, a hundred KAS in it.
-    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let (d, out) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBidOpen")]);
     assert!(out.contains("takes accounts of one long leg"), "{out}");
     let bid = h.obj(&d, "bid", 40_000);
     // The user offers its long at 11.5 a unit: its coins, 25, and what the leg gained there, 15. The bid at 12
@@ -286,7 +285,7 @@ fn an_offer_and_a_bid_that_cross_are_met_by_anyone_at_the_command_line() {
     assert!(kept.contains("KEPT: meet of") && kept.contains("the bid pays 45 KAS for it"), "{kept}");
     // Anyone: the key `watch`, which is neither the user's nor the bidder's.
     let outd = h.p("out-meet");
-    h.fail(&["hit", "--account", &offered, "--offer", &note, "--bid", &bid, "--script", &script(&h, "KpfTMeet"), "--funder", &watch, "--funding", &coin(&h, "hit", 60_000), "--out-dir", &h.p("out-hit")]);
+    h.fail(&["hit", "--account", &offered, "--offer", &note, "--bid", &bid, "--script", &script(&h, "KpfTHit"), "--funder", &watch, "--funding", &coin(&h, "hit", 60_000), "--out-dir", &h.p("out-hit")]);
     let out = h.ok(&["meet", "--account", &offered, "--offer", &note, "--bid", &bid, "--script", &script(&h, "KpfTMeet"), "--funder", &watch, "--funding", &coin(&h, "meet", 60_000), "--out-dir", &outd]);
     assert!(out.contains("the account's user is paid 40 KAS, what it asked") && out.contains("where it bid 45") && out.contains("the bid still takes 5 unit(s)"), "{out}");
     let d = format!("{outd}/dry-run");
@@ -340,13 +339,13 @@ fn t21_z2_a_bid_that_takes_nothing_stands_first_on_the_board_and_sell_fails_on_i
     let account1 = h.obj(&d, "covered account", 33_310);
     // The clearing party's bid: longs, fifteen units at 12, a hundred KAS in it. And a third key's: a thousand
     // units at 13, 0.4 KAS in it.
-    let (d, _) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let (d, _) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(&h, "KpfTBidOpen")]);
     let bid = h.obj(&d, "bid", 40_000);
     // (Docs 15.21: the tool writes no bid that holds less than 10 KAS, twice its least of an output under an id,
     // unless it is told `--small`.)
-    let err = h.refused(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let err = h.refused(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBidOpen")]);
     assert!(err.contains("the tool writes none under 10 KAS") && err.contains("--small"), "{err}");
-    let (d, _) = h.build(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--small", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBid")]);
+    let (d, _) = h.build(&watch, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "13", "--units", "1000", "--coins", "0.4", "--small", "--anchor", &anchors[3], "--registry", &registry, "--script", &script(&h, "KpfTBidOpen")]);
     let empty = h.obj(&d, "bid", 40_000);
     let board = h.p("board");
     std::fs::create_dir_all(&board).unwrap();
@@ -357,7 +356,7 @@ fn t21_z2_a_bid_that_takes_nothing_stands_first_on_the_board_and_sell_fails_on_i
     let (first, second) = (bids.find("13 KAS").expect("the bid at 13"), bids.find("12 KAS").expect("the bid at 12"));
     assert!(first < second && bids.contains("1000 unit(s)") && bids.contains("a bid holding 0.4 KAS"), "{out}");
     let sell = |h: &H, tag: &str| {
-        let (f, o, bs) = (coin(h, &format!("order{tag}"), 60_000), h.p(&format!("out-order{tag}")), script(h, "KpfTBid"));
+        let (f, o, bs) = (coin(h, &format!("order{tag}"), 60_000), h.p(&format!("out-order{tag}")), script(h, "KpfTBidFill"));
         h.run(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &bs, "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &account1])
     };
     let (ok, out, err) = sell(&h, "a");
@@ -1490,7 +1489,7 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let entry = h.obj(&format!("{outd}/dry-run"), "statement", 33_160);
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 33_310);
-    let offer_s = script(&h, "KpfTOffer");
+    let (offer_s, take_s, off_s) = (script(&h, "KpfTOffer"), script(&h, "KpfTOfferTake"), script(&h, "KpfTOfferOff"));
     // The user offers it for 7 KAS: the account goes on, with the note of the offer beside it.
     let outd = h.p("out-offer");
     let out = h.ok(&["acct-offer", "--account", &account1, "--price", "7", "--script", &offer_s, "--funder", &me, "--funding", &coin(&h, "offer", 50_000), "--out-dir", &outd]);
@@ -1503,7 +1502,7 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let shard1 = h.obj(&format!("{}/dry-run", h.p("out-entry")), "shard", 33_160);
     let round = |h: &H, price: &str, max: Option<&str>, tag: &str| -> (bool, String, String) {
         let (f, o) = (coin(h, &format!("round{tag}"), 60_000), h.p(&format!("out-round{tag}")));
-        let mut v = vec!["exec-offers", "--dir", &d, "--shard", &shard1, "--registry", &registry, "--market", &market, "--price", price, "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
+        let mut v = vec!["exec-offers", "--dir", &d, "--shard", &shard1, "--registry", &registry, "--market", &market, "--price", price, "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o];
         if let Some(m) = max {
             v.extend(["--take-max", m]);
         }
@@ -1527,7 +1526,7 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     assert_eq!(out.matches("written:").count(), 2, "{out}");
     assert_eq!((read(&h.obj(&mirror, "covered account", 50_010))["clearing"].clone(), read(&h.obj(&mirror, "offer", 50_010))["clearing"].clone()), (read(&offered)["clearing"].clone(), read(&note)["clearing"].clone()));
     let (f, o) = (coin(&h, "loop", 60_000), h.p("out-loop"));
-    let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
+    let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
     assert!(out.contains("== round 1") && out.contains("TAKEN: the account") && out.contains("for 7 KAS"), "{out}");
     // The taking's transaction, read into the folder: the offered account and its note are spent, and the account
     // in the taker's hands is written.
@@ -1543,26 +1542,26 @@ fn an_account_is_offered_and_taken_at_the_command_line() {
     let c = read(&format!("{charts}/candles-5m.json"));
     assert_eq!((c[0]["o"].clone(), c[0]["h"].clone(), c[0]["l"].clone(), c[0]["c"].clone(), c[0]["volume"].clone(), c[0]["quote_volume"].clone(), c[0]["trades"].clone(), c[0]["t"].clone()), (json!("8.2"), json!("8.2"), json!("8.2"), json!("8.2"), json!("10"), json!("82"), json!(1), json!(1_699_999_800_000i64)));
     assert_eq!(read(&format!("{charts}/trades.json"))[0]["side"], json!("buy"));
-    let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &offer_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
+    let out = h.ok(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--take-max", "30", "--rounds", "1", "--script", &take_s, "--funder", &watch, "--funding", &f, "--out-dir", &o]);
     assert!(out.contains("nothing is taken this round"), "{out}");
     let err = h.fail(&["exec-accounts", "--dir", &mirror, "--registry", &registry, "--shard", &shard1, "--market", &market, "--price", "10", "--rounds", "1", "--funder", &watch, "--funding", &f]);
     assert!(err.contains("--take-max KAS is required"), "{err}");
     // Whoever pays takes it (at once: the account stood a lateness before it was offered).
     let outd = h.p("out-take");
-    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
+    let out = h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &take_s, "--funder", &you, "--funding", &coin(&h, "take", 60_000), "--out-dir", &outd]);
     assert!(out.contains("taken for 7 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
     assert_eq!(paid(&d, &me), 7 * KAS + 5 * KAS, "the price, and what the note held (5 KAS where the tool is told none: docs 15.21)");
     let taken = h.obj(&d, "covered account", 60_010);
     assert!(h.ok(&["acct-show", "--object", &taken]).contains("25 KAS"));
     // The note is of the account as it was: of the account in other hands it takes nothing.
-    h.fail(&["offer-take", "--account", &taken, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &offer_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
+    h.fail(&["offer-take", "--account", &taken, "--offer", &note, "--shard", &shard1, "--registry", &registry, "--script", &take_s, "--funder", &watch, "--funding", &coin(&h, "stale", 70_000), "--out-dir", &h.p("out-stale")]);
     // The taker offers it again, and spends its offer.
     let outd = h.p("out-offer2");
     h.ok(&["acct-offer", "--account", &taken, "--price", "8", "--script", &offer_s, "--funder", &you, "--funding", &coin(&h, "offer2", 70_000), "--out-dir", &outd]);
     let note2 = h.obj(&format!("{outd}/dry-run"), "offer", 70_010);
-    h.fail(&["offer-off", "--offer", &note2, "--script", &offer_s, "--funder", &watch, "--funding", &coin(&h, "notmine", 70_020), "--out-dir", &h.p("out-notmine")]);
-    let (_, out) = h.build(&you, &["offer-off", "--offer", &note2, "--script", &offer_s]);
+    h.fail(&["offer-off", "--offer", &note2, "--script", &off_s, "--funder", &watch, "--funding", &coin(&h, "notmine", 70_020), "--out-dir", &h.p("out-notmine")]);
+    let (_, out) = h.build(&you, &["offer-off", "--offer", &note2, "--script", &off_s]);
     assert!(out.contains("the offer is spent"), "{out}");
 }
 
@@ -1622,7 +1621,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
     // A bid that takes a leg of that fee and counts it to that time; and one that takes a leg with no fee alone.
-    let bs = script(&h, "KpfTBid");
+    let bs = script(&h, "KpfTBidOpen");
     let open = ["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &bs];
     let (d, out) = h.build(&exec, &[&open[..], &["--fee-max-a-unit", "0.025", "--fee-upto", now]].concat());
     let bid = h.obj(&d, "bid", 40_000);
@@ -1643,7 +1642,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     assert!(out.split_once("BIDS").unwrap().0.contains("12.95 KAS"), "{out}");
     // Sold into the bid at 12: its coins, 25, and what it gained, 20, less the 0.5 it owes to the bid's time.
     let (f, o) = (coin(&h, "sell", 60_000), h.p("out-sell"));
-    let out = h.ok(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &script(&h, "KpfTBid"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &offered]);
+    let out = h.ok(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &script(&h, "KpfTBidFill"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &offered]);
     assert!(out.contains("sold 10 unit(s) at 12 KAS a unit") && out.contains("its user is paid 44.5 KAS"), "{out}");
     // A bid that takes no fee does not take the leg.
     let (d, out) = h.build(&exec, &open);
@@ -1651,7 +1650,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     assert!(out.contains("a leg with no fee"), "{out}");
     put(&plain, "bid");
     let (f, o) = (coin(&h, "sell2", 60_001), h.p("out-sell2"));
-    let out = h.ok(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &script(&h, "KpfTBid"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &offered]);
+    let out = h.ok(&["sell", "--dir", &board, "--shard", &shard1, "--market", &market, "--registry", &registry, "--units", "10", "--limit", "12", "--script", &script(&h, "KpfTBidFill"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--account", &offered]);
     assert!(!out.contains("sold 10 unit(s)"), "{out}");
 }
 

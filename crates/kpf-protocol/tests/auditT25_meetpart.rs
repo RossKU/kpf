@@ -1,5 +1,5 @@
 //! Review T25: `KpfTMeetPart` (docs/ARCHITECTURE-CLEARING.md 15.24, "a part"): `part`, what it is made of
-//! (`KpfTBid.part` and `KpfTOffer.part`), the engine's `Account::met_part`, the builder `thin_build::meet_part`.
+//! (`KpfTBidPart.part` and `KpfTOfferPart.part`), the engine's `Account::met_part`, the builder `thin_build::meet_part`.
 //! A test named `p_N_...` is the review's point N; one named `held_...` is something that was tried and held.
 //! Fixtures are those of `auditT24_meet`.
 
@@ -85,7 +85,7 @@ fn world_scaled(scale: i64) -> World {
         })
         .collect();
     markets.sort_by_key(|m| Key::futures(m.id()).numbers());
-    let funds = vec![fund(xk(&f), 200)];
+    let funds = if cfg!(feature = "legacy") { vec![fund(xk(&f), 200), fund(xk(&f), 251)] } else { vec![fund(xk(&f), 200)] };
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     World { c, w, f, keys, markets, lib, scripts: lib_scripts(&gs.tx, 6_000) }
@@ -307,22 +307,22 @@ fn norm(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.split_whitespace().collect::<String>()).collect()
 }
 
-/// P1 (line for line). Every `require` of `KpfTBid.part` and of `KpfTOffer.part`, whitespace taken out, against the
+/// P1 (line for line). Every `require` of `KpfTBidPart.part` and of `KpfTOfferPart.part`, whitespace taken out, against the
 /// statements of `KpfTMeetPart.part`: which are not there word for word, and which of the two lists they are.
 #[test]
 fn p_1_every_line_of_a_bids_part_and_an_offers_part_is_in_a_meeting_of_a_part_or_is_accounted_for() {
-    let (mp_src, bid_src, off_src) = (sil("KpfTMeetPart"), sil("KpfTBid"), sil("KpfTOffer"));
+    let (mp_src, bid_src, off_src) = (sil("KpfTMeetPart"), sil("KpfTBidPart"), sil("KpfTOfferPart"));
     let mine = statements(&body(&mp_src, "entry part("));
     // (the three scripts name their terms `tb`.)
     let bid = statements(&body(&bid_src, "entry part("));
     let off = statements(&body(&off_src, "entry part("));
     let missing = |from: &[String]| -> Vec<String> { from.iter().filter(|s| !mine.contains(s)).cloned().collect() };
     let (mb, mo) = (missing(&bid), missing(&off));
-    println!("--- of KpfTBid.part ({} statements), not in KpfTMeetPart.part:", bid.len());
+    println!("--- of KpfTBidPart.part ({} statements), not in KpfTMeetPart.part:", bid.len());
     for s in &mb {
         println!("   {s}");
     }
-    println!("--- of KpfTOffer.part ({} statements), not in KpfTMeetPart.part:", off.len());
+    println!("--- of KpfTOfferPart.part ({} statements), not in KpfTMeetPart.part:", off.len());
     for s in &mo {
         println!("   {s}");
     }
@@ -343,7 +343,7 @@ fn p_1_every_line_of_a_bids_part_and_an_offers_part_is_in_a_meeting_of_a_part_or
         "require(tx.outputs[c2].value >= tx.inputs[n].value - pay);",
         "require(tx.outputs[m].value >= pay);",
     ]);
-    assert_eq!(mb, bid_expected, "the lines of KpfTBid.part that a meeting of a part does not have word for word");
+    assert_eq!(mb, bid_expected, "the lines of KpfTBidPart.part that a meeting of a part does not have word for word");
     // The offer's part: the places, the note's place (q for n), the counts, the taker's signature, the note's price
     // (`ask` for `price`), the part's output (the bidder's key for `to`), the note of the rest (its place and `ask`).
     let off_expected = norm(&[
@@ -357,7 +357,7 @@ fn p_1_every_line_of_a_bids_part_and_an_offers_part_is_in_a_meeting_of_a_part_or
         "require(tx.outputs[c2].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h2) + mv.slice(0, 33) + i9(price - p1)), slotLen));",
         "require(tx.outputs[c2].value >= tx.inputs[n].value);",
     ]);
-    assert_eq!(mo, off_expected, "the lines of KpfTOffer.part that a meeting of a part does not have word for word");
+    assert_eq!(mo, off_expected, "the lines of KpfTOfferPart.part that a meeting of a part does not have word for word");
     // (The rest's state is `h2` in a meeting of a part and in an offer's part, and written out in a bid's part: the same
     // call.)
     let h2 = squash("byte[32] h2 = partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt);");
@@ -367,13 +367,13 @@ fn p_1_every_line_of_a_bids_part_and_an_offers_part_is_in_a_meeting_of_a_part_or
     // The helper functions are the bid's (and the offer's), word for word; the release too.
     for f in ["function p33(", "function i9(", "function slotOf(", "function goesOn(", "function spkOf(", "function timeOf(", "function feeOf(", "function partOf(", "entry release("] {
         let a = squash(&body(&mp_src, f));
-        assert_eq!(a, squash(&body(&bid_src, f)), "{f} against KpfTBid");
+        assert_eq!(a, squash(&body(&bid_src, f)), "{f} against KpfTBidPart");
         if !f.contains("feeOf") {
-            assert_eq!(a, squash(&body(&off_src, f)), "{f} against KpfTOffer");
+            assert_eq!(a, squash(&body(&off_src, f)), "{f} against KpfTOfferPart");
         }
     }
     // The constants a meeting repeats are the others'.
-    for (k, v) in [("ORACLE_FEE = 200000", "KpfTBid"), ("STATE_AT = 2", "KpfTBid"), ("NOTE_TAG = 12", "KpfTBid"), ("NOTE_BID = 25", "KpfTBid"), ("NOTE_MIN = 20000000", "KpfTBid"), ("NOTE_OFFER = 24", "KpfTOffer"), ("NOTE_MIN = 20000000", "KpfTOffer"), ("KEEPER_AT = 37", "KpfTMeet")] {
+    for (k, v) in [("ORACLE_FEE = 200000", "KpfTBidPart"), ("STATE_AT = 2", "KpfTBidPart"), ("NOTE_TAG = 12", "KpfTBidPart"), ("NOTE_BID = 25", "KpfTBidPart"), ("NOTE_MIN = 20000000", "KpfTBidPart"), ("NOTE_OFFER = 24", "KpfTOfferPart"), ("NOTE_MIN = 20000000", "KpfTOfferPart"), ("KEEPER_AT = 37", "KpfTMeet")] {
         assert!(mp_src.contains(k) && sil(v).contains(k), "{k} {v}");
     }
     // The entry's own set of arguments is KpfTMeet.meet's (the same names in the same order, whose places the builder
@@ -530,7 +530,7 @@ fn p_2_who_loses_a_sompi_off() {
     }
 }
 
-/// P2 (the bounds of the bid, which a part holds as `KpfTBid.part` does). The case is given an outcome by hand where
+/// P2 (the bounds of the bid, which a part holds as `KpfTBidPart.part` does). The case is given an outcome by hand where
 /// the rule would refuse it: the coins a unit over `cmax`, `pay` under `floor`, a leg's fee over `fmax`, the bid
 /// short of what it must hold, a bid's price over the leg's limit, a bid for the other way, the account outside the
 /// bid's template. The same with the bound held is accepted (the `held` row).
@@ -751,12 +751,12 @@ fn judge(w: &World, cs: &Cs, t: &mut Tally, what: &str) -> bool {
             assert_eq!(met, hand(cs), "{what}: by hand");
             assert_eq!((met.part.legs[0].size, met.rest.legs[0].size, met.after.left), (cs.bid.s.left, cs.leg.size - cs.bid.s.left, 0));
             // The user is paid what a taker at `ask` of the same units pays it; the bid pays no more than a fill of the same
-            // units by the user would (`KpfTBid.part`); the price is whole.
+            // units by the user would (`KpfTBidPart.part`); the price is whole.
             let (taken_part, taken_rest, taken_note, taken_paid) = a.taken_part(&cs.note.s, cs.bid.s.left, cs.bid.s.key, cs.acct.daa as i64).unwrap();
-            assert_eq!((&taken_part, &taken_rest, &taken_note, taken_paid), (&met.part, &met.rest, &met.note, met.ask), "{what}: the same as KpfTOffer.part");
+            assert_eq!((&taken_part, &taken_rest, &taken_note, taken_paid), (&met.part, &met.rest, &met.note, met.ask), "{what}: the same as KpfTOfferPart.part");
             let (f_part, f_rest, f_after, f_pay) = a.filled_part(&cs.bid.s, cs.bid.value as i64, cs.bid.s.left, cs.acct.daa as i64).unwrap();
-            assert_eq!((&f_part, &f_rest, &f_after, f_pay), (&met.part, &met.rest, &met.after, met.pay), "{what}: the same as KpfTBid.part");
-            assert!(met.ask + met.fee <= met.pay, "{what}: the bidder pays no more than KpfTBid.part would");
+            assert_eq!((&f_part, &f_rest, &f_after, f_pay), (&met.part, &met.rest, &met.after, met.pay), "{what}: the same as KpfTBidPart.part");
+            assert!(met.ask + met.fee <= met.pay, "{what}: the bidder pays no more than KpfTBidPart.part would");
             assert_eq!(met.ask + met.note.price, cs.note.s.price, "{what}: p1 and the rest are the whole ask");
             // (A part meeting whose outputs are too small for the block's storage mass is not built: KIP-9.)
             let b = match meet_part(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTMeetPart"), w.payer(&w.c, &sender)) {
@@ -802,20 +802,20 @@ fn judge(w: &World, cs: &Cs, t: &mut Tally, what: &str) -> bool {
             // The same units by the other two scripts, built and accepted by the engine: a bid's part (the user signs and is paid
             // what the bid pays) and an offer's part (a taker signs and the user is paid the part's price).
             let user_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.w), 91) }];
-            if let Ok((bp, ..)) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBid"), cs.bid.s.left, w.payer(&w.w, &user_coin)) {
+            if let Ok((bp, ..)) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidPart"), cs.bid.s.left, w.payer(&w.w, &user_coin)) {
                 if let Some(true) = engine_says(&bp, &only(&w.w)) {
                     let sp = run(&bp, &only(&w.w)).ok().unwrap();
                     let paid = sp.tx.outputs.last().unwrap().value as i64;
-                    assert_eq!(paid, met.pay, "{what}: KpfTBid.part pays the user what the bid pays");
+                    assert_eq!(paid, met.pay, "{what}: KpfTBidPart.part pays the user what the bid pays");
                     assert!(met.ask + met.fee <= paid, "{what}: the bidder pays no more in a meeting than in a fill");
                     t.vs_bid += 1;
                 }
             }
             let taker_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.f), 92) }];
-            if let Ok((bo, ..)) = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOffer"), cs.bid.s.left, cs.bid.s.key, w.payer(&w.f, &taker_coin)) {
+            if let Ok((bo, ..)) = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOfferPart"), cs.bid.s.left, cs.bid.s.key, w.payer(&w.f, &taker_coin)) {
                 if let Some(true) = engine_says(&bo, &only(&w.f)) {
                     let so = run(&bo, &only(&w.f)).ok().unwrap();
-                    assert_eq!(so.tx.outputs.last().unwrap().value as i64, met.ask, "{what}: KpfTOffer.part pays the user what a part meeting does");
+                    assert_eq!(so.tx.outputs.last().unwrap().value as i64, met.ask, "{what}: KpfTOfferPart.part pays the user what a part meeting does");
                     // (and writes the same three objects and the same note.)
                     assert_eq!((so.tx.outputs[0].script_public_key.clone(), so.tx.outputs[2].script_public_key.clone(), so.tx.outputs[3].script_public_key.clone()), (sg.tx.outputs[0].script_public_key.clone(), sg.tx.outputs[2].script_public_key.clone(), sg.tx.outputs[4].script_public_key.clone()), "{what}: the same part, rest and note of the rest");
                     t.vs_offer += 1;
@@ -894,7 +894,7 @@ fn random_spec(x: &mut Xs, w: &World) -> Spec {
 /// P3. The rounding: `c1` floors, `p1` rounds up. On random cases of four scales, and on every edge, one by one:
 /// `Account::met_part`, the builder and the script give the same amounts to the sompi; a case the model refuses is
 /// refused by the script too (with each line that can refuse it seen at least once); the user is paid what
-/// `KpfTOffer.part` would pay it, the bidder pays no more than `KpfTBid.part` would.
+/// `KpfTOfferPart.part` would pay it, the bidder pays no more than `KpfTBidPart.part` would.
 #[test]
 fn p_3_random_cases_are_the_models_to_the_sompi_in_four_scales() {
     let mut t = Tally::default();
@@ -916,7 +916,7 @@ fn p_3_random_cases_are_the_models_to_the_sompi_in_four_scales() {
     // The fee is a whole meeting's: paid whole (the keeper's fee, a note's least at the most) in many cases, cut by what is
     // between the limits in some, and a note's least in some where the terms' fee is more than that.
     assert!(t.whole_fee > 60 && t.at_note_min > 10, "{t:?}");
-    assert!(t.vs_bid >= 100 && t.vs_offer >= 100, "the same units by KpfTBid.part and by KpfTOffer.part, built and accepted: {t:?}");
+    assert!(t.vs_bid >= 100 && t.vs_offer >= 100, "the same units by KpfTBidPart.part and by KpfTOfferPart.part, built and accepted: {t:?}");
 }
 
 /// P3 (the edges, one by one). The same judge, at each edge and a sompi to each side of it.
@@ -1340,7 +1340,7 @@ fn p_5_the_places_the_ids_and_the_counts() {
     }
 }
 
-/// P5 (the same objects with another script beside). Each of `KpfTBid.part`, `KpfTOffer.part`, `KpfTOffer.take`,
+/// P5 (the same objects with another script beside). Each of `KpfTBidPart.part`, `KpfTOfferPart.part`, `KpfTOfferTake.take`,
 /// `KpfTMeet.meet`, and the two `off`s is added to the part meeting, naming the same objects; its own transaction is
 /// accepted by the engine. Each of the pairs is refused, by the other script's copy and not by this one's.
 #[test]
@@ -1356,26 +1356,26 @@ fn p_5_no_other_script_runs_beside_a_part_meeting_of_the_same_objects() {
     // (A bid's part of six units: the user pays itself `pay`, so that its payment is what the part meeting pays at least.)
     let user_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.w), 91) }];
     let bidder_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.f), 92) }];
-    let (bp, ..) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBid"), cs.bid.s.left, w.payer(&w.w, &user_coin)).unwrap();
+    let (bp, ..) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidPart"), cs.bid.s.left, w.payer(&w.w, &user_coin)).unwrap();
     ok("the bid's part alone", &bp, &keys);
-    let (op_, ..) = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOffer"), cs.bid.s.left, xk(&w.f), w.payer(&w.f, &bidder_coin)).unwrap();
+    let (op_, ..) = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOfferPart"), cs.bid.s.left, xk(&w.f), w.payer(&w.f, &bidder_coin)).unwrap();
     ok("the offer's part alone", &op_, &keys);
-    let (ot, _) = offer_take(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOffer"), xk(&w.f), w.payer(&w.f, &bidder_coin)).unwrap();
+    let (ot, _) = offer_take(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOfferTake"), xk(&w.f), w.payer(&w.f, &bidder_coin)).unwrap();
     ok("the offer's taking alone", &ot, &keys);
-    let bo = bid_off(&w.lib, &cs.bid, &w.script("KpfTBid"), w.payer(&w.f, &bidder_coin)).unwrap();
+    let bo = bid_off(&w.lib, &cs.bid, &w.script("KpfTBidOff"), w.payer(&w.f, &bidder_coin)).unwrap();
     ok("the bid's off alone", &bo, &keys);
-    let oo = offer_off(&w.lib, &cs.note, &w.script("KpfTOffer"), w.payer(&w.w, &user_coin)).unwrap();
+    let oo = offer_off(&w.lib, &cs.note, &w.script("KpfTOfferOff"), w.payer(&w.w, &user_coin)).unwrap();
     ok("the offer's off alone", &oo, &keys);
     // A whole meeting of the same objects, given an outcome by hand (the rule has none for a bid of fewer units).
     let whole = kpf_protocol::covered::Met { next: cs.acct.s.passed(cs.bid.s.key, cs.acct.daa as i64).unwrap(), after: Bid { left: 0, ..cs.bid.s }, pay: 24 * KAS1, ask: 35 * KAS1, fee: 0, own: false };
     let bm = meet_as(&w.lib, &cs.acct, &cs.bid, &cs.note, &whole, &w.script("KpfTMeet"), w.payer(&w.c, &coin(&cs, &w.c, 93))).unwrap();
     let rows: Vec<(&str, &OBuilt, &str, Vec<u8>, Option<usize>)> = vec![
-        ("KpfTBid.part", &bp, "KpfTBid", who_of(0, 2, 2), Some(2)),
-        ("KpfTOffer.part", &op_, "KpfTOffer", who_of(0, 3, 3), Some(2)),
-        ("KpfTOffer.take", &ot, "KpfTOffer", who_of(0, 3, 3), Some(2)),
+        ("KpfTBidPart.part", &bp, "KpfTBidPart", who_of(0, 2, 2), Some(2)),
+        ("KpfTOfferPart.part", &op_, "KpfTOfferPart", who_of(0, 3, 3), Some(2)),
+        ("KpfTOfferTake.take", &ot, "KpfTOfferTake", who_of(0, 3, 3), Some(2)),
         ("KpfTMeet.meet", &bm, "KpfTMeet", who_of(0, 2, 3), Some(1)),
-        ("KpfTBid.off", &bo, "KpfTBid", who_of(2, 2, 2), None),
-        ("KpfTOffer.off", &oo, "KpfTOffer", who_of(3, 3, 3), None),
+        ("KpfTBidOff.off", &bo, "KpfTBidOff", who_of(2, 2, 2), None),
+        ("KpfTOfferOff.off", &oo, "KpfTOfferOff", who_of(3, 3, 3), None),
     ];
     for (what, other, label, who, f) in rows {
         let (t, at) = beside(&b, other, label, who, f);
@@ -1491,8 +1491,8 @@ fn p_6_the_input_that_shows_the_time_and_the_time_written() {
     let expiry = cs.acct.s.expiry;
     assert_eq!((met.part.expiry, met.rest.expiry), (expiry.max(cs.acct.daa as i64 + late), expiry.max(cs.acct.daa as i64 + late)));
     // The same times as a bid's part writes.
-    let (_, fp, fr, _, _) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBid"), cs.bid.s.left, w.payer(&w.w, &coin(&cs, &w.w, 91))).unwrap();
-    assert_eq!((fp.expiry, fr.expiry), (met.part.expiry, met.rest.expiry), "a part of KpfTBid.part writes the same times");
+    let (_, fp, fr, _, _) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidPart"), cs.bid.s.left, w.payer(&w.w, &coin(&cs, &w.w, 91))).unwrap();
+    assert_eq!((fp.expiry, fr.expiry), (met.part.expiry, met.rest.expiry), "a part of KpfTBidPart.part writes the same times");
     for (f, what, should) in [(0, "the account's own input (landed before its time)", false), (1, "the copy (its landing is the library's)", false), (2, "the bid (landed before the account's time)", false), (3, "the note (landed with the account)", false), (4, "the sender's coin", true), (5, "an input that is not there", false), (1 << 40, "an input far beyond", false)] {
         let t = with_arg(&b, 15, iv(f));
         match (should, run(&t, &keys)) {
@@ -1698,14 +1698,14 @@ fn p_8_sizes_of_a_part_meeting_a_whole_meeting_a_bids_part_and_an_offers_part() 
     let sw = ok("a whole meeting", &bw, &only(&w.c));
     line("meet whole", &sw);
     let user_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.w), 92) }];
-    let (bp, ..) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBid"), cs.bid.s.left, w.payer(&w.w, &user_coin)).unwrap();
+    let (bp, ..) = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidPart"), cs.bid.s.left, w.payer(&w.w, &user_coin)).unwrap();
     let sp = ok("a bid's part", &bp, &only(&w.w));
     line("bid part   ", &sp);
     let taker_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.f), 93) }];
-    let (bo, ..) = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOffer"), cs.bid.s.left, xk(&w.f), w.payer(&w.f, &taker_coin)).unwrap();
+    let (bo, ..) = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOfferPart"), cs.bid.s.left, xk(&w.f), w.payer(&w.f, &taker_coin)).unwrap();
     let so = ok("an offer's part", &bo, &only(&w.f));
     line("offer part ", &so);
-    println!("the script of a part meeting: {} bytes; of KpfTMeet {}; of KpfTBid {}; of KpfTOffer {}", kpf_protocol::thin_artifacts::kit().script("KpfTMeetPart").unwrap().len(), kpf_protocol::thin_artifacts::kit().script("KpfTMeet").unwrap().len(), kpf_protocol::thin_artifacts::kit().script("KpfTBid").unwrap().len(), kpf_protocol::thin_artifacts::kit().script("KpfTOffer").unwrap().len());
+    println!("the script of a part meeting: {} bytes; of KpfTMeet {}; of KpfTBidPart {}; of KpfTOfferPart {}", kpf_protocol::thin_artifacts::kit().script("KpfTMeetPart").unwrap().len(), kpf_protocol::thin_artifacts::kit().script("KpfTMeet").unwrap().len(), kpf_protocol::thin_artifacts::kit().script("KpfTBidPart").unwrap().len(), kpf_protocol::thin_artifacts::kit().script("KpfTOfferPart").unwrap().len());
     assert_eq!(met.ask, 21 * KAS1);
 }
 
@@ -1736,7 +1736,7 @@ fn p_8_the_note_of_the_least_makes_a_part_meeting_weigh_by_its_storage_mass() {
 /// P9 (the script's arithmetic). `c1` and `p1` are split quotients whose remainder is multiplied by the units: both
 /// are at most the account's size (in sompi of a unit), and the product is above 2^63 for an account of some forty
 /// lots at the testnet's scale (10^8). The script then fails where the engine's model (128 bits) accepts. The same
-/// formulas are `KpfTBid.part`'s and `KpfTOffer.part`'s, which refuse the same accounts. Printed: the first size that does.
+/// formulas are `KpfTBidPart.part`'s and `KpfTOfferPart.part`'s, which refuse the same accounts. Printed: the first size that does.
 #[test]
 fn p_9_big_accounts_are_refused_by_the_scripts_arithmetic_as_a_bids_part_and_an_offers_part_are() {
     let w = world();
@@ -1759,9 +1759,9 @@ fn p_9_big_accounts_are_refused_by_the_scripts_arithmetic_as_a_bids_part_and_an_
         let verdict = engine_says(&b, &keys);
         // The same account by a bid's part and an offer's part.
         let user_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.w), 91) }];
-        let bp = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBid"), cs.bid.s.left, w.payer(&w.w, &user_coin)).map(|x| engine_says(&x.0, &only(&w.w)));
+        let bp = bid_fill_part(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidPart"), cs.bid.s.left, w.payer(&w.w, &user_coin)).map(|x| engine_says(&x.0, &only(&w.w)));
         let bidder_coin = vec![KeyUtxo { daa: cs.at, ..fund(xk(&w.f), 92) }];
-        let op = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOffer"), cs.bid.s.left, xk(&w.f), w.payer(&w.f, &bidder_coin)).map(|x| engine_says(&x.0, &only(&w.f)));
+        let op = offer_take_part(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOfferPart"), cs.bid.s.left, xk(&w.f), w.payer(&w.f, &bidder_coin)).map(|x| engine_says(&x.0, &only(&w.f)));
         println!("n = {n}: size {} sompi; part meeting by the engine {verdict:?}; bid's part {bp:?}; offer's part {op:?}; model: c1 {} ask {}", cs.acct.s.legs[0].size, met.part.a_margin, met.ask);
         if verdict == Some(false) && found.is_none() {
             found = Some((n, bp.ok().flatten(), op.ok().flatten()));
@@ -1799,11 +1799,11 @@ fn p_4_after_a_part_meeting_each_object_can_be_spent_by_its_own() {
         k.add_keypair(w.f);
         k
     };
-    let off = offer_off(&w.lib, &note, &w.script("KpfTOffer"), w.payer(&w.w, &user_coin)).unwrap();
+    let off = offer_off(&w.lib, &note, &w.script("KpfTOfferOff"), w.payer(&w.w, &user_coin)).unwrap();
     let so = ok("the user takes the note of the rest off", &off, &keys);
     let back: u64 = so.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.w))).map(|o| o.value).sum();
     assert!(back + so.fee + 200_000 >= user_coin[0].amount + note_v, "the user has what the note held: {back} {}", note_v);
-    let boff = bid_off(&w.lib, &bid, &w.script("KpfTBid"), w.payer(&w.f, &bidder_coin)).unwrap();
+    let boff = bid_off(&w.lib, &bid, &w.script("KpfTBidOff"), w.payer(&w.f, &bidder_coin)).unwrap();
     let sb = ok("the bidder takes its bid, which has no unit left, off", &boff, &keys);
     let back: u64 = sb.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.f))).map(|o| o.value).sum();
     assert!(back + sb.fee + 200_000 >= bidder_coin[0].amount + bid_v, "the bidder has what the bid held: {back} {bid_v}");

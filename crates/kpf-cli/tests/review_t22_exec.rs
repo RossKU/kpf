@@ -47,9 +47,9 @@ fn world(h: &mut H, tag: &str) -> World {
     let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 33_310);
-    let (d, _) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(h, "KpfTBid")]);
+    let (d, _) = h.build(&exec, &["bid-open", "--shard", &shard1, "--market", &market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(h, "KpfTBidOpen")]);
     let bid = h.obj(&d, "bid", 40_000);
-    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTBid"] {
+    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTBidOpen"] {
         script(h, name);
     }
     World { market, lib_dir, genesis, registry, funders: (me, exec, watch), entry, shard1, account1, bid }
@@ -76,10 +76,10 @@ fn t22_a1_a_bid_spent_by_its_key_with_the_payload_of_a_fill_is_no_trade() {
     };
     // The real fill of 5 units: its payload says the bid again with 10 units and the account (5 units) in the bidder's hands.
     let outd = h.p("out-fill");
-    h.ok(&["bid-fill", "--account", &w.account1, "--bid", &w.bid, "--units", "5", "--script", &script(&h, "KpfTBid"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
+    h.ok(&["bid-fill", "--account", &w.account1, "--bid", &w.bid, "--units", "5", "--script", &script(&h, "KpfTBidPart"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
     let fill_tx = tx_file(&format!("{outd}/dry-run"));
     // The bid spent by its owner's key: a cancel, which hands no account over.
-    let (off_dir, _) = h.build(&exec, &["bid-off", "--bid", &w.bid, "--script", &script(&h, "KpfTBid")]);
+    let (off_dir, _) = h.build(&exec, &["bid-off", "--bid", &w.bid, "--script", &script(&h, "KpfTBidOff")]);
     let mut forged = read(&tx_file(&off_dir));
     let payload = read(&fill_tx)["transaction"]["payload"].clone();
     assert!(payload.as_str().is_some_and(|p| p.len() > 20), "the fill publishes its states: {payload}");

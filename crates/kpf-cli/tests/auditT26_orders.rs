@@ -74,7 +74,8 @@ fn script_of(h: &H, w: &W, name: &str) -> String {
 fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_for_one() {
     let mut h = H::new("t26coin");
     let w = world(&mut h);
-    let (os, bs) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBid"));
+    let (os, bs) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBidOpen"));
+    let (take_s, part_s, fill_s, bpart_s) = (script_of(&h, &w, "KpfTOfferTake"), script_of(&h, &w, "KpfTOfferPart"), script_of(&h, &w, "KpfTBidFill"), script_of(&h, &w, "KpfTBidPart"));
     let (d, _) = h.build(&w.exec, &["bid-open", "--shard", &w.shard1, "--market", &w.market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let bid = h.obj(&d, "bid", 40_000);
     // acct-offer (input 2 + 1: the account, the copy, the old coin, the late one).
@@ -84,11 +85,11 @@ fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
     // offer-take, whole and a part (the note is input 2: the late coin is input 4).
-    h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &w.shard1, "--registry", &w.registry, "--script", &os, "--funder", &w.watch, "--funding", &coins(&h, "take", &[1, 60_000]), "--out-dir", &h.p("out-take")]);
-    h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &w.shard1, "--registry", &w.registry, "--script", &os, "--funder", &w.watch, "--funding", &coins(&h, "takepart", &[1, 60_000]), "--out-dir", &h.p("out-takepart")]);
+    h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--shard", &w.shard1, "--registry", &w.registry, "--script", &take_s, "--funder", &w.watch, "--funding", &coins(&h, "take", &[1, 60_000]), "--out-dir", &h.p("out-take")]);
+    h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &w.shard1, "--registry", &w.registry, "--script", &part_s, "--funder", &w.watch, "--funding", &coins(&h, "takepart", &[1, 60_000]), "--out-dir", &h.p("out-takepart")]);
     // bid-fill, whole and a part.
-    h.ok(&["bid-fill", "--account", &w.account1, "--bid", &bid, "--script", &bs, "--funder", &w.me, "--funding", &coins(&h, "fill", &[1, 70_000]), "--out-dir", &h.p("out-fill")]);
-    h.ok(&["bid-fill", "--account", &w.account1, "--bid", &bid, "--units", "5", "--script", &bs, "--funder", &w.me, "--funding", &coins(&h, "fillpart", &[1, 70_000]), "--out-dir", &h.p("out-fillpart")]);
+    h.ok(&["bid-fill", "--account", &w.account1, "--bid", &bid, "--script", &fill_s, "--funder", &w.me, "--funding", &coins(&h, "fill", &[1, 70_000]), "--out-dir", &h.p("out-fill")]);
+    h.ok(&["bid-fill", "--account", &w.account1, "--bid", &bid, "--units", "5", "--script", &bpart_s, "--funder", &w.me, "--funding", &coins(&h, "fillpart", &[1, 70_000]), "--out-dir", &h.p("out-fillpart")]);
     // acct-pass (both sign) and acct-add (the input after the copy).
     h.ok(&["acct-pass", "--account", &w.account1, "--to", &w.watch, "--script", &script_of(&h, &w, "KpfTPass"), "--key", &w.watch, "--funder", &w.me, "--funding", &coins(&h, "pass", &[1, 80_000]), "--out-dir", &h.p("out-pass")]);
     h.ok(&["acct-add", "--account", &w.account1, "--script", &script_of(&h, &w, "KpfTAddC"), "--amount", "3", "--funder", &w.me, "--funding", &coins(&h, "add", &[1, 80_000]), "--out-dir", &h.p("out-add")]);
@@ -100,7 +101,7 @@ fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_
 fn t26_a_meeting_is_traded_at_the_offers_price() {
     let mut h = H::new("t26meet");
     let w = world(&mut h);
-    let (os, bs, ms) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBid"), script_of(&h, &w, "KpfTMeet"));
+    let (os, bs, ms) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBidOpen"), script_of(&h, &w, "KpfTMeet"));
     let (d, _) = h.build(&w.exec, &["bid-open", "--shard", &w.shard1, "--market", &w.market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let bid = h.obj(&d, "bid", 40_000);
     let outd = h.p("out-offer");
@@ -129,7 +130,7 @@ fn t26_a_meeting_is_traded_at_the_offers_price() {
 fn t26_1_a_hit_is_traded_at_the_bids_price() {
     let mut h = H::new("t26hit");
     let w = world(&mut h);
-    let (os, bs, ms) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBid"), script_of(&h, &w, "KpfTMeet"));
+    let (os, bs, ms) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBidOpen"), script_of(&h, &w, "KpfTHit"));
     let (d, _) = h.build(&w.exec, &["bid-open", "--shard", &w.shard1, "--market", &w.market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let bid = h.obj(&d, "bid", 40_000);
     let outd = h.p("out-offer");
@@ -158,7 +159,8 @@ fn t26_1_a_hit_is_traded_at_the_bids_price() {
 fn t26_2_a_closing_order_at_the_market_is_held_to_its_slippage() {
     let mut h = H::new("t26slip");
     let w = world(&mut h);
-    let bs = script_of(&h, &w, "KpfTBid");
+    let bs = script_of(&h, &w, "KpfTBidOpen");
+    let fs = script_of(&h, &w, "KpfTBidFill");
     let (d, _) = h.build(&w.exec, &["bid-open", "--shard", &w.shard1, "--market", &w.market, "--way", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "1", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let best = h.obj(&d, "bid", 40_000);
     let (d, _) = h.build(&w.watch, &["bid-open", "--shard", &w.shard1, "--market", &w.market, "--way", "long", "--price", "9", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[3], "--registry", &w.registry, "--script", &bs]);
@@ -167,7 +169,7 @@ fn t26_2_a_closing_order_at_the_market_is_held_to_its_slippage() {
     std::fs::create_dir_all(&board).unwrap();
     std::fs::copy(&best, format!("{board}/best.json")).unwrap();
     std::fs::copy(&worse, format!("{board}/worse.json")).unwrap();
-    let (ok, out, err) = h.run(&["sell", "--dir", &board, "--shard", &w.shard1, "--market", &w.market, "--registry", &w.registry, "--units", "10", "--at-market", "--slippage", "3", "--script", &bs, "--funding", &coins(&h, "sell", &[60_000]), "--out-dir", &h.p("out-sell"), "--funder", &w.me, "--account", &w.account1]);
+    let (ok, out, err) = h.run(&["sell", "--dir", &board, "--shard", &w.shard1, "--market", &w.market, "--registry", &w.registry, "--units", "10", "--at-market", "--slippage", "3", "--script", &fs, "--funding", &coins(&h, "sell", &[60_000]), "--out-dir", &h.p("out-sell"), "--funder", &w.me, "--account", &w.account1]);
     assert!(ok, "{out}{err}");
     assert!(out.contains("the bid at 12 KAS a unit is passed over"), "the best bid takes nothing: {out}");
     assert!(!out.contains("sold 10 unit(s) at 9 KAS a unit"), "a bid 25 % under the best one took the account at the market, with a slippage of 3 %:\n{out}");

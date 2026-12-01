@@ -1081,7 +1081,7 @@ fn the_thin_family_from_two_machines() {
     sent.push("--submit");
     assert!(h.fail(&sent).contains("not submitted here"));
     // What only one signs is not written partly signed.
-    let f = h.funding(1_000);
+    let f = h.funding(if cfg!(feature = "legacy") { 1_100 } else { 1_000 });
     assert!(h.fail(&["lib-create", "--copies", "1", "--partial", &p2, "--funder", &exec_at, "--funding", &f]).contains("--partial` is for what two users sign"));
 
     // 2. The second machine reads the file, and signs what it read. It is told what it cannot know without a node.

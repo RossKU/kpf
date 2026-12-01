@@ -4,8 +4,8 @@ The covenant scripts of KPF, in SilverScript, and what they compile to.
 
 ## What is here, and what to audit
 
-- **The library: the 71 scripts of `contracts/*.sil`.** This is the family that is built and run (on
-  testnet-10 only). 3 of them are the objects' own scripts; the other 68 are the operations, one script
+- **The library: the 78 scripts of `contracts/*.sil`.** This is the family that is built and run (on
+  testnet-10 only). 3 of them are the objects' own scripts; the other 75 are the operations, one script
   an operation or a few. A library's genesis writes one output or more for each operation's script under
   one covenant id.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
@@ -67,7 +67,10 @@ gathered):
 | `KpfTAcctEnd.sil` | 505 | KpfTAcctEnd ends a covered account that has no leg. |
 | `KpfTAddC.sil` | 630 | KpfTAddC adds coins to an object: to a covered account's margin, or to what a shard holds. |
 | `KpfTAddSpot.sil` | 1,466 | KpfTAddSpot lets tokens enter a covered account as margin. |
-| `KpfTBid.sil` | 4,808 | KpfTBid is a bid as an object: coins that wait for an account. |
+| `KpfTBidFill.sil` | 1,752 | KpfTBidFill fills a bid with a whole account of one futures leg. |
+| `KpfTBidOff.sil` | 571 | KpfTBidOff withdraws a bid. |
+| `KpfTBidOpen.sil` | 757 | KpfTBidOpen opens a bid as an object: coins that wait for an account. |
+| `KpfTBidPart.sil` | 1,992 | KpfTBidPart fills a bid with part of an account of one futures leg: whole units, and fewer than all. |
 | `KpfTCEnd.sil` | 5,871 | KpfTCEnd answers the point 0 of a dispute on a statement of a covered account. |
 | `KpfTCEnter.sil` | 2,069 | KpfTCEnter answers point 0 of an entry, the end of the statement that KpfTEnterS writes. |
 | `KpfTCMark.sil` | 2,573 | KpfTCMark answers the point 0 of a mark, a gain taken out of a leg that stays. |
@@ -93,6 +96,7 @@ gathered):
 | `KpfTEnterOff.sil` | 964 | KpfTEnterOff undoes an entry that ended. |
 | `KpfTEnterS.sil` | 3,152 | KpfTEnterS states the entry of a leg into a covered account, a statement of kind 10. |
 | `KpfTEnterSD.sil` | 4,421 | KpfTEnterSD states the entry of a leg with a day, an option leg, into a covered account. |
+| `KpfTHit.sil` | 2,093 | KpfTHit fills a bid with an account that stands offered, as its user signs. |
 | `KpfTJoinC.sil` | 1,625 | KpfTJoinC makes one account of two covered accounts of one user under one shard. |
 | `KpfTKind.sil` | 844 | KpfTKind ends a take (kind 1) that is stated on an account. |
 | `KpfTLeft.sil` | 1,740 | KpfTLeft applies the note that one leg left a covered account to the shard that covers it. |
@@ -108,10 +112,13 @@ gathered):
 | `KpfTLegMerge.sil` | 2,190 | KpfTLegMerge makes two futures legs of a covered account one. |
 | `KpfTMarkNote.sil` | 1,216 | KpfTMarkNote applies the note that a leg of a covered account was marked, to its shard. |
 | `KpfTMarkNoteC.sil` | 1,467 | KpfTMarkNoteC applies the note that a leg of a covered account was marked, to a called shard. |
-| `KpfTMeet.sil` | 4,032 | KpfTMeet fills a bid with an account that stands offered. |
+| `KpfTMeet.sil` | 2,027 | KpfTMeet fills a bid with an account that stands offered. |
 | `KpfTMeetPart.sil` | 2,363 | KpfTMeetPart fills what a bid still takes with a part of an account that stands offered, where the account has more units than that. |
 | `KpfTNote.sil` | 726 | KpfTNote writes the committee's price once, for everyone to cite. |
-| `KpfTOffer.sil` | 3,181 | KpfTOffer offers a covered account for a price, and a taker pays it. |
+| `KpfTOffer.sil` | 745 | KpfTOffer offers a covered account for a price. |
+| `KpfTOfferOff.sil` | 433 | KpfTOfferOff ends an offer. |
+| `KpfTOfferPart.sil` | 1,451 | KpfTOfferPart takes part of an account that stands offered: whole units of an account of one futures leg. |
+| `KpfTOfferTake.sil` | 816 | KpfTOfferTake takes an account that stands offered. |
 | `KpfTOpenC.sil` | 684 | KpfTOpenC opens a covered account through an anchor of the registry. |
 | `KpfTOwed.sil` | 1,154 | KpfTOwed pays what a covered account owes its shard, and applies that payment to the shard. |
 | `KpfTPass.sil` | 614 | KpfTPass hands a covered account to another key. |

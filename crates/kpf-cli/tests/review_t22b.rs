@@ -66,11 +66,11 @@ fn coin_file(h: &H, name: &str, daa: u64) -> String {
 fn t22b_b2_the_fill_that_empties_a_bid_under_its_least_is_no_trade() {
     let mut h = H::new("t22b2");
     let w = world_b(&mut h, "b2");
-    let bs = h.obj(&w.lib_dir, "script-KpfTBid", 33_050);
+    let (bs, fs) = (h.obj(&w.lib_dir, "script-KpfTBidOpen", 33_050), h.obj(&w.lib_dir, "script-KpfTBidFill", 33_050));
     let read_fill = |h: &mut H, coins: &str, anchor: &str, tag: &str| -> String {
         let (d, _) = h.build(&w.exec, &["bid-open", "--shard", &w.shard1, "--market", &w.market, "--way", "long", "--price", "12", "--units", "10", "--coins", coins, "--coins-a-unit", "3", "--anchor", anchor, "--registry", &w.registry, "--script", &bs]);
         let bid = h.obj(&d, "bid", 40_000);
-        let (f, _) = h.build(&w.me, &["bid-fill", "--account", &w.account1, "--bid", &bid, "--script", &bs]);
+        let (f, _) = h.build(&w.me, &["bid-fill", "--account", &w.account1, "--bid", &bid, "--script", &fs]);
         let seen = h.p(&format!("seen-{tag}"));
         std::fs::create_dir_all(&seen).unwrap();
         std::fs::copy(&bid, format!("{seen}/bid.json")).unwrap();
@@ -88,13 +88,13 @@ fn t22b_b2_the_fill_that_empties_a_bid_under_its_least_is_no_trade() {
 fn t22b_b2b_a_part_of_an_offer_taken_is_a_trade() {
     let mut h = H::new("t22b2b");
     let w = world_b(&mut h, "b2b");
-    let os = h.obj(&w.lib_dir, "script-KpfTOffer", 33_050);
+    let (os, ps) = (h.obj(&w.lib_dir, "script-KpfTOffer", 33_050), h.obj(&w.lib_dir, "script-KpfTOfferPart", 33_050));
     let outd = h.p("out-offer");
     h.ok(&["acct-offer", "--account", &w.account1, "--price", "7", "--script", &os, "--funder", &w.me, "--funding", &coin_file(&h, "offer", 50_000), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
     let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
     let outd = h.p("out-part");
-    h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &w.shard1, "--registry", &w.registry, "--script", &os, "--funder", &w.watch, "--funding", &coin_file(&h, "part", 60_000), "--out-dir", &outd]);
+    h.ok(&["offer-take", "--account", &offered, "--offer", &note, "--units", "3", "--shard", &w.shard1, "--registry", &w.registry, "--script", &ps, "--funder", &w.watch, "--funding", &coin_file(&h, "part", 60_000), "--out-dir", &outd]);
     let seen = h.p("seen");
     std::fs::create_dir_all(&seen).unwrap();
     std::fs::copy(&offered, format!("{seen}/offered.json")).unwrap();

@@ -13,7 +13,7 @@ use serde::Deserialize;
 use silverscript_abi::SilAbiArtifact;
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/manifest.json");
-const TEXTS: [(&str, &str); 97] = [
+const TEXTS: [(&str, &str); 104] = [
     ("KpfSlot", include_str!("../../../contracts/artifacts/KpfSlot.json")),
     ("KpfTAdd", include_str!("../../../contracts/artifacts/KpfTAdd.json")),
     ("KpfTBoth", include_str!("../../../contracts/artifacts/KpfTBoth.json")),
@@ -55,7 +55,13 @@ const TEXTS: [(&str, &str); 97] = [
     ("KpfTDayIn", include_str!("../../../contracts/artifacts/KpfTDayIn.json")),
     ("KpfTDayLeg", include_str!("../../../contracts/artifacts/KpfTDayLeg.json")),
     ("KpfTOffer", include_str!("../../../contracts/artifacts/KpfTOffer.json")),
-    ("KpfTBid", include_str!("../../../contracts/artifacts/KpfTBid.json")),
+    ("KpfTOfferTake", include_str!("../../../contracts/artifacts/KpfTOfferTake.json")),
+    ("KpfTOfferPart", include_str!("../../../contracts/artifacts/KpfTOfferPart.json")),
+    ("KpfTOfferOff", include_str!("../../../contracts/artifacts/KpfTOfferOff.json")),
+    ("KpfTBidOpen", include_str!("../../../contracts/artifacts/KpfTBidOpen.json")),
+    ("KpfTBidFill", include_str!("../../../contracts/artifacts/KpfTBidFill.json")),
+    ("KpfTBidPart", include_str!("../../../contracts/artifacts/KpfTBidPart.json")),
+    ("KpfTBidOff", include_str!("../../../contracts/artifacts/KpfTBidOff.json")),
     ("KpfTLegMerge", include_str!("../../../contracts/artifacts/KpfTLegMerge.json")),
     ("KpfTCopy", include_str!("../../../contracts/artifacts/KpfTCopy.json")),
     ("KpfTCite", include_str!("../../../contracts/artifacts/KpfTCite.json")),
@@ -82,6 +88,7 @@ const TEXTS: [(&str, &str); 97] = [
     ("KpfTCStep", include_str!("../../../contracts/artifacts/KpfTCStep.json")),
     ("KpfTCStep1", include_str!("../../../contracts/artifacts/KpfTCStep1.json")),
     ("KpfTMeet", include_str!("../../../contracts/artifacts/KpfTMeet.json")),
+    ("KpfTHit", include_str!("../../../contracts/artifacts/KpfTHit.json")),
     ("KpfTMeetPart", include_str!("../../../contracts/artifacts/KpfTMeetPart.json")),
     ("KpfTCallPay", include_str!("../../../contracts/artifacts/KpfTCallPay.json")),
     ("KpfTCallEnter", include_str!("../../../contracts/artifacts/KpfTCallEnter.json")),
@@ -139,10 +146,10 @@ pub fn source_path(name: &str) -> String {
 }
 /// The scripts of a library, in the order its genesis writes them.
 #[cfg(not(feature = "legacy"))]
-pub const SCRIPTS: [&str; 68] = ["KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBid", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart"];
+pub const SCRIPTS: [&str; 75] = ["KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
 /// The scripts of a library, in the order its genesis writes them (with the position family's: the feature `legacy`).
 #[cfg(feature = "legacy")]
-pub const SCRIPTS: [&str; 94] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBid", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart"];
+pub const SCRIPTS: [&str; 101] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
 
 /// (name, the artifact's text) of the pinned artifacts.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {

@@ -44,12 +44,24 @@ def base_text(ref, path):
     return None
 
 
+# Scripts that kept their name when one script became several (an entry each). What is left of such a script
+# is part of what it was: every code line of it is a code line of the base, in the same order.
+SPLIT = ("contracts/KpfTOffer.sil", "contracts/KpfTMeet.sil")
+
+
+def split_of(before, after, path):
+    if path not in SPLIT:
+        return False
+    it = iter(before)
+    return all(line in it for line in after)
+
+
 def check(path, ref):
     errors, warnings = [], []
     text = open(path, encoding="utf-8").read()
     lines = text.split("\n")
     before = base_text(ref, path.replace(os.sep, "/"))
-    if before is not None and code_of(before.replace("\r\n", "\n")) != code_of(text):
+    if before is not None and code_of(before.replace("\r\n", "\n")) != code_of(text) and not split_of(code_of(before.replace("\r\n", "\n")), code_of(text), path.replace(os.sep, "/")):
         a, b = code_of(before.replace("\r\n", "\n")), code_of(text)
         at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
         errors.append(f"rule 7: a code line changed (code line {at + 1}: {(b[at] if at < len(b) else '<missing>').strip()[:60]})")

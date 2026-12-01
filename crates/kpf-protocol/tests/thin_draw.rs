@@ -149,7 +149,7 @@ fn world() -> World {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
-    let funds = vec![fund(xk(&f), 200)];
+    let funds = if cfg!(feature = "legacy") { vec![fund(xk(&f), 200), fund(xk(&f), 251)] } else { vec![fund(xk(&f), 200)] };
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     World { c, w, f, members, keys, rid, markets, table, lib, scripts: lib_scripts(&gs.tx, 6_000), chain: RefCell::new(vec![]) }
@@ -5279,6 +5279,7 @@ fn an_account_is_offered_and_taken_or_its_offer_is_spent() {
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
     let late = a1.s.t.late_daa;
     let script = w.script("KpfTOffer");
+    let (take_script, off_script) = (w.script("KpfTOfferTake"), w.script("KpfTOfferOff"));
     let ff = [fund(xk(&w.f), 36)];
     let mut only_f = KeySet::new();
     only_f.add_keypair(w.f);
@@ -5307,9 +5308,9 @@ fn an_account_is_offered_and_taken_or_its_offer_is_spent() {
     let landed = a1.daa + 10;
     let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
     let old = [KeyUtxo { daa: landed, ..fund(xk(&w.f), 37) }];
-    assert!(offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &old)).is_err(), "taken before the account's time");
+    assert!(offer_take(&w.lib, &acct, &note, &take_script, xk(&w.f), w.payer(&w.f, &old)).is_err(), "taken before the account's time");
     let new = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
-    let (b, mine) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &new)).unwrap();
+    let (b, mine) = offer_take(&w.lib, &acct, &note, &take_script, xk(&w.f), w.payer(&w.f, &new)).unwrap();
     let sg2 = signed("an offered account taken", &b, &w.keys);
     assert_eq!(mine, Account { a_key: xk(&w.f), expiry: offered.expiry.max(landed as i64 + late), ..offered.clone() });
     assert_eq!((sg2.tx.outputs[0].value, &sg2.tx.outputs[0].script_public_key), (a1.value, &hash_spk(&w.lib, &mine.hash())));
@@ -5339,13 +5340,13 @@ fn an_account_is_offered_and_taken_or_its_offer_is_spent() {
     let fw = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.w), 39) }];
     let mut only_w = KeySet::new();
     only_w.add_keypair(w.w);
-    let (t, _) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.w, &fw)).unwrap();
+    let (t, _) = offer_take(&w.lib, &acct, &note, &take_script, xk(&w.f), w.payer(&w.w, &fw)).unwrap();
     assert!(t.sign(&only_w).is_err() || !accepted(&t, &only_w), "taken for a key that did not sign");
     // The account changed (an addition): the note is of no account, and nobody takes it.
     let changed = OLive { s: Account { a_margin: offered.a_margin + KAS1, ..offered.clone() }, ..acct.clone() };
-    assert!(offer_take(&w.lib, &changed, &note, &script, xk(&w.f), w.payer(&w.f, &new)).is_err());
+    assert!(offer_take(&w.lib, &changed, &note, &take_script, xk(&w.f), w.payer(&w.f, &new)).is_err());
     // The key of the note spends it; another key does not.
-    let b = offer_off(&w.lib, &note, &script, w.payer(&w.f, &ff)).unwrap();
+    let b = offer_off(&w.lib, &note, &off_script, w.payer(&w.f, &ff)).unwrap();
     signed("an offer spent by its key", &b, &w.keys);
     assert!(b.sign(&only_f).is_err() || !accepted(&b, &only_f), "an offer spent without its key's signature");
 }
@@ -5362,7 +5363,8 @@ fn a_bid_is_opened_filled_part_by_part_and_spent() {
     let base = seeded(&w);
     let (l1, l2, l3) = (fleg(&w, 0, 10, LONG, P10), fleg(&w, 0, 2, LONG, P10), fleg(&w, 0, 5, SHORT, P10));
     let shard = OLive { s: base.s.booked(&l1).unwrap().booked(&l2).unwrap().booked(&l3).unwrap(), ..base.clone() };
-    let script = w.script("KpfTBid");
+    let script = w.script("KpfTBidOpen");
+    let (fill_script, off_script) = (w.script("KpfTBidFill"), w.script("KpfTBidOff"));
     let ff = [fund(xk(&w.f), 36)];
     let fw = [fund(xk(&w.w), 37)];
     let (mut only_w, mut only_f) = (KeySet::new(), KeySet::new());
@@ -5387,7 +5389,7 @@ fn a_bid_is_opened_filled_part_by_part_and_spent() {
     let live_bid = nth(&sg, at, bid, 6_010);
     // The watcher's account of the long of ten from 10, 20 KAS of coins: at 12 it is worth 40. Its user signs, and
     // nobody else.
-    let (b, mine, after, pay) = bid_fill(&w.lib, &a1, &live_bid, &script, w.payer(&w.w, &fw)).unwrap();
+    let (b, mine, after, pay) = bid_fill(&w.lib, &a1, &live_bid, &fill_script, w.payer(&w.w, &fw)).unwrap();
     let sg2 = signed("an account handed to a bid", &b, &w.keys);
     assert!(accepted(&b, &only_w), "the bidder does not sign a fill");
     assert_eq!((pay, after, mine.clone()), (40 * KAS1, Bid { left: 2 * l1.scale, ..bid }, Account { a_key: xk(&w.f), expiry: a1.daa as i64 + late, ..a1.s.clone() }));
@@ -5411,10 +5413,10 @@ fn a_bid_is_opened_filled_part_by_part_and_spent() {
         f(&mut t);
         assert!(!accepted(&t, &w.keys), "{what}");
     }
-    let (t, ..) = bid_fill(&w.lib, &a1, &live_bid, &script, w.payer(&w.f, &ff)).unwrap();
+    let (t, ..) = bid_fill(&w.lib, &a1, &live_bid, &fill_script, w.payer(&w.f, &ff)).unwrap();
     assert!(t.sign(&only_f).is_err() || !accepted(&t, &only_f), "handed to a bid without its user's signature");
     // What a bid does not take.
-    let no = |a: &OLive<Account>, bd: &OLive<Bid>| bid_fill(&w.lib, a, bd, &script, w.payer(&w.w, &fw)).is_err();
+    let no = |a: &OLive<Account>, bd: &OLive<Bid>| bid_fill(&w.lib, a, bd, &fill_script, w.payer(&w.w, &fw)).is_err();
     let of = |legs: &[XLeg], coins: i64| cov(&w, &shard, legs, coins);
     assert!(no(&of(&[l3], 20 * KAS1), &live_bid), "a short");
     assert!(no(&of(&[l1, l2], 20 * KAS1), &live_bid), "two legs");
@@ -5434,15 +5436,15 @@ fn a_bid_is_opened_filled_part_by_part_and_spent() {
     let next_bid = nth(&sg2, 2, after, 6_200);
     let a2 = of(&[l2], 4 * KAS1);
     assert!(no(&a1, &next_bid), "ten units where two are left");
-    let (b, _, done, pay2) = bid_fill(&w.lib, &a2, &next_bid, &script, w.payer(&w.w, &fw)).unwrap();
+    let (b, _, done, pay2) = bid_fill(&w.lib, &a2, &next_bid, &fill_script, w.payer(&w.w, &fw)).unwrap();
     let sg3 = signed("a bid filled to its last unit", &b, &w.keys);
     assert_eq!((pay2, done.left, sg3.tx.outputs[2].value), (8 * KAS1, 0, 52 * KAS1 as u64));
     let spent = nth(&sg3, 2, done, 6_300);
     assert!(no(&a2, &spent), "a bid of no unit left");
     // The bidder spends it; nobody else.
-    let b = bid_off(&w.lib, &spent, &script, w.payer(&w.f, &ff)).unwrap();
+    let b = bid_off(&w.lib, &spent, &off_script, w.payer(&w.f, &ff)).unwrap();
     signed("a bid spent by its key", &b, &w.keys);
-    let t = bid_off(&w.lib, &spent, &script, w.payer(&w.w, &fw)).unwrap();
+    let t = bid_off(&w.lib, &spent, &off_script, w.payer(&w.w, &fw)).unwrap();
     assert!(t.sign(&only_w).is_err() || !accepted(&t, &only_w), "a bid spent without its key's signature");
 }
 
@@ -5458,7 +5460,8 @@ fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
     let shard = OLive { s: base.s.booked(&l1).unwrap(), ..base.clone() };
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
     let late = a1.s.t.late_daa;
-    let (offer_s, bid_s) = (w.script("KpfTOffer"), w.script("KpfTBid"));
+    let (offer_s, offer_part_s, offer_take_s) = (w.script("KpfTOffer"), w.script("KpfTOfferPart"), w.script("KpfTOfferTake"));
+    let (bid_open_s, bid_part_s) = (w.script("KpfTBidOpen"), w.script("KpfTBidPart"));
     let ff = [fund(xk(&w.f), 36)];
     let (mut only_w, mut only_f) = (KeySet::new(), KeySet::new());
     only_w.add_keypair(w.w);
@@ -5472,7 +5475,7 @@ fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
     let coin = |n: u8, daa: i64, k: [u8; 32]| [KeyUtxo { daa: daa as u64, ..fund(k, n) }];
     let c1 = coin(38, offered.expiry, xk(&w.f));
     // Three units of the ten: 6 KAS of its coins go with them, and 12 KAS are paid.
-    let (b, part, rest, note2, paid) = offer_take_part(&w.lib, &acct, &note, &offer_s, units(3), xk(&w.f), w.payer(&w.f, &c1)).unwrap();
+    let (b, part, rest, note2, paid) = offer_take_part(&w.lib, &acct, &note, &offer_part_s, units(3), xk(&w.f), w.payer(&w.f, &c1)).unwrap();
     let sg2 = signed("a part of an offered account taken", &b, &w.keys);
     let time = offered.expiry.max(landed as i64 + late);
     assert_eq!(paid, 12 * KAS1);
@@ -5505,21 +5508,21 @@ fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
         t.tx.outputs[at].value -= 1;
         assert!(!accepted(&t, &w.keys), "{what}");
     }
-    let (t, ..) = offer_take_part(&w.lib, &acct, &note, &offer_s, units(3), xk(&w.f), w.payer(&w.w, &coin(39, offered.expiry, xk(&w.w)))).unwrap();
+    let (t, ..) = offer_take_part(&w.lib, &acct, &note, &offer_part_s, units(3), xk(&w.f), w.payer(&w.w, &coin(39, offered.expiry, xk(&w.w)))).unwrap();
     assert!(t.sign(&only_w).is_err() || !accepted(&t, &only_w), "a part taken for a key that did not sign");
-    let no = |n: i64| offer_take_part(&w.lib, &acct, &note, &offer_s, n, xk(&w.f), w.payer(&w.f, &c1)).is_err();
+    let no = |n: i64| offer_take_part(&w.lib, &acct, &note, &offer_part_s, n, xk(&w.f), w.payer(&w.f, &c1)).is_err();
     assert!(no(units(3) + 1) && no(units(10)) && no(0) && no(units(11)), "a part is of whole units, fewer than all");
     // The rest, seven units and 14 KAS, its note of 28: five of them go to a bid for longs at 12 a unit. The rest
     // of the rest stays its user's, and the note of 28 is of no account.
     let (rest_live, note2_live) = (nth(&sg2, 2, rest.clone(), landed + 20), nth(&sg2, 3, note2, landed + 20));
     let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: units(5), cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let anchor: Anchor = OLive { s: (), value: KAS1 as u64, id: shard.id, op: op(81), daa: 6_000 };
-    let b = bid_open(&w.lib, &anchor, &bid_s, &bid, 100 * KAS1 as u64, w.payer(&w.f, &ff)).unwrap();
+    let b = bid_open(&w.lib, &anchor, &bid_open_s, &bid, 100 * KAS1 as u64, w.payer(&w.f, &ff)).unwrap();
     let sgb = signed("a bid opened", &b, &w.keys);
     let at = sgb.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &bid.hash())).expect("the bid");
     let live_bid = nth(&sgb, at, bid, 6_010);
     let cw = coin(40, rest.expiry, xk(&w.w));
-    let (b, mine, left, after, pay) = bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(5), w.payer(&w.w, &cw)).unwrap();
+    let (b, mine, left, after, pay) = bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_part_s, units(5), w.payer(&w.w, &cw)).unwrap();
     let sg3 = signed("a part of an account handed to a bid", &b, &w.keys);
     assert!(accepted(&b, &only_w), "the bidder does not sign");
     let time2 = rest.expiry.max(landed as i64 + 20 + late);
@@ -5547,13 +5550,13 @@ fn a_part_of_an_account_is_taken_from_an_offer_and_handed_to_a_bid() {
         t.tx.outputs[at].value -= 1;
         assert!(!accepted(&t, &w.keys), "{what}");
     }
-    let (t, ..) = bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(5), w.payer(&w.f, &coin(41, rest.expiry, xk(&w.f)))).unwrap();
+    let (t, ..) = bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_part_s, units(5), w.payer(&w.f, &coin(41, rest.expiry, xk(&w.f)))).unwrap();
     assert!(t.sign(&only_f).is_err() || !accepted(&t, &only_f), "a part handed to a bid without its user's signature");
-    assert!(bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(6), w.payer(&w.w, &cw)).is_err(), "more units than the bid still takes");
-    assert!(bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_s, units(7), w.payer(&w.w, &cw)).is_err(), "all of it is handed over whole");
+    assert!(bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_part_s, units(6), w.payer(&w.w, &cw)).is_err(), "more units than the bid still takes");
+    assert!(bid_fill_part(&w.lib, &rest_live, &live_bid, &bid_part_s, units(7), w.payer(&w.w, &cw)).is_err(), "all of it is handed over whole");
     // (The note of the rest was of the rest as it stood: of two units it takes nothing.)
     let rest2 = nth(&sg3, 2, left, landed + 40);
-    assert!(offer_take(&w.lib, &rest2, &note2_live, &offer_s, xk(&w.f), w.payer(&w.f, &coin(42, time2, xk(&w.f)))).is_err());
+    assert!(offer_take(&w.lib, &rest2, &note2_live, &offer_take_s, xk(&w.f), w.payer(&w.f, &coin(42, time2, xk(&w.f)))).is_err());
 }
 
 /// Legs made one (docs 15.15): two futures legs of an account, of one market and one way, become one by its user:

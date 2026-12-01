@@ -541,7 +541,9 @@ fn review_30_a_sompi_more_changes_no_answer_and_an_unknown_flag_is_not_stated() 
     let read = kpf_protocol::thin::Outs::read(&note).expect("read");
     assert!(read.is_note(1) && !x.take_within(&tk, &c.claimer, &read, position.value as i64, [P12, 0]));
     // F55. A library of one copy of each script has two of the citing script, and is no library with one.
-    let lib1 = lib_genesis(1, 10 * KAS1 as u64, w.payer(&w.f, &[fund(xk(&w.f), 201)])).unwrap().0;
+    // (The build with `legacy`: 101 scripts at 10 KAS are over one coin.)
+    let coins = if cfg!(feature = "legacy") { vec![fund(xk(&w.f), 201), fund(xk(&w.f), 251)] } else { vec![fund(xk(&w.f), 201)] };
+    let lib1 = lib_genesis(1, 10 * KAS1 as u64, w.payer(&w.f, &coins)).unwrap().0;
     assert_eq!(lib1.tx.outputs.iter().filter(|o| o.covenant.is_some() && o.script_public_key == script_spk("KpfTCite").unwrap()).count(), 2);
 }
 

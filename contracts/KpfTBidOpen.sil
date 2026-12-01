@@ -1,0 +1,158 @@
+pragma silverscript ^0.1.0;
+
+// KpfTBidOpen opens a bid as an object: coins that wait for an account. The
+// bid stands under the registry's id, is opened through an anchor and holds
+// its coins. No price is read, and the shard is not shown. Nobody signs.
+// The bid's state is blake2b of the note's tag 12, the shard's id, the kind 25
+// and:
+//   - the bidder's key
+//   - the template: the hash of the terms, the leg's market, scale and limit
+//   - the way of the leg it takes (1 long, 2 short) and a price a unit
+//   - left, the units it still takes
+//   - cmax, the most coins a unit an account may hold
+//   - floor, the least an account must be worth a unit at the price
+//   - fmax, the most a leg's fee a unit a day, and upto, the time a fill
+//     counts the leg's fee to (docs/ARCHITECTURE-CLEARING.md, 15.19)
+//
+// Entries:
+//   open(who, ageb, slotLen, sidb, key, tpl, way, price, left, cmax, floor,
+//        fmax, upto, v)
+//       No signature is asked. The anchor is written again, and the bid.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: an anchor of the registry. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 15.14, 15.19.
+contract KpfTBidOpen(int init_version) {
+    int version = init_version;
+
+    int constant SIDE_A = 1;
+    int constant SIDE_B = 2;
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The kind of a bid.
+    int constant NOTE_BID = 25;
+    // The least a note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a shard's output holds beside what it holds for its users. A shard
+    // that paid everything out is still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+    // A time is below this.
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // The script of the slot `rs` with the state hash `h` in place of its own.
+    function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
+        return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
+    }
+
+    entry open(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] key, byte[32] tpl, int way, int price, int left, int cmax, int floor, int fmax, int upto, int v) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The anchor. The slot at j is an anchor of the registry. Its state is
+        // the hash of a push of the number 7.
+        byte[] rs = slotOf(j, slotLen);
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(7)));
+
+        // The fields. The way is 1 or 2, and the price and the units left are
+        // above 0. The price, the units, cmax and floor are at most MARGIN_MAX,
+        // and cmax and floor are not negative.
+        require(way == 1 || way == 2);
+        require(price > 0);
+        require(price <= MARGIN_MAX);
+        require(left > 0);
+        require(left <= MARGIN_MAX);
+        require(cmax >= 0);
+        require(cmax <= MARGIN_MAX);
+        require(floor >= 0);
+        require(floor <= MARGIN_MAX);
+
+        // The fee's two numbers. The most a fee a unit a day is not below
+        // nothing and at most MARGIN_MAX. The time a fill counts to is a time.
+        require(fmax >= 0);
+        require(fmax <= MARGIN_MAX);
+        require(upto >= 0);
+        require(upto < LOCK_TIME_THRESHOLD);
+
+        // Two outputs. The anchor is the one object of its id spent here, and
+        // two stay under its id.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 2);
+        int o0 = OpCovOutputIdx(id, 0);
+        int o1 = OpCovOutputIdx(id, 1);
+
+        // The bid. Its state names the shard, the kind 25 and the fields shown.
+        // v is what it holds, as whoever opens it says, and it is at least
+        // twice a note's least.
+        require(tx.outputs[o0].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_BID) + p33(key) + p33(tpl) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
+        require(v >= 2 * NOTE_MIN);
+        require(tx.outputs[o0].value >= v);
+
+        // The anchor again. It keeps its script and holds at least what it
+        // held.
+        require(tx.outputs[o1].scriptPubKey == tx.inputs[j].scriptPubKey);
+        require(tx.outputs[o1].value >= tx.inputs[j].value);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only KpfTSweep and KpfTCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

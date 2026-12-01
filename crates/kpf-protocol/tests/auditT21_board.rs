@@ -1,5 +1,5 @@
 //! Review T21: the board (docs/ARCHITECTURE-CLEARING.md 15.13 to 15.16) and the rule of an ended leg after review
-//! T20's third round (17.8j). `KpfTBid`, `KpfTOffer.part`, `KpfTLegMerge`, `KpfTDayLeg`, and what a payload
+//! T20's third round (17.8j). `KpfTBid*`, `KpfTOfferPart.part`, `KpfTLegMerge`, `KpfTDayLeg`, and what a payload
 //! publishes. A test named `t21_zN_...` asserts an open defect (its message begins "ZN is open:"); one named
 //! `t21_held_...` is something that was tried and held. The report: docs/audit/REVIEW-T21-board.md.
 
@@ -89,7 +89,7 @@ fn world() -> World {
     let rid = Hash::from_bytes([0x52; 32]);
     let mut markets: Vec<CMarket> = (0..4u8).map(|i| CMarket::testnet(rid.as_bytes(), [0xc0 + i; 32])).collect();
     markets.sort_by_key(|m| Key::futures(m.id()).numbers());
-    let funds = vec![fund(xk(&f), 200)];
+    let funds = if cfg!(feature = "legacy") { vec![fund(xk(&f), 200), fund(xk(&f), 251)] } else { vec![fund(xk(&f), 200)] };
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     World { c, w, f, keys, markets, lib, scripts: lib_scripts(&gs.tx, 6_000) }
@@ -120,7 +120,7 @@ fn opt(w: &World, way: i64, units: i64, strike: i64) -> XLeg {
 fn opened(w: &World, shard: &OLive<Shard>, bid: &Bid, v: i64, n: u8) -> OLive<Bid> {
     let ff = [fund(xk(&w.f), n)];
     let anchor: Anchor = OLive { s: (), value: KAS1 as u64, id: shard.id, op: op(n + 100), daa: 6_000 };
-    let b = bid_open(&w.lib, &anchor, &w.script("KpfTBid"), bid, v as u64, w.payer(&w.f, &ff)).unwrap();
+    let b = bid_open(&w.lib, &anchor, &w.script("KpfTBidOpen"), bid, v as u64, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("a bid opened", &b, &w.keys);
     let at = sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &bid.hash())).expect("the bid");
     nth(&sg, at, *bid, 6_010)
@@ -139,7 +139,7 @@ impl Xs {
     }
 }
 
-// ---------------------------------------------------------------- KpfTBid
+// ---------------------------------------------------------------- KpfTBid*
 
 /// The 32 bytes of a futures leg as it stands in a covered account: its time, then nothing (no fee: docs 17.2,
 /// 15.19). The time is the first eight bytes of the test's committee, as these legs had it before a leg said a fee.
@@ -173,8 +173,8 @@ fn t21_z1_a_bid_pays_the_coins_an_account_says_and_its_output_does_not_hold() {
     let fw = [fund(xk(&w.w), 37)];
     // (Turned round by the author after `s619`; not read by the reviewer. The builder refuses the account, and the
     // script refuses the same transaction where the account's input is made to hold less than its coins.)
-    assert!(bid_fill(&w.lib, &thin, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).is_err(), "Z1 is closed: no bid is filled by an account whose output holds less than it says");
-    let (mut b, mine, _, pay) = bid_fill(&w.lib, &a1, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).unwrap();
+    assert!(bid_fill(&w.lib, &thin, &live_bid, &w.script("KpfTBidFill"), w.payer(&w.w, &fw)).is_err(), "Z1 is closed: no bid is filled by an account whose output holds less than it says");
+    let (mut b, mine, _, pay) = bid_fill(&w.lib, &a1, &live_bid, &w.script("KpfTBidFill"), w.payer(&w.w, &fw)).unwrap();
     let mut only_w = KeySet::new();
     only_w.add_keypair(w.w);
     signed("an account that holds what it says, handed to a bid", &b, &only_w);
@@ -199,7 +199,7 @@ fn t21_z3_a_bid_is_opened_that_no_account_fills() {
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
     let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 12 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let fw = [fund(xk(&w.w), 37)];
-    let script = w.script("KpfTBid");
+    let script = w.script("KpfTBidFill");
     let no = |bd: &OLive<Bid>| bid_fill(&w.lib, &a1, bd, &script, w.payer(&w.w, &fw)).is_err();
     assert!(!no(&opened(&w, &shard, &bid, 100 * KAS1, 36)), "the bid of the tests takes the account");
     let over = opened(&w, &shard, &Bid { price: l1.price_max + 1, ..bid }, 100 * KAS1, 38);
@@ -226,7 +226,8 @@ fn t21_held_a_bid_under_another_id_takes_no_account() {
     let bid = Bid { sid: shard.s.sid, key: xk(&w.f), tpl: Bid::template(&a1.s.terms(), &l1), way: LONG, price: P10 / 10 * 12, left: 10 * l1.scale, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0 };
     let live_bid = opened(&w, &shard, &bid, 100 * KAS1, 36);
     let fw = [fund(xk(&w.w), 37)];
-    let script = w.script("KpfTBid");
+    let script = w.script("KpfTBidFill");
+    let off_script = w.script("KpfTBidOff");
     let other = OLive { id: Some(Hash::from_bytes([0x74; 32])), ..live_bid.clone() };
     let t = bid_fill(&w.lib, &a1, &other, &script, w.payer(&w.w, &fw));
     assert!(t.is_err() || !accepted(&t.unwrap().0, &w.keys), "a bid under another id");
@@ -239,10 +240,10 @@ fn t21_held_a_bid_under_another_id_takes_no_account() {
     let done = nth(&sg, 2, after, 6_200);
     assert!(bid_fill(&w.lib, &a1, &done, &script, w.payer(&w.w, &fw)).is_err());
     let ff = [fund(xk(&w.f), 41)];
-    signed("spent by its key", &bid_off(&w.lib, &done, &script, w.payer(&w.f, &ff)).unwrap(), &w.keys);
+    signed("spent by its key", &bid_off(&w.lib, &done, &off_script, w.payer(&w.f, &ff)).unwrap(), &w.keys);
 }
 
-// ---------------------------------------------------------------- KpfTOffer.part
+// ---------------------------------------------------------------- KpfTOfferPart.part
 
 /// Held (engine). An offered account whose leg is two units and a half and a sompi's worth more, with coins and a
 /// price that do not divide: two units are taken. The coins of the part are rounded down and its price up; the two
@@ -257,13 +258,14 @@ fn t21_held_a_part_of_an_offered_account_whose_units_are_not_whole() {
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1 + 7);
     let script = w.script("KpfTOffer");
+    let part_script = w.script("KpfTOfferPart");
     let ff = [fund(xk(&w.f), 36)];
     let (b, offered, offer) = account_offer(&w.lib, &a1, &script, 33 * KAS1 + 1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("an account offered", &b, &w.keys);
     let landed = a1.daa + 10;
     let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
     let c1 = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
-    let (b, part, rest, note2, paid) = offer_take_part(&w.lib, &acct, &note, &script, 2 * sc, xk(&w.f), w.payer(&w.f, &c1)).unwrap();
+    let (b, part, rest, note2, paid) = offer_take_part(&w.lib, &acct, &note, &part_script, 2 * sc, xk(&w.f), w.payer(&w.f, &c1)).unwrap();
     let sg2 = signed("a part of it taken", &b, &w.keys);
     let (coins, price, size, u) = (a1.s.a_margin as i128, offer.price as i128, l1.size as i128, 2 * sc as i128);
     let (want_c, want_p) = ((coins * u / size) as i64, ((price * u + size - 1) / size) as i64);
@@ -607,7 +609,7 @@ fn docs_15_19_two_legs_with_a_fee_are_made_one_by_the_rule_and_no_other() {
 
 /// Engine. A bid says the most a fee a unit a day it takes and the time its fills count a leg's fee to. An account
 /// whose leg owes is handed to it whole and in part: its user is paid its coins and what the leg gained less the
-/// fee to that time, by `KpfTBid`; a transaction that takes a sompi more of the bid is refused; the builder fills
+/// fee to that time, by `KpfTBidFill` and `KpfTBidPart`; a transaction that takes a sompi more of the bid is refused; the builder fills
 /// no bid whose most is below the leg's (the script's line for that is run by no test: no builder writes it).
 #[test]
 fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_most() {
@@ -626,7 +628,7 @@ fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_
     only_w.add_keypair(w.w);
     // Whole: 20 KAS of coins, 20 gained at 12, less three days of 2.5 KAS.
     assert_eq!(fee_at(&l1, upto), Some(75 * KAS1 / 10));
-    let (b, mine, after, pay) = bid_fill(&w.lib, &a1, &live_bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).unwrap();
+    let (b, mine, after, pay) = bid_fill(&w.lib, &a1, &live_bid, &w.script("KpfTBidFill"), w.payer(&w.w, &fw)).unwrap();
     signed("an account whose leg owes, handed to a bid", &b, &only_w);
     assert_eq!((pay, mine.legs[0], after), (40 * KAS1 - 75 * KAS1 / 10, l1, Bid { left: 2 * l1.scale, ..bid }));
     // (The bid keeps all but that: a sompi more out of it, as a fee counted a sompi lower would pay, is refused.)
@@ -634,14 +636,14 @@ fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_
     t.tx.outputs[2].value -= 1;
     assert!(!accepted(&t, &only_w), "a fill that takes a sompi more of the bid than its price less the fee");
     // In part: four units of ten, their coins and their gain, less their part of the fee.
-    let (b, part, rest, after, pay) = bid_fill_part(&w.lib, &a1, &live_bid, &w.script("KpfTBid"), 4 * l1.scale, w.payer(&w.w, &fw)).unwrap();
+    let (b, part, rest, after, pay) = bid_fill_part(&w.lib, &a1, &live_bid, &w.script("KpfTBidPart"), 4 * l1.scale, w.payer(&w.w, &fw)).unwrap();
     signed("a part of an account whose leg owes, handed to a bid", &b, &only_w);
     assert_eq!((pay, after.left), (8 * KAS1 + 8 * KAS1 - 3 * KAS1, 8 * l1.scale));
     assert_eq!((fee_at(&part.legs[0], upto), fee_at(&rest.legs[0], upto)), (Some(3 * KAS1), Some(45 * KAS1 / 10)), "the part and the rest owe what the whole owed");
     // A bid that takes a lower fee a unit a day: no fill by the builder, and none at the engine.
     let low = Bid { fmax: P10 / 40 - 1, ..bid };
     let live_low = opened(&w, &shard, &low, 100 * KAS1, 64);
-    assert!(bid_fill(&w.lib, &a1, &live_low, &w.script("KpfTBid"), w.payer(&w.w, &fw)).is_err() && bid_fill_part(&w.lib, &a1, &live_low, &w.script("KpfTBid"), 4 * l1.scale, w.payer(&w.w, &fw)).is_err());
+    assert!(bid_fill(&w.lib, &a1, &live_low, &w.script("KpfTBidFill"), w.payer(&w.w, &fw)).is_err() && bid_fill_part(&w.lib, &a1, &live_low, &w.script("KpfTBidPart"), 4 * l1.scale, w.payer(&w.w, &fw)).is_err());
     // A bid of a fee below nothing, or of a time that is none, is not opened.
     for (what, other) in [("a most below nothing", Bid { fmax: -1, ..bid }), ("a time below nothing", Bid { upto: -1, ..bid })] {
         assert!(!other.opens(), "{what}");
@@ -726,7 +728,7 @@ fn docs_15_24_an_offer_and_a_bid_that_cross_are_met_by_anyone() {
     }
     // `hit` asks the user's signature: whoever sends cannot say it is the user's own.
     let own = kpf_protocol::covered::Met { own: true, ..met.clone() };
-    let t = meet_as(&w.lib, &acct, &bid, &note, &own, &script, w.payer(&w.c, &coins)).unwrap();
+    let t = meet_as(&w.lib, &acct, &bid, &note, &own, &w.script("KpfTHit"), w.payer(&w.c, &coins)).unwrap();
     assert!(!accepted(&t, &only(&w.c)), "the user's own meeting without the user's signature");
 
     // An offer that asks more than the bid pays is met by nothing.
@@ -763,6 +765,7 @@ fn docs_15_24_an_offer_and_a_bid_that_cross_are_met_by_anyone() {
 fn docs_15_24_a_user_met_with_itself_pays_no_fee_and_its_own_meeting_pays_it_what_the_bid_pays() {
     let w = world();
     let script = w.script("KpfTMeet");
+    let hit_script = w.script("KpfTHit");
     let ask = 35 * KAS1;
     // One key behind both.
     let (acct, note, bid, at) = crossing(&w, ask, xk(&w.w));
@@ -778,7 +781,7 @@ fn docs_15_24_a_user_met_with_itself_pays_no_fee_and_its_own_meeting_pays_it_wha
     // The user's own meeting.
     let (acct, note, bid, at) = crossing(&w, ask, xk(&w.f));
     let mine = [KeyUtxo { daa: at, ..fund(xk(&w.w), 45) }];
-    let (b, met) = meet(&w.lib, &acct, &bid, &note, &script, true, w.payer(&w.w, &mine)).unwrap();
+    let (b, met) = meet(&w.lib, &acct, &bid, &note, &hit_script, true, w.payer(&w.w, &mine)).unwrap();
     assert_eq!((met.fee, met.paid(), met.less()), (0, 40 * KAS1, 40 * KAS1));
     let sg = signed("the user's own meeting, signed by the user", &b, &only(&w.w));
     let last = sg.tx.outputs.len() - 1;
@@ -793,13 +796,14 @@ fn docs_15_24_a_user_met_with_itself_pays_no_fee_and_its_own_meeting_pays_it_wha
 #[test]
 fn docs_15_24_the_script_of_a_meeting() {
     let k = kpf_protocol::thin_artifacts::kit();
-    assert_eq!(k.script("KpfTMeet").unwrap().len(), 4_032);
-    assert!(kpf_protocol::thin_artifacts::SCRIPTS.contains(&"KpfTMeet"));
+    assert_eq!(k.script("KpfTMeet").unwrap().len(), 2_027);
+    assert_eq!(k.script("KpfTHit").unwrap().len(), 2_093);
+    assert!(kpf_protocol::thin_artifacts::SCRIPTS.contains(&"KpfTMeet") && kpf_protocol::thin_artifacts::SCRIPTS.contains(&"KpfTHit"));
     let w = world();
     let (acct, note, bid, at) = crossing(&w, 35 * KAS1, xk(&w.f));
     // The account filled by its user's own hand while its note stands: a fill of two inputs, the note left.
     let fw = [KeyUtxo { daa: at, ..fund(xk(&w.w), 46) }];
-    let (b, _, _, pay) = bid_fill(&w.lib, &acct, &bid, &w.script("KpfTBid"), w.payer(&w.w, &fw)).unwrap();
+    let (b, _, _, pay) = bid_fill(&w.lib, &acct, &bid, &w.script("KpfTBidFill"), w.payer(&w.w, &fw)).unwrap();
     signed("a fill beside a standing note", &b, &only(&w.w));
     assert_eq!(pay, 40 * KAS1);
     let _ = note;

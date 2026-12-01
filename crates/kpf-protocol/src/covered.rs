@@ -1264,7 +1264,7 @@ impl Account {
         Ok((next, offer))
     }
 
-    /// `KpfTOffer.take`: this account, which `offer` is of, in the hands of `to`.
+    /// `KpfTOfferTake.take`: this account, which `offer` is of, in the hands of `to`.
     pub fn taken_by(&self, offer: &Offer, to: [u8; 32], landed: i64) -> Result<Account> {
         if offer.account != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.shard {
             return Err(Error::Invalid("the offer is not of this account as it stands: the account changed since, and the note is spent by its key (off)".into()));
@@ -1272,7 +1272,7 @@ impl Account {
         self.passed(to, landed)
     }
 
-    /// `KpfTMeet.meet` and `.hit` (docs 15.24): this account, which `offer` is of, meets `bid`, which holds `held`.
+    /// `KpfTMeet.meet` and `KpfTHit.hit` (docs 15.24): this account, which `offer` is of, meets `bid`, which holds `held`.
     /// Nobody signs a meeting (`own` false): the bid is its bidder's leave and the offer's note the user's. The
     /// account's user is paid what it asked; whoever sends has a fee out of what is between the two limits, no
     /// more than the terms' least fee of a keeper and than a note's least, and none where the bid's key is the
@@ -1309,7 +1309,7 @@ impl Account {
         Ok(MetPart { part, rest, after, note, pay, ask, fee })
     }
 
-    /// `KpfTBid.fill` (docs 15.14): this covered account of one futures leg handed to the bid's key, the bid
+    /// `KpfTBidFill.fill` (docs 15.14): this covered account of one futures leg handed to the bid's key, the bid
     /// holding `held`: the account in the bidder's hands, the bid after, and what the account's user is paid: the
     /// account's coins and what its leg gained at the bid's price.
     pub fn filled(&self, bid: &Bid, held: i64, landed: i64) -> Result<(Account, Bid, i64)> {
@@ -1369,7 +1369,7 @@ impl Account {
         Ok((of(units, c1), of(l.size - units, self.a_margin - c1)))
     }
 
-    /// `KpfTOffer.part`: `units` of this offered account in the hands of `to`, for the price's part (rounded up);
+    /// `KpfTOfferPart.part`: `units` of this offered account in the hands of `to`, for the price's part (rounded up);
     /// the rest its user's, offered for the rest of the price. The part, the rest, the rest's note, what is paid.
     pub fn taken_part(&self, offer: &Offer, units: i64, to: [u8; 32], landed: i64) -> Result<(Account, Account, Offer, i64)> {
         if offer.account != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.shard {
@@ -1388,7 +1388,7 @@ impl Account {
         Ok((part, rest, note, p1))
     }
 
-    /// `KpfTBid.part`: `units` of this account handed to the bid's key. The part, the rest, the bid after, what
+    /// `KpfTBidPart.part`: `units` of this account handed to the bid's key. The part, the rest, the bid after, what
     /// the account's user is paid: the part's coins and what its units gained at the bid's price.
     pub fn filled_part(&self, bid: &Bid, held: i64, units: i64, landed: i64) -> Result<(Account, Account, Bid, i64)> {
         let (part, rest) = self.parted(units)?;
@@ -1848,7 +1848,7 @@ impl Bid {
         2 * NOTE_MIN
     }
 
-    /// Whether `KpfTBid.open` writes it.
+    /// Whether `KpfTBidOpen.open` writes it.
     pub fn opens(&self) -> bool {
         let m = crate::cross::MARGIN_MAX;
         (self.way == LONG || self.way == SHORT) && self.price > 0 && self.price <= m && self.left > 0 && self.left <= m && (0..=m).contains(&self.cmax) && (0..=m).contains(&self.floor) && (0..=m).contains(&self.fmax) && (0..LOCK_TIME_THRESHOLD).contains(&self.upto)

@@ -91,7 +91,7 @@ fn world() -> World {
     let rid = Hash::from_bytes([0x52; 32]);
     let mut markets: Vec<CMarket> = (0..4u8).map(|i| CMarket::testnet(rid.as_bytes(), [0xc0 + i; 32])).collect();
     markets.sort_by_key(|m| Key::futures(m.id()).numbers());
-    let funds = vec![fund(xk(&f), 200)];
+    let funds = if cfg!(feature = "legacy") { vec![fund(xk(&f), 200), fund(xk(&f), 251)] } else { vec![fund(xk(&f), 200)] };
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     World { c, w, f, keys, markets, lib, scripts: lib_scripts(&gs.tx, 6_000) }
@@ -158,8 +158,8 @@ fn plain(key: &[u8; 32], value: i64) -> kaspa_consensus_core::tx::TransactionOut
 
 /// One transaction of two operations, each built alone as: inputs 0 an object, 1 its script, 2 a note, 3 a coin;
 /// outputs 0 the object, 1 the script. `first` keeps its places (its object at the input 0); `take`, an
-/// `offer_take`, has its account at the input 3, `KpfTOffer` at 4, the note at 5; the coin of `take` is the input 6
-/// and funds all. Outputs: 0 and 1 `first`'s, 2 the account, 3 a filler, 4 `KpfTOffer`, 5 the change, then `tail`.
+/// `offer_take`, has its account at the input 3, `KpfTOfferTake` at 4, the note at 5; the coin of `take` is the input 6
+/// and funds all. Outputs: 0 and 1 `first`'s, 2 the account, 3 a filler, 4 `KpfTOfferTake`, 5 the change, then `tail`.
 fn merged(w: &World, first: &OBuilt, first_is_take: bool, take: &OBuilt, tail: Vec<kaspa_consensus_core::tx::TransactionOutput>) -> OBuilt {
     let mut m = take.clone();
     m.tx.inputs = [&first.tx.inputs[..3], &take.tx.inputs[..4]].concat();
@@ -195,7 +195,7 @@ fn to_user(w: &World, sg: &OSigned) -> Vec<u64> {
     sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.w))).map(|o| o.value).collect()
 }
 
-/// Y1, closed in the second round (engine). First round: `KpfTOffer.take` paid the user "in the last output"
+/// Y1, closed in the second round (engine). First round: `KpfTOfferTake.take` paid the user "in the last output"
 /// wherever its account stood, and one output of 7.2 KAS was the 5 KAS a note of the rest of another shard paid
 /// the same key and the 7.2 KAS of an offer taken. Now `take` pays at `outputs - 1 - 4j` of its account at the
 /// input j: that one output is refused; with the account at the input 3, of twenty outputs the last is the note's
@@ -208,13 +208,14 @@ fn t20_y1_one_last_output_pays_the_price_of_a_taken_account_and_a_note_of_the_re
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
     let script = w.script("KpfTOffer");
+    let take_script = w.script("KpfTOfferTake");
     let ff = [fund(xk(&w.f), 36)];
     let (b, offered, offer) = account_offer(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("Y1: an account offered", &b, &w.keys);
     let landed = a1.daa + 10;
     let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
     let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
-    let (take, mine) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
+    let (take, mine) = offer_take(&w.lib, &acct, &note, &take_script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
     assert_eq!(to_user(&w, &signed("Y1: the account taken alone", &take, &w.keys)), vec![(7 * KAS1 + NOTE_MIN) as u64]);
     // Another shard, under another id, owes the same key 5 KAS by a note of the rest, which anyone pays.
     let other = shard_of(&w, &[0x6e; 32], 0x74, 13);
@@ -249,7 +250,9 @@ fn t20_y1_one_last_output_pays_the_price_of_a_taken_account_and_a_note_of_the_re
 fn t20_y1_two_takes_in_one_transaction_pay_at_two_places() {
     let w = world_of(2);
     let copies: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfTOffer").cloned().collect();
+    let take_copies: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfTOfferTake").cloned().collect();
     assert_eq!(copies.len(), 2);
+    assert_eq!(take_copies.len(), 2);
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let (base, other) = (seeded(&w), shard_of(&w, &[0x6e; 32], 0x74, 13));
     let mut takes = vec![];
@@ -261,7 +264,7 @@ fn t20_y1_two_takes_in_one_transaction_pay_at_two_places() {
         let sg = signed("Y1: an account offered", &b, &w.keys);
         let (acct, note) = (nth(&sg, 0, offered.clone(), a.daa + 10), nth(&sg, 2, offer, a.daa + 10));
         let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 40 + i as u8) }];
-        let (take, _) = offer_take(&w.lib, &acct, &note, &copies[i], xk(&w.f), w.payer(&w.f, &coin)).unwrap();
+        let (take, _) = offer_take(&w.lib, &acct, &note, &take_copies[i], xk(&w.f), w.payer(&w.f, &coin)).unwrap();
         signed("Y1: taken alone", &take, &w.keys);
         takes.push(take);
     }
@@ -488,6 +491,7 @@ fn t20_y6_the_note_of_an_account_that_changed_takes_another_account_of_the_same_
     let first = cov(&w, &shard, &[l1], 20 * KAS1);
     let second = OLive { op: op(82), ..first.clone() };
     let script = w.script("KpfTOffer");
+    let take_script = w.script("KpfTOfferTake");
     let offer = |a: &OLive<Account>, price: i64, n: u8| {
         let ff = [fund(xk(&w.f), n)];
         let (b, offered, note) = account_offer(&w.lib, a, &script, price * KAS1, w.payer(&w.f, &ff)).unwrap();
@@ -501,9 +505,9 @@ fn t20_y6_the_note_of_an_account_that_changed_takes_another_account_of_the_same_
     let again = OLive { daa: first1.s.expiry as u64, ..first1.clone() };
     let (first2, _) = offer(&again, 10, 39);
     let coin = [KeyUtxo { daa: second1.s.expiry as u64, ..fund(xk(&w.f), 38) }];
-    assert!(offer_take(&w.lib, &first2, &note7, &script, xk(&w.f), w.payer(&w.f, &coin)).is_err(), "the note of 7 is not of the first account as it is");
+    assert!(offer_take(&w.lib, &first2, &note7, &take_script, xk(&w.f), w.payer(&w.f, &coin)).is_err(), "the note of 7 is not of the first account as it is");
     // It takes the second, which its user offered for 9.
-    let (b, _) = offer_take(&w.lib, &second1, &note7, &script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
+    let (b, _) = offer_take(&w.lib, &second1, &note7, &take_script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
     let sg = signed("Y6: the second account taken by the first one's note", &b, &w.keys);
     let to_user: Vec<u64> = sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.w))).map(|o| o.value).collect();
     assert_eq!(to_user, vec![(7 * KAS1 + NOTE_MIN) as u64], "Y6 is open: the account offered for 9 KAS is taken for 7 by the note of another account, which its user had left by offering that one again");
@@ -564,6 +568,7 @@ fn docs_15_21_an_offers_note_holds_what_its_user_puts_there_and_the_taker_pays_i
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
     let script = w.script("KpfTOffer");
+    let take_script = w.script("KpfTOfferTake");
     let ff = [fund(xk(&w.f), 36)];
     let (b, offered, offer) = account_offer_holding(&w.lib, &a1, &script, 7 * KAS1, 5 * KAS1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("an account offered, its note holding 5 KAS", &b, &w.keys);
@@ -571,7 +576,7 @@ fn docs_15_21_an_offers_note_holds_what_its_user_puts_there_and_the_taker_pays_i
     let landed = a1.daa + 10;
     let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
     let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
-    let (take, _) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
+    let (take, _) = offer_take(&w.lib, &acct, &note, &take_script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
     assert_eq!(to_user(&w, &signed("the account taken: the price and what the note held", &take, &w.keys)), vec![(7 * KAS1 + 5 * KAS1) as u64]);
     assert!(account_offer_holding(&w.lib, &a1, &script, 7 * KAS1, NOTE_MIN - 1, w.payer(&w.f, &ff)).is_err());
 }
@@ -588,13 +593,14 @@ fn live29_the_fillers_and_the_change_share_what_is_left_in_equal_parts() {
     let shard = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &shard, &[l1], 20 * KAS1);
     let script = w.script("KpfTOffer");
+    let take_script = w.script("KpfTOfferTake");
     let ff = [fund(xk(&w.f), 36)];
     let (b, offered, offer) = account_offer(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("an account offered", &b, &w.keys);
     let landed = a1.daa + 10;
     let (acct, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
     let coins: Vec<KeyUtxo> = (38..42).map(|n| KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), n) }).collect();
-    let (take, _) = offer_take(&w.lib, &acct, &note, &script, xk(&w.f), w.payer(&w.f, &coins)).unwrap();
+    let (take, _) = offer_take(&w.lib, &acct, &note, &take_script, xk(&w.f), w.payer(&w.f, &coins)).unwrap();
     let fill: Vec<u64> = (0..take.tx.outputs.len()).filter(|k| take.output_labels[*k] == "filler").map(|k| take.tx.outputs[k].value).collect();
     let change = take.tx.outputs[take.change.unwrap()].value;
     assert!(!fill.is_empty() && fill.iter().all(|v| *v == fill[0]) && change >= fill[0] && change - fill[0] <= fill.len() as u64, "the fillers {fill:?} and the change {change}");

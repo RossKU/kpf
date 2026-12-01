@@ -12,15 +12,11 @@ pragma silverscript ^0.1.0;
 //       The account goes to the bidder. Its user is paid `ask` and what the
 //       note held. The bid is less by `ask` and by a fee, which whoever sends
 //       keeps.
-//   hit(who, ageb, slotLen, terms, leg, moving, key, way, price, left,
-//       cmax, floor, fmax, upto, ask, f, s)
-//       The user signs (s). It is paid what the bid pays for the account, and
-//       there is no fee.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
-// The account and the bid are held to every line of KpfTBid.fill, and the
-// note to every line of KpfTOffer.take.
+// The account and the bid are held to every line of KpfTBidFill, and the
+// note to every line of KpfTOfferTake. KpfTHit is the meeting the user signs.
 // Reads: a covered account, its offer's note and a bid.
 // Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 15.24.
 contract KpfTMeet(int init_version) {
@@ -76,14 +72,6 @@ contract KpfTMeet(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    // A signature of the whole transaction by `key`.
-    function signedBy(sig s, byte[] key) {
-        byte[] sb = byte[](s);
-        require(sb.length == 65);
-        require(sb[64] == SIGHASH_ALL);
-        require(checkSig(s, pubkey(byte[32](key))));
-    }
-
     // What an object of the state `h` pays to.
     function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
         return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
@@ -105,7 +93,7 @@ contract KpfTMeet(int init_version) {
         return wt;
     }
 
-    // The leg's fee to the time `upto`, as KpfTBid counts it.
+    // The leg's fee to the time `upto`, as KpfTBidFill counts it.
     function feeOf(byte[] lg, int units, int sc, int upto) : int {
         int hfee = 0;
         int hfu = int(byte[8](lg.slice(50, 58)));
@@ -238,15 +226,6 @@ contract KpfTMeet(int init_version) {
         require(version == 1);
         require(int(ageb) >= 0);
         meets(who, slotLen, byte[](terms), byte[](leg), byte[](moving), key, way, price, left, cmax, floor, fmax, upto, ask, f, 0);
-        goesOn();
-    }
-
-    entry hit(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, byte[32] key, int way, int price, int left, int cmax, int floor, int fmax, int upto, int ask, int f, sig s) {
-        require(version == 1);
-        require(int(ageb) >= 0);
-        byte[] mv = byte[](moving);
-        signedBy(s, mv.slice(1, 33));
-        meets(who, slotLen, byte[](terms), byte[](leg), mv, key, way, price, left, cmax, floor, fmax, upto, ask, f, 1);
         goesOn();
     }
 

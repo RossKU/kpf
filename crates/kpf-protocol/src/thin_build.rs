@@ -3786,7 +3786,7 @@ pub fn account_offer_holding(lib: &[u8; 32], account: &OLive<Account>, script: &
     Ok((d.finish()?, next, offer))
 }
 
-/// `KpfTOffer.take`: whoever takes the account the offer `note` is of (the key `to`, which signs) pays its user
+/// `KpfTOfferTake.take`: whoever takes the account the offer `note` is of (the key `to`, which signs) pays its user
 /// the price, and what the note held, in the last output. Input 0 the account, input 2 the note. The funder's
 /// first coin (input 3), the account or the note landed at or after the account's time.
 pub fn offer_take(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::covered::Offer>, script: &LibScript, to: [u8; 32], p: Payer) -> Result<(OBuilt, Account)> {
@@ -3796,7 +3796,7 @@ pub fn offer_take(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(note.s.price), bv(to.to_vec()), iv(f), Arg::Sig(to)];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "take", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOfferTake", "take", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(1)], "offer", 0);
     d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
@@ -3805,20 +3805,20 @@ pub fn offer_take(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::
     Ok((d.finish()?, next))
 }
 
-/// `KpfTOffer.off`: the key of an offer's note spends it (the offer is withdrawn, or its account changed). What
+/// `KpfTOfferOff.off`: the key of an offer's note spends it (the offer is withdrawn, or its account changed). What
 /// the note held is in the transaction's change: the key signs the whole of it, and no script says where it goes.
 pub fn offer_off(lib: &[u8; 32], note: &OLive<crate::covered::Offer>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let o = &note.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv([&[0x20u8][..], &o.sid[..]].concat()), bv(o.account.to_vec()), bv(o.key.to_vec()), iv(o.price), Arg::Sig(o.key)]);
-    let (_, lid) = enter_hash(&mut d, lib, note, &o.hash(), "offer", script, "KpfTOffer", "off", args, 0)?;
+    let (_, lid) = enter_hash(&mut d, lib, note, &o.hash(), "offer", script, "KpfTOfferOff", "off", args, 0)?;
     d.fund(p.funds, &p.change_to);
     keep(&mut d, script, lid)?;
     d.finish()
 }
 
-/// `KpfTBid.open` (docs 15.14): a bid opened through an anchor of the registry, holding `coins`.
+/// `KpfTBidOpen.open` (docs 15.14): a bid opened through an anchor of the registry, holding `coins`.
 pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate::covered::Bid, coins: u64, p: Payer) -> Result<OBuilt> {
     if !bid.opens() || (coins as i64) < bid.value() {
         return invalid("a bid has a way (long or short), a price and units above nothing, and holds twice a note's least at the least");
@@ -3826,12 +3826,12 @@ pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv([&[0x20u8][..], &bid.sid[..]].concat()), bv(bid.key.to_vec()), bv(bid.tpl.to_vec()), iv(bid.way), iv(bid.price), iv(bid.left), iv(bid.cmax), iv(bid.floor), iv(bid.fmax), iv(bid.upto), iv(coins as i64)]);
-    enters_hash(&mut d, lib, anchor, script, "KpfTBid", "open", args, &bid.hash(), coins, "bid")?;
+    enters_hash(&mut d, lib, anchor, script, "KpfTBidOpen", "open", args, &bid.hash(), coins, "bid")?;
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTMeet.meet` (`own` false: nobody signs, anyone sends) and `.hit` (`own`: the account's user signs): an
+/// `KpfTMeet.meet` (`own` false: nobody signs, anyone sends) and `KpfTHit.hit` (`own`: the account's user signs): an
 /// account that stands offered meets a bid (docs 15.24). Input 0 the account, input 2 the bid, input 3 the offer's
 /// note; output 0 the account in the bidder's hands, output 2 the bid again, less what it paid; the last output the
 /// account's user's: what it asked (or, where it signed, what the bid pays) and what its note held. The payer's
@@ -3871,7 +3871,7 @@ pub fn meet_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cove
     if met.own {
         args.push(Arg::Sig(a.a_key));
     }
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTMeet", if met.own { "hit" } else { "meet" }, args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, if met.own { "KpfTHit" } else { "KpfTMeet" }, if met.own { "hit" } else { "meet" }, args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(2)], "note", 0);
     d.out(account.value, hash_spk(lib, &met.next.hash()), Some((0, id)), "account", None);
@@ -3931,7 +3931,7 @@ pub fn meet_part_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate:
     d.finish()
 }
 
-/// `KpfTBid.fill`: the user of an account of one futures leg hands it to the bid's key and is paid what it is
+/// `KpfTBidFill.fill`: the user of an account of one futures leg hands it to the bid's key and is paid what it is
 /// worth at the bid's price, in the last output. Input 0 the account, input 2 the bid; output 0 the account in the
 /// bidder's hands, output 2 the bid again. The funder's first coin (input 3) or the account landed at or after the
 /// account's time. Returns also the account and the bid after, and what is paid.
@@ -3949,7 +3949,7 @@ pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cov
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
         iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(f), Arg::Sig(a.a_key),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBid", "fill", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBidFill", "fill", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
     d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
@@ -3959,14 +3959,14 @@ pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cov
     Ok((d.finish()?, next, after, pay))
 }
 
-/// `KpfTBid.off`: the bidder spends its bid. What it held is in the transaction's change: the key signs the whole
+/// `KpfTBidOff.off`: the bidder spends its bid. What it held is in the transaction's change: the key signs the whole
 /// of it.
 pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let b = &bid.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv([&[0x20u8][..], &b.sid[..]].concat()), bv(b.key.to_vec()), bv(b.tpl.to_vec()), iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), Arg::Sig(b.key)]);
-    let (_, lid) = enter_hash(&mut d, lib, bid, &b.hash(), "bid", script, "KpfTBid", "off", args, 0)?;
+    let (_, lid) = enter_hash(&mut d, lib, bid, &b.hash(), "bid", script, "KpfTBidOff", "off", args, 0)?;
     d.fund(p.funds, &p.change_to);
     keep(&mut d, script, lid)?;
     d.finish()
@@ -3985,7 +3985,7 @@ fn at_will_beside(a: &Account, account_daa: u64, funds: &[KeyUtxo]) -> Result<i6
     }
 }
 
-/// `KpfTOffer.part` (docs 15.14): `units` of an offered account of one futures leg taken by `to`, which signs and
+/// `KpfTOfferPart.part` (docs 15.14): `units` of an offered account of one futures leg taken by `to`, which signs and
 /// pays the price's part in the last output. Output 0 the part, output 2 the rest (its user's), output 3 the note
 /// of the rest. Returns also the part, the rest, the note and what is paid.
 #[allow(clippy::type_complexity)]
@@ -3998,7 +3998,7 @@ pub fn offer_take_part(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<cr
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), iv(note.s.price), iv(units), bv(to.to_vec()), iv(f), Arg::Sig(to),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "part", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOfferPart", "part", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(1)], "offer", 0);
     d.out(part.a_margin as u64, hash_spk(lib, &part.hash()), Some((0, id)), "the part", None);
     keep(&mut d, script, lid)?;
@@ -4009,7 +4009,7 @@ pub fn offer_take_part(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<cr
     Ok((d.finish()?, part, rest, next, paid))
 }
 
-/// `KpfTBid.part`: `units` of an account of one futures leg handed to a bid by its user's signature. Output 0 the
+/// `KpfTBidPart.part`: `units` of an account of one futures leg handed to a bid by its user's signature. Output 0 the
 /// part (the bidder's), output 2 the rest (its user's), output 3 the bid again. Returns also the part, the rest,
 /// the bid after and what the user is paid.
 #[allow(clippy::type_complexity)]
@@ -4027,7 +4027,7 @@ pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
         iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(units), iv(f), Arg::Sig(a.a_key),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBid", "part", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBidPart", "part", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
     d.out(part.a_margin as u64, hash_spk(lib, &part.hash()), Some((0, id)), "the part", None);
     keep(&mut d, script, lid)?;

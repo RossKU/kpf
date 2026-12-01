@@ -172,7 +172,7 @@ fn world() -> World {
         keys.add_keypair(*k);
     }
     // (A library of 90 scripts in two copies, at the least a copy holds, is above 3,000 KAS.)
-    let funds = vec![fund(xk(&f), 200, 3_500)];
+    let funds = vec![fund(xk(&f), 200, if cfg!(feature = "legacy") { 3_937 } else { 3_500 })];
     // (63 scripts in two copies at 10 KAS weigh 504,002 grams of storage mass, above a block's 500,000: 11 KAS a copy.)
     let (g, lib) = lib_genesis(2, lib_copy_least(2), Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = signed("library genesis (11 scripts, 2 copies)", &g, &keys);
@@ -534,7 +534,7 @@ fn a_library_is_read_from_its_genesis_and_one_output_more_is_refused() {
     let f = kp(9);
     let mut keys = KeySet::new();
     keys.add_keypair(f);
-    let funds = vec![fund(xk(&f), 200, 1_000)];
+    let funds = vec![fund(xk(&f), 200, if cfg!(feature = "legacy") { 1_125 } else { 1_000 })];
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).unwrap();
     // The genesis the tool builds is a library, and its id is the one the check computes.

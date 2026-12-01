@@ -1,34 +1,22 @@
 pragma silverscript ^0.1.0;
 
-// KpfTOffer offers a covered account for a price, and a taker pays it. The
-// offer is a note under the account's id. The account stays the account. It is
-// stepped, called and stated on as any, and whatever changes it leaves the note
-// of no account.
+// KpfTOffer offers a covered account for a price. The offer is a note under
+// the account's id. The account stays the account. It is stepped, called and
+// stated on as any, and whatever changes it leaves the note of no account.
 // The note's state is blake2b of the note's tag 12, the shard's id, the kind
 // 24, the hash of the account's state as the offer writes it, the user's key
 // and the price, each as a push.
 // No price is read. What the account is worth is the taker's to judge, as at a
-// hand-over. The offer and the taking are made at will and for no bond.
+// hand-over. The offer is made at will and for no bond.
 //
 // Entries:
 //   offer(who, ageb, slotLen, fixed, moving, price, f, s)
 //       The user signs (s). The account is written again with its time moved,
 //       and the note beside it.
-//   take(who, ageb, slotLen, fixed, moving, price, to, f, t)
-//       The taker signs (t). The account is at who[0] and the note at who[1].
-//       The account goes to the key `to`. The user is paid the price and what
-//       the note held.
-//   off(who, ageb, slotLen, sidb, h, key, price, s)
-//       The key of the note signs (s). The note is spent, and nothing is
-//       written.
-//   part(who, ageb, slotLen, terms, leg, moving, price, units, to, f, t)
-//       The taker signs (t). Whole units of an offered account of one futures
-//       leg go to `to`, with their coins and their price in proportion. The
-//       rest stays its user's and is offered for the rest of the price.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
-// Reads: a covered account and its note. Layouts: docs/spec/forms.md.
+// Reads: a covered account. Layouts: docs/spec/forms.md.
 // Design: docs/ARCHITECTURE-CLEARING.md, 15.13, 15.1.
 contract KpfTOffer(int init_version) {
     int version = init_version;
@@ -117,14 +105,6 @@ contract KpfTOffer(int init_version) {
         return wt;
     }
 
-    // The state hash of the account of one leg `lg` and moving part `mv`, with
-    // the units, the coins, the key `kb` (a push of 32 bytes) and the time `wt`
-    // in place of theirs.
-    function partOf(byte[] tb, byte[] lg, byte[] mv, int units, int coins, byte[] kb, int wt) : byte[32] {
-        byte[] z8 = byte[](0 as byte[8]);
-        return blake2b(p33(blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg.slice(0, 85) + byte[](units as byte[8]) + lg.slice(93, 111))))) + kb + mv.slice(33, 67) + byte[](coins as byte[8]) + mv.slice(75, 85) + byte[](wt as byte[8]) + mv.slice(93, 171));
-    }
-
     entry offer(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, int price, int f, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
@@ -166,170 +146,6 @@ contract KpfTOffer(int init_version) {
         // h, the user's key and the price. It holds at least a note's least.
         require(tx.outputs[c1].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h) + mv.slice(0, 33) + i9(price)), slotLen));
         require(tx.outputs[c1].value >= NOTE_MIN);
-        goesOn();
-    }
-
-    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, int price, byte[32] to, int f, sig t) {
-        require(version == 1);
-        require(int(ageb) >= 0);
-
-        // Two objects. The first place names the account and the second names
-        // the note. The third repeats the second.
-        int j = int(byte[8](who.slice(0, 8)));
-        int n = int(byte[8](who.slice(8, 16)));
-        require(who.slice(16, 24) == who.slice(8, 16));
-        require(n != j);
-
-        // The account. Its slot and the note's slot are shown. The account is
-        // held to its slot's state, and wt is the time it writes.
-        byte[] rs = slotOf(j, slotLen);
-        byte[] ns = slotOf(n, slotLen);
-        byte[] mv = byte[](moving);
-        int wt = timeOf(rs, fixed, mv, j, f);
-
-        // The note. It is under the account's id, and it is of this account as
-        // it stands. Its state is the offer's, with the account's state hash,
-        // the user's key and the price.
-        byte[32] id = OpInputCovenantId(j);
-        require(OpInputCovenantId(n) == id);
-        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(price)));
-
-        // Who signs. The taker signs, with the key `to`.
-        signedBy(t, byte[](to));
-
-        // The account again. The account and the note are the two objects of
-        // its id spent here, and one stays under the id. It is the account with
-        // the key `to` in the user's place, and its time is wt. Nothing else of
-        // it changes. It holds at least what it held.
-        require(OpCovInputCount(id) == 2);
-        require(OpCovOutputCount(id) == 1);
-        int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == spkOf(rs, blake2b(p33(fixed) + mv.slice(0, 1) + byte[](to) + mv.slice(33, 85) + byte[](wt as byte[8]) + mv.slice(93, 171)), slotLen));
-        require(tx.outputs[c].value >= tx.inputs[j].value);
-
-        // The payment. The user's key is paid the price and what the note held,
-        // at the place of the account counted from the end, as every script
-        // pays. One output is not two payments.
-        int m = tx.outputs.length - 1 - 4 * j;
-        require(m >= tx.inputs.length);
-        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
-        require(tx.outputs[m].value >= price + tx.inputs[n].value);
-        goesOn();
-    }
-
-    entry part(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] leg, byte[171] moving, int price, int units, byte[32] to, int f, sig t) {
-        require(version == 1);
-        require(int(ageb) >= 0);
-
-        // Two objects. The first place names the account and the second names
-        // the note. The third repeats the second.
-        int j = int(byte[8](who.slice(0, 8)));
-        int n = int(byte[8](who.slice(8, 16)));
-        require(who.slice(16, 24) == who.slice(8, 16));
-        require(n != j);
-
-        // The shown parts. The account's slot and the note's slot are shown,
-        // with the account's terms and its one leg.
-        byte[] rs = slotOf(j, slotLen);
-        byte[] ns = slotOf(n, slotLen);
-        byte[] mv = byte[](moving);
-        byte[] lg = byte[](leg);
-        byte[] tb = byte[](terms);
-        byte[] z8 = byte[](0 as byte[8]);
-
-        // The account. It is held to its slot's state with the one leg shown.
-        // It has one leg, and the leg is a futures leg: its way is 1 or 2.
-        int wt = timeOf(rs, blake2b(tb + p33(blake2b(z8 + z8 + z8 + z8 + lg))), mv, j, f);
-        require(int(byte[8](mv.slice(121, 129))) == 1);
-        int way = int(byte[8](lg.slice(94, 102)));
-        require(way == 1 || way == 2);
-
-        // The note. It is under the account's id, and it is of this account as
-        // it stands, at this price.
-        byte[32] id = OpInputCovenantId(j);
-        require(OpInputCovenantId(n) == id);
-        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(price)));
-
-        // Whole units. The units are above 0, fewer than the leg has and a
-        // multiple of its scale. All of it is taken by `take`.
-        int size = int(byte[8](lg.slice(85, 93)));
-        int sc = int(byte[8](lg.slice(67, 75)));
-        require(sc > 0);
-        require(units > 0);
-        require(units < size);
-        require(units % sc == 0);
-
-        // The shares. The part's coins and price are in the units' proportion:
-        // the coins rounded down and the price up. The part and the rest each
-        // hold at least a note's least, in coins and in price.
-        int coins = int(byte[8](mv.slice(67, 75)));
-        int c1 = (coins / size) * units + ((coins % size) * units) / size;
-        int p1 = (price / size) * units + ((price % size) * units + size - 1) / size;
-        require(c1 >= NOTE_MIN);
-        require(coins - c1 >= NOTE_MIN);
-        require(p1 >= NOTE_MIN);
-        require(price - p1 >= NOTE_MIN);
-
-        // Who signs. The taker signs, with the key `to`.
-        signedBy(t, byte[](to));
-
-        // Three outputs. The account and the note are spent, and three stay
-        // under the id.
-        require(OpCovInputCount(id) == 2);
-        require(OpCovOutputCount(id) == 3);
-        int c0 = OpCovOutputIdx(id, 0);
-        int c1o = OpCovOutputIdx(id, 1);
-        int c2 = OpCovOutputIdx(id, 2);
-
-        // The part. It is the account of the part's units and coins, with the
-        // key `to` in the user's place. It holds at least the part's coins.
-        require(tx.outputs[c0].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, units, c1, mv.slice(0, 1) + byte[](to), wt), slotLen));
-        require(tx.outputs[c0].value >= c1);
-
-        // The rest. It is the account of the other units and coins, in the
-        // user's hands. It holds at least what the account held less the part's
-        // coins.
-        byte[32] h2 = partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt);
-        require(tx.outputs[c1o].scriptPubKey == spkOf(rs, h2, slotLen));
-        require(tx.outputs[c1o].value >= tx.inputs[j].value - c1);
-
-        // The note of the rest. It is of the rest's state, for the rest of the
-        // price. It holds at least what the note held.
-        require(tx.outputs[c2].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h2) + mv.slice(0, 33) + i9(price - p1)), slotLen));
-        require(tx.outputs[c2].value >= tx.inputs[n].value);
-
-        // The payment. The user's key is paid the price of the part, p1, at the
-        // place of the account counted from the end, as every script pays. One
-        // output is not two payments.
-        int m = tx.outputs.length - 1 - 4 * j;
-        require(m >= tx.inputs.length);
-        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
-        require(tx.outputs[m].value >= p1);
-        goesOn();
-    }
-
-    entry off(byte[24] who, byte[8] ageb, int slotLen, byte[33] sidb, byte[32] h, byte[32] key, int price, sig s) {
-        require(version == 1);
-        require(int(ageb) >= 0);
-
-        // One object. The three places name the same input.
-        int n = int(byte[8](who.slice(0, 8)));
-        require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
-
-        // The note. Its state is the offer's, built from the shard's push, the
-        // account's state hash, the key and the price shown.
-        byte[] ns = slotOf(n, slotLen);
-        require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + byte[](sidb) + i9(NOTE_OFFER) + p33(h) + p33(key) + i9(price)));
-
-        // Who signs. The key of the note signs.
-        signedBy(s, byte[](key));
-
-        // The end. The note is the one object of its id here, and none stays
-        // under it.
-        byte[32] id = OpInputCovenantId(n);
-        require(OpCovInputCount(id) == 1);
-        require(OpCovOutputCount(id) == 0);
         goesOn();
     }
 

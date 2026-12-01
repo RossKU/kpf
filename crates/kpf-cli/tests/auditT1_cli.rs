@@ -2798,7 +2798,8 @@ fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
     // (89 with `KpfTBid`: docs 15.14.)
     // (90 with `KpfTLegMerge`: docs 15.15.)
     // (94 with `KpfTCopy`, `KpfTCStep1`, `KpfTMeet` and `KpfTMeetPart`: docs 15.20, 15.22, 15.24.)
-    assert_eq!(names.len(), 94, "{names:?}");
+    // (101 with a script an operation: `KpfTBid`, `KpfTOffer` and `KpfTMeet` are ten, each of one entry.)
+    assert_eq!(names.len(), 101, "{names:?}");
     assert!(names.iter().any(|n| n == "KpfTShardRow"), "{names:?}");
     assert!(gone.iter().all(|g| !names.iter().any(|n| n == g)), "{names:?}");
     for cmd in ["acct-leg", "acct-out"] {
