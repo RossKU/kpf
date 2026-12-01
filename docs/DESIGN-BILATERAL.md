@@ -389,3 +389,66 @@ and what lasting object says "judged false", or whether 15.29's bucket stays (at
 see there); (3) what protects an honest side where the liar disputes, where the quorum is silent, where a step
 follows a lie; and whether a step hands the leg to whoever steps instead of ending the winner's line.
 
+## 10. The third round: the three questions (2 December 2026; models in `research_round3.rs`; read by no reviewer)
+
+**10.1 How much goes out of the middle, with the refusals and the mark that exists.** `novated`'s refusals
+are in the rule now: neither that stays is worse (9.2), the one that stays short keeps a margin above nothing,
+and the one between takes a tip's worth at the least out of its own two lines (so it brings no coin). One
+market and one terms are the model's. Of the units a user held both ways (100 books of 150 lines among ten
+users, entered along a walk of 1 % a step, margins 5.5 %, maintenance 5 %):
+
+| as entered | after the mark that exists (`marked`: nothing brought in) | after a mark the loser tops up |
+|---|---|---|
+| 91 % | 91 % | 91 % |
+
+A mark changes nothing here: a side that the price moved half a percent against is below its maintenance, and
+a line with such a side is not marked, it is stepped. So the answer to "who forces a side to add": nobody, and
+nothing needs to: nine units in ten go as they are, and what does not go is a line whose one between sold
+lower than it bought back, which waits for the price or for a step. 9.3's 97 % is withdrawn. The coins: 11.0 %
+asked as entered, 4.0 % were all to go, about 4.7 % at nine in ten.
+
+**10.2 A step hands the loser's side on.** Today a step ends a leg, and in an account of two that ends the
+winner's line (the review's C9, the goal's fifth row: "legs are handed to a liquidator one at a time, at a
+discount"). On paper: the loser stands below its maintenance and above nothing at the stated price; whoever
+steps takes its side at the entry it had and brings the margin that leaves the side at the rate at that price;
+the loser is paid what it had left less the fee; the fee is the stepper's. In the model (20,000 steps): the
+winner's line goes on, the pot it faces is larger, it is due no less at any price (9.2's rule again); whoever
+steps is the fee better off, to the unit; no coin is made or lost. **Past the loser's margin nobody takes the
+side for nothing**: the line ends as today and the winner is paid the pot, or a cover pays whoever steps what
+is missing, which is where a cover fits best: it buys the line's going on, not a payment after its end.
+
+**10.3 A lie, a silence, and how long a payment waits.** The rule, corrected for the judge's round: what a
+SIGNED price moves (a gain to a statement it upheld, a bond to whoever it found for) is held 156 epochs
+(thirteen hours: a contest's hour and a round of twelve) and is void where that price is judged false, shown by
+the slash that names it. A point nobody answers lapses as today. Every case (`ends`: who lies, whether the
+statement is disputed, the quorum honest, lying or silent, charged or not):
+
+| | the quorum honest | lies, charged | lies, not charged | silent |
+|---|---|---|---|---|
+| a false statement nobody disputes | the gain is taken (somebody has to watch) | the same | the same | the same |
+| a false statement, disputed | nothing taken | **nothing taken** | the gain and the bond | nothing taken |
+| a true statement a liar disputes | nothing taken; the honest side waits 13 h for the bond it won | nothing taken; **its act held off** | the bond; its act held off | nothing; **its act held off** |
+
+So with the rule a liar ends with another's coins in two ways only: a false statement nobody disputed, and a
+lying quorum's price nobody charged. What no rule on payments reaches is **an honest side's true act held
+off** (a step on a loser, a gain taken) for as long as a quorum lies or a third of it is silent: no coin is
+taken, and a position stays open that should have been stepped or closed. What that costs is how far the price
+goes meanwhile, within what the loser holds: on the feed's log (43 hours) over thirteen hours 0.94 % of the
+worth at the middle, 3.62 % at the 99th of a hundred, 4.35 % at the most; a silence lasts as long as it is
+kept. This is `DESIGN-COMMITTEE.md` 7's "a third of the weight can stop every market", unchanged.
+
+To be had for it, none of which exists: the signed price that answered kept in the statement's state; a
+script that holds what it moved; a slash that leaves a word of what it judged (or is cited as a transaction
+the chain accepted, as `KpfTCite` cites). And the cost: a winner whose true statement was disputed waits
+thirteen hours for what the price moved, with the disputer's bond for the wait. A judge's round of an hour
+would make it two.
+
+**10.4 Against 15.29's bucket.** The bucket bounds what leaves a shard whether or not anything was disputed
+(a shard's owner states for itself and nobody may be there to dispute); the wait bounds what a disputed
+statement moves, anywhere. A shard needs the first; an account of two is served by the second. With the
+judge's round at twelve hours the bucket asks a stake of a fifth of the gross; the wait asks no stake and
+thirteen hours of a disputed winner.
+
+**Still not known after this round**: a silence (10.3); the cover as 9.5 leaves it and as 10.2 would use it;
+several legs; an account that carries a statement (M1); who pays for a hand-over's sending; no script, no node.
+

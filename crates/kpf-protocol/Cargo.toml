@@ -307,3 +307,7 @@ path = "tests/research_netting.rs"
 [[test]]
 name = "research_cover"
 path = "tests/research_cover.rs"
+
+[[test]]
+name = "research_round3"
+path = "tests/research_round3.rs"
