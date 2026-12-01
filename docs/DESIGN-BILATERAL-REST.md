@@ -748,3 +748,37 @@ step 3 because both read what 1.4 writes (the prices of an account of one leg).
     account, other than an addition, that leaves that hash and hurts a taker or the leaver?
 12. A library of its own for the family: does any transaction of this paper need a script of the 75 beside
     it that 6.2 does not count?
+
+## The review of this paper, and what it changes (2 December 2026; one reviewer, on paper, with a model of its own; R1 to R12)
+
+**Where this section and the sections above differ, this section holds.** Verdict: not yet as written; with R1
+to R8 corrected it goes into the whole design. **Part 1 alone** (several legs between the same two keys) is
+sound to build first in a narrower form: a gather by anyone only of accounts never stated on, with every
+side's time passed and every leg checked against its bound (R2, R3); across markets only by the founder's
+word (R4); with R6 and R7.
+
+| | | What goes wrong | Corrected |
+|---|---|---|---|
+| **R1** | high | `KpfTStepOn2` keeps the account the step binds, with the winner's time at its statement's and two lives: after any `on` the winner neither steps, takes, closes nor hands over for about 200 s at the least period and about three days at a day's. The loser cures with its own key, keeps the fee, and does it again at each step: a hold that U2 had removed. A stranger's `on` that lands before the settle takes the winner's fee and forces its line on | `on` writes the winner's time as its landing and the lateness; the stater says in its statement whether its step may be handed on |
+| **R2** | high | An undisputed false take writes any legs (T29-9). K writes an account K always wins and L cannot close alone; anyone then gathers every LATER account of L's key with K into it (K makes them at will by filling L's public orders), and K steps the whole: **one lapse poisons the key for good**, not "one account more". `KpfTGather2` also lacks the checks of a leg's size and way that `KpfTAgree2` has: one bad leg locks every gathered margin | Anyone gathers only accounts whose four times of the sides are nothing (never stated on); otherwise both sign. The leg's checks added. The tool moves to a new key after a false statement nobody disputed |
+| R3 | medium | "Each side's time: the later" spreads a time: L took 0.1 KAS in one account; K gathers it with another where K stands below its maintenance; on the whole L neither steps K nor closes for up to two lives (the rule came from `KpfTJoinC`, where the user signs and holds itself alone) | A gather only where the coin that funds it landed after all four times |
+| **R4** | medium; **the founder's to say** | The paper contradicts `DESIGN-BILATERAL.md` 13 ("not in it: several legs by nobody's signature") and F15's remedy (a join across markets asks both signatures) while saying it follows 13. A stranger's gather also ends a user's exits of one leg (going out of the middle takes one leg alone; a sale is of the whole side) | Asked of the founder. Without its word: anyone gathers within ONE market (F13's line); across markets both sign, or the orders say beforehand that they may be gathered |
+| R5 | medium | Going out of the middle signed by the one between alone: where Y's line is past Y's pot, K is paid its straight worth in full and X now faces a Y with nothing. In the reviewer's model, of 79,272 moves the rule lets through, X gets less at a random price in 8,468 and K is paid above its capped worth in 12,323. X's promise is kept; the loss is beyond it | Said in 4.3 and by the tool, or the pot's clause added (Y's margin after no less than K's before) |
+| R6 | medium | The stepper chooses the whole or one leg, and the whole's fee is larger: a loser of six legs loses all and up to six times the fee where one leg would have restored it | The whole is stepped only where stepping the largest leg would leave the side below its maintenance |
+| R7 | medium | A set-off keeps the cushions where 4.3 scales them: a side that closes nine of ten units against the same counterparty stays held to ten units' cushion as its take's floor and its bond until the other signs: its gain is a hostage | Both cushions scaled by the share of worth at entries that cancels |
+| R8 | medium | Against `DESIGN-SHARD-SERVICES.md`: its shard steps a sleeping counterparty's loser with "nobody calls", and this paper gives no third party's step; it expects this paper to fill an order into a covered account, and this paper leaves that to it; its 216-byte account meets none of the ten new scripts | One table of the two papers |
+| R9 | low to medium | `DESIGN-BILATERAL-STEP2.md` 16 gave this matter T29-12 and a take that leaves the other side to be stepped (answered wrong by `KpfTStepEnd2`): neither is carried | Both added |
+| R10 to R12 | low | Two fills of one pair of orders at one price share a note's hash before a gather (an offer on one taken on the other): the tool gathers before it offers. An undisputed false statement lies of its legs too, not of its prices alone. A take that states two prices for two legs of one market not yet set off is right | |
+
+**What stands** (each checked): the offer of a side by a note (nothing but an addition leaves its hash as it
+was; the taking is one signature held to the side's own time: T29-8 is answered); **"what a side is left
+unpaid never grows" by a gather** (the reviewer's model over 200,000 random pairs and prices: a side receives
+less only where it is itself bust in one of the accounts); a leg split in proportion; a leg that leaves needs
+no loop in the twins (`KpfTStepRow` carries it); a second library reads the same notes; 600 DAA agrees with
+the other papers, with little to spare.
+
+**For the other wish (a pair with Alice in market A, one with Bob in market B, one margin behind)**: the cure
+through `on` by the loser's own key and the delegation of a key that holds coins are the shapes a reserve
+behind pairs needs; 1.7's "any object behind two counterparties is the pool the goal refuses" prejudges that
+paper and is struck.
+
