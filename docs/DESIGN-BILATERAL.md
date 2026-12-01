@@ -620,3 +620,26 @@ the difference either way is read by a reviewer; it moves the side of "its own m
 Before any of it is built, and research's to answer, not the founder's: M1 for accounts of two; the asks a
 made-few account carries; the rule that counts the difference either way; the tick's length against the
 lateness (15.23).
+
+## 12. Research's own to answer, as far as it went (2 December 2026; on paper; read by no reviewer)
+
+**12.1 An account of two that carries a statement (M1).** A covered account has it by its time (14.2): a
+statement of its user's writes a time before which the user states nothing again, twice the longest a
+statement lives, and a step is held to no such time: between two statements of its user's the account is free
+for a step for as long as it was held. For an account of two, on paper:
+- a time a side, in the place a covered account has its one (the two asks, a count of legs, two times and a
+  cover's place are the third layout the first review asked for, B17);
+- a step on a side is held to neither time, and is stated over a statement of the side it steps;
+- so one side cannot keep the other from stepping it for more than one statement's life. Two sides that are
+  one owner's keep an account under statements for good: nobody is harmed but whoever sold a cover of it,
+  which is why a cover's seller states the end of an account whose loser stands below nothing (9.5).
+Not modelled: it is 14.2's rule a side, and what is to be read is every script that takes 138 bytes.
+
+**12.2 The tick.** Twenty DAA, listened to, not counted (ARCHITECTURE-CLEARING 15.23: two readers of one tick
+are 7 basis points apart at the 99th of a hundred and 16 at the most; a statement of the last tick was
+accepted on a node in 4.1 s). A tolerance of 25 holds two readers of a tick on what was measured; of 10 does
+not (seven ticks in a thousand).
+
+**12.3 The asks a made-few account carries, and the rule.** 11.1: the price each that stays was promised, with
+the conditions the sixth review gave.
+

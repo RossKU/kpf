@@ -3155,12 +3155,18 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   seconds apart was off by more than 20 DAA at one asking in ten (it goes seven to twelve a second): a tick of
   two seconds is listened to, not counted. On a node (`docs/LIVE-32.md`): a leaving stated at the feed's last
   tick was accepted in 4.1 s and applied by the loop on the same log in 7.2 s.
+- **Two readers that do not share a clock, at ticks of 20 DAA** (2 December; two processes of the feed, each
+  listening to the node on a connection of its own, twenty minutes, 581 ticks both read, none missed, four
+  read by one alone): the same price at 31 % of the ticks; apart by 0.37 basis points at the middle, 7.27 at
+  the 99th of a hundred, 15.54 at the most; above 10 at 0.69 % of the ticks, above 25 at none. The tick
+  reached them 0.14 s apart at the middle and 0.85 at the most. One machine and one node: two regions add
+  what a block takes to cross between them.
 - **A tick of 100 DAA does not fit a lateness of 100**: a statement lands within its lateness of its time, and
   the last tick is fifty DAA old at the middle and a hundred at the most before the statement is built: half
   of them would land late. So a tick is a fifth to a half of the lateness (20 to 50 DAA: a reading takes 0.2 s
-  at the middle, 0.65 at the 99th), or the lateness two ticks. Which, and the node asked how often (once a tick
-  at 20 DAA is a question every two seconds a reader; the score counted on by the reader's clock between two
-  askings drifts three DAA in ten seconds), is not chosen: the measure above is of ticks of 100.
+  at the middle, 0.65 at the 99th), or the lateness two ticks. Ticks of 20 DAA are what the tool reads now (above): the last
+  tick is two seconds old at the most when a statement is built. A market's definition is still to say its
+  tick.
 
 **How many accounts are stepped a second** (2 December 2026; arithmetic on what the testnet's runs weighed;
 asked after the survey: the model takes every account to be visited every ten seconds). A block takes 500,000
