@@ -505,3 +505,21 @@ cannot be guaranteed (its slow path stays), and the tooling refuses it before it
    self-filled counter order (L8); a loser within `g` of its trigger offline for the cure grace `G` loses its residual
    (L6); a wronged party is paid in cash (the whole cover), not restored, and only if someone disputes within `D`
    (L1).
+
+## Not yet in this model (2 December 2026)
+
+This model was written for the position family. It does not yet cover, and is to be rewritten for:
+- **the account family** (covered accounts, shards, the board: the default library of 75). Its largest known
+  exposure is no finding of a script but a property of the design: a statement nobody disputes within the
+  dispute period is applied as it says, and on a covered account its notes are paid by the shard, that is by
+  every user's cover (`ARCHITECTURE-CLEARING.md` open rows X13, with X11 and X12). A shard is as safe as the
+  watching of every account it covers;
+- **the account of two** (`DESIGN-BILATERAL-STEP1.md`, `-STEP2.md`; the feature `two`, the testnet only): a false
+  statement nobody disputes takes the other side's margin and no more; only the two keys state;
+- **the committee**: a quorum that lies is unbounded in both families, and a silent one ends right statements
+  that are disputed (`DESIGN-BILATERAL.md` 11.3; `ARCHITECTURE-CLEARING.md` 15.29, research only).
+
+There is no runbook for either family. Reviews T23 and later are recorded in the design documents' own sections
+and have no file under `docs/audit/`. Corrections not yet read by a reviewer after they were made: Y12 and Y13
+(review T20), the correction of T29-7 (`DESIGN-BILATERAL-STEP2.md` 14).
+
