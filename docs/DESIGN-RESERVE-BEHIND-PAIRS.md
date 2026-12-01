@@ -488,3 +488,50 @@ requirement on the gross; whether one 216 serves a cover's serial and a reserve'
 | | `KpfTCure2`: a stated step (kind 3) applied beside the reserve of the stepped side's key; the two outcomes of 3.3 | 3.3 | about 2,500 (`KpfTChangeSettle` 1,579 and the end's arithmetic of `KpfTStepLiq2`); the reserve's four fields shown as one argument so that the entry stays near `KpfTStepLiq2`'s 20 (118 of the stack's 244; `KpfTMatch2` went past at 24); its transaction about 4.5 kB (a step's end answered is 4,016) |
 | asked by section 8's rows 3 and 4 (a direction; after the hardening paper's allowance) | the account at 216 bytes, the 183 and `push(reserve id)`: the seven scripts that take 183, by a list of lengths or twins (as `DESIGN-SHARD-SERVICES.md` counts for its cover); the reserve: `KpfTShardOpen`'s object with the allowance's two numbers in its books (the hardening paper: some 100 bytes more, 80 a payer); `KpfTRefill2` (anyone: the guard back to its level from the named reserve, once a period by the account's time, within the allowance); `KpfTCure2` grown into the end and the take applied beside the named reserve (past the pot within the allowance, a note of the rest); `KpfTChange2`: a take by anyone where the amount goes to the side's named reserve; the books' gate where a party's order is matched (REST's step 3) | 8 | `KpfTRefill2` about 1,300; the end beside the reserve about 2,800; the rest as their papers say |
 | not built, and why | a take paid into another account in one transaction (section 4); a top-up by anyone with no signature (3.2, A); a top-up as a statement (B); a wait on withdrawals (3.4) | | |
+
+## The review of this paper, and what it changes (2 December 2026; one reviewer, with the model run and changed; P1 to P12)
+
+**Where this section and the sections above differ, this section holds.** The reviewer reproduced every
+number of the model; its own variants are kept in no file of the repository.
+
+**Verdicts.**
+- *The premise* ("what a side brings above its cushion is promised to nobody"): true to the letter of the
+  scripts, and misleading as said. **The saving is jump risk moved onto the counterparties**: they agreed a
+  least, not what they could see in the account (P1).
+- *Form 1, the tool, first*: yes. The saving survived every change tried. It needs a farther trigger, a way
+  for gains by a hand-over, and the jump risk said plainly. **Where one pot is to be had (one counterparty for
+  both legs, or a shard), one pot beats it** (P5).
+- *Form 2, the object*: not worth scripts as designed (P2).
+- *The dial*: a sound way to say the trade; not yet one form (P4, P10).
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **P1** | high | A winner is paid from the whole pot (`KpfTStepLiq2`), and the tool takes exactly that surplus out. "Never below the cushion" is an identity of the model, true of any behaviour. The share of a winner's due paid at a jump falls (the table below), and it falls the same way for the user's own winning legs once others run the tool. Live run 34's margins were 3.7 times the cushion | The saving is called a transfer of jump risk. The board shows an account's ASK, not today's margin. `ask` is the right lever, and it cancels the saving one for one wherever it is used |
+| **P2** | high | The object's cure loses a race: `KpfTChangeSettle` (anyone) applies the same stated step, and an account that does not name the reserve cannot refuse it. Whoever lands first decides; the stepper prefers a plain end unless the user is past its margin. Where the cure lands only where the stepper gains, the object at a hundred times is reached at NO reserve (1.7 to 1.85 steps a week) where the paper had 3.0 %. Two cures on one reserve in a block conflict; anyone's fill of 0.2 KAS changes the reserve's outpoint; and the stepper stays two lives in a position it stated the end of | Only the branch that "pays what the pot did not" is kept. A cure that goes on asks consent at the order and a window at the settle: the account names the reserve |
+| **P3** | high | The model's loop reacts every 5 s; a watch's round was measured at 17 to 35 s. With a round of 0 to 35 s: at the testnet's terms the tool's target is not reached, and a hundred times asks a reserve of 6 % | The trigger is set from the round and the acceptance (the log's 99.9th: 39 to 56 basis points over 30 to 60 s): two tolerances at the testnet's terms, four at a hundred times: 9.5 % against 13.7 apart, and 5.5 % against 9.6. Section 9's numbers said again |
+| **P4** | high | Honest winners wait at the ALLOWANCE's pace, not the guard's (a lie and a payment move at one pace). Row 3 (a user with 150 KAS behind): the cushion's last 45 KAS take about ten hours. Row 4 (a clearing party, 70 % one way, a jump of 10 %): 26 to 54 hours. **"A guard at once and the rest at a pace" is not decision 1's promise: it is a new decision.** Guards sit beside the gross requirement: 1,652 and 2,532 KAS. Row 2 is understated: losers are topped up before gains arrive, about 2,800 to 3,000, not 2,200 | Said so; the founder decides whether a wait of hours to days after a jump is acceptable for what a lie can then take |
+| **P5** | high | **One pot beats one reserve.** One account holding both legs asks 6.0 % at the testnet's terms and 1.9 % at a hundred times for the same weekly frequency, against 8.5 and 3.5 for the reserve and 11.4 and 7.4 apart; no loop, no race, and counterparties paid from a netted pot. It exists as the gather of `DESIGN-BILATERAL-REST` (one counterparty) or as a shard (a fee, a shard's risks) | The founder is told: one counterparty or a shard first; the reserve where Alice and Bob must stay apart |
+| P6 | medium | A take disputed with no citation in time lapses (bonds back, the stater's time written); at a dispute period of 50 DAA a citation (about 40 s) never comes in time, so a counterparty blocks takes for fees. Every take disputed: 9.5 % and 5.5 %, and over several days the reserve must carry the losing leg's drift | The tool sells the winning side by a hand-over (no statement); accounts of several days modelled |
+| P7, P8 | medium | Every jump against the user above 1 % steps the tool: with a jump day in fourteen, a floor of about 0.25 steps a week at any reserve. Stepped once a week, separate margins pay 13.5 % of worth a year in steps' fees and the tool 2.0 %: the reserve saves coins AND fees. The saving grows at lower frequencies | A monthly target: 13.7 to 8.5 and 9.6 to 4.5; a quarter: 15.7 to 9.5 and 11.3 to 4.5 |
+| P9 | medium | The reserve's bounds are of one act, not of a rate; a delegate that is also a counterparty tops up its own account and never disputes its own false close | An allowance a period on the reserve |
+| P10 | medium | "Moved along the dial" shares the account's layer alone (the 216-byte layout, the seven scripts that take 183 bytes); the reserves' kinds (a count against books, the gate, the call) and the notes are not shared, and no script converts a covered account: three forms during the move | Said |
+| P11, P12 | low | Tag 31 is `DESIGN-BILATERAL-REST`'s offered side; the mark by both is its `KpfTAgree2`; its watch's loop and stepping delegate to be one with `two-keep` and this delegate. Four of the model's checks cannot fail | |
+
+**The share of a winner's due that is paid at a jump against the user** (two hedged markets; separate margins /
+the tool / the object / the object with the reserve withdrawn first):
+
+| the jump | the testnet's terms | a hundred times |
+|---|---|---|
+| 2 % | all, each way | 100 / 79 / 100 / 80 |
+| 5 %, one market | all, each way | 99.6 / 42 / 99 / 42 |
+| 10 %, one market | 99.6 / 65 / 100 / 66 | 73 / 26 / 57 / 24 |
+| 10 %, both markets | 99.5 / 60 / 85 / 61 | 74 / 22 / 38 / 22 |
+
+**What the founder is told, corrected** (section 9's lines 4, 7, 8, 9, 10): "8.5 % against 11.4, and 3.5 %
+against 7.4, if the program runs every few seconds; with a real loop 9.5 % and 5.5 % at a monthly target; **if
+one counterparty or a shard holds both legs: 6.0 % and 1.9 %**." "Keep the trigger 1 % from the step at both
+terms." "Counterparties get the promised least alone: a jump of 10 % pays them 65 %, and at a hundred times a
+jump of 5 % pays 42 %. **The same is true of you when your counterparties do this.**" "A step is cured only
+where the cure lands before the stepper applies the step itself." "The dial is a direction, not a design: after
+a jump of 10 % users wait about one to two days for what is beyond the guard."
+
