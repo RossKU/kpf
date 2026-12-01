@@ -328,6 +328,10 @@ name = "research_passive_shard"
 path = "tests/research_passive_shard.rs"
 
 [[test]]
+name = "research_statement_stakes"
+path = "tests/research_statement_stakes.rs"
+
+[[test]]
 name = "two_step1"
 path = "tests/two_step1.rs"
 required-features = ["two"]
