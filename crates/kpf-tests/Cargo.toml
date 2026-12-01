@@ -24,6 +24,9 @@ silverscript-lang.workspace = true
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
+# Accounts of two users, step 1: so that `--workspace --features two` builds every member alike (its tests are in
+# kpf-protocol and kpf-cli).
+two = ["kpf-protocol/two"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 

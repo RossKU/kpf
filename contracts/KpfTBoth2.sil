@@ -1,0 +1,106 @@
+pragma silverscript ^0.1.0;
+
+// KpfTBoth2 ends an account of two as its two users sign. The script asks
+// for the two signatures, which cover every output, so the account is paid
+// out as the two agreed. Nothing is written under its id.
+//
+// Entries:
+//   both(who, ageb, slotLen, fixed, moving, sa, sb)
+//       A signs (sa) and B signs (sb), each the whole transaction.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// Reads: an account of two, its moving part of 183 bytes.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-BILATERAL-STEP1.md, 5.
+contract KpfTBoth2(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    entry both(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[183] moving, sig sa, sig sb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The account. Its state is the one the slot carries.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // Who signs. A's key and B's key each sign the whole transaction.
+        signedBy(sa, mv.slice(1, 33));
+        signedBy(sb, mv.slice(34, 66));
+
+        // The end. The account is the one object of its id here, and nothing
+        // is written under the id. Two users that sign do not write what they
+        // like there.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 0);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only KpfTSweep and KpfTCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

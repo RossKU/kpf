@@ -279,6 +279,52 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_oracle(&r));
     files.extend(generate_committee(&r));
     files.extend(generate_thin(&r));
+    #[cfg(feature = "two")]
+    files.extend(generate_two(&r));
+    files
+}
+
+/// The five scripts of accounts of two, step 1 (docs/DESIGN-BILATERAL-STEP1.md; the feature `two`): pinned under
+/// `contracts/artifacts/two/` with a manifest and `SHA256SUMS` of their own, in no library of the default build
+/// (review S1). Each is compiled as a library holds it (version 1).
+#[cfg(feature = "two")]
+pub const TWO: [&str; 5] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2"];
+
+#[cfg(feature = "two")]
+fn generate_two(r: &Path) -> Vec<(String, String)> {
+    let srcs: Vec<String> = TWO.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let arts: Vec<SilAbiArtifact> = TWO.iter().zip(&srcs).map(|(n, s)| compile(n, s, &[ArtifactValue::Int(1)])).collect();
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in TWO.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/two-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --features two --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in TWO.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in TWO.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/two/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/two/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = TWO.iter().zip(jsons).map(|(n, j)| (format!("artifacts/two/{n}.json"), j)).collect();
+    files.push(("artifacts/two/manifest.json".into(), manifest_text));
+    files.push(("artifacts/two/SHA256SUMS".into(), sums));
     files
 }
 

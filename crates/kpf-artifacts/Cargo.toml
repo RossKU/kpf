@@ -15,3 +15,8 @@ serde_json.workspace = true
 sha2.workspace = true
 silverscript-abi.workspace = true
 silverscript-lang.workspace = true
+
+[features]
+# Accounts of two users, step 1 (docs/DESIGN-BILATERAL-STEP1.md): `write` and `check` also pin their five scripts,
+# under contracts/artifacts/two/. Not in the default build (review S1).
+two = []

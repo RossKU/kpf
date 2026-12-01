@@ -1,0 +1,1292 @@
+//! Accounts of two, step 1, at the engine (docs/DESIGN-BILATERAL-STEP1.md 7.4; its section 10, S1 to S9, holds over
+//! the sections above it). Every script of the five is run in the rusty-kaspa engine by the builders of
+//! `two_build`, against the model of `two`; a refusal is a transaction the builder made and then a test changed.
+//!
+//! Sizes (measured by `two_sizes` below; signed transactions as the mass calculator counts their bytes, at the
+//! tool's amounts): a placement 1,891 bytes, a match 4,483 (the long's rest written, the short used up), an
+//! addition 1,580, a close by both 1,593. Compiled scripts: `KpfTPlace2` 841, `KpfTMatch2` 2,996, `KpfTOff2`
+//! 1,370, `KpfTAdd2` 549, `KpfTBoth2` 420 bytes.
+
+use std::collections::BTreeSet;
+
+use kaspa_consensus_core::tx::{CovenantBinding, ScriptPublicKey, TransactionId, TransactionOutpoint, TransactionOutput, UtxoEntry};
+use kaspa_consensus_core::Hash;
+use kpf_protocol::cross::{XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
+use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
+use kpf_protocol::state::{sm8, LONG, SHORT};
+use kpf_protocol::thin_build::{hash_spk, registry_anchors, registry_genesis, Anchor, LibScript, Payer};
+use kpf_protocol::two::*;
+use kpf_protocol::two_artifacts::TWO;
+use kpf_protocol::two_build::{self as tb, code_of, two_lib_check, two_lib_copy, two_lib_genesis, two_lib_names, two_lib_scripts, two_match_as};
+use kpf_protocol::tx::{bv, iv, p2pk_spk, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
+use secp256k1::{Keypair, Secp256k1, SecretKey};
+use silverscript_abi::{ArtifactValue, TypeArtifact};
+
+const KAS: i64 = 100_000_000;
+/// The scale of the template's market: 10^8 base units a unit.
+const SC: i64 = 100_000_000;
+/// 10 KAS a unit.
+const P10: i64 = 1_000_000_000;
+const T0: u64 = 6_500;
+
+fn kp(seed: u8) -> Keypair {
+    Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
+}
+fn xk(k: &Keypair) -> [u8; 32] {
+    k.x_only_public_key().0.serialize()
+}
+fn op(n: u32) -> TransactionOutpoint {
+    let mut b = [0u8; 32];
+    b[..4].copy_from_slice(&n.to_le_bytes());
+    b[31] = 0x77;
+    TransactionOutpoint { transaction_id: TransactionId::from_bytes(b), index: 0 }
+}
+fn fund(key: [u8; 32], n: u32) -> KeyUtxo {
+    KeyUtxo { outpoint: op(10_000 + n), amount: 1_000 * KAS as u64, daa: T0, key }
+}
+
+struct W {
+    a: Keypair,
+    b: Keypair,
+    c: Keypair,
+    f: Keypair,
+    keys: KeySet,
+    lib: [u8; 32],
+    genesis: kaspa_consensus_core::tx::Transaction,
+    scripts: Vec<LibScript>,
+    rid: Hash,
+}
+
+impl W {
+    fn script(&self, name: &str) -> LibScript {
+        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+    }
+    fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
+        Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
+    }
+}
+
+fn world() -> W {
+    let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+    let mut keys = KeySet::new();
+    for k in [&a, &b, &c, &f] {
+        keys.add_keypair(*k);
+    }
+    let funds = vec![fund(xk(&f), 1)];
+    let (g, lib) = two_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let gs = g.sign(&keys).expect("genesis signed");
+    let scripts = two_lib_scripts(&gs.tx, 6_000);
+    W { a, b, c, f, keys, lib, genesis: gs.tx, scripts, rid: Hash::from_bytes([0x52; 32]) }
+}
+
+fn terms() -> XTerms {
+    XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 }
+}
+fn tpl() -> TwoTemplate {
+    TwoTemplate { t: terms(), market: [0xc1; 32], committee: [0xc2; 32], scale: SC, price_max: 100_000_000_000_000, dispute_daa: 600, bond_bps: 1_000 }
+}
+/// An order of `units` whole units at `limit`, bringing `margin` and `tip`; asks the maintenance, keeps the
+/// maintenance, no least fill, no end.
+fn order(t: &TwoTemplate, owner: [u8; 32], way: i64, units: i64, limit: i64, margin: i64, tip: i64) -> TwoOrder {
+    TwoOrder { tpl: t.hash(), owner, way, left: units * t.scale, limit, margin, tip, ask: 0, keep: 0, least: 0, end: 0 }
+}
+fn live<T>(w: &W, s: T, value: i64, n: u32) -> OLive<T> {
+    OLive { s, value: value as u64, id: Some(w.rid), op: op(n), daa: 6_000 }
+}
+fn coin(w: &W, who: &Keypair, n: u32) -> Vec<KeyUtxo> {
+    let _ = w;
+    vec![fund(xk(who), n)]
+}
+
+/// Why a transaction is refused: the builder, or the engine (the inputs that fail, the transaction-level errors).
+#[derive(Debug)]
+enum No {
+    Builder(String),
+    Engine(Vec<usize>, Vec<String>),
+}
+
+fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, No> {
+    let sg = b.sign(keys).map_err(|e| No::Builder(e.to_string()))?;
+    let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+    if v.is_ok() {
+        Ok(sg)
+    } else {
+        Err(No::Engine((0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect(), v.tx_errors.clone()))
+    }
+}
+fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    run(b, keys).unwrap_or_else(|e| panic!("{what}: {e:?}"))
+}
+/// The engine refuses it: an input's script fails, and no transaction-level rule but the mass of failing inputs.
+fn refused(what: &str, b: &OBuilt, keys: &KeySet) -> Vec<usize> {
+    match run(b, keys) {
+        Err(No::Engine(inputs, tx)) => {
+            let other: Vec<&String> = tx.iter().filter(|e| !e.starts_with("mass exceeds block limits")).collect();
+            assert!(other.is_empty() && !inputs.is_empty(), "{what}: refused for a reason that is no script's: {inputs:?} {tx:?}");
+            inputs
+        }
+        Err(No::Builder(m)) => panic!("{what}: the builder, not the engine, refused it: {m}"),
+        Ok(_) => panic!("{what}: ACCEPTED"),
+    }
+}
+/// The engine refuses it at input `i` (the script of the operation).
+fn refused_at(what: &str, b: &OBuilt, keys: &KeySet, i: usize) {
+    let f = refused(what, b, keys);
+    assert!(f.contains(&i), "{what}: refused, but not by input {i}: {f:?}");
+}
+
+fn with_arg(b: &OBuilt, input: usize, i: usize, a: Arg) -> OBuilt {
+    let mut c = b.clone();
+    match &mut c.plans[input] {
+        OPlan::Contract { args, .. } => args[i] = a,
+        _ => panic!("input {input} is not a script"),
+    }
+    c
+}
+fn set_spk(b: &OBuilt, i: usize, spk: ScriptPublicKey) -> OBuilt {
+    let mut c = b.clone();
+    c.tx.outputs[i].script_public_key = spk;
+    c
+}
+fn set_value(b: &OBuilt, i: usize, v: u64) -> OBuilt {
+    let mut c = b.clone();
+    c.tx.outputs[i].value = v;
+    c
+}
+/// An output more, before the change, under `id` (or none).
+fn push_out(b: &OBuilt, value: u64, spk: ScriptPublicKey, id: Option<(u16, Hash)>) -> OBuilt {
+    let mut c = b.clone();
+    let at = c.change.expect("a change");
+    c.tx.outputs.insert(at, TransactionOutput { value, script_public_key: spk, covenant: id.map(|(a, h)| CovenantBinding { authorizing_input: a, covenant_id: h }) });
+    c.output_labels.insert(at, "more".into());
+    c.change = Some(at + 1);
+    c
+}
+/// Output `i` taken out (it is not the change).
+fn drop_out(b: &OBuilt, i: usize) -> OBuilt {
+    let mut c = b.clone();
+    let ch = c.change.expect("a change");
+    assert_ne!(i, ch);
+    c.tx.outputs.remove(i);
+    c.output_labels.remove(i);
+    c.change = Some(if ch > i { ch - 1 } else { ch });
+    c
+}
+/// An input more: an object of the state `h` under `id`, named by input `l` at place `k`.
+fn push_in(w: &W, b: &OBuilt, h: &[u8; 32], id: Hash, value: u64, n: u32, l: i64, k: i64) -> OBuilt {
+    let mut c = b.clone();
+    let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, h);
+    let spk = kaspa_txscript::pay_to_script_hash_script(&redeem);
+    c.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(n), vec![], 0, 0));
+    c.entries.push(UtxoEntry::new(value, spk, 6_000, false, Some(id)));
+    c.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfSlot"), redeem, entry: "go", args: vec![iv(l), iv(k)] });
+    c.input_labels.push("an object more".into());
+    c
+}
+fn who(j: i64, n: i64, q: i64) -> Arg {
+    bv(&[j, n, q].iter().flat_map(|x| sm8(*x)).collect::<Vec<u8>>())
+}
+
+/// What the script computes of two orders, whatever it refuses: the account, the tips, what rests.
+fn raw(t: &TwoTemplate, l: &TwoOrder, lv: i64, s: &TwoOrder, sv: i64, n: i64, x: i64) -> TwoMatched {
+    let mmr = t.t.mmr_bps;
+    let (am, lf, bm, sf) = (share(l.margin, n, l.left), share(l.tip, n, l.left), share(s.margin, n, s.left), share(s.tip, n, s.left));
+    let w = worth(n, x, t.scale);
+    let (ca, cb) = (cushion(w, l.ask, mmr), cushion(w, s.ask, mmr));
+    let account = Two {
+        t: t.t,
+        legs: vec![t.leg(n, x)],
+        a_key: l.owner,
+        b_key: s.owner,
+        a_margin: am,
+        b_margin: bm,
+        at_will: 0,
+        dispute_daa: t.dispute_daa,
+        bond_bps: t.bond_bps,
+        a_cushion: ca,
+        b_cushion: cb,
+        a_price: promised(true, x, ca, n, t.scale, t.price_max),
+        b_price: promised(false, x, cb, n, t.scale, t.price_max),
+        count: 1,
+        a_time: 0,
+        b_time: 0,
+    };
+    let rest = |o: &TwoOrder, v: i64, m: i64, f: i64| {
+        if o.left - n > 0 {
+            TwoRest::Order(TwoOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, ..*o }, v - m - f)
+        } else if v - m - f >= PAY_MIN {
+            TwoRest::Back(v - m - f)
+        } else {
+            TwoRest::Nothing
+        }
+    };
+    TwoMatched { account, tips: lf + sf, long: rest(l, lv, am, lf), short: rest(s, sv, bm, sf) }
+}
+
+/// The base case: A long 10 units at 10 KAS, B short 10 at 10 KAS, 20 KAS of margin each, a tip of 0.1 KAS each;
+/// each order holds 5 KAS more than its margin and tip.
+fn pair(w: &W) -> (TwoTemplate, OLive<TwoOrder>, OLive<TwoOrder>) {
+    let t = tpl();
+    let l = order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, KAS / 10);
+    let s = order(&t, xk(&w.b), SHORT, 10, P10, 20 * KAS, KAS / 10);
+    (t, live(w, l, l.margin + l.tip + 5 * KAS, 101), live(w, s, s.margin + s.tip + 5 * KAS, 102))
+}
+
+fn matched(w: &W, t: &TwoTemplate, l: &OLive<TwoOrder>, s: &OLive<TwoOrder>, n: i64, x: i64) -> (OBuilt, TwoMatched) {
+    tb::two_match(&w.lib, t, l, s, &w.script("KpfTMatch2"), n, x, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the match: {e}"))
+}
+fn forced(w: &W, tb: &[u8], l: &OLive<TwoOrder>, s: &OLive<TwoOrder>, n: i64, x: i64, m: &TwoMatched) -> OBuilt {
+    two_match_as(&w.lib, tb, l, s, &w.script("KpfTMatch2"), n, x, m, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the forced match: {e}"))
+}
+
+/// An account of two as a match of the base case writes it, live under the registry's id.
+fn account(w: &W) -> OLive<Two> {
+    let (t, l, s) = pair(w);
+    let m = two_match_model(&t, &l, &s);
+    OLive { s: m.account.clone(), value: m.account.pot() as u64, id: Some(w.rid), op: op(301), daa: 6_000 }
+}
+fn two_match_model(t: &TwoTemplate, l: &OLive<TwoOrder>, s: &OLive<TwoOrder>) -> TwoMatched {
+    kpf_protocol::two::two_match(t, &l.s, l.value as i64, &s.s, s.value as i64, l.s.left, P10).expect("the model's match")
+}
+
+// ----------------------------------------------------------------------------------------------- the layout
+
+#[test]
+fn two_layout() {
+    let w = world();
+    let a = account(&w).s;
+    let mv = a.moving();
+    assert_eq!(mv.len(), 183);
+    let at = |i: usize| kpf_protocol::state::int8(&mv[i..i + 8]);
+    assert_eq!(&mv[1..33], &a.a_key);
+    assert_eq!(&mv[34..66], &a.b_key);
+    let want = [
+        (67, a.a_margin),
+        (76, a.b_margin),
+        (85, 0),
+        (94, a.t.late_daa),
+        (103, a.dispute_daa),
+        (112, a.bond_bps),
+        (121, a.a_cushion),
+        (130, a.b_cushion),
+        (139, a.a_price),
+        (148, a.b_price),
+        (157, 1),
+        (166, 0),
+        (175, 0),
+    ];
+    for (i, v) in want {
+        assert_eq!(mv[i - 1], 0x08, "a push before {i}");
+        assert_eq!(at(i), v, "the number at {i}");
+    }
+    let back = Two::from_parts(&a.terms(), a.legs.clone(), &mv).expect("read back");
+    assert_eq!(back, a);
+    let enc = TwoObj::Account(a.clone()).encode();
+    assert_eq!(TwoObj::decode(&enc).expect("decoded"), TwoObj::Account(a.clone()));
+    for len in [138usize, 171, 180, 182, 184] {
+        let m: Vec<u8> = (0..len).map(|i| mv.get(i).copied().unwrap_or(0)).collect();
+        assert!(Two::from_parts(&a.terms(), a.legs.clone(), &m).is_err(), "a moving part of {len} bytes");
+    }
+    let mut late = mv.clone();
+    late[94..102].copy_from_slice(&sm8(a.t.late_daa + 1));
+    assert!(Two::from_parts(&a.terms(), a.legs.clone(), &late).is_err(), "a lateness not the terms'");
+    // The template: the lateness is the terms', and the bytes are exactly a template's.
+    let tb = tpl().bytes();
+    assert_eq!(tb.len(), 201);
+    assert_eq!(TwoTemplate::from_bytes(&tb).expect("a template"), tpl());
+    let mut off = tb.clone();
+    off[175..183].copy_from_slice(&sm8(101));
+    assert!(TwoTemplate::from_bytes(&off).is_err());
+}
+
+// ----------------------------------------------------------------------------------------------- the forms apart
+
+/// A zero of each parameter's type, `who` naming input 0 at every place.
+fn zeros(e: &silverscript_abi::SilEntryArtifact) -> Vec<ArtifactValue> {
+    let vals: Vec<ArtifactValue> = e
+        .params
+        .iter()
+        .map(|q| match &q.ty {
+            TypeArtifact::Int => ArtifactValue::Int(0),
+            TypeArtifact::Bool => ArtifactValue::Bool(false),
+            TypeArtifact::Byte => ArtifactValue::Byte(0),
+            TypeArtifact::FixedBytes { len } => ArtifactValue::Bytes(vec![0; *len]),
+            TypeArtifact::Sig => ArtifactValue::Bytes(vec![0; 65]),
+            TypeArtifact::Pubkey => ArtifactValue::Bytes(vec![0; 32]),
+            _ => ArtifactValue::Bytes(vec![]),
+        })
+        .collect();
+    // (A `who` of 24 zero bytes names input 0 at every place.)
+    vals
+}
+
+/// Runs `name.entry` at input 1, with `vals` and argument `k` replaced by `shown` in the signature script built by
+/// hand (a push of whatever length, where the entry's type says another), beside an object of the state `h` at
+/// input 0 that it names. Whether the script fails.
+fn hand_fails(w: &W, name: &str, entry: &str, mut vals: Vec<ArtifactValue>, k: usize, shown: &[u8], h: &[u8; 32], value: u64) -> bool {
+    let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
+    let (cname, c) = base.contracts.iter().next().expect("one contract");
+    let e = &c.entries[entry];
+    let mark_len = match &e.params[k].ty {
+        TypeArtifact::FixedBytes { len } => *len,
+        _ => 0,
+    };
+    vals[k] = ArtifactValue::Bytes(if mark_len > 0 { vec![0xcd; mark_len] } else { shown.to_vec() });
+    let mut sig = silverscript_abi::encode_contract_entry_sig_script(base, cname, entry, &vals).unwrap_or_else(|x| panic!("{name}.{entry}: {x:?}"));
+    if mark_len > 0 {
+        // The push of the marker, replaced by a push of what is shown.
+        let mark = [kpf_protocol::tx::push_data(&vec![0xcd; mark_len])].concat();
+        let at = sig.windows(mark.len()).position(|x| x == mark.as_slice()).expect("the marker");
+        sig.splice(at..at + mark.len(), kpf_protocol::tx::push_data(shown));
+    }
+    let code = code_of(name).expect("its code").to_vec();
+    sig.extend(kpf_protocol::tx::push_data(&code));
+    let lid = Hash::from_bytes(w.lib);
+    let obj = kpf_protocol::thin_artifacts::kit().object(&w.lib, h);
+    let ins = vec![
+        kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(1), kpf_protocol::tx::push_data(&obj), 0, 2_000),
+        kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(2), sig, 0, 2_000),
+    ];
+    let entries = vec![
+        UtxoEntry::new(value, kaspa_txscript::pay_to_script_hash_script(&obj), 6_000, false, Some(w.rid)),
+        UtxoEntry::new(10 * KAS as u64, kaspa_txscript::pay_to_script_hash_script(&code), 6_000, false, Some(lid)),
+    ];
+    let outs = vec![
+        TransactionOutput { value, script_public_key: hash_spk(&w.lib, h), covenant: Some(CovenantBinding { authorizing_input: 0, covenant_id: w.rid }) },
+        TransactionOutput { value: 10 * KAS as u64 + 200_000, script_public_key: kaspa_txscript::pay_to_script_hash_script(&code), covenant: Some(CovenantBinding { authorizing_input: 1, covenant_id: lid }) },
+    ];
+    let tx = kaspa_consensus_core::tx::Transaction::new(1, ins, outs, 0, Default::default(), 0, vec![]);
+    kpf_protocol::verify::run_inputs(&tx, &entries, kpf_protocol::verify::Meter::Free)[1].is_err()
+}
+
+/// Every script of the library (S6): no parameter of any entry is of 183 bytes but the five's moving parts, and
+/// every parameter of 138 or 171 bytes or of any length, shown the 183 bytes of an account of two by a signature
+/// script built by hand, beside that account, fails. The five, shown a position or a covered account, fail too;
+/// `aobj` and the position refuse 183.
+#[test]
+fn two_forms_apart() {
+    let w = world();
+    let acct = account(&w);
+    let mv183 = acct.s.moving();
+    let mut taken = BTreeSet::new();
+    let mut runs = 0;
+    for name in two_lib_names() {
+        let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
+        let c = base.contracts.values().next().expect("one contract");
+        for (entry, e) in &c.entries {
+            for (k, p) in e.params.iter().enumerate() {
+                let len = match &p.ty {
+                    TypeArtifact::FixedBytes { len } => Some(*len),
+                    TypeArtifact::Bytes => None,
+                    _ => continue,
+                };
+                if len == Some(183) {
+                    assert!(TWO.contains(&name) && p.name == "moving", "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
+                    taken.insert(format!("{name}.{entry}"));
+                    continue;
+                }
+                if len == Some(138) || len == Some(171) || len.is_none() {
+                    assert!(hand_fails(&w, name, entry, zeros(e), k, &mv183, &acct.s.hash(), acct.value), "{name}.{entry} took an account of two as `{}`", p.name);
+                    runs += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(taken, ["KpfTAdd2.add", "KpfTBoth2.both"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
+    println!("{runs} parameters of the library that could hold a moving part refused 183 bytes");
+    assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");
+
+    // `aobj` and the position refuse 183.
+    let a = &acct.s;
+    let as_account = [vec![20u8], a.terms(), vec![1], kpf_protocol::thin::leg_bytes(&a.legs[0]), a.moving()].concat();
+    assert!(kpf_protocol::aobj::AObj::decode(&as_account).is_err(), "aobj read an account of two");
+    let fixed = [a.terms(), kpf_protocol::thin::leg_bytes(&a.legs[0]), kpf_protocol::thin::leg_bytes(&XLeg::none())].concat();
+    assert_eq!(fixed.len(), 312);
+    assert!(kpf_protocol::thin::Position::from_parts(&fixed, &a.moving()).is_err(), "a position of 183 bytes");
+
+    // The five, shown a position (138) or a covered account (171) at their objects' places.
+    let (t, l, s) = pair(&w);
+    let pos = kpf_protocol::thin::Template { t: t.t, market: t.market, committee: t.committee, scale: t.scale, price_max: t.price_max, exit: 600, dispute_daa: 600, bond_bps: 1_000 }.position(xk(&w.a), xk(&w.b), SC, P10, 20 * KAS, 20 * KAS);
+    let covered = kpf_protocol::thin::Account { t: t.t, legs: vec![t.leg(SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some([0x5d; 32]) };
+    for (h, fixed, moving) in [(pos.hash(), pos.fixed_hash(), pos.moving()), (covered.hash(), covered.fixed_hash(), covered.moving())] {
+        for (name, entry) in [("KpfTAdd2", "add"), ("KpfTBoth2", "both")] {
+            let base = kpf_protocol::thin_artifacts::base(name).expect("a script");
+            let e = &base.contracts.values().next().expect("one").entries[entry];
+            let mut vals = zeros(e);
+            vals[3] = ArtifactValue::Bytes(fixed.to_vec());
+            assert!(hand_fails(&w, name, entry, vals, 4, &moving, &h, 40 * KAS as u64), "{name} took a moving part of {} bytes", moving.len());
+        }
+        let swap = |b: &OBuilt, at: usize| {
+            let mut b = b.clone();
+            b.entries[at] = UtxoEntry::new(b.entries[at].amount, hash_spk(&w.lib, &h), 6_000, false, Some(w.rid));
+            if let OPlan::Contract { redeem, .. } = &mut b.plans[at] {
+                *redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, &h);
+            }
+            b
+        };
+        let (mb, _) = matched(&w, &t, &l, &s, l.s.left, P10);
+        refused_at("KpfTMatch2 with a position or a covered account for the long order", &swap(&mb, 0), &w.keys, 2);
+        let ob = tb::two_off(&w.lib, &l, &w.script("KpfTOff2"), w.payer(&w.f, &coin(&w, &w.f, 8))).expect("an off");
+        refused_at("KpfTOff2 over a position or a covered account", &swap(&ob, 0), &w.keys, 1);
+        let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.rid), op: op(304), daa: 6_000 };
+        let pb = tb::two_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &l.s, w.payer(&w.a, &coin(&w, &w.a, 9))).expect("a placement");
+        refused_at("KpfTPlace2 through a position or a covered account", &swap(&pb, 0), &w.keys, 1);
+    }
+}
+
+// ----------------------------------------------------------------------------------------------- an order
+
+/// The order with its field `k` (0 the way, then left, limit, margin, tip, ask, keep, least, end) set to `v`.
+fn set_field(o: &TwoOrder, k: usize, v: i64) -> TwoOrder {
+    let mut x = *o;
+    *[&mut x.way, &mut x.left, &mut x.limit, &mut x.margin, &mut x.tip, &mut x.ask, &mut x.keep, &mut x.least, &mut x.end].into_iter().nth(k).expect("a field") = v;
+    x
+}
+
+#[test]
+fn two_place() {
+    let w = world();
+    let t = tpl();
+    let o = TwoOrder { ask: 700, keep: 900, least: SC, end: 1_000_000, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, KAS / 10) };
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.rid), op: op(401), daa: 6_000 };
+    let b = tb::two_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &o, w.payer(&w.a, &coin(&w, &w.a, 11))).expect("a placement");
+    let sg = ok("a placement", &b, &w.keys);
+    assert_eq!(sg.tx.outputs[0].value as i64, o.margin + o.tip);
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &o.hash()));
+    assert_eq!(sg.tx.outputs[2].value, anchor.value);
+    // A field at its edge is taken; a field out of its range is refused. The order is written as the fields say,
+    // so that the range alone refuses.
+    let at = |k: usize, v: i64| set_spk(&with_arg(&b, 1, 5 + k, iv(v)), 0, hash_spk(&w.lib, &set_field(&o, k, v).hash()));
+    let edges = [(0, 2), (1, 2_000_000_000), (1, 1), (2, 1), (3, 1), (4, 0), (5, 0), (5, 10_000), (6, 0), (6, 10_000), (7, 0), (7, 2_000_000_000), (8, 0), (8, 499_999_999_999)];
+    for (k, v) in edges {
+        ok(&format!("field {k} at {v}"), &at(k, v), &w.keys);
+    }
+    let out = [(0, 0), (0, 3), (1, 0), (1, 2_000_000_001), (2, 0), (3, 0), (3, MARGIN_MAX + 1), (4, -1), (4, MARGIN_MAX + 1), (5, -1), (5, 10_001), (6, -1), (6, 10_001), (7, -1), (7, 2_000_000_001), (8, -1), (8, 500_000_000_000)];
+    for (k, v) in out {
+        refused_at(&format!("field {k} at {v}"), &at(k, v), &w.keys, 1);
+    }
+    // Unsigned: another key's signature for the owner. Another key: the owner said another, the owner's signature.
+    refused_at("a signature of another key", &with_arg(&b, 1, 14, Arg::Sig(xk(&w.c))), &w.keys, 1);
+    let other = TwoOrder { owner: xk(&w.c), ..o };
+    refused_at("in another key's name", &set_spk(&with_arg(&b, 1, 4, bv(&other.owner)), 0, hash_spk(&w.lib, &other.hash())), &w.keys, 1);
+    refused_at("not of the whole", &with_arg(&b, 1, 14, bv(&[vec![0x11; 64], vec![0x02]].concat())), &w.keys, 1);
+    // The coins: a sompi short of margin and tip; below a note's least.
+    refused_at("a sompi short", &set_value(&b, 0, (o.margin + o.tip - 1) as u64), &w.keys, 1);
+    let small = TwoOrder { margin: KAS / 10, tip: 0, ..o };
+    let bs = tb::two_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &small, w.payer(&w.a, &coin(&w, &w.a, 11))).expect("a small placement");
+    assert_eq!(bs.tx.outputs[0].value as i64, NOTE_MIN, "a note's least, where margin and tip are less");
+    ok("a small order at a note's least", &bs, &w.keys);
+    refused_at("below a note's least", &set_value(&bs, 0, (NOTE_MIN - 1) as u64), &w.keys, 1);
+    // The anchor: written again holding no less, at its place; no third output under the id.
+    refused_at("the anchor a sompi short", &set_value(&b, 2, anchor.value - 1), &w.keys, 1);
+    refused_at("the anchor not written again", &set_spk(&b, 2, hash_spk(&w.lib, &o.hash())), &w.keys, 1);
+    refused_at("a third output under the id", &push_out(&b, KAS as u64, hash_spk(&w.lib, &o.hash()), Some((0, w.rid))), &w.keys, 1);
+    // An object named at a place nobody reads.
+    refused_at("places that differ", &with_arg(&b, 1, 0, who(0, 0, 1)), &w.keys, 1);
+}
+
+#[test]
+fn two_off() {
+    let w = world();
+    let (_, l, _) = pair(&w);
+    let b = tb::two_off(&w.lib, &l, &w.script("KpfTOff2"), w.payer(&w.f, &coin(&w, &w.f, 12))).expect("an off");
+    let sg = ok("taken off", &b, &w.keys);
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (l.value, &p2pk_spk(&xk(&w.a))), "all to the owner at the order's index");
+    refused_at("signed by another key", &with_arg(&b, 1, 14, Arg::Sig(xk(&w.c))), &w.keys, 1);
+    refused_at("a sompi less", &set_value(&b, 0, l.value - 1), &w.keys, 1);
+    refused_at("paid at another place", &push_out(&set_spk(&b, 0, p2pk_spk(&xk(&w.f))), l.value, p2pk_spk(&xk(&w.a)), None), &w.keys, 1);
+    refused_at("an output under the id", &push_out(&b, KAS as u64, hash_spk(&w.lib, &l.s.hash()), Some((0, w.rid))), &w.keys, 1);
+    let second = live(&w, TwoOrder { left: 3 * SC, ..l.s }, l.value as i64, 103);
+    refused_at("a second input under the id", &push_in(&w, &b, &second.s.hash(), w.rid, second.value, 103, 1, 0), &w.keys, 1);
+}
+
+#[test]
+fn two_end() {
+    let w = world();
+    let t = tpl();
+    let o = TwoOrder { least: 3 * SC, end: 7_000, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, KAS) };
+    let l = live(&w, o, o.margin + o.tip, 110);
+    let late = vec![KeyUtxo { daa: 7_000, ..fund(xk(&w.c), 13) }];
+    let (b, to_owner, k) = tb::two_end(&w.lib, &l, &w.script("KpfTOff2"), w.payer(&w.c, &late)).expect("an end");
+    assert_eq!(k, share(o.tip, 3 * SC, o.left), "one least fill's share of the tip");
+    assert_eq!(to_owner, l.value as i64 - k);
+    let sg = ok("ended after its end", &b, &w.keys);
+    assert_eq!(sg.tx.outputs[0].value as i64, to_owner);
+    let change = sg.tx.outputs[2].value as i64;
+    assert_eq!(change, late[0].amount as i64 + k - 200_000 - sg.fee as i64, "the ender keeps k, less the copy's fee and the network's");
+    // An input a block before the end; the owner a sompi short of the rest.
+    let mut early = b.clone();
+    early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 6_999, false, None);
+    refused_at("an input that landed a block before the end", &early, &w.keys, 1);
+    assert!(tb::two_end(&w.lib, &l, &w.script("KpfTOff2"), w.payer(&w.c, &[KeyUtxo { daa: 6_999, ..fund(xk(&w.c), 13) }])).is_err(), "the builder finds no input at or after the end");
+    refused_at("the owner a sompi short", &set_value(&b, 0, (to_owner - 1) as u64), &w.keys, 1);
+    refused_at("the owner paid elsewhere", &set_spk(&b, 0, p2pk_spk(&xk(&w.c))), &w.keys, 1);
+    // A least fill of more than is left is all that is left, and the tip is then all the sender's, but a note's least.
+    let tiny = TwoOrder { margin: KAS / 10, tip: KAS * 15 / 100, least: 20 * SC, end: 7_000, ..o };
+    let lt = live(&w, tiny, KAS / 4, 111);
+    let (bt, to_owner, k) = tb::two_end(&w.lib, &lt, &w.script("KpfTOff2"), w.payer(&w.c, &late)).expect("an end of a small order");
+    assert_eq!((to_owner, k), (NOTE_MIN, KAS / 4 - NOTE_MIN), "the sender's part is capped so that a note's least goes back");
+    ok("a capped end", &bt, &w.keys);
+    refused_at("k a sompi above its cap", &set_value(&bt, 0, (NOTE_MIN - 1) as u64), &w.keys, 1);
+    // An order of no end, once its input is 90 days old.
+    let gtc = live(&w, TwoOrder { end: 0, ..o }, o.margin + o.tip, 112);
+    let (bg, to_owner, _) = tb::two_end(&w.lib, &gtc, &w.script("KpfTOff2"), w.payer(&w.c, &coin(&w, &w.c, 14))).expect("an end of a GTC order");
+    let sg = ok("an order of no end after 90 days", &bg, &w.keys);
+    assert_eq!(sg.tx.outputs[0].value as i64, to_owner);
+    refused_at("ageb a DAA short", &with_arg(&bg, 1, 1, bv(&sm8(IDLE_DAA - 1))), &w.keys, 1);
+    let mut young = bg.clone();
+    young.tx.inputs[0].sequence = (IDLE_DAA - 1) as u64;
+    assert!(run(&young, &w.keys).is_err(), "the order's input is held to the age the script is told");
+    // A forged order: a tip below nothing, a value below a note's least.
+    let neg = TwoOrder { tip: -1, ..o };
+    let ln = live(&w, neg, o.margin, 113);
+    let bn = set_spk(&with_arg(&b, 1, 9, iv(-1)), 0, p2pk_spk(&xk(&w.a)));
+    let mut bn = bn;
+    bn.entries[0] = UtxoEntry::new(ln.value, hash_spk(&w.lib, &neg.hash()), 6_000, false, Some(w.rid));
+    if let OPlan::Contract { redeem, .. } = &mut bn.plans[0] {
+        *redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, &neg.hash());
+    }
+    refused_at("a tip below nothing", &bn, &w.keys, 1);
+    assert!(neg.ended(ln.value as i64, 7_000, 0).is_err());
+}
+
+/// An order past its end that nobody ended is matched (soft, as KOB's); the tool's guard is its own (`two-match`
+/// without `--past-end`, in the command line's tests).
+#[test]
+fn two_end_soft() {
+    let w = world();
+    let (t, l, s) = pair(&w);
+    let l = OLive { s: TwoOrder { end: 6_100, ..l.s }, ..l };
+    let (b, _) = matched(&w, &t, &l, &s, l.s.left, P10);
+    ok("a match of an order past its end", &b, &w.keys);
+    assert!(past_end(&l.s, 6_100) && !past_end(&l.s, 6_099) && !past_end(&s.s, i64::MAX - 1), "the tool's reading of an end");
+}
+
+// ----------------------------------------------------------------------------------------------- the match
+
+#[test]
+fn two_match_whole() {
+    let w = world();
+    let (t, l, s) = pair(&w);
+    let (b, m) = matched(&w, &t, &l, &s, l.s.left, P10);
+    let a = &m.account;
+    let wth = worth(l.s.left, P10, SC);
+    assert_eq!(wth, 100 * KAS);
+    assert_eq!((a.a_key, a.b_key, a.a_margin, a.b_margin), (xk(&w.a), xk(&w.b), 20 * KAS, 20 * KAS));
+    assert_eq!((a.a_cushion, a.b_cushion), (5 * KAS, 5 * KAS), "an ask of 0 is the maintenance, 5 %");
+    assert_eq!((a.a_price, a.b_price), (P10 + P10 / 20, P10 - P10 / 20));
+    assert_eq!((a.count, a.at_will, a.a_time, a.b_time), (1, 0, 0, 0));
+    assert_eq!(a.legs, vec![t.leg(10 * SC, P10)]);
+    assert_eq!((m.long, m.short), (TwoRest::Back(5 * KAS), TwoRest::Back(5 * KAS)));
+    assert_eq!(m.tips, 2 * KAS / 10);
+    let sg = ok("a whole match", &b, &w.keys);
+    // Each owner's surplus at its order's index, the copy at its own, the account after.
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (5 * KAS as u64, &p2pk_spk(&xk(&w.a))));
+    assert_eq!((sg.tx.outputs[1].value, &sg.tx.outputs[1].script_public_key), (5 * KAS as u64, &p2pk_spk(&xk(&w.b))));
+    assert_eq!((sg.tx.outputs[3].value as i64, &sg.tx.outputs[3].script_public_key), (a.pot(), &hash_spk(&w.lib, &a.hash())));
+    // The tips are the sender's: its change is its coin and the tips, less the copy's fee and the network's.
+    let ch = sg.tx.outputs.len() - 1;
+    assert_eq!(sg.tx.outputs[ch].value as i64, 1_000 * KAS + m.tips - 200_000 - sg.fee as i64);
+    refused_at("the account a sompi short", &set_value(&b, 3, (a.pot() - 1) as u64), &w.keys, 2);
+    // Any byte of its moving part, and of its leg, off.
+    let mv = a.moving();
+    for i in 0..mv.len() {
+        let mut x = mv.clone();
+        x[i] ^= 0x01;
+        let h = kpf_protocol::committee::blake2b(&[&[0x20][..], &a.fixed_hash(), &x].concat());
+        refused_at(&format!("byte {i} of the moving part off"), &set_spk(&b, 3, hash_spk(&w.lib, &h)), &w.keys, 2);
+    }
+    for leg in [XLeg { entry: P10 + 1, ..a.legs[0] }, XLeg { size: a.legs[0].size - 1, ..a.legs[0] }, XLeg { dir: SHORT, ..a.legs[0] }] {
+        let x = Two { legs: vec![leg], ..a.clone() };
+        refused_at("the leg off", &set_spk(&b, 3, hash_spk(&w.lib, &x.hash())), &w.keys, 2);
+    }
+}
+
+#[test]
+fn two_match_parts() {
+    let w = world();
+    let t = tpl();
+    // A long of 10 units, an odd margin and tip; three shorts of 3, 3 and 4. Each part is matched from what the
+    // part before left on the chain.
+    let lo = TwoOrder { least: SC, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS + 7, KAS / 10 + 3) };
+    let mut long = live(&w, lo, lo.margin + lo.tip + 3 * KAS, 120);
+    let (mut sum_m, mut sum_t) = (0, 0);
+    for (i, units) in [3, 3, 4].into_iter().enumerate() {
+        let so = order(&t, xk(&w.b), SHORT, units, P10, 10 * KAS, KAS / 10);
+        let short = live(&w, so, so.margin + so.tip, 121 + i as u32);
+        let (b, m) = matched(&w, &t, &long, &short, units * SC, P10);
+        let sg = ok(&format!("part {i}"), &b, &w.keys);
+        sum_m += m.account.a_margin;
+        sum_t += share(long.s.tip, units * SC, long.s.left);
+        match m.long {
+            TwoRest::Order(o, v) => {
+                // What rests of the long is the second output of the id: here output 1.
+                assert_eq!((sg.tx.outputs[1].value as i64, &sg.tx.outputs[1].script_public_key), (v, &hash_spk(&w.lib, &o.hash())));
+                refused_at("a rest a sompi short", &set_value(&b, 1, (v - 1) as u64), &w.keys, 2);
+                refused_at("a rest with its ask off", &set_spk(&b, 1, hash_spk(&w.lib, &TwoOrder { ask: o.ask + 1, ..o }.hash())), &w.keys, 2);
+                refused_at("a rest with its tip off", &set_spk(&b, 1, hash_spk(&w.lib, &TwoOrder { tip: o.tip + 1, ..o }.hash())), &w.keys, 2);
+                long = OLive { s: o, value: sg.tx.outputs[1].value, id: Some(w.rid), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 1 }, daa: 6_100 };
+            }
+            TwoRest::Back(v) => {
+                assert_eq!(i, 2);
+                assert_eq!(v, 3 * KAS, "used up, its owner has what it held beyond its shares");
+            }
+            TwoRest::Nothing => panic!("the long held 3 KAS more"),
+        }
+    }
+    assert_eq!((sum_m, sum_t), (lo.margin, lo.tip), "the shares sum to what the order brought, to the sompi");
+    // A rest below a note's least: refused by the model and by the script.
+    let small = TwoOrder { least: 0, ..order(&t, xk(&w.a), LONG, 10, P10 / 100, KAS * 19 / 10, 0) };
+    let ls = live(&w, small, small.margin, 130);
+    let so = order(&t, xk(&w.b), SHORT, 9, P10 / 100, KAS, 0);
+    let ss = live(&w, so, so.margin, 131);
+    assert!(kpf_protocol::two::two_match(&t, &ls.s, ls.value as i64, &ss.s, ss.value as i64, 9 * SC, P10 / 100).is_err(), "the model refuses a rest below a note's least");
+    let r = raw(&t, &ls.s, ls.value as i64, &ss.s, ss.value as i64, 9 * SC, P10 / 100);
+    assert!(matches!(r.long, TwoRest::Order(_, v) if v < NOTE_MIN));
+    refused_at("a rest below a note's least", &forced(&w, &t.bytes(), &ls, &ss, 9 * SC, P10 / 100, &r), &w.keys, 2);
+}
+
+#[test]
+fn two_match_price() {
+    let w = world();
+    let t = TwoTemplate { price_max: 11 * KAS, ..tpl() };
+    let l = live(&w, order(&t, xk(&w.a), LONG, 10, 11 * KAS, 20 * KAS, 0), 20 * KAS, 140);
+    let s = live(&w, order(&t, xk(&w.b), SHORT, 10, 9 * KAS, 20 * KAS, 0), 20 * KAS, 141);
+    for x in [11 * KAS, 9 * KAS, 10 * KAS] {
+        let (b, _) = matched(&w, &t, &l, &s, 10 * SC, x);
+        ok(&format!("x at {x}"), &b, &w.keys);
+    }
+    let wide = TwoTemplate { price_max: 12 * KAS, ..t };
+    let lw = live(&w, TwoOrder { tpl: wide.hash(), limit: 13 * KAS, ..l.s }, 20 * KAS, 142);
+    let sw = live(&w, TwoOrder { tpl: wide.hash(), ..s.s }, 20 * KAS, 143);
+    let (b, _) = matched(&w, &wide, &lw, &sw, 10 * SC, 12 * KAS);
+    ok("x at the market's limit", &b, &w.keys);
+    for (tt, ll, x, what) in [(t, &l, 11 * KAS + 1, "a unit above the long's limit"), (t, &l, 9 * KAS - 1, "a unit below the short's limit"), (t, &l, 0, "x = 0"), (wide, &lw, 12 * KAS + 1, "a unit above the market's")] {
+        let ss = if ll.s.tpl == wide.hash() { &sw } else { &s };
+        assert!(kpf_protocol::two::two_match(&tt, &ll.s, ll.value as i64, &ss.s, ss.value as i64, 10 * SC, x).is_err(), "the model: {what}");
+        let r = raw(&tt, &ll.s, ll.value as i64, &ss.s, ss.value as i64, 10 * SC, x);
+        refused_at(what, &forced(&w, &tt.bytes(), ll, ss, 10 * SC, x, &r), &w.keys, 2);
+    }
+}
+
+#[test]
+fn two_match_margin() {
+    let w = world();
+    let t = tpl();
+    // The long asks 7 % of 100 KAS: the short brings exactly 7 KAS. The short asks nothing: the maintenance, 5 KAS,
+    // and the long brings exactly that.
+    let l = live(&w, TwoOrder { ask: 700, ..order(&t, xk(&w.a), LONG, 10, P10, 5 * KAS, 0) }, 5 * KAS, 150);
+    let s = live(&w, TwoOrder { keep: 700, ..order(&t, xk(&w.b), SHORT, 10, P10, 7 * KAS, 0) }, 7 * KAS, 151);
+    let (b, m) = matched(&w, &t, &l, &s, 10 * SC, P10);
+    assert_eq!((m.account.a_cushion, m.account.b_cushion), (7 * KAS, 5 * KAS));
+    ok("each side at exactly the other's cushion", &b, &w.keys);
+    for (lm, sm, what) in [(5 * KAS - 1, 7 * KAS, "the long a sompi below the maintenance"), (5 * KAS, 7 * KAS - 1, "the short a sompi below the long's ask")] {
+        let l2 = live(&w, TwoOrder { margin: lm, ..l.s }, lm, 152);
+        let s2 = live(&w, TwoOrder { margin: sm, ..s.s }, sm, 153);
+        assert!(kpf_protocol::two::two_match(&t, &l2.s, l2.value as i64, &s2.s, s2.value as i64, 10 * SC, P10).is_err(), "the model: {what}");
+        let r = raw(&t, &l2.s, l2.value as i64, &s2.s, s2.value as i64, 10 * SC, P10);
+        refused_at(what, &forced(&w, &t.bytes(), &l2, &s2, 10 * SC, P10, &r), &w.keys, 2);
+    }
+}
+
+/// Review S4: an order says the most cushion its owner accepts to be held to.
+#[test]
+fn two_match_keep() {
+    let w = world();
+    let t = tpl();
+    let l = live(&w, TwoOrder { keep: 600, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, 0) }, 20 * KAS, 155);
+    for (ask, keep, takes) in [(600, 600, true), (700, 600, false), (600, 0, false), (0, 0, true), (500, 0, true), (10_000, 10_000, true)] {
+        let l = live(&w, TwoOrder { keep, margin: 100 * KAS, ..l.s }, 100 * KAS, 155);
+        let s = live(&w, TwoOrder { ask, ..order(&t, xk(&w.b), SHORT, 10, P10, 100 * KAS, 0) }, 100 * KAS, 156);
+        let model = kpf_protocol::two::two_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
+        assert_eq!(model.is_ok(), takes, "the model: the short asks {ask}, the long keeps {keep}");
+        let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
+        let b = forced(&w, &t.bytes(), &l, &s, 10 * SC, P10, &r);
+        if takes {
+            ok(&format!("asks {ask}, keeps {keep}"), &b, &w.keys);
+        } else {
+            refused_at(&format!("asks {ask}, keeps {keep}"), &b, &w.keys, 2);
+        }
+    }
+}
+
+#[test]
+fn two_match_units() {
+    let w = world();
+    let t = tpl();
+    let l = live(&w, TwoOrder { least: 3 * SC, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, 0) }, 20 * KAS, 160);
+    let s = live(&w, order(&t, xk(&w.b), SHORT, 10, P10, 20 * KAS, 0), 20 * KAS, 161);
+    let (b, _) = matched(&w, &t, &l, &s, 3 * SC, P10);
+    ok("a least fill", &b, &w.keys);
+    let l2 = live(&w, TwoOrder { left: 2 * SC, margin: 4 * KAS, ..l.s }, 4 * KAS, 162);
+    let (b, _) = matched(&w, &t, &l2, &s, 2 * SC, P10);
+    ok("all that is left, below the least", &b, &w.keys);
+    for (ll, n, what) in [(&l, 3 * SC - 1, "below a least fill and not all"), (&l, 10 * SC + 1, "above what is left")] {
+        assert!(kpf_protocol::two::two_match(&t, &ll.s, ll.value as i64, &s.s, s.value as i64, n, P10).is_err(), "the model: {what}");
+    }
+    let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, 3 * SC - 1, P10);
+    refused_at("below a least fill and not all", &forced(&w, &t.bytes(), &l, &s, 3 * SC - 1, P10, &r), &w.keys, 2);
+    // Above what is left: the shares are written as they would be; the script asks n within both.
+    let big = live(&w, TwoOrder { left: 11 * SC, least: 0, ..l.s }, 20 * KAS, 163);
+    let r = raw(&t, &big.s, big.value as i64, &s.s, s.value as i64, 11 * SC, P10);
+    let r = TwoMatched { short: TwoRest::Nothing, ..r };
+    refused_at("above what the short has left", &forced(&w, &t.bytes(), &big, &s, 11 * SC, P10, &r), &w.keys, 2);
+    // A left above 2,000,000,000 (S2: a range a placement asks, asked again).
+    let huge = TwoTemplate { scale: 1, ..t };
+    let lh = live(&w, TwoOrder { tpl: huge.hash(), left: 2_000_000_001, least: 0, limit: 1, ..l.s }, 20 * KAS, 164);
+    let sh = live(&w, TwoOrder { tpl: huge.hash(), left: 1_000, limit: 1, ..s.s }, 20 * KAS, 165);
+    assert!(kpf_protocol::two::two_match(&huge, &lh.s, lh.value as i64, &sh.s, sh.value as i64, 1_000, 1).is_err());
+    let r = raw(&huge, &lh.s, lh.value as i64, &sh.s, sh.value as i64, 1_000, 1);
+    refused_at("a left above 2,000,000,000", &forced(&w, &huge.bytes(), &lh, &sh, 1_000, 1, &r), &w.keys, 2);
+}
+
+/// Two orders of the template `tb` (its bytes as given), the base case's otherwise.
+fn of_bytes(w: &W, tb: &[u8], n: u32) -> (OLive<TwoOrder>, OLive<TwoOrder>) {
+    let h = kpf_protocol::committee::blake2b(tb);
+    let t = tpl();
+    let l = TwoOrder { tpl: h, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, 0) };
+    let s = TwoOrder { tpl: h, ..order(&t, xk(&w.b), SHORT, 10, P10, 20 * KAS, 0) };
+    (live(w, l, 20 * KAS, n), live(w, s, 20 * KAS, n + 1))
+}
+
+#[test]
+fn two_match_template() {
+    let w = world();
+    let t = tpl();
+    let tb = t.bytes();
+    let (l, s) = of_bytes(&w, &tb, 170);
+    let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
+    ok("the template as both signed it", &forced(&w, &tb, &l, &s, 10 * SC, P10, &r), &w.keys);
+    // Two templates: the short's of another market.
+    let t2 = TwoTemplate { market: [0xc9; 32], ..t };
+    let s2 = live(&w, TwoOrder { tpl: t2.hash(), ..s.s }, 20 * KAS, 172);
+    assert!(kpf_protocol::two::two_match(&t, &l.s, l.value as i64, &s2.s, s2.value as i64, 10 * SC, P10).is_err());
+    refused_at("two templates", &forced(&w, &tb, &l, &s2, 10 * SC, P10, &r), &w.keys, 2);
+    // A byte of the template off: of neither order.
+    let mut off = tb.clone();
+    off[100] ^= 1;
+    refused_at("a byte of the template off", &forced(&w, &off, &l, &s, 10 * SC, P10, &r), &w.keys, 2);
+    // Templates both orders signed, that the script refuses: a lateness not the terms', no dispute period, no bond,
+    // a maintenance rate of nothing or above 10,000, a leg beyond its bound.
+    let set = |at: usize, v: i64| {
+        let mut b = tb.clone();
+        b[at..at + 8].copy_from_slice(&sm8(v));
+        b
+    };
+    let mut late = set(175, 101);
+    assert!(TwoTemplate::from_bytes(&late).is_err());
+    for (bytes, what) in [(std::mem::take(&mut late), "a lateness not the terms'"), (set(184, 0), "a dispute period of 0"), (set(184, 864_001), "a dispute period above a day"), (set(193, 0), "a bond rate of 0"), (set(193, 10_001), "a bond rate above 10,000"), (set(10, 0), "a maintenance rate of 0"), (set(10, 10_001), "a maintenance rate above 10,000"), (set(166, MARGIN_MAX), "a leg beyond its bound"), (set(157, 0), "a scale of 0"), (set(157, 1_000_000_001), "a scale above 10^9"), ({ let mut m = set(73, 499_999_999_999); m[175..183].copy_from_slice(&sm8(499_999_999_999)); m }, "a lateness at the mark")] {
+        let (l, s) = of_bytes(&w, &bytes, 174);
+        if let Ok(tt) = TwoTemplate::from_bytes(&bytes) {
+            assert!(kpf_protocol::two::two_match(&tt, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10).is_err(), "the model: {what}");
+        }
+        refused_at(what, &forced(&w, &bytes, &l, &s, 10 * SC, P10, &r), &w.keys, 2);
+    }
+    // Review S2: forged orders (a statement nobody disputed can write any state under the id) are held to every
+    // range again: a tip below nothing, an ask above 10,000, a keep above 10,000, a margin of nothing, an end past
+    // the times.
+    for (k, v, what) in [(4usize, -1i64, "a tip below nothing"), (5, 10_001, "an ask above 10,000"), (6, 10_001, "a keep above 10,000"), (8, 500_000_000_000, "an end past the times"), (7, -1, "a least below nothing"), (2, 0, "a limit of nothing")] {
+        let lf = live(&w, set_field(&l.s, k, v), 40 * KAS, 176);
+        let sf = live(&w, TwoOrder { margin: 40 * KAS, keep: 10_000, ..s.s }, 40 * KAS, 177);
+        assert!(kpf_protocol::two::two_match(&t, &lf.s, lf.value as i64, &sf.s, sf.value as i64, 10 * SC, P10).is_err(), "the model: {what}");
+        let r = raw(&t, &lf.s, lf.value as i64, &sf.s, sf.value as i64, 10 * SC, P10);
+        refused_at(what, &forced(&w, &tb, &lf, &sf, 10 * SC, P10, &r), &w.keys, 2);
+    }
+}
+
+/// Two orders of one key: no account of two (review C22, 3.2 row 3), by the model and by the script.
+#[test]
+fn two_match_self() {
+    let w = world();
+    let (t, l, s) = pair(&w);
+    let s = live(&w, TwoOrder { owner: xk(&w.a), ..s.s }, s.value as i64, 180);
+    assert!(kpf_protocol::two::two_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, l.s.left, P10).is_err());
+    let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, l.s.left, P10);
+    refused_at("a self-match", &forced(&w, &t.bytes(), &l, &s, l.s.left, P10, &r), &w.keys, 2);
+}
+
+#[test]
+fn two_match_shape() {
+    let w = world();
+    let (t, l, s) = pair(&w);
+    let n = 4 * SC;
+    let (b, m) = matched(&w, &t, &l, &s, n, P10);
+    // Both rest: the account (0), the long's rest (1), the copy (2), the short's rest (3), the change.
+    ok("a part of both", &b, &w.keys);
+    let tb = t.bytes();
+    let longs = live(&w, TwoOrder { way: LONG, ..s.s }, s.value as i64, 190);
+    let r = raw(&t, &l.s, l.value as i64, &longs.s, longs.value as i64, n, P10);
+    refused_at("two longs", &forced(&w, &tb, &l, &longs, n, P10, &r), &w.keys, 2);
+    let r = raw(&t, &s.s, s.value as i64, &l.s, l.value as i64, n, P10);
+    refused_at("the short first", &forced(&w, &tb, &s, &l, n, P10, &r), &w.keys, 2);
+    refused_at("who[2] is not who[1]", &with_arg(&b, 2, 0, who(0, 1, 0)), &w.keys, 2);
+    refused_at("one order twice", &with_arg(&b, 2, 0, who(0, 0, 0)), &w.keys, 2);
+    let third = live(&w, TwoOrder { left: 3 * SC, ..s.s }, s.value as i64, 191);
+    refused_at("a third input under the id", &push_in(&w, &b, &third.s.hash(), w.rid, third.value, 191, 2, 1), &w.keys, 2);
+    refused_at("an output more under the id", &push_out(&b, KAS as u64, hash_spk(&w.lib, &m.account.hash()), Some((0, w.rid))), &w.keys, 2);
+    refused_at("an output fewer under the id", &drop_out(&b, 3), &w.keys, 2);
+    // The two orders under two ids.
+    let mut two_ids = b.clone();
+    let e = two_ids.entries[1].clone();
+    two_ids.entries[1] = UtxoEntry::new(e.amount, e.script_public_key.clone(), e.block_daa_score, false, Some(Hash::from_bytes([0x53; 32])));
+    assert!(run(&two_ids, &w.keys).is_err(), "two ids");
+}
+
+#[test]
+fn two_match_back() {
+    let w = world();
+    let t = tpl();
+    for (extra, paid) in [(5 * KAS, true), (PAY_MIN, true), (PAY_MIN - 1, false), (0, false)] {
+        let l = live(&w, order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, KAS / 10), 20 * KAS + KAS / 10 + extra, 200);
+        let s = live(&w, order(&t, xk(&w.b), SHORT, 10, P10, 20 * KAS, 0), 20 * KAS, 201);
+        let (b, m) = matched(&w, &t, &l, &s, 10 * SC, P10);
+        let sg = ok(&format!("a surplus of {extra}"), &b, &w.keys);
+        if paid {
+            assert_eq!(m.long, TwoRest::Back(extra));
+            assert_eq!((sg.tx.outputs[0].value as i64, &sg.tx.outputs[0].script_public_key), (extra, &p2pk_spk(&xk(&w.a))));
+            refused_at("paid to the sender's key", &set_spk(&b, 0, p2pk_spk(&xk(&w.f))), &w.keys, 2);
+            refused_at("a sompi less", &set_value(&b, 0, (extra - 1) as u64), &w.keys, 2);
+        } else {
+            assert_eq!(m.long, TwoRest::Nothing, "below 0.1 KAS, the sender's");
+            assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &m.account.hash()));
+            let ch = sg.tx.outputs.iter().position(|o| o.script_public_key == p2pk_spk(&xk(&w.f))).expect("the sender's change");
+            assert_eq!(sg.tx.outputs[ch].value as i64, 1_000 * KAS + KAS / 10 + extra - 200_000 - sg.fee as i64);
+        }
+    }
+}
+
+/// A match beside any other object of its id is refused by the match: an account of two (an addition beside), an
+/// order (an off beside), two orders (a second match), an object of 171 bytes (a meeting). Under another id the
+/// match itself is not what refuses.
+#[test]
+fn two_match_beside() {
+    let w = world();
+    let (t, l, s) = pair(&w);
+    let (b, _) = matched(&w, &t, &l, &s, l.s.left, P10);
+    let acct = account(&w);
+    let other = live(&w, TwoOrder { left: 3 * SC, ..s.s }, s.value as i64, 211);
+    let covered = kpf_protocol::thin::Account { t: t.t, legs: vec![t.leg(SC, P10)], a_key: xk(&w.c), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some([0x5d; 32]) };
+    let cases: Vec<(&str, Vec<[u8; 32]>)> = vec![("an addition", vec![acct.s.hash()]), ("an off", vec![other.s.hash()]), ("a second match", vec![other.s.hash(), TwoOrder { left: 2 * SC, ..l.s }.hash()]), ("a meeting", vec![covered.hash()])];
+    for (what, hs) in cases {
+        for (id, same) in [(w.rid, true), (Hash::from_bytes([0x54; 32]), false)] {
+            let mut x = b.clone();
+            for (i, h) in hs.iter().enumerate() {
+                x = push_in(&w, &x, h, id, 30 * KAS as u64, 212 + i as u32, 2, 0);
+            }
+            let sg = x.sign(&w.keys).expect("signed");
+            let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+            assert_eq!(v.input_ok(2), !same, "{what} beside the match, under {} id", if same { "its" } else { "another" });
+            assert!(!v.is_ok(), "{what}: the object beside is named by no script");
+        }
+    }
+}
+
+struct Xs(u64);
+impl Xs {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: i64) -> i64 {
+        (self.next() % n.max(1) as u64) as i64
+    }
+    fn one_in(&mut self, n: u64) -> bool {
+        self.next() % n == 0
+    }
+}
+
+/// 500 random pairs at scales 1, 100 and 10^8: the script takes what the model takes and refuses what it refuses;
+/// each match taken, its account a sompi short, is refused. Of each account: the loss from x to each price promised
+/// is at most its cushion, and a price unit further it is more.
+#[test]
+fn two_match_random() {
+    let w = world();
+    let mut rng = Xs(0x2b7e_1516_28ae_d2a6);
+    let (mut taken, mut refused_n, mut unbuilt) = (0, 0, 0);
+    for i in 0..500 {
+        let scale = [1, 100, SC][i % 3];
+        let pm = [1_000_000, 1_000_000_000, 1_000_000_000_000][rng.below(3) as usize];
+        let t = TwoTemplate { scale, price_max: pm, ..tpl() };
+        let span_l = if rng.one_in(3) { 2_000_000_000 } else { (100 * scale.max(10)).min(2_000_000_000) };
+        let left_l = 1 + rng.below(span_l);
+        let span_s = if rng.one_in(3) { 2_000_000_000 } else { (100 * scale.max(10)).min(2_000_000_000) };
+        let left_s = 1 + rng.below(span_s);
+        let n = if rng.one_in(25) { left_l.min(left_s) + 1 } else if rng.one_in(3) { left_l.min(left_s) } else { 1 + rng.below(left_l.min(left_s)) };
+        let x = 1 + rng.below(pm);
+        let lp = if rng.one_in(20) { x - 1 } else { x + rng.below(pm - x + 1) };
+        let sp = if rng.one_in(20) { x + 1 } else { 1 + rng.below(x) };
+        let wn = if t.leg_ok(n) && x <= pm { worth(n, x, scale) } else { 0 };
+        let (la, sa) = (if rng.one_in(2) { 0 } else { rng.below(3_000) }, if rng.one_in(2) { 0 } else { rng.below(3_000) });
+        let keep = |r: &mut Xs, other: i64| if r.one_in(10) { other.max(500) - 1 } else if r.one_in(2) { 10_000 } else { other.max(500) };
+        let (lk, sk) = (keep(&mut rng, sa), keep(&mut rng, la));
+        // Margins about what the other side asks, sometimes less; never below 1 KAS, so that what is written fits.
+        let need = |ask: i64, left: i64, r: &mut Xs| {
+            let c = cushion(wn, ask, 500) as i128;
+            let m = (c * left as i128 / n.max(1) as i128) * (50 + r.below(200)) as i128 / 100;
+            (m as i64).clamp(KAS, MARGIN_MAX / 4)
+        };
+        let (lm, sm) = (need(sa, left_l, &mut rng), need(la, left_s, &mut rng));
+        let (lt, st) = (rng.below(KAS), rng.below(KAS));
+        let least = |r: &mut Xs, left: i64| if r.one_in(2) { 0 } else { r.below(left) + 1 };
+        let lo = TwoOrder { tpl: t.hash(), owner: xk(&w.a), way: LONG, left: left_l, limit: lp, margin: lm, tip: lt, ask: la, keep: lk, least: least(&mut rng, left_l), end: 0 };
+        let so = TwoOrder { tpl: t.hash(), owner: xk(&w.b), way: SHORT, left: left_s, limit: sp, margin: sm, tip: st, ask: sa, keep: sk, least: least(&mut rng, left_s), end: 0 };
+        let extra = |r: &mut Xs| [0, PAY_MIN - 1, KAS, 5 * KAS][r.below(4) as usize];
+        let (l, s) = (live(&w, lo, lm + lt + extra(&mut rng), 1_000 + 2 * i as u32), live(&w, so, sm + st + extra(&mut rng), 1_001 + 2 * i as u32));
+        let model = kpf_protocol::two::two_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, n, x);
+        if !t.leg_ok(n) || n > left_l.min(left_s) {
+            // (Beyond the leg's bound the worth is not computed here; above a left the shares are not.)
+            assert!(model.is_err());
+            continue;
+        }
+        let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, n, x);
+        let writable = r.account.pot() > 0 && [r.long, r.short].iter().all(|q| !matches!(q, TwoRest::Order(_, v) if *v < 0));
+        if !writable {
+            assert!(model.is_err());
+            continue;
+        }
+        let b = match two_match_as(&w.lib, &t.bytes(), &l, &s, &w.script("KpfTMatch2"), n, x, &r, w.payer(&w.f, &coin(&w, &w.f, 7))) {
+            Ok(b) => b,
+            Err(_) => {
+                unbuilt += 1;
+                continue;
+            }
+        };
+        match (&model, run(&b, &w.keys)) {
+            (Ok(m), Ok(_)) => {
+                assert_eq!(m, &r, "case {i}: the model's match is what the script computes");
+                taken += 1;
+                let ao = (0..b.tx.outputs.len()).find(|k| b.tx.outputs[*k].script_public_key == hash_spk(&w.lib, &m.account.hash())).expect("the account");
+                refused_at(&format!("case {i}: the account a sompi short"), &set_value(&b, ao, b.tx.outputs[ao].value - 1), &w.keys, 2);
+                let a = &m.account;
+                for (c, p, long_side) in [(a.a_cushion, a.a_price, true), (a.b_cushion, a.b_price, false)] {
+                    let d = (p - x).abs();
+                    assert!((n as i128) * (d as i128) <= (c as i128) * (scale as i128), "case {i}: the price promised is one the cushion covers");
+                    let loss = if long_side { worth(n, p, scale) - worth(n, x, scale) } else { worth(n, x, scale) - worth(n, p, scale) };
+                    assert!(loss <= c, "case {i}: a loss of {loss} at the price promised, a cushion of {c}");
+                    let capped = if long_side { p == pm } else { p == 0 };
+                    if !capped {
+                        assert!((n as i128) * (d as i128 + 1) > (c as i128) * (scale as i128), "case {i}: a price unit further passes the cushion");
+                    }
+                }
+            }
+            (Err(_), Err(No::Engine(f, _))) => {
+                assert!(f.contains(&2), "case {i}: refused, but not by the match");
+                refused_n += 1;
+            }
+            (Err(_), Err(No::Builder(_))) | (Ok(_), Err(No::Builder(_))) => unbuilt += 1,
+            (Ok(_), Err(e)) => panic!("case {i}: the model takes it and the script refuses: {e:?}"),
+            (Err(e), Ok(_)) => panic!("case {i}: the model refuses it ({e}) and the script takes it"),
+        }
+    }
+    println!("random pairs: {taken} taken, {refused_n} refused by both, {unbuilt} not built (storage)");
+    assert!(taken >= 100 && refused_n >= 100, "{taken} taken, {refused_n} refused");
+}
+
+/// At the edges: 2,000,000,000 units, a scale of 10^9, x at the market's limit, an ask of 100 %.
+#[test]
+fn two_match_edges() {
+    let w = world();
+    let sc = 1_000_000_000;
+    let n = 2_000_000_000;
+    let pm = MARGIN_MAX / (n / sc + 1);
+    let t = TwoTemplate { scale: sc, price_max: pm, ..tpl() };
+    assert!(t.leg_ok(n) && !t.leg_ok(n + sc));
+    let wn = worth(n, pm, sc);
+    let l = live(&w, TwoOrder { ask: 10_000, keep: 10_000, ..TwoOrder { tpl: t.hash(), owner: xk(&w.a), way: LONG, left: n, limit: pm, margin: wn, tip: 0, ask: 0, keep: 0, least: 0, end: 0 } }, wn, 220);
+    let s = live(&w, TwoOrder { ask: 10_000, keep: 10_000, ..TwoOrder { tpl: t.hash(), owner: xk(&w.b), way: SHORT, left: n, limit: 1, margin: wn, tip: 0, ask: 0, keep: 0, least: 0, end: 0 } }, wn, 221);
+    let (b, m) = matched(&w, &t, &l, &s, n, pm);
+    assert_eq!((m.account.a_cushion, m.account.b_cushion), (wn, wn), "an ask of 100 % is the worth");
+    assert_eq!((m.account.a_price, m.account.b_price), (pm, 0), "covered to the end of the market");
+    ok("at the edges", &b, &w.keys);
+    // One past each edge: the model refuses, and so does the script.
+    let t2 = TwoTemplate { price_max: pm + 1, ..t };
+    let (l2, s2) = (live(&w, TwoOrder { tpl: t2.hash(), limit: pm + 1, ..l.s }, wn, 222), live(&w, TwoOrder { tpl: t2.hash(), ..s.s }, wn, 223));
+    assert!(kpf_protocol::two::two_match(&t2, &l2.s, l2.value as i64, &s2.s, s2.value as i64, n, pm).is_err(), "a leg beyond its bound");
+    let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, n, pm);
+    refused_at("a leg beyond its bound", &forced(&w, &t2.bytes(), &l2, &s2, n, pm, &r), &w.keys, 2);
+    let scale_over = TwoTemplate { scale: sc + 1, price_max: 1_000, ..t };
+    let (l3, s3) = (live(&w, TwoOrder { tpl: scale_over.hash(), limit: 1_000, ..l.s }, wn, 224), live(&w, TwoOrder { tpl: scale_over.hash(), ..s.s }, wn, 225));
+    assert!(kpf_protocol::two::two_match(&scale_over, &l3.s, l3.value as i64, &s3.s, s3.value as i64, n, 1_000).is_err(), "a scale above 10^9");
+    refused_at("a scale above 10^9", &forced(&w, &scale_over.bytes(), &l3, &s3, n, 1_000, &r), &w.keys, 2);
+    // Scale 1, 2,000,000,000 units, x at its limit.
+    let t1 = TwoTemplate { scale: 1, price_max: MARGIN_MAX / (n + 1), ..tpl() };
+    let wn1 = worth(n, t1.price_max, 1);
+    let l1 = live(&w, TwoOrder { tpl: t1.hash(), limit: t1.price_max, margin: wn1, ..l.s }, wn1, 226);
+    let s1 = live(&w, TwoOrder { tpl: t1.hash(), margin: wn1, ..s.s }, wn1, 227);
+    let (b1, _) = matched(&w, &t1, &l1, &s1, n, t1.price_max);
+    ok("scale 1 at its edges", &b1, &w.keys);
+}
+
+// ----------------------------------------------------------------------------------------------- margin added
+
+#[test]
+fn two_add() {
+    let w = world();
+    let acct = account(&w);
+    let s = w.script("KpfTAdd2");
+    // A third key adds to B, then the funder to A at once, then after a lateness again.
+    let (b, next) = tb::two_add(&w.lib, &acct, &s, SIDE_B, KAS, w.payer(&w.c, &coin(&w, &w.c, 20))).expect("an addition");
+    assert_eq!((next.b_margin, next.at_will), (acct.s.b_margin + KAS, 6_000 + 100), "the time: the account's landing and its lateness");
+    let sg = ok("C adds to B", &b, &w.keys);
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value + KAS as u64, &hash_spk(&w.lib, &next.hash())));
+    let a2 = OLive { s: next.clone(), value: acct.value + KAS as u64, id: Some(w.rid), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: 6_600 };
+    let (b2, next2) = tb::two_add(&w.lib, &a2, &s, SIDE_A, NOTE_MIN, w.payer(&w.f, &coin(&w, &w.f, 21))).expect("a second at once");
+    assert_eq!((next2.a_margin, next2.at_will), (next.a_margin + NOTE_MIN, 6_700));
+    let sg2 = ok("a second at once, a note's least", &b2, &w.keys);
+    let a3 = OLive { s: next2.clone(), value: a2.value + NOTE_MIN as u64, id: Some(w.rid), op: TransactionOutpoint { transaction_id: sg2.tx.id(), index: 0 }, daa: 6_650 };
+    assert!(tb::two_add(&w.lib, &a3, &s, SIDE_A, KAS, w.payer(&w.f, &[KeyUtxo { daa: 6_699, ..fund(xk(&w.f), 22) }])).is_err(), "a third before a lateness: no input at or after the time");
+    let after = vec![KeyUtxo { daa: 6_700, ..fund(xk(&w.f), 22) }];
+    let (b3, next3) = tb::two_add(&w.lib, &a3, &s, SIDE_A, KAS, w.payer(&w.f, &after)).expect("a third after a lateness");
+    assert_eq!(next3.at_will, 6_750);
+    ok("a third after a lateness", &b3, &w.keys);
+    let mut early = b3.clone();
+    early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 6_699, false, None);
+    refused_at("f a block early", &early, &w.keys, 1);
+    // What is refused, the output written as the arguments say where they say something.
+    let state = |x: &Two| hash_spk(&w.lib, &x.hash());
+    let forged = |delta: i64, x: &Two| set_spk(&with_arg(&b, 1, 6, iv(delta)), 0, state(x));
+    refused_at("an addition of nothing", &forged(0, &Two { at_will: 6_100, ..acct.s.clone() }), &w.keys, 1);
+    refused_at("a sompi below a note's least", &set_value(&forged(NOTE_MIN - 1, &Two { b_margin: acct.s.b_margin + NOTE_MIN - 1, at_will: 6_100, ..acct.s.clone() }), 0, acct.value + (NOTE_MIN - 1) as u64), &w.keys, 1);
+    ok("a note's least", &set_value(&forged(NOTE_MIN, &Two { b_margin: acct.s.b_margin + NOTE_MIN, at_will: 6_100, ..acct.s.clone() }), 0, acct.value + NOTE_MIN as u64), &w.keys);
+    refused_at("side 3", &with_arg(&b, 1, 5, iv(3)), &w.keys, 1);
+    refused_at("the time a block off", &set_spk(&b, 0, state(&Two { at_will: next.at_will + 1, ..next.clone() })), &w.keys, 1);
+    refused_at("the time a block early", &set_spk(&b, 0, state(&Two { at_will: next.at_will - 1, ..next.clone() })), &w.keys, 1);
+    for x in [Two { a_cushion: next.a_cushion + 1, ..next.clone() }, Two { b_price: next.b_price - 1, ..next.clone() }, Two { a_margin: next.a_margin + 1, ..next.clone() }, Two { count: 2, ..next.clone() }] {
+        refused_at("another number touched", &set_spk(&b, 0, state(&x)), &w.keys, 1);
+    }
+    refused_at("a sompi short", &set_value(&b, 0, acct.value + KAS as u64 - 1), &w.keys, 1);
+    refused_at("an output more under the id", &push_out(&b, KAS as u64, state(&next), Some((0, w.rid))), &w.keys, 1);
+    // Above MARGIN_MAX.
+    let big = OLive { s: Two { a_margin: MARGIN_MAX - KAS, ..acct.s.clone() }, ..acct.clone() };
+    let (bb, nb) = tb::two_add(&w.lib, &big, &s, SIDE_A, NOTE_MIN, w.payer(&w.f, &coin(&w, &w.f, 23))).expect("up to MARGIN_MAX");
+    ok("up to MARGIN_MAX", &bb, &w.keys);
+    assert!(big.s.added(SIDE_A, 2 * KAS, 6_000, 6_500).is_err());
+    let over = Two { a_margin: MARGIN_MAX + KAS, ..nb };
+    refused_at("above MARGIN_MAX", &set_value(&set_spk(&with_arg(&bb, 1, 6, iv(2 * KAS)), 0, state(&over)), 0, big.value + 2 * KAS as u64), &w.keys, 1);
+}
+
+/// What either side is due, at any price, after a third party's addition to either side, is no less than before.
+#[test]
+fn two_add_harmless() {
+    let w = world();
+    let a = account(&w).s;
+    let mut rng = Xs(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..2_000 {
+        let x = 1 + rng.below(3 * P10);
+        let delta = NOTE_MIN + rng.below(50 * KAS);
+        let (da, db) = (a.due_a(x), a.pot() - a.due_a(x));
+        for side in [SIDE_A, SIDE_B] {
+            let n = a.added(side, delta, 6_000, 6_000).expect("added");
+            let (na, nb) = (n.due_a(x), n.pot() - n.due_a(x));
+            assert!(na >= da && nb >= db, "at {x}, {delta} added to side {side}: A {da} -> {na}, B {db} -> {nb}");
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------------- closed by both
+
+#[test]
+fn two_both() {
+    let w = world();
+    let acct = account(&w);
+    let s = w.script("KpfTBoth2");
+    let b = tb::two_both(&w.lib, &acct, &s, 25 * KAS, 15 * KAS, w.payer(&w.f, &coin(&w, &w.f, 30))).expect("a close");
+    let sg = ok("closed by both", &b, &w.keys);
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (25 * KAS as u64, &p2pk_spk(&xk(&w.a))));
+    let last = sg.tx.outputs.len() - 1;
+    assert_eq!((sg.tx.outputs[last].value, &sg.tx.outputs[last].script_public_key), (15 * KAS as u64, &p2pk_spk(&xk(&w.b))));
+    refused_at("A's signature for B's", &with_arg(&b, 1, 6, Arg::Sig(xk(&w.a))), &w.keys, 1);
+    refused_at("a third key's", &with_arg(&b, 1, 5, Arg::Sig(xk(&w.c))), &w.keys, 1);
+    refused_at("one signature missing", &with_arg(&b, 1, 6, bv(&[0u8; 65])), &w.keys, 1);
+    refused_at("not of the whole", &with_arg(&b, 1, 5, bv(&[vec![0x11; 64], vec![0x02]].concat())), &w.keys, 1);
+    refused_at("an output under the id", &push_out(&b, KAS as u64, hash_spk(&w.lib, &acct.s.hash()), Some((0, w.rid))), &w.keys, 1);
+    let second = OLive { s: Two { b_margin: acct.s.b_margin + 1, ..acct.s.clone() }, op: op(305), ..acct.clone() };
+    refused_at("a second input under the id", &push_in(&w, &b, &second.s.hash(), w.rid, second.value, 305, 1, 0), &w.keys, 1);
+    // Any split the two sign, even all to one.
+    ok("all to B", &tb::two_both(&w.lib, &acct, &s, 0, 40 * KAS, w.payer(&w.f, &coin(&w, &w.f, 30))).expect("a close"), &w.keys);
+}
+
+// ----------------------------------------------------------------------------------------------- the whole
+
+fn out_of(sg: &OSigned, i: usize, daa: u64) -> OLive<()> {
+    let o = &sg.tx.outputs[i];
+    OLive { s: (), value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
+}
+fn as_live<T>(o: OLive<()>, s: T) -> OLive<T> {
+    OLive { s, value: o.value, id: o.id, op: o.op, daa: o.daa }
+}
+
+/// Placed, a part matched, added to by a third key, closed by both, the rest ended: what came in as coins went out
+/// as coins, but for the network's fees, 0.002 KAS a use of a copy, and the anchors, which stay.
+#[test]
+fn two_story() {
+    let w = world();
+    let t = tpl();
+    let mut coins_in: u64 = 0;
+    let mut coins_out: u64 = 0;
+    let mut fees: u64 = 0;
+    let mut uses: u64 = 0;
+    let mut book = |sg: &OSigned, used: bool, coins: &[KeyUtxo]| {
+        coins_in += coins.iter().map(|c| c.amount).sum::<u64>();
+        coins_out += sg.tx.outputs.iter().filter(|o| o.covenant.is_none()).map(|o| o.value).sum::<u64>();
+        fees += sg.fee;
+        uses += used as u64;
+    };
+    let rc = vec![fund(xk(&w.f), 40)];
+    let (rg, _) = registry_genesis(&w.lib, 2, KAS as u64, w.payer(&w.f, &rc)).expect("a registry");
+    let rgs = ok("the registry", &rg, &w.keys);
+    book(&rgs, false, &rc);
+    let anchors = registry_anchors(&rgs.tx, &w.lib, 6_100);
+    let anchored: u64 = anchors.iter().map(|a| a.value).sum();
+    // A places a long of 10 units with an end; B a short of 4.
+    let lo = TwoOrder { end: 7_000, ..order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, KAS / 10) };
+    let so = order(&t, xk(&w.b), SHORT, 4, P10, 10 * KAS, KAS / 10);
+    let mut place = w.script("KpfTPlace2");
+    let mut placed = vec![];
+    for (i, (o, who_k)) in [(lo, &w.a), (so, &w.b)].into_iter().enumerate() {
+        let c = vec![fund(xk(who_k), 41 + i as u32)];
+        let sg = ok("a placement", &tb::two_place(&w.lib, &anchors[i], &place, &o, w.payer(who_k, &c)).expect("placed"), &w.keys);
+        book(&sg, true, &c);
+        placed.push(as_live(out_of(&sg, 0, 6_200), o));
+        place = as_live(out_of(&sg, 1, 6_200), place.s);
+    }
+    // F matches 4 units: the long rests, the short is used up.
+    let c = vec![fund(xk(&w.f), 43)];
+    let (mb, m) = tb::two_match(&w.lib, &t, &placed[0], &placed[1], &w.script("KpfTMatch2"), 4 * SC, P10, w.payer(&w.f, &c)).expect("matched");
+    let sg = ok("the match", &mb, &w.keys);
+    book(&sg, true, &c);
+    let TwoRest::Order(rest, _) = m.long else { panic!("the long rests") };
+    let acct = as_live(out_of(&sg, 0, 6_300), m.account.clone());
+    let long_rest = as_live(out_of(&sg, 1, 6_300), rest);
+    assert_eq!((acct.value as i64, long_rest.value as i64), (8 * KAS + 10 * KAS, 20 * KAS + KAS / 10 - 8 * KAS - KAS / 25));
+    // C adds 1 KAS to B's side.
+    let c = vec![fund(xk(&w.c), 44)];
+    let (ab, added) = tb::two_add(&w.lib, &acct, &w.script("KpfTAdd2"), SIDE_B, KAS, w.payer(&w.c, &c)).expect("added");
+    let sg = ok("the addition", &ab, &w.keys);
+    book(&sg, true, &c);
+    let acct = as_live(out_of(&sg, 0, 6_400), added);
+    // A and B close it: 9 KAS to A, 10 to B.
+    let c = vec![fund(xk(&w.f), 45)];
+    let sg = ok("closed by both", &tb::two_both(&w.lib, &acct, &w.script("KpfTBoth2"), 9 * KAS, 10 * KAS, w.payer(&w.f, &c)).expect("closed"), &w.keys);
+    book(&sg, true, &c);
+    // C ends what rests of the long after its end.
+    let c = vec![KeyUtxo { daa: 7_000, ..fund(xk(&w.c), 46) }];
+    let (eb, to_a, k) = tb::two_end(&w.lib, &long_rest, &w.script("KpfTOff2"), w.payer(&w.c, &c)).expect("ended");
+    let sg = ok("the rest ended", &eb, &w.keys);
+    book(&sg, true, &c);
+    assert_eq!(to_a + k, long_rest.value as i64);
+    // Nothing of the users is left under the registry but the anchors, which went on as they were.
+    assert_eq!(coins_in, coins_out + fees + uses * 200_000 + anchored, "coins in are coins out less the fees and 0.002 KAS a copy");
+}
+
+#[test]
+fn two_library() {
+    let w = world();
+    assert_eq!(two_lib_names().len(), 80);
+    assert_eq!(two_lib_check(&w.genesis).expect("the library of 80"), w.lib);
+    assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
+    let funds = vec![fund(xk(&w.f), 50)];
+    let (g, _) = kpf_protocol::thin_build::lib_genesis(1, 10 * KAS as u64, w.payer(&w.f, &funds)).expect("a default library");
+    let names: Vec<&str> = kpf_protocol::thin_build::lib_scripts(&g.tx, 6_000).iter().map(|s| s.s).collect();
+    assert!(TWO.iter().all(|n| !names.contains(n)), "a default library holds none of the five");
+    let sizes = TWO.map(|n| code_of(n).expect("pinned").len());
+    assert_eq!(sizes, [841, 2_996, 1_370, 549, 420], "the compiled sizes");
+    for n in TWO {
+        assert_eq!(kpf_protocol::two_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
+        assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfTCopy asks");
+    }
+    let mut copy = w.script("KpfTCopy");
+    for (i, n) in TWO.iter().enumerate() {
+        let b = two_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w, &w.f, 51 + i as u32))).expect("copies");
+        let sg = ok(&format!("copies of {n}"), &b, &w.keys);
+        let made = two_lib_scripts(&sg.tx, 6_200);
+        assert_eq!(made.iter().filter(|s| s.s == *n).count(), 3, "{n}: the copy and two more");
+        copy = made.into_iter().find(|s| s.s == "KpfTCopy").expect("the copy of KpfTCopy");
+    }
+}
+
+/// Question 6 of the paper: an order paid at its own index (`KpfTOff2`) in one transaction with a payer that pays
+/// at `outputs.length - 1 - 4 j` (`KpfTRest`, a note of the rest of a shard under another id). The places differ:
+/// an order's is below the count of inputs, the other at or above it.
+#[test]
+fn two_paid_beside_a_payer() {
+    use kpf_protocol::reserve::{Rest, Shard, ShardRow, SHARD_CARRIER};
+    let w = world();
+    let sid_obj = Hash::from_bytes([0x73; 32]);
+    let shard = Shard { t: terms(), rows: [ShardRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 5 * KAS, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
+    let sh = OLive { s: shard, value: (shard.held + SHARD_CARRIER) as u64, id: Some(sid_obj), op: op(501), daa: 6_000 };
+    let note = Rest { sid: shard.sid, key: xk(&w.b), amount: KAS };
+    let nl = OLive { s: note, value: NOTE_MIN as u64, id: Some(sid_obj), op: op(502), daa: 6_000 };
+    let (b, _, _) = kpf_protocol::thin_build::rest_apply(&w.lib, &sh, &nl, &w.script("KpfTRest"), w.payer(&w.f, &coin(&w, &w.f, 60))).expect("a note of the rest paid");
+    ok("the payer alone", &b, &w.keys);
+    let (_, l, _) = pair(&w);
+    let mut x = b.clone();
+    let a = x.tx.inputs.len();
+    let kit = kpf_protocol::thin_artifacts::kit();
+    x.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(l.op, vec![], 0, 0));
+    x.entries.push(UtxoEntry::new(l.value, hash_spk(&w.lib, &l.s.hash()), l.daa, false, l.id));
+    x.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfSlot"), redeem: kit.object(&w.lib, &l.s.hash()), entry: "go", args: vec![iv(a as i64 + 1), iv(0)] });
+    x.input_labels.push("order".into());
+    let off = w.script("KpfTOff2");
+    let code = code_of("KpfTOff2").expect("pinned").to_vec();
+    let o = &l.s;
+    let mut args = vec![who(a as i64, a as i64, a as i64), bv(&sm8(0)), iv(kit.object_len() as i64), bv(&o.tpl), bv(&o.owner)];
+    args.extend([o.way, o.left, o.limit, o.margin, o.tip, o.ask, o.keep, o.least, o.end].map(iv));
+    args.push(Arg::Sig(o.owner));
+    x.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(off.op, vec![], 0, 0));
+    x.entries.push(UtxoEntry::new(off.value, kaspa_txscript::pay_to_script_hash_script(&code), off.daa, false, off.id));
+    x.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfTOff2"), redeem: code.clone(), entry: "off", args });
+    x.input_labels.push("KpfTOff2".into());
+    let pay = x.tx.outputs.pop().expect("the note's key, last");
+    let pay_label = x.output_labels.pop().expect("a label");
+    while x.tx.outputs.len() < a {
+        x.tx.outputs.push(TransactionOutput { value: KAS as u64, script_public_key: p2pk_spk(&xk(&w.f)), covenant: None });
+        x.output_labels.push("filler".into());
+    }
+    x.tx.outputs.push(TransactionOutput { value: l.value, script_public_key: p2pk_spk(&xk(&w.a)), covenant: None });
+    x.output_labels.push("the order's owner".into());
+    x.tx.outputs.push(TransactionOutput { value: off.value + 200_000, script_public_key: kaspa_txscript::pay_to_script_hash_script(&code), covenant: Some(CovenantBinding { authorizing_input: a as u16 + 1, covenant_id: Hash::from_bytes(w.lib) }) });
+    x.output_labels.push("KpfTOff2".into());
+    x.tx.outputs.push(pay);
+    x.output_labels.push(pay_label);
+    let sg = ok("an order paid at its own index beside a payer from the end", &x, &w.keys);
+    let m = sg.tx.outputs.len() - 1;
+    assert_eq!((&sg.tx.outputs[a].script_public_key, &sg.tx.outputs[m].script_public_key), (&p2pk_spk(&xk(&w.a)), &p2pk_spk(&xk(&w.b))));
+    assert!(a < sg.tx.inputs.len() && m >= sg.tx.inputs.len());
+}
+
+/// The sizes of the four transactions at the tool's amounts (recorded at the head of this file), and the storage
+/// mass at the scripts' least (hazard 7): a match writing three outputs of a note's least is no transaction a block
+/// takes.
+#[test]
+fn two_sizes() {
+    let w = world();
+    let t = tpl();
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.rid), op: op(601), daa: 6_000 };
+    let lo = order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, KAS / 10);
+    let place = ok("a placement", &tb::two_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &lo, w.payer(&w.a, &coin(&w, &w.a, 61))).expect("placed"), &w.keys);
+    let l = live(&w, lo, lo.margin + lo.tip, 602);
+    let so = order(&t, xk(&w.b), SHORT, 4, P10, 10 * KAS, KAS / 10);
+    let s = live(&w, so, so.margin + so.tip, 603);
+    let (mb, _) = matched(&w, &t, &l, &s, 4 * SC, P10);
+    let mat = ok("a match", &mb, &w.keys);
+    let acct = account(&w);
+    let (ab, _) = tb::two_add(&w.lib, &acct, &w.script("KpfTAdd2"), SIDE_A, KAS, w.payer(&w.f, &coin(&w, &w.f, 62))).expect("added");
+    let add = ok("an addition", &ab, &w.keys);
+    let both = ok("a close", &tb::two_both(&w.lib, &acct, &w.script("KpfTBoth2"), 20 * KAS, 20 * KAS, w.payer(&w.f, &coin(&w, &w.f, 63))).expect("closed"), &w.keys);
+    let sizes = [place.mass.size, mat.mass.size, add.mass.size, both.mass.size];
+    let storage = [place.mass.storage, mat.mass.storage, add.mass.storage, both.mass.storage];
+    println!("sizes (bytes): placement {}, match {}, addition {}, close {}; storage masses {storage:?}", sizes[0], sizes[1], sizes[2], sizes[3]);
+    assert_eq!(sizes, [1_891, 4_483, 1_580, 1_593]);
+    // At the scripts' least: an account and two rests of a note's least each.
+    let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
+    let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);
+    let (l, s) = (live(&w, lo, NOTE_MIN + NOTE_MIN / 2, 604), live(&w, so, NOTE_MIN + NOTE_MIN / 2, 605));
+    let m = kpf_protocol::two::two_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, SC, P10 / 10_000).expect("the model takes it");
+    assert!(matches!((m.long, m.short), (TwoRest::Order(_, a), TwoRest::Order(_, b)) if a == NOTE_MIN && b == NOTE_MIN) && m.account.pot() == NOTE_MIN);
+    let r = tb::two_match(&w.lib, &t, &l, &s, &w.script("KpfTMatch2"), SC, P10 / 10_000, w.payer(&w.f, &coin(&w, &w.f, 64)));
+    let why = r.err().expect("three outputs of a note's least under ids are more storage mass than a block takes").to_string();
+    println!("at the scripts' least: {}", why.chars().take(160).collect::<String>());
+}

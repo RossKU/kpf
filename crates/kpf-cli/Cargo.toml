@@ -27,6 +27,8 @@ tungstenite = { version = "0.24", default-features = false, features = ["handsha
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
+# Accounts of two users, step 1 (docs/DESIGN-BILATERAL-STEP1.md): the `two-*` commands, offline only (review S1).
+two = ["kpf-protocol/two"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -123,3 +125,8 @@ required-features = ["legacy"]
 name = "oracle_cli"
 path = "tests/oracle_cli.rs"
 required-features = ["legacy"]
+
+[[test]]
+name = "two_cli"
+path = "tests/two_cli.rs"
+required-features = ["two"]

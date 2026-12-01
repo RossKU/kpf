@@ -32,7 +32,8 @@ impl Args {
                     Some((n, v)) => (n, Some(v.to_string())),
                     None => (name, None),
                 };
-                if SWITCHES.contains(&name) {
+                // (`--past-end` of `two-match` is a switch in the build with the feature `two` alone.)
+                if SWITCHES.contains(&name) || (cfg!(feature = "two") && name == "past-end") {
                     if inline.is_some() {
                         return Err(format!("--{name} takes no value"));
                     }

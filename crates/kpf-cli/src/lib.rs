@@ -10,6 +10,8 @@ pub mod keys;
 pub mod node;
 pub mod report;
 pub mod tcmds;
+#[cfg(feature = "two")]
+pub mod twocmds;
 mod acmds;
 mod ncmds;
 pub mod xcmds;
@@ -552,6 +554,8 @@ fn shell(first: &[String]) -> Result<(), String> {
 fn run_one(a: &Args) -> Result<(), String> {
     if a.has("help") || a.command.is_empty() || a.command == "help" {
         print!("{HELP}");
+        #[cfg(feature = "two")]
+        print!("{}", twocmds::HELP);
         return Ok(());
     }
     match a.command.as_str() {
@@ -782,6 +786,20 @@ fn run_one(a: &Args) -> Result<(), String> {
         "utxos" => cmds::utxos_cmd(&a),
         "status" => cmds::status_cmd(&a),
         "daa" => cmds::daa_cmd(&a),
+        #[cfg(feature = "two")]
+        "two-lib" => twocmds::lib_cmd(a),
+        #[cfg(feature = "two")]
+        "two-order" => twocmds::order_cmd(a),
+        #[cfg(feature = "two")]
+        "two-match" => twocmds::match_cmd(a),
+        #[cfg(feature = "two")]
+        "two-off" => twocmds::off_cmd(a, true),
+        #[cfg(feature = "two")]
+        "two-end" => twocmds::off_cmd(a, false),
+        #[cfg(feature = "two")]
+        "two-add" => twocmds::add_cmd(a),
+        #[cfg(feature = "two")]
+        "two-close" => twocmds::close_cmd(a),
         other => Err(format!("unknown command `{other}` (try `kpf help`)")),
     }
 }

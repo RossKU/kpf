@@ -28,6 +28,9 @@ thiserror.workspace = true
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = []
+# Accounts of two users, step 1 (docs/DESIGN-BILATERAL-STEP1.md): the modules `two`, `two_artifacts`, `two_build`
+# and their tests, at the engine only. Not in the default build (review S1).
+two = []
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -315,3 +318,8 @@ path = "tests/research_round3.rs"
 [[test]]
 name = "research_round4"
 path = "tests/research_round4.rs"
+
+[[test]]
+name = "two_step1"
+path = "tests/two_step1.rs"
+required-features = ["two"]

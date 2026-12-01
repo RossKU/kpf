@@ -206,7 +206,11 @@ fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
 
 /// The pinned artifact of a contract of the family (its ABI encodes the signature script of an entry).
 pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
-    bases().get(name)
+    let b = bases().get(name);
+    // (With the feature `two`, the five scripts of accounts of two are found here too: `two_artifacts`.)
+    #[cfg(feature = "two")]
+    let b = b.or_else(|| crate::two_artifacts::base(name));
+    b
 }
 
 fn code(a: &SilAbiArtifact) -> Vec<u8> {

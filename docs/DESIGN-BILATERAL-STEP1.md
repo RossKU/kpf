@@ -533,3 +533,30 @@ places (one test with an order paid at its own index beside a payer at `-4*j`); 
 Not checked by the reviewer, and so the builder's to find: sizes, the 244 places of the stack for the match's
 arguments, the storage mass of each transaction's outputs.
 
+## 11. Built at the engine (2 December 2026; read by no reviewer at the engine yet)
+
+Behind the cargo feature `two`: five scripts, pinned under `contracts/artifacts/two/`; `two.rs`, `two_build.rs`,
+`two_artifacts.rs`; the commands `two-*`; 26 tests at the engine (`two_step1.rs`) and one at the command line
+(`two_cli.rs`). The default build is as it was: 859 tests passed and none failed, and with `--features two`
+886 (run by the author after the builder).
+
+| | compiled | its transaction |
+|---|---|---|
+| `KpfTPlace2` | 841 bytes | a placement 1,891 |
+| `KpfTMatch2` | 2,996 | a match 4,483 (one order's rest written) |
+| `KpfTOff2` | 1,370 | |
+| `KpfTAdd2` | 549 | an addition 1,580 |
+| `KpfTBoth2` | 420 | a close 1,593 |
+
+Found while building: the match first asked 245 of the 244 places of a script's stack and was written again
+with no check dropped (there is no place to spare for a check more); a match at the scripts' least (0.2 KAS)
+is refused for storage mass, an account needing 0.41 KAS at the least; a library of the 80 needs 8 KAS a copy.
+A match is 4.5 kB, above what the paper expected.
+
+Not built as the paper said: `aobj.rs` does not know the two kinds (an existing file; the objects of two are
+read by `two.rs`); the builders do not verify at the engine themselves (the tests and the commands do).
+
+**S1, as the founder amended it the same day** ("it may be used on the testnet"): once this is read at the
+engine, the `two-*` commands take `--node` and `--submit` on testnet-10, with a library of the 80 that a build
+with the feature writes. The default library stays the 75. Not the mainnet.
+

@@ -79,6 +79,12 @@ pub mod thin_artifacts;
 pub mod thin_build;
 pub mod thin_read;
 pub mod tx;
+#[cfg(feature = "two")]
+pub mod two;
+#[cfg(feature = "two")]
+pub mod two_artifacts;
+#[cfg(feature = "two")]
+pub mod two_build;
 pub mod verify;
 
 pub use error::{Error, Result};
