@@ -3141,9 +3141,12 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
 - The two venues stood 10.9 apart at the middle and 39.8 at the most: more than two readers of a tick. What a
   reader that one venue did not answer reads is half of that off: the rule where the venues part matters more
   than the clock.
-- To build (the tool and the feed; no script): the feed reads at each tick and writes the tick's number; a
-  statement says a tick's time and that tick's price; whoever watches holds it to its own reading of the same
-  number. What that leaves: a price as old as a tick and a lateness, which a stater chooses to use or not.
+- Built of it (2 December; no script): the feed reads at each tick and writes the tick's number
+  (`tools/feed/xag_kas.py --tick 100 --kpf PATH --node URL`; three ticks on the testnet); the loop holds a
+  statement whose time is a tick's to the feed's reading of that tick, before any reading near in time
+  (`exec-accounts --price-log`; a test). Not built: a statement that says a tick's time and price of itself
+  (its user gives `--t0` and the price). What that leaves: a price as old as a tick and a lateness, which a
+  stater chooses to use or not.
 
 **What an order that rests costs whoever is late** (2 December 2026; the feed's log, 43 hours, every reading a
 start; a measure). An order rests at the price of the moment plus a spread; its maker sees the price as others

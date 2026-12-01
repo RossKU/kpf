@@ -994,6 +994,23 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     *price_log.borrow_mut() = logged(&h, "log-c.jsonl", 80, "12");
     let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "10");
     assert!(out.contains("from the round's: this loop does not apply it") && !out.contains("KEPT"), "{out}");
+    // A reading that says a tick of the chain's clock (docs 15.23: `tools/feed --tick`): a statement of that tick's
+    // time is held to that reading whatever the clock of whoever wrote it said, before any reading near in time.
+    // The leaving is of the time 41,000. The tick 41,000 read 12 and a reading 20 s from it by the clock read 10:
+    // applied. The tick read 10 and the reading near in time 12: not applied, and the loop says by which.
+    let ticked = |h: &H, name: &str, tick_p: &str, near_p: &str| {
+        let f = h.p(name);
+        std::fs::write(&f, format!("{{\"tick\": 41000, \"t\": {}, \"p\": {tick_p}}}
+{{\"t\": {}, \"p\": {near_p}}}
+", ms() - 500_000, ms() - 20_000)).unwrap();
+        f
+    };
+    *price_log.borrow_mut() = ticked(&h, "log-d.jsonl", "12", "10");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "10");
+    assert!(out.contains("KEPT: stated-settle"), "{out}");
+    *price_log.borrow_mut() = ticked(&h, "log-e.jsonl", "10", "12");
+    let (out, _) = round(&mut h, &[&wrong, &shard1], "41200", "12");
+    assert!(out.contains("from the feed's of its tick: this loop does not apply it") && !out.contains("KEPT"), "{out}");
     price_log.borrow_mut().clear();
     what.set("settle,late,liq,lapse,dismiss");
     // A dispute of the entry (its time is 33,150, and 33,300 the last time to dispute it). One that landed by then

@@ -474,6 +474,17 @@ fn shard_as_in(dir: &str, given: &str, known: Option<[u8; 32]>) -> String {
 /// time; held to the price of now, a right one is disputed wherever the price moved since, and the bond lost: with
 /// the log the loop holds it to the feed's reading of that time. A file that is not read is said and holds nothing.
 fn price_log(f: &str) -> Vec<(i64, i64)> {
+    price_rows(f).into_iter().map(|(t, p, _)| (t, p)).collect()
+}
+
+/// The readings of the feed's log that say a tick of the chain's clock (`"tick": DAA`, as `tools/feed --tick`
+/// writes them: docs 15.23): the price of each tick. A statement whose time is a tick's is held to the reading of
+/// that tick and of no other time: two readers of one tick differ by when it reached them and by nothing else.
+fn price_ticks(f: &str) -> std::collections::HashMap<i64, i64> {
+    price_rows(f).into_iter().filter_map(|(_, p, tick)| tick.map(|k| (k, p))).collect()
+}
+
+fn price_rows(f: &str) -> Vec<(i64, i64, Option<i64>)> {
     let Ok(text) = std::fs::read_to_string(f) else {
         println!("keep: --price-log {f} is not read: a statement is held to the round's price");
         return vec![];
@@ -490,7 +501,7 @@ fn price_log(f: &str) -> Vec<(i64, i64)> {
             };
             let mut pa = Args::default();
             pa.set("price", &ps);
-            price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (t, p))
+            price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (t, p, v.get("tick").and_then(Value::as_i64)))
         })
         .collect()
 }
@@ -572,6 +583,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     // (The clock's time of the chain's `now`: a statement's own time is so many DAA before it, ten a second.)
     let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
     let log = a.get("price-log").map(price_log).unwrap_or_default();
+    let ticks = a.get("price-log").map(price_ticks).unwrap_or_default();
     let log_gap = int_or(a, "price-log-gap", 20)?;
     let mut files: Vec<(String, ALoaded)> = aload_dir(dir, &mut node, net)?.into_iter().filter(|(_, l)| under(ident, l)).collect();
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"]);
@@ -644,8 +656,10 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 // (Held to the feed's reading of the statement's own time, where the log has one within
                 // `--price-log-gap` seconds of it; to the round's price where it has none.)
                 let at_ms = wall - (now - st.t0) * 100;
-                let logged = log.iter().min_by_key(|(t, _)| (t - at_ms).abs()).filter(|(t, _)| (t - at_ms).abs() <= log_gap * 1000).map(|x| x.1);
-                let whose = if logged.is_some() { "the feed's of its time" } else { "the round's" };
+                // (A statement of a tick's time: the feed's reading of that tick, where the log has it.)
+                let ticked = ticks.get(&st.t0).copied();
+                let logged = ticked.or_else(|| log.iter().min_by_key(|(t, _)| (t - at_ms).abs()).filter(|(t, _)| (t - at_ms).abs() <= log_gap * 1000).map(|x| x.1));
+                let whose = if ticked.is_some() { "the feed's of its tick" } else if logged.is_some() { "the feed's of its time" } else { "the round's" };
                 let off = match (&m, logged.or(p_now.as_ref().map(|x| x.1))) {
                     (Some(m), Some(p)) if watch => off_price(on, said, &m.id(), p, watch_bps),
                     _ => None,
