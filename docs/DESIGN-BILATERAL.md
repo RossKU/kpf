@@ -255,7 +255,7 @@ What it says:
 Nothing of this section is decided. The founder's word of the day: it is research still; several things are
 to be thought through.
 
-## 9. The second round: the root answer is not a third shape (2 December 2026; models; read by no reviewer)
+## 9. The second round: the root answer is not a third shape (2 December 2026; models; read once: **much of it does not stand as written, 9.8**)
 
 The five questions of section 8 were gone into by models. What came out is that a box a user is not needed for
 what it was asked for.
@@ -342,4 +342,50 @@ account whose loser stands below nothing. Not modelled again here.
   position it believes closed.
 - The cover's premium, the rate a shard is asked on covers, a jump in every market at once.
 - No script, no node. The models are of one market, one unit a line, margins at one rate.
+
+**9.8 The second review: what does not stand** (one reviewer, on paper, with a copy of the models of its own
+that gives the same 91 % and 97 %; findings C1 to C11). Its verdict: no; "pairs made few in place of a box"
+holds on the coins only. Said as it is:
+
+- **C1 (high): 9.1's "less left unpaid" was the measure's doing.** An account a pair and a box were counted a
+  line at a time (a user long with one and short with another counted short on the one line while whole on
+  the two); made few and the hub were counted a user at a time. By one measure, a user at a time
+  (`short_of_users`; now the model's, and asserted): an account a pair as entered, made few, and a box a user
+  with nothing asked on the gross leave **the same** unpaid, to the unit: what the users that lost did not hold
+  (1.64 % at a jump of 10 %, 5.25 % at 20 %, for users that trade both ways; 4.50 % and 14.50 % for users of
+  one way). So section 8's "counting together is itself what protects" is withdrawn. What making few gives is
+  coins: 11.0 % asked becomes 4.0 %. What a box changes is who is short.
+- **C2 (high): going out of the middle as modelled drops refusals the position family's `novated` has**: the
+  one between may be left owing coins in a transaction nobody signs (in the model 29 of the moves, 49 after a
+  mark); the tip of whoever sends; one market and the same terms; the asks the new account carries.
+- **C3 (medium): "the pot no smaller" is of a side's due at a price only.** Not of: an end with no price (a
+  side's margin back: the one whose entry moved gets less by the difference); a cover counted from a price;
+  who one is put to face (a signature it needs, a dispute at every statement); the one between, which loses
+  that it could lose no more than it put in.
+- **C4 (high): 9.3's 97 % is the model's assumption.** Its mark has the loser bring its loss in again. The
+  mark that exists (`marked`) asks nothing brought in; with that, about 90 % goes, less than as entered.
+  Nothing forces a side to add coins; one that does not is stepped, which ends the other's line as well.
+- **C5 (critical): two hours do not hold a verdict.** A judge's round is twelve hours (`JudgeParams`: 432,000
+  DAA) after a contest that may take one. A payment that matures at 24 epochs is paid before any price can be
+  judged false: 9.4's row "lies, charged in time: nothing" cannot happen as written. **15.29 has the same
+  error** (its lie of 24 epochs): corrected there.
+- **C6, C7, C8 (high, high, medium): 9.4 as it would be built, and what its table leaves out.** Nothing records
+  which signed price answered a statement, and what settles a charge spends it (no lasting word that a price
+  was false). Left out: the liar disputes a TRUE statement and a lying quorum upholds the dispute (the honest
+  one loses its bond and its act is undone; nothing waited); the quorum stays silent (the point lapses, both
+  bonds return, every step of a colluding loser is held off for nothing); what follows a lie before it is void
+  (a false take cuts a margin now, a true step follows and is paid). And every honest gain is held thirteen
+  hours for one bond.
+- **C9 (medium): 9.6 says more than is had.** Unmet: the first row but for one market and accounts of one
+  leg; a hand-over of a two-party account (no script); "one price" where every statement says its own within
+  the tolerance; a gain usable only by the loser's signature or a period; a step ends the winner's line.
+
+**What stands of this section**: the coins (9.1's first two rows); the algebra of 9.2 for a side's due; that a
+failing is passed on in a box and not in an account a pair; 9.5.
+
+**The three questions for the next round** (the reviewer's): (1) with the refusals of `novated` and no coins
+brought in, how much goes out of the middle, and who is to force a side to add; (2) how long a payment waits
+and what lasting object says "judged false", or whether 15.29's bucket stays (at the judge's round as it is:
+see there); (3) what protects an honest side where the liar disputes, where the quorum is silent, where a step
+follows a lie; and whether a step hands the leg to whoever steps instead of ending the winner's line.
 

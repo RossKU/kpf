@@ -44,11 +44,23 @@ struct Out {
 /// Shape A. A side's margin is the rate of its line's worth; a line pays what its loser's margin holds.
 fn pairs(n: usize, lines: &[Line], rate: f64, jump: f64) -> Out {
     let worth: f64 = lines.iter().map(|l| l.units).sum();
-    let mut short_of = vec![0.0; n];
+    let (net, gross) = books(n, lines);
+    // What a user ends with: its margins, and on every line what the loser's margin of that line holds.
+    let mut ends: Vec<f64> = gross.iter().map(|g| rate * g).collect();
     for l in lines {
-        short_of[l.long] += l.units * (jump - rate).max(0.0);
+        let pays = l.units * jump.min(rate);
+        ends[l.long] += pays;
+        ends[l.short] -= pays;
     }
-    Out { coins: 2.0 * rate * worth / worth, unpaid: short_of.iter().sum::<f64>() / worth, hit: short_of.iter().filter(|x| **x > 1e-9).count(), passed_on: 0 }
+    let short_of = short_of_users(n, &net, &gross.iter().map(|g| rate * g).collect::<Vec<_>>(), &ends, jump);
+    Out { coins: 2.0 * rate * worth / worth, unpaid: short_of.iter().sum::<f64>() / worth, hit: short_of.iter().filter(|x| **x > 1e-9).count(), passed_on: (0..n).filter(|u| short_of[*u] > 1e-9 && net[*u] <= 1e-9).count() }
+}
+
+/// What each user is short of: what it is due on all its lines together (its margin and what its units come to at
+/// the jump; nothing where that is below nothing) less what it ends with. The one measure of every shape (the
+/// second review's C1: a line's shortfall counted a line at a time counts a user that is whole as short).
+fn short_of_users(n: usize, net: &[f64], margin: &[f64], ends: &[f64], jump: f64) -> Vec<f64> {
+    (0..n).map(|u| ((margin[u] + net[u] * jump).max(0.0) - ends[u]).max(0.0)).collect()
 }
 
 /// Shape A after the positions are made few (section 6's rules, the entries one price as just after a mark): no
@@ -123,11 +135,9 @@ fn boxes(n: usize, lines: &[Line], rate: f64, gross: f64, jump: f64) -> Out {
     let ends: Vec<f64> = (0..n).map(|u| margin[u] + got[u] - pays[u]).collect();
     assert!(ends.iter().all(|x| *x > -1e-9), "no box ends below nothing");
     assert!((ends.iter().sum::<f64>() - margin.iter().sum::<f64>()).abs() < 1e-6, "what is paid is paid between the boxes");
-    // What a user is due and did not get: of its lines as the long.
-    let due: Vec<f64> = (0..n).map(|u| lines.iter().filter(|l| l.long == u).map(|l| l.units * jump).sum()).collect();
-    let short_of: Vec<f64> = (0..n).map(|u| due[u] - got[u]).collect();
-    // A box that could have paid all it owes out of what it held and was due, and yet did not: another's failing.
-    let passed_on = (0..n).filter(|u| pays[*u] < owes[*u] - 1e-9 && margin[*u] + due[*u] >= owes[*u] - 1e-9).count();
+    let short_of = short_of_users(n, &net, &margin, &ends, jump);
+    // A user whose units come to nothing or to a loss, and that is short all the same: another's failing.
+    let passed_on = (0..n).filter(|u| short_of[*u] > 1e-9 && net[*u] <= 1e-9).count();
     Out { coins: margin.iter().sum::<f64>() / worth, unpaid: short_of.iter().sum::<f64>() / worth, hit: short_of.iter().filter(|x| **x > 1e-9).count(), passed_on }
 }
 
@@ -159,9 +169,11 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
             let c0 = boxes(n, &lines, rate, 0.0, jump);
             let c1 = boxes(n, &lines, rate, gross_rate, jump);
             let d = pairs_made_few(n, &lines, rate, jump);
-            // Made few, an account a pair asks what a box a user asks (nothing on the gross), leaves no more
-            // unpaid than it, and passes no failing on.
-            assert!((d.coins - c0.coins).abs() < 1e-9 && d.unpaid <= c0.unpaid + 1e-9 && d.passed_on == 0);
+            // By the one measure: an account a pair as entered, made few, and a box a user (nothing on the
+            // gross) leave the same in all unpaid, what the users that lost did not hold. They differ in the coins
+            // asked and in WHO is short: a box has users short whose own units lost nothing.
+            assert!((d.coins - c0.coins).abs() < 1e-9 && d.passed_on == 0 && a.passed_on == 0);
+            assert!((a.unpaid - d.unpaid).abs() < 1e-9 && (c0.unpaid - d.unpaid).abs() < 1e-9, "{} {} {}", a.unpaid, c0.unpaid, d.unpaid);
             for (i, o) in [&a, &b, &c0, &c1, &d].iter().enumerate() {
                 sum[i].0 += o.coins;
                 sum[i].1 += o.unpaid;
@@ -178,6 +190,7 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
             if jump <= rate {
                 assert!(a.unpaid < 1e-9 && c0.unpaid < 1e-9);
             }
+            let _ = &c1;
         }
         let w = worlds as f64;
         for (name, s) in ["an account a pair", "a hub (a shard)", "a box a user, nothing asked on the gross", "a box a user, 1.75 % on the gross", "an account a pair, the positions made few"].iter().zip(&sum) {

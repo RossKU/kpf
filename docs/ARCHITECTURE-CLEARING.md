@@ -3715,6 +3715,16 @@ carries about fourteen times its quorum's stake in legs. A cap on the open inter
 60 %. The stake is of the flow: what a committee sells is a bucket, which is also what its seats could be paid
 for (a fee by the bucket; `DESIGN-COMMITTEE.md` has no income that grows with what a committee carries).
 
+**Corrected, 2 December 2026: a lie lasts thirteen hours and not two, and the stake is about a fifth of the
+gross.** The 24 epochs above were a charge's hour and "judged": a judge's round is twelve hours (`JudgeParams`,
+432,000 DAA; found by the reviewer of `DESIGN-BILATERAL.md` 9). With 156 epochs, on the feed's own path a
+shard paid up to 15.7 % of its gross in the worst thirteen hours, and the buckets that let that through
+without a wait (8 % at once and 0.07 % an epoch) let a lie take 19.7 % of the gross (3 % and 0.1 %, a payment
+waiting in 0.1 % of the epochs: 18.6 %). **So a quorum's stake of about 20 % of the gross, not 7 %**, and a
+committee carries five times its quorum's stake, not fourteen. The stake is as long as the judge's round: a
+round of an hour would give the numbers first written. The table, the model's `LASTS` and the pages that show
+this (the "committee's buckets" page) say two hours; they are to be read with this.
+
 **Those who did not lie made whole (the third part; on paper and in the model).** After a false price is
 judged its signers' stake is a pot. A transaction that used the false tick is cited, and the quorum that sits
 after the slash signs the price of that time on demand, as it signs any price: the difference is what the
