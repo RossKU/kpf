@@ -389,7 +389,7 @@ and what lasting object says "judged false", or whether 15.29's bucket stays (at
 see there); (3) what protects an honest side where the liar disputes, where the quorum is silent, where a step
 follows a lie; and whether a step hands the leg to whoever steps instead of ending the winner's line.
 
-## 10. The third round: the three questions (2 December 2026; models in `research_round3.rs`; read by no reviewer)
+## 10. The third round: the three questions (2 December 2026; models in `research_round3.rs`; read once: **only 10.2 stands, and for an account of one futures leg: 10.5**)
 
 **10.1 How much goes out of the middle, with the refusals and the mark that exists.** `novated`'s refusals
 are in the rule now: neither that stays is worse (9.2), the one that stays short keeps a margin above nothing,
@@ -451,4 +451,89 @@ thirteen hours of a disputed winner.
 
 **Still not known after this round**: a silence (10.3); the cover as 9.5 leaves it and as 10.2 would use it;
 several legs; an account that carries a statement (M1); who pays for a hand-over's sending; no script, no node.
+
+**10.5 The third review** (one reviewer, with copies of the models of its own; D1 to D14). Only 10.2 can
+stand, for an account of one futures leg. Said as it is:
+
+- **10.1 does not stand** (D1 to D4). The model did not use `novated`'s rule but 9.2's (the pot no smaller);
+  `novated` holds a stayer to what it ASKED of the other side, and how much goes is decided by that ask. Nine
+  lines in ten of the model had a side below its maintenance at the last price and would have been stepped, not
+  made few. The text had the direction wrong (a pair goes where the one between sold LOWER than it bought back;
+  one that gained cannot leave under the pot rule). "About 4.7 %" was computed by no model. Counted again in
+  section 11.
+- **10.2 stands for one leg** (D5 to D7). In an account of several legs on one margin a leg handed on splits
+  the winner's margin in two accounts, each counted alone. Whoever steps gains the fee and the band of the
+  stated price besides (it will state at the band's edge), must bring the rate of the worth and carry the side
+  (in a jump, steps are held by what steppers have free), and a cover that pays less a band and a deductible
+  leaves it short. Whether today's step, which ends the line, stays beside it is not decided.
+- **10.3 does not stand** (D8 to D11, the first critical). Thirteen hours is the EARLIEST verdict: every change
+  of the lead in a judge's dispute begins its round again, a stake that is charged "waits for its verdict
+  however long the dispute runs", and whoever lied answers a contest with a larger stake: a payment held a
+  time, any time, is paid before the verdict. Nine late charges hold a slash off. Only coins paid out can be
+  held: a take moves margins, a step hands a side on, and what follows a lie in those thirteen hours is not
+  undone by a void. Cases the table left out: a loser that restates for nothing where the quorum is silent and
+  is never stepped (M1 again); any watcher holding any true gain thirteen hours for one bond; lies within the
+  committee's own tolerance and a statement's, which are never charged; a lying quorum between two honest
+  sides. The test asserts its own table and models no mechanism.
+- **10.4 and 15.29's correction** (D12): "a fifth of the gross" is of one judge's round and of the worst
+  thirteen hours of one path of forty; a lie that lasts longer takes a refill an epoch more; "the wait asks no
+  stake" left out the judge's stake a contest asks.
+- **`research_cover.rs`** (D13): its numbers are the jump law's (thinning as the square and not the cube: ten
+  times the premium at 18 times); "one jump a week" is a guess; a step waits its lateness and its dispute
+  period, which at a hundred times is what a cover pays; its second test asserted nothing. Corrected in the
+  model: the law is a parameter and both are printed; the empty test is gone.
+
+## 11. Where the research stands (2 December 2026, after three reviews)
+
+**11.1 How much goes out of the middle, counted as asked** (`research_round4.rs`: among the lines alive, by
+the rule, by what a side asks of the other, for users of many lines and of few):
+
+| | the pot rule (9.2) | `novated`'s rule, a side asking its own margin | asking the maintenance | asking nothing |
+|---|---|---|---|---|
+| 10 users, 150 lines, every line | 91 % | 1 % | 96 % | 99 % |
+| the same, the lines alive | 67 % | 1 % | 95 % | 98 % |
+| 40 users, 120 lines, every line | 77 % | none | 88 % | 98 % |
+| the same, the lines alive | 57 % | none | 94 % | 100 % |
+
+**It is what a side asks.** An order that asks of the other side the margin it brings itself (the tool's
+default for the position family) lets nothing be made few; one that asks the maintenance lets nine in ten go.
+So the coins of section 9.1 (11.0 % as entered against 4.0 % made few) are had only where orders ask the
+maintenance, and that is a choice of the form: whoever stays is then promised a counterparty at its
+maintenance and no more, and the fifth of a percent between a margin at entry and the maintenance is what it
+gives for it.
+
+**11.2 What is settled, on paper and in models** (nothing is built):
+- Where a user's coins are kept decides who is short at a jump and how many coins are asked, not how much is
+  unpaid in all (9.8, C1): an account a pair, made few, and a box a user leave the same unpaid.
+- A box a user passes a failing on and reads a price at every change of a line: not pursued (9.1).
+- Positions are made few where sides ask the maintenance (11.1); the rule is `novated`'s.
+- A side is replaced by a hand-over, the key alone changing (the first review's B5).
+- A step may hand the loser's side on in an account of one futures leg (10.2).
+- A cover's payment is of the price's move and of nothing its two users choose, once it is taken at a
+  committee price with both sides at their maintenance (9.5); what it costs is an assumption about jumps.
+- The requirement on covers is on both ways together (B3).
+- The measures of the day (ARCHITECTURE-CLEARING 15.23): two readers of one tick; what an order that rests
+  costs whoever is late; how many accounts are stepped a second; a jump in every market at once.
+
+**11.3 What is not closed, and is not closed by this form.**
+- **A quorum that lies or is silent.** No hold of a payment outlasts a judge's dispute (D8), state that moved
+  is not undone (D9), and a silence is charged with nothing. For an account of two this is
+  `DESIGN-COMMITTEE.md` 7 as it was written: "a quorum that lies takes every pair of its markets". 15.29's
+  bucket bounds what leaves a shard a round of the judge at a fifth of the gross at stake, and a longer lie
+  takes more. What the project names as where this ends is a price the miners carry (the goal beyond the
+  committee); nothing here replaces that.
+- **One risk number across counterparties and markets** (B7, C9): had within an account, and for one market
+  by making few; not otherwise.
+- **An account that carries a statement** (M1) for accounts of two: a step over a statement of the side
+  stepped, or the account's time as a covered account has it.
+- **Several legs**: a hand-over, a step handed on and going out of the middle are of one leg.
+- **Users of one way**: nothing is made few; a jump is paid by capital in the middle or by nobody.
+
+**11.4 For the founder to decide** (each changes what is built first):
+1. Whether an order asks the maintenance of the other side (positions made few, 11.1) or its own margin (a
+   counterparty as well margined as oneself, and nothing made few).
+2. Whether the goal's first row is amended to "within an account, and a market at a time by making few".
+3. Whether a step that ends the line stays beside one that hands the side on.
+4. Whether the committee's limit (11.3, first) is accepted for accounts of two as it is for the rest, with the
+   judge's round as it is, or the judge's round is shortened.
 

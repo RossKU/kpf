@@ -25,15 +25,15 @@ impl Rng {
     }
 }
 
-/// What a cover pays at one jump, at the mean over 200,000 jumps of 1 % and more (sizes thinning as the third
-/// power), of the account's worth. The loser holds, at the jump, between `left` and `margin` of the worth (it is
+/// What a cover pays at one jump, at the mean over 200,000 jumps of 1 % and more (sizes thinning as the power
+/// `power`: 3 is twice the size an eighth as often, 2 a quarter as often), of the account's worth. The loser holds, at the jump, between `left` and `margin` of the worth (it is
 /// stepped at `left`); `band` is not paid; `cap` and `deductible` are the cover's.
-fn pays(seed: u64, margin: f64, left: f64, band: f64, deductible: f64, cap: f64) -> (f64, f64) {
+fn pays(seed: u64, power: f64, margin: f64, left: f64, band: f64, deductible: f64, cap: f64) -> (f64, f64) {
     let mut g = Rng(seed);
     let (mut sum, mut paid_in) = (0.0, 0u32);
     let n = 200_000;
     for _ in 0..n {
-        let jump = 0.01 / g.unit().powf(1.0 / 3.0);
+        let jump = 0.01 / g.unit().powf(1.0 / power);
         let holds = left + (margin - left) * g.unit();
         let short = (jump - holds - band - deductible).max(0.0);
         let p = short.min(cap);
@@ -53,7 +53,7 @@ fn what_a_cover_pays_a_jump_by_terms_and_cap() {
     for (name, margin, left, band) in terms {
         let mut last = 0.0;
         for cap in [0.01, 0.02, 0.05, 0.10, 1.0] {
-            let (mean, share) = pays(7, margin, left, band, 0.0, cap);
+            let (mean, share) = pays(7, 3.0, margin, left, band, 0.0, cap);
             println!(
                 "{name}; a cover capped at {} of the worth: pays {:.3} % of the worth a jump of 1 % and more at the mean, something in {:.1} % of such jumps; with one such jump a week, {:.2} % of the worth a month",
                 if cap >= 1.0 { "all".to_string() } else { format!("{:.0} %", cap * 100.0) },
@@ -65,34 +65,15 @@ fn what_a_cover_pays_a_jump_by_terms_and_cap() {
             last = mean;
         }
         // A deductible of 1 % of the worth: what the whole cover pays then.
-        let (with, _) = pays(7, margin, left, band, 0.01, 1.0);
+        let (with, _) = pays(7, 3.0, margin, left, band, 0.01, 1.0);
+        // (The third review's D13: the numbers are the law's. Thinning as the square, the whole cover.)
+        let (square, _) = pays(7, 2.0, margin, left, band, 0.0, 1.0);
+        println!("{name}; whole, jumps thinning as the square: {:.3} % a jump, {:.2} % a month at one a week", square * 100.0, square * 100.0 * 4.3);
+        assert!(square >= last);
         println!("{name}; whole, with a deductible of 1 % of the worth: {:.3} % a jump", with * 100.0);
         assert!(with <= last);
     }
-    // Nothing its users choose makes it pay: a jump within what the loser holds and the band pays nothing.
-    let mut g = Rng(9);
-    for _ in 0..10_000 {
-        let (margin, band) = (0.005 + 0.1 * g.unit(), 0.01 * g.unit());
-        let jump = (margin + band) * g.unit();
-        assert_eq!((jump - margin - band).max(0.0), 0.0);
-    }
 }
 
-/// What a shard holds for the covers it wrote (the first review's B3): two jumps of a season, one each way, pay
-/// the covers of both ways. A requirement on the larger of the two ways' caps leaves the second way short; on
-/// their sum it does not.
-#[test]
-fn a_shards_requirement_is_on_the_covers_of_both_ways_together() {
-    let mut g = Rng(21);
-    let (mut short_max, mut short_sum) = (0u32, 0u32);
-    for _ in 0..2_000 {
-        let long_caps = 100.0 + 900.0 * g.unit();
-        let short_caps = 100.0 + 900.0 * g.unit();
-        // A jump up pays the covers of the long way whole, then a jump down those of the short way.
-        let owed = long_caps + short_caps;
-        short_max += (long_caps.max(short_caps) < owed) as u32;
-        short_sum += (long_caps + short_caps < owed) as u32;
-    }
-    println!("of 2,000 seasons with a jump each way: a requirement on the larger way's caps is short in {short_max}, on the sum in {short_sum}");
-    assert!(short_max == 2_000 && short_sum == 0);
-}
+// (What a shard holds for the covers it wrote is on the covers of both ways together: a season with a jump each way
+// pays both. The first review's B3; no model is needed to say that a sum is more than its larger part.)
