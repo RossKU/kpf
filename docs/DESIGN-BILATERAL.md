@@ -506,8 +506,27 @@ one unit, margins at one rate, no account under a statement.
   `a` of the other side was promised that its counterparty is not bust below its entry and `a`; a short, not
   above its entry less `a`. Going out of the middle keeps both prices: the one whose entry is struck again
   carries its ask at the same price (its ask moves by the entries' difference), and is worth at every price
-  what it was. Asserted at every move of the model. With it a side asking its own margin lets 98 %, 85 %, 91 %
-  and 68 % go (the four rows). Not read by a reviewer yet.
+  what it was. Asserted at every move of the model. With it a side asking its own margin lets 97 %, 85 %, 91 %
+  and 68 % go (the four rows; an ask below nothing counted as none).
+- **Read by a reviewer** (the sixth review, of this rule alone; a search of its own over 9,600 moves): for
+  moves alone it holds: each that stays keeps the price it was promised and its straight worth, and the most
+  it is paid is no less than its ask promised (below what it HAD where the one between posted more than was
+  asked). Under the frozen `novated`, `replaced` and `left`, which carry an ask unchanged while an entry
+  moves, the promised prices drift and were broken in its search (a defect of the frozen family, recorded
+  here). **Its conditions**, without which it is not a property of the account:
+  - an ask below nothing asks nothing (in the model now);
+  - **every operation that moves an entry carries the asks the same way**: a take and a mark move entries and
+    leave asks as they were, and their floors read the ask as a cushion at the take's own price. The two
+    readings agree at the entry only. Either a take's floor reads the price (a winner's gain below its
+    counterparty's promise is then not usable: against the goal's fourth row), or an account carries two
+    numbers a side, the cushion for takes and the price for moves. **The founder's, with decision 1.**
+  - every end has a price (F41: where an account ends with none, a side gets its margin as struck again, and
+    one that leaves with a key of its own on the other side keeps the difference);
+  - the one between takes the straight worth of its two lines: where one of them is past its pot it takes
+    less than they were worth to it, and anyone may send the move (it loses that it could lose no more than it
+    put in);
+  - not covered: the sender's tip, one terms and committee, sizes that differ, an account under a statement,
+    covers counted from an entry, the two that stay being one user, several legs.
 - "Alive" is cut at the maintenance (5 %). Cut where a step is due (4.5 %): the pot rule 79 % and 63 %, asking
   the maintenance 94 % and 86 %, its own margin with the difference either way 86 % and 70 %. The rows of the
   lines alive rest on a few hundred units of sixty books. The tip of whoever sends is not in this model, and
@@ -591,7 +610,7 @@ the difference either way is read by a reviewer; it moves the side of "its own m
 
 | | The choice | One way costs | The other costs |
 |---|---|---|---|
-| 1 | How much less than the margin it brings an order asks of the other side | asking the maintenance: the most a stayer is paid is 0.5 % of the worth lower, another counterparty without signing; nine in ten made few, about 4 % of the lines' worth in coins where all go | asking its own margin: 11 % in coins and 1 % made few under `novated` as written (61 % to 86 % of the lines alive under a rule not yet reviewed, its coins computed by no model); a cover saves nothing against asking more margin (B13) |
+| 1 | How much less than the margin it brings an order asks of the other side; and what an ask is: a price kept through every move (a take's floor reads it), or a cushion at each take's price beside it (two numbers a side) | asking the maintenance: the most a stayer is paid is 0.5 % of the worth lower, another counterparty without signing; nine in ten made few, about 4 % of the lines' worth in coins where all go | asking its own margin: 11 % in coins and 1 % made few under `novated` as written (61 % to 86 % of the lines alive under a rule not yet reviewed, its coins computed by no model); a cover saves nothing against asking more margin (B13) |
 | 2 | Whether the goal's first row is amended to "within an account, and a market at a time by making few" (and its third and fourth rows as 11.3 says them) | amended: no netting across counterparties and markets; a jump past a loser's margin unpaid (1.64 % of the worth at a jump of 10 %, made few, where a hub leaves nothing: C1) | kept: a pool (a not-goal), a hub (13.7 % in coins), or a box (a failing passed on) |
 | 3 | Whether a step that ends the line stays beside one that hands the side on | kept: the winner's line ends, no stepper's capital is asked | handed on only (an account of one futures leg: 10.5): steppers with capital in a jump, the band theirs; past the loser's margin the line ends as today anyway |
 | 4 | Whether accounts of two are built with a lying quorum unbounded in them (shards have 15.29's bucket) | built: a lying quorum takes every pair it faces; a silence holds acts off for as long as it is kept (the price over thirteen hours: 0.94 % at the middle of the log's windows and 4.35 % at the most; three windows that do not overlap); for shards, a quorum's stake of about a fifth of the gross under them, for one judge's round | not built: nothing on paper replaces the committee, and there is no account of two |

@@ -68,7 +68,8 @@ fn out(l1: &Line, l2: &Line, rule: Rule) -> Option<Line> {
         Rule::Asks => l1.m_long >= l2.ask_short + diff.max(0) && m_b >= l1.ask_long,
         Rule::Credit | Rule::Rebased => l1.m_long >= l2.ask_short + diff && m_b >= l1.ask_long,
     };
-    let ask_short = if rule == Rule::Rebased { l2.ask_short + diff } else { l2.ask_short };
+    // (An ask below nothing asks nothing: the review of the rule, defect 5.)
+    let ask_short = if rule == Rule::Rebased { (l2.ask_short + diff).max(0) } else { l2.ask_short };
     ok.then_some(Line { long: l1.long, short: l2.short, entry: l1.entry, m_long: l1.m_long, m_short: m_b, ask_long: l1.ask_long, ask_short })
 }
 
@@ -127,7 +128,11 @@ fn share_at(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool, flo
                     // below its entry and its ask; the short, not above its entry less its ask. Those prices are
                     // the same before and after, and the new counterparty keeps them.
                     assert_eq!(new.entry + new.ask_long, l1.entry + l1.ask_long);
-                    assert_eq!(new.entry - new.ask_short, l2.entry - l2.ask_short);
+                    assert!(new.entry - new.ask_short <= l2.entry - l2.ask_short.max(0), "the short's price is kept, or nearer nothing was asked");
+                    // The most each is paid is no less than what its ask promised: its own margin and the ask
+                    // (the review of the rule, defect 6: not only the straight worth).
+                    assert!(new.m_long + new.m_short >= l1.m_long + l1.ask_long);
+                    assert!(new.m_long + new.m_short >= new.m_short + new.ask_short);
                     assert!(new.entry + new.m_short >= new.entry + new.ask_long, "the short that came is not bust before the price the long was promised");
                     assert!(new.entry - new.m_long <= new.entry - new.ask_short, "the long that came is not bust before the price the short was promised");
                     // And the one whose entry moved is worth at every price what it was.
