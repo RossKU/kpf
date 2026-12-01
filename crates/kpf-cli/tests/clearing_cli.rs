@@ -975,6 +975,20 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     let change = script(&h, "KpfTChange");
     let err = h.refused(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "10", "--t0", "1", "--script", &change]);
     assert!(err.contains("states nothing of a time before") && err.contains("DAA after this statement's time"), "{err}");
+    // `--tick-log FILE` (docs 15.23): with no `--t0` and no `--prices` a statement is of the feed's last tick and
+    // at that tick's reading. A feed whose last tick is old states nothing.
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let tl = h.p("ticks.jsonl");
+    std::fs::write(&tl, format!("{{\"tick\": 40980, \"t\": {}, \"p\": 11}}\n{{\"tick\": 41000, \"t\": {}, \"p\": 12}}\n", now_ms - 4_000, now_ms - 1_000)).unwrap();
+    let (td, out) = h.build(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--tick-log", &tl, "--script", &change]);
+    assert!(out.contains("the feed's tick 41000: the statement is of that time, at 12 KAS"), "{out}");
+    let by_tick = read(&h.obj(&td, "statement", 41_010));
+    let (hd, _) = h.build(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &change]);
+    let by_hand = read(&h.obj(&hd, "statement", 41_010));
+    assert_eq!(by_tick["redeem"], by_hand["redeem"], "the statement of the tick is the one its user would have given by hand");
+    std::fs::write(&tl, format!("{{\"tick\": 41000, \"t\": {}, \"p\": 12}}\n", now_ms - 60_000)).unwrap();
+    let err = h.refused(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--tick-log", &tl, "--script", &change]);
+    assert!(err.contains("the feed's last tick (41000) was read") && err.contains("nothing is stated at a price of the past"), "{err}");
     // With the feed's log (`--price-log`) a statement is held to the feed's reading of its own time, not to the
     // round's price. The leaving at 12 is of the time 41,000, 20 s before a round at 41,200. The log said 10 then
     // and the round says 12: not applied. The log said 12 then and the round says 10: applied. A reading a minute

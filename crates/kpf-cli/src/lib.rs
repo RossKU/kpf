@@ -38,6 +38,8 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
                    off what the leg gains (docs 15.19). Options: --kind --day --strike --premium
   acct-leave       --account FILE --leg N --prices FILE [--t0 DAA]   a leg leaves at a price (stated; anyone may
                    dispute it within the dispute period). acct-mark, acct-split, acct-liq, acct-end likewise
+                   (a statement with --tick-log FILE and no --t0, no --prices: of the feed's last tick of the
+                   chain's clock and at its reading, as `tools/feed --tick` writes them; docs 15.23)
   acct-pass        --account FILE --to KEY [--paid KAS]   the account to another key, at once, both signing
   acct-merge | acct-join   --account FILE --leg N --with N | --with FILE   two legs made one; two accounts made one
   acct-gather      --account FILE --with FILE [--with FILE ...] --shard FILE [--wait-for 60]   the accounts joined one

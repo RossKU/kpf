@@ -3147,6 +3147,13 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   (`exec-accounts --price-log`; a test). Not built: a statement that says a tick's time and price of itself
   (its user gives `--t0` and the price). What that leaves: a price as old as a tick and a lateness, which a
   stater chooses to use or not.
+- Built after it (2 December; no script): `kpf daa --follow MS` says the node's score again every so many
+  milliseconds on one connection, and the feed's `--tick` listens to it (ticks of 20 DAA read without one
+  missed, 21 in 40 seconds); a statement with `--tick-log FILE` and no `--t0`, no `--prices` is of the feed's
+  last tick and at its reading (a test: it is the statement its user would have given by hand; a feed whose
+  last tick is eight seconds old states nothing). The score counted on by a clock between two askings ten
+  seconds apart was off by more than 20 DAA at one asking in ten (it goes seven to twelve a second): a tick of
+  two seconds is listened to, not counted.
 - **A tick of 100 DAA does not fit a lateness of 100**: a statement lands within its lateness of its time, and
   the last tick is fifty DAA old at the middle and a hundred at the most before the statement is built: half
   of them would land late. So a tick is a fifth to a half of the lateness (20 to 50 DAA: a reading takes 0.2 s

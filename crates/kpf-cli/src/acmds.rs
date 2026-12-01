@@ -2517,11 +2517,43 @@ pub fn gather_cmd(a: &Args) -> R<()> {
 
 /// Prices as a statement gives them: `--prices 10,10.5`, one a leg (or a row), in KAS.
 fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
+    // (`--tick-log FILE` and no `--prices`: every leg at the feed's reading of its last tick. Of one market.)
+    if !a.has("prices") && a.has("tick-log") {
+        return Ok(vec![tick_pick(a)?.1; n]);
+    }
     let v = a.need("prices")?.split(',').map(|s| kas(s.trim())).collect::<R<Vec<i64>>>()?;
     if v.len() != n {
         return Err(format!("--prices gives {} prices and {what} has {n}: one each, separated by commas", v.len()));
     }
     Ok(v)
+}
+
+/// `--tick-log FILE` (docs 15.23): the feed's log as `tools/feed --tick` writes it. A statement is then of the
+/// feed's LAST TICK of the chain's clock and at that tick's reading, where its user says no `--t0` and no
+/// `--prices`: whoever watches by the same feed holds it to the same tick's reading, and two readers of one tick
+/// differ by when it reached them and by nothing else. The tick is a fresh one (read within eight seconds), or the
+/// command is refused: a feed that stopped states nothing. Picked once a command.
+fn tick_pick(a: &Args) -> R<(i64, i64)> {
+    static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
+    PICK.get_or_init(|| {
+        let f = a.need("tick-log")?;
+        let text = std::fs::read_to_string(f).map_err(|x| format!("--tick-log {f}: {x}"))?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
+        let last = text.lines().rev().take(50).find_map(|line| {
+            let v = serde_json::from_str::<Value>(line).ok()?;
+            let (tick, t) = (v.get("tick")?.as_i64()?, v.get("t")?.as_i64()?);
+            let mut pa = Args::default();
+            pa.set("price", &v.get("p")?.to_string());
+            price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
+        });
+        let (tick, t, p) = last.ok_or_else(|| format!("--tick-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
+        if now - t > 8_000 {
+            return Err(format!("REFUSED: the feed's last tick ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
+        }
+        println!("the feed's tick {tick}: the statement is of that time, at {} KAS", fmt_kas(p as i128));
+        Ok((tick, p))
+    })
+    .clone()
 }
 
 fn t0_of(a: &Args) -> R<i64> {
@@ -2554,6 +2586,17 @@ fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
 fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
     if a.has("t0") {
         return t0_of(a);
+    }
+    // (A statement of the feed's last tick: held to the chain where there is a node: a tick the chain is more than
+    // seventy DAA past would land outside the lateness.)
+    if a.has("tick-log") && coin.is_none() {
+        let tick = tick_pick(a)?.0;
+        if let Ok(now) = daa_now(node) {
+            if now < tick || now - tick > 70 {
+                return Err(format!("REFUSED: the feed's tick {tick} is {} DAA from the chain's time: a statement lands within its lateness of its time; run the command again", now - tick));
+            }
+        }
+        return Ok(tick);
     }
     let now = daa_now(node)?;
     match coin {
