@@ -444,3 +444,57 @@ some 80 bytes each and ten more by a constant; this changes two payers by some 5
 The verdict's reading by a script; `KpfTDay` as the kept price; the cap for option legs; any size here (nothing is
 compiled); the narrower requirement against everything that reads the gross's rate; a day of news (the feed's 56.7
 hours have none); how many fronters come, and at what rate; whether members will sign a note for every payment.
+
+## The review of this paper, and what it changes (3 December 2026; one reviewer, with the model run and changed; B1 to B14)
+
+**Where this section and the sections above differ, this section holds.**
+
+**Verdicts.**
+- *The frame* (each side in the box or behind): **sound as a vocabulary; it unifies nothing.** It is the two
+  built forms read by side, and one layout that is not built. No script of the 75 or of the ten becomes one,
+  and to be "behind" is a shard owner's whole job (B12).
+- *The mechanism* (claims of a day, kept, fronted): not to be decided on as one thing. It is three separable
+  parts: "kept before payment" is a real gain and reverses the goal's third row (B6); "a day's window" rests
+  on reading a verdict no script reads (B2); "fronting" carries the whole saving of capital and works on the
+  decided allowance too, more cheaply (B1).
+- *Decisions 7, 9, 10 of 3 December*: **none is said again now.** Step 1 is neither wrong nor wasted; the
+  members' grid matters more under this paper.
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **B1** | critical | **The saving is fronting's, not the window's.** A note of the rest already carries a key and can be sold. The allowance at the requirement with its queue fronted asks 2,270 to 2,802 KAS in all (by how long users hold), and fronters hold for ten hours at the most; a day's window asks 2,915 to 11,678. At a jump of 10 % the allowance asks 2,033 of fronting, repaid from the jump; the window 2,800, repaid a day later. "42,800" compared fronting with no fronting | The allowance WITH fronting against the window with fronting; a window is to be argued by safety alone |
+| **B2** | critical | Voiding a lying quorum's payouts "if its verdict comes within the day" is against the code: a verdict lives in the charge's own object (`judge.rs` 579-597), which only its own contest, decision and settlement spend; a charge is of ONE member's ONE signed price, where a lie's claims are kept at many times and a kept price records no members; voiding by committee and period would void honest claims that fronters hold. The day was chosen on this alone | The reading of a verdict designed and reviewed first |
+| **B3** | high | In the model the shard's owner is the accomplice: "0 % against 129.8 %" counts its own reserve; the stepped users' 2,200 KAS are lost in every form. With an honest owner and a user as accomplice: the allowance lets out 26.6 % and 63.6 % at 13 and 48 hours, the window nothing and 41.1 % | Said by accomplice; users gain nothing of the window |
+| **B4** | high | Anyone voids a claim whose kept price is off: during a lie an HONEST claim stated at the feed's price is off the false kept price and is voided (its true gain and its bond lost, its leg gone, and no verdict restores it). "An honest user never meets this" is false | The claim cut to the kept price's gain, or the excess alone voided; restored on a verdict |
+| **B5** | high | A watch is still needed: a loser that leaves at a false price takes its margin at once (at a jump of 10 % with the watch down winners get 76 %, and 58 % under the narrower rule, not 99.7); "kept by a note of any time within an epoch after" lets a liar wait and keep the best later price (0.13 % of the leg at the mean, 1.4 % at the most, each time); a user in the box still faces the owner's false steps | Kept at the statement's time alone; said plainly that the watch stays |
+| **B6** | high | **Keeping reverses `GOAL.md`'s third row** as amended ("read only where disputed") and the decision of 25 November: one attestation a claim's time is a feed on chain wherever claims are frequent; members cannot be made to sign (K2), which gives custodians a lever (K6) | Put to the founder as a reversal, not as a detail |
+| B7 | medium | `KpfTDay` is written from an epoch table's attestation, within two epochs alone, not from a citation within twelve hours; each such object locks 0.2 KAS for good; "perishes in ten minutes" is the testnet committee's parameter | |
+| **B8** | high | The narrower requirement's cost was not said: at 1,631 KAS a jump of 10 % is paid 81.8 % (18.2 % never), against 99.7 %: P1's transfer of jump risk again | In the first trade-off |
+| B9, B10 | medium | A draw that is a claim is paid before a later jump's winners. With both sides behind, "neither may draw" is a watch's dispute and not a script; a call stated on lagging books stands; **nothing on chain bounds a cascade of defaults**; "accepted knowingly" is the counterparty's own signature over a snapshot the party behind can draw down later | Draws paid last and voided at a call; a rule of exposure to one counterparty, or said that there is none |
+| B11 | medium | The discount of 0.05 to 0.2 % is the cost of time alone: it leaves out a void, the shortfall, the queue, and that a jump asks 7 % of the market's gross of fronters at once. An owner that fronts first holds 4,932 KAS, 2.3 times the requirement: the multiple moves, it is not saved | |
+| B12 to B14 | medium, low | To be behind "lightly" is the owner's whole list of duties (watch, answer, keep, apply, top up, sign each entry, one entry a lateness, four markets a reserve); the passive cell rests on research that is "not yet a form". Four of the model's tests cannot fail; its rewritten assertion says a day's window costs MORE than the allowance for the very flow that sized it. Trade-offs missing from the founder's list: the account's own coins held too (K8); kept at the time alone; draws last; a limit of exposure where both are behind; seats held by a party behind | |
+
+**What stands**: a proof of a false price perishes at the testnet's parameters, so an optimistic window asks a
+watch within two epochs; 15.29's restitution cannot be had; every number of the model was reproduced; legs of
+different markets save a reserve nothing; **the sale of an unpaid gain to whoever fronts is the useful idea,
+and it works with the allowance as decided.**
+
+**The founder's ten lines, as the reviewer writes them** (these replace part 7):
+1. Your frame is a good vocabulary. Being behind is what a shard's owner has today; both sides behind is not
+   built. It merges no scripts.
+2. Being behind is a shard owner's full job: a watch within a minute, answering disputes, signing each entry.
+   Different markets save nothing.
+3. The useful idea is selling an unpaid gain to a fronter. It also works with your allowance, where it is
+   cheaper: about 2,300 to 2,800 KAS against 2,900 to 11,700.
+4. Paying only once the committee's price is on chain stops false payouts, but the committee then signs every
+   payment. That reverses the goal's third row. Yours to decide.
+5. A watch is still needed: losers who lie, and liars who pick a later price.
+6. No script can read a verdict today, so the day's window does nothing yet against a lying committee.
+7. If custodians sit on the committee, users lose up to their margins whatever is built. Only an independent
+   price (the miners') changes that.
+8. 5.5 % instead of 8.63 % is real, but a jump of 10 % then pays winners 82 %.
+9. Counterparties of a party behind share its default, and with both sides behind defaults can cascade with
+   no limit on chain.
+10. Keep decisions 7, 9 and 10. Build step 1. Next on paper: "the allowance, a payment once kept, and the
+    sale of a note"; and the reading of a verdict.
+
