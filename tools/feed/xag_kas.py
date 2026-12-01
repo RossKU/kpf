@@ -5,6 +5,12 @@ venues that answered. A perpetual is not spot: it carries a basis, and at weeken
 definition (`markets/xag-kas.feed.txt`) says so.
 
   python tools/feed/xag_kas.py --out DIR [--lot 0.01] [--loop SECONDS] [--apart PERCENT]
+  python tools/feed/xag_kas.py --out DIR --tick 100 --kpf PATH --node URL [--network testnet-10]
+
+With `--tick N` a reading is taken as the chain's clock passes each multiple of N (the DAA score of the node's
+tip: `kpf daa`, asked once a tick and counted on by this machine's clock between), and its line says the tick:
+two readers of one tick differ by when the tick reached them and by nothing else (docs 15.23). The node is asked
+its score and nothing more.
 
 A reading is written only where it can be acted on: every venue that answered gave a number above zero, and two
 venues are no more than `--apart` per cent from each other (default 3). Else nothing is written, and the file of
@@ -14,7 +20,7 @@ Writes in DIR: `price.txt` (KAS a lot, what `kpf exec-accounts --price-file` rea
 reading) and `oracle.json` (the readings as the chart page draws them: `[{"t": ms, "p": "KAS a lot"}]`).
 Nothing is sent but the two public questions; no key, no account.
 """
-import argparse, json, math, os, sys, time, urllib.request
+import argparse, json, math, os, re, subprocess, sys, time, urllib.request
 
 UA = {"User-Agent": "generic-client"}
 
@@ -57,6 +63,32 @@ def reading(lot, apart=3.0, venues=None):
     return {"t": int(time.time() * 1000), "p": round(mid, 8), **{k: round(x, 8) for k, x in got.items()}}
 
 
+def score(kpf, node, network):
+    """The DAA score of the node's tip and this machine's clock as it answered; None where it did not."""
+    t = time.time()
+    try:
+        out = subprocess.run([kpf, "daa", "--node", node, "--network", network], capture_output=True, text=True, timeout=15).stdout
+    except Exception as e:
+        print(f"the node's score: no answer ({type(e).__name__})", file=sys.stderr)
+        return None
+    m = re.search(r"virtual DAA score (\d+)", out)
+    return (int(m.group(1)), (t + time.time()) / 2) if m else None
+
+
+def next_tick(tick, kpf, node, network):
+    """Waits for the chain's clock to pass the next multiple of `tick`, and returns it; None where the node did
+    not say its score."""
+    s = score(kpf, node, network)
+    if not s:
+        return None
+    at, asked = s
+    nxt = (at // tick + 1) * tick
+    wait = (nxt - at) / 10.0 - (time.time() - asked)
+    if wait > 0:
+        time.sleep(wait)
+    return nxt
+
+
 def write(out, r):
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "oracle.jsonl"), "a", encoding="utf-8") as f:
@@ -85,12 +117,29 @@ def main():
     a.add_argument("--lot", type=float, default=0.01, help="troy ounces a unit of the market (default 0.01)")
     a.add_argument("--loop", type=int, default=0, help="seconds between readings (0: one reading)")
     a.add_argument("--apart", type=float, default=3.0, help="the most two venues differ, per cent, for a reading to be written (default 3)")
+    a.add_argument("--tick", type=int, default=0, help="read as the chain's DAA score passes each multiple of this (0: by this machine's clock, --loop)")
+    a.add_argument("--kpf", default="kpf", help="the kpf program that asks the node its score (with --tick)")
+    a.add_argument("--node", help="the node's wRPC URL (with --tick)")
+    a.add_argument("--network", default="testnet-10")
     o = a.parse_args()
+    if o.tick > 0 and not o.node:
+        a.error("--tick asks the node its score: --node URL")
     while True:
+        tick = None
+        if o.tick > 0:
+            tick = next_tick(o.tick, o.kpf, o.node, o.network)
+            if tick is None:
+                time.sleep(2)
+                continue
         r = reading(o.lot, o.apart)
+        if r and tick is not None:
+            r = {"tick": tick, **r}
         if r:
             write(o.out, r)
             print(f'XAG/KAS {r["p"]} KAS a lot of {o.lot} oz ({", ".join(k + " " + str(v) for k, v in r.items() if k not in ("t", "p"))})')
+        if o.tick > 0:
+            time.sleep(1)  # past the tick just read, before the node is asked again
+            continue
         if o.loop <= 0:
             return 0 if r else 1
         time.sleep(max(o.loop, 10))
