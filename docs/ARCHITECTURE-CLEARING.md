@@ -2323,7 +2323,10 @@ A move of files: no test changed its answer in either build. The build with `leg
 failing, and had been since the library grew past 64 scripts: 52 for their libraries (that build's 94 scripts in
 two copies at 15 KAS a copy weigh 501,260 of a block's 500,000 of storage mass: 16 KAS a copy in that build's
 tests), two for the path of the sources that moved to `contracts/legacy/positions/`, one that counted one of the
-four outputs the signing spreads a change over. The tests' own numbers: no script and no builder changed.) The 26 `.sil` sources moved on 30 November 2026, to `contracts/legacy/positions/`;
+four outputs the signing spreads a change over. The tests' own numbers: no script and no builder changed. **The build
+with `legacy` is frozen from 1 December 2026** (the founder's word: it is not to be used again): its tests
+passed a last time with the board's scripts an operation each (1,675; the tag `legacy-frozen-2026-12-01`), and
+are neither run nor corrected for what changes after. Its sources stay.) The 26 `.sil` sources moved on 30 November 2026, to `contracts/legacy/positions/`;
 their artifacts stay in `contracts/artifacts/`.
 
 What follows of it:
@@ -3622,6 +3625,87 @@ were run by hand on the testnet before the review. After it, with the corrected 
 a part at 16.69 and a part at 16.67: 15.2 s), a gathering of three accounts (15.25), and on 1 December an order
 that opens and takes two rows at the market (two keys' offers, 9.79 KAS paid in all, 6.4 s: `docs/LIVE-32.md`).
 `--begin-from` and a refusal that is not run again were not run again.
+
+### 15.29 What bounds a quorum that lies: a cap on what shards let out, not on what stands (1 December 2026; research asked by the founder; a model and a conclusion for now, written twice; no script; read by no reviewer)
+
+**The question.** `DESIGN-COMMITTEE.md` 7: "a quorum that lies takes every pair of its markets; nothing caps
+open interest against the roster's stake". 15.27 left the number to be read by whoever enters, for a sum a
+script holds is an object every shard writes to. Asked again: is there a bound a script can hold, with no
+object a user's transaction touches?
+
+**A cap on open interest is the wrong quantity.** What a false price takes is not a share of what stands. It
+is what the shards and their users' accounts HOLD (a gain paid at the false price as far as the shard holds; an
+honest account stepped at it, to its last coin): 13.5 % of the gross worth at the least at the runs' terms, a
+half of it where users hold more than they are asked. A cap on the gross would have a quorum stake that much:
+a market of 100,000 KAS of legs behind 13,500 to 60,000 KAS of stake. And the gross is counted where an entry
+is, in `KpfTEnterS`, which has no place of its stack to spare.
+
+**What a lie takes leaves through the shards.** The ways out, each read in the scripts' rules:
+
+| A way | Where the coins go | Bounded by |
+|---|---|---|
+| a gain paid at the false price (a note of a leaving, a step, a mark, a day; a claim under a call) | out of the shard, to the note's key | **the cap below** |
+| a draw counted at the false price | out of the shard, to its owner | **the cap below** |
+| an honest account stepped at the false price | INTO the shard (what it lost), and a fee to whoever steps | the fee: the terms' liquidation rate of the leg's worth, once a leg |
+| a take, a hand-over, an offer, a bid | between an account and its own user, or two users who chose | nothing to bound: no false price moves another's coins there |
+
+So the quantity is **what a shard lets out over the time a lie lasts**. Every script that pays out of a shard spends the
+shard already (the ten that apply a note, a draw's end, a claim's payment): none is a user's entry, and a
+hand-over, a take, an offer and a bid stay as they are.
+
+**The form (on paper; the second writing of the day).** The first writing gave a shard an allowance an epoch
+and had a charge that is filed stop the allotting, so that a lie lasted two epochs and a stake of 3 % of the
+gross was enough. That rule is not the committee's: **a charge does not stop a seat** (`DESIGN-COMMITTEE.md`
+5a: anyone could otherwise silence a roster for the bonds). So a lie lasts until its signers are slashed and out
+of the tables: a charge contested within an hour, judged, and an epoch more. Taken as 24 epochs of 300 s.
+
+- A shard has a **bucket**: it lets out at most `burst` at once, and `refill` more an epoch (two numbers in its
+  state: the level and the time it was counted at). What it owes beyond the bucket waits, as what it owes
+  beyond its coins waits today (a note of the rest).
+- The committee has one **cap object** under its registry. A shard asks its bucket of it once (its owner's
+  transaction; again to change it or give it back): all or nothing, and the sum of every bucket's burst and 24
+  refills never above what a quorum has at stake. No user's transaction touches it; a shard that has no bucket
+  lets nothing out: safe, and stopped.
+- So what a lie takes while it lasts is a full bucket and every refill, of every shard: no more than its signers
+  lose.
+
+**In numbers.** On the feed's own path (`run/feedlog`, 40 hours in epochs of 300 s at ten offsets; a shard all
+one way pays the moves its users' way whole, a shard set off half of every move; every gain taken out in its
+epoch, the worst): a shard paid 0.074 % of its gross an epoch at the mean, 1.41 % at the most, and 4.9 % in the
+worst two hours. And `research_committee_cap.rs` (twelve shards of 200 to 20,000 KAS of legs holding 13.5 % to
+60 % of them, 200 days of epochs drawn from the feed's moves of 300 s, which have not the path's order):
+
+| burst, refill an epoch (of a shard's gross) | a quorum's stake, of all the gross under it | an honest payment waited: the feed's path | 200 days of draws | a lie takes, of the stake: with the buckets | without |
+|---|---|---|---|---|---|
+| 1 %, 0.1 % | 3.4 % | in 16 % of the epochs | 7.5 % | all of it, no more | 11 times it |
+| 2 %, 0.15 % | 5.6 % | never | in 0.03 %, an hour at the most | all of it, no more | 6.5 times |
+| **3 %, 0.15 %** | **6.6 %** | **never** | **never** | all of it, no more | 5.5 times |
+| 2 %, 0.3 % | 9.2 % | never | never | all of it, no more | 4 times |
+
+**The conclusion for now.** A bound exists that no user touches and that asks no seat to be stopped: a quorum
+with about 7 % of the gross worth under its markets at stake (6.6 %, and the liquidation fee's rate, 0.5 % at
+the runs' terms, for the steps) takes no more by a false price than it loses, where today it takes whatever
+stands and is held (four to eleven times such a stake, in the model's shards). Said the other way: a committee
+carries about fourteen times its quorum's stake in legs. A cap on the open interest itself would ask 13.5 % to
+60 %. The stake is of the flow: what a committee sells is a bucket, which is also what its seats could be paid
+for (a fee by the bucket; `DESIGN-COMMITTEE.md` has no income that grows with what a committee carries).
+
+**What it does not do, and what is not known.**
+- It does not make whole an honest account that was stepped at a false price: its coins are in the shard, not
+  with the liar. What a shard let out wrongly is known to it (its bucket's count) and could be paid back into
+  it from the slashed stake; an account's own loss asks the true price of that time, which no object holds.
+  Restitution is `DESIGN-COMMITTEE.md` 8: not designed.
+- It holds only while a false price is charged and judged rightly within the 24 epochs: the judge is a vote of
+  another stake, as before. A lie that lasts longer takes a refill an epoch more.
+- The numbers are of 40 calm hours. A day of news moves more than 3 % in an epoch: payments then wait, at the
+  time users want them most. The feed's log has no such day yet; the burst is a number to choose again with
+  one.
+- Buckets are asked first come first served: a shard's owner that asks more than it needs keeps others out. A
+  fee by the bucket is the answer on paper; not modelled.
+- The honest flow modelled is the worst (every gain out in its epoch). What users do (a gain stays as margin
+  until a leg leaves or is marked) is less, and is not measured.
+- To build: two numbers in a shard's state and a line in each of the twelve scripts that pay out of a shard, a
+  script for the cap object: a new library and its review. Not begun: this is the paper and the model.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
 

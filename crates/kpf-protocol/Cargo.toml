@@ -291,3 +291,7 @@ path = "tests/auditT25_meetpart.rs"
 [[test]]
 name = "auditT27_open"
 path = "tests/auditT27_open.rs"
+
+[[test]]
+name = "research_committee_cap"
+path = "tests/research_committee_cap.rs"
