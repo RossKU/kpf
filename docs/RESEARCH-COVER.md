@@ -300,3 +300,43 @@ the leverage takes the bound it is told before it enters."
 - What sellers would ask for the load (watching, disputes, the law's uncertainty), and what users' capital is
   worth to them: the condition of 3.1 is in them and the model has neither.
 - A silence or a lie of the committee (D8) is not answered here, for covers as for the rest.
+
+## The review of this paper, and what it changes (2 December 2026; one reviewer, with the model run and changed; V1 to V11)
+
+**Where this section and the sections above differ, this section holds.** The model (`research_cover2.rs`) is
+not yet corrected to it: the numbers below marked "the reviewer's" are of the reviewer's own variants and
+replays, kept in no file of the repository.
+
+**The three conclusions.**
+- *"Sound, but not worth building now"*: **the economic case against is not shown, and as measured it is the
+  other way** (V1). The decision not to build it NOW may still hold, for the order of building and for two
+  holes in the rule (V2, V6), which are the reasons to give.
+- *"Pay the winner at the end"*: sounder stands; cheaper is not shown (V7).
+- *The order of the six services*: defensible by what is ready to build; not argued by what supports pairs,
+  and one service is missing (V11).
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **V1** | high | The saving was said as "a twentieth of its premium", and 3.6 put the premium beside the stop's carry. A premium is a transfer that cancels at the mean (3.1 says so itself): the comparison is carry against carry | **At equal costs of capital one cover of the account halves the cost of the same protection by a shallower stop.** The reviewer's, shares of the worth a week, both sides at a hundred times, paid to a jump of 5 %, cap 4 %, no load: a shallower stop 0.0154 %, an account's cover 0.0077 % (half) where both pay 10 % a year for capital; 0.046 % against 0.0077 % (83 % saved, about 1 % of the worth a year a user: the whole of its margin) where users pay 30 % and the seller 10 %. What is not known is the seller's load and what it costs to build (section 6) |
+| **V2** | high | "Nothing is paid before it is live" protects nothing: the payment counts the move from P0, the price of the taking's statement, which may be a lateness old. A holder of a cover not yet attached takes it after it sees a jump at the sources: the model's own test pays a move made before the cover is live. Over a season of thirty days a holder that attaches only at the largest jump takes 1.7 to 4.3 times what one that stays attached does (0.88 / 1.64 / 2.43 % of the worth against 0.51 / 0.88 / 0.57 % under the three laws; the reviewer's draws) | **The move is counted from a price stated AFTER the cover is live, with both sides at maintenance there** |
+| V3 | medium | Two tolerances cut at P0 are not needed: P0 cancels in the bound. One tolerance at the stated end price never paid above the true shortfall in 87,545 ends tried at the tolerance's edge | The band is half of what 3.5 took: "a hundred percent costs twice the premium" and "the band is most of the loss" go |
+| V4 | medium | The loser's holding was drawn uniformly between its stop and its margin. On the log the side a jump goes against holds 1.00 % at the mean and is above its margin half the time | Law 1, cap 4 %: 0.109 % a side a week, not 0.158; with V3's band about 0.163 %, and the cover then pays about 63 % of what a winner is short, not 44 % |
+| V5 | medium | "No sum below the caps is safe" is true for certainty. The seasons the larger way failed were all of two opposite jumps over every market quoted in KAS within one cover's life, with no top-up between | Holding two thirds of the caps is a default that can be priced: about 0.1 % of what covers owed went unpaid (0.10 / 0.55 / 0.10 %). That is "one bond behind many accounts" to a degree that can be measured. Every cap held stays the form with no default |
+| V6 | medium | A cover not carried at a hand-over stays attached to the old account and pays the leaver; a forged twin of an account (STEP1 section 10, S2) is paid the bound | An end or a hand-over that does not carry the cover frees it; **the registry of two (STEP2 section 1) comes before any cover** |
+| V7 | medium | At equal protection of the winner the two forms differ by the fee alone (0.25 % of the worth); against it stand the winner's line ended and its re-entry, which after a jump costs more than the calm 25 basis points quoted | "Cheaper" is not shown either way |
+| V8 | medium | The wait's table was not reproduced by its stated method: at 20 s steps short 0 to 0.04 % (not 0.77), at 70 s 1.25 to 1.62 % (not 2.5), at 140 s 3.4 to 5.2 % | The numbers rest on one fall (29 November, 13:22 UTC) and on readings ten seconds apart; the band takes nearly all of it either way |
+| V9 | low | Five of the model's checks cannot fail (the committee's price at an end, a side's cover paid, the bound by construction, the walk's step size, two accounts that hold the same) | To be given cases that can fail, with the model's correction |
+| V10 | low | "360 times" is of an account of an hour; the log's largest ten minutes is 2.00 % (29 November 23:03 UTC); the largest 70 s is 0.98 % | |
+| **V11** | medium | A service is missing from "a shard on call": **a shard that watches and disputes for a pair**, posting a dispute's bond (a false statement nobody disputes takes the gain: `DESIGN-BILATERAL.md` 10.3; and a cover rests on its seller watching). The order was by what is ready to build: services 4 and 6 move users INTO covered accounts, 2, 3 and the watcher keep a pair's line going | By what supports pairs the order is: the watcher; the stepper and the taker of a side (2, 3); the cover; then 4 and 6 |
+
+**What stands**: the rule's refusals of an account that is not the cover's (R1) and a cover paid once and of
+one account (B12); the requirement's bookkeeping; the premium's formula (the reviewer derived it again); every
+cap held for certainty; two accounts of the same two users one each way buy two options, each within its
+bound; a covered account as the better answer for one user alone.
+
+**So, for the founder's question**: a cover sold by a shard is worth having on its coins (it halves the cost
+of protecting both sides of an account at a hundred times, more where a seller's capital is cheaper), in the
+form of ONE cover of the account that pays whichever side wins, counted from a price stated after it is live.
+It is not for now because it needs the registry of two and the statements of step 2 under it, and a seller
+that watches. Not known: a seller's load, the law of jumps, what it costs to build.
+
