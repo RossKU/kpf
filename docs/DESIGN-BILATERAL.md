@@ -502,6 +502,12 @@ one unit, margins at one rate, no account under a statement.
   its way; with an ask equal to the margin posted, only equal entries pass. Counted either way (9.2's own
   algebra) a side that asks its own margin lets 61 % to 95 % go. That rule is in the model only: it is to be
   read by a reviewer before anything rests on it.
+- **What an ask promises, said as a price** (`Rule::Rebased`, added after the fifth review): a long that asked
+  `a` of the other side was promised that its counterparty is not bust below its entry and `a`; a short, not
+  above its entry less `a`. Going out of the middle keeps both prices: the one whose entry is struck again
+  carries its ask at the same price (its ask moves by the entries' difference), and is worth at every price
+  what it was. Asserted at every move of the model. With it a side asking its own margin lets 98 %, 85 %, 91 %
+  and 68 % go (the four rows). Not read by a reviewer yet.
 - "Alive" is cut at the maintenance (5 %). Cut where a step is due (4.5 %): the pot rule 79 % and 63 %, asking
   the maintenance 94 % and 86 %, its own margin with the difference either way 86 % and 70 %. The rows of the
   lines alive rest on a few hundred units of sixty books. The tip of whoever sends is not in this model, and

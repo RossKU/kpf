@@ -40,6 +40,10 @@ enum Rule {
     /// The same, with the difference counted either way (the fourth review's E1: 9.2's own algebra): the long that
     /// stays holds, after the difference, at least what the short asked.
     Credit,
+    /// As `Credit`, and the ask of the one whose entry moved is carried at the same price: what a side asked says
+    /// a price at which its counterparty is not yet bust (its entry and the ask, for a long; its entry less the
+    /// ask, for a short), and that price is what it keeps when its entry is struck again.
+    Rebased,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
@@ -62,9 +66,10 @@ fn out(l1: &Line, l2: &Line, rule: Rule) -> Option<Line> {
     let ok = match rule {
         Rule::Pot => m_b >= l1.m_short && l1.m_long >= l2.m_long + diff,
         Rule::Asks => l1.m_long >= l2.ask_short + diff.max(0) && m_b >= l1.ask_long,
-        Rule::Credit => l1.m_long >= l2.ask_short + diff && m_b >= l1.ask_long,
+        Rule::Credit | Rule::Rebased => l1.m_long >= l2.ask_short + diff && m_b >= l1.ask_long,
     };
-    ok.then_some(Line { long: l1.long, short: l2.short, entry: l1.entry, m_long: l1.m_long, m_short: m_b, ask_long: l1.ask_long, ask_short: l2.ask_short })
+    let ask_short = if rule == Rule::Rebased { l2.ask_short + diff } else { l2.ask_short };
+    ok.then_some(Line { long: l1.long, short: l2.short, entry: l1.entry, m_long: l1.m_long, m_short: m_b, ask_long: l1.ask_long, ask_short })
 }
 
 /// The share (hundredths) of the units a user holds both ways that go out of the middle. `alive`: the lines with a
@@ -117,6 +122,19 @@ fn share_at(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool, flo
                 Rule::Pot => assert!(new.m_short >= l1.m_short && new.m_long + new.m_short >= l2.m_long + l2.m_short),
                 Rule::Asks => assert!(new.m_short >= l1.ask_long && new.m_long >= l2.ask_short),
                 Rule::Credit => assert!(new.m_short >= l1.ask_long),
+                Rule::Rebased => {
+                    // What each that stays was promised, as a price: the long, that its counterparty is not bust
+                    // below its entry and its ask; the short, not above its entry less its ask. Those prices are
+                    // the same before and after, and the new counterparty keeps them.
+                    assert_eq!(new.entry + new.ask_long, l1.entry + l1.ask_long);
+                    assert_eq!(new.entry - new.ask_short, l2.entry - l2.ask_short);
+                    assert!(new.entry + new.m_short >= new.entry + new.ask_long, "the short that came is not bust before the price the long was promised");
+                    assert!(new.entry - new.m_long <= new.entry - new.ask_short, "the long that came is not bust before the price the short was promised");
+                    // And the one whose entry moved is worth at every price what it was.
+                    for q in (l2.entry - 20_000_000..=l2.entry + 20_000_000).step_by(1_000_000) {
+                        assert_eq!(new.m_short - (q - new.entry), l2.m_short - (q - l2.entry));
+                    }
+                }
             }
             assert_eq!(new.m_long + new.m_short + (l1.m_short + l2.m_long + l1.entry - l2.entry), l1.m_long + l1.m_short + l2.m_long + l2.m_short);
             lines[i] = new;
@@ -148,8 +166,9 @@ fn how_much_goes_out_of_the_middle_by_the_rule_and_by_what_a_side_asks() {
             // The difference counted either way, a side asking its own margin; and the lines alive counted from
             // where a step is due (the maintenance less the tolerance, 4.5 %).
             let credit = share(users, lines, Rule::Credit, Ask::Own, alive);
-            println!("    the difference counted either way, a side asking its own margin: {credit} %");
-            assert!(credit > own);
+            let rebased = share(users, lines, Rule::Rebased, Ask::Own, alive);
+            println!("    the difference counted either way, a side asking its own margin: {credit} %; and its ask carried at the same price: {rebased} %");
+            assert!(credit > own && rebased >= own);
             if alive {
                 println!(
                     "    alive counted from where a step is due (4.5 %): the pot rule {} %, asking the maintenance {} %, its own margin with the difference either way {} %",
