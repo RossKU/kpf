@@ -3120,6 +3120,31 @@ most, in KAS; at a visit every 10 s, the three other times within three paths of
   books larger than the shard's coins bear, and a watcher that fails. The numbers are of its users (one to
   forty units a leg at 10 and 25 KAS) against its shard.
 
+**Two readers of one tick: the chain's clock, not the wall's** (2 December 2026; the founder's word: regions
+differ, so a reader judges by the DAA score of its tip as it receives; a measure, nothing built). A tick is the
+tip's score crossing a multiple of 100. Over three hours (1,080 ticks; the node asked its score once a tick,
+the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis points of the price:
+
+| two readings | half below | 99 % below | the most | above 10 | above 25 |
+|---|---|---|---|---|---|
+| of one tick, 0.5 s apart | 0.87 | 7.24 | 19.62 | 0.37 % of the ticks | none |
+| of one tick, 1 s apart | 0.88 | 7.42 | 20.93 | 0.37 % | none |
+| of one tick, 2 s apart | 1.03 | 7.42 | 19.62 | 0.46 % | none |
+| a tick apart (10 to 20 s: what the tool does today) | 2.33 | 14.70 | 27.35 | | 0.09 % |
+
+- Read by ticks, two readers are half as far apart at the 99th of a hundred, and none was a tolerance of 25
+  apart (terms for a hundred times); a tolerance of 10 would have been passed in four ticks of a thousand. The
+  first hour and a half were calmer (the most 8.4): a number of one afternoon.
+- The score goes 10.06 a second at the middle and 7.3 to 12.5 over ten seconds: a tick is eight to fourteen
+  seconds of the wall's clock. Every reader sees the same score, so that is no disagreement.
+- A reading takes 0.18 s at the middle, 0.65 at the 99th, 2.1 at the most.
+- The two venues stood 10.9 apart at the middle and 39.8 at the most: more than two readers of a tick. What a
+  reader that one venue did not answer reads is half of that off: the rule where the venues part matters more
+  than the clock.
+- To build (the tool and the feed; no script): the feed reads at each tick and writes the tick's number; a
+  statement says a tick's time and that tick's price; whoever watches holds it to its own reading of the same
+  number. What that leaves: a price as old as a tick and a lateness, which a stater chooses to use or not.
+
 **Not done**: a day of news (the log goes on: `run/feedlog`); the feed's rule where the venues part. (The tool
 opens no shard on terms with a maintenance rate below three tolerances since review T23: 17.8f.)
 
