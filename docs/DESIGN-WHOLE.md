@@ -788,3 +788,26 @@ limit.
 runs and `DESIGN-COMMITTEE.md` were not read whole; whether the members' grid is published fast enough to
 cite; the reviewers' own models, which no file keeps.
 
+## Decided (3 December 2026; the founder's word: "the recommendations, for now")
+
+The ten questions as they were put to the founder after the last reading, each as recommended. "For now":
+each may be said again; none is built against.
+
+| | The question | Decided |
+|---|---|---|
+| 1 | Is the first step built by itself, first | **Yes.** The first step as the last reading corrected it (two scripts of the 75 and the tool). It does not make a shard safe |
+| 2 | Accounts of the same two gathered across markets by nobody's signature | **Only where the orders carry a mark that says so**; within one market anyone gathers accounts never stated on (R2, R3) |
+| 3 | The dispute period of an account of two | **600 DAA at the least** (a take's life is then about two minutes); to be tuned later with the rates (matter H) |
+| 4 | The purse (`two-keep`) as the tool's default | **No**: its user turns it on, and is told that it moves the risk of a jump onto its counterparties and that the same is true of it (P1) |
+| 5 | A step and a sale on a covered account stated by whom | **The account's user or the shard's owner alone** (Z6). Executors do not compete for covered steps until a delegation exists |
+| 6 | "No price since S" | **Built, in both forms**, a day or more; with the limit said (a third of the weight moves value by a silence: K6) |
+| 7 | The allowance on what a shard pays | **5 % at once and 2 % an hour** of what it holds, refilled by coins received, draws inside (Z9: half of what a gap of the watch gives a prober, for waits of 4.4 h in place of 2.8); owners are told what a multiple of the requirement costs and buys (Z4) |
+| 8 | A cover | **Not now**; after the registry of two and the statements under it |
+| 9 | The covered form | **Hardened as it is**, not made again along the dial |
+| 10 | The goal's first item of work, "one bond behind many accounts" | **Deferred, and said so in `GOAL.md`**: this design does not deliver it. What it gives in its place: one margin between the same two; a purse by the tool; a shard for whoever wants everything netted |
+
+**The order of building, then**: step 1 (below); several legs between the same two (the gather, narrowed);
+the hand-over by an offered side and the watch's loop for pairs; the twin that holds a covered statement's
+outputs, with the bond of a fifth and the bonds-back rule on the grid; the allowance. **Nothing of worth in a
+shard before the allowance; no account of two with a stranger before the offered side and the watch's loop.**
+

@@ -54,7 +54,15 @@ piece that closes it: with it a clearing party faces many users on little capita
 
 ## Order of work
 
-1. One bond behind many accounts.
+**Said 3 December 2026** (the founder's decision; `DESIGN-WHOLE.md`, "Decided", 10): the first item below is
+**deferred**. The design as it stands does not deliver one bond behind many accounts: a clearing party's
+capital is either behind and then reached by a false statement or a lying committee (a shard as built), or
+bounded and then paid out at a pace (an allowance), and at twice its requirement a shard saves no capital over
+pairs. What a user has in its place: one margin between the same two parties across their legs; a purse of its
+own behind its pairs, by the tool; a shard where it wants everything netted. The item stays here as the thing
+still wanted.
+
+1. One bond behind many accounts. *(deferred)*
 2. Gains made usable; liquidation in steps.
 3. More legs in an account.
 4. Spot tokens as margin.
