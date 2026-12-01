@@ -26,7 +26,9 @@ and where a user wants all it holds counted together. In that main path:
   where a statement is disputed.
 - row 4: a gain becomes usable by a mark, which the other side signs or which waits a dispute period.
 
-The rows as first written above are what a shard gives.
+The rows as first written above are what a shard gives, except the third: in both forms a statement says its
+price, and the committee's signed price is read only where it is disputed (corrected the same day:
+`DESIGN-SHARD-SERVICES.md`, its review).
 
 ## The form on Kaspa
 

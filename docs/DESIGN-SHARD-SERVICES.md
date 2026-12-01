@@ -593,3 +593,41 @@ answers either.
 - going out of the middle for one leg (11.1's rule with its conditions);
 - several legs between the same two by both signatures (2b);
 - the watch at the statement's own tick (T29-10).
+
+## The review of this paper, and what it changes (2 December 2026; one reviewer, on paper; N1 to N10)
+
+**Where this section and the sections above differ, this section holds.** Verdict: not yet as written; into
+the whole design once N1, N2 and N5 are changed and the rest corrected. The shape of Parts 1 to 4 stands, and
+so does the worked example of 3.1, recomputed from `reserve.rs`: 1,252 and 2,132 KAS at the runs' terms, 100
+and 260 at terms for a hundred times, a jump of 10 % asking 1,800 to 2,680 beyond what losers bring there (a
+shard at exactly its upper level, users at exactly the entry's ask, one market, a jump at once, no step, no
+band; with users at twice the ask: nothing and 1,600 at the runs' terms, 1,600 and 2,560 at a hundred times).
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **N1** | high | The cover's seller may step only a loser below nothing: a pair of one owner, or two that agree, leave their loser unstepped between the maintenance and nothing, and with a cover an honest winner has less reason to step. The fair premium is then 0.611 % a side a week where the loser holds nothing and 0.240 % at the maintenance (law 1, cap 4 %, a hundred times, one tolerance), against the paper's 0.163 %; a pair with two accounts one each way collects on both | The seller steps at the ordinary threshold, held to a time of its own; the cover is priced at its bound, not at what the log's losers held |
+| **N2** | high | "Nobody else signs the take" is wrong: an end's bond of a share of the cap (cap 40 against margins of 10: 4 KAS for every close alone, step or dispute of either side) lets one side's act price the other out of its exits (T29-1 again), and the take adds a seller's step and 33 bytes to every later transaction | Both sides sign the take, or the one that attaches puts the extra bond in the account |
+| N3 | medium | The cover records the margins at the taking and not the entry (a take after it moves the entry: "the loser's holding at P0" is then undefined); answering P0 asks a citation at a time `KpfTStepPrice2` does not take (the statement's own alone); a cover's note is to be checked when stated against the account's own serial and a side's key; the take is a transaction of two ids | The entry recorded; a citation at a named time; the note held when stated; the take listed under D |
+| N4 | medium | Half of a liar's bond goes to whoever ANSWERS, any key (`KpfTStepEnd2` 107, 126); the disputer has its own bond back: the 0.081 KAS is a race's prize. A bounty in escrow is farmed (the counterparty lies, disputes and answers with another key). No bond makes watching a business: a watcher earns only while lies happen | That half to the disputer, or the race said; a pair pays its watch off chain or in a service that bundles it |
+| **N5** | medium to high | A fill "bounded on both sides" built as a check on both sides lets whoever fills take the tolerance less the safety, a requester that carries its own request among them: the spread must then exceed 34 basis points (the runs' terms) or 9 (a hundred times), not 5 | The price checked on one side against the user, within the tolerance on the user's side; honest users pay the safety (W6) |
+| N6 | medium | At a hundred times a signed fill's spread lies inside a price checked on both sides: 9 basis points at the most, so 10 cannot be charged | There, X12 is paid by the holding fee; who is the claimer of a fill the user did not sign is to be said |
+| N7 | medium | Netting as a service: entering first holds the leg twice for 45 to 90 s (twice the margin, twice the move), then a hand-over's wait of up to 260 s and holds by the counterparties (T29-8); the account's time bars a second entry for 260 s, so two legs are two accounts and a join (`KpfTOpenC` is missing from the table); and the requirement adds up across markets (17.4): for legs of different markets the service saves by one pot alone | The hand-over's price fixed at the entry's; what the service saves said as it is |
+| N8 | medium | A side held outside the books makes the shard do nothing in that service (its owner is a rich user). Inside, a side that sets off the shard's net would save 78.7 KAS a 1,000 of worth at the runs' terms (17.5 at a hundred times), one that adds costs 31.3 (2.5) more; an owner hedges outside and leaves the shortfall inside | Said in 3.1 and 3.2; no script to convert (the side that stays would have to sign) |
+| N9, N10 | low | "Draws break first" is of rule shards alone (only entries write a shard's time; a signed owner pauses). The goal's row 2 for pairs waits D's hand-over, and row 5 an account of one leg is stepped whole | Both rows "after D" |
+
+**What stands besides**: the 216-byte form is the least that answers V6 (an account of two has no lasting
+name); every cap held in coins; quiet windows answer W3's locked draws (260 s or more, 1.4 % of the slots); no
+script moves a covered account between shards (a join asks the same shard; a hand-over changes the key alone).
+**The goal's third row** as first written is given by neither form: `GOAL.md`'s amendment is corrected to say
+so. **A shard whose owner walks away**: each user sells its account on the board (it stays under that shard),
+or leaves (a statement's life, 70 to 130 s, then the note; under the hardening paper's allowance, gains of
+half of what the shard holds wait about twenty hours), watches its own account (X13), or calls the shard.
+
+**Conflicts with the other papers** (for the one model and the last reading): nobody yet owns the least
+dispute period of a TEMPLATE of two (the hardening paper sets it for shards; `DESIGN-BILATERAL-REST` proposes
+two constants) nor a bond scaled to a cover's cap; the allowance refills with time in the hardening paper and
+by season in 2.6 here, and its size differs between that paper and the committee's (K4); the answer's pay is
+"anyone, a race" there and the disputer's here; a citation only at a statement's own time (K2) blocks
+answering P0; "no price since S" says nothing of a cover; under K1 an owner's loop must ANSWER disputes, which
+2.6 leaves out; T29-12 is missing from the bond's row.
+
