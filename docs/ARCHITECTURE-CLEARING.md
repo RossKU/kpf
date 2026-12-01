@@ -3147,6 +3147,12 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   (`exec-accounts --price-log`; a test). Not built: a statement that says a tick's time and price of itself
   (its user gives `--t0` and the price). What that leaves: a price as old as a tick and a lateness, which a
   stater chooses to use or not.
+- **A tick of 100 DAA does not fit a lateness of 100**: a statement lands within its lateness of its time, and
+  the last tick is fifty DAA old at the middle and a hundred at the most before the statement is built: half
+  of them would land late. So a tick is a fifth to a half of the lateness (20 to 50 DAA: a reading takes 0.2 s
+  at the middle, 0.65 at the 99th), or the lateness two ticks. Which, and the node asked how often (once a tick
+  at 20 DAA is a question every two seconds a reader; the score counted on by the reader's clock between two
+  askings drifts three DAA in ten seconds), is not chosen: the measure above is of ticks of 100.
 
 **What an order that rests costs whoever is late** (2 December 2026; the feed's log, 43 hours, every reading a
 start; a measure). An order rests at the price of the moment plus a spread; its maker sees the price as others
