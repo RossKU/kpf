@@ -3145,6 +3145,25 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   statement says a tick's time and that tick's price; whoever watches holds it to its own reading of the same
   number. What that leaves: a price as old as a tick and a lateness, which a stater chooses to use or not.
 
+**A jump in every market at once, and a crowd of one way** (2 December 2026; asked after a survey of what
+venues have: every market is quoted in KAS, and a shard counts a market at a time; `a_jump_in_every_market_at_once`).
+The same paths, a visit every ten seconds, a jump in one visit of eighty; users left unpaid, of 1,000 paths:
+
+| | a jump of 5 % | 10 % | 20 % |
+|---|---|---|---|
+| the runs' terms: a market at a time | none | 2 (1.3 KAS a path of those) | 10 (41.6) |
+| the runs' terms: both markets at once, the same way | none | 7 (4.4) | 12 (40.6) |
+| both at once, and seven legs in ten long | none | 3 (1.3) | 8 (37.5) |
+| both at once, and nine legs in ten long | none | 6 (0.9) | 7 (43.1) |
+| a hundred times: a market at a time | 13 (13.1) | 15 (31.7) | 16 (68.3) |
+| a hundred times: both at once | 12 (12.8) | 13 (31.1) | 13 (71.1) |
+
+A jump in both at once is a few paths worse at the runs' terms and no worse at a hundred times; a crowd of one
+way is no worse. What holds it is an entry's gate: a shard takes a leg only where it holds its requirement on
+what its books then come to, and a crowd of one way is refused once the shard's coins are what its net asks.
+What the model does not count is unchanged: the owner's own loss comes first, and a market of one way stops
+taking entries rather than failing its users.
+
 **Not done**: a day of news (the log goes on: `run/feedlog`); the feed's rule where the venues part. (The tool
 opens no shard on terms with a maintenance rate below three tolerances since review T23: 17.8f.)
 

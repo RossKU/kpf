@@ -64,6 +64,9 @@ struct Walk {
     q: &'static [i64; 25],
     jump_in: i64,
     jump: i64,
+    /// A jump comes in every market at once and the same way (every market is quoted in KAS: what moves KAS moves
+    /// them all). Where it is not set, each market jumps by itself.
+    together: bool,
 }
 const QS: [i64; 25] = [0, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 9500, 9750, 9900, 9950, 9975, 9990, 9995, 10000];
 const MOVED_10S: [i64; 25] = [-5173, -2412, -2122, -1661, -1362, -1101, -814, -604, -411, -233, -132, -58, 0, 57, 132, 232, 408, 595, 777, 1060, 1306, 1539, 1940, 2320, 3407];
@@ -73,6 +76,16 @@ const MOVED_300S: [i64; 25] = [-14308, -13173, -12572, -11127, -8818, -6007, -43
 thread_local! {
     /// The walk a test's paths take: none is the even ticks of `run`'s `tick`.
     static WALK: std::cell::Cell<Option<Walk>> = const { std::cell::Cell::new(None) };
+}
+thread_local! {
+    /// Of a hundred legs a user enters, how many are long: 50 where a test says nothing; a crowd of one way more.
+    static LONGS: std::cell::Cell<i64> = const { std::cell::Cell::new(50) };
+}
+/// The way of a leg a user enters: 1 long, -1 short.
+fn way(g: &mut Rng) -> i64 {
+    let longs = LONGS.with(|l| l.get());
+    let long = if longs == 50 { g.range(0, 1) == 0 } else { g.range(0, 99) < longs };
+    if long { 1 } else { -1 }
 }
 /// A market's price a visit later.
 fn moved(g: &mut Rng, p: i64, tick: i64) -> i64 {
@@ -439,14 +452,27 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
     const T: usize = 80;
     let mut born = 0usize;
     for t in 0..T {
-        let next: Prices = [moved(&mut g, p[0], tick), moved(&mut g, p[1], tick)];
+        let next: Prices = match WALK.with(|w| w.get()) {
+            Some(w) if w.together => {
+                // (The walk of each market by itself, with no jump of its own; then one jump for both.)
+                WALK.with(|c| c.set(Some(Walk { jump_in: 0, ..w })));
+                let mut n = [moved(&mut g, p[0], tick), moved(&mut g, p[1], tick)];
+                WALK.with(|c| c.set(Some(w)));
+                if w.jump_in > 0 && g.range(1, w.jump_in) == 1 {
+                    let j = w.jump * 100 * if g.range(0, 1) == 0 { 1 } else { -1 };
+                    n = [n[0] + p[0] / 1_000_000 * j, n[1] + p[1] / 1_000_000 * j];
+                }
+                n
+            }
+            _ => [moved(&mut g, p[0], tick), moved(&mut g, p[1], tick)],
+        };
         let before = w.good_for(&p);
         // Users: accounts of one to three legs; a leg more on what the others gained; a leg out, or all; coins out.
         match g.range(0, 8) {
             0 | 1 => {
                 let a = w.open(false);
                 for _ in 0..g.range(1, 3) {
-                    let (m, units) = (g.range(0, 1) as usize, g.range(1, 40) * if g.range(0, 1) == 0 { 1 } else { -1 });
+                    let (m, units) = (g.range(0, 1) as usize, g.range(1, 40) * way(&mut g));
                     let add = rate(units.abs() * p[m], mmr() + tol()) + g.range(0, 1) * rate(units.abs() * p[m], 300);
                     w.enter(a, m, units, add, &p);
                 }
@@ -457,7 +483,7 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
             2 => {
                 if let Some(a) = user(&mut g, &w) {
                     if w.accts[a].legs.len() < 6 {
-                        let (m, units) = (g.range(0, 1) as usize, g.range(1, 40) * if g.range(0, 1) == 0 { 1 } else { -1 });
+                        let (m, units) = (g.range(0, 1) as usize, g.range(1, 40) * way(&mut g));
                         w.enter(a, m, units, 0, &p);
                     }
                 }
@@ -798,7 +824,7 @@ fn with_a_price_that_moves_as_the_feed_did_and_with_a_jump() {
     for (terms, name) in [((500, 50, 50), "the runs' terms"), ((75, 25, 25), "a hundred times")] {
         set_terms(terms.0, terms.1, terms.2);
         for (every, q) in walks {
-            WALK.with(|w| w.set(Some(Walk { q, jump_in: 0, jump: 0 })));
+            WALK.with(|w| w.set(Some(Walk { q, jump_in: 0, jump: 0, together: false })));
             let (n, short) = count(&all);
             println!("{name}, a visit every {every}, as the feed moved: users unpaid on {n} of 6,000 paths (six owners), {short}");
             if terms.0 == 500 || every == "10 s" {
@@ -806,7 +832,7 @@ fn with_a_price_that_moves_as_the_feed_did_and_with_a_jump() {
             }
             // (A jump in one visit of eighty: once a path, as often as not.)
             for jump in [100, 200, 500, 1_000] {
-                WALK.with(|w| w.set(Some(Walk { q, jump_in: 80, jump })));
+                WALK.with(|w| w.set(Some(Walk { q, jump_in: 80, jump, together: false })));
                 let (n, short) = count(&[Owner::Draws]);
                 println!("    with a jump of {jump} bps in one visit of eighty: users unpaid on {n} of 1,000 paths (an owner that draws), {short}");
                 if terms.0 == 500 && jump <= 200 {
@@ -817,3 +843,55 @@ fn with_a_price_that_moves_as_the_feed_did_and_with_a_jump() {
     }
     WALK.with(|w| w.set(None));
 }
+
+/// A jump in every market at once (asked on 2 December 2026: every market is quoted in KAS, and a shard counts a
+/// market at a time). The same paths as the test above, a visit every ten seconds, a jump in one visit of eighty:
+/// in one market at a time, and in both the same way. What is counted is the users left unpaid (the shard's owner
+/// loses first, and is not counted).
+#[test]
+fn a_jump_in_every_market_at_once() {
+    let count = |together: bool, jump: i64| {
+        WALK.with(|w| w.set(Some(Walk { q: &MOVED_10S, jump_in: 80, jump, together })));
+        let mut called = 0u64;
+        let (mut n, mut sum, mut most) = (0u64, 0i64, 0i64);
+        for seed in 1..=1_000u64 {
+            let w = run(seed * 7_919, 0, RULES, Owner::Draws);
+            called += (w.calls > 0) as u64;
+            if w.short > 0 {
+                n += 1;
+                sum += w.short;
+                most = most.max(w.short);
+            }
+        }
+        (n, sum as f64 / n.max(1) as f64 / KAS as f64, most as f64 / KAS as f64, called)
+    };
+    // A crowd of one way: nine legs in ten long, in both markets, and a jump in both at once. The shard is the
+    // other side of all of it.
+    set_terms(500, 50, 50);
+    for longs in [50, 70, 90] {
+        LONGS.with(|l| l.set(longs));
+        for jump in [500, 1_000, 2_000] {
+            let b = count(true, jump);
+            println!("the runs' terms, {longs} legs in a hundred long, a jump of {} % in both markets: users unpaid on {} of 1,000 paths ({:.1} KAS a path of those, {:.1} at the most); the shard called on {}", jump / 100, b.0, b.1, b.2, b.3);
+        }
+    }
+    LONGS.with(|l| l.set(50));
+    for (terms, name) in [((500, 50, 50), "the runs' terms"), ((75, 25, 25), "a hundred times")] {
+        set_terms(terms.0, terms.1, terms.2);
+        for jump in [200, 500, 1_000, 2_000] {
+            let (a, b) = (count(false, jump), count(true, jump));
+            println!(
+                "{name}, a jump of {} %: a market at a time, users unpaid on {} of 1,000 paths ({:.1} KAS a path of those, {:.1} at the most); both markets at once, on {} ({:.1}; {:.1})",
+                jump / 100,
+                a.0,
+                a.1,
+                a.2,
+                b.0,
+                b.1,
+                b.2
+            );
+        }
+    }
+    WALK.with(|w| w.set(None));
+}
+
