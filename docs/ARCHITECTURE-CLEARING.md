@@ -3145,6 +3145,24 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   statement says a tick's time and that tick's price; whoever watches holds it to its own reading of the same
   number. What that leaves: a price as old as a tick and a lateness, which a stater chooses to use or not.
 
+**What an order that rests costs whoever is late** (2 December 2026; the feed's log, 43 hours, every reading a
+start; a measure). An order rests at the price of the moment plus a spread; its maker sees the price as others
+do and is so many seconds late in taking it off (a transaction to a block, and an account's lateness of ten
+seconds where it moved just before); it is taken where the price has gone past it. In basis points:
+
+| late by | no spread: lost a start | a spread of 5: taken in, lost a start | a spread of 10 | a spread of 25 |
+|---|---|---|---|---|
+| 10 s | 1.35 | 7.7 % of the starts, 0.22 | 1.3 %, 0.05 | hardly ever |
+| 20 s | 1.99 | 14.3 %, 0.55 | 3.7 %, 0.15 | 0.1 %, 0.01 |
+| 30 s | 2.47 | 18.7 %, 0.86 | 6.1 %, 0.29 | 0.3 %, 0.02 |
+| 60 s | 3.47 | 25.9 %, 1.64 | 11.8 %, 0.74 | 1.2 %, 0.10 |
+| 300 s | 7.33 | 36.4 %, 5.22 | 26.2 %, 3.66 | 8.5 %, 1.25 |
+
+So whoever quotes within ten to twenty seconds of the price holds an order at a spread of five to ten basis
+points for a fraction of a basis point a quote; a maker a minute late asks 25. This is the board's own price
+of a tick and a lateness: the lateness of ten seconds is of the order of what a market maker's spread already
+is on this feed, and a tick of ten seconds by the chain's clock (above) is no worse than that.
+
 **A jump in every market at once, and a crowd of one way** (2 December 2026; asked after a survey of what
 venues have: every market is quoted in KAS, and a shard counts a market at a time; `a_jump_in_every_market_at_once`).
 The same paths, a visit every ten seconds, a jump in one visit of eighty; users left unpaid, of 1,000 paths:
