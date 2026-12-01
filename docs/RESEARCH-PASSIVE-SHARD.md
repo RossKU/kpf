@@ -314,3 +314,37 @@ must use; anyone's hand that can change a shard's rule after its opening.
   (`DESIGN-BILATERAL.md` 11.3). Nothing here answers it.
 - **The comparison** is from memory and is to be checked against the venues' own documents before it is relied
   on.
+
+## The review of this paper, and what it changes (2 December 2026; one reviewer, with the model run and changed; W1 to W10)
+
+**Where this section and the sections above differ, this section holds.** The reviewer reproduced the paper's
+numbers; the model's rates are `reserve.rs`'s. The model is not yet corrected to the findings: the numbers
+marked "the reviewer's" are of its own variants and replays, kept in no file of the repository.
+
+**Verdict: not yet as written.** A first step in the tool alone can be built with W1, W5 and W6 answered. The
+first form earned from the band, and a user that chooses when it leaves does not pay the band: **that is true
+of the shards built today** (W1; `ARCHITECTURE-CLEARING.md`'s open row X12). The form by scripts leaves two
+more open: choosers come back by filling their own requests (W2), and steady entries lock every draw out (W3).
+
+| | | What is wrong | Corrected, or to be answered |
+|---|---|---|---|
+| **W1** | high; **of what is built** | "The band deters a chooser" is wrong. A leaving (kind 8) is stated by the user alone, at any price within the tolerance of any tick within the lateness; a gain is paid less twice the tolerance, **a loss is paid whole at the price stated** (`covered.rs`, `crow.rs`). A user that leaves a leg only once it stands a little below its entry pays no band and states its loss the tolerance less the safety in its own favour: 34 basis points at the runs' terms, 9 at a hundred times. The reviewer's replay of the log (both ways, 24 hours, a look every five minutes): **+23.8 basis points a leg beyond a fair leaving at the runs' terms with a spread of 5, so the shard loses about 19 a leg**; +8.0 at a hundred times. In the model the first form goes from +0.51 to -0.03 % a day by the rule | One of: a leaving checked on one side (a loser's price counted the tolerance against it); a holding fee that pays for it; a spread at entry above it. The note of review T2 ("the leaving's edge, the tolerance once, which the band of the one that gained pays for") holds only where users do not choose when each leg leaves |
+| **W2** | high | "The next tick removes choosers" holds only where every request is filled. The fill is anyone's, lands up to a lateness after its tick, and the requester sets the carrier's fee: a chooser sets it to nothing and fills its own request only when the move beats the spread (0.436 basis points a look at a spread of 5; 14.9 % of looks enter). A check on the shard's side only lets a hostile filler state any price up to the user's limit | A request not taken back before a deadline; a deadline for the fill; a least fee for the carrier in the rule; the price said bounded on both sides; somebody paid to fill requests that go against their makers |
+| **W3** | high | **A shard takes one entry a lateness, not one a block** (`reserve.rs`; 15.10, F103): each entry moves the shard's time, and a draw asks a time at or after it. Entries closer than a lateness and two dispute periods lock out every draw (the owner's and every share's), and one key at the least size takes every slot. With one entry a step the stale tick's sign changes too: it loses below about 10 basis points, not 50 | A term of the rule the owner signs once to close entries; a least leg. One entry a lateness is itself the bound on how much of a market one shard takes: many shards, not one large |
+| W4 | medium | The lean is paid at entry and a leaving pays none: a key that takes the side that lessens the net whenever the lean pays two basis points above the spread, and leaves five minutes later, turns +0.108 into -0.927 % a day | The lean charged on a leaving that raises the net |
+| W5 | medium | "The tool alone first" asks more than was said: entries partly signed, an output of the owner's spent again within two seconds (not built), a channel for quotes; spread and lean lie inside a price checked on both sides, so together no more than the tolerance less the safety (9 basis points at a hundred times); every quote that does not land costs the owner a transaction | |
+| W6 | medium | A check on one side costs an honest user the safety at each check: 7 basis points (the 99th of a hundred) to 15.5, above a spread of 5. The model had it at nothing | |
+| W7 | medium | "-0.24 % a day at a jump of 10 %" is by the rule alone. With the price: -0.34 % a day, worst day -13.9 %. **A crowd 80 % one way and a jump of 10 % a day: with no lean -0.59 % a day, one day in twenty -23.4 %, the worst -37.5 %, the shard at 41.6 % of its capital within five days; with a lean of 25, -0.19 / -9.6 / -15.2 %.** Jumps of 20 %: about -5.9 % a day, the worst -50 %, nine calls, users unpaid on two paths | An owner that does nothing loses its capital to a one-way crowd and jumps; the lean bounds it and does not remove it |
+| W8 to W10 | low | dYdX's fund is shared across its cross-margined markets; three of the model's checks cannot fail, and its called shard keeps taking entries where 14.6 takes none; "at or after landing" is "after" | |
+
+**What stands**: the tolerance matters more than the stale tick; a lean halves the skew, in sign under every
+assumption the reviewer changed (what users would pay 0 to 10 or 0 to 200 basis points, holdings of 72 hours,
+three times the users, hedgers at 5): the net falls from 0.36-1.54 to 0.07-0.46 of what the shard holds; the
+next tick's income by the rule stays above nothing in each (+0.06 to +0.30 % a day), where requests are filled.
+By its structure a lean on a shard's own net is not the goal's not-goal; once shards are many and users take
+the cheapest, the leans even out and the price follows the skew of the market.
+
+**So, for the founder's question** ("users active, a shard passive"): a shard whose owner signs nothing is not
+yet a form. What must be answered first is of the shard as it is built (W1: a leaving's price), then who fills
+requests and who closes entries (W2, W3). A lean against the shard's own net is worth having in any form.
+
