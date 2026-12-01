@@ -856,3 +856,29 @@ at most a hundred keepers' fees, 192-199); a dispute posts the claimer's bond (`
 it from the hash, 163). Nobody but the user moves the base. Its mirror remains, for a reviewer: the user may raise
 its own margin, and so the bond a disputer of the user's own statements posts, by the rate of what it adds.
 
+## 14. The corrections read at the engine (review T29, second round; 2 December 2026; the same reviewer; `auditT29_two.rs` now of eighteen tests)
+
+**Verdict: step 2 may go to testnet-10 for the founder's own trials.** T29-7, T29-8 and T29-10 are to be
+corrected before anyone meets a counterparty it does not control.
+
+**Found sound.** The attack of T29-1 and its variants are dead (a dispute posts the statement's own bond, held
+in its hash; nothing is added while a statement stands; over 700 accounts with additions to either side no bond
+is above twice the rate of either margin, the least aside). A hand-over never shortens a side's time (it
+writes the later of the old time and its landing and a lateness), is barred for two lives after the side's own
+statement, and leaves the other side's time alone; the longest hold of a step by one owner's two keys is one
+life in two, by its own wrong statement, for its bond. 700 takes, model against engine, with no disagreement:
+124 right takes all taken (both sides of the entry, at the floor, after additions, after a hand-over, holding
+more than the pot). Each new test fails with its check removed, two aside (T29-11).
+
+| | | What goes wrong | Done, or to do |
+|---|---|---|---|
+| **T29-7** | medium | The lesser margin can be written down by the WINNER's own take: B wins and takes 0.1 KAS, A's margin is written to 0.3, every bond falls to 0.2 KAS (the pot's rule asked 3.99), and B's take wrote B's time, so B does not step A for two lives. A, with nothing to lose, states a false close for 0.2 KAS that takes B's 39.6 where nobody disputes. A false close staked 1.0 % of what it takes at margins of 0.3 and 20 (5.5 % at 5.5 and 20; 20 % at 20 and 20) | **Corrected** (by the author; `KpfTChange2` 1,952 bytes; the reviewer's test turned to assert it): the bond is of twice the GREATER of the lesser margin and the lesser cushion. The cushions are written at the match and nothing moves them: the false close above stakes 1 KAS, and the least bond is refused. Not read by a reviewer. To do in the tool: `two-take` refuses, unless forced, a take that leaves the other side to be stepped (step it instead) |
+| **T29-8** | medium | Additions alone respend an account every half lateness without end (eight additions 50 DAA apart all taken): a hand-over is valid over each account between them, but both parties must sign again and land within 50 DAA (five seconds), which a file passed from one to the other does not do. About 98 KAS of fees a day at a lateness of 100 DAA, and 3,456 KAS parked. Statements, of one signature, still land: exits are not held. A cap on additions does not help (the holder's own hand-overs between them) | **Open**: a hand-over in two steps (the one that leaves states its intent by one signature; the newcomer's completion or a lapse alone spends it), on paper with step 3; or tools on both sides that sign again by themselves. Section 13's "no addition holds a hand-over" is true of a burst alone |
+| T29-9 | low, as designed | A false take nobody disputes still takes all of the other side's margin (39.8 of 40 out, 0.2 left), and can strike the leg again: a root nobody can open (then only a close by both ends the account), or another size, way, market or committee. Keys, cushions, prices promised, times and the count are carried | Said here and in section 8: an account of two is watched, by its sides or by one they leave it with |
+| T29-10 | low to medium, by reading | `two-watch` judges a statement at the feed's last tick, not at the statement's own: where the price moved beyond the tolerance between the two, `--do dispute` disputes a right statement and loses its bond | To do: the log's line whose tick is the statement's `t0`; refused where there is none |
+| T29-11 | low | No test fails for the count of outputs under the id alone (both variants of `t29_3` are refused by the count of inputs) | To do: a test |
+
+**What a side that does not watch loses**, as built: all of its margin, to a false statement of any kind that
+nobody disputes within the dispute period. **What one that watches pays**: at the least bond, a right dispute
+answered by its disputer nets it 0.081 KAS of half a bond of 0.2 (fees 0.015, copies 0.004).
+

@@ -39,8 +39,10 @@ the least. So a take of flag 1, or one that writes in the account's place an anc
 cushion or another time, is refused when stated; a false take nobody disputes lies of its amount and its last row
 (the price, the gain, the legs re-struck) alone, and writes no state under the registry but this account's.
 
-**The bond** (review T29-1) is twice the lesser of the two margins at the account's bond rate, rounded down, and a
-note's least (0.2 KAS) at the least, so that half of it is a payment. A dispute posts the same (`KpfTPoint`). On a
+**The bond** (reviews T29-1 and T29-7) is twice the lesser of the two margins, and no less than twice the lesser of
+the two cushions, at the account's bond rate, rounded down, and a note's least (0.2 KAS) at the least, so that half
+of it is a payment. The cushions are written at the match and nothing moves them: a side whose margin a winner's
+take wrote down to nearly nothing states a false close for no less than they give. A dispute posts the same (`KpfTPoint`). On a
 balanced account it is the pot's at the rate, as before; what a side adds to its own margin moves no bond, so that
 neither side is asked more than twice the rate of its own margin to state or to dispute. The object goes on under
 the change's hash holding the bond more; the copy goes on.
@@ -50,6 +52,7 @@ the change's hash holding the bond more; the copy goes on.
 period is applied; it holds that account's coins and no other's (2's section 1.3). The checks of the 138 form's
 statement of the past are `KpfTChange`'s, untouched.
 
-**Sizes.** 1,842 bytes compiled (1,568 before review T29; the paper's estimate: 1,450). A statement is 3,407 bytes
-(a take, a close alone) or 3,448 (a step), of storage mass 4,683. Its entry has 12 arguments; the most a run asked of
+**Sizes.** 1,952 bytes compiled (1,568 before review T29, 1,842 before its second round; the paper's estimate:
+1,450). A statement is about 3,517 bytes (a take, a close alone) or 3,558 (a step): 110 more than measured before
+the second round, by the script's size; of storage mass 4,683. Its entry has 12 arguments; the most a run asked of
 the stack was 106 of 244.

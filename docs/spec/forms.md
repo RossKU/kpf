@@ -114,8 +114,9 @@ state is a stated change's, as `KpfTChange` writes one:
 
 where `position` is the account's state with the stater's time written, `window` and `late` the account's
 dispute period and lateness, and `held` what the account's output held. `bond` is twice the lesser of the two
-margins at the account's bond rate, rounded down, and 0.2 KAS at the least (review T29-1: not the pot's, which
-either side raises by adding to its own margin); a dispute posts the same. A point of it disputed is
+margins, and no less than twice the lesser of the two cushions, at the account's bond rate, rounded down, and
+0.2 KAS at the least (review T29-1: not the pot's, which either side raises by adding to its own margin; T29-7:
+not below the cushions', which nothing moves after the match); a dispute posts the same. A point of it disputed is
 `blake2b(push8(11) + push(c0) + push(dkey) + push8(point))` (`KpfTPoint`). The kinds are those of an account no
 shard covers, told apart from them by the length of the moving part `position` hashes:
 

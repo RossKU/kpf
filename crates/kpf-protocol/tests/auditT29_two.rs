@@ -248,7 +248,7 @@ fn paid_to(sg: &OSigned, k: &[u8; 32]) -> i64 {
 }
 
 fn raw_stated(x: &Two, kind: i64, tk: &ATake, outs: Outs, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held }
+    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond(), claimer, held }
 }
 fn take_outs(b: &Two, side: i64, amount: i64, rows: &[Row], held: i64, claimer: [u8; 32]) -> Outs {
     let after = b.took(side, amount, rows).unwrap_or_else(|| Two { a_margin: 0, ..b.clone() });
@@ -306,7 +306,7 @@ fn t29_1_bond_follows_a_pot_either_side_raises() {
     let w = world();
     let acct = w.base();
     let x = &acct.s;
-    assert_eq!(two_bond(x.a_margin, x.b_margin, x.bond_bps), 4 * KAS);
+    assert_eq!(x.bond(), 4 * KAS);
     let (ab, added) = tb::two_add(&w.lib, &acct, &w.script("KpfTAdd2"), SIDE_B, 900 * KAS, w.payer(&w.b, &coin(&w.b, 410))).expect("an addition");
     let sg = ok("B adds 900 KAS to its own margin, nobody signing", &ab, &w.keys);
     let big = nth(&sg, 0, added.clone(), 6_100);
@@ -370,7 +370,7 @@ fn t29_1_small_bond_by_a_take() {
     let nh = next.value as i64;
     let pot = after.pot();
     let pot_rule = (pot / 10_000) * after.bond_bps + ((pot % 10_000) * after.bond_bps) / 10_000;
-    assert_eq!((two_bond(after.a_margin, after.b_margin, after.bond_bps), pot_rule), (11 * KAS / 10, 255 * KAS / 100));
+    assert_eq!((after.bond(), pot_rule), (11 * KAS / 10, 255 * KAS / 100));
     // A's false close alone: the whole account to A, before its time and at it.
     for (t1, at_its_time) in [(T0 + 399, false), (T0 + 400, true)] {
         let (fst, ftk) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, P10, 0, &[(x.a_key, nh)], t1, nh, x.a_key);
@@ -763,7 +763,7 @@ fn t29_hand_over() {
     ok("the hand-over lands in the lateness in which nothing more is added", &pb, &w.keys);
     assert_eq!((handed.a_key, handed.at_will, handed.a_time), (xk(&w.n), now as i64 + 100, now as i64 + 100), "the time at will as B's additions wrote it; A's time written");
     assert_eq!(pb.tx.inputs[0].previous_outpoint, third.tx.inputs[0].previous_outpoint, "the hand-over and B's third addition spend the same output");
-    let bond = two_bond(a.s.a_margin, a.s.b_margin, a.s.bond_bps);
+    let bond = a.s.bond();
     println!("T29-2 corrected: B's two additions of 0.2 KAS ({} KAS of fees and copies) hold the hand-over off for no DAA; A's bond to state is {} KAS (4 before)", fees as f64 / KAS as f64, bond as f64 / KAS as f64);
     assert_eq!(bond, 4 * KAS, "what B adds to itself moves no bond");
 }
@@ -1032,7 +1032,7 @@ fn t29_random_state() {
         }
         let Some(o) = Outs::read(&outs) else { continue };
         let pos_side = if side == 1 || side == 2 { side } else { 1 };
-        let st = Stated { position: x.bound(kind, pos_side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held };
+        let st = Stated { position: x.bound(kind, pos_side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: x.bond(), claimer, held };
         let want = change_refusal(&x, kind, t0, &said, &outs, &claimer, held);
         let got = states(&w, &acct, &st, &said);
         assert_eq!(got, want.is_none(), "case {i}: kind {kind} side {side} t0 {t0} amount {amount} outs {v:?} held {held} pot {}: the engine {got}, the model {want:?}", x.pot());
@@ -1205,4 +1205,219 @@ fn t29_random_pass() {
     }
     println!("t29_random_pass: {taken} taken, {refused} refused, by both");
     assert!(taken + refused >= 320 && taken >= 100 && refused >= 120, "{taken} {refused}");
+}
+
+// ======================================================================================== review T29, second round
+
+/// The pot's rule, for comparison: the pot at the rate, 0.2 KAS at the least.
+fn pot_bond(a: i64, b: i64, rate: i64) -> i64 {
+    let p = a + b;
+    ((p / 10_000) * rate + ((p % 10_000) * rate) / 10_000).max(NOTE_MIN)
+}
+
+/// T29-7 (documents a weakness as it stands): the lesser margin falls to nothing by the WINNER's own take. B wins at
+/// 8.03 (A's loss 19.7 KAS of its 20) and takes 0.1 KAS: A's margin is written 0.3 KAS, every bond is the least,
+/// 0.2 KAS (the pot's rule: 3.99), and B's take wrote B's time two lives on, so B cannot step A, who is below its
+/// maintenance, before T0 + 400. Meanwhile A, with nothing left to lose, states a false close alone paying itself
+/// the whole account (B's 39.6 KAS) for 0.2 KAS; undisputed, it is applied. Disputed by B and answered by B, B nets
+/// half of 0.2 KAS less its fees (measured here, above nothing). Numbers of the two rules at 20/20, 5.5/20, 0.3/20;
+/// and the floor a fixed base would give (twice the lesser cushion the match wrote: 1 KAS here).
+#[test]
+fn t29_7_the_bond_after_a_winners_take() {
+    let w = world();
+    let acct = w.base();
+    let x = &acct.s;
+    let held = acct.value as i64;
+    for (a, b, lesser, pot) in [(20 * KAS, 20 * KAS, 4 * KAS, 4 * KAS), (55 * KAS / 10, 20 * KAS, 11 * KAS / 10, 255 * KAS / 100), (3 * KAS / 10, 20 * KAS, NOTE_MIN, 203 * KAS / 100)] {
+        assert_eq!((two_bond(a, b, 0, 0, 1_000), two_bond(a, b, x.a_cushion, x.b_cushion, 1_000), pot_bond(a, b, 1_000)), (lesser, lesser.max(KAS), pot));
+        println!("margins {} / {} KAS: the lesser rule's bond {} KAS, the pot's {} KAS; a false close of the lesser side stakes {:.1} % of what it takes ({:.1} % by the pot's)", a as f64 / KAS as f64, b as f64 / KAS as f64, lesser as f64 / KAS as f64, pot as f64 / KAS as f64, 100.0 * lesser as f64 / b as f64, 100.0 * pot as f64 / b as f64);
+    }
+    // B's right take of 0.1 KAS at 8.03, applied.
+    let p = P10 * 803 / 1_000;
+    let (bst, btk) = x.take(SIDE_B, PAY_MIN, &at(p), T0, held).expect("B's right take");
+    let s = w.stated(&acct, &bst, &btk.said());
+    let sg = ok("B's take applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 900))).expect("applied"), &w.keys);
+    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_B, T0).took(SIDE_B, PAY_MIN, &btk.rows).expect("taken");
+    assert_eq!((after.a_margin, after.b_margin, after.b_time), (3 * KAS / 10, 396 * KAS / 10, T0 + 400));
+    let next = nth(&sg, 0, after.clone(), 6_600);
+    let nh = next.value as i64;
+    assert_eq!((two_bond(after.a_margin, after.b_margin, 0, 0, after.bond_bps), after.bond(), pot_bond(after.a_margin, after.b_margin, after.bond_bps)), (NOTE_MIN, KAS, 399 * KAS / 100));
+    let lc = after.a_cushion.min(after.b_cushion);
+    assert_eq!((lc, two_bond(lc, lc, 0, 0, after.bond_bps)), (5 * KAS, KAS));
+    // B's step on A: refused before B's time, taken at it.
+    let rows = after.trace_without(&at(p), 1);
+    let e = after.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0 + 400).ended(KIND_ACCOUNT_LIQ, SIDE_A, 1, &rows, &x.b_key).expect("A is below its maintenance");
+    let pays: Vec<([u8; 32], i64)> = [(x.a_key, e.pay_a), (x.b_key, e.pay_b), (x.b_key, if e.fee >= PAY_MIN { e.fee } else { 0 })].into_iter().filter(|(_, v)| *v > 0).collect();
+    for (t1, want) in [(T0 + 1, false), (T0 + 399, false), (T0 + 400, true)] {
+        let (st, tk) = raw_end(&after, KIND_ACCOUNT_LIQ, SIDE_A, p, e.fee, &pays, t1, nh, x.b_key);
+        assert_eq!(states(&w, &next, &st, &tk.said()), want, "B's step at {t1}");
+    }
+    // A's false close alone, paying itself the whole account: it stakes twice the lesser cushion at the rate (1 KAS),
+    // not the least bond the lesser margin alone gave (T29-7, corrected).
+    let (fst, ftk) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &[(x.a_key, nh)], T0 + 1, nh, x.a_key);
+    assert_eq!(fst.bond, KAS);
+    assert!(states(&w, &next, &fst, &ftk.said()), "A's false close for 1 KAS");
+    assert!(!states(&w, &next, &Stated { bond: NOTE_MIN, ..fst }, &ftk.said()), "the least bond refused");
+    assert!(!states(&w, &next, &Stated { bond: 399 * KAS / 100, ..fst }, &ftk.said()), "the pot's bond refused");
+    let on = after.bound(KIND_ACCOUNT_LEAVE, SIDE_A, T0 + 1);
+    assert!(!on.end_right(KIND_ACCOUNT_LEAVE, &ftk, &fst.claimer, &fst.outs, nh));
+    let fs = OLive { daa: (T0 + 11) as u64, ..w.stated(&next, &fst, &ftk.said()) };
+    // Undisputed: applied, B has nothing of its 39.6 KAS.
+    let sg = ok("A's false close applied", &tb::two_settle(&w.lib, &fs, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 901))).expect("applied"), &w.keys);
+    assert_eq!((paid_to(&sg, &x.a_key), paid_to(&sg, &x.b_key)), (nh + KAS, 0));
+    // Disputed and answered by B: what B nets.
+    let (db, q) = tb::two_point(&w.lib, &fs, &w.script("KpfTPoint"), x.b_key, 0, w.payer(&w.b, &coin(&w.b, 902))).expect("B disputes");
+    let dsg = ok("B disputes for 1 KAS", &db, &w.keys);
+    let pq = nth(&dsg, 0, q, (T0 + 12) as u64);
+    let (ab, right) = tb::two_answer_end(&w.lib, &pq, &on, &ftk, &w.script("KpfTStepLiq2"), x.b_key, w.payer(&w.b, &coin(&w.b, 903)), None).expect("B answers");
+    assert!(!right);
+    let asg = ok("answered wrong by B", &ab, &w.keys);
+    let net = KAS / 2 - (dsg.fee + asg.fee) as i64 - 2 * ORACLE_FEE;
+    println!("T29-7: B's dispute and answer cost {} KAS of fees and {} KAS of copies; B nets {} KAS (half of A's bond of 1 KAS, twice the lesser cushion at the rate). The lesser margin alone gave 0.2 KAS; the pot's rule 3.99", (dsg.fee + asg.fee) as f64 / KAS as f64, 2.0 * ORACLE_FEE as f64 / KAS as f64, net as f64 / KAS as f64);
+    assert!(net > 0, "at the least bond a right dispute answered by its disputer still pays");
+}
+
+/// T29-8 (documents a residual hold as it stands): additions alone, spaced half a lateness, respend the account
+/// without end: each writes the time at will a lateness after the account it spends landed, which is half a lateness
+/// after the next addition's coin. The hand-over (held to A's time, which is past) is taken over each account written,
+/// but spends the output the next addition spends half a lateness later: the leaver and the newcomer must sign again
+/// and land within that half lateness, or B, for 0.2 KAS of its own parked and a fee each half lateness, holds the
+/// side's hand-over for as long as it pays.
+#[test]
+fn t29_8_additions_every_half_lateness() {
+    let w = world();
+    let x0 = w.base().s;
+    let mut a = at_daa(&w, &x0, x0.pot(), 6_000, 910);
+    let late = x0.t.late_daa as u64;
+    let mut now = 7_000u64;
+    let mut fees = 0u64;
+    for k in 0..8u32 {
+        let (pb, _) = tb::two_pass(&w.lib, &a, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &vec![fund_at(xk(&w.n), 940 + k, now)])).expect("a hand-over");
+        ok("the hand-over, valid over this account", &pb, &w.keys);
+        let (ab, next) = tb::two_add(&w.lib, &a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), 920 + k, now)])).expect("an addition half a lateness on");
+        let sg = ok("B's addition", &ab, &w.keys);
+        assert_eq!(pb.tx.inputs[0].previous_outpoint, ab.tx.inputs[0].previous_outpoint, "the addition spends what the hand-over spends");
+        assert_eq!(next.at_will, a.s.at_will.max(a.daa as i64 + late as i64));
+        if k >= 2 {
+            // A DAA earlier the addition's coin is refused by the script: half a lateness is the closest spacing.
+            refused_at("an addition a DAA before the time at will", &with_daa(&ab, 2, now - 1), &w.keys, 1);
+        }
+        fees += sg.fee + ORACLE_FEE as u64;
+        a = nth(&sg, 0, next, now);
+        now += late / 2;
+    }
+    let per_late = 2.0 * fees as f64 / 8.0 / KAS as f64;
+    println!("T29-8: B respends the account every {} DAA by additions alone: {:.4} KAS of fees and copies and 0.4 KAS parked of its own a lateness; at a lateness of {late} DAA and 10 DAA a second, {:.0} KAS of fees and {:.0} KAS parked a day", late / 2, per_late, per_late * 864_000.0 / late as f64, 0.4 * 864_000.0 / late as f64);
+    assert_eq!(a.s.b_margin, x0.b_margin + 8 * NOTE_MIN);
+}
+
+/// Items 3 and 1(a) (sound as built, at the engine; 600 takes): `KpfTChange2` against `change_refusal` (which holds a
+/// take's outputs to `take_outs_of`) and against `Two::take`. Accounts as matched, after an addition to either side,
+/// after a hand-over of A's side (N states), and holding more than the pot; prices both sides of the entry; amounts at
+/// the least payment, at the most the side takes and a sompi past it. Each case one of: the model's take (never
+/// refused by the engine); a take with outputs as its end holds them; its last row's gain or second chain changed
+/// with the outputs written for it (an undisputed false take, stated); its outputs a byte off; a margin below zero
+/// written as the script would write it without its checks (refused). And the bond: with anything added to either
+/// side, no statement's bond is above twice the rate of either side's own margin (the least aside).
+#[test]
+fn t29_random_takes() {
+    let w = world();
+    let mut r = Sm(0x7429_0009);
+    let (mut model_right, mut taken, mut refused, mut cases) = (0, 0, 0, 0);
+    for i in 0..3_000u32 {
+        if cases >= 700 {
+            break;
+        }
+        let Some(x0) = random_two(&w, &mut r) else { continue };
+        let mut x = x0.clone();
+        let mut held = x.pot();
+        match r.range(0, 3) {
+            0 => {
+                let d = r.range(NOTE_MIN, 30 * KAS);
+                if r.one_in(2) {
+                    x.a_margin += d
+                } else {
+                    x.b_margin += d
+                }
+                held += d;
+            }
+            1 => x = x.passed(SIDE_A, xk(&w.n), 6_000, 6_000, held).expect("handed over"),
+            2 => held += r.pick(&[0, 1, KAS]),
+            _ => {}
+        }
+        let bond = x.bond();
+        assert!(bond <= (2 * x.a_margin * x.bond_bps / 10_000).max(NOTE_MIN) && bond <= (2 * x.b_margin * x.bond_bps / 10_000).max(NOTE_MIN), "case {i}");
+        let side = r.pick(&[SIDE_A, SIDE_B]);
+        let t0 = T0.max(x.time_of(side).unwrap());
+        let e0 = x.legs[0].entry;
+        let p = r.pick(&[e0, e0 + 1, e0 - 1, e0 + e0 / 10, e0 - e0 / 10, e0 + e0 / 4, (e0 - e0 / 4).max(1)]);
+        let max = x.take_max(side, &at(p));
+        let mid = r.range(PAY_MIN, max.max(PAY_MIN));
+        let amount = r.pick(&[PAY_MIN, max, max, max + 1, max - 1, mid]).max(PAY_MIN);
+        let claimer = x.key_of(side).unwrap();
+        let acct = at_daa(&w, &x, held, 6_000, 5_000 + i);
+        let mode = if r.one_in(2) { 0 } else { r.range(1, 4) };
+        let mut tk = ATake { side, amount, rows: x.trace(&at(p)), skip: 0, leave: None };
+        let mut outs: Option<Vec<u8>> = None;
+        match mode {
+            0 => {
+                if let Ok((st, tk2)) = x.take(side, amount, &at(p), t0, held) {
+                    assert!(states(&w, &acct, &st, &tk2.said()), "case {i}: the model's take refused by KpfTChange2");
+                    model_right += 1;
+                    cases += 1;
+                    taken += 1;
+                    continue;
+                }
+            }
+            1 => {}
+            2 => {
+                if r.one_in(2) {
+                    tk.rows[0].gain += r.pick(&[-1, 1, KAS, -KAS, 20 * KAS]);
+                } else {
+                    tk.rows[0].h = [r.pick(&[0u8, 7, 0x55]); 32];
+                }
+            }
+            3 => {
+                if let Some(mut o) = take_outs_of(&x, side, t0, &tk.said(), &claimer, held) {
+                    let k = r.pick(&[40usize, 81, 5]);
+                    o[k] ^= 1;
+                    outs = Some(o);
+                }
+            }
+            _ => {
+                // A margin below zero, written as the script would without its checks.
+                let other_m = if side == SIDE_A { x.b_margin } else { x.a_margin };
+                tk.rows[0].gain = if side == SIDE_A { other_m + r.range(1, KAS) } else { -(other_m + r.range(1, KAS)) };
+                let g = tk.rows[0].gain;
+                let (mut am, mut bm) = (x.a_margin + g, x.b_margin - g);
+                if side == SIDE_A {
+                    am -= amount
+                } else {
+                    bm -= amount
+                }
+                let b = Two { a_margin: am, b_margin: bm, ..x.bound(KIND_ACCOUNT_TAKE, side, t0) };
+                let h = tk.rows[0].h;
+                let next = blake2b(&[[0x20u8].to_vec(), blake2b(&[x.terms(), [0x20u8].to_vec(), h.to_vec()].concat()).to_vec(), b.moving()].concat());
+                outs = Some([vec![0u8], next.to_vec(), sm8(held - amount).to_vec(), vec![1u8], claimer.to_vec(), sm8(amount).to_vec()].concat());
+            }
+        }
+        let said = tk.said();
+        let outs = outs.or_else(|| take_outs_of(&x, side, t0, &said, &claimer, held)).unwrap_or_else(|| take_outs(&x.bound(2, side, t0), side, amount, &tk.rows, held, claimer).bytes());
+        let Some(o) = Outs::read(&outs) else { continue };
+        let st = Stated { position: x.bound(KIND_ACCOUNT_TAKE, side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind: KIND_ACCOUNT_TAKE, t0, arg: blake2b(&said), outs: o, bond, claimer, held };
+        let want = change_refusal(&x, KIND_ACCOUNT_TAKE, t0, &said, &outs, &claimer, held);
+        let got = states(&w, &acct, &st, &said);
+        assert_eq!(got, want.is_none(), "case {i} mode {mode}: side {side} p {p} amount {amount} (max {max}) held {held}: the engine {got}, the model {want:?}");
+        if mode == 4 {
+            assert!(!got, "case {i}: a margin below zero written");
+        }
+        cases += 1;
+        if got {
+            taken += 1
+        } else {
+            refused += 1
+        }
+    }
+    println!("t29_random_takes: {cases} takes, {model_right} the model's (all taken), {taken} taken and {refused} refused by both");
+    assert!(cases >= 700 && model_right >= 100 && refused >= 150, "{cases} {model_right} {refused}");
 }

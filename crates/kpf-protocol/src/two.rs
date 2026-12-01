@@ -360,6 +360,11 @@ pub struct Two {
 }
 
 impl Two {
+    /// The bond of a statement on this account, and of its dispute (`two_bond`).
+    pub fn bond(&self) -> i64 {
+        two_bond(self.a_margin, self.b_margin, self.a_cushion, self.b_cushion, self.bond_bps)
+    }
+
     pub fn terms(&self) -> Vec<u8> {
         terms_bytes(&self.t)
     }
@@ -405,8 +410,8 @@ impl Two {
         self.a_margin + self.b_margin
     }
 
-    /// The pot at the bond rate, rounded down (`Position::bond`'s arithmetic).
-    pub fn bond(&self) -> i64 {
+    /// The pot at the bond rate, rounded down (`Position::bond`'s arithmetic): what a state is checked by, not a statement's bond (`bond`).
+    pub fn pot_bond(&self) -> i64 {
         let pot = self.pot();
         (pot / BPS) * self.bond_bps + ((pot % BPS) * self.bond_bps) / BPS
     }
@@ -428,7 +433,7 @@ impl Two {
         if self.legs.iter().any(|l| !leg_size_ok(l) || l.entry <= 0 || l.entry > l.price_max || !leg_kind_ok(l)) || !legs_sum_ok(&self.legs) {
             return bad("a leg is out of its bound");
         }
-        if !(0..=MARGIN_MAX).contains(&self.a_margin) || !(0..=MARGIN_MAX).contains(&self.b_margin) || self.bond() <= 0 {
+        if !(0..=MARGIN_MAX).contains(&self.a_margin) || !(0..=MARGIN_MAX).contains(&self.b_margin) || self.pot_bond() <= 0 {
             return bad("a margin is out of range, or the pot is too small for a bond");
         }
         if !(1..=WINDOW_MAX).contains(&self.dispute_daa) || !(1..=BPS).contains(&self.bond_bps) || !(0..LATE_AGAIN).contains(&self.t.late_daa) {
@@ -759,21 +764,22 @@ pub fn anchor_two_hash() -> [u8; 32] {
     blake2b(&i9(ANCHOR_TWO_TAG))
 }
 
-/// The bond of a statement on an account of two whose margins are `a_margin` and `b_margin` (review T29-1): twice the
-/// lesser margin at the bond rate, rounded down, and a note's least at the least (`KpfTChange2`). A dispute posts the
-/// same (`KpfTPoint`). What a side adds to its own margin moves no bond, so that neither side is asked more than twice
-/// the rate of its own margin, the least aside. `None` where the script's arithmetic overflows (a state no script
-/// writes).
-pub fn two_bond_of(a_margin: i64, b_margin: i64, bond_bps: i64) -> Option<i64> {
-    let l = a_margin.min(b_margin).checked_mul(2)?;
+/// The bond of a statement on an account of two (reviews T29-1 and T29-7): twice the lesser margin, and no less than
+/// twice the lesser cushion, at the bond rate, rounded down, and a note's least at the least (`KpfTChange2`). A dispute
+/// posts the same (`KpfTPoint`). What a side adds to its own margin moves no bond, so that neither side is asked more
+/// than twice the rate of its own margin or of the lesser cushion, the least aside; and a side that lost its margin
+/// states for no less than the cushions give, which nothing moves after the match. `None` where the script's
+/// arithmetic overflows (a state no script writes).
+pub fn two_bond_of(a_margin: i64, b_margin: i64, a_cushion: i64, b_cushion: i64, bond_bps: i64) -> Option<i64> {
+    let l = a_margin.min(b_margin).max(a_cushion.min(b_cushion)).checked_mul(2)?;
     let hi = (l / BPS).checked_mul(bond_bps)?;
     let lo = (l % BPS).checked_mul(bond_bps)? / BPS;
     Some(hi.checked_add(lo)?.max(TWO_BOND_MIN))
 }
 
 /// `two_bond_of`, or `i64::MAX` where it overflows (no such statement is stated).
-pub fn two_bond(a_margin: i64, b_margin: i64, bond_bps: i64) -> i64 {
-    two_bond_of(a_margin, b_margin, bond_bps).unwrap_or(i64::MAX)
+pub fn two_bond(a_margin: i64, b_margin: i64, a_cushion: i64, b_cushion: i64, bond_bps: i64) -> i64 {
+    two_bond_of(a_margin, b_margin, a_cushion, b_cushion, bond_bps).unwrap_or(i64::MAX)
 }
 
 /// The outputs `KpfTChange2` holds a take (kind 2) to when it is stated (review T29-6), as its end holds them
@@ -878,7 +884,7 @@ pub fn change_refusal(a: &Two, kind: i64, t0: i64, said: &[u8], outs: &[u8], cla
         return Some("the entries sum to more than the account holds");
     }
     // (The bond, twice the lesser margin at the rate: its arithmetic overflows only on margins no script writes.)
-    if two_bond_of(a.a_margin, a.b_margin, a.bond_bps).is_none() {
+    if two_bond_of(a.a_margin, a.b_margin, a.a_cushion, a.b_cushion, a.bond_bps).is_none() {
         return Some("the bond overflows");
     }
     if a.next_time(t0).is_none() {
@@ -1141,7 +1147,7 @@ impl Two {
         if !b.end_right(kind, tk, &claimer, outs, held) {
             return no("its end would be answered wrong at the prices it states");
         }
-        Ok(Stated { position: b.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: two_bond(self.a_margin, self.b_margin, self.bond_bps), claimer, held })
+        Ok(Stated { position: b.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: self.bond(), claimer, held })
     }
 
     /// The statement (kind 2) that `side` takes `amount` out at the prices `a` (one a leg) of the time `t0`, of this

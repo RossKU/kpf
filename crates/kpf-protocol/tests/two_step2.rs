@@ -413,7 +413,7 @@ fn take_outs(b: &Two, side: i64, amount: i64, rows: &[Row], held: i64, claimer: 
 /// the rule says of it.
 #[allow(clippy::too_many_arguments)]
 fn raw_stated(x: &Two, kind: i64, tk: &ATake, outs: Outs, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held }
+    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond(), claimer, held }
 }
 
 /// The take of `amount` by `side` at `p` as it is given.
@@ -1243,7 +1243,7 @@ fn two2_random_state() {
             }
         }
         let Some(o) = Outs::read(&outs) else { continue };
-        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: two_bond(x.a_margin, x.b_margin, x.bond_bps), claimer, held };
+        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: x.bond(), claimer, held };
         let want = change_refusal(&x, kind, t0, &said, &outs, &claimer, held).is_none();
         // (A step's time is its stater's: the account bound is the model's for kinds 2 to 4.)
         let st = if (2..=4).contains(&kind) && (side == 1 || side == 2) { Stated { position: x.bound(kind, side, t0).hash(), ..st } } else { st };
@@ -1576,7 +1576,7 @@ fn two2_library() {
     let five = &TWO[5..];
     assert_eq!(five, ["KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [1_842, 1_979, 2_412, 1_599, 678], "the compiled sizes (review T29: KpfTChange2 and KpfTPass2)");
+    assert_eq!(sizes, [1_952, 1_979, 2_412, 1_599, 678], "the compiled sizes (review T29: KpfTChange2 and KpfTPass2)");
     let args = [("KpfTChange2", "state", 12), ("KpfTStepEnd2", "answer", 19), ("KpfTStepLiq2", "answer", 20), ("KpfTStepPrice2", "answer", 22), ("KpfTPass2", "pass", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::two_artifacts::base(n).expect("pinned");
@@ -1695,5 +1695,5 @@ fn two2_pass_raced() {
     let mut early = add3.clone();
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);
     refused_at("B's third addition a DAA before the new time", &early, &w.keys, 1);
-    assert_eq!(two_bond(added2.a_margin, added2.b_margin, added2.bond_bps), two_bond(x.a_margin, x.b_margin, x.bond_bps), "what B adds to itself moves no bond");
+    assert_eq!(added2.bond(), x.bond(), "what B adds to itself moves no bond");
 }

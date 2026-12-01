@@ -49,6 +49,8 @@ contract KpfTChange2(int init_version) {
     int constant LATE_AT = 94;
     int constant DISPUTE_AT = 103;
     int constant BOND_AT = 112;
+    int constant AKEEP_AT = 121;
+    int constant BKEEP_AT = 130;
     int constant ATIME_AT = 166;
     int constant BTIME_AT = 175;
 
@@ -208,9 +210,13 @@ contract KpfTChange2(int init_version) {
         // bond rate, rounded down, and a note's least at the least. What a
         // side adds to its own margin moves no bond, so that neither side is
         // asked more than twice the rate of its own margin to state or to
-        // dispute, the least aside.
+        // dispute, the least aside. The lesser of the two cushions is the
+        // least it is of: a side that lost its margin states for no less.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
+        int keep = iAt(mv, AKEEP_AT);
+        if (iAt(mv, BKEEP_AT) < keep) { keep = iAt(mv, BKEEP_AT); }
+        if (keep > lesser) { lesser = keep; }
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
         if (bond < NOTE_MIN) { bond = NOTE_MIN; }
