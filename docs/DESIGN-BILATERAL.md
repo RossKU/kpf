@@ -643,3 +643,35 @@ not (seven ticks in a thousand).
 **12.3 The asks a made-few account carries, and the rule.** 11.1: the price each that stays was promised, with
 the conditions the sixth review gave.
 
+## 13. Decided (2 December 2026; the founder's word: "go on; it is yours")
+
+The six of 11.4, as the author recommended them, the first after the founder's objection ("an order that asks
+of the other side what it brings itself goes round and does not hold": two such orders meet only where their
+margins are the same to the coin, and a side that lost can be replaced by nobody).
+
+| | Decided |
+|---|---|
+| 4 (first) | Accounts of two are built with the committee's limit said as it is: a quorum that lies takes every pair it faces, and a silence holds acts off. Nothing here bounds it |
+| 2 | The goal's first, third and fourth rows are amended to what this form has (`GOAL.md`, the amendment of this day): netting within an account, and a market at a time by making few; a user that wants all it holds counted together uses a shard |
+| 6 | A shard's side goes to a user where both sign, to begin with |
+| 1 | **An order asks the maintenance of the other side unless it says more.** What a side brings above it is its own choice of leverage. A side carries two numbers: the cushion a take's floor reads, and the price it was promised, carried through every move (11.1) |
+| 3 | A step that ends the line stays beside one that hands the side on |
+| 5 | No cover for now. An account of two pays no more than the other side's margin, and says so before it is entered (4b) |
+
+**What is not touched.** The covered account, the shard, the board over them and their 859 tests stay as they
+are: an account of two is written beside them, a step at a time, each on paper first and read by a reviewer
+before it is built, and each built step read at the engine before the next. The testnet only.
+
+**The order of building** (section 7's, as the reviews and these decisions leave it):
+1. The layout of an account of two (the two cushions, the two prices promised, a count of legs, a time a side:
+   12.1) and what every script that takes 138 bytes reads of it; an order (a way, units, a price, the margin it
+   brings, the cushion and no more than the maintenance by default, a least fill, an end as KOB's); two orders
+   matched into an account of one futures leg by nobody's signature; margin added; closed by both. On paper,
+   reviewed; then at the engine.
+2. A hand-over of a side, the key alone changing, and a step over a statement of the side stepped (M1).
+3. The board over both forms, and a shard's owner taking an order nobody met.
+4. Going out of the middle for one leg, by the rule of 11.1 with its conditions.
+5. A step that hands the loser's side on, beside the one that ends the line.
+6. A node.
+Not in it: a cover; several legs by nobody's signature; a shard's side to a user without both signatures.
+

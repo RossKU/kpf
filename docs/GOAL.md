@@ -15,6 +15,19 @@ do today; what exists is in `DESIGN-COMMITTEE.md` (sections 3b and 8a).
 These are the services of a clearing house. The goal is to give them with no clearing house: no operator, no object
 that every user touches.
 
+**Amended, 2 December 2026** (the founder's decision of that day; `DESIGN-BILATERAL.md` 11 and 13). The main path
+is an account of two users who each post margin; a clearing party's shard is where nobody is on the other side,
+and where a user wants all it holds counted together. In that main path:
+
+- row 1 holds within an account (the legs two users have with each other), and a market at a time across a user's
+  accounts by making its positions few. A user's legs of different markets with different users are not counted
+  together: for that it uses a shard.
+- row 3: every statement says a price of its own, within a tolerance of the committee's; the committee signs
+  where a statement is disputed.
+- row 4: a gain becomes usable by a mark, which the other side signs or which waits a dispute period.
+
+The rows as first written above are what a shard gives.
+
 ## The form on Kaspa
 
 A network of accounts, each between two parties. A few clearing parties (executors) stand in the middle; anyone can
