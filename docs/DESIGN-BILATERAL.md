@@ -483,14 +483,14 @@ stand, for an account of one futures leg. Said as it is:
   period, which at a hundred times is what a cover pays; its second test asserted nothing. Corrected in the
   model: the law is a parameter and both are printed; the empty test is gone.
 
-## 11. Where the research stands (2 December 2026, after four reviews; the fourth read this section and its edits are in it)
+## 11. Where the research stands (2 December 2026, after five reviews; the fourth and the fifth read this section and their edits are in it)
 
 Nothing below is built. "A model" is a test of `crates/kpf-protocol/tests/research_*.rs`: one market, lines of
 one unit, margins at one rate, no account under a statement.
 
 **11.1 How much goes out of the middle** (`research_round4.rs`; the share of the units a user holds both ways):
 
-| | the pot rule (9.2) | the frozen `novated`'s rule, a side asking its own margin | the same, the entries' difference counted either way | asking the maintenance | asking nothing |
+| | the pot rule (9.2) | the frozen `novated`'s rule as written, a side asking its own margin | the same ask, the entries' difference counted either way (a rule not reviewed) | `novated` as written, asking the maintenance | `novated` as written, asking nothing |
 |---|---|---|---|---|---|
 | 10 users, 150 lines, every line | 91 % | 1 % | 95 % | 96 % | 99 % |
 | the same, the lines alive | 67 % | 1 % | 79 % | 95 % | 98 % |
@@ -504,14 +504,15 @@ one unit, margins at one rate, no account under a statement.
   read by a reviewer before anything rests on it.
 - "Alive" is cut at the maintenance (5 %). Cut where a step is due (4.5 %): the pot rule 79 % and 63 %, asking
   the maintenance 94 % and 86 %, its own margin with the difference either way 86 % and 70 %. The rows of the
-  lines alive rest on a few hundred units of sixty books. The tip of whoever sends is not in this model.
+  lines alive rest on a few hundred units of sixty books. The tip of whoever sends is not in this model, and
+  none of the models has the overshoot of a price at a visit or the band (B9).
 - What a stayer gives where it asks the maintenance and no more: the pot it faces may fall to its own margin
   and the maintenance of the worth at entry, so the most it is paid falls by 0.5 % of the worth at the runs'
   terms (0.25 % at a hundred times); it gets another counterparty to sign with and be disputed by; on an end
   with no price its margin back moves by the entries' difference (C3).
-- **No order asks "the maintenance" today.** Only the frozen position family's `order-place
-  --min-counter-margin KAS` says an ask: an amount of coins, its own margin where nothing is said. The account
-  family has no order for an account of two. An ask in coins is the maintenance at the limit's price and not at
+- **No order asks "the maintenance" today.** Only the frozen position family says an ask (`order-place
+  --min-counter-margin`, its own margin where nothing is said; `open --a-/--b-min-counter-margin`, the
+  other's): an amount of coins. The account family has no order for an account of two. An ask in coins is the maintenance at the limit's price and not at
   later ones, and in the account form an ask is also the other side's floor in a take.
 - The coins: 11.0 % asked as entered, 4.0 % were all to go (section 9.1). What is asked where nine in ten go was
   computed by no model.
@@ -541,17 +542,18 @@ one unit, margins at one rate, no account under a statement.
 
 **11.3 What is not closed.**
 - **A quorum that lies or is silent.** No hold of a payment outlasts a judge's dispute (every change of the
-  lead begins the round again: D8); state that moved is not undone (D9); a silence is charged with nothing; a
-  lie within the committee's tolerance and a statement's is never charged (D11). For an account of two this is
+  lead begins the round again, and nine late charges hold a slash off: D8); state that moved is not undone
+  (D9); a silence is charged with nothing, and under it a loser that states again for nothing is never
+  stepped (D10); a lie within the committee's tolerance and a statement's is never charged (D11). For an account of two this is
   `DESIGN-COMMITTEE.md` 7 as written: "a quorum that lies takes every pair of its markets". 15.29's bucket
   bounds what leaves a shard for one round of the judge at a fifth of the gross at stake; a longer lie takes
   more, and a shorter round only brings the earliest verdict sooner. A miners' price is named in the
   documents as the eventual source ("what a miners' source needs is not established"); no document shows that
   it closes a lie or a silence. **This limit has no answer on paper.**
-- **The cover** (4c, 9.5): proposed, and read by no reviewer since its two critical findings (B1, B2: paid on
-  numbers its two users choose). 9.5's corrections were not modelled. A lying quorum has covers paid (D8). It
-  is what the research of 25 November called a reserve an account, which saves nothing against asking the
-  other side for that margin (B13, unanswered). Its price is an assumption about jumps (D13), and at a hundred
+- **The cover** (4c, 9.5): proposed. 9.5 answers its two critical findings (B1, B2: paid on numbers its two
+  users choose) on paper and stood in the second review, unmodelled; its model's numbers are the jump law's
+  (D13); a lying quorum has covers paid (D8). It is what the research of 25 November called a reserve an
+  account, which saves nothing against asking the other side for that margin (B13, unanswered). At a hundred
   times what it pays is the wait of a step's lateness and dispute period.
 - **A shard's side handed to a user** (section 3, the third case; B4): a draw by another name where the
   owner hands winning sides to a key of its own; the one that stays loses the shard behind it without
@@ -570,18 +572,24 @@ one unit, margins at one rate, no account under a statement.
   (a cover is spent into its account or covers two), B14 ("ticket" is the vault's and the committee's word:
   "cover"), B15 (which side a merged entry is rounded against), B16 (a premium was asked and a cap given), B17
   (asks, a count, a time and a cover's place: a third layout), C10 (4c still says the larger way), C11 (the
-  netting model's assumptions), D14 (wording of 10.1 and 10.3), D4 (above).
+  netting model's assumptions), D14 (wording of 10.1 and 10.3).
 
 **11.4 For the founder to decide.** Each changes what is built first; what each choice costs is from the
-sections above.
+sections above. **Their order**: 4 comes first (not accepted, there is no account of two, and 1, 3, 5 and 6
+fall). Then 2 (kept with a hub, an account a pair is not the main path, and 1, 3, 5 and 6 lose their point);
+6 sits under 2. Then 1, which decides whether the first row as 2 would amend it says anything (asking one's
+own margin under `novated` as written makes one unit in a hundred few). Then 3 and 5 together (a cover fits
+best where it pays whoever steps: 10.2). **Before decision 1, not only before building**: the rule that counts
+the difference either way is read by a reviewer; it moves the side of "its own margin" from 1 % to 61 % to
+86 % of the lines alive.
 
 | | The choice | One way costs | The other costs |
 |---|---|---|---|
-| 1 | How much less than the margin it brings an order asks of the other side | asking the maintenance: the most a stayer is paid is 0.5 % of the worth lower, another counterparty without signing; nine in ten made few, about 4 % of the lines' worth in coins where all go | asking its own margin: 11 % in coins, and nothing made few under `novated` as written (61 % to 95 % under a rule not yet reviewed) |
-| 2 | Whether the goal's first row is amended to "within an account, and a market at a time by making few" (and its third and fourth rows as 11.3 says them) | amended: no netting across counterparties and markets | kept: a pool (a not-goal), a hub (13.7 % in coins), or a box (a failing passed on) |
-| 3 | Whether a step that ends the line stays beside one that hands the side on | kept: the winner's line ends, no stepper's capital is asked | handed on only: steppers with capital in a jump, the band theirs, nothing past the loser's margin |
-| 4 | Whether the committee's limit is accepted for accounts of two as for the rest | accepted: a lying quorum takes every pair it faces; a silence holds acts off (over thirteen hours the price went 0.94 % at the middle of the log's windows and 4.35 % at the most; three windows that do not overlap); a shard's stake about a fifth of the gross | not accepted: nothing on paper replaces it |
-| 5 | Whether a cover is to be had at all | had: B1, B2, B13 to be answered and reviewed first | not: what a winner is not paid is the form's (4b) |
+| 1 | How much less than the margin it brings an order asks of the other side | asking the maintenance: the most a stayer is paid is 0.5 % of the worth lower, another counterparty without signing; nine in ten made few, about 4 % of the lines' worth in coins where all go | asking its own margin: 11 % in coins and 1 % made few under `novated` as written (61 % to 86 % of the lines alive under a rule not yet reviewed, its coins computed by no model); a cover saves nothing against asking more margin (B13) |
+| 2 | Whether the goal's first row is amended to "within an account, and a market at a time by making few" (and its third and fourth rows as 11.3 says them) | amended: no netting across counterparties and markets; a jump past a loser's margin unpaid (1.64 % of the worth at a jump of 10 %, made few, where a hub leaves nothing: C1) | kept: a pool (a not-goal), a hub (13.7 % in coins), or a box (a failing passed on) |
+| 3 | Whether a step that ends the line stays beside one that hands the side on | kept: the winner's line ends, no stepper's capital is asked | handed on only (an account of one futures leg: 10.5): steppers with capital in a jump, the band theirs; past the loser's margin the line ends as today anyway |
+| 4 | Whether accounts of two are built with a lying quorum unbounded in them (shards have 15.29's bucket) | built: a lying quorum takes every pair it faces; a silence holds acts off for as long as it is kept (the price over thirteen hours: 0.94 % at the middle of the log's windows and 4.35 % at the most; three windows that do not overlap); for shards, a quorum's stake of about a fifth of the gross under them, for one judge's round | not built: nothing on paper replaces the committee, and there is no account of two |
+| 5 | Whether a cover is to be had at all | had: 9.5 modelled and reviewed, and B13 answered, first | not: what a winner is not paid is the form's (4b); at a hundred times every jump over 1 % leaves the winner short (4a) |
 | 6 | Whether a shard's side may go to a user | yes: B4 to be answered; it is what keeps a shard at one part in ten | no: a shard that took a side keeps it until it is closed |
 
 Before any of it is built, and research's to answer, not the founder's: M1 for accounts of two; the asks a
