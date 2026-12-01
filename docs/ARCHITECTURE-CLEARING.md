@@ -3154,6 +3154,30 @@ the price read at the tick and again 0.5, 1 and 2 seconds after it), in basis po
   at 20 DAA is a question every two seconds a reader; the score counted on by the reader's clock between two
   askings drifts three DAA in ten seconds), is not chosen: the measure above is of ticks of 100.
 
+**How many accounts are stepped a second** (2 December 2026; arithmetic on what the testnet's runs weighed;
+asked after the survey: the model takes every account to be visited every ten seconds). A block takes 500,000
+of compute mass and of storage mass, ten blocks a second.
+
+| a transaction | compute mass | storage mass | a block takes |
+|---|---|---|---|
+| a step stated (`acct-liq`) | 4,658 to 5,687 | 9,871 to 14,769 | 33 by storage mass |
+| a statement applied (`stated-settle`) | 6,989 to 7,100 | 15,914 | 31 |
+| a note applied to the shard (`shard-note`) | 6,675 | 2,976 | 74 by compute mass, and one a shard |
+| a step under a call (`acct-call-step`) | 11,964 to 15,028 | 282,596 to 300,757 | **one** |
+
+- Where a shard is not called, some 300 steps are stated a second by the blocks' room, and no more than ten
+  for every copy of the script that states them (a copy serves a transaction a block: 15.20). The steps of
+  different accounts meet nowhere else.
+- **Under a call a step weighs three fifths of a block: one a block, ten accounts a second**, whatever the
+  copies. A called shard of a thousand accounts is stepped in a hundred seconds, of ten thousand in seventeen
+  minutes. On the feed's log the price moved 0.98 % in a minute at the most and 1.43 % in five: within the
+  runs' 4.5 %, and beyond the half a percent of terms for a hundred times after the first few hundred accounts.
+- A note applied spends its shard: what a shard's users are paid goes one transaction a block a shard.
+
+So the wall of a large shard at a high leverage is here as well: its size is held by what a call can step
+before the price has gone the maintenance rate less the tolerance. Lighter steps under a call are the last
+phase's (17.8j: `KpfTCStep`, the heaviest transaction of the form).
+
 **What an order that rests costs whoever is late** (2 December 2026; the feed's log, 43 hours, every reading a
 start; a measure). An order rests at the price of the moment plus a spread; its maker sees the price as others
 do and is so many seconds late in taking it off (a transaction to a block, and an account's lateness of ten
