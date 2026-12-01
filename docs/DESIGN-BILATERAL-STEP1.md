@@ -583,3 +583,10 @@ testnet-10 with no script changed.
 Not checked by it: storage mass beyond what the tests print; an Executor or an index on a registry that holds
 objects of tag 26; a node.
 
+## 13. On a node (live run 33, testnet-10; `docs/LIVE-33.md`)
+
+After T28's findings were applied (the tests sharpened, a close that pays exactly what the account holds, the
+commands opened to testnet-10 alone; 897 tests with the feature, 859 without): a library of the 80 and a
+registry, two orders, a match by a third key (5.1 s), an addition (4.0 s) and a close by both (2.8 s). Each as
+the engine had it. An order taken off or ended, a part of an order and step 2 are not run.
+
