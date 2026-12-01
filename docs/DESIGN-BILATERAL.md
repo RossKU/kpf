@@ -483,57 +483,107 @@ stand, for an account of one futures leg. Said as it is:
   period, which at a hundred times is what a cover pays; its second test asserted nothing. Corrected in the
   model: the law is a parameter and both are printed; the empty test is gone.
 
-## 11. Where the research stands (2 December 2026, after three reviews)
+## 11. Where the research stands (2 December 2026, after four reviews; the fourth read this section and its edits are in it)
 
-**11.1 How much goes out of the middle, counted as asked** (`research_round4.rs`: among the lines alive, by
-the rule, by what a side asks of the other, for users of many lines and of few):
+Nothing below is built. "A model" is a test of `crates/kpf-protocol/tests/research_*.rs`: one market, lines of
+one unit, margins at one rate, no account under a statement.
 
-| | the pot rule (9.2) | `novated`'s rule, a side asking its own margin | asking the maintenance | asking nothing |
-|---|---|---|---|---|
-| 10 users, 150 lines, every line | 91 % | 1 % | 96 % | 99 % |
-| the same, the lines alive | 67 % | 1 % | 95 % | 98 % |
-| 40 users, 120 lines, every line | 77 % | none | 88 % | 98 % |
-| the same, the lines alive | 57 % | none | 94 % | 100 % |
+**11.1 How much goes out of the middle** (`research_round4.rs`; the share of the units a user holds both ways):
 
-**It is what a side asks.** An order that asks of the other side the margin it brings itself (the tool's
-default for the position family) lets nothing be made few; one that asks the maintenance lets nine in ten go.
-So the coins of section 9.1 (11.0 % as entered against 4.0 % made few) are had only where orders ask the
-maintenance, and that is a choice of the form: whoever stays is then promised a counterparty at its
-maintenance and no more, and the fifth of a percent between a margin at entry and the maintenance is what it
-gives for it.
+| | the pot rule (9.2) | the frozen `novated`'s rule, a side asking its own margin | the same, the entries' difference counted either way | asking the maintenance | asking nothing |
+|---|---|---|---|---|---|
+| 10 users, 150 lines, every line | 91 % | 1 % | 95 % | 96 % | 99 % |
+| the same, the lines alive | 67 % | 1 % | 79 % | 95 % | 98 % |
+| 40 users, 120 lines, every line | 77 % | under 1 % | 86 % | 88 % | 98 % |
+| the same, the lines alive | 57 % | under 1 % | 61 % | 94 % | 100 % |
 
-**11.2 What is settled, on paper and in models** (nothing is built):
-- Where a user's coins are kept decides who is short at a jump and how many coins are asked, not how much is
-  unpaid in all (9.8, C1): an account a pair, made few, and a box a user leave the same unpaid.
+- The 1 % is of `novated` as written and of margins all at one rate: the long that stays is asked what the
+  short asked and what the entries' difference takes from it, and is given nothing where the difference goes
+  its way; with an ask equal to the margin posted, only equal entries pass. Counted either way (9.2's own
+  algebra) a side that asks its own margin lets 61 % to 95 % go. That rule is in the model only: it is to be
+  read by a reviewer before anything rests on it.
+- "Alive" is cut at the maintenance (5 %). Cut where a step is due (4.5 %): the pot rule 79 % and 63 %, asking
+  the maintenance 94 % and 86 %, its own margin with the difference either way 86 % and 70 %. The rows of the
+  lines alive rest on a few hundred units of sixty books. The tip of whoever sends is not in this model.
+- What a stayer gives where it asks the maintenance and no more: the pot it faces may fall to its own margin
+  and the maintenance of the worth at entry, so the most it is paid falls by 0.5 % of the worth at the runs'
+  terms (0.25 % at a hundred times); it gets another counterparty to sign with and be disputed by; on an end
+  with no price its margin back moves by the entries' difference (C3).
+- **No order asks "the maintenance" today.** Only the frozen position family's `order-place
+  --min-counter-margin KAS` says an ask: an amount of coins, its own margin where nothing is said. The account
+  family has no order for an account of two. An ask in coins is the maintenance at the limit's price and not at
+  later ones, and in the account form an ask is also the other side's floor in a take.
+- The coins: 11.0 % asked as entered, 4.0 % were all to go (section 9.1). What is asked where nine in ten go was
+  computed by no model.
+
+**11.2 What the models and the reviews support** (each with what it is of):
+- Among shapes with nothing asked on the gross and no capital in the middle (an account a pair, made few, a
+  box a user), where a user's coins are kept decides who is short at a jump and the coins asked, not the sum
+  unpaid. A hub leaves less unpaid and asks more; a box with a rate on the gross leaves less. One market, one
+  jump, one rate (9.8, C1).
 - A box a user passes a failing on and reads a price at every change of a line: not pursued (9.1).
-- Positions are made few where sides ask the maintenance (11.1); the rule is `novated`'s.
-- A side is replaced by a hand-over, the key alone changing (the first review's B5).
-- A step may hand the loser's side on in an account of one futures leg (10.2).
-- A cover's payment is of the price's move and of nothing its two users choose, once it is taken at a
-  committee price with both sides at their maintenance (9.5); what it costs is an assumption about jumps.
+- Positions can be made few, in a model, with the frozen `novated`'s conditions and by what a side asks
+  (11.1). There is no script that takes an account of 138 bytes; the asks a made-few account carries are the
+  two stayers' own, not re-based where an entry moves, which no model tests where margins change.
+- A side replaced IS TO BE a hand-over, the key alone changing (the first review's requirement, B5), not a
+  result: no script for 138 bytes; it cannot run over a statement (M1); who pays for its sending is not said;
+  section 3 still describes the strike again.
+- A step may hand the loser's side on in an account of one futures leg (10.2), with what the third review
+  adds: whoever steps gains the fee and the band of the stated price; it brings the rate of the worth, so in a
+  jump steps wait on what steppers have free; past the loser's margin nobody takes the side; a cover that pays
+  less a band and a deductible leaves a stepper short.
 - The requirement on covers is on both ways together (B3).
-- The measures of the day (ARCHITECTURE-CLEARING 15.23): two readers of one tick; what an order that rests
-  costs whoever is late; how many accounts are stepped a second; a jump in every market at once.
+- The measures of the day (ARCHITECTURE-CLEARING 15.23), each with its caveat there: two readers of one tick
+  (three hours, ticks of 100 DAA, which the same section finds too long); an order that rests (per start; a
+  maker that is taken loses 2.9 to 4.1 basis points of a spread of 5 to 10; one calm log); steps a second (a
+  call's step is heavy by the small outputs it writes; it ran on no node); a jump in every market (two markets
+  of covered accounts, not this form; a few paths in a thousand are noise).
 
-**11.3 What is not closed, and is not closed by this form.**
-- **A quorum that lies or is silent.** No hold of a payment outlasts a judge's dispute (D8), state that moved
-  is not undone (D9), and a silence is charged with nothing. For an account of two this is
-  `DESIGN-COMMITTEE.md` 7 as it was written: "a quorum that lies takes every pair of its markets". 15.29's
-  bucket bounds what leaves a shard a round of the judge at a fifth of the gross at stake, and a longer lie
-  takes more. What the project names as where this ends is a price the miners carry (the goal beyond the
-  committee); nothing here replaces that.
-- **One risk number across counterparties and markets** (B7, C9): had within an account, and for one market
-  by making few; not otherwise.
+**11.3 What is not closed.**
+- **A quorum that lies or is silent.** No hold of a payment outlasts a judge's dispute (every change of the
+  lead begins the round again: D8); state that moved is not undone (D9); a silence is charged with nothing; a
+  lie within the committee's tolerance and a statement's is never charged (D11). For an account of two this is
+  `DESIGN-COMMITTEE.md` 7 as written: "a quorum that lies takes every pair of its markets". 15.29's bucket
+  bounds what leaves a shard for one round of the judge at a fifth of the gross at stake; a longer lie takes
+  more, and a shorter round only brings the earliest verdict sooner. A miners' price is named in the
+  documents as the eventual source ("what a miners' source needs is not established"); no document shows that
+  it closes a lie or a silence. **This limit has no answer on paper.**
+- **The cover** (4c, 9.5): proposed, and read by no reviewer since its two critical findings (B1, B2: paid on
+  numbers its two users choose). 9.5's corrections were not modelled. A lying quorum has covers paid (D8). It
+  is what the research of 25 November called a reserve an account, which saves nothing against asking the
+  other side for that margin (B13, unanswered). Its price is an assumption about jumps (D13), and at a hundred
+  times what it pays is the wait of a step's lateness and dispute period.
+- **A shard's side handed to a user** (section 3, the third case; B4): a draw by another name where the
+  owner hands winning sides to a key of its own; the one that stays loses the shard behind it without
+  signing. Unanswered, and it is what "one part in ten" rests on.
+- **The goal's rows.** The first (one risk number): within an account, and a market at a time by making few;
+  not across counterparties and markets (B7). The third (one price): every statement says its own within the
+  tolerance. The fourth (gains usable): a mark asks the loser's signature or a period (C4, C9). The fifth
+  (default in steps): a step ends the winner's line but in 10.2's case.
 - **An account that carries a statement** (M1) for accounts of two: a step over a statement of the side
-  stepped, or the account's time as a covered account has it.
-- **Several legs**: a hand-over, a step handed on and going out of the middle are of one leg.
-- **Users of one way**: nothing is made few; a jump is paid by capital in the middle or by nobody.
+  stepped, or the account's time as a covered account has it. Research can answer it, and it comes before a
+  hand-over, a step handed on and going out of the middle.
+- **Several legs; users of one way** (nothing is made few; a jump is paid by capital in the middle or by
+  nobody); an account of no leg has no end; F58, F102; an option leg's last day.
+- Findings recorded here for the first time: B10 (a replacement waits on M1), B11 (one board hides two fills:
+  an order's coins become a margin, or pay for an account that stands; "a shard takes it" is not at once), B12
+  (a cover is spent into its account or covers two), B14 ("ticket" is the vault's and the committee's word:
+  "cover"), B15 (which side a merged entry is rounded against), B16 (a premium was asked and a cap given), B17
+  (asks, a count, a time and a cover's place: a third layout), C10 (4c still says the larger way), C11 (the
+  netting model's assumptions), D14 (wording of 10.1 and 10.3), D4 (above).
 
-**11.4 For the founder to decide** (each changes what is built first):
-1. Whether an order asks the maintenance of the other side (positions made few, 11.1) or its own margin (a
-   counterparty as well margined as oneself, and nothing made few).
-2. Whether the goal's first row is amended to "within an account, and a market at a time by making few".
-3. Whether a step that ends the line stays beside one that hands the side on.
-4. Whether the committee's limit (11.3, first) is accepted for accounts of two as it is for the rest, with the
-   judge's round as it is, or the judge's round is shortened.
+**11.4 For the founder to decide.** Each changes what is built first; what each choice costs is from the
+sections above.
 
+| | The choice | One way costs | The other costs |
+|---|---|---|---|
+| 1 | How much less than the margin it brings an order asks of the other side | asking the maintenance: the most a stayer is paid is 0.5 % of the worth lower, another counterparty without signing; nine in ten made few, about 4 % of the lines' worth in coins where all go | asking its own margin: 11 % in coins, and nothing made few under `novated` as written (61 % to 95 % under a rule not yet reviewed) |
+| 2 | Whether the goal's first row is amended to "within an account, and a market at a time by making few" (and its third and fourth rows as 11.3 says them) | amended: no netting across counterparties and markets | kept: a pool (a not-goal), a hub (13.7 % in coins), or a box (a failing passed on) |
+| 3 | Whether a step that ends the line stays beside one that hands the side on | kept: the winner's line ends, no stepper's capital is asked | handed on only: steppers with capital in a jump, the band theirs, nothing past the loser's margin |
+| 4 | Whether the committee's limit is accepted for accounts of two as for the rest | accepted: a lying quorum takes every pair it faces; a silence holds acts off (over thirteen hours the price went 0.94 % at the middle of the log's windows and 4.35 % at the most; three windows that do not overlap); a shard's stake about a fifth of the gross | not accepted: nothing on paper replaces it |
+| 5 | Whether a cover is to be had at all | had: B1, B2, B13 to be answered and reviewed first | not: what a winner is not paid is the form's (4b) |
+| 6 | Whether a shard's side may go to a user | yes: B4 to be answered; it is what keeps a shard at one part in ten | no: a shard that took a side keeps it until it is closed |
+
+Before any of it is built, and research's to answer, not the founder's: M1 for accounts of two; the asks a
+made-few account carries; the rule that counts the difference either way; the tick's length against the
+lateness (15.23).

@@ -34,8 +34,12 @@ struct Line {
 enum Rule {
     /// 9.2: whoever stays faces a pot no smaller than it did.
     Pot,
-    /// `novated`: whoever stays faces at least what it asked.
+    /// `novated`: whoever stays faces at least what it asked. (As written: the long that stays is asked the short's
+    /// ask and what the entries' difference takes from it, and is given nothing where the difference is its way.)
     Asks,
+    /// The same, with the difference counted either way (the fourth review's E1: 9.2's own algebra): the long that
+    /// stays holds, after the difference, at least what the short asked.
+    Credit,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
@@ -58,6 +62,7 @@ fn out(l1: &Line, l2: &Line, rule: Rule) -> Option<Line> {
     let ok = match rule {
         Rule::Pot => m_b >= l1.m_short && l1.m_long >= l2.m_long + diff,
         Rule::Asks => l1.m_long >= l2.ask_short + diff.max(0) && m_b >= l1.ask_long,
+        Rule::Credit => l1.m_long >= l2.ask_short + diff && m_b >= l1.ask_long,
     };
     ok.then_some(Line { long: l1.long, short: l2.short, entry: l1.entry, m_long: l1.m_long, m_short: m_b, ask_long: l1.ask_long, ask_short: l2.ask_short })
 }
@@ -65,6 +70,12 @@ fn out(l1: &Line, l2: &Line, rule: Rule) -> Option<Line> {
 /// The share (hundredths) of the units a user holds both ways that go out of the middle. `alive`: the lines with a
 /// side below its maintenance at the last price are stepped first and are not counted.
 fn share(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool) -> i64 {
+    share_at(users, lines_n, rule, ask, alive, MAINT)
+}
+
+/// As `share`, a line alive where neither side holds less than `floor` thousandths of the price (the maintenance,
+/// or the maintenance less the tolerance: where a step is due).
+fn share_at(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool, floor: i64) -> i64 {
     let (mut could, mut went) = (0i64, 0i64);
     for seed in 1..=60u64 {
         let mut g = Rng(seed * 31);
@@ -83,7 +94,7 @@ fn share(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool) -> i64
             lines.push(Line { long, short, entry: p, m_long: m, m_short: m, ask_long: a, ask_short: a });
         }
         if alive {
-            let maint = p / 1_000 * MAINT;
+            let maint = p / 1_000 * floor;
             lines.retain(|l| l.m_long + (p - l.entry) >= maint && l.m_short - (p - l.entry) >= maint);
         }
         could += (0..users).map(|u| (lines.iter().filter(|l| l.long == u).count() as i64).min(lines.iter().filter(|l| l.short == u).count() as i64)).sum::<i64>();
@@ -105,6 +116,7 @@ fn share(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool) -> i64
             match rule {
                 Rule::Pot => assert!(new.m_short >= l1.m_short && new.m_long + new.m_short >= l2.m_long + l2.m_short),
                 Rule::Asks => assert!(new.m_short >= l1.ask_long && new.m_long >= l2.ask_short),
+                Rule::Credit => assert!(new.m_short >= l1.ask_long),
             }
             assert_eq!(new.m_long + new.m_short + (l1.m_short + l2.m_long + l1.entry - l2.entry), l1.m_long + l1.m_short + l2.m_long + l2.m_short);
             lines[i] = new;
@@ -133,6 +145,19 @@ fn how_much_goes_out_of_the_middle_by_the_rule_and_by_what_a_side_asks() {
             );
             assert!(own <= maint && maint <= nothing, "the less a side asks, the more goes");
             got.push((pot, own, maint, nothing));
+            // The difference counted either way, a side asking its own margin; and the lines alive counted from
+            // where a step is due (the maintenance less the tolerance, 4.5 %).
+            let credit = share(users, lines, Rule::Credit, Ask::Own, alive);
+            println!("    the difference counted either way, a side asking its own margin: {credit} %");
+            assert!(credit > own);
+            if alive {
+                println!(
+                    "    alive counted from where a step is due (4.5 %): the pot rule {} %, asking the maintenance {} %, its own margin with the difference either way {} %",
+                    share_at(users, lines, Rule::Pot, Ask::Own, true, 45),
+                    share_at(users, lines, Rule::Asks, Ask::Maintenance, true, 45),
+                    share_at(users, lines, Rule::Credit, Ask::Own, true, 45)
+                );
+            }
         }
     }
     // A side that asks its own margin of the other lets hardly anything go; one that asks the maintenance, most.

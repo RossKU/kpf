@@ -3798,9 +3798,13 @@ gross.** The 24 epochs above were a charge's hour and "judged": a judge's round 
 shard paid up to 15.7 % of its gross in the worst thirteen hours, and the buckets that let that through
 without a wait (8 % at once and 0.07 % an epoch) let a lie take 19.7 % of the gross (3 % and 0.1 %, a payment
 waiting in 0.1 % of the epochs: 18.6 %). **So a quorum's stake of about 20 % of the gross, not 7 %**, and a
-committee carries five times its quorum's stake, not fourteen. The stake is as long as the judge's round: a
-round of an hour would give the numbers first written. The table, the model's `LASTS` and the pages that show
-this (the "committee's buckets" page) say two hours; they are to be read with this.
+committee carries five times its quorum's stake, not fourteen. **And thirteen hours is the earliest a
+verdict comes, not how long a lie lasts**: every change of the lead in a judge's dispute begins its round
+again, and whoever lied answers a contest with a larger stake (`DESIGN-BILATERAL.md` 10.5, D8); a lie that
+lasts longer takes a refill an epoch more, and a shorter round only brings the earliest verdict sooner. So "a
+fifth" is of one round, sized on the worst thirteen hours of one path of forty. The table above, the model's
+`LASTS`, the seasons of 24 epochs and the jump's table of 3 % and 0.15 % below, and the page that shows this
+say two hours: they are to be read with this.
 
 **Those who did not lie made whole (the third part; on paper and in the model).** After a false price is
 judged its signers' stake is a pot. A transaction that used the false tick is cited, and the quorum that sits
