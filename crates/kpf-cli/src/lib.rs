@@ -449,7 +449,7 @@ common flags as the builders; a command with --node makes one query per object f
 Node (needs --node)
   utxos   --key FILE | --address A [--out FILE]      list UTXOs (a funding file)
   status  --object FILE... [--update]                is the object live; fill in its DAA
-  daa     --node URL                                 the node's network and current DAA score
+  daa     --node URL [--follow MS]                   the node's network and current DAA score (--follow: the score again every MS, a line each)
   verify  --tx TX.json                               re-verify a built transaction offline
   submit  --tx TX.json --node URL                    send a built transaction (verified locally first)
   shell   [WORDS...]                                 this tool's commands, a line each from the standard input, in

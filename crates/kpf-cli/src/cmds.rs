@@ -1027,10 +1027,25 @@ pub fn status_cmd(a: &Args) -> R<()> {
 }
 
 pub fn daa_cmd(a: &Args) -> R<()> {
-    a.only(&["node"])?;
+    a.only(&["node", "follow"])?;
     let mut node = connect(a)?.ok_or("--node <ws-url> is required")?;
+    let score = |p: &Value| p.get("virtualDaaScore").map(|v| v.to_string().trim_matches('"').to_string()).unwrap_or_default();
+    // (`--follow MS`: the score again every so many milliseconds on the one connection, a line each, until the node
+    // stops answering: what a feed that reads at the chain's ticks listens to. The score goes seven to twelve a
+    // second, so a count by a clock between two askings ten seconds apart is off by a tick of two seconds one time
+    // in ten. Docs 15.23.)
+    if a.has("follow") {
+        use std::io::Write;
+        let ms = int_or(a, "follow", 200)?.clamp(50, 10_000) as u64;
+        loop {
+            let p = node.t_call("getBlockDagInfo")?;
+            println!("score {}", score(&p));
+            std::io::stdout().flush().map_err(|x| x.to_string())?;
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+    }
     let p = node.t_call("getBlockDagInfo")?;
-    println!("network {}   virtual DAA score {}", p.get("network").and_then(Value::as_str).unwrap_or("?"), p.get("virtualDaaScore").map(|v| v.to_string().trim_matches('"').to_string()).unwrap_or_default());
+    println!("network {}   virtual DAA score {}", p.get("network").and_then(Value::as_str).unwrap_or("?"), score(&p));
     Ok(())
 }
 
