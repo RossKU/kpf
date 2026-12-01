@@ -882,3 +882,16 @@ more than the pot). Each new test fails with its check removed, two aside (T29-1
 nobody disputes within the dispute period. **What one that watches pays**: at the least bond, a right dispute
 answered by its disputer nets it 0.081 KAS of half a bond of 0.2 (fees 0.015, copies 0.004).
 
+## 15. On a node (live run 34, testnet-10; `docs/LIVE-34.md`)
+
+The founder's own keys on every side, after section 14's correction of T29-7 (a library of 85 at 7 KAS a
+copy). Each as the engine had it: a gain taken by a statement of the feed's tick (5.0 s), its end disputed by
+the other side (4.2 s) and answered right by `KpfTStepEnd2` (5.2 s), applied (3.5 s); a side handed to a
+newcomer, partly signed and landed by the one that leaves (9.1 s, 2,281 bytes); a close alone and its payment
+of both (5.0 s and 3.8 s); a step by the other side's key on a side made thin, applied (4.3 s and 3.3 s). A
+statement is 3.5 to 3.9 kB, its application 2.7 kB.
+
+Not run on a node: a step disputed; a price answered with the committee's citation; a statement late, lapsed,
+dismissed; `two-watch`. Open before anyone meets a counterparty it does not control: T29-8 (additions against
+a hand-over), T29-10 (the watch's tick), a reviewer's reading of T29-7's correction.
+
