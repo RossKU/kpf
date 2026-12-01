@@ -895,3 +895,18 @@ Not run on a node: a step disputed; a price answered with the committee's citati
 dismissed; `two-watch`. Open before anyone meets a counterparty it does not control: T29-8 (additions against
 a hand-over), T29-10 (the watch's tick), a reviewer's reading of T29-7's correction.
 
+## 16. T29-7's correction read at the engine (review T29, third round; 2 December 2026; `auditT29_two.rs` of twenty tests)
+
+**Built as section 14 says, and nothing new to take, lock or hold.** Over 600 forged accounts (margins and
+cushions each above and below the other, cushions of nothing among them) the engine took the model's bond and
+refused a sompi more or less (the least bond in 402, the cushion's in 90, the margin's in 108). No cushion
+moves after the match: an addition, a hand-over or a take that writes either a sompi up or down is refused. A
+loser left with 0.3 KAS, the lesser cushion 1.6, 2.5 or 5 KAS, posts 0.32, 0.5 or 1.0 KAS to close alone or to
+dispute (returned where it is right), and has exits that post nothing: a hand-over, a close by both, to be
+stepped.
+
+| | | | To do, with the design (`DESIGN-OPEN.md`, matter D) |
+|---|---|---|---|
+| T29-12 | low | The LESSER cushion sets the floor for both sides: where B asked 20 KAS of A and A asked 5 of B (a worth of 100), A's false statements stake 1 KAS, not 4 | The floor is of the cushion asked OF THE STATER by the other side (for a step, of the stepper): a disputer posts twice the rate of its own ask at the most, a stater twice the rate of what it agreed to bring. Not of the side that could lose: the stater set that ask itself |
+| (of T29-7) | | A take that leaves the other side below its maintenance less the tolerance only bars the taker from stepping for two lives; the tool's refusal can be gone round | `KpfTStepEnd2` answers such a take wrong: the row holds what the comparison needs |
+

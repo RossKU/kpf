@@ -1421,3 +1421,96 @@ fn t29_random_takes() {
     println!("t29_random_takes: {cases} takes, {model_right} the model's (all taken), {taken} taken and {refused} refused by both");
     assert!(cases >= 700 && model_right >= 100 && refused >= 150, "{cases} {model_right} {refused}");
 }
+
+// ======================================================================================== review T29, third round
+
+/// T29-7 corrected, item (1) (sound): `KpfTChange2`'s bond against `Two::bond` over 600 forged accounts, margins and
+/// cushions drawn on both sides of each other (cushions of nothing among them), each side stating a close alone (the
+/// bond is all that is read of it here): the model's bond taken, a sompi more and a sompi less refused.
+#[test]
+fn t29_12_bond_script_against_model() {
+    let w = world();
+    let mut r = Sm(0x7429_0012);
+    let base = w.base().s;
+    let (mut cases, mut floored, mut by_cushion, mut by_margin) = (0, 0, 0, 0);
+    for i in 0..600u32 {
+        let m = |r: &mut Sm| {
+            let any = r.range(0, 60 * KAS);
+            r.pick(&[0, 1, NOTE_MIN / 3, KAS / 2, 3 * KAS, 20 * KAS, any])
+        };
+        let (am, bm) = (m(&mut r), m(&mut r));
+        let (ca, cb) = (m(&mut r), m(&mut r));
+        let x = Two { a_margin: am, b_margin: bm, a_cushion: ca, b_cushion: cb, bond_bps: r.pick(&[1, 1_000, 1_000, 10_000, 10_000]), ..base.clone() };
+        let held = x.pot().max(NOTE_MIN) + r.pick(&[0, KAS]);
+        let acct = at_daa(&w, &x, held, 6_000, 6_000 + i);
+        let side = r.pick(&[SIDE_A, SIDE_B]);
+        let key = x.key_of(side).unwrap();
+        let (st, tk) = raw_end(&x, KIND_ACCOUNT_LEAVE, side, P10, 0, &[(key, held)], T0, held, key);
+        let lesser = am.min(bm).max(ca.min(cb)) * 2;
+        let want = ((lesser / 10_000) * x.bond_bps + ((lesser % 10_000) * x.bond_bps) / 10_000).max(NOTE_MIN);
+        assert_eq!((st.bond, x.bond()), (want, want), "case {i}");
+        assert!(states(&w, &acct, &st, &tk.said()), "case {i}: the model's bond refused ({am} {bm} {ca} {cb})");
+        for d in [-1, 1] {
+            assert!(!states(&w, &acct, &Stated { bond: st.bond + d, ..st }, &tk.said()), "case {i}: a sompi off taken");
+        }
+        cases += 1;
+        if want == NOTE_MIN {
+            floored += 1
+        } else if ca.min(cb) > am.min(bm) {
+            by_cushion += 1
+        } else {
+            by_margin += 1
+        }
+    }
+    println!("t29_12: {cases} accounts, the bond of the floor {floored}, of the cushion {by_cushion}, of the margin {by_margin}; each taken and a sompi either way refused");
+    assert!(cases == 600 && floored >= 50 && by_cushion >= 80 && by_margin >= 80, "{floored} {by_cushion} {by_margin}");
+}
+
+/// Item (2) (sound): no script moves a cushion after the match. An addition, a hand-over and a take, each with the
+/// cushion asked of a side written a sompi more or less in what it writes, are refused; each as built carries both.
+/// The loser left with 0.3 KAS against 20, under cushions of 1.6 to 5 KAS: what it posts to close alone or to
+/// dispute, and its exits that post nothing (a hand-over taken at the engine, a close by both).
+#[test]
+fn t29_12_cushions_fixed_and_the_losers_exits() {
+    let w = world();
+    let acct = w.base();
+    let x = &acct.s;
+    let moved = |y: &Two, which: usize, d: i64| -> [u8; 32] {
+        let mut z = y.clone();
+        if which == 0 {
+            z.a_cushion += d
+        } else {
+            z.b_cushion += d
+        }
+        z.hash()
+    };
+    let (ab, added) = tb::two_add(&w.lib, &acct, &w.script("KpfTAdd2"), SIDE_A, KAS, w.payer(&w.a, &coin(&w.a, 960))).unwrap();
+    let (pb, passed) = tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 961))).unwrap();
+    for (name, b, y) in [("KpfTAdd2", &ab, &added), ("KpfTPass2", &pb, &passed)] {
+        ok(name, b, &w.keys);
+        assert_eq!((y.a_cushion, y.b_cushion), (x.a_cushion, x.b_cushion));
+        for (which, d) in [(0, 1), (0, -1), (1, 1), (1, -1)] {
+            let mut c = b.clone();
+            c.tx.outputs[0].script_public_key = hash_spk(&w.lib, &moved(y, which, d));
+            refused_at(&format!("{name} writing a cushion moved"), &c, &w.keys, 1);
+        }
+    }
+    let (st, tk) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, acct.value as i64).unwrap();
+    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, KAS, &tk.rows).unwrap();
+    assert_eq!((after.a_cushion, after.b_cushion), (x.a_cushion, x.b_cushion));
+    for (which, d) in [(0, 1), (1, -1)] {
+        let outs = Outs::of(&[Out { key: false, to: moved(&after, which, d), value: acct.value as i64 - KAS }, Out { key: true, to: x.a_key, value: KAS }]).unwrap();
+        assert!(!states(&w, &acct, &Stated { outs, ..st }, &tk.said()), "a take writing a cushion moved");
+    }
+    // The loser at 0.3 KAS against 20 (B's take wrote it), the lesser cushion 1.6 to 5 KAS.
+    let p = P10 * 803 / 1_000;
+    let low = x.bound(KIND_ACCOUNT_TAKE, SIDE_B, T0).took(SIDE_B, PAY_MIN, &x.trace(&at(p))).unwrap();
+    for c in [16 * KAS / 10, 25 * KAS / 10, 5 * KAS] {
+        let y = Two { a_cushion: c, b_cushion: c, ..low.clone() };
+        println!("the loser at {} KAS against {} KAS, the lesser cushion {} KAS: it posts {} KAS to close alone or to dispute ({}x what it has left); a hand-over or a close by both posts nothing", y.a_margin as f64 / KAS as f64, y.b_margin as f64 / KAS as f64, c as f64 / KAS as f64, y.bond() as f64 / KAS as f64, y.bond() as f64 / y.a_margin as f64);
+        assert_eq!(y.bond(), 2 * c / 10);
+        let live = at_daa(&w, &y, y.pot(), 6_000, 970 + (c / KAS) as u32);
+        let (hb, _) = tb::two_pass(&w.lib, &live, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 980 + (c / KAS) as u32))).unwrap();
+        ok("the loser hands its side on, posting no bond", &hb, &w.keys);
+    }
+}
