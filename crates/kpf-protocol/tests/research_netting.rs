@@ -51,6 +51,17 @@ fn pairs(n: usize, lines: &[Line], rate: f64, jump: f64) -> Out {
     Out { coins: 2.0 * rate * worth / worth, unpaid: short_of.iter().sum::<f64>() / worth, hit: short_of.iter().filter(|x| **x > 1e-9).count(), passed_on: 0 }
 }
 
+/// Shape A after the positions are made few (section 6's rules, the entries one price as just after a mark): no
+/// user is long with one and short with another, so the lines left are of what each user's units come to.
+fn pairs_made_few(n: usize, lines: &[Line], rate: f64, jump: f64) -> Out {
+    let worth: f64 = lines.iter().map(|l| l.units).sum();
+    let (net, _) = books(n, lines);
+    let left: f64 = net.iter().map(|x| x.max(0.0)).sum();
+    let longs = net.iter().filter(|x| **x > 1e-9).count();
+    let unpaid = left * (jump - rate).max(0.0);
+    Out { coins: 2.0 * rate * left / worth, unpaid: unpaid / worth, hit: if unpaid > 1e-9 { longs } else { 0 }, passed_on: 0 }
+}
+
 /// A user's units together and apart.
 fn books(n: usize, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
     let (mut net, mut gross) = (vec![0.0; n], vec![0.0; n]);
@@ -129,7 +140,7 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
     // (Two kinds of book: users that trade both ways with whoever comes, and users of one way each, half of them
     // long and half short: there is nothing to count together then.)
     for (one_way, jump) in [(false, 0.03), (false, 0.05), (false, 0.10), (false, 0.20), (true, 0.10), (true, 0.20)] {
-        let mut sum: Vec<(f64, f64, f64, f64)> = vec![(0.0, 0.0, 0.0, 0.0); 4];
+        let mut sum: Vec<(f64, f64, f64, f64)> = vec![(0.0, 0.0, 0.0, 0.0); 5];
         for _ in 0..worlds {
             let n = 40;
             let lines: Vec<Line> = (0..120)
@@ -147,7 +158,11 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
             let b = hub(n, &lines, rate, gross_rate, held, jump);
             let c0 = boxes(n, &lines, rate, 0.0, jump);
             let c1 = boxes(n, &lines, rate, gross_rate, jump);
-            for (i, o) in [&a, &b, &c0, &c1].iter().enumerate() {
+            let d = pairs_made_few(n, &lines, rate, jump);
+            // Made few, an account a pair asks what a box a user asks (nothing on the gross), leaves no more
+            // unpaid than it, and passes no failing on.
+            assert!((d.coins - c0.coins).abs() < 1e-9 && d.unpaid <= c0.unpaid + 1e-9 && d.passed_on == 0);
+            for (i, o) in [&a, &b, &c0, &c1, &d].iter().enumerate() {
                 sum[i].0 += o.coins;
                 sum[i].1 += o.unpaid;
                 sum[i].2 += o.hit as f64;
@@ -165,7 +180,7 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
             }
         }
         let w = worlds as f64;
-        for (name, s) in ["an account a pair", "a hub (a shard)", "a box a user, nothing asked on the gross", "a box a user, 1.75 % on the gross"].iter().zip(&sum) {
+        for (name, s) in ["an account a pair", "a hub (a shard)", "a box a user, nothing asked on the gross", "a box a user, 1.75 % on the gross", "an account a pair, the positions made few"].iter().zip(&sum) {
             println!(
                 "{}a jump of {:.0} %; {name}: coins asked {:.1} % of the lines' worth; not paid {:.2} % of it, to {:.1} users of 40; short for another's failing {:.1}",
                 if one_way { "users of one way each; " } else { "" },

@@ -231,3 +231,168 @@ fn positions_among_many_users_are_made_few_by_sorting_and_nobody_stands_otherwis
     }
     println!("300 books of 20 to 200 positions among 3 to 8 users: at most {most_left} positions left, in {most_rounds} rounds at the most");
 }
+
+// ================================================================================================================
+// Out of the middle with margins (docs/DESIGN-BILATERAL.md 9): the rule that leaves whoever stays no worse, how
+// much of what could go does go under it, and what a mark changes.
+//
+// A line of one unit: `long` and `short`, an entry, a margin each. What a side is due at a price is held within
+// the pot. `mid` is short to `a` (entry e1) and long from `b` (entry e2): it goes out, `a` and `b` face each other
+// at e1, and `b` settles with `mid` the difference of the two entries out of its margin. Whoever stays is no
+// worse at any price where the pot it faces is no smaller: for `a`, b's margin after is at least what mid held
+// against it; for `b`, a's margin is at least what mid held against it and the difference.
+
+#[derive(Clone, Copy, Debug)]
+struct MLine {
+    long: usize,
+    short: usize,
+    entry: i64,
+    m_long: i64,
+    m_short: i64,
+}
+impl MLine {
+    fn due_long(&self, p: i64) -> i64 {
+        (self.m_long + p - self.entry).clamp(0, self.m_long + self.m_short)
+    }
+    fn due_short(&self, p: i64) -> i64 {
+        self.m_long + self.m_short - self.due_long(p)
+    }
+}
+
+/// `mid` out of the middle of `l1` (it is the short) and `l2` (it is the long): the line of the two that stay and
+/// what `mid` takes with it, where neither of the two is worse; `None` where one would be.
+fn out_of_the_middle(l1: &MLine, l2: &MLine) -> Option<(MLine, i64)> {
+    let diff = l1.entry - l2.entry;
+    let m_b = l2.m_short - diff;
+    if m_b < 0 || m_b < l1.m_short || l1.m_long < l2.m_long + diff {
+        return None;
+    }
+    Some((MLine { long: l1.long, short: l2.short, entry: l1.entry, m_long: l1.m_long, m_short: m_b }, l1.m_short + l2.m_long + diff))
+}
+
+/// Lines entered along a walk of the price with margins at one rate; what goes out of the middle under the rule,
+/// as entered and after a mark (every line settled to the price of the moment and its margins brought to the
+/// rate again). Returns the units that could go and those that went.
+fn made_few(seed: u64, marked: bool) -> (i64, i64) {
+    let mut g = Rng(seed);
+    let (n, rate) = (10usize, 55);
+    let mut p = 100_000i64;
+    let mut lines: Vec<MLine> = vec![];
+    for _ in 0..150 {
+        p += p / 1_000 * g.range(-10, 10);
+        let long = g.range(0, n as i64 - 1) as usize;
+        let short = (long + g.range(1, n as i64 - 1) as usize) % n;
+        lines.push(MLine { long, short, entry: p, m_long: p / 1_000 * rate, m_short: p / 1_000 * rate });
+    }
+    if marked {
+        // A mark: what a side gained is paid out of the pot to it (it is its own from then), the entry is the
+        // price, and each side holds the rate of it again. A line whose loser's margin does not hold the move is
+        // left as it is.
+        for l in lines.iter_mut() {
+            if (p - l.entry).abs() <= l.m_long.min(l.m_short) {
+                *l = MLine { entry: p, m_long: p / 1_000 * rate, m_short: p / 1_000 * rate, ..*l };
+            }
+        }
+    }
+    // What could go: for every user, the units it is long with somebody and short with somebody else.
+    let could: i64 = (0..n).map(|u| (lines.iter().filter(|l| l.long == u).count() as i64).min(lines.iter().filter(|l| l.short == u).count() as i64)).sum();
+    let mut went = 0;
+    loop {
+        let mut found = None;
+        'find: for i in 0..lines.len() {
+            for j in 0..lines.len() {
+                if i != j && lines[i].short == lines[j].long && lines[i].long != lines[j].short {
+                    if let Some(x) = out_of_the_middle(&lines[i], &lines[j]) {
+                        found = Some((i, j, x));
+                        break 'find;
+                    }
+                }
+            }
+        }
+        let Some((i, j, (new, takes))) = found else { break };
+        let (l1, l2) = (lines[i], lines[j]);
+        // Whoever stays is due no less at any price, the one between takes what its two lines were worth to it
+        // before the pots' bounds, and no coin is made or lost.
+        for q in (l1.entry.min(l2.entry) - 30_000..=l1.entry.max(l2.entry) + 30_000).step_by(500) {
+            assert!(new.due_long(q) >= l1.due_long(q), "the long that stays is no worse at {q}");
+            assert!(new.due_short(q) >= l2.due_short(q), "the short that stays is no worse at {q}");
+        }
+        assert_eq!(new.m_long + new.m_short + takes, l1.m_long + l1.m_short + l2.m_long + l2.m_short);
+        assert_eq!(takes, l1.m_short + l2.m_long + l1.entry - l2.entry);
+        lines[i] = new;
+        lines.remove(j);
+        went += 1;
+    }
+    (could, went)
+}
+
+/// Under the rule that leaves whoever stays no worse, a pair of lines entered at different prices goes out of the
+/// middle only where the one between bought no lower than it sold; a user that holds many both ways finds such
+/// pairs for most of them (nine units in ten here), and after a mark nearly all go (what is left: lines whose
+/// loser's margin did not hold the mark, and the two ways between the same two users, which is the other rule).
+#[test]
+fn out_of_the_middle_leaves_whoever_stays_no_worse_and_a_mark_lets_all_of_it_go() {
+    let (mut could, mut went, mut could_m, mut went_m) = (0, 0, 0, 0);
+    for seed in 1..=100u64 {
+        let a = made_few(seed * 31, false);
+        let b = made_few(seed * 31, true);
+        could += a.0;
+        went += a.1;
+        could_m += b.0;
+        went_m += b.1;
+    }
+    println!("100 books of 150 lines among 10 users: as entered, {went} of {could} units a user held both ways went out of the middle ({} %); after a mark, {went_m} of {could_m} ({} %)", 100 * went / could, 100 * went_m / could_m);
+    assert!(went * 100 / could >= 80 && went_m >= went && went_m * 100 / could_m >= 95);
+}
+
+// ================================================================================================================
+// A payment that rests on a signed price waits for the time a price can be charged in (docs/DESIGN-BILATERAL.md 9).
+//
+// The committee signs only where a statement is disputed. What a statement pays its winner beyond the winner's own
+// coins, where a signed price answered a dispute of it, matures after `LASTS` and is void where that price is
+// judged false before; what no price was signed for is paid at once.
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Paid {
+    /// What whoever stated falsely ends with of another's coins.
+    taken: i64,
+    /// The epochs an honest winner waits for its gain.
+    waits: i64,
+}
+
+const LASTS: i64 = 24;
+
+/// A statement that moves `gain` to whoever states it. `false_price`: the price it says is not the market's.
+/// `disputed`: somebody disputes it in its period. `quorum_lies`: the committee answers the dispute with the false
+/// price. `charged`: the false signed price is charged and judged within `LASTS`.
+fn settle(gain: i64, false_price: bool, disputed: bool, quorum_lies: bool, charged: bool) -> Paid {
+    match (false_price, disputed) {
+        // A true statement nobody disputes: paid at once.
+        (false, false) => Paid { taken: 0, waits: 0 },
+        // A true statement disputed: the committee's price answers it, and the gain waits for that price's time.
+        (false, true) => Paid { taken: 0, waits: LASTS },
+        // A false statement nobody disputes is applied: the game of statements asks somebody to watch.
+        (true, false) => Paid { taken: gain, waits: 0 },
+        // A false statement disputed: an honest quorum's price ends it. A lying quorum's price upholds it, and the
+        // gain waits: void where the price is judged false in time, the liar's where nobody charges.
+        (true, true) if !quorum_lies => Paid { taken: 0, waits: 0 },
+        (true, true) => Paid { taken: if charged { 0 } else { gain }, waits: 0 },
+    }
+}
+
+/// Where somebody disputes and somebody charges, a quorum that lies takes nothing of an account of two; an honest
+/// winner waits only where its statement was disputed.
+#[test]
+fn a_payment_on_a_signed_price_waits_and_a_lie_that_is_charged_takes_nothing() {
+    for gain in [1, 500, 100_000] {
+        for bits in 0..16 {
+            let (f, d, q, c) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            let r = settle(gain, f, d, q, c);
+            // Nothing is taken but by a false statement that nobody disputed, or that a lying quorum upheld and
+            // nobody charged.
+            assert_eq!(r.taken > 0, f && (!d || (q && !c)), "{f} {d} {q} {c}");
+            assert_eq!(r.waits > 0, !f && d);
+        }
+    }
+}
+

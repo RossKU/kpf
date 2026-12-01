@@ -255,3 +255,91 @@ What it says:
 Nothing of this section is decided. The founder's word of the day: it is research still; several things are
 to be thought through.
 
+## 9. The second round: the root answer is not a third shape (2 December 2026; models; read by no reviewer)
+
+The five questions of section 8 were gone into by models. What came out is that a box a user is not needed for
+what it was asked for.
+
+**9.1 An account a pair, its positions made few, is a box a user without the failing passed on.** The fifth
+row of `research_netting.rs`: section 6's rules applied until no user is long with one and short with another.
+
+| users that trade both ways | coins asked | a jump of 10 %: not paid | short for another's failing | a jump of 20 %: not paid |
+|---|---|---|---|---|
+| an account a pair, as entered | 11.0 % | 4.50 % | none | 14.50 % |
+| **an account a pair, the positions made few** | **4.0 %** | **1.64 %** | **none** | **5.25 %** |
+| a box a user, nothing on the gross | 4.0 % | 2.55 % | 3.4 users of 40 | 9.02 % |
+| a box a user, 1.75 % on the gross | 7.5 % | 0.49 % | 0.8 | 5.19 % |
+| a hub (a shard) | 13.7 % | nothing | none | nothing |
+
+A user that is long with one and short with another is what makes a box worth having, and it is what going out
+of the middle removes. Made few, the coins are a box's to the unit (asserted in every world), less is left
+unpaid than in a box (nobody stands between two that fail), and nothing is passed on. What a box would still
+have: legs of different markets with different users counted together. Its price is a failing passed on and a
+price at every change of a line (a box's requirement is of all its lines, so nothing is handed over at once).
+**Not pursued.**
+
+**9.2 Whoever stays is no worse: the rule.** What a side is due is held within the pot, so a side is no worse
+at any price where the pot it faces is no smaller. For one that goes out of the middle (short to A at e1, long
+from B at e2; B settles the entries' difference with it out of its margin): B's margin after is at least what
+the one between held against A, and A's margin at least what it held against B and the difference. Nothing of
+it reads a price. In the model (`out_of_the_middle`: 100 books of 150 lines of one unit among ten users,
+entered along a walk of the price, margins at one rate) every line that went was checked at every price, the
+two that stay due no less and no coin made or lost. This is also a replacement's rule (the review's B5): a
+hand-over, the key alone changing, is the case where the margin and the entry are those that were.
+
+**9.3 A mark.** As entered, 91 % of the units a user held both ways went out of the middle (a pair of lines
+goes only where the one between bought no lower than it sold; a user with many lines finds such pairs for
+most). After a mark (a line settled to the price of the moment, the gain paid out of the pot to its side, the
+margins at the rate again) 97 % went. A mark is also what makes a gain usable against another user (the goal's
+fourth row): it is the winner's own from then. It asks a price: the two sign, or it is stated and waits its
+period. How often, and who is paid to do it, is not chosen.
+
+**9.4 A lie of the committee (the review's B6).** The committee signs only where a statement is disputed. What
+a statement pays its winner beyond the winner's own coins, **where a signed price answered a dispute of it,
+matures after the time a price can be charged in (24 epochs) and is void where that price is judged false
+before**; what no price was signed for is paid at once. Every case (`settle`, sixteen of them):
+
+| the statement | disputed | the quorum | charged in time | taken by a lie | an honest winner waits |
+|---|---|---|---|---|---|
+| true | no | | | nothing | no |
+| true | yes | | | nothing | two hours |
+| false | no | | | the gain | |
+| false | yes | honest | | nothing | |
+| false | yes | lies | yes | **nothing** | |
+| false | yes | lies | no | the gain | |
+
+A quorum that lies then takes nothing of an account of two where somebody disputes and somebody charges; what
+is left is the game of statements itself (somebody has to watch) and a charge nobody files. The cost is two
+hours for an honest winner whose true statement somebody disputed, and the disputer lost its bond for it. This
+is no cap and needs no count. Whether it replaces 15.29's bucket for a shard, or stands beside it, is to be
+compared: a shard pays on statements nobody disputes too (its owner's own).
+
+**9.5 What a shard is for, after this.** Users of one way each have nothing to make few: the two bottom tables
+of section 8 are an account a pair's to the unit, and only capital in the middle pays what a jump takes. That
+is the shard's place: whoever carries what does not match, and whoever sells a cover. The cover of 4(c) as
+the review leaves it: taken only by a statement at a committee price that shows both sides at their
+maintenance; of a committee and terms it names; paying what is lost beyond a deductible counted from the price
+it was taken at, less the band; the requirement on the sum of the two ways; the shard may state the end of an
+account whose loser stands below nothing. Not modelled again here.
+
+**9.6 The goal's rows in this form.**
+
+| Row | How |
+|---|---|
+| One account, one risk number | the legs two users have with each other are one account; a user's lines of one market with many users become what they come to together by going out of the middle. Not: legs of different markets with different users |
+| Any counterparty | a side is handed over, the key alone changing (9.2) |
+| Gains are usable | a mark (9.3) |
+| Default in steps | kind 3, as it is |
+| One bond behind many accounts | a shard's cover, written beforehand and shown at a default only (4c, as 9.5 corrects it) |
+
+**9.7 Still not known.**
+- Going out of the middle and a hand-over on an account that carries a statement (M1), and by nobody's
+  signature where the account has several legs (the first review's B8: one leg first).
+- A mark's cadence and its fee; a mark both must sign is refused by whoever lost.
+- Where most users are of one way, which is what a market of small lots at a high leverage may be, an account
+  a pair leaves a jump unpaid as in section 8 and nothing here changes it but a shard.
+- The payment that waits: whether two hours hold a judge's verdict, and what a winner does meanwhile with a
+  position it believes closed.
+- The cover's premium, the rate a shard is asked on covers, a jump in every market at once.
+- No script, no node. The models are of one market, one unit a line, margins at one rate.
+
