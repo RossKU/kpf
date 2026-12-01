@@ -498,3 +498,38 @@ a side that will not sign holds the other's margin. That is a fact of the engine
 9. One tip for a match and an end: is a whole tip at the end, larger than a part's share, what a user means?
 10. Are the template's checks in the match (the periods, the leg's bound) enough, with the terms' ranges left to the
     tool?
+
+## 10. The review of this paper, and what it changes (2 December 2026; one reviewer, on paper; S1 to S9)
+
+Verdict: step 1 may be built **at the engine only** once S1, S2, S4 and S5 are on the paper. They are here.
+**Where this section and the sections above differ, this section holds.** The reviewer's count of the choices
+is 22 (the self-match is the last); its numbering C1 to C22 is by the order they appear.
+
+**Found sound** (so not to be done again): no script of the library takes an account of 183 bytes as one of
+another length or the reverse (the compiler writes a size check for every parameter of a fixed size:
+`vendor/kob/vendor/silverscript/silverscript-lang/src/compiler/compile/statement.rs`; the four scripts that
+take `byte[]` list their lengths, 183 not among them; `fixed` is 32 bytes); the same-id rule; the cushions'
+places against `KpfTStepEnd` and `Account::floor`; the rounding and the bound of 3.3 for an ask and a
+maintenance rate of 10,000 at the most; `share` summing over parts; an order not ended early; `KpfTBoth2`.
+
+| | Changed |
+|---|---|
+| **S1** (high) | **The five scripts are in no library of the default build.** They are a list of their own behind a cargo feature `two`, as the position family is behind `legacy`: the default build, its library of 75 and its tests do not change (section 13: "what is not touched"). The `two-*` commands are of that feature and, in step 1, **take no `--submit` and no `--node`**: an account of two is ended in step 1 by both signatures only, and one on a node would hold a side's margin for good where the other never signs. 7.2's "join `SCRIPTS` (75 to 80)" is struck. A library with these scripts holds nothing of value on any node before step 2 |
+| **S2** (medium) | Hazard 2 is true and wider: `KpfTChangeSettle` writes under an object's id any state a statement nobody disputed says (its flag 0, and every note of flag 2), so an ORDER (tag 26) and an account of 183 can stand under a registry with no `KpfTPlace2` behind them. **No script relies on "born by `KpfTPlace2` or `KpfTMatch2`".** `KpfTMatch2` asks again every range a placement asks, of both orders: tip 0 to `MARGIN_MAX`, margin above nothing and no more than `MARGIN_MAX`, ask 0 to 10,000, keep (S4), least, end; and reads values from the inputs (as `KpfTMeet` does). `KpfTOff2`'s end asks a tip of nothing or more and an output of a note's least or more. Hazard 2 is to be read so |
+| **S3** (medium; to be decided before step 2) | C8's reason is wrong (S2): an order in somebody's name that its owner did not sign CAN stand under the registry. The signature stays. Planned for step 2's paper: objects of two under **a registry of their own**, whose anchors only `KpfTPlace2` spends, so that no statement on a covered account or a shard writes there. Until then step 1 is of the engine |
+| **S4** (medium) | The cushion a side keeps is set by the OTHER order's ask, up to all of the worth, and a take's floor reads it: an owner that brought 50 % and asked the maintenance is held to 50 % by a counterparty that asked 50 %. **An order says `keep`**: the most cushion, in basis points of the worth, its owner accepts to be held to (the maintenance where nothing is said). The match asks, of each order, `max(the other's ask, the maintenance rate) <= its own keep`. This is decision 1's "what a side brings above the maintenance is its own choice" |
+| **S5** (medium) | Margin added by anyone moved an account's time at will for a sompi, and every respend kills a close both signed. **An addition is a note's least (0.2 KAS) or more**, as `KpfTAddC` asks of a shard: whoever holds an account busy pays its two users. The paper of step 2 says which operations are not held to the time at will (a cure, a step) |
+| S6 (low) | 1.3's table leaves out 25 scripts with typed parameters (all refuse 183 at entry). The test `two_forms_apart` goes over EVERY script of the library, not the table's |
+| S7 (low) | At an end, whoever ends the order is paid one least fill's share of the tip (`share(tip, max(least, 1), left)`), not all that is left of it; a note's least still returns to the owner |
+| S8 (low) | The match asks a maintenance rate above nothing and no more than 10,000; the placement asks margin and tip no more than `MARGIN_MAX` |
+| S9 (low) | The help of `two-order` says that only `two-off` protects an order whose limit is stale or whose end is past (it is matched at whatever price within both limits its sender picks); the tool refuses an end in the past |
+
+**The ten questions, as the reviewer answered them**: 1 yes at the engine with S1; 2 yes, with S4; 3 no:
+rounding stays toward the cushion; 4 a floor on additions (S5), not a signature; 5 yes for step 1 (the frozen
+`KpfTMatch`'s; a third party that sends can sell the band between two limits: recorded); 6 no clash of the
+places (one test with an order paid at its own index beside a payer at `-4*j`); 7 no; 8 a registry of its own
+(S3), and in step 4 each account held to its own input's value and fields; 9 no: S7; 10 nearly: S8.
+
+Not checked by the reviewer, and so the builder's to find: sizes, the 244 places of the stack for the match's
+arguments, the storage mass of each transaction's outputs.
+
