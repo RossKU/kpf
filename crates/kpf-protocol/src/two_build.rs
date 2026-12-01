@@ -1,7 +1,7 @@
 //! The builders of accounts of two, step 1 (docs/DESIGN-BILATERAL-STEP1.md 7.2; the feature `two`): a library that
 //! holds the default library's scripts and the five, an order placed, two orders matched, an order taken off or
 //! ended, margin added, an account closed by both. Each builds one transaction for the engine; nothing here sends
-//! one (review S1: no node in step 1).
+//! one (the commands `two-*` send them, on testnet-10 alone: the paper's section 11).
 //!
 //! Every operation has the shape of the library's: the objects first (`KpfSlot.go`, which accepts a script of its
 //! library that names it), then a copy of the operation's script (which goes on at its own index), then the
@@ -19,7 +19,7 @@ use crate::thin::{TObj, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, object_spk, Anchor, FeePoolOf, LibScript, Payer, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::two::{two_match as match_model, Two, TwoMatched, TwoOrder, TwoRest, TwoTemplate, IDLE_DAA};
+use crate::two::{both_paid, two_match as match_model, Two, TwoMatched, TwoOrder, TwoRest, TwoTemplate, IDLE_DAA};
 use crate::two_artifacts::{self as two_pinned, TWO};
 
 fn iv(v: i64) -> Arg {
@@ -354,12 +354,11 @@ pub fn two_add(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i
 }
 
 /// `KpfTBoth2.both`: A and B sign; the account ends, `to_a` to A at output 0 (or the change there where A has
-/// nothing), the copy at output 1, `to_b` to B after it.
+/// nothing), the copy at output 1, `to_b` to B after it. The two parts are all the account holds (review T28-6:
+/// `both_paid`), so that nothing of it goes to the payer.
 pub fn two_both(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
     let a = &account.s;
-    if to_a < 0 || to_b < 0 || to_a.checked_add(to_b).is_none_or(|s| s > account.value as i64) {
-        return invalid("the two payouts are not negative and together at most what the account holds");
-    }
+    both_paid(account.value as i64, to_a, to_b)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     slot_in(&mut d, lib, account, &a.hash(), 1, 0, "account of two", 0)?;
     let mut args = head(0);

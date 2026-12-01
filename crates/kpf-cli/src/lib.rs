@@ -483,6 +483,9 @@ pub fn run(argv: &[String]) -> Result<(), String> {
     // it again would write what it wrote twice.)
     let several = a.command == "lib-copy" && a.get("count").and_then(|c| c.parse::<i64>().ok()).is_some_and(|c| c > 8);
     let again = a.has("submit") && a.has("node") && !a.has("script") && !several && AGAIN.contains(&a.command.as_str());
+    // (The commands of accounts of two that send one transaction, the same way.)
+    #[cfg(feature = "two")]
+    let again = again || (a.has("submit") && a.has("node") && !a.has("script") && twocmds::AGAIN.contains(&a.command.as_str()));
     let (mut tried, mut fresh) = (0, false);
     loop {
         // (Run again only where this try sent nothing: review T26, A.)

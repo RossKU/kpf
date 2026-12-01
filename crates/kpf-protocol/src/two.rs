@@ -512,6 +512,16 @@ impl Two {
     }
 }
 
+/// What a close by both pays (review T28-6): the two parts are all the account holds (`held`, what its output
+/// holds), so that nothing of it is left to whoever funds the close. `KpfTBoth2` holds no part to anything (the
+/// two sign whatever outputs there are): this is the tool's rule, of `two_build::two_both` and `two-close`.
+pub fn both_paid(held: i64, to_a: i64, to_b: i64) -> Result<()> {
+    if to_a < 0 || to_b < 0 || to_a.checked_add(to_b) != Some(held) {
+        return no(format!("the two parts paid ({to_a} and {to_b} sompi) are not all the account holds ({held} sompi): what is left would go to whoever funds the close"));
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- the match
 
 /// A match of two orders of two.

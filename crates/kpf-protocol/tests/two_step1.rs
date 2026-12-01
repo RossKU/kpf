@@ -9,7 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use kaspa_consensus_core::tx::{CovenantBinding, ScriptPublicKey, TransactionId, TransactionOutpoint, TransactionOutput, UtxoEntry};
+use kaspa_consensus_core::hashing::sighash::{calc_schnorr_signature_hash, SigHashReusedValuesUnsync};
+use kaspa_consensus_core::hashing::sighash_type::{SigHashType, SIG_HASH_ALL, SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_NONE, SIG_HASH_SINGLE};
+use kaspa_consensus_core::tx::{CovenantBinding, MutableTransaction, ScriptPublicKey, TransactionId, TransactionOutpoint, TransactionOutput, UtxoEntry};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::cross::{XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
@@ -19,7 +21,7 @@ use kpf_protocol::two::*;
 use kpf_protocol::two_artifacts::TWO;
 use kpf_protocol::two_build::{self as tb, code_of, two_lib_check, two_lib_copy, two_lib_genesis, two_lib_names, two_lib_scripts, two_match_as};
 use kpf_protocol::tx::{bv, iv, p2pk_spk, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
-use secp256k1::{Keypair, Secp256k1, SecretKey};
+use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use silverscript_abi::{ArtifactValue, TypeArtifact};
 
 const KAS: i64 = 100_000_000;
@@ -133,6 +135,43 @@ fn refused(what: &str, b: &OBuilt, keys: &KeySet) -> Vec<usize> {
 fn refused_at(what: &str, b: &OBuilt, keys: &KeySet, i: usize) {
     let f = refused(what, b, keys);
     assert!(f.contains(&i), "{what}: refused, but not by input {i}: {f:?}");
+}
+
+/// `tx` with the signature of the whole by `k` in the signature script of input `i` replaced by a valid signature
+/// of `k` of the kind `ty` (as `resign` of `auditT28_two.rs`).
+fn resign(tx: &kaspa_consensus_core::tx::Transaction, entries: &[UtxoEntry], i: usize, k: &Keypair, ty: SigHashType) -> kaspa_consensus_core::tx::Transaction {
+    let secp = Secp256k1::new();
+    let all = kpf_protocol::tx::sighash(tx, entries, i);
+    let mut old = secp.sign_schnorr_no_aux_rand(&Message::from_digest(all), k).as_ref().to_vec();
+    old.push(0x01);
+    let pat = [vec![0x41], old].concat();
+    let ss = &tx.inputs[i].signature_script;
+    let at = ss.windows(pat.len()).position(|x| x == pat.as_slice()).expect("the signature in the script");
+    let mt = MutableTransaction::with_entries(tx.clone(), entries.to_vec());
+    let reused = SigHashReusedValuesUnsync::new();
+    let h = calc_schnorr_signature_hash(&mt.as_verifiable(), i, ty, &reused).as_bytes();
+    let sig = secp.sign_schnorr_no_aux_rand(&Message::from_digest(h), k);
+    secp.verify_schnorr(&sig, &Message::from_digest(h), &k.x_only_public_key().0).expect("a valid signature of its kind");
+    let mut new = sig.as_ref().to_vec();
+    new.push(ty.to_u8());
+    let mut tx2 = tx.clone();
+    tx2.inputs[i].signature_script.splice(at + 1..at + 66, new);
+    tx2
+}
+
+/// Review T28-2: valid signatures of `k` of every other kind (none, single, and each of the three with only this
+/// input) in place of its signature of the whole at input `i` of `sg`: each refused by that input's script. The
+/// signature of the whole put back the same way is taken.
+fn not_of_the_whole(what: &str, sg: &OSigned, i: usize, k: &Keypair) {
+    let verdict = |tx: &kaspa_consensus_core::tx::Transaction| {
+        let v = kpf_protocol::verify::verify(tx, &sg.entries);
+        (v.is_ok(), (0..tx.inputs.len()).filter(|j| !v.input_ok(*j)).collect::<Vec<_>>(), v.tx_errors.clone())
+    };
+    assert!(verdict(&resign(&sg.tx, &sg.entries, i, k, SIG_HASH_ALL)).0, "{what}: the signature of the whole put back is taken");
+    for ty in [SIG_HASH_NONE, SIG_HASH_SINGLE, SIG_HASH_ALL | SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_NONE | SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_SINGLE | SIG_HASH_ANY_ONE_CAN_PAY] {
+        let (ok, failed, tx_errors) = verdict(&resign(&sg.tx, &sg.entries, i, k, ty));
+        assert!(!ok && failed == vec![i] && tx_errors.is_empty(), "{what}: a valid signature of the kind {} is not refused by its script alone: {failed:?} {tx_errors:?}", ty.to_u8());
+    }
 }
 
 fn with_arg(b: &OBuilt, input: usize, i: usize, a: Arg) -> OBuilt {
@@ -303,6 +342,8 @@ fn two_layout() {
 
 /// A zero of each parameter's type, `who` naming input 0 at every place.
 fn zeros(e: &silverscript_abi::SilEntryArtifact) -> Vec<ArtifactValue> {
+    // (Review T28-1: every argument zero, a script stops at its first line, before it reads what it is shown. The
+    // test below gives real ones where they matter: `real`.)
     let vals: Vec<ArtifactValue> = e
         .params
         .iter()
@@ -320,10 +361,139 @@ fn zeros(e: &silverscript_abi::SilEntryArtifact) -> Vec<ArtifactValue> {
     vals
 }
 
-/// Runs `name.entry` at input 1, with `vals` and argument `k` replaced by `shown` in the signature script built by
-/// hand (a push of whatever length, where the entry's type says another), beside an object of the state `h` at
-/// input 0 that it names. Whether the script fails.
-fn hand_fails(w: &W, name: &str, entry: &str, mut vals: Vec<ArtifactValue>, k: usize, shown: &[u8], h: &[u8; 32], value: u64) -> bool {
+/// An object in one of the forms the scripts open, told apart by the length of its moving part: the hash of its
+/// fixed part, its terms and the root of its legs (what a script is shown of the fixed part), its moving part and
+/// its state.
+struct Form {
+    fixed: [u8; 32],
+    terms: Vec<u8>,
+    root: [u8; 32],
+    moving: Vec<u8>,
+    hash: [u8; 32],
+}
+
+/// A real object of each form, of 138, 171, 180 and 183 bytes: an account no shard covers (the form of 138 bytes),
+/// a covered account, a covered account marked for an entry, an account of two.
+fn forms(w: &W) -> Vec<Form> {
+    let t = tpl();
+    let x = kpf_protocol::thin::Account { t: t.t, legs: vec![t.leg(SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 20 * KAS, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 7 * KAS, b_min_counter: 7 * KAS, shard: None };
+    let c = kpf_protocol::thin::Account { b_margin: 0, a_min_counter: 1, b_min_counter: 0, shard: Some([0x5d; 32]), ..x.clone() };
+    let m = kpf_protocol::covered::Marked(c.clone());
+    let two = account(w).s;
+    let of = |x: &kpf_protocol::thin::Account| Form { fixed: x.fixed_hash(), terms: x.terms(), root: x.legs_root(), moving: x.moving(), hash: x.hash() };
+    let v = vec![of(&x), of(&c), Form { moving: m.moving(), hash: m.hash(), ..of(&c) }, Form { fixed: two.fixed_hash(), terms: two.terms(), root: two.legs_root(), moving: two.moving(), hash: two.hash() }];
+    assert_eq!(v.iter().map(|f| f.moving.len()).collect::<Vec<_>>(), [138, 171, 180, 183]);
+    v
+}
+
+/// The arguments of `e` where the form `f` is shown at `k` (review T28-1): the slot's length, the fixed part's hash,
+/// terms and root of `f`'s object, input 0 at every place, a real moving part of its length at every other
+/// parameter of a form's length; a zero of its type at any other.
+fn real(e: &silverscript_abi::SilEntryArtifact, k: usize, f: &Form, all: &[Form]) -> Vec<ArtifactValue> {
+    let mut vals = zeros(e);
+    for (i, q) in e.params.iter().enumerate() {
+        let len = match &q.ty {
+            TypeArtifact::FixedBytes { len } => *len,
+            _ => 0,
+        };
+        let v = match q.name.as_str() {
+            "slotLen" => Some(ArtifactValue::Int(kpf_protocol::thin_artifacts::kit().object_len() as i64)),
+            "fixed" if len == 32 => Some(ArtifactValue::Bytes(f.fixed.to_vec())),
+            "terms" if len == 90 => Some(ArtifactValue::Bytes(f.terms.clone())),
+            "root" if len == 32 => Some(ArtifactValue::Bytes(f.root.to_vec())),
+            _ => all.iter().find(|g| i != k && g.moving.len() == len).map(|g| ArtifactValue::Bytes(g.moving.clone())),
+        };
+        if let Some(v) = v {
+            vals[i] = v;
+        }
+    }
+    vals
+}
+
+/// What the engine's log says of each opcode it ran (`with_opcode_execution_log_buffer`): its name, and the two
+/// top items of the data stack before it, as the log prints them (`0x..`; the top last).
+type Ops = Vec<(String, [String; 2])>;
+
+#[derive(Default)]
+struct Log {
+    part: Vec<u8>,
+    ops: Ops,
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.part.extend_from_slice(b);
+        while let Some(i) = self.part.iter().position(|c| *c == b'\n') {
+            let line: Vec<u8> = self.part.drain(..=i).collect();
+            let line = String::from_utf8_lossy(&line);
+            let op = line.trim_start_matches("Executing opcode: ").split([' ', ',']).next().unwrap_or_default().to_string();
+            let stack = line.rsplit_once("dstack: [").map(|(_, s)| s.trim_end().trim_end_matches(']')).unwrap_or_default();
+            let items: Vec<&str> = if stack.is_empty() { vec![] } else { stack.split(", ").map(|x| x.trim_matches('"')).collect() };
+            let top = |d: usize| items.len().checked_sub(d).map(|j| items[j].to_string()).unwrap_or_default();
+            self.ops.push((op, [top(2), top(1)]));
+        }
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Input `i` of `tx` run in the engine with its log: the opcodes it ran, and whether it failed.
+fn traced(tx: &kaspa_consensus_core::tx::Transaction, entries: &[UtxoEntry], i: usize) -> (Ops, bool) {
+    use kaspa_txscript::{caches::Cache, covenants::CovenantsContext, EngineCtx, EngineFlags, TxScriptEngine};
+    let populated = kaspa_consensus_core::tx::PopulatedTransaction::new(tx, entries.to_vec());
+    let cov = CovenantsContext::from_tx(&populated).expect("the covenant context");
+    let reused = kaspa_consensus_core::hashing::sighash::SigHashReusedValuesUnsync::new();
+    let cache = Cache::new(10_000);
+    let mut log = Log::default();
+    let failed = {
+        let mut vm = TxScriptEngine::from_transaction_input_with_script_units_limit(&populated, &tx.inputs[i], i, &entries[i], EngineCtx::new(&cache).with_reused(&reused).with_covenants_ctx(&cov), EngineFlags { sigop_script_units: 0u64.into() }, u64::MAX.into())
+            .with_opcode_execution_log_buffer(&mut log);
+        vm.execute().is_err()
+    };
+    (log.ops, failed)
+}
+
+/// A number as the engine's log prints it: its minimal encoding, little-endian, as hex.
+fn num_hex(v: i64) -> String {
+    let mut b = vec![];
+    let mut m = v.unsigned_abs();
+    while m > 0 {
+        b.push((m & 0xff) as u8);
+        m >>= 8;
+    }
+    if b.last().is_some_and(|x| x & 0x80 != 0) {
+        b.push(if v < 0 { 0x80 } else { 0 });
+    } else if v < 0 {
+        *b.last_mut().expect("a byte") |= 0x80;
+    }
+    format!("0x{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+}
+
+/// `bad`, a moving part of a length the parameter does not take, fails at the check of that length: the opcode it
+/// fails at is a check, a few opcodes after the last length it measured, and that length is `bad_len`. `good`, of a
+/// length it takes, went the same way to that opcode, measured its own length there, and went on past it (the
+/// positive control). Returns the place of the check in the log.
+fn at_its_check(what: &str, bad: &(Ops, bool), bad_len: usize, good: &(Ops, bool), good_len: usize) -> usize {
+    let (b, failed) = bad;
+    assert!(*failed && !b.is_empty(), "{what}: TAKEN");
+    let f = b.len() - 1;
+    assert!(["OpNumEqualVerify", "OpVerify", "OpEqualVerify"].contains(&b[f].0.as_str()), "{what}: it failed at {}, which checks nothing", b[f].0);
+    let s = b[..f].iter().rposition(|(op, _)| op == "OpSize").unwrap_or_else(|| panic!("{what}: it measured no length before it failed"));
+    assert!(f - s <= 8, "{what}: it failed {} opcodes after the last length it measured", f - s);
+    assert_eq!(b[s + 1].1[1], num_hex(bad_len as i64), "{what}: the last length it measured is not the moving part's");
+    let g = &good.0;
+    assert!(g.len() > f + 1, "{what}: a moving part of {good_len} bytes did not get past the check either");
+    assert!(b.iter().zip(g.iter()).take(f + 1).all(|(x, y)| x.0 == y.0), "{what}: the two went different ways before the check");
+    assert_eq!(g[s + 1].1[1], num_hex(good_len as i64), "{what}: the check did not measure the {good_len} bytes there");
+    f
+}
+
+/// Input 1 runs `name.entry` with `vals` and argument `k` replaced by `shown` in the signature script built by hand
+/// (a push of whatever length, where the entry's type says another), beside an object of the state `h` at input 0
+/// that it names. The transaction and its entries.
+fn hand(w: &W, name: &str, entry: &str, mut vals: Vec<ArtifactValue>, k: usize, shown: &[u8], h: &[u8; 32], value: u64) -> (kaspa_consensus_core::tx::Transaction, Vec<UtxoEntry>) {
     let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
     let (cname, c) = base.contracts.iter().next().expect("one contract");
     let e = &c.entries[entry];
@@ -356,20 +526,37 @@ fn hand_fails(w: &W, name: &str, entry: &str, mut vals: Vec<ArtifactValue>, k: u
         TransactionOutput { value: 10 * KAS as u64 + 200_000, script_public_key: kaspa_txscript::pay_to_script_hash_script(&code), covenant: Some(CovenantBinding { authorizing_input: 1, covenant_id: lid }) },
     ];
     let tx = kaspa_consensus_core::tx::Transaction::new(1, ins, outs, 0, Default::default(), 0, vec![]);
+    (tx, entries)
+}
+
+/// Whether input 1 of `hand`'s transaction fails.
+fn hand_fails(w: &W, name: &str, entry: &str, vals: Vec<ArtifactValue>, k: usize, shown: &[u8], h: &[u8; 32], value: u64) -> bool {
+    let (tx, entries) = hand(w, name, entry, vals, k, shown, h, value);
     kpf_protocol::verify::run_inputs(&tx, &entries, kpf_protocol::verify::Meter::Free)[1].is_err()
 }
 
-/// Every script of the library (S6): no parameter of any entry is of 183 bytes but the five's moving parts, and
-/// every parameter of 138 or 171 bytes or of any length, shown the 183 bytes of an account of two by a signature
-/// script built by hand, beside that account, fails. The five, shown a position or a covered account, fail too;
-/// `aobj` and the position refuse 183.
+/// The scripts that take a moving part of any length (`byte[] moving`), and the lengths their bodies hold it to (the
+/// paper's 1.3). A script that comes to take one is listed here before this test passes.
+const LISTED: [(&str, &[usize]); 4] = [("KpfTChange", &[138, 171]), ("KpfTStepPrice", &[138, 171, 180]), ("KpfTStepEnd", &[138]), ("KpfTStepLiq", &[138])];
+
+/// Every script of the library and the five (S6; review T28-1): no parameter of any entry is of 183 bytes but the
+/// five's moving parts. Every parameter that holds a moving part (of 138, 171, 180 or 183 bytes by its type, or
+/// `byte[] moving` of the four scripts of `LISTED`) is shown a real object of each of the four forms, with real
+/// arguments (the slot's length, the object's fixed part, a real moving part at every other parameter of a form's
+/// length), beside that object: each length it does not take fails at its check, in the engine's own log (the
+/// compiler's size check of a typed parameter, measuring the moving part against the type's length; the length
+/// list of the body), and each length it takes goes the same way to that check and past it. Every other parameter
+/// of any length, shown the 183 bytes of an account of two, fails, as before. The five, shown a position, refuse it
+/// at the same check. `aobj` and the position refuse 183.
 #[test]
 fn two_forms_apart() {
     let w = world();
     let acct = account(&w);
     let mv183 = acct.s.moving();
+    let forms = forms(&w);
     let mut taken = BTreeSet::new();
-    let mut runs = 0;
+    let mut listed = BTreeSet::new();
+    let (mut runs, mut checked) = (0, 0);
     for name in two_lib_names() {
         let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
         let c = base.contracts.values().next().expect("one contract");
@@ -383,18 +570,52 @@ fn two_forms_apart() {
                 if len == Some(183) {
                     assert!(TWO.contains(&name) && p.name == "moving", "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
                     taken.insert(format!("{name}.{entry}"));
-                    continue;
                 }
-                if len == Some(138) || len == Some(171) || len.is_none() {
-                    assert!(hand_fails(&w, name, entry, zeros(e), k, &mv183, &acct.s.hash(), acct.value), "{name}.{entry} took an account of two as `{}`", p.name);
-                    runs += 1;
+                // The lengths of the four forms the parameter takes.
+                let takes: Vec<usize> = match len {
+                    Some(l) if [138, 171, 180, 183].contains(&l) => vec![l],
+                    Some(_) => continue,
+                    None if p.name == "moving" => {
+                        let (_, l) = LISTED.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}.{entry} takes a moving part of any length, and LISTED does not say which"));
+                        listed.insert(name);
+                        l.to_vec()
+                    }
+                    None => {
+                        // (Of any length and no moving part: a statement's bytes, legs, a path. Shown the 183 bytes,
+                        // it fails, as before.)
+                        assert!(hand_fails(&w, name, entry, real(e, k, &forms[3], &forms), k, &mv183, &acct.s.hash(), acct.value), "{name}.{entry} took an account of two as `{}`", p.name);
+                        runs += 1;
+                        continue;
+                    }
+                };
+                let what = |f: &Form| format!("{name}.{entry}, `{}` shown {} bytes", p.name, f.moving.len());
+                let traces: Vec<(Ops, bool)> = forms
+                    .iter()
+                    .map(|f| {
+                        let (tx, entries) = hand(&w, name, entry, real(e, k, f, &forms), k, &f.moving, &f.hash, 40 * KAS as u64);
+                        traced(&tx, &entries, 1)
+                    })
+                    .collect();
+                let good: Vec<usize> = (0..forms.len()).filter(|i| takes.contains(&forms[*i].moving.len())).collect();
+                assert!(!good.is_empty());
+                for bad in (0..forms.len()).filter(|i| !good.contains(i)) {
+                    for g in &good {
+                        let f = at_its_check(&what(&forms[bad]), &traces[bad], forms[bad].moving.len(), &traces[*g], forms[*g].moving.len());
+                        if let Some(l) = len {
+                            assert_eq!(traces[bad].0[f].1, [num_hex(forms[bad].moving.len() as i64), num_hex(l as i64)], "{}: not the size check of its type", what(&forms[bad]));
+                        }
+                    }
+                    runs += (bad == 3) as usize;
                 }
+                checked += 1;
             }
         }
     }
     assert_eq!(taken, ["KpfTAdd2.add", "KpfTBoth2.both"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
-    println!("{runs} parameters of the library that could hold a moving part refused 183 bytes");
+    assert_eq!(listed, LISTED.iter().map(|(n, _)| *n).collect::<BTreeSet<_>>(), "a script of LISTED takes no moving part of any length any more");
+    println!("{checked} parameters that hold a moving part refused every other form at their checks and took their own past them; {runs} parameters of the library refused 183 bytes");
     assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");
+    assert!(checked >= 60, "only {checked} parameters hold a moving part");
 
     // `aobj` and the position refuse 183.
     let a = &acct.s;
@@ -408,6 +629,7 @@ fn two_forms_apart() {
     let (t, l, s) = pair(&w);
     let pos = kpf_protocol::thin::Template { t: t.t, market: t.market, committee: t.committee, scale: t.scale, price_max: t.price_max, exit: 600, dispute_daa: 600, bond_bps: 1_000 }.position(xk(&w.a), xk(&w.b), SC, P10, 20 * KAS, 20 * KAS);
     let covered = kpf_protocol::thin::Account { t: t.t, legs: vec![t.leg(SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some([0x5d; 32]) };
+    let as_form = Form { fixed: pos.fixed_hash(), terms: pos.fixed()[..90].to_vec(), root: [0; 32], moving: pos.moving(), hash: pos.hash() };
     for (h, fixed, moving) in [(pos.hash(), pos.fixed_hash(), pos.moving()), (covered.hash(), covered.fixed_hash(), covered.moving())] {
         for (name, entry) in [("KpfTAdd2", "add"), ("KpfTBoth2", "both")] {
             let base = kpf_protocol::thin_artifacts::base(name).expect("a script");
@@ -415,6 +637,15 @@ fn two_forms_apart() {
             let mut vals = zeros(e);
             vals[3] = ArtifactValue::Bytes(fixed.to_vec());
             assert!(hand_fails(&w, name, entry, vals, 4, &moving, &h, 40 * KAS as u64), "{name} took a moving part of {} bytes", moving.len());
+            // (Review T28-1: with real arguments, at its size check, and the account of two taken past it.)
+            if moving.len() == 138 {
+                let run = |f: &Form| {
+                    let (tx, entries) = hand(&w, name, entry, real(e, 4, f, &forms), 4, &f.moving, &f.hash, 40 * KAS as u64);
+                    traced(&tx, &entries, 1)
+                };
+                let at = at_its_check(&format!("{name} shown a position"), &run(&as_form), 138, &run(&forms[3]), 183);
+                assert_eq!(run(&as_form).0[at].1, [num_hex(138), num_hex(183)], "{name} shown a position: not the size check of its type");
+            }
         }
         let swap = |b: &OBuilt, at: usize| {
             let mut b = b.clone();
@@ -451,6 +682,7 @@ fn two_place() {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.rid), op: op(401), daa: 6_000 };
     let b = tb::two_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &o, w.payer(&w.a, &coin(&w, &w.a, 11))).expect("a placement");
     let sg = ok("a placement", &b, &w.keys);
+    not_of_the_whole("KpfTPlace2, the owner's signature", &sg, 1, &w.a);
     assert_eq!(sg.tx.outputs[0].value as i64, o.margin + o.tip);
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &o.hash()));
     assert_eq!(sg.tx.outputs[2].value, anchor.value);
@@ -492,6 +724,7 @@ fn two_off() {
     let b = tb::two_off(&w.lib, &l, &w.script("KpfTOff2"), w.payer(&w.f, &coin(&w, &w.f, 12))).expect("an off");
     let sg = ok("taken off", &b, &w.keys);
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (l.value, &p2pk_spk(&xk(&w.a))), "all to the owner at the order's index");
+    not_of_the_whole("KpfTOff2.off, the owner's signature", &sg, 1, &w.a);
     refused_at("signed by another key", &with_arg(&b, 1, 14, Arg::Sig(xk(&w.c))), &w.keys, 1);
     refused_at("a sompi less", &set_value(&b, 0, l.value - 1), &w.keys, 1);
     refused_at("paid at another place", &push_out(&set_spk(&b, 0, p2pk_spk(&xk(&w.f))), l.value, p2pk_spk(&xk(&w.a)), None), &w.keys, 1);
@@ -708,6 +941,20 @@ fn two_match_keep() {
             refused_at(&format!("asks {ask}, keeps {keep}"), &b, &w.keys, 2);
         }
     }
+    // Review T28-4: the mirror, the long asks and the short keeps.
+    for (ask, keep, takes) in [(600, 600, true), (700, 600, false), (600, 0, false), (0, 0, true), (500, 0, true), (10_000, 10_000, true), (10_000, 9_999, false)] {
+        let l = live(&w, TwoOrder { ask, ..order(&t, xk(&w.a), LONG, 10, P10, 100 * KAS, 0) }, 100 * KAS, 157);
+        let s = live(&w, TwoOrder { keep, ..order(&t, xk(&w.b), SHORT, 10, P10, 100 * KAS, 0) }, 100 * KAS, 158);
+        let model = kpf_protocol::two::two_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
+        assert_eq!(model.is_ok(), takes, "the model: the long asks {ask}, the short keeps {keep}");
+        let r = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
+        let b = forced(&w, &t.bytes(), &l, &s, 10 * SC, P10, &r);
+        if takes {
+            ok(&format!("the long asks {ask}, the short keeps {keep}"), &b, &w.keys);
+        } else {
+            refused_at(&format!("the long asks {ask}, the short keeps {keep}"), &b, &w.keys, 2);
+        }
+    }
 }
 
 #[test]
@@ -731,6 +978,28 @@ fn two_match_units() {
     let r = raw(&t, &big.s, big.value as i64, &s.s, s.value as i64, 11 * SC, P10);
     let r = TwoMatched { short: TwoRest::Nothing, ..r };
     refused_at("above what the short has left", &forced(&w, &t.bytes(), &big, &s, 11 * SC, P10, &r), &w.keys, 2);
+    // Review T28-3: the same with the short holding 10 KAS more than its margin, so that it pays the 22 KAS that 11
+    // units take of its 20 (and 8 KAS go back to its owner): every other row holds, and `n <= sl` is what refuses.
+    // The same short with 11 units left and that margin, the account and what goes back the same, is taken. The long
+    // the same way.
+    for long_over in [false, true] {
+        let (lo, so) = if long_over {
+            (live(&w, order(&t, xk(&w.a), LONG, 10, P10, 20 * KAS, 0), 30 * KAS, 167), live(&w, order(&t, xk(&w.b), SHORT, 11, P10, 20 * KAS, 0), 20 * KAS, 168))
+        } else {
+            (big.clone(), live(&w, s.s, 30 * KAS, 166))
+        };
+        let what = if long_over { "11 units of a long of 10, paid for by its surplus" } else { "11 units of a short of 10, paid for by its surplus" };
+        assert!(kpf_protocol::two::two_match(&t, &lo.s, lo.value as i64, &so.s, so.value as i64, 11 * SC, P10).is_err(), "the model: {what}");
+        let r = raw(&t, &lo.s, lo.value as i64, &so.s, so.value as i64, 11 * SC, P10);
+        let over = if long_over { (&r.account.a_margin, &r.long) } else { (&r.account.b_margin, &r.short) };
+        assert_eq!((*over.0, *over.1), (22 * KAS, TwoRest::Back(8 * KAS)), "{what}: 22 KAS of margin, 8 KAS back");
+        refused_at(what, &forced(&w, &t.bytes(), &lo, &so, 11 * SC, P10, &r), &w.keys, 2);
+        let whole = |o: &OLive<TwoOrder>| live(&w, TwoOrder { left: 11 * SC, margin: 22 * KAS, ..o.s }, 30 * KAS, 169);
+        let (lw, sw) = if long_over { (whole(&lo), so.clone()) } else { (lo.clone(), whole(&so)) };
+        let m = kpf_protocol::two::two_match(&t, &lw.s, lw.value as i64, &sw.s, sw.value as i64, 11 * SC, P10).expect("the model takes 11 units of 11");
+        assert_eq!((&m.account, m.long, m.short), (&r.account, r.long, r.short), "the same account, and the same back to each owner");
+        ok(&format!("{what}: the same with 11 units left"), &forced(&w, &t.bytes(), &lw, &sw, 11 * SC, P10, &m), &w.keys);
+    }
     // A left above 2,000,000,000 (S2: a range a placement asks, asked again).
     let huge = TwoTemplate { scale: 1, ..t };
     let lh = live(&w, TwoOrder { tpl: huge.hash(), left: 2_000_000_001, least: 0, limit: 1, ..l.s }, 20 * KAS, 164);
@@ -1101,11 +1370,21 @@ fn two_both() {
     refused_at("a third key's", &with_arg(&b, 1, 5, Arg::Sig(xk(&w.c))), &w.keys, 1);
     refused_at("one signature missing", &with_arg(&b, 1, 6, bv(&[0u8; 65])), &w.keys, 1);
     refused_at("not of the whole", &with_arg(&b, 1, 5, bv(&[vec![0x11; 64], vec![0x02]].concat())), &w.keys, 1);
+    not_of_the_whole("KpfTBoth2, A's signature", &sg, 1, &w.a);
+    not_of_the_whole("KpfTBoth2, B's signature", &sg, 1, &w.b);
     refused_at("an output under the id", &push_out(&b, KAS as u64, hash_spk(&w.lib, &acct.s.hash()), Some((0, w.rid))), &w.keys, 1);
     let second = OLive { s: Two { b_margin: acct.s.b_margin + 1, ..acct.s.clone() }, op: op(305), ..acct.clone() };
     refused_at("a second input under the id", &push_in(&w, &b, &second.s.hash(), w.rid, second.value, 305, 1, 0), &w.keys, 1);
     // Any split the two sign, even all to one.
     ok("all to B", &tb::two_both(&w.lib, &acct, &s, 0, 40 * KAS, w.payer(&w.f, &coin(&w, &w.f, 30))).expect("a close"), &w.keys);
+    // Review T28-6: the two parts are all the account holds. A part left over (it would be the payer's), more than
+    // it holds, or a part below nothing: refused by the model and the builder.
+    assert_eq!(acct.value as i64, 40 * KAS);
+    assert!(both_paid(acct.value as i64, 25 * KAS, 15 * KAS).is_ok() && both_paid(acct.value as i64, 0, 40 * KAS).is_ok());
+    for (to_a, to_b) in [(25 * KAS, 15 * KAS - 1), (25 * KAS, 15 * KAS + 1), (0, 0), (-1, 40 * KAS + 1), (40 * KAS + 1, -1), (i64::MAX, i64::MAX)] {
+        assert!(both_paid(acct.value as i64, to_a, to_b).is_err(), "the model: {to_a} and {to_b} of {}", acct.value);
+        assert!(tb::two_both(&w.lib, &acct, &s, to_a, to_b, w.payer(&w.f, &coin(&w, &w.f, 30))).is_err(), "the builder: {to_a} and {to_b} of {}", acct.value);
+    }
 }
 
 // ----------------------------------------------------------------------------------------------- the whole

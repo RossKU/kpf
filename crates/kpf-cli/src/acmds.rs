@@ -2277,7 +2277,7 @@ pub fn fresh_coin(a: &Args) -> R<()> {
 }
 
 /// The same, of a time said: a coin of the funder's own that landed at or after `time`.
-fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
+pub(crate) fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     if node.is_none() || !a.has("submit") {
