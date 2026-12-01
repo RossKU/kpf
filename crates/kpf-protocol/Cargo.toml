@@ -296,6 +296,10 @@ name = "auditT27_open"
 path = "tests/auditT27_open.rs"
 
 [[test]]
+name = "auditT30_statements"
+path = "tests/auditT30_statements.rs"
+
+[[test]]
 name = "research_committee_cap"
 path = "tests/research_committee_cap.rs"
 
@@ -330,6 +334,10 @@ path = "tests/research_passive_shard.rs"
 [[test]]
 name = "research_statement_stakes"
 path = "tests/research_statement_stakes.rs"
+
+[[test]]
+name = "research_reserve_behind"
+path = "tests/research_reserve_behind.rs"
 
 [[test]]
 name = "two_step1"

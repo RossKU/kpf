@@ -350,3 +350,55 @@ no committee. Losers left unstepped under a silent committee (`RESEARCH-PASSIVE-
 **Not measured**: the twin's size and stack; a statement's bytes; a day of news (the log's 56.7 hours have none,
 and moved 2.2 % at the most in an hour); the honest flow is the worst one (every gain out in its epoch), what users do is not known; the
 model's attacker is rational, and an irrational one is bounded by (d) alone.
+
+## The review of this paper, and what it changes (review T30; 2 December 2026; one reviewer; at the engine: `auditT30_statements.rs`, five tests)
+
+**Where this section and the sections above differ, this section holds.** Verdict: not into the whole design
+as written; with H1 to H8 changed it can go in. What stands: who states (c); outputs held when stated (b) as
+the core; a least dispute period of 600 DAA, now held in `KpfTChange` (H1); X11 and X12 (the safety on a losing
+leaving is not counted twice with the band: the band charges winners, the safety losers); an allowance, at
+10 % at once and 2 % an hour; and the scale of what is exposed today, which the engine confirms and which is
+larger than the paper said.
+
+### What is built, shown at the engine (each test passes while it asserts the defect)
+
+| | What the test does | Taken | Bond (given back) | Time the victim has | |
+|---|---|---|---|---|---|
+| (i) | The attacker opens a covered account with a seed of its own and signs as both keys (`KpfTOpenC` asks no shard to exist), **with a dispute period of nothing**. It states a take whose second entry is a note naming shard S2; the take lands at its time and the lateness, so no dispute can be stated (`KpfTPoint` 138), and it settles at once. `KpfTLeft` on S2 pays the note | S2's 100 KAS at once and 50 more owed by a note of the rest; an honest user's leg is struck from S2's books, so that user's own note no longer applies | 0.2 KAS | **none: no watch stops it** | **critical** |
+| (ii) | A stranger states a draw (kind 5) on a shard, and nobody disputes it | 100 KAS, or the shard written again with the stranger as its owner | 10 KAS (a tenth of what the shard holds; 1 KAS at the least) | the shard's dispute period | high |
+| (iii) | A user's take writes its own account with a leg nobody entered (long 10 units at 1); a later leaving at 10 is right by the rule (the model says so and `KpfTCEnd` answers it right) | 89 KAS of the shard's 100 | 0.2 KAS, then 5.2 | the first statement's dispute period alone | **critical** |
+| (iv) | A stranger states a step (kind 9) on a user's account of 2 KAS: the first entry pays the stranger the account's coins, the second is a note of the user's own leg asking all the shard holds | 2 KAS of the user's and 100 of the shard's | 0.2 KAS | the account's dispute period | **critical** |
+
+None was run before: live run 27's lies were users' own leavings 5 % over the feed (0.85 KAS each); the test
+`thin_draw` states a stranger's draw and only ever disputes it. **So, of the testnet as it stands: any shard
+of a registry is emptied by anyone, at no risk, whatever its owner watches.**
+
+### The paper's design
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **H1** | critical, of what is built | An account's dispute period is its opener's. An account of a period of nothing makes a watch of the whole registry useless, and a least period in `KpfTShardOpen` never reaches such an account. "One registry a shard" does not close it (anyone opens from that registry's anchors with a seed of its own) | `KpfTChange` refuses an object whose dispute period is below 600 DAA (one line) |
+| **H2** | high | A liar has half its bond back by answering its own lie wrong (`KpfTCEnd` 119-133 pays half to whoever answers): the share truly at stake is T/20, so a lie stops paying only where more than 20 in 21 are disputed, not 10 in 11 (the model at that share: 7.9 KAS a day at p = 0.95 on a reserve of 600 where the paper had none; 55 at 0.9 where it had 29); and an honest watcher earns nothing | The answer's half is paid to the disputer, and the share is set so that the half that cannot come back meets the aim: T/5 |
+| **H3** | high (at the engine, the fifth test) | A mark whose note asks below nothing fits every line of (b)'s table with T of nothing; it moves the leg's entry, and a later right leaving takes 89 KAS | The twin refuses a mark whose ask is not above nothing |
+| **H4** | high | The bound ("10 % at once and 2 % an hour with nobody disputing") is false as said: false takes (kind 7), tokens out (14) and understated losses (8, 9) leave the shard through no payer (`DESIGN-COMMITTEE-LIMITS`' K8), so the users' coins and the collateral bound them, not the allowance; a call's bond is capped at a hundred keeper's fees (10 KAS on the testnet's terms), so a false call pays even at p = 0.99 against a shard of a few thousand | The bound is of payouts alone, said so; a token's worth counted in T; a call's bond no less than a hundredth of what the shard holds |
+| H5 | medium | (b) as worded refuses right statements: a sale raises the account's coins and writes a ticket and a note; a step pays its stepper a fee; a split writes a second account; a leaving of every leg ends the account. And a stranger's sale at a false price takes any token leg for 0.2 KAS | The objects each kind writes listed; a sale held to a price read in clear |
+| H6 | medium | The refill is to count coins received (`KpfTLeft` 182-189), not the size of an ask below nothing; the draw is left outside the allowance | Both in (d); draws inside |
+| H7 | medium | Two accounts hedged against each other spend the allowance (leave the winner, keep the loser), for spreads | Said; the board is the way out |
+| H8 | medium | The honest wait is as the paper said: at the requirement, on a day all one way with users short, payouts wait in 61 % of epochs, up to 11.3 h, 37 % of the reserve queued. At twice the requirement: 10 % and 2.8 h | The tool advises a multiple of the requirement |
+| H9 to H12 | low | An allowance as an object of its own is the fallback if the largest payers (`KpfTLeftAllD` 11,922 bytes, `KpfTLeftAllDC` 12,629) or `KpfTEnterS` do not fit; none of the model's nine tests can fail; 600 DAA leaves nine seconds against the worst watch measured (51 s): it holds on the testnet, not under congestion | |
+
+The watch's p of 0.99 is an assumption (two watchers each up nine tenths), not a measure. With H2 corrected
+the paper's numbers stand: at p = 0.9 an attacker nets 0.6 or 29 KAS a day (a reserve of 60 or 600), at 0.99
+nothing.
+
+### Conflicts with the other papers, and which rule holds (the reviewer's)
+
+- Who loses a bond where no citation comes: `DESIGN-COMMITTEE-LIMITS`' b4 as its review corrected it (both
+  bonds back on kinds 7, 8, 12, 13, 14 alone); "a lapse costs the claimer T/20 to the watcher" goes; what
+  deters is H2's correction.
+- The allowance: this paper's 10 % and 2 % an hour of what the shard holds (the committee's 5 % a period of
+  4 h 20 min makes honest payouts wait in 51 to 91 % of epochs, up to 42 h); the committee's stake recomputed
+  on that base; refilled by time, not by season; draws inside.
+- "No price since S" becomes a kind of the twin `KpfTChangeC`; one library of 79.
+- Accounts of two: `DESIGN-RESERVE-BEHIND-PAIRS` runs at 50 DAA where `DESIGN-BILATERAL-REST` asks 600.
+
