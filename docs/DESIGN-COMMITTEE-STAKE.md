@@ -441,3 +441,53 @@ None of it is needed before step 1 (built); none of it changes the order of step
 The seats' and the judge's behaviour (the model's judge opens with all it has); the three assumed costs and the
 uptime of a member; whether a market of few large committees is what users will choose; the size of every script
 above; how an allotment's season and the exit time of a day fit the members' cash needs; the miners' price.
+
+## The review of this paper, and what it changes (3 December 2026; one reviewer, with the model run and changed; S1 to S11)
+
+**Where this section and the sections above differ, this section holds.** Every number of the model was
+reproduced. What the founder should hear of its three proposals:
+
+- **(2) A seat's weight capped, its deposit not: adopt.** It is the one rule under which no single key decides,
+  and a lie then needs eleven seats. It holds only while all fifteen seats stand at the cap (S3).
+- **(1) The judge fed by committees' deposits: adopt in this form**: members hold judge stakes of their own
+  beside their seats. Committing one coin twice adds nothing, and a ban on judging one's own committee does
+  not stop a custodian that sits on every committee. The true limit is honest stake standing idle that nobody
+  pays for (S2, S9).
+- **(3) A committee's deposit as the size of what it decides: not yet.** As written it lets anyone stop every
+  payout, and its safety rests on one lie a week against a judge nobody pays (S1, S2). An account of two can
+  only be SHOWN its committee, not bound by it.
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **S1** | critical | An allotment has no price and does not ask that the shard exists: anyone takes all the capacity and every other shard pays nothing for the season. Only the owner renews, so an owner stops paying winners by not renewing. The measure asks a quorum's attestation in the first epoch: a third silent for five minutes blocks the whole season. This reverses what was decided ("no season, no renewal by anyone: an owner that walks away does not stop payouts") | Allotments priced; each no more than the shard's reserve, written beside the shard; renewed by anyone; with none, the allowance and not nothing. The founder told that it reverses a decision |
+| **S2** | high | The liars charge THEMSELVES and take the author's tenth: the honest stake against them must be 95.1 % of theirs, not 86, and at all of it the liars net -969, not -3,169. A winning judge stake comes back with its age begun again: it serves once a week. A second lie in the week runs unopposed for up to seven days (+68,037); two lies against a pool sized for one net +64,868 | The row holds where an honest pool of 0.95 of the stake of EVERY lie the liars can fund in a week stands ready: said so |
+| **S3** | high | "Eleven seats" asks all fifteen at the cap: with one seat empty or at 10 KAS, ten seats and 20,000 do. "A refuted charge empties the seat" lets an unanswered contest of 100 KAS remove an honest seat; under a judge that is bought a cartel of ten needs one honest seat emptied to hold the quorum, of nine two, of eight four | The tool shows the fewest seats that make a quorum; the cost of losing a seat put to the founder |
+| **S4** | high | The rent is assumed and never designed (no price, no path to members). Dues alone pay a seat 0.24 KAS a day (4.4 % a year on 2,000; below the running cost assumed); "1.55 KAS a day" assumes the rent. Capacity counts capped weight alone, so coins above the cap buy neither pay nor capacity: **the founder's reason to deposit above the cap is not yet given by anything here** | The rent designed, or the income's claims dropped |
+| S5 | medium to high | "A lapsed price point pays nobody" also stops paying the watch on kinds 5, 9 and 15, the kinds an owner uses against its users; step 1's grid already lets a careful stater answer from published signatures, so the accomplice's way this closes is mostly closed | A trade-off for the founder; one option: burned on kind 11 alone |
+| S6 | medium | The custodian's rows in numbers (the judge honest, the slash whole): owning 8 of 33 shards the liars net **+16,787**; half **+36,762**; all **+72,273**; with a judge of their own +31,866 to +72,600. "-3,169" holds only where the custodian owns no shard | Printed in the break-even page |
+| S7 | medium | The pot pays by allotment, not by loss: shards that were not robbed and the liars' own are paid alike; "590 of 571" asks a whole slash, every shard robbed at the most, and 98 % of capacity allotted; the slash's script cannot read a season's capacity | The capacity carried in the ticket; pots numbered |
+| S8 | medium | New objects under the committee's id widen the settle's check by length and tag, which takes every object of the id for the committee's or a table | Every reader of the id checked before anything is built |
+| S9 | medium | "One coin cannot be both" is a choice of layout (the fifteen seats share one output): the founder's form (coins above the cap, committed with the seat's own charges first, out of its weight) gives the same safety as a stake apart. With custodians on every roster the honest stake needed is the greater of 0.95 of eleven caps a lie and 0.8 of the custodian's aged judge stake | The reason said again |
+| S10, S11 | low | Three of the model's checks cannot fail. A shard at twice its requirement allotted for its requirement waits up to 19.6 h, 84 % of epochs waiting | Allotments sized to what a shard holds |
+
+**What stands**: the quorum's arithmetic (ten of fifteen equal seats are 66.7 %: eleven are needed); the fee
+pool pays by weight; a slash burns the rest and a verdict ends in its own settlement (so no script reads it
+today, and a pot would make it readable); the fine for a missed grid time rightly dismissed (4.01 KAS a day
+against 0.24 of dues: absence is provable only by an ask); no double use of one coin.
+
+**The questions for the founder, as the reviewer puts them** (these replace part 8):
+1. Cap each seat's weight at a number the committee names? *Costs*: a large honest deposit adds nothing, and
+   the cap holds only while all fifteen seats sit at it. *Buys*: no single key decides; a lie needs eleven seats.
+2. Keep paying the fee pool by weight? *Costs*: coins above the cap earn nothing, so the reason to deposit
+   more goes. *Buys*: users do not pay for idle coins.
+3. Should a proven lie remove the whole seat? *Costs*: a member that is offline, or faces a bought judge,
+   loses its seat. *Buys*: a lie ends in about thirteen hours.
+4. Allotments: not as designed (anyone could freeze every shard; it reverses "no season"). To be designed
+   again with a price and a fall back to the allowance, if 5 is answered yes.
+5. Who stands ready as judge? Week-old stake of about 95 % of the liars' seats for every lie they can fund in
+   a week: about 21,000 KAS a lie, about 2,000 a year of idle capital. Nobody pays for it today.
+6. A slashed stake: burned, or paid to the season's shards? *Costs*: paid by allotment and not by loss, so a
+   custodian gets its own share back. *Buys*: robbed shards are mostly repaid.
+7. Should a price point nobody answers still pay its disputer half? Yes keeps the watch paid; no removes an
+   accomplice's profit that the grid has mostly removed already.
+
