@@ -448,3 +448,47 @@ before this step (LIVE-34's 85) is worth nothing for it: a new library and a new
 8. No tip: does a counterparty whose tool never gathers leave the other to pay every gather?
 9. Should `KpfTChange2` also refuse a period below 600, as `KpfTChange` does (HARDENING A.1)?
 10. Should the disputer's half (8.1) come here, with `KpfTStepRow` changed in both libraries at once?
+
+## The review of this paper, and what it changes (3 December 2026; one reviewer, on paper, with a model of its own; L1 to L10)
+
+**Where this section and the sections above differ, this section holds.** Verdict: step 2 may be built at the
+engine with the changes below. Nothing was found that takes a user's coins.
+
+**What stands** (checked at the lines): an account that was stated on carries its stater's time at every end
+(the settle, `KpfTPoint`'s lapse and dismissal, `KpfTChangeLate`, both twins' ends), so R2 is closed by the
+script and R3 holds; only `KpfTStepEnd2` and `KpfTStepLiq2` read the count among the scripts; no script writes
+a mark where none was; "what a side is left unpaid never grows by a gather"; a net's arithmetic is exact at the
+entries and within a sompi elsewhere, a set-off removes the smaller leg whole (no grief a unit at a time), and
+a net never makes a side one that can be stepped; F58 (no overflow at six legs).
+
+| | | What happens | Changed |
+|---|---|---|---|
+| **L1** | high | Any statement writes a side's time for good (a right take of 0.1 KAS; a dispute the counterparty lost), and a hand-over does too. With `KpfTAgree2` left out, NOTHING gathers such an account, not even both signatures: a side that took a gain once and later sells finds its two accounts never net: both margins locked until two closes alone, and the counterparty can force it at will. "A close by an opposite order of the same key" fails after the first take | **A gather and a net signed by BOTH keys take accounts of any times** (an entry of each of the two new scripts; the funding coin landed after all four times: R3). **A hand-over's time is told from a stater's**: `KpfTChange2` writes a side's time ODD and `KpfTPass2` keeps the parity it finds, so anyone gathers accounts whose times are nothing or even. Section 1 says so |
+| L2 | medium | Scaling the cushions at a set-off (R7) reopens T29-7, whose correction rested on "no cushion moves after the match": long 10 at 10 KAS, 9 sold back, gathered and set off: the cushions fall from 9.5 to 0.5 KAS and a loser's false close stakes 0.20 KAS where it staked 1.90. Asks of different rates are mixed (an ask of 50 % on the leg that stays becomes 17.3 %) | Said as R7's price, with tests of both numbers. The tool takes a side's surplus out after a net that makes its position smaller (what a false close can take is what is left in the account). The lasting answer is the covered form's: a statement's bond of a share of what it pays its stater beyond its own margin: with step 4 |
+| L3 | medium | "A hold, bounded" is not bounded: anyone respends the account once a lateness, and accounts to gather are made at will by filling the victim's resting orders and netting them away; there is no floor as an addition's 0.2 KAS; each respend kills a statement, an addition or a hand-over in flight. At a lateness of 100 DAA a stater's window is about 5 s against landings of 4 to 5 | **A gather and a net by nobody's signature move the time at will TWO latenesses on** (an addition one, as built): a stater has a lateness and more between two of them. A test `gather_hold`. Said |
+| L4 | medium | The cited note's line is as the author read it: one transaction serves one library. But members sign (committee, market, time, price) with no library, and the table goes on unchanged: the same signatures write a note into a second library by a second transaction (by reading; not at the engine) | The decided two libraries stand as the design. **This step is built in ONE library as an expedient of the testnet** (696 KAS; the split belongs to the last phase), and the builder shows at the engine that one attestation writes a note into two libraries |
+| L5 | medium | Zeroing the promised prices at anyone's gather departs from decision 1 of `DESIGN-BILATERAL.md` 13 and was not listed as a departure. Nothing reads them today | **Decided by the author** (it keeps decision 1 where it can be kept): an account of several legs carries the sentinel; **a net that leaves ONE leg writes the two promised prices again** from that leg's entry and the cushions, as a match does; going out of the middle refuses the sentinel |
+| L6 | medium | A statement on an account of two markets asks both committees at one grid time: the loser disputes the price point of a committee that did not sign that time, it lapses, and the stepper is barred two lives. The weakest committee holds steps on every leg | Said in the paper and shown by the tool before a marked order is signed |
+| L7 | low | "The take's floor is no more than the two before" is false where a side is below its floor in one account (dues 5 and 100 with floors of 10 each: 15 apart, 20 together; 77,354 of 200,000 random pairs) | The claim and its test restricted to a side at or above its floor in both |
+| L8 | low | An order's way 3 or 4 is a leg's option code elsewhere (`forms.md`; `KpfTStepRow`): a builder that writes the order's way into the leg makes a marked long a call struck at nothing | **Orders' marked ways are 11 and 12**; the leg stays way 1 or 2 |
+| L9 | low | A stranger gathers an unmarked fill of one market into a marked account of that market and so removes the mark | Only accounts of equal marks are gathered |
+| L10 | low | Readers that change were not listed: `two.rs` 442, 1020, 1043; `auditT29_two.rs` 635; `two_step1.rs` 1326 (each asserts that a count of two is wrong) | Listed |
+
+**Sizes.** A gather and a net at 4.2 to 5.2 kB break the measure. To be built so: the first account shown as
+its LAST leg and the hash of the chain before it (an unmarked account that may be gathered is of one market by
+induction; a marked one needs no check of the market); the second account's legs in full; the row of leg
+checks dropped (every leg was written by a match or a net within its bound). A gather of an account of one leg
+is then about 3 kB whatever the other's size (the reviewer's estimate). A library of 87 at 8 KAS: about
+441,000 of a block's 500,000 of storage mass.
+
+**Decided by the author for this step** (under the founder's standing word; each may be said again): the
+promised prices as L5; one library as L4; R6 by the fee of the largest leg until a step of one leg exists; six
+legs.
+
+**What a user has after this step, to the letter.** Its fills with one counterparty in one market become one
+account of one leg by the tool's loop, with one margin a side; in different markets only where both orders
+were marked, and then one margin behind all of them. A side that has ever stated on an account (a gain taken
+is a statement) gathers that account again only with the other side's signature, or after the account is
+closed and opened anew. No market's position leaves a gathered account alone. A lie nobody disputes takes all
+that the two hold under that key in that account.
+
