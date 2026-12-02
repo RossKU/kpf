@@ -5,11 +5,17 @@
 //! the two legs off: one leg, A long 6 at 10, the 4 KAS of A's gain moved to A, the cushions scaled down; (b) two
 //! accounts of two markets: `--market-only` ones refused by `two-gather`, marked ones gathered; (c) on an account of
 //! three legs of two markets, a take, a close alone and a step by the other side, each stated with a price a market
-//! and applied. Every message about to be signed says what a user has after this step.
+//! and applied. Every message about to be signed says what a user has after this step. Since review T32: a gather or a
+//! net by nobody or one side is funded by a coin that landed two latenesses after each account (T32-3); the set-off's
+//! pass takes the funder's side's surplus with `--take-surplus` (T32-5); an account A stated on is gathered by B's key
+//! alone (`--alone`, T32-2); an account whose count of legs is not its chain's is loaded by `two-close` alone (T32-7).
 
 use std::path::PathBuf;
 use std::process::Command;
 
+use kpf_protocol::cross::XLeg;
+use kpf_protocol::error::{from_hex, hex32, to_hex};
+use kpf_protocol::two::{Two, TwoObj};
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
@@ -56,15 +62,22 @@ fn several_legs_at_the_command_line() {
     for (k, f) in [&x1, &x2].into_iter().enumerate() {
         std::fs::copy(f, format!("{dir}/acct{k}.json")).unwrap();
     }
-    let (d, out) = h.run_ok(&a, &["two-watch", "--dir", &dir, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net]);
+    let early = h.funding_at(100_000, 30_799);
+    let err = h.fail(&["two-watch", "--dir", &dir, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net, "--funder", &a, "--funding", &early]);
+    assert!(err.contains("no input landed at or after DAA 30800"), "a coin a DAA before two latenesses after the later account: {err}");
+    let (d, out) = h.run_at(&a, 30_800, &["two-watch", "--dir", &dir, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net]);
     assert!(out.contains("2 accounts of two of your keys") && out.contains("gather:") && out.contains("one account of two of 2 legs (marked: of any markets): A long 10 at 10 KAS; A short 4 at 11 KAS") && out.contains("signed by nobody") && out.contains("WHAT YOU HAVE"), "{out}");
     let one = h.obj(&d, "account-of-two", 31_000);
     let dir2 = h.p("watch-a2");
     std::fs::create_dir_all(&dir2).unwrap();
     std::fs::copy(&one, format!("{dir2}/one.json")).unwrap();
-    let (d, out) = h.run_ok(&a, &["two-watch", "--dir", &dir2, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net, "--price", "10"]);
+    let (d, out) = h.run_at(&a, 31_200, &["two-watch", "--dir", &dir2, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net, "--price", "10", "--take-surplus", "--t0", "31200", "--take-script", &change2, "--force"]);
     assert!(out.contains("net: the legs 0 and 1") && out.contains("opposite ways: set off") && out.contains("the account goes on with 1 legs: A long 6 at 10 KAS; A's margin 44 KAS, B's 36 KAS"), "{out}");
-    assert!(out.contains("The tool offers each side's surplus") && out.contains("side A may take out"), "the surplus offered, not sent: {out}");
+    assert!(out.contains("The tool offers each side's surplus") && out.contains("side A may take out") && out.contains("(the funder's side)"), "the surplus offered: {out}");
+    // Review T32-5: the funder's side's surplus taken in the same pass, and why.
+    assert!(out.contains("a false close stakes as little as") && out.contains("--take-surplus: side A takes") && out.contains("funded by the net's change"), "the surplus taken in the pass: {out}");
+    assert!(out.matches("not submitted").count() == 2, "two transactions, the net and the take: {out}");
+    h.obj(&d, "statement-of-two", 31_300);
     let netted = h.obj(&d, "account-of-two", 31_100);
     assert!(read(&netted)["state"].as_str().unwrap().contains("count: 1001"), "one leg, the mark kept");
 
@@ -82,7 +95,7 @@ fn several_legs_at_the_command_line() {
     let err = h.refused(&a, &["two-gather", "--account", &u1, "--account", &u2, "--script", &gather]);
     assert!(err.contains("REFUSED") && err.contains("without the mark the legs are of one market"), "{err}");
     let (k1, k2) = two_markets(&mut h, &[]);
-    let (d, out) = h.build(&a, &["two-gather", "--account", &k1, "--account", &k2, "--script", &gather]);
+    let (d, out) = h.build_at(&a, 30_800, &["two-gather", "--account", &k1, "--account", &k2, "--script", &gather]);
     assert!(out.contains("one account of two of 2 legs (marked: of any markets)") && out.contains("NOTE: a statement on an account of several markets"), "{out}");
     let pair = h.obj(&d, "account-of-two", 31_000);
 
@@ -90,7 +103,7 @@ fn several_legs_at_the_command_line() {
     let (l3, _) = order(&mut h, &a, &m1, "long", "3", "10", &[]);
     let (s3, _) = order(&mut h, &b, &m1, "short", "3", "10", &[]);
     let (y3, _) = matched(&mut h, &l3, &s3, 30_600);
-    let (d, out) = h.build(&a, &["two-gather", "--account", &pair, "--account", &y3, "--script", &gather]);
+    let (d, out) = h.build_at(&a, 31_200, &["two-gather", "--account", &pair, "--account", &y3, "--script", &gather]);
     assert!(out.contains("one account of two of 3 legs"), "{out}");
     let three = h.obj(&d, "account-of-two", 31_200);
     // A take: a price a market (10 and 21), applied.
@@ -100,6 +113,14 @@ fn several_legs_at_the_command_line() {
     let (d, out) = h.build(&b, &["two-settle", "--stated", &st, "--script", &settle]);
     assert!(out.contains("applied as stated: the account goes on"), "{out}");
     assert_eq!(paid(&d, &a), 13 * KAS, "the amount and the bond to A (twice the lesser margin, 60 KAS, at 1,000 basis points)");
+    // After A's take: its account gathered by B's key alone (review T32-2), never by A's alone or nobody's.
+    let taken = h.obj(&d, "account-of-two", 34_000);
+    let err = h.refused(&a, &["two-gather", "--account", &taken, "--account", &y3, "--script", &gather]);
+    assert!(err.contains("nobody's signature gathers it") && err.contains("--alone"), "{err}");
+    let err = h.refused(&a, &["two-gather", "--account", &taken, "--account", &y3, "--script", &gather, "--alone"]);
+    assert!(err.contains("the signer's own time is odd"), "A stated: A's key alone refused: {err}");
+    let (_, out) = h.build_at(&b, 34_200, &["two-gather", "--account", &taken, "--account", &y3, "--script", &gather, "--alone"]);
+    assert!(out.contains("signed by B's key alone") && out.contains("the other side stated on an account here") && out.contains("WHAT YOU HAVE"), "{out}");
     // A close alone by A (on the same file: offline, each statement is a dry run of its own).
     let (d, out) = h.build(&a, &["two-leave", "--account", &three, "--side", "a", "--t0", "31300", "--price", "10", "--price", "20", "--script", &change2, "--force"]);
     assert!(out.contains("the account ends: A is paid"), "{out}");
@@ -125,6 +146,34 @@ fn several_legs_at_the_command_line() {
     // Netted by both signatures: both keys asked.
     let err = h.refused(&a, &["two-net", "--account", &three, "--both", "--script", &net]);
     assert!(err.contains("--both asks A's and B's keys") || err.contains("no two legs"), "{err}");
+
+    // (e) Review T32-7: an account whose count of legs is not its chain's (only a lie nobody disputed writes one, its
+    // stater's time odd): written here by hand from the first account, a leg more in its chain than its count says.
+    // No command loads it but two-close, and a close by both ends it.
+    let bad = h.p("count-not-chain.json");
+    let mut v = read(&x1);
+    let lib = hex32(v["library"].as_str().unwrap()).unwrap();
+    let TwoObj::Account(x) = TwoObj::decode(&from_hex(v["two"].as_str().unwrap()).unwrap()).unwrap() else { panic!("an account") };
+    let mut legs = x.legs.clone();
+    legs.push(XLeg { size: x.legs[0].size / 2, ..x.legs[0] });
+    let lie = Two { legs, b_time: 33_901, ..x };
+    v["two"] = json!(to_hex(&TwoObj::Account(lie.clone()).encode()));
+    v["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lib, &lie.hash())));
+    std::fs::write(&bad, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+    for args in [vec!["two-net", "--account", &bad, "--script", &net], vec!["two-take", "--account", &bad, "--side", "a", "--amount", "1", "--t0", "34000", "--price", "10", "--script", &change2, "--force"], vec!["two-add", "--account", &bad, "--side", "a", "--amount", "1"]] {
+        let err = h.refused(&a, &args);
+        assert!(err.contains("its count of legs is not its legs'"), "{args:?}: {err}");
+    }
+    let held = v["amount"].as_u64().unwrap();
+    let (to_a, to_b) = (kas(held / 2), kas(held - held / 2));
+    let both_script = script(&h, "KpfTBoth2");
+    let (_, out) = h.build(&a, &["two-close", "--account", &bad, "--to-a", &to_a, "--to-b", &to_b, "--key", &b, "--script", &both_script]);
+    assert!(out.contains("this account's count of legs (1) is not its chain's (2)") && out.contains("a close by both ends it") && out.contains("all the account holds"), "{out}");
+}
+
+/// Sompi as KAS, written as the commands read it.
+fn kas(sompi: u64) -> String {
+    format!("{}.{:08}", sompi / KAS, sompi % KAS)
 }
 
 #[test]
@@ -231,8 +280,21 @@ impl H {
         assert!(stdout.contains("not submitted"), "{stdout}");
         (format!("{out}/dry-run"), stdout)
     }
-    fn run_ok(&mut self, funder: &str, args: &[&str]) -> (String, String) {
-        let fund = self.funding_at(100_000, 0);
+    /// `build`, funded by a coin that landed at `daa` (a gather or a net by nobody or one side shows one that landed
+    /// two latenesses after each account it takes).
+    fn build_at(&mut self, funder: &str, daa: u64, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, daa);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
+    }
+    /// A command run (its dry-run folder and what it printed), funded by a coin that landed at `daa`.
+    fn run_at(&mut self, funder: &str, daa: u64, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, daa);
         self.n += 1;
         let out = self.p(&format!("out{}", self.n));
         let mut a: Vec<&str> = args.to_vec();

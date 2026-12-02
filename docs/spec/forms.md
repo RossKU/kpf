@@ -97,10 +97,12 @@ side moves its time; an addition moves the time at will alone (84..93), which ho
 **The parity** (`docs/DESIGN-STEP2-LEGS.md`, the review's L1). `t0` is a multiple of 100, so a stater's time is odd;
 a match writes 0, and a hand-over keeps the parity it finds, so a side's time is even (or nothing) exactly where it
 has never stated on the account. `KpfTGather2` and `KpfTNet2` by nobody's signature take only accounts whose sides'
-times are both nothing or even; both keys' signatures take any. A gather writes each side's later time, made odd
-where either was. The odd time is a bound one DAA later than the rule's: the next statement, of the grid and no
-earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it is on it;
-a hand-over waits one DAA more.
+times are both nothing or even; by one side's key alone (review T32-2), accounts where that side's own time is
+nothing or even (in both of a gather), the other side's any; both keys' signatures take any. Unless both sign, each
+shows an input that landed two latenesses after each account it takes (T32-3). A gather writes each side's later
+time, made odd where either was. The odd time is a bound one DAA later than the rule's: the next statement, of the
+grid and no earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it
+is on it; a hand-over waits one DAA more.
 
 **The count and the mark.** The count at 157 is `n + 1000 m`: `n` the legs (1 to 6), `m` 1 where every order
 behind the account carried the mark (its way 11 or 12) and 0 otherwise. `KpfTMatch2` writes `1 + 1000 m`, marked
@@ -113,7 +115,8 @@ second's legs to the first's last leg's market).
 **The prices promised of several legs.** An account a gather writes promises nothing: A's price 0 and B's
 `MARGIN_MAX` (the sentinel). A net that leaves one leg writes the two prices again from that leg's entry and the
 cushions as a match writes them, each on the side of the entry where its side gains (A short: A's below the
-entry); one that leaves several carries them. No script reads them in this step.
+entry), or the sentinel where a cushion's remainder over the leg's size times its scale would pass 64 bits (review
+T32-4); one that leaves several carries them. No script reads them in this step.
 
 "At" is where a number's 8 bytes begin. Its fixed part is a covered account's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer

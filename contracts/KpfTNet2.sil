@@ -8,23 +8,24 @@ pragma silverscript ^0.1.0;
 // moves between the margins, and both cushions are scaled down by the share
 // of the account's worth at entries that cancels. Two legs that cancel whole,
 // where they are all the account has, end it: each side is paid its margin.
-// Nobody signs where both sides' times are nothing or even. Both keys sign
-// where they are not.
+// Nobody signs where both sides' times are nothing or even. One side signs
+// alone where its own time is nothing or even. Both sign for any times.
 //
 // Entries:
 //   net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f, sa, sb)
 //       Anyone sends it. The legs shown are all the account's. The legs at
 //       ia < ib are netted. `ep` is the merged leg's entry, and 0 where the
-//       two cancel. Input f landed at or after the time at will. `sa` and
-//       `sb` are 65 bytes of nothing where nobody signs, or A's and B's,
-//       each of the whole.
+//       two cancel. Input f landed at or after the time at will, and two
+//       latenesses after the account unless both sign. `sa` is A's
+//       signature of the whole and `sb` B's, or 65 bytes of nothing.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
 // No margin falls below zero. Where one leg is left, the prices promised are
-// written again from its entry and the cushions, as a match writes them.
-// Where several are left they are as they were. Nothing is done on the
-// account at will for two latenesses after it landed.
+// written again from its entry and the cushions, as a match writes them, or
+// nothing is promised where that would pass 64 bits. Where several are left
+// they are as they were. Nothing is done on the account at will for two
+// latenesses after it landed.
 // Reads: an account of two, its moving part of 183 bytes.
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-STEP2-LEGS.md, 3.3 and its last section.
@@ -44,6 +45,8 @@ contract KpfTNet2(int init_version) {
     int constant PAY_MIN = 10000000;
     // The divisor of the worth that keeps a share's product within 64 bits.
     int constant SHARE_UNIT = 562949953421312;
+    // The most a number of 64 bits holds.
+    int constant INT_MAX = 9223372036854775807;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -227,26 +230,33 @@ contract KpfTNet2(int init_version) {
         require(am >= 0);
         require(bm >= 0);
 
-        // Who may. Where `sa` is no signature of the whole, its last byte not
-        // 1, nobody signs, and both sides' times are nothing or even.
-        // Otherwise A and B both sign the whole.
+        // Who may. A side signs where its place holds a signature of the
+        // whole, its last byte 1. A side's time is nothing or even unless
+        // the other side signs.
         byte[] s1 = byte[](sa);
-        if (s1[64] != SIGHASH_ALL) {
-            require(iAt(mv, 166) % 2 == 0);
-            require(iAt(mv, 175) % 2 == 0);
-        } else {
+        byte[] s2 = byte[](sb);
+        if (s1[64] == SIGHASH_ALL) {
             signedBy(sa, mv.slice(1, 33));
+        } else {
+            require(iAt(mv, 175) % 2 == 0);
+        }
+        if (s2[64] == SIGHASH_ALL) {
             signedBy(sb, mv.slice(34, 66));
+        } else {
+            require(iAt(mv, 166) % 2 == 0);
         }
 
-        // The time. Input f landed at or after the time at will. The time
-        // written is the later of it and the account's landing and two
-        // latenesses.
+        // The time. Input f landed at or after the time at will, and unless
+        // both sign two latenesses after the account did. The time written
+        // is the later of it and the account's landing and two latenesses.
         require(f >= 0);
         require(f < tx.inputs.length);
         int will = iAt(mv, 85);
         require(OpTxInputDaaScore(f) >= will);
         int w2 = OpTxInputDaaScore(j) + iAt(mv, 94) + iAt(mv, 94);
+        if (s1[64] != SIGHASH_ALL || s2[64] != SIGHASH_ALL) {
+            require(OpTxInputDaaScore(f) >= w2);
+        }
         if (w2 > will) { will = w2; }
 
         byte[32] id = OpInputCovenantId(j);
@@ -293,7 +303,10 @@ contract KpfTNet2(int init_version) {
             // The prices promised. Of one leg left, `after`, A's is its entry
             // moved by what A's cushion covers of its units toward where A
             // gains, at most its limit and not below zero, and B's the other
-            // way. Of several they are as they were.
+            // way. A cover of whole units past the limit moves the price past
+            // it. Where a cover's remainder times the scale would pass 64
+            // bits, nothing is promised, as of several legs. Of several they
+            // are as they were.
             int pa = iAt(mv, 139);
             int pb = iAt(mv, 148);
             if (left == 1) {
@@ -301,8 +314,17 @@ contract KpfTNet2(int init_version) {
                 int z = iAt(after, 85);
                 int sc1 = iAt(after, 67);
                 int l1 = iAt(after, 76);
-                int da = (ca / z) * sc1 + ((ca % z) * sc1) / z;
-                int db = (cb / z) * sc1 + ((cb % z) * sc1) / z;
+                int top = l1 / sc1;
+                int big = INT_MAX / sc1;
+                int none = 0;
+                int da = l1 + 1;
+                int db = l1 + 1;
+                if (ca / z <= top) {
+                    if (ca % z > big) { none = 1; } else { da = (ca / z) * sc1 + ((ca % z) * sc1) / z; }
+                }
+                if (cb / z <= top) {
+                    if (cb % z > big) { none = 1; } else { db = (cb / z) * sc1 + ((cb % z) * sc1) / z; }
+                }
                 if (iAt(after, 94) == 2) {
                     da = 0 - da;
                     db = 0 - db;
@@ -313,6 +335,10 @@ contract KpfTNet2(int init_version) {
                 if (pa < 0) { pa = 0; }
                 if (pb > l1) { pb = l1; }
                 if (pb < 0) { pb = 0; }
+                if (none == 1) {
+                    pa = 0;
+                    pb = MARGIN_MAX;
+                }
             }
 
             // The account goes on. One object stays under its id, with the

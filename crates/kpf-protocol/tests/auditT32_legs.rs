@@ -5,7 +5,8 @@
 //! (`script_gather`, `script_net`), so that a refusal is a refusal of the rule and not of an output the test wrote.
 //!
 //! A test that documents a defect as it stands passes while asserting the defective behaviour; its comment names the
-//! finding (T32-1 ..).
+//! finding (T32-1 ..). Those of T32-2, T32-3 and T32-4 are turned round since the corrections (docs/DESIGN-STEP2-LEGS.md,
+//! "T32's findings corrected"): each attack is kept, and now refused or undone.
 
 use kaspa_consensus_core::hashing::sighash::{calc_schnorr_signature_hash, SigHashReusedValuesUnsync};
 use kaspa_consensus_core::hashing::sighash_type::{SigHashType, SIG_HASH_ALL, SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_NONE, SIG_HASH_SINGLE};
@@ -105,11 +106,11 @@ impl W {
     fn who_of(&self, key: &[u8; 32]) -> &Keypair {
         [&self.a, &self.b, &self.c, &self.n, &self.f, &self.w].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
-    fn gather(&self, x1: &OLive<Two>, x2: &OLive<Two>, both: bool, n: u32, daa: u64) -> kpf_protocol::error::Result<(OBuilt, Two)> {
+    fn gather(&self, x1: &OLive<Two>, x2: &OLive<Two>, both: impl Into<By>, n: u32, daa: u64) -> kpf_protocol::error::Result<(OBuilt, Two)> {
         tb::two_gather(&self.lib, x1, x2, &self.script("KpfTGather2"), both, self.payer(&self.f, &[fund_at(xk(&self.f), n, daa)]))
     }
     #[allow(clippy::too_many_arguments)]
-    fn net(&self, x: &OLive<Two>, ia: usize, ib: usize, ep: i64, both: bool, n: u32, daa: u64) -> kpf_protocol::error::Result<(OBuilt, TwoNet)> {
+    fn net(&self, x: &OLive<Two>, ia: usize, ib: usize, ep: i64, both: impl Into<By>, n: u32, daa: u64) -> kpf_protocol::error::Result<(OBuilt, TwoNet)> {
         tb::two_net(&self.lib, x, &self.script("KpfTNet2"), ia, ib, ep, both, self.payer(&self.f, &[fund_at(xk(&self.f), n, daa)]))
     }
     fn stated(&self, account: &OLive<Two>, st: &Stated, said: &[u8], n: u32) -> OLive<Stated> {
@@ -231,11 +232,11 @@ fn kas(v: i64) -> f64 {
 fn shown(x: &OLive<Two>) -> Shown<'_> {
     Shown { x: &x.s, held: x.value as i64, landed: x.daa as i64 }
 }
-fn gather_as(w: &W, x1: &OLive<Two>, x2: &OLive<Two>, out: &Two, value: u64, both: bool, n: u32, daa: u64) -> OBuilt {
+fn gather_as(w: &W, x1: &OLive<Two>, x2: &OLive<Two>, out: &Two, value: u64, both: impl Into<By>, n: u32, daa: u64) -> OBuilt {
     tb::two_gather_as(&w.lib, x1, x2, &w.script("KpfTGather2"), out, value, 3, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
 }
 #[allow(clippy::too_many_arguments)]
-fn net_as(w: &W, x: &OLive<Two>, ia: usize, ib: usize, ep: i64, net: &TwoNet, both: bool, n: u32, daa: u64) -> OBuilt {
+fn net_as(w: &W, x: &OLive<Two>, ia: usize, ib: usize, ep: i64, net: &TwoNet, both: impl Into<By>, n: u32, daa: u64) -> OBuilt {
     tb::two_net_as(&w.lib, x, &w.script("KpfTNet2"), ia, ib, ep, net, 2, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
 }
 
@@ -341,9 +342,26 @@ fn script_net(x: &Two, landed: i64, ia: usize, ib: usize, ep: i64) -> Option<Two
     }
     let (mut pa, mut pb) = (x.a_price, x.b_price);
     if after.len() == 1 {
+        // (Since T32-4: a cover of whole units past the limit is the limit and one, with no product; a remainder whose
+        // product with the scale passes 64 bits promises nothing, A's 0 and B's MARGIN_MAX.)
         let l = after[0];
         let z = l.size;
-        let cover = |c: i64| -> Option<i64> { (c / z).checked_mul(l.scale)?.checked_add((c % z).checked_mul(l.scale)? / z) };
+        if l.scale == 0 || z == 0 {
+            return None;
+        }
+        let (top, big) = (l.price_max / l.scale, i64::MAX / l.scale);
+        let past = l.price_max.checked_add(1)?;
+        let mut none = false;
+        let mut cover = |c: i64| -> Option<i64> {
+            if c / z > top {
+                return Some(past);
+            }
+            if c % z > big {
+                none = true;
+                return Some(past);
+            }
+            (c / z).checked_mul(l.scale)?.checked_add((c % z) * l.scale / z)
+        };
         let (mut da, mut db) = (cover(ca)?, cover(cb)?);
         if l.dir == 2 {
             da = -da;
@@ -351,6 +369,9 @@ fn script_net(x: &Two, landed: i64, ia: usize, ib: usize, ep: i64) -> Option<Two
         }
         pa = l.entry.checked_add(da)?.clamp(0, l.price_max);
         pb = l.entry.checked_sub(db)?.clamp(0, l.price_max);
+        if none {
+            (pa, pb) = (0, MARGIN_MAX);
+        }
     }
     Some(TwoNet::Goes(Two { count: after.len() as i64 + MARK * (x.count / MARK), legs: after, a_margin: am, b_margin: bm, at_will: will, a_cushion: ca, b_cushion: cb, a_price: pa, b_price: pb, ..x.clone() }))
 }
@@ -412,7 +433,7 @@ fn hand_acct(w: &W, r: &mut Rng, ka: &Keypair, kb: &Keypair, n: usize, marked: b
 fn t32_gather_random() {
     let w = world();
     let mut r = Rng(0x7_3201);
-    let (mut taken, mut refused, mut by_both, mut turned) = (0, 0, 0, 0);
+    let (mut taken, mut refused, mut by_both, mut turned, mut alone) = (0, 0, 0, 0, 0);
     for i in 0..3_000u32 {
         let m1 = r.one_in(2);
         let n1 = r.range(1, 6) as usize;
@@ -445,6 +466,8 @@ fn t32_gather_random() {
             _ => {}
         }
         let both = r.one_in(3);
+        // (Since T32-2: one side's key alone, as often as nobody's.)
+        let by = if both { By::Both } else if r.one_in(2) { r.pick(&[By::A, By::B]) } else { By::Nobody };
         let h1 = x1.pot() + r.pick(&[0, 0, 0, -1, KAS]);
         let h2 = x2.pot() + r.pick(&[0, 0, 0, -1, 3]);
         if h1 < 0 || h2 < 0 {
@@ -452,17 +475,18 @@ fn t32_gather_random() {
         }
         let (l1, l2) = (w.live(&x1, h1, r.pick(&[6_000, 6_200]), 10_000 + 2 * i), w.live(&x2, h2, r.pick(&[6_000, 6_050]), 10_001 + 2 * i));
         let coin = r.pick(&[6_000u64, 6_299, 6_300, 6_400, 7_001, 9_000, 9_000, 9_000]);
-        let model = Two::gather(&shown(&l1), &shown(&l2), coin as i64, both);
+        let model = Two::gather(&shown(&l1), &shown(&l2), coin as i64, by);
         let Some(out) = model.clone().ok().or_else(|| script_gather(&l1, &l2)) else { continue };
         if let Ok(m) = &model {
             assert_eq!(Some(m.clone()), script_gather(&l1, &l2), "case {i}: the model's account is the script's");
         }
-        let b = gather_as(&w, &l1, &l2, &out, l1.value + l2.value, both, 20_000 + i, coin);
+        let b = gather_as(&w, &l1, &l2, &out, l1.value + l2.value, by, 20_000 + i, coin);
         let got = run(&b, &w.keys);
         assert_eq!(got.is_ok(), model.is_ok(), "case {i}: the engine {:?}, the model {:?}", got.as_ref().err(), model.as_ref().err());
         if let Ok(sg) = got {
             taken += 1;
             by_both += both as usize;
+            alone += matches!(by, By::A | By::B) as usize;
             turned += (x1.a_key != x2.a_key) as usize;
             let o = if x1.a_key == x2.a_key { x2.clone() } else { x2.turned() };
             assert_eq!(sg.tx.outputs[0].value, l1.value + l2.value, "case {i}: what both held");
@@ -481,7 +505,8 @@ fn t32_gather_random() {
             refused += 1;
         }
     }
-    println!("t32_gather_random: {taken} taken ({by_both} by both, {turned} turned), {refused} refused, the engine as the model in each");
+    println!("t32_gather_random: {taken} taken ({by_both} by both, {alone} by one side alone, {turned} turned), {refused} refused, the engine as the model in each");
+    assert!(alone >= 50, "{alone} taken by one side alone");
     assert!(taken >= 300 && refused >= 1_000 && by_both >= 100 && turned >= 150, "{taken} {refused} {by_both} {turned}");
 }
 
@@ -535,10 +560,12 @@ fn t32_gather_forgeries() {
     println!("t32_gather_forgeries: {runs} runs, every forgery refused at the gather");
 }
 
-/// Item 1: signatures. An account a side stated on (an odd time) is gathered by both keys' signatures of the whole
-/// alone: A's or B's signature of every other kind (none, single, and each with only this input) refused; one key's
-/// signature in both places refused; B's place empty refused. On accounts never stated on, a signature of another kind
-/// in A's place reads as nobody's (its last byte is not 1) and the gather is taken: harmless, as nobody's is.
+/// Item 1: signatures. An account A stated on (an odd time) is gathered by both keys' signatures of the whole, or since
+/// T32-2 by B's alone. A signature of any other kind (none, single, and each with only this input) reads as none (its
+/// last byte is not 1): A's of another kind beside B's of the whole is B's gather alone, taken; B's of another kind
+/// beside A's is A's alone, refused (A stated); where both stated, either refused. One key's signature in both places
+/// refused; B's place empty refused (A's alone). On accounts never stated on, A's of another kind beside B's is B's
+/// alone: taken, as nobody's would be. The same of a net.
 #[test]
 fn t32_gather_signatures() {
     let w = world();
@@ -549,9 +576,27 @@ fn t32_gather_signatures() {
     let sg = ok("by both", &bb, &w.keys);
     let verdict = |tx: &kaspa_consensus_core::tx::Transaction| kpf_protocol::verify::verify(tx, &sg.entries).is_ok();
     assert!(verdict(&resign(&sg.tx, &sg.entries, 2, &w.a, SIG_HASH_ALL)));
-    for ty in [SIG_HASH_NONE, SIG_HASH_SINGLE, SIG_HASH_ALL | SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_NONE | SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_SINGLE | SIG_HASH_ANY_ONE_CAN_PAY] {
-        assert!(!verdict(&resign(&sg.tx, &sg.entries, 2, &w.a, ty)), "A's signature of the kind {}", ty.to_u8());
-        assert!(!verdict(&resign(&sg.tx, &sg.entries, 2, &w.b, ty)), "B's signature of the kind {}", ty.to_u8());
+    let kinds = [SIG_HASH_NONE, SIG_HASH_SINGLE, SIG_HASH_ALL | SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_NONE | SIG_HASH_ANY_ONE_CAN_PAY, SIG_HASH_SINGLE | SIG_HASH_ANY_ONE_CAN_PAY];
+    for ty in kinds {
+        assert!(verdict(&resign(&sg.tx, &sg.entries, 2, &w.a, ty)), "A's signature of the kind {}: B's gather alone (T32-2)", ty.to_u8());
+        assert!(!verdict(&resign(&sg.tx, &sg.entries, 2, &w.b, ty)), "B's signature of the kind {}: A's alone, and A stated", ty.to_u8());
+    }
+    // Both stated: a signature of another kind leaves the other's alone, refused either way.
+    let both_stated = Two { b_time: 7_003, ..x1.clone() };
+    let (bb2, _) = w.gather(&w.at(&both_stated, 40_006), &w.at(&x2, 40_007), true, 40_008, 7_003).expect("by both");
+    let sg3 = ok("by both, both stated", &bb2, &w.keys);
+    for ty in kinds {
+        for k in [&w.a, &w.b] {
+            assert!(!kpf_protocol::verify::verify(&resign(&sg3.tx, &sg3.entries, 2, k, ty), &sg3.entries).is_ok(), "both stated: a signature of the kind {}", ty.to_u8());
+        }
+    }
+    // A net of an account A stated on: the same.
+    let xn = Two { a_time: 7_001, legs: vec![leg(&w, &w.m1, 3 * SC, LONG, P10), leg(&w, &w.m1, SC, SHORT, P10 * 11 / 10)], count: 2, a_price: 0, b_price: MARGIN_MAX, ..w.ab(10, P10, false) };
+    let (nb, _) = w.net(&w.at(&xn, 40_009), 0, 1, 0, true, 40_010, 6_400).expect("netted by both");
+    let sn = ok("netted by both", &nb, &w.keys);
+    for ty in kinds {
+        assert!(kpf_protocol::verify::verify(&resign(&sn.tx, &sn.entries, 1, &w.a, ty), &sn.entries).is_ok(), "the net: A's of the kind {}: B's alone", ty.to_u8());
+        assert!(!kpf_protocol::verify::verify(&resign(&sn.tx, &sn.entries, 1, &w.b, ty), &sn.entries).is_ok(), "the net: B's of the kind {}: A's alone, A stated", ty.to_u8());
     }
     // A's signature in both places; B's place 65 bytes of nothing.
     let sig_of = |k: &Keypair| {
@@ -571,12 +616,12 @@ fn t32_gather_signatures() {
     let at = ss.windows(65).position(|x| x == sb.as_slice()).expect("B's signature");
     ss.splice(at..at + 65, vec![0u8; 65]);
     assert!(!verdict(&empty), "B's place empty");
-    // Never stated on: a signature of another kind in A's place reads as nobody's.
+    // Never stated on: a signature of another kind in A's place reads as none, and the gather is B's alone.
     let (l3, l4) = (w.at(&w.ab(10, P10, false), 40_003), w.at(&x2, 40_004));
     let (bb, _) = w.gather(&l3, &l4, true, 40_005, 6_300).expect("by both");
     let sg2 = ok("by both, never stated", &bb, &w.keys);
     let t = resign(&sg2.tx, &sg2.entries, 2, &w.a, SIG_HASH_NONE);
-    assert!(kpf_protocol::verify::verify(&t, &sg2.entries).is_ok(), "A's signature of none reads as nobody's on an account never stated on");
+    assert!(kpf_protocol::verify::verify(&t, &sg2.entries).is_ok(), "A's signature of none reads as none on an account never stated on: B's alone");
 }
 
 fn resign(tx: &kaspa_consensus_core::tx::Transaction, entries: &[UtxoEntry], i: usize, k: &Keypair, ty: SigHashType) -> kaspa_consensus_core::tx::Transaction {
@@ -661,16 +706,18 @@ fn t32_net_random() {
     for i in 0..3_000u32 {
         let (x, ia, ib, ep) = make(&mut r);
         let both = r.one_in(4);
+        // (Since T32-2 one side's key alone; since T32-3 the coin two latenesses after the landing: its edges.)
+        let by = if both { By::Both } else if r.one_in(2) { r.pick(&[By::A, By::B]) } else { By::Nobody };
         let held = x.pot() + r.pick(&[0, 0, 0, -1, 2 * KAS]);
         let landed = r.pick(&[6_000u64, 6_100]);
-        let coin = r.pick(&[6_000u64, 6_299, 6_300, 6_400]);
+        let coin = r.pick(&[6_000u64, 6_199, 6_200, 6_299, 6_300, 6_400, 6_400, 6_400]);
         let lx = w.live(&x, held, landed, 50_000 + i);
-        let model = x.net(held, ia, ib, ep, landed as i64, coin as i64, both);
+        let model = x.net(held, ia, ib, ep, landed as i64, coin as i64, by);
         let out = model.clone().ok().or_else(|| script_net(&x, landed as i64, ia, ib, ep)).unwrap_or_else(|| TwoNet::Goes(x.clone()));
         if let Ok(m) = &model {
             assert_eq!(Some(m.clone()), script_net(&x, landed as i64, ia, ib, ep), "case {i}: the model's net is the script's");
         }
-        let b = net_as(&w, &lx, ia, ib, ep, &out, both, 51_000 + i, coin);
+        let b = net_as(&w, &lx, ia, ib, ep, &out, by, 51_000 + i, coin);
         let got = run(&b, &w.keys);
         assert_eq!(got.is_ok(), model.is_ok(), "case {i}: the engine {:?}, the model {:?}", got.as_ref().err(), model.as_ref().err());
         let Ok(sg) = got else {
@@ -834,10 +881,11 @@ fn t32_l2_bond_after_net() {
 
 /// Item 2, the builder's hazard `net_promise_overflow` reached by real fills at the testnet's scale (10^8, an order
 /// of 20 units at the most): A buys 20 units at 19 KAS 49 times from B, each fill gathered into the account and merged
-/// (nobody signs); at the 49th merge, which would leave one leg of 980 units with a cushion of 931 KAS, the prices
-/// promised pass 64 bits and the net is refused, by nobody and by both (T32-4). The account of two legs left is not
-/// locked otherwise: a take, a close alone and a step are stated and answered right, it is added to, handed on and
-/// closed by both.
+/// (nobody signs). At the 49th merge, which leaves one leg of 980 units with a cushion of 931 KAS, the prices promised
+/// would pass 64 bits (T32-4: the merge was refused, by nobody and by both). Turned round: it is taken by both ways at
+/// the engine, nothing promised (A's 0 and B's MARGIN_MAX, the sentinel of several legs), as the script's arithmetic
+/// read again says, and the tool's loop (`nets_of`) goes on to it. On the one leg left a take, a close alone and a step
+/// are stated and answered right; it is added to, handed on and closed by both.
 #[test]
 fn t32_promise_overflow_reach() {
     let w = world();
@@ -845,45 +893,47 @@ fn t32_promise_overflow_reach() {
     let fill = || w.matched_n(&w.m1, &w.a, &w.b, 20 * SC, px, 40 * KAS, 40 * KAS, false);
     let mut acc = fill();
     let mut k = 1;
-    let stuck = loop {
+    let mut first = None;
+    while k < 52 {
         let g = Two::gather(&Shown { x: &acc, held: acc.pot(), landed: 6_000 }, &Shown { x: &fill(), held: fill().pot(), landed: 6_000 }, 1_000_000, false).expect("gathered");
         k += 1;
         let ep = g.net_entry(0, 1).expect("an entry");
-        match g.net(g.pot(), 0, 1, ep, 6_000, 1_000_000, false) {
-            Ok(TwoNet::Goes(y)) => acc = Two { at_will: 0, ..y },
-            Ok(TwoNet::Ends { .. }) => panic!("a merge does not end"),
-            Err(e) => {
-                println!("T32-4: the merge of fill {k} refused: {e}; the leg would be {} units, worth {} KAS, the cushions {} KAS", (g.legs[0].size + g.legs[1].size) / SC, kas(worth(g.legs[0].size + g.legs[1].size, px, SC)), kas(g.a_cushion));
-                break Two { at_will: 0, ..g };
-            }
+        let Ok(TwoNet::Goes(y)) = g.net(g.pot(), 0, 1, ep, 6_000, 1_000_000, false) else { panic!("the merge of fill {k} taken") };
+        if (y.a_price, y.b_price) == (0, MARGIN_MAX) && first.is_none() {
+            println!("T32-4: the merge of fill {k} promises nothing: the leg {} units, worth {} KAS, the cushions {} KAS", y.legs[0].size / SC, kas(worth(y.legs[0].size, px, SC)), kas(y.a_cushion));
+            first = Some((k, Two { at_will: 0, ..g.clone() }));
         }
-        assert!(k < 200);
-    };
-    assert_eq!(k, 49, "the 49th fill's merge is the first refused");
+        acc = Two { at_will: 0, ..y };
+    }
+    let (k0, stuck) = first.expect("a merge whose promise would pass 64 bits");
+    assert_eq!(k0, 49, "the 49th fill's merge is the first that promises nothing");
     let lx = w.at(&stuck, 62_000);
     let ep = stuck.net_entry(0, 1).expect("an entry");
     for both in [false, true] {
-        assert!(stuck.net(lx.value as i64, 0, 1, ep, 6_000, 6_400, both).is_err());
-        let o = script_net(&stuck, 6_000, 0, 1, ep);
-        assert!(o.is_none(), "the script's arithmetic overflows");
-        let would = TwoNet::Goes(Two { legs: vec![XLeg { size: stuck.legs[0].size + stuck.legs[1].size, entry: ep, ..stuck.legs[0] }], count: 1, ..stuck.clone() });
-        refused_at("the last merge", &net_as(&w, &lx, 0, 1, ep, &would, both, 62_001 + both as u32, 6_400), &w.keys, 1);
+        let m = stuck.net(lx.value as i64, 0, 1, ep, 6_000, 6_400, both).expect("taken");
+        assert_eq!(Some(m.clone()), script_net(&stuck, 6_000, 0, 1, ep), "the script's arithmetic, read again");
+        let (b, _) = w.net(&lx, 0, 1, ep, both, 62_001 + both as u32, 6_400).expect("built");
+        ok("the last merge", &b, &w.keys);
     }
+    assert_eq!(tb::nets_of(&lx, &stuck.a_key).map(|n| (n.0, n.1, n.3)), Some((0, 1, By::Nobody)), "the tool's loop goes on to it");
+    let Ok(TwoNet::Goes(one)) = stuck.net(lx.value as i64, 0, 1, ep, 6_000, 6_400, false) else { panic!("taken") };
+    assert_eq!((one.legs.len(), one.a_price, one.b_price), (1, 0, MARGIN_MAX));
     // What else it does.
-    let p = [px * 101 / 100, px * 101 / 100];
-    let (st, tk) = stuck.take(SIDE_A, KAS, &p, T0, stuck.pot()).expect("a take");
-    assert!(states(&w, &lx, &st, &tk.said(), 62_010));
-    end_is(&w, "a take on the stuck account", &stuck, &st, &tk, true);
-    let (st, tk, _) = stuck.leave(SIDE_B, &p, T0, stuck.pot()).expect("a close alone");
-    assert!(states(&w, &lx, &st, &tk.said(), 62_011));
-    end_is(&w, "a close alone on the stuck account", &stuck, &st, &tk, true);
-    let low = [px * 90 / 100, px * 90 / 100];
-    let thin = Two { a_margin: 20 * KAS, ..stuck.clone() };
+    let lo = w.at(&one, 62_005);
+    let p = [px * 101 / 100];
+    let (st, tk) = one.take(SIDE_A, KAS, &p, T0, one.pot()).expect("a take");
+    assert!(states(&w, &lo, &st, &tk.said(), 62_010));
+    end_is(&w, "a take on the leg promised nothing", &one, &st, &tk, true);
+    let (st, tk, _) = one.leave(SIDE_B, &p, T0, one.pot()).expect("a close alone");
+    assert!(states(&w, &lo, &st, &tk.said(), 62_011));
+    end_is(&w, "a close alone on the leg promised nothing", &one, &st, &tk, true);
+    let low = [px * 90 / 100];
+    let thin = Two { a_margin: 20 * KAS, ..one.clone() };
     let (st, tk, _) = thin.liq(SIDE_A, &low, T0, thin.pot()).expect("a step");
-    end_is(&w, "a step on the stuck account", &thin, &st, &tk, true);
-    ok("added to", &tb::two_add(&w.lib, &lx, &w.script("KpfTAdd2"), SIDE_B, KAS, w.payer(&w.f, &[fund_at(xk(&w.f), 62_012, 6_200)])).expect("added").0, &w.keys);
-    ok("handed on", &tb::two_pass(&w.lib, &lx, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 62_013))).expect("handed").0, &w.keys);
-    ok("closed by both", &tb::two_both(&w.lib, &lx, &w.script("KpfTBoth2"), stuck.pot() / 2, stuck.pot() - stuck.pot() / 2, w.payer(&w.f, &coin(&w.f, 62_014))).expect("closed"), &w.keys);
+    end_is(&w, "a step on the leg promised nothing", &thin, &st, &tk, true);
+    ok("added to", &tb::two_add(&w.lib, &lo, &w.script("KpfTAdd2"), SIDE_B, KAS, w.payer(&w.f, &[fund_at(xk(&w.f), 62_012, 6_200)])).expect("added").0, &w.keys);
+    ok("handed on", &tb::two_pass(&w.lib, &lo, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 62_013))).expect("handed").0, &w.keys);
+    ok("closed by both", &tb::two_both(&w.lib, &lo, &w.script("KpfTBoth2"), one.pot() / 2, one.pot() - one.pot() / 2, w.payer(&w.f, &coin(&w.f, 62_014))).expect("closed"), &w.keys);
 }
 
 // ============================================================================ statements (as two_legs.rs builds them)
@@ -1193,12 +1243,14 @@ fn t32_parity_kept() {
 
 // ============================================================================ 1 and 3. the hold by respends
 
-/// Item 1 (the time at will two latenesses on, the review's L3): T32-3. The time at will a gather or a net writes is
-/// two latenesses after the INPUTS landed, not after the account it writes lands, so one stranger respends the account
-/// once a lateness: a gather, a net, a gather, a net at 7,000, 7,100, 7,200 and 7,300 (a fresh fill of the two each
-/// gather, a DAA before each refused), each taken at the engine. A stater has one lateness between two (100 DAA, 10 s at
-/// 10 blocks a second), not "a lateness and more". The cost of each respend is measured; an addition by anyone already
-/// respends once half a lateness (shown: 0.2 KAS each, into a margin of the adder's choosing).
+/// Item 1 (the time at will two latenesses on, the review's L3): T32-3, turned round. A gather or a net by nobody (or by
+/// one side alone) shows an input that landed two latenesses after each account it takes did, so one stranger respends
+/// the account once in two latenesses: the reviewer's sequence (a gather, a net, a gather, a net, a fresh fill of the
+/// two each gather) runs at 7,000, 7,200, 7,400 and 7,600 at the most, and each respend a lateness after the last (the
+/// attack, which ran at 7,000, 7,100, 7,200 and 7,300) and a DAA before two latenesses is refused at the engine. A
+/// stater has two latenesses between two (200 DAA, 20 s at 10 blocks a second). The cost of each respend is measured;
+/// an addition by anyone already respends once half a lateness (shown: 0.2 KAS each, into a margin of the adder's
+/// choosing).
 #[test]
 fn t32_hold_once_a_lateness() {
     let w = world();
@@ -1208,11 +1260,10 @@ fn t32_hold_once_a_lateness() {
     let mut at = 7_000u64;
     for step in 0..4u32 {
         let (b, next) = if step % 2 == 0 {
-            // A fresh fill of the two, landed a lateness before the gather.
+            // A fresh fill of the two, landed two latenesses before the gather.
             let y = if step == 0 { w.ab(1, P10, false) } else { w.matched(&w.m1, &w.b, &w.a, 1, P10, 20 * KAS, 20 * KAS, false) };
-            let ly = w.live(&y, y.pot(), at - LATE as u64, 92_100 + step);
-            let (b, one) = w.gather(&cur, &ly, false, 92_200 + step, at).expect("a gather");
-            (b, one)
+            let ly = w.live(&y, y.pot(), at - 2 * LATE as u64, 92_100 + step);
+            w.gather(&cur, &ly, false, 92_200 + step, at).expect("a gather")
         } else {
             let ep = cur.s.net_entry(0, 1).expect("an entry");
             let (b, net) = w.net(&cur, 0, 1, ep, false, 92_300 + step, at).expect("a net");
@@ -1220,19 +1271,20 @@ fn t32_hold_once_a_lateness() {
             (b, y)
         };
         if step > 0 {
-            let input_f = b.tx.inputs.len() - 1;
-            refused_at(&format!("respend {step} a DAA early"), &with_daa(&b, input_f, at - 1), &w.keys, if step % 2 == 0 { 2 } else { 1 });
+            let (input_f, script) = (b.tx.inputs.len() - 1, if step % 2 == 0 { 2 } else { 1 });
+            refused_at(&format!("respend {step} a lateness after the last (the attack)"), &with_daa(&b, input_f, at - LATE as u64), &w.keys, script);
+            refused_at(&format!("respend {step} a DAA before two latenesses after the last"), &with_daa(&b, input_f, at - 1), &w.keys, script);
         }
         let sg = ok(&format!("respend {step} at {at}"), &b, &w.keys);
         costs.push(sg.fee + 200_000);
-        println!("T32-3: respend {step} lands at {at}; it writes nothing at will before {}", next.at_will);
-        assert_eq!(next.at_will, at as i64 + LATE, "the next respend one lateness on");
+        println!("T32-3: respend {step} lands at {at}; the next by nobody waits until {}", at + 2 * LATE as u64);
+        assert_eq!(next.at_will, at as i64, "the time at will written: two latenesses after the inputs landed");
         cur = nth(&sg, 0, next.clone(), at);
-        at += LATE as u64;
+        at += 2 * LATE as u64;
     }
-    let per_day = 864_000 / LATE as u64;
+    let per_day = 864_000 / (2 * LATE as u64);
     let avg: u64 = costs.iter().sum::<u64>() / costs.len() as u64;
-    println!("T32-3: a respend every {LATE} DAA: {per_day} a day at 10 blocks a second, about {} sompi each (fee and the copy's 0.002 KAS): {} KAS a day, and a fill of the two every second respend", avg, kas((per_day * avg) as i64));
+    println!("T32-3: a respend every {} DAA at the most: {per_day} a day at 10 blocks a second, about {} sompi each (fee and the copy's 0.002 KAS): {} KAS a day, and a fill of the two every second respend", 2 * LATE, avg, kas((per_day * avg) as i64));
     // Additions by anyone, once half a lateness.
     let mut a = w.live(&x0, x0.pot(), 6_000, 92_400);
     for (k, coin_at) in [6_000u64, 6_100, 6_150, 6_200, 6_250].into_iter().enumerate() {
@@ -1362,6 +1414,11 @@ fn t32_count_chain_lie() {
     assert_eq!((one.count, one.legs.len()), (3, 4), "the mismatch written on");
     let back = gather_as(&w, &ly, &la, &script_gather(&ly, &la).expect("arithmetic"), la.value + ly.value, true, 95_006, t);
     refused_at("gathered by both as the second", &back, &w.keys, 2);
+    // Since T32-2: A's key alone takes it as the first, by A's own will (the lie was B's: B's time odd); B's alone,
+    // the liar's, does not.
+    let (ga, _) = w.gather(&la, &ly, By::A, 95_007, t).expect("by A alone, as the first");
+    ok("gathered by A alone as the first", &ga, &w.keys);
+    refused_at("gathered by B alone: the liar's", &gather_as(&w, &la, &ly, &script_gather(&la, &ly).expect("arithmetic"), la.value + ly.value, By::B, 95_008, t), &w.keys, 2);
     for (ia, ib) in [(0usize, 1usize), (0, 2), (1, 2)] {
         if let Some(o) = script_net(&Two { count: 3, ..after.clone() }, 7_000, ia, ib, after.net_entry(ia, ib).unwrap_or(0)) {
             refused_at("netted by both", &net_as(&w, &la, ia, ib, after.net_entry(ia, ib).unwrap_or(0), &o, true, 95_010 + ia as u32 + ib as u32, t), &w.keys, 1);
@@ -1551,11 +1608,13 @@ fn t32_unpinned_checks() {
     println!("T32-3: a fill (a match) costs its sender {} sompi of fee and 200,000 to the copy", ms.fee);
 }
 
-/// Item 3 and 6, T32-2: the counterparty splits a user's margin at will. B, with margin above its floor, takes 0.1 KAS
-/// (a right take, applied) on its account with A, A long 10 at 10: B's time is odd, so nobody's signature gathers that
-/// account again. A then sells 10 to B (its hedge): a second account that A's tool cannot gather with the first, nor
-/// net, without B's signature. At 10.2 KAS B steps A's short in the second account (right at the engine) and is paid
-/// its fee, where the two together, flat, could not be stepped at all.
+/// Item 3 and 6, T32-2, turned round. B, with margin above its floor, takes 0.1 KAS (a right take, applied) on its
+/// account with A, A long 10 at 10: B's time is odd, so neither nobody's signature nor B's alone gathers that account
+/// again. A then sells 10 to B (its hedge): a second account. Until B's time has passed (R3: a gather's coin lands
+/// after all four sides' times) A cannot gather the two either, and B may step A's short in the second account at 10.2
+/// KAS (right at the engine): that window stays. From B's time A's key alone (A's time even in both) gathers the two,
+/// the two together are not below A's maintenance, and A's key alone nets them: the only two legs cancel whole and the
+/// account ends, each paid its margin. The step B tried has no account left to be stated on.
 #[test]
 fn t32_counterparty_splits_margin() {
     let w = world();
@@ -1569,14 +1628,32 @@ fn t32_counterparty_splits_margin() {
     let x2 = w.matched(&w.m1, &w.b, &w.a, 10, P10, 6 * KAS, 6 * KAS, false);
     let l2 = w.live(&x2, x2.pot(), 7_000, 97_003);
     let t = (after.b_time + 1) as u64;
+    let would = script_gather(&l1, &l2).expect("arithmetic");
+    // The attack as it ran: nobody's gather refused; B's alone refused too (B stated).
     assert!(Two::gather(&shown(&l1), &shown(&l2), t as i64, false).is_err());
-    refused_at("A's two accounts gathered by nobody", &gather_as(&w, &l1, &l2, &script_gather(&l1, &l2).expect("arithmetic"), l1.value + l2.value, false, 97_004, t), &w.keys, 2);
+    refused_at("A's two accounts gathered by nobody", &gather_as(&w, &l1, &l2, &would, l1.value + l2.value, false, 97_004, t), &w.keys, 2);
+    assert!(Two::gather(&shown(&l1), &shown(&l2), t as i64, By::B).is_err());
+    refused_at("gathered by B's key alone: B stated", &gather_as(&w, &l1, &l2, &would, l1.value + l2.value, By::B, 97_006, t), &w.keys, 2);
+    // Before B's time A's alone is refused (R3), and B steps A's short in the second account: the window that stays.
+    assert!(Two::gather(&shown(&l1), &shown(&l2), t as i64 - 2, By::A).is_err(), "R3: not before B's time");
+    refused_at("gathered by A alone a DAA before B's time", &gather_as(&w, &l1, &l2, &would, l1.value + l2.value, By::A, 97_007, t - 2), &w.keys, 2);
     let up = P10 * 102 / 100;
     let (st2, tk2, e) = x2.liq(SIDE_B, &[up], T0, x2.pot()).expect("B steps A's short");
     assert!(states(&w, &l2, &st2, &tk2.said(), 97_005));
-    end_is(&w, "B's step of A's hedge", &x2, &st2, &tk2, true);
-    let one = Two::gather(&shown(&l1), &shown(&l2), t as i64, true).expect("together, by both");
+    end_is(&w, "B's step of A's hedge, within B's own time", &x2, &st2, &tk2, true);
+    // From B's time: A's key alone gathers the two, and nets them.
+    let (gb, one) = w.gather(&l1, &l2, By::A, 97_008, t).expect("gathered by A alone");
+    let gs = ok("gathered by A's key alone", &gb, &w.keys);
+    assert_eq!(one.b_time % 2, 1, "B's time kept odd: B never gathers or nets it alone");
     let rows = one.trace_without(&[up, up], 0);
     assert!(one.bound(KIND_ACCOUNT_LIQ, SIDE_A, 9_200).ended(KIND_ACCOUNT_LIQ, SIDE_A, 0, &rows, &one.b_key).is_none(), "together A is not below its maintenance");
-    println!("T32-2: B's take of 0.1 KAS keeps A's hedge in two margins; at 10.2 KAS B steps A's short for a fee of {} KAS, where the two together could not be stepped", kas(e.fee));
+    let lone = nth(&gs, 0, one.clone(), t);
+    assert!(one.net(lone.value as i64, 0, 1, 0, t as i64, t as i64 + 2 * LATE, false).is_err(), "by nobody: B stated");
+    assert!(one.net(lone.value as i64, 0, 1, 0, t as i64, t as i64 + 2 * LATE, By::B).is_err(), "by B alone: B stated");
+    let (nb, net) = w.net(&lone, 0, 1, 0, By::A, 97_009, t + 2 * LATE as u64).expect("netted by A alone");
+    let ns = ok("netted by A's key alone", &nb, &w.keys);
+    let TwoNet::Ends { pay_a, pay_b } = net else { panic!("the only two legs cancel whole") };
+    assert_eq!(pay_a + pay_b, one.pot(), "each paid its margin");
+    assert!(ns.tx.outputs.iter().all(|o| o.covenant.map(|c| c.covenant_id) != Some(w.oid)), "no account left to step");
+    println!("T32-2 turned round: B's take of 0.1 KAS; within B's time B may still step A's short in the second account for a fee of {} KAS; from it A's key alone gathers and nets the two, and the account ends: A paid {} KAS, B {} KAS", kas(e.fee), kas(pay_a), kas(pay_b));
 }

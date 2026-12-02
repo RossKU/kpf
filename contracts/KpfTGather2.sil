@@ -3,9 +3,10 @@ pragma silverscript ^0.1.0;
 // KpfTGather2 makes one account of two accounts of two of the same two keys
 // and the same terms. Their legs stand side by side, and each margin and each
 // cushion is the sum. No price is read and no coin moves between margins.
-// Nobody signs where every side's time is nothing or even: such an account
-// was never stated on, as a statement writes its stater's time odd. Both
-// keys sign for accounts of any times.
+// A side's time is odd where it stated, as a statement writes its stater's
+// time odd. Nobody signs where every side's time is nothing or even. One side
+// signs alone where its own time is nothing or even in both: the other's odd
+// time is the other's doing. Both keys sign for accounts of any times.
 // The legs are of one market, or both accounts carry the mark: every order
 // behind them said that its account may be gathered across markets.
 //
@@ -15,9 +16,9 @@ pragma silverscript ^0.1.0;
 //       Anyone sends it. The first account is at who[0] and the second at
 //       who[1]. The first is shown by its last leg and the chain before it,
 //       the second by all its legs. Input f landed at or after both times
-//       at will and the four sides' times. `sa` and `sb` are 65 bytes
-//       of nothing where nobody signs, or A's and B's of the first, each of
-//       the whole.
+//       at will and the four sides' times, and two latenesses after each
+//       account landed unless both sign. `sa` is A's signature of the
+//       whole and `sb` B's, of the first's keys, or 65 bytes of nothing.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -204,23 +205,29 @@ contract KpfTGather2(int init_version) {
         int ua = iAt(m2, 166 + o);
         int ub = iAt(m2, 175 - o);
 
-        // Who may. Where `sa` is no signature of the whole, its last byte not
-        // 1, nobody signs, and every side's time is nothing or even.
-        // Otherwise A and B both sign the whole.
+        // Who may. A side signs where its place holds a signature of the
+        // whole, its last byte 1. A side's time is nothing or even in both
+        // accounts unless the other side signs: an account a side stated on
+        // is gathered by the other side's key, or by both.
         byte[] s1 = byte[](sa);
-        if (s1[64] != SIGHASH_ALL) {
-            require(ta % 2 == 0);
-            require(tbs % 2 == 0);
-            require(ua % 2 == 0);
-            require(ub % 2 == 0);
-        } else {
+        byte[] s2 = byte[](sb);
+        if (s1[64] == SIGHASH_ALL) {
             signedBy(sa, m1.slice(1, 33));
+        } else {
+            require(tbs % 2 == 0);
+            require(ub % 2 == 0);
+        }
+        if (s2[64] == SIGHASH_ALL) {
             signedBy(sb, m1.slice(34, 66));
+        } else {
+            require(ta % 2 == 0);
+            require(ua % 2 == 0);
         }
 
         // The time. Input f landed at or after both times at will and the
-        // four sides' times. The time at will written is the later of the
-        // two and of each account's landing and two latenesses.
+        // four sides' times. Unless both sign, it landed two latenesses after
+        // each account did. The time at will written is the later of the two
+        // and of each account's landing and two latenesses.
         require(f >= 0);
         require(f < tx.inputs.length);
         int fl = OpTxInputDaaScore(f);
@@ -232,10 +239,14 @@ contract KpfTGather2(int init_version) {
         require(fl >= ua);
         require(fl >= ub);
         int late = iAt(m1, 94);
-        int w = OpTxInputDaaScore(j1) + late + late;
-        if (w > will) { will = w; }
-        w = OpTxInputDaaScore(j2) + late + late;
-        if (w > will) { will = w; }
+        int w1 = OpTxInputDaaScore(j1) + late + late;
+        int w2 = OpTxInputDaaScore(j2) + late + late;
+        if (s1[64] != SIGHASH_ALL || s2[64] != SIGHASH_ALL) {
+            require(fl >= w1);
+            require(fl >= w2);
+        }
+        if (w1 > will) { will = w1; }
+        if (w2 > will) { will = w2; }
 
         // The one account. It is the output of the id at the first's slot:
         // the first's keys, the sums, the time at will, the first's periods,

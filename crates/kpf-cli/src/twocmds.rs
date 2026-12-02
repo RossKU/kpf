@@ -32,7 +32,7 @@ use kpf_protocol::thin::ORACLE_FEE;
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{hash_spk, LibScript, Payer, ANCHOR_VALUE_MIN};
 use kpf_protocol::tx::KeyUtxo;
-use kpf_protocol::two::{both_paid, past_end, Two, TwoObj, TwoOrder, TwoRest, TwoTemplate, NOTE_MIN};
+use kpf_protocol::two::{both_paid, past_end, By, Two, TwoObj, TwoOrder, TwoRest, TwoTemplate, NOTE_MIN};
 use kpf_protocol::two_build as tb;
 use serde_json::Value;
 
@@ -102,16 +102,21 @@ Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, -STEP1 and -STEP2; the b
                    at the price, and what the funder's tool sends of it. A --price further than the tolerance from
                    the tick, or from the statement's own price, is refused unless --force; --do dispute asks
                    --tick-log
-  two-watch        --dir DIR --do gather,net [--keys K,K] [--gather-script FILE] [--net-script FILE]   one pass over
+  two-watch        --dir DIR --do gather,net [--keys K,K] [--gather-script FILE] [--net-script FILE]
+                   [--price KAS | --tick-log FILE] [--take-surplus [--t0 DAA] [--take-script FILE]]   one pass over
                    the funder's accounts in DIR: two of one counterparty gathered, else two legs of one market netted
-                   (opposite ways first), by nobody's signature; one transaction a pass
-  two-gather       --account FILE --account FILE [--both [--partial FILE]]   anyone: two accounts of the same two
-                   keys (one market, or both marked) made one at the first's slot, legs side by side, margins and
-                   cushions summed, no price; nobody signs where neither side ever stated on them, both keys sign
-                   (--both) where one did
-  two-net          --account FILE [--legs I,J] [--both [--partial FILE]] [--price KAS | --tick-log FILE]   anyone: two
-                   legs of one market set off (the cushions scaled down by what cancels) or merged; two that cancel
-                   whole end the account. After a set-off each side's surplus at the price is offered, not sent
+                   (opposite ways first), by nobody's signature, or by the funder's key alone where the other side
+                   stated; one transaction a pass (and the take of --take-surplus)
+  two-gather       --account FILE --account FILE [--alone | --both [--partial FILE]]   anyone: two accounts of the
+                   same two keys (one market, or both marked) made one at the first's slot, legs side by side,
+                   margins and cushions summed, no price; nobody signs where neither side ever stated on them; where
+                   one did, the other side's key alone (--alone: yours, your own time nothing or even) or both keys
+                   (--both). Unless both sign, two latenesses after each account landed
+  two-net          --account FILE [--legs I,J] [--alone | --both [--partial FILE]] [--price KAS | --tick-log FILE]
+                   [--take-surplus [--t0 DAA] [--take-script FILE] [--force]]   anyone: two legs of one market set off
+                   (the cushions scaled down by what cancels) or merged; two that cancel whole end the account; who
+                   signs as two-gather. After a set-off each side's surplus at the price is offered; --take-surplus
+                   takes the funder's side's out in the same pass (a take, held as two-take is)
 ";
 
 /// The commands here that send one transaction: sent again where the node refused it for an output another
@@ -228,6 +233,30 @@ fn account_at(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Two)> {
     let l = load(path, node, net)?;
     let TwoObj::Account(x) = l.obj.clone() else { return Err(format!("--account is an {}, not an account of two", l.obj.kind())) };
     Ok((l, x))
+}
+
+/// `--account` of a close by both (review T32-7): as `account_at`, and an account whose count of legs is not its
+/// chain's is loaded too, said so (`TwoObj::decode_to_close`). Only a lie nobody disputed writes one; every statement
+/// on it is answered wrong and no gather by nobody or net takes it, so a close by both ends it. No other command
+/// loads it.
+fn account_to_close(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Two)> {
+    let first = match account_at(a, node, net) {
+        Ok(r) => return Ok(r),
+        Err(m) => m,
+    };
+    let path = a.need("account")?;
+    let v = read_json(path)?;
+    let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let Some(x) = v.get("two").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| TwoObj::decode_to_close(&b).ok()) else { return Err(first) };
+    let lib = hex32(v.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`"))?).map_err(e)?;
+    if pinned::kit().read(&f.redeem) != Some((lib, x.hash())) {
+        return Err(format!("{path}: the state in the file is not the one its script carries"));
+    }
+    if (f.amount as i64) < x.pot() {
+        return Err(format!("{path}: REFUSED: the object holds {} KAS and its state says at least {}", fmt_kas(f.amount as i128), fmt_kas(x.pot() as i128)));
+    }
+    println!("WARNING: this account's count of legs ({}) is not its chain's ({}): only a statement nobody disputed that lied of its legs writes one. Every statement on it is answered wrong, and no gather by nobody or net takes it: a close by both ends it", x.legs_n(), x.legs.len());
+    Ok((Loaded { f, lib, obj: TwoObj::Account(x.clone()), v }, x))
 }
 
 /// What a transaction made that a later command takes as a file.
@@ -386,7 +415,7 @@ pub fn order_cmd(a: &Args) -> R<()> {
     } else {
         println!("its account will be one margin with everything this key holds with whoever fills it, in this market");
     }
-    println!("{LEGS_LIMITS}");
+    println!("{}", legs_limits(tpl.t.late_daa, tpl.dispute_daa));
     let b = tb::two_place(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "two-order", &sg, net, &mut node, &lib, &[Made2::Obj(0, TwoObj::Order(o), Some(tpl)), Made2::Script(1, "KpfTPlace2"), Made2::Obj(2, TwoObj::Anchor, None)])?;
@@ -550,7 +579,7 @@ pub fn add_cmd(a: &Args) -> R<()> {
 pub fn close_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["account", "to-a", "to-b", "script"])?;
     let mut node = connect(a)?;
-    let (l, x) = account_at(a, &mut node, net)?;
+    let (l, x) = account_to_close(a, &mut node, net)?;
     let (to_a, to_b) = (price(a, "to-a")?, price(a, "to-b")?);
     both_paid(l.f.amount as i64, to_a, to_b).map_err(|m| format!("REFUSED: {m}. The account holds {} KAS: --to-a and --to-b are all of it", fmt_kas(l.f.amount as i128)))?;
     let script = script_in(a, &l.lib, "KpfTBoth2", &mut node, net)?;
@@ -767,7 +796,10 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let on = x.bound(kind, side, t0);
     show_stated(&on, &st, &tk, None);
     if x.legs.len() > 1 {
-        println!("of the whole: {} legs, one price a market of one grid time; no leg leaves alone. {LEGS_LIMITS}", x.legs.len());
+        println!("of the whole: {} legs, one price a market of one grid time; no leg leaves alone", x.legs.len());
+    }
+    if kind == KIND_ACCOUNT_TAKE || x.legs.len() > 1 {
+        println!("{}", legs_limits(x.t.late_daa, x.dispute_daa));
     }
     let sg = b.sign(&keys).map_err(e)?;
     let title = match kind {
@@ -996,7 +1028,7 @@ pub fn pass_cmd(a: &Args) -> R<()> {
     println!("side {} to {}: the newcomer is held to the cushion of {} KAS ({} basis points of the worth at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg and the prices are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128);
     println!("the newcomer pays the leaver {} KAS in the same transaction; the side's time is DAA {} after it (DAA {} before): its newcomer states, and hands it on again, from then (docs/DESIGN-BILATERAL-STEP2.md 13, T29-2)", fmt_kas(paid as i128), next.time_of(side).unwrap_or(0), x.time_of(side).unwrap_or(0));
     if x.legs.len() > 1 {
-        println!("the side of all {} legs is handed on whole. {LEGS_LIMITS}", x.legs.len());
+        println!("the side of all {} legs is handed on whole. {}", x.legs.len(), legs_limits(x.t.late_daa, x.dispute_daa));
     }
     let made = [Made2::Obj(0, TwoObj::Account(next.clone()), None), Made2::Script(1, "KpfTPass2")];
     let Some(path) = a.get("partial") else {
@@ -1182,7 +1214,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `two-answer --note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn watch_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["account", "stated", "price", "t0", "do", "script", "force", "dir", "keys", "gather-script", "net-script"])?;
+    let net = opts(a, &["account", "stated", "price", "t0", "do", "script", "force", "dir", "keys", "gather-script", "net-script", "take-surplus", "take-script"])?;
     let mut node = connect(a)?;
     if a.has("dir") {
         return watch_dir(a, net, &mut node);
@@ -1298,9 +1330,49 @@ pub fn watch_cmd(a: &Args) -> R<()> {
 // times (partly signed with `--partial`, landed by `two-cosign`); `two-watch --dir DIR --do gather,net`, one pass that
 // gathers and nets the funder's accounts with each counterparty by itself.
 
-/// What a user has after this step, to the letter (docs/DESIGN-STEP2-LEGS.md, its last paragraph): every message that
-/// tells a user what it is about to sign or send of several legs says it.
-pub const LEGS_LIMITS: &str = "WHAT YOU HAVE (docs/DESIGN-STEP2-LEGS.md): your fills with one counterparty in one market become one account of one leg by the tool's loop, with one margin a side; in different markets only where both orders were marked, and then one margin behind all of them. A side that has ever stated on an account (a gain taken is a statement) gathers that account again only with the other side's signature, or after the account is closed and opened anew. No market's position leaves a gathered account alone. A lie nobody disputes takes all that the two hold under that key in that account.";
+/// What a user has after this step, to the letter (docs/DESIGN-STEP2-LEGS.md, the review's paragraph and T32's
+/// corrections): every message that tells a user what it is about to sign or send of an order, a gather, a net, a take
+/// or a hand-over of several legs says it, its times computed from the account's terms (the lateness `late` and the
+/// dispute period `dispute`, in DAA; seconds at 10 blocks a second).
+pub fn legs_limits(late: i64, dispute: i64) -> String {
+    let grid = kpf_protocol::thin::GRID;
+    let life = 2 * (2 * dispute + late) + 1;
+    let kept = (life + grid - 1) / grid * grid;
+    let respend = 2 * late;
+    format!("WHAT YOU HAVE (docs/DESIGN-STEP2-LEGS.md): your fills with one counterparty in one market become one account of one leg by the tool's loop, with one margin a side; in different markets only where both orders were marked, and then one margin behind all of them. An account a side has stated on (a gain taken is a statement) is gathered and netted by the OTHER side's key alone, or by both: after a take of your counterparty's your tool gathers with your key alone once its time has passed, {life} DAA after the time its take is of (until then it may step a position of yours in another account), and nets with your key alone. After a statement of your own (a take among them) you neither take again nor step for {kept} DAA (about {} s). Anyone respends your account by a gather or a net once in two latenesses, {respend} DAA (about {} s): a statement or a hand-over of yours lands within that, or is signed again. After a set-off that makes your position smaller, take your surplus at once (--take-surplus): until it is out a loser's false close stakes as little as the least bond against the whole pot. One leg a market is reached but where a set-off would take a side's margin below nothing (that side can be stepped) or a merge would pass a leg's bound. No market's position leaves a gathered account alone. A lie nobody disputes takes all that the two hold under that key in that account.", kept / 10, respend / 10)
+}
+
+/// Who signs a gather or a net from the command line: both keys (`--both`), one side's alone (`--alone`: the side
+/// of `x` whose key is given, the funder's or a `--key`, that `refusal` takes, its own time nothing or even), or
+/// nobody.
+fn by_of(a: &Args, x: &Two, keys: &kpf_protocol::tx::KeySet, refusal: &dyn Fn(By) -> Option<String>) -> R<By> {
+    if a.has("both") && a.has("alone") {
+        return Err("--alone or --both: one of them".into());
+    }
+    if a.has("both") {
+        return Ok(By::Both);
+    }
+    if !a.has("alone") {
+        return Ok(By::Nobody);
+    }
+    let mut why = "--alone signs with a side's key, and neither A's nor B's is given (the funder, or --key)".to_string();
+    for (k, by) in [(x.a_key, By::A), (x.b_key, By::B)] {
+        if keys.has(&k) {
+            match refusal(by) {
+                None => return Ok(by),
+                Some(w) => why = w,
+            }
+        }
+    }
+    Err(format!("REFUSED: {why}. Nothing is sent"))
+}
+
+/// What a gather or a net by one side alone says before it is signed (review T32-2).
+fn alone_note(by: By) {
+    if by == By::A || by == By::B {
+        println!("NOTE: {}: the other side stated on an account here (its time is odd). You gather or net it by your own will: whatever a statement of its that nobody disputed wrote is in it", by.word());
+    }
+}
 
 /// Of a marked order (the review's L6): an account of two markets is stated at one grid time for every leg, each price
 /// answered by its own committee.
@@ -1359,39 +1431,46 @@ fn sent_or_partial(a: &Args, title: &str, mk: &dyn Fn(thb::Swap) -> R<kpf_protoc
 }
 
 /// `two-gather`: the two accounts `--account FILE --account FILE` (of the same two keys and terms) made one at the
-/// first's slot (`KpfTGather2`): by nobody's signature where every side's time is nothing or even, by both keys' with
-/// `--both` for any times. The funder pays the fees and the copy's 0.002 KAS.
+/// first's slot (`KpfTGather2`): by nobody's signature where every side's time is nothing or even, by one side's key
+/// alone with `--alone` where that side's own time is nothing or even in both (review T32-2), by both keys' with
+/// `--both` for any times. Unless both sign, the coin shown landed two latenesses after each account (T32-3). The
+/// funder pays the fees and the copy's 0.002 KAS.
 pub fn gather_cmd(a: &Args) -> R<()> {
-    let net = opts_with(a, &["account", "both", "script"], true)?;
+    let net = opts_with(a, &["account", "both", "alone", "script"], true)?;
     let mut node = connect(a)?;
     let [(l1, x1), (l2, x2)] = two_accounts(a, &mut node, net)?;
     let (d1, d2) = (l1.f.known_daa()?, l2.f.known_daa()?);
-    let both = a.has("both");
     let (s1, s2) = (OLive { daa: d1, ..live(&l1, x1.clone()) }, OLive { daa: d2, ..live(&l2, x2.clone()) });
     fn shown(x: &OLive<Two>) -> kpf_protocol::two::Shown<'_> {
         kpf_protocol::two::Shown { x: &x.s, held: x.value as i64, landed: x.daa as i64 }
     }
-    if let Some(why) = kpf_protocol::two::gather_refusal(&shown(&s1), &shown(&s2), i64::MAX, both) {
-        return Err(format!("REFUSED: {why}. Nothing is sent"));
-    }
-    if !both && !(x1.never_stated() && x2.never_stated()) {
-        return Err("REFUSED: a side of these accounts has stated (its time is odd): they are gathered only with both keys' signatures (--both)".into());
+    let refusal = |by: By| kpf_protocol::two::gather_refusal(&shown(&s1), &shown(&s2), i64::MAX, by);
+    if !a.has("alone") {
+        if let Some(why) = refusal(if a.has("both") { By::Both } else { By::Nobody }) {
+            let hint = if !a.has("both") && why.contains("odd") { " (--alone signs with your key where your own time is nothing or even in both; --both with both keys)" } else { "" };
+            return Err(format!("REFUSED: {why}{hint}. Nothing is sent"));
+        }
     }
     let script = script_in(a, &l1.lib, "KpfTGather2", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    if both && !a.has("partial") && !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
+    let by = by_of(a, &x1, &keys, &|by| refusal(by).map(String::from))?;
+    if by == By::Both && !a.has("partial") && !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
         return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key); or --partial FILE for the other to sign last".into());
     }
     let r = rate(a)?;
     let lib = l1.lib;
-    let (_, one) = tb::two_gather(&lib, &s1, &s2, &script, both, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let (_, one) = tb::two_gather(&lib, &s1, &s2, &script, by, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
     let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
         let sw = |x: &OLive<Two>| OLive { s: Two { a_key: f(x.s.a_key), b_key: f(x.s.b_key), ..x.s.clone() }, ..x.clone() };
-        tb::two_gather(&lib, &sw(&s1), &sw(&s2), &script, both, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+        tb::two_gather(&lib, &sw(&s1), &sw(&s2), &script, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
     };
     println!("one account of two of {} legs ({}): {}", one.legs_n(), if one.marked() { "marked: of any markets" } else { "of one market" }, legs_line(&one));
-    println!("A's margin {} KAS, B's {} KAS; the cushions {} (B keeps) and {} (A keeps); nothing promised; nothing at will before DAA {}{}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_cushion as i128), fmt_kas(one.b_cushion as i128), one.at_will, if both { "; signed by both keys" } else { "; signed by nobody" });
-    println!("{LEGS_LIMITS}");
+    println!("A's margin {} KAS, B's {} KAS; the cushions {} (B keeps) and {} (A keeps); nothing promised; nothing at will before DAA {}; {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_cushion as i128), fmt_kas(one.b_cushion as i128), one.at_will, by.word());
+    if by != By::Both {
+        println!("unless both sign, nothing gathers or nets it before two latenesses ({} DAA) after it lands", 2 * one.t.late_daa);
+    }
+    alone_note(by);
+    println!("{}", legs_limits(one.t.late_daa, one.dispute_daa));
     if one.marked() && one.legs.iter().any(|l| l.market != one.legs[0].market) {
         println!("{MARKED_NOTE}");
     }
@@ -1400,15 +1479,18 @@ pub fn gather_cmd(a: &Args) -> R<()> {
 }
 
 /// `two-net`: two legs of one market of `--account` (`--legs I,J`, from 0, or the tool's pair: opposite ways first)
-/// set off or merged (`KpfTNet2`), by nobody's signature where both sides' times are nothing or even, by both with
-/// `--both`. After a set-off the tool offers each side's surplus (`--price KAS` or `--tick-log FILE`: what it may take
-/// out at that price), and sends nothing of it (the review's L2: what a false close can take is what is left).
+/// set off or merged (`KpfTNet2`), signed as `two-gather` is (nobody, `--alone`, `--both`). After a set-off the tool
+/// offers each side's surplus (`--price KAS` or `--tick-log FILE`: what it may take out at that price), and with
+/// `--take-surplus` takes the funder's side's out in the same pass (review T32-5: until it is out, a loser's false
+/// close stakes as little as the least bond against the whole pot).
 pub fn net_cmd(a: &Args) -> R<()> {
-    let net = opts_with(a, &["account", "legs", "both", "price", "script"], true)?;
+    let net = opts_with(a, &["account", "legs", "both", "alone", "price", "script", "take-surplus", "take-script", "t0", "force"], true)?;
+    if a.has("take-surplus") && a.has("partial") {
+        return Err("--take-surplus takes the surplus after a net sent here, not after one written partly signed".into());
+    }
     let mut node = connect(a)?;
     let (l, x) = account_at(a, &mut node, net)?;
     let landed = l.f.known_daa()?;
-    let both = a.has("both");
     let (ia, ib) = match a.get("legs") {
         Some(s) => {
             let v: Vec<usize> = s.split(',').map(|t| t.trim().parse::<usize>().map_err(|_| format!("--legs I,J: `{s}`"))).collect::<R<Vec<_>>>()?;
@@ -1418,42 +1500,74 @@ pub fn net_cmd(a: &Args) -> R<()> {
         None => x.net_pair().ok_or("REFUSED: the account has no two legs of one market to set off or merge. Nothing is sent")?,
     };
     let ep = x.net_entry(ia, ib).ok_or("REFUSED: the two legs have no merged entry within their limit. Nothing is sent")?;
-    if !both && !x.never_stated() {
-        return Err("REFUSED: a side of this account has stated (its time is odd): it is netted only with both keys' signatures (--both)".into());
+    if !a.has("alone") && !a.has("both") && !x.never_stated() {
+        return Err("REFUSED: a side of this account has stated (its time is odd): it is netted by the other side's key alone (--alone: your key, where your own time is nothing or even) or by both keys (--both). Nothing is sent".into());
     }
     let script = script_in(a, &l.lib, "KpfTNet2", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    if both && !a.has("partial") && !(keys.has(&x.a_key) && keys.has(&x.b_key)) {
+    let held = l.f.amount as i64;
+    let by = by_of(a, &x, &keys, &|by| x.net(held, ia, ib, ep, landed as i64, i64::MAX, by).err().map(|m| m.to_string()))?;
+    if by == By::Both && !a.has("partial") && !(keys.has(&x.a_key) && keys.has(&x.b_key)) {
         return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key); or --partial FILE for the other to sign last".into());
     }
+    let (la, lb) = (x.legs[ia], x.legs[ib]);
+    // The take's time and price, held as `two-take` holds them, before anything is sent.
+    let take_at = if a.has("take-surplus") && la.dir != lb.dir {
+        let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
+        let feed = if !a.has("tick-log") {
+            None
+        } else if a.has("t0") {
+            Some(crate::acmds::tick_pick(a)?.1)
+        } else {
+            Some(crate::acmds::grid_tick_pick(a, &mut node, x.t.late_daa)?.1)
+        };
+        price_checked(a, p, x.t.g_bps, feed, None)?;
+        Some((t0, p))
+    } else {
+        None
+    };
     let acct = OLive { daa: landed, ..live(&l, x.clone()) };
     let r = rate(a)?;
     let lib = l.lib;
-    let (_, result) = tb::two_net(&lib, &acct, &script, ia, ib, ep, both, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let (_, result) = tb::two_net(&lib, &acct, &script, ia, ib, ep, by, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
     let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
         let y = OLive { s: Two { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() }, ..acct.clone() };
-        tb::two_net(&lib, &y, &script, ia, ib, ep, both, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+        tb::two_net(&lib, &y, &script, ia, ib, ep, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
     };
-    let (la, lb) = (x.legs[ia], x.legs[ib]);
-    println!("the legs {ia} and {ib}: {} ({})", legs_line(&Two { legs: vec![la, lb], ..x.clone() }), if la.dir == lb.dir { format!("one way: merged at {} KAS", fmt_kas(ep as i128)) } else { "opposite ways: set off".into() });
-    println!("{LEGS_LIMITS}");
+    println!("the legs {ia} and {ib}: {} ({}); {}", legs_line(&Two { legs: vec![la, lb], ..x.clone() }), if la.dir == lb.dir { format!("one way: merged at {} KAS", fmt_kas(ep as i128)) } else { "opposite ways: set off".into() }, by.word());
+    alone_note(by);
+    println!("{}", legs_limits(x.t.late_daa, x.dispute_daa));
     let mut made = vec![Made2::Script(1, "KpfTNet2")];
     let mut states = vec![TwoObj::Account(x.clone())];
+    let mut take: Option<(Two, i64, i64, Vec<i64>)> = None;
     match &result {
         kpf_protocol::two::TwoNet::Goes(y) => {
             println!("the account goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the cushions {} and {} KAS (were {} and {}); the prices promised {} and {}", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_cushion as i128), fmt_kas(y.b_cushion as i128), fmt_kas(x.a_cushion as i128), fmt_kas(x.b_cushion as i128), fmt_kas(y.a_price as i128), fmt_kas(y.b_price as i128));
+            if y.legs.len() == 1 && (y.a_price, y.b_price) == (0, kpf_protocol::cross::MARGIN_MAX) {
+                println!("NOTE: nothing is promised of the leg left: a price promised of it would pass 64 bits (review T32-4), and going out of the middle refuses such an account");
+            }
             made.insert(0, Made2::Obj(0, TwoObj::Account(y.clone()), None));
             states.push(TwoObj::Account(y.clone()));
             if la.dir != lb.dir {
-                println!("NOTE: the set-off scaled both cushions down (R7): a false close now stakes less, and what it can take is what is left in the account. The tool offers each side's surplus; nothing of it is sent here");
+                println!("NOTE: the set-off scaled both cushions down (R7): until a winner's surplus is out, a false close stakes as little as {} KAS (by A) or {} KAS (by B) against the whole pot of {} KAS (review T32-5). The tool offers each side's surplus{}", fmt_kas(y.bond_of(SIDE_A) as i128), fmt_kas(y.bond_of(SIDE_B) as i128), fmt_kas(y.pot() as i128), if a.has("take-surplus") { ", and takes the funder's side's in this pass" } else { "; --take-surplus takes the funder's side's in this pass" });
                 if a.has("price") || a.has("tick-log") {
-                    let p = price_of(a)?;
+                    let p = match take_at {
+                        Some((_, p)) => p,
+                        None => price_of(a)?,
+                    };
+                    let prices = market_prices(a, y, p)?;
                     for side in [SIDE_A, SIDE_B] {
-                        let c = vec![p; y.legs.len()];
-                        let max = y.take_max(side, &c);
+                        let max = y.take_max(side, &prices);
                         if max >= kpf_protocol::two::PAY_MIN {
-                            println!("  side {} may take out {} KAS at {} KAS: kpf two-take --account <the account's file> --side {} --amount {} --tick-log FILE", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), if side == SIDE_A { "a" } else { "b" }, fmt_kas(max as i128));
+                            let mine = y.key_of(side) == Some(fk);
+                            println!("  side {} may take out {} KAS at {} KAS{}: kpf two-take --account <the account's file> --side {} --amount {} --tick-log FILE", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), if mine { " (the funder's side)" } else { "" }, if side == SIDE_A { "a" } else { "b" }, fmt_kas(max as i128));
+                            if mine && take_at.is_some() {
+                                take = Some((y.clone(), side, max, prices.clone()));
+                            }
                         }
+                    }
+                    if take_at.is_some() && take.is_none() {
+                        println!("  --take-surplus: the funder's side has no surplus of 0.1 KAS or more at this price, or the funder is neither side: nothing is taken");
                     }
                 } else {
                     println!("  (give --price KAS or --tick-log FILE to see what each side may take out)");
@@ -1462,13 +1576,57 @@ pub fn net_cmd(a: &Args) -> R<()> {
         }
         kpf_protocol::two::TwoNet::Ends { pay_a, pay_b } => println!("the two legs were all the account had and cancel whole: the account ends; A is paid {} KAS, B {} KAS", fmt_kas(*pay_a as i128), fmt_kas(*pay_b as i128)),
     }
-    sent_or_partial(a, "two-net", &mk, &keys, net, &mut node, &lib, &made, &states)
+    let (Some((y, side, amount, prices)), Some((t0, _))) = (take, take_at) else {
+        return sent_or_partial(a, "two-net", &mk, &keys, net, &mut node, &lib, &made, &states);
+    };
+    let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
+    sent(a, "two-net", &sg, net, &mut node, &lib, &made)?;
+    take_surplus(a, net, &mut node, &lib, &keys, fk, &sg, &y, side, amount, &prices, t0)
+}
+
+/// Review T32-5: the funder's side's surplus taken out of the account a set-off left (`y`, output 0 of the net `sg`)
+/// in the same pass: a take (`KpfTChange2`, its copy `--take-script` or found at the node) of `amount` at the prices
+/// `prices` of `t0`, funded by the net's change to the funder. Until it is out a loser's false close stakes as little
+/// as the least bond against the whole pot. A take the side's own time or the model refuses is said, and not sent.
+#[allow(clippy::too_many_arguments)]
+fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf_protocol::tx::KeySet, fk: [u8; 32], sg: &OSigned, y: &Two, side: i64, amount: i64, prices: &[i64], t0: i64) -> R<()> {
+    if t0 < y.time_of(side).unwrap_or(0) {
+        println!("--take-surplus: side {}'s own time is DAA {} (its last statement's): its surplus is taken from then (two-take). Nothing more is sent", side_word(side), y.time_of(side).unwrap_or(0));
+        return Ok(());
+    }
+    let mut s = a.with_only(&["node", "network"]);
+    if let Some(p) = a.get("take-script") {
+        s.set("script", p);
+    }
+    let script = script_in(&s, lib, "KpfTChange2", node, net)?;
+    let id = sg.tx.id();
+    let o = &sg.tx.outputs[0];
+    let acct = OLive { s: y.clone(), value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 0 }, daa: 0 };
+    let spk = kpf_protocol::tx::p2pk_spk(&fk);
+    let change: Vec<KeyUtxo> = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect();
+    if change.is_empty() {
+        println!("--take-surplus: the net left the funder no change to pay the take's bond and fee: two-take it. Nothing more is sent");
+        return Ok(());
+    }
+    let (b, st, tk) = match tb::two_take(lib, &acct, &script, side, amount, prices, t0, Payer { funds: &change, change_to: fk, rate: rate(a)? }) {
+        Ok(t) => t,
+        Err(m) => {
+            println!("--take-surplus: the take is refused ({m}). Nothing more is sent");
+            return Ok(());
+        }
+    };
+    println!("--take-surplus: side {} takes {} KAS out of the account the set-off left, in this pass, funded by the net's change", side_word(side), fmt_kas(amount as i128));
+    let on = y.bound(KIND_ACCOUNT_TAKE, side, t0);
+    show_stated(&on, &st, &tk, None);
+    let sg2 = b.sign(keys).map_err(e)?;
+    sent(a, "two-take", &sg2, net, node, lib, &[Made2::Obj(0, TwoObj::Stated { on, st, said: tk.said() }, None), Made2::Script(1, "KpfTChange2")])
 }
 
 /// `two-watch --dir DIR --do gather,net`: one pass over the accounts of the folder `DIR` that are the funder's (or of
-/// `--keys`): the oldest pair with one counterparty that nobody's signature gathers is gathered, else a pair of legs of
-/// one market is netted (opposite ways first). One transaction a pass; the rest waits for the next pass (a lateness and
-/// more later: the time at will).
+/// `--keys`): the oldest pair with one counterparty that nobody's signature gathers, or else the key's alone (the
+/// other side stated: review T32-2), is gathered, else a pair of legs of one market is netted (opposite ways first),
+/// the same way. One transaction a pass, and after a set-off the take of `--take-surplus`; the rest waits for the next
+/// pass (two latenesses after what it changed landed: the time at will).
 fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = a.need("dir")?;
     let wants: Vec<&str> = a.get("do").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
@@ -1495,25 +1653,31 @@ fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let lives: Vec<OLive<Two>> = found.iter().map(|(_, x)| x.clone()).collect();
     for k in &me {
         if wants.contains(&"gather") {
-            if let Some((i, j)) = tb::gathers_of(&lives, k).first() {
-                println!("gather: {} and {} (one counterparty, nobody's signature)", found[*i].0, found[*j].0);
+            if let Some((i, j, by)) = tb::gathers_of(&lives, k).first().copied() {
+                println!("gather: {} and {} (one counterparty, {})", found[i].0, found[j].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key"]);
                 next.command = "two-gather".into();
                 if let Some(s) = a.get("gather-script") {
                     next.set("script", s);
                 }
-                next.add("account", &found[*i].0);
-                next.add("account", &found[*j].0);
+                if by != By::Nobody {
+                    next.set("alone", "");
+                }
+                next.add("account", &found[i].0);
+                next.add("account", &found[j].0);
                 return gather_cmd(&next);
             }
         }
         if wants.contains(&"net") {
-            if let Some((idx, (ia, ib, _))) = lives.iter().enumerate().find_map(|(i, x)| tb::nets_of(x).map(|n| (i, n))) {
-                println!("net: the legs {ia} and {ib} of {}", found[idx].0);
-                let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "tick-log"]);
+            if let Some((idx, (ia, ib, _, by))) = lives.iter().enumerate().find_map(|(i, x)| tb::nets_of(x, k).map(|n| (i, n))) {
+                println!("net: the legs {ia} and {ib} of {} ({})", found[idx].0, by.word());
+                let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "tick-log", "take-surplus", "take-script", "t0", "force"]);
                 next.command = "two-net".into();
                 if let Some(s) = a.get("net-script") {
                     next.set("script", s);
+                }
+                if by != By::Nobody {
+                    next.set("alone", "");
                 }
                 next.set("account", &found[idx].0);
                 next.set("legs", &format!("{ia},{ib}"));
@@ -1521,6 +1685,6 @@ fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
             }
         }
     }
-    println!("nothing to gather or net: one account a counterparty, one leg a market");
+    println!("nothing to gather or net now: one account a counterparty and one leg a market, or what is left waits for its time (two latenesses after it landed, a side's time, or a margin a set-off would take below nothing)");
     Ok(())
 }

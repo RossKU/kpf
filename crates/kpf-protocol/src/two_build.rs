@@ -25,7 +25,7 @@ use crate::thin::{leg_bytes, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::two::{anchor_two_hash, both_paid, marks_of, two_match as match_model, ATake, Pointed, Shown, Stated, Two, TwoEnd, TwoMatched, TwoNet, TwoOrder, TwoRest, TwoTemplate, IDLE_DAA, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_TAKE};
+use crate::two::{anchor_two_hash, both_paid, marks_of, two_match as match_model, ATake, By, Pointed, Shown, Stated, Two, TwoEnd, TwoMatched, TwoNet, TwoOrder, TwoRest, TwoTemplate, IDLE_DAA, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_TAKE};
 use crate::two_artifacts::{self as two_pinned, TWO};
 
 fn iv(v: i64) -> Arg {
@@ -684,17 +684,16 @@ pub fn two_pass(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: 
 // ================================================================ several legs (docs/DESIGN-STEP2-LEGS.md; its last section holds)
 //
 // Two accounts of the same two keys made one (`KpfTGather2`), two legs of one market in one account set off or merged
-// (`KpfTNet2`): by nobody's signature (every side's time nothing or even) or by both keys' (`both`: any times). The
-// sender's coins pay the fees and the copy's 0.002 KAS; nothing is tipped.
+// (`KpfTNet2`): by nobody's signature (every side's time nothing or even), by one side's key alone (its own time
+// nothing or even: review T32-2), or by both keys' (any times); `by` is `By` (or `true` both, `false` nobody). Unless
+// both sign, the input shown landed two latenesses after each account did (T32-3). The sender's coins pay the fees and
+// the copy's 0.002 KAS; nothing is tipped.
 
-/// The signatures a gather or a net carries: A's and B's of the whole where `both`, else 65 bytes of nothing each
-/// (nobody signs: the scripts read a last byte other than 1 so).
-fn both_args(a: &Two, both: bool) -> [Arg; 2] {
-    if both {
-        [Arg::Sig(a.a_key), Arg::Sig(a.b_key)]
-    } else {
-        [bv(vec![0; 65]), bv(vec![0; 65])]
-    }
+/// The signatures a gather or a net carries: A's of the whole where A signs, B's where B does, else 65 bytes of
+/// nothing in its place (the scripts read a last byte other than 1 so).
+fn sig_args(a: &Two, by: By) -> [Arg; 2] {
+    let none = || bv(vec![0; 65]);
+    [if by.a_signs() { Arg::Sig(a.a_key) } else { none() }, if by.b_signs() { Arg::Sig(a.b_key) } else { none() }]
 }
 
 /// The index of an input that landed at or after `time`: a payer's coin (inputs from `first` on), else an object at
@@ -714,21 +713,42 @@ pub fn gather_time(x1: &Two, x2: &Two) -> i64 {
     [x1.at_will, x2.at_will, x1.a_time, x1.b_time, x2.a_time, x2.b_time].into_iter().max().unwrap_or(0)
 }
 
+/// The earliest DAA the input a gather by `by` shows may have landed at: `gather_time`, and unless both sign two
+/// latenesses after each account landed (review T32-3).
+pub fn gather_coin_time(x1: &OLive<Two>, x2: &OLive<Two>, by: By) -> i64 {
+    let t = gather_time(&x1.s, &x2.s);
+    if by == By::Both {
+        return t;
+    }
+    let late2 = x1.s.t.late_daa.saturating_mul(2);
+    t.max((x1.daa as i64).saturating_add(late2)).max((x2.daa as i64).saturating_add(late2))
+}
+
+/// The earliest DAA the input a net by `by` shows may have landed at: the time at will, and unless both sign two
+/// latenesses after the account landed (review T32-3).
+pub fn net_coin_time(x: &OLive<Two>, by: By) -> i64 {
+    if by == By::Both {
+        return x.s.at_will;
+    }
+    x.s.at_will.max((x.daa as i64).saturating_add(x.s.t.late_daa.saturating_mul(2)))
+}
+
 /// `KpfTGather2.gather`: the accounts `x1` (input 0) and `x2` (input 1) made one (the model's `Two::gather`, which
 /// refuses what the script refuses), the script at input 2, the payer's coins after it. Output 0 the one account at
-/// the first's slot, holding what both held; output 1 the change; output 2 the copy. `both`: A and B sign the whole
-/// (a partly signed transaction passes between them); else nobody signs. Returns the transaction and the account.
-pub fn two_gather(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &LibScript, both: bool, p: Payer) -> Result<(OBuilt, Two)> {
-    let (f, f_landed) = landed_from(gather_time(&x1.s, &x2.s), &[(0, x1.daa), (1, x2.daa)], p.funds, 3)?;
-    let out = Two::gather(&Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 }, &Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 }, f_landed, both)?;
-    let b = two_gather_as(lib, x1, x2, script, &out, x1.value + x2.value, f, both, p)?;
+/// the first's slot, holding what both held; output 1 the change; output 2 the copy. `by`: who signs (`By`; `true`
+/// both, a partly signed transaction passing between them; `false` nobody). Returns the transaction and the account.
+pub fn two_gather(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &LibScript, by: impl Into<By>, p: Payer) -> Result<(OBuilt, Two)> {
+    let by = by.into();
+    let (f, f_landed) = landed_from(gather_coin_time(x1, x2, by), &[(0, x1.daa), (1, x2.daa)], p.funds, 3)?;
+    let out = Two::gather(&Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 }, &Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 }, f_landed, by)?;
+    let b = two_gather_as(lib, x1, x2, script, &out, x1.value + x2.value, f, by, p)?;
     Ok((b, out))
 }
 
 /// The same with the account written and its value as given (a test's forgeries): nothing is checked here; what the
 /// script refuses is refused when the transaction is run.
 #[allow(clippy::too_many_arguments)]
-pub fn two_gather_as(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &LibScript, out: &Two, value: u64, f: i64, both: bool, p: Payer) -> Result<OBuilt> {
+pub fn two_gather_as(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &LibScript, out: &Two, value: u64, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
     let (a, b) = (&x1.s, &x2.s);
     let last = a.legs.last().ok_or_else(|| Error::Invalid("the first account has no leg".into()))?;
     let prev = crate::two::chain_of([0; 32], &a.legs[..a.legs.len() - 1]);
@@ -737,7 +757,7 @@ pub fn two_gather_as(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &
     slot_in(&mut d, lib, x2, &b.hash(), 2, 1, "second account of two", 0)?;
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(leg_bytes(last)), bv(prev.to_vec()), bv(a.moving()), bv(b.legs.iter().flat_map(leg_bytes).collect()), bv(b.moving()), iv(f)];
-    args.extend(both_args(a, both));
+    args.extend(sig_args(a, by.into()));
     let (at, lid) = copy_in(&mut d, lib, script, "KpfTGather2", "gather", args)?;
     debug_assert_eq!(at, 2);
     d.out(value, hash_spk(lib, &out.hash()), Some((0, id)), "account of two", None);
@@ -752,22 +772,23 @@ pub fn two_gather_as(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &
 /// B's due at the one before the last output and A's at the last (a filler between, so that each is after every
 /// input's index).
 #[allow(clippy::too_many_arguments)]
-pub fn two_net(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize, ib: usize, ep: i64, both: bool, p: Payer) -> Result<(OBuilt, TwoNet)> {
-    let (f, f_landed) = landed_from(x.s.at_will, &[(0, x.daa)], p.funds, 2)?;
-    let net = x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, f_landed, both)?;
-    let b = two_net_as(lib, x, script, ia, ib, ep, &net, f, both, p)?;
+pub fn two_net(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize, ib: usize, ep: i64, by: impl Into<By>, p: Payer) -> Result<(OBuilt, TwoNet)> {
+    let by = by.into();
+    let (f, f_landed) = landed_from(net_coin_time(x, by), &[(0, x.daa)], p.funds, 2)?;
+    let net = x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, f_landed, by)?;
+    let b = two_net_as(lib, x, script, ia, ib, ep, &net, f, by, p)?;
     Ok((b, net))
 }
 
 /// The same with what the net writes as given (a test's forgeries).
 #[allow(clippy::too_many_arguments)]
-pub fn two_net_as(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize, ib: usize, ep: i64, net: &TwoNet, f: i64, both: bool, p: Payer) -> Result<OBuilt> {
+pub fn two_net_as(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize, ib: usize, ep: i64, net: &TwoNet, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
     let a = &x.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, x, &a.hash(), 1, 0, "account of two", 0)?;
     let mut args = head(0);
     args.extend([bv(a.terms()), bv(a.legs.iter().flat_map(leg_bytes).collect()), bv(a.moving()), iv(ia as i64), iv(ib as i64), iv(ep), iv(f)]);
-    args.extend(both_args(a, both));
+    args.extend(sig_args(a, by.into()));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTNet2", "net", args)?;
     match net {
         TwoNet::Goes(next) => {
@@ -793,10 +814,24 @@ pub fn two_net_as(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize,
     d.finish()
 }
 
+/// Who a tool of `key` signs a gather or a net of accounts by, tried in this order: nobody where it takes them, else
+/// `key`'s side alone (review T32-2: the other side stated on one of them), of the account `x` (the first of a
+/// gather), where `key` is one of its sides.
+fn bys_of(x: &Two, key: &[u8; 32]) -> Vec<By> {
+    let mut v = vec![By::Nobody];
+    if x.a_key == *key {
+        v.push(By::A);
+    } else if x.b_key == *key {
+        v.push(By::B);
+    }
+    v
+}
+
 /// The pairs of accounts a tool of `key` gathers in a folder (`accounts`, live), oldest first: for each counterparty,
-/// the two oldest accounts with it that nobody's signature gathers (`gather_refusal`, with the later coin of the two
-/// as the input shown), the older first. One pair a counterparty a pass.
-pub fn gathers_of(accounts: &[OLive<Two>], key: &[u8; 32]) -> Vec<(usize, usize)> {
+/// the two oldest accounts with it that nobody's signature gathers, or else `key`'s alone (`gather_refusal`, with the
+/// input shown at the earliest it may have landed, `gather_coin_time`), the older first, and who signs. One pair a
+/// counterparty a pass.
+pub fn gathers_of(accounts: &[OLive<Two>], key: &[u8; 32]) -> Vec<(usize, usize, By)> {
     let mut idx: Vec<usize> = (0..accounts.len()).filter(|i| accounts[*i].s.a_key == *key || accounts[*i].s.b_key == *key).collect();
     idx.sort_by_key(|i| (accounts[*i].daa, *i));
     let other = |a: &Two| if a.a_key == *key { a.b_key } else { a.a_key };
@@ -812,12 +847,11 @@ pub fn gathers_of(accounts: &[OLive<Two>], key: &[u8; 32]) -> Vec<(usize, usize)
                 continue;
             }
             let (x1, x2) = (&accounts[i], &accounts[j]);
-            let t = gather_time(&x1.s, &x2.s);
             let s1 = Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 };
             let s2 = Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 };
-            if crate::two::gather_refusal(&s1, &s2, t, false).is_none() {
+            if let Some(by) = bys_of(&x1.s, key).into_iter().find(|by| crate::two::gather_refusal(&s1, &s2, gather_coin_time(x1, x2, *by), *by).is_none()) {
                 seen.insert(cp);
-                out.push((i, j));
+                out.push((i, j, by));
                 break;
             }
         }
@@ -825,11 +859,12 @@ pub fn gathers_of(accounts: &[OLive<Two>], key: &[u8; 32]) -> Vec<(usize, usize)
     out
 }
 
-/// The net a tool sends on an account by nobody's signature (opposite ways first, then the same way, until one leg
-/// a market): the pair and its entry, where the model takes it.
-pub fn nets_of(x: &OLive<Two>) -> Option<(usize, usize, i64)> {
+/// The net a tool of `key` sends on an account (opposite ways first, then the same way, until one leg a market): the
+/// pair, its entry and who signs (nobody's where it is taken, else `key`'s side alone), where the model takes it
+/// with the input shown at the earliest it may have landed (`net_coin_time`).
+pub fn nets_of(x: &OLive<Two>, key: &[u8; 32]) -> Option<(usize, usize, i64, By)> {
     let (ia, ib) = x.s.net_pair()?;
     let ep = x.s.net_entry(ia, ib)?;
-    x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, x.s.at_will.max(x.daa as i64), false).ok()?;
-    Some((ia, ib, ep))
+    let by = bys_of(&x.s, key).into_iter().find(|by| x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, net_coin_time(x, *by), *by).is_ok())?;
+    Some((ia, ib, ep, by))
 }

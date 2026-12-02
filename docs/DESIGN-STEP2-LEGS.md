@@ -682,3 +682,124 @@ KAS (until the one-side gather above); after a net take your surplus at once; an
 every lateness; after your own take you neither take nor step for 270 s; "one leg a market" can stop at two
 legs.
 
+## T32's findings corrected (behind the feature `two`; read by no reviewer yet; run on no node)
+
+**Where this section and the sections above differ, this section holds.** Two scripts changed, `KpfTGather2` and
+`KpfTNet2`, and no other (none of the default 75, none of the other ten of the twelve); the model and builders
+(`two.rs`, `two_build.rs`), the commands (`twocmds.rs`), the tests (`two_legs.rs`, `auditT32_legs.rs`, `two3_cli.rs`)
+and the pages (`docs/spec/forms.md`, the two scripts' pages). Outside the feature's own files one line: `args.rs` reads
+`--alone` and `--take-surplus` as switches of the build with the feature `two`, beside `--both`. The artifacts were
+written again by the repository's generator (`kpf-artifacts --features two -- write`); `kpf-artifacts check` passes
+with and without the feature; the default library of 75 and its artifacts are unchanged.
+
+| Finding | What changed |
+|---|---|
+| T32-2 | **A third way in both scripts: one side's key alone.** A side's place (`sa` A's, `sb` B's, of the first account's keys) holds its signature of the whole (last byte 1) or no signature (65 bytes of nothing, or a signature of another kind, which reads as none). A side's time is nothing or even, in both accounts of a gather and in the account of a net, **unless the other side signs**. So nobody's gather or net takes only accounts never stated on, as before; one side alone takes them where its own time is nothing or even, whatever the other side's; both, any. The model: `By::{Nobody, A, B, Both}` (a `bool` still reads as both or nobody), `gather_refusal`, `Two::gather`, `Two::net`. The tool: `two-gather` and `two-net --alone` (the funder's or `--key`'s side, the one whose own time is even); `two-watch --dir --do gather,net` gathers and nets by the funder's key alone where nobody's is refused (`gathers_of`, `nets_of` now say who signs). R3 stays: a gather's coin lands after all four sides' times, whoever signs |
+| T32-3 | **Unless both sign, the input shown landed two latenesses after each account input landed**: `require(fl >= OpTxInputDaaScore(j1) + late + late)` and the same of `j2` in the gather, of `j` in the net. **One side alone is held to it**: the side a step is stated against is the one most moved to respend its own account (filling the other's resting orders makes accounts to gather, legs to net), and unheld it could kill every step sent at it, each block, for fees alone. **Both are not held**: a respend both keys sign kills only what the two signers themselves have in flight, and the time at will it writes still holds everyone else. The time at will written is as before (the later of both and of each landing and two latenesses). So a stranger, or one side, respends an account once in two latenesses at the most: a statement or a hand-over has 200 DAA (20 s) after each respend lands at the testnet's lateness of 100; the reviewer's cost of a hold falls from about 147 KAS a day to about 50 |
+| T32-4 | **The promise written where it would pass 64 bits: the sentinel, and the net taken.** In `KpfTNet2`, of one leg left: a cushion whose whole units over the leg's size (`c / z`) are past `limit / scale` moves its price to the limit's end with no product (the clamp did the same after the product); where a cushion's remainder times the scale would pass 64 bits (`c % z > (2^63 - 1) / scale`), nothing is promised, A's 0 and B's `MARGIN_MAX`, the sentinel of an account of several legs. What else could pass 64 bits there is of a leg out of its bound (a limit near `2^62` or past it): the script fails and the model refuses, as before. The reviewer's case (the 49th merge of the largest fill: one leg of 980 units, cushions of 931 KAS) is taken by nobody and by both, nothing promised; `nets_of` goes on to it. Going out of the middle refuses the sentinel by the paper: nothing built for it |
+| T32-5 | **The tool takes the surplus in the pass.** After a set-off `two-net` (and `two-watch --dir --do net`) says what a false close then stakes, by A and by B, against the whole pot, offers each side's surplus at the price (as before), and with `--take-surplus` takes the funder's side's out in the same pass: a take (`KpfTChange2`) of the account the net wrote, of the price and time `two-take` would hold (`--t0` or the feed's tick; a typed price held to the tick or `--force`; `--take-script` offline), funded by the net's change, so that it spends nothing the net spent. Where the funder's own time has not passed, or the model refuses the take, it says so and sends nothing more. A merge makes no position smaller: nothing offered. The lasting answer is step 4's bond |
+| T32-7 | **`two-close` loads an account whose count and chain disagree** (`TwoObj::decode_to_close`: the count's number of legs left unread; the state held to the script's and the value to the pot as every load), and says what it is; a close by both ends it. Every other command refuses its file, as before |
+| T32-6 | Said to users (below), not changed: after its own statement a side neither takes again nor steps for 2,700 DAA at the testnet's terms |
+| T32-1 | Pinned by the reviewer's tests, as they were |
+
+**Item 1: the reasoning, against the scripts as built, and the cases tried.** R2's poison is a false statement
+nobody disputed: it writes any legs into the account it binds, and every end gives that account back with **its
+stater's** time written (`KpfTChange2`, the settle, `KpfTPoint`'s lapse and dismissal, `KpfTChangeLate`, both twins'
+ends: the review's "What stands"). A statement writes only its stater's time, always odd (`t0` of the grid of 100,
+`+ 2 (lateness + 2 dispute periods) + 1`); a hand-over writes the side's time with the parity it finds, so a stated
+side handed to a new key stays odd; a gather (by anyone) writes each side's later time, odd where either was; a net,
+an addition and a take's end carry the times. So a side's time is even in an account only where no holder of that
+side ever stated on it or on anything gathered into it. A one-side gather asks the signer's time even in BOTH
+accounts: the signer never stated on either, so neither carries a lie of the signer's; whatever lie either carries is
+the other side's, and gathering it hurts the signer alone, by its own will (the tool says so before it signs). The
+other side cannot use the path at all where it stated: its own time is odd. Cases tried against it:
+
+1. **The signer's own lie, then a hand-over to a key of its own**: a hand-over keeps the parity (`t32_parity_kept`),
+   so the new key's time is odd, and a side whose own time is odd in either account is refused alone, by the model
+   and the engine (`gather_times_parity`, `legs_one_side`).
+2. **The other side's lie on one account, the signer pulling the other side's healthy account into it**: allowed. The
+   lie favours its stater's side, so the healthy account's margins pooled with it pay the liar more, from the signer;
+   the stater is not hurt by its own lie. Where the lie wrote a count its chain does not have (T32-7), the gather by
+   the signer writes the mismatch on and locks both margins of the healthy account into an account only a close by
+   both ends (`t32_count_chain_lie`: taken by A alone, refused by B alone, the liar). That reaches the non-signer's
+   healthy margin only where the non-signer is itself the liar, or a newcomer that bought the lied side: and a
+   newcomer signs its hand-over, of an account its own tool cannot load. Said, not closed.
+3. **R3 turned round: the signer gathering to spread the other side's time over an account where the signer stands
+   below its maintenance**: held by the coin after all four times, whoever signs. The price, as it stands: until the
+   counterparty's own time passes (2,601 DAA after the time of its take, at the testnet's terms), the owner cannot
+   gather, and the counterparty may step the owner's position in its other account (the reviewer's step of the hedge
+   for 0.51 KAS stays possible in that window: `t32_counterparty_splits_margin`).
+4. **The hold**: unheld, a loser signing alone could respend its account every block and kill each step of it: held
+   two latenesses, as nobody's is (`gather_hold`).
+5. **A one-side net during the other side's own time**: the netter (say a loser) scales the cushions down while the
+   winner, its time running, cannot take its new surplus; the loser's false close then stakes little against the whole
+   pot. T32-5's hazard, reached in that window by a path nobody's net did not open (an account with an odd time was
+   netted by both alone). Not closed by holding the net to the other's time: the counterparty cannot step before its
+   time passes, so the owner nets safely within it, and a hold would race the owner's net against that step at the
+   moment the time passes (as case 3 races the gather). The defence is the dispute, the lasting answer step 4's bond.
+
+Nothing found takes another's coins without a lie nobody disputed: **built.**
+
+**Sizes** (compiled bytes; transactions signed, as the mass calculator counts them; the most stack a run asked of 244).
+
+| | Before | After |
+|---|---|---|
+| `KpfTGather2` | 2,336; stack 170 | 2,403; stack 172 |
+| `KpfTNet2` | 3,660; stack 147 | 3,837; stack 148 |
+| a gather of one leg and one; of one and three | 4,263; 4,486 | 4,330; 4,553 |
+| a net of two or three legs; of six | 5,103 to 5,215; 5,548 | 5,280 to 5,392; 5,725 |
+| a net that ends the account | 5,120 to 5,172 | 5,297 to 5,349 |
+| a library of 87 at 8 KAS a copy | 440,023 of 500,000 storage mass | 440,023 (unchanged) of 500,000 storage mass |
+
+`KpfTGather2`'s 67 bytes more are its one-side path and hold; `KpfTNet2`'s 177 are the same (about 45) and the
+promise's bounds (about 130: each cover's two tests and the flag). One-side transactions are the size of nobody's (a
+signature of 65 bytes where 65 bytes of nothing were).
+
+**The tool's own loop** (`gather_hold`): two fills that landed at 6,000 and 6,100 are gathered from 6,300; the account,
+landed at 6,350, is netted from 6,550: one leg 450 DAA (45 s) after the later fill at the least, where it was 250.
+Each step shows a coin of the funder's that landed after the hold (the account's own input never does): with
+`--submit` and a node the tool's retry sends itself one (`LATE_COIN`), which lands in time only where the chain is
+past the hold, so a pass sent at the hold's edge may need the next.
+
+**What the tool says** (`legs_limits`, computed from the account's terms, before an order, a gather, a net, every take
+and a hand-over of several legs): an account a side stated on is gathered and netted by the other side's key alone, or
+by both: after a take of the counterparty's, the owner's tool gathers by its key alone once the counterparty's time
+has passed (2,601 DAA after the time its take is of) and may until then be stepped in another account, and nets by
+its key alone; after a statement of one's own one neither takes again nor steps for 2,700 DAA (about 270 s); anyone
+respends one's account once in two latenesses, 200 DAA (about 20 s), within which a statement or a hand-over lands or
+is signed again; after a set-off take the surplus at once (`--take-surplus`), as until then a loser's false close
+stakes as little as the least bond against the whole pot; "one leg a market" is reached but where a set-off would take
+a side's margin below nothing (that side can be stepped) or a merge would pass a leg's bound (the sentinel no longer
+stops it); the rest as before.
+
+**Tests.** Turned round, each attack kept: `t32_counterparty_splits_margin` (B's take of 0.1 KAS; nobody's and B's
+alone refused; A's alone refused a DAA before B's time, the step of the hedge in that window right; from it A's key
+alone gathers, the two together not below A's maintenance, and A's alone nets: the only two legs cancel whole, the
+account ends, no account left to step), `t32_hold_once_a_lateness` (the reviewer's four respends now two latenesses
+apart, each refused a lateness after the last and a DAA before two), `t32_promise_overflow_reach` (the 49th merge
+taken by both ways, the script's arithmetic read again; take, close alone, step, addition, hand-over and close by both
+on the leg left), `t32_gather_signatures` (a signature of another kind beside the other's of the whole is the other's
+gather alone: taken where that side's time is even, refused where it stated; of a net the same), `net_promise_overflow`
+(the sentinel at `c % z = (2^63 - 1) / scale + 1`, a price promised at the bound, each the other way refused).
+Extended: `t32_gather_random` and `t32_net_random` draw one side alone as well (of 3,000 gathers 385 taken, 122 of
+them by one side alone; of 3,000 nets 513 taken; the engine as the model in every case), the nets' coins at the
+hold's edges; `t32_count_chain_lie` (A alone takes the lied account as
+the first, B, the liar, alone does not); `gather_times_parity` (each odd place refused by its stater alone, taken by
+the other alone); `legs_parity_readers`, `legs_story_take_then_sell` (B alone takes A's stated account, A alone does
+not); `gather_hold` rewritten (above). New: `legs_one_side` (gather and net: each signer's time odd in one account,
+the other side's key or a third party's in the signer's place, the other alone where it stated). At the command line
+(`two3_cli`): the watch's gather refused with a coin a DAA before two latenesses after the later account; the set-off's
+pass with `--take-surplus` sends the net and the take; after A's take applied, nobody's gather and A's alone refused
+and B's alone (`--alone`) taken; an account of a count of one leg and a chain of two refused by `two-net`, `two-take`
+and `two-add` and closed by both with `two-close`. Fixtures moved for the hold alone (a coin two latenesses after the
+landing, where it was one or none); the pins of the two sizes. The default build: 963 passed, none failed;
+with `--features two`: 1,109 passed, none failed (1,108 before).
+
+**The code lines changed** (`tools/check-sil-comments.py` reports them by rule 7 until committed; no other rule is
+broken): `KpfTGather2` 213-222, 242-249; `KpfTNet2` 49, 237-245, 257-259, 317-327, 338-341.
+
+**What stays open.** T32-5's lasting answer: step 4's bond (a statement's bond of a share of what it pays its stater
+beyond its margin); until then the surplus taken at once, and the window of case 5 above. T32-6, said to users. The
+window of case 3 (R3: the counterparty steps the owner's other account within its own time). Not verified: anything on
+a node (the take spending the net's unconfirmed output; the tool's coin sent to itself at the hold); `two-watch
+--take-surplus` with `--tick-log`.

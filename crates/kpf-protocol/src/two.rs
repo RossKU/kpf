@@ -485,6 +485,11 @@ impl Two {
 
     /// `Account::check`'s rows, the count the legs' (with a mark of 0 or 1), one to six legs, and two keys that differ.
     pub fn check(&self) -> Result<()> {
+        self.check_with(false)
+    }
+
+    /// `check`, with the count's number of legs left unread where `count_free` (`TwoObj::decode_to_close`).
+    fn check_with(&self, count_free: bool) -> Result<()> {
         let bad = |why: &str| no(format!("not an account of two: {why}"));
         if self.legs.is_empty() || self.legs.len() > TWO_LEGS_MAX.min(LEGS_MAX) {
             return bad("it has one to six legs");
@@ -498,7 +503,7 @@ impl Two {
         if !(1..=WINDOW_MAX).contains(&self.dispute_daa) || !(1..=BPS).contains(&self.bond_bps) || !(0..LATE_AGAIN).contains(&self.t.late_daa) {
             return bad("the lateness, the dispute period or the bond rate is out of range");
         }
-        if self.count < 1 || self.legs_n() != self.legs.len() as i64 || !(0..=1).contains(&(self.count / MARK)) {
+        if self.count < 1 || (!count_free && self.legs_n() != self.legs.len() as i64) || !(0..=1).contains(&(self.count / MARK)) {
             return bad("its count of legs is not its legs' (and a mark of 0 or 1)");
         }
         if self.a_key == self.b_key {
@@ -514,6 +519,10 @@ impl Two {
     /// The account of its terms (90 bytes), its legs and a moving part, refusing a moving part of any other length
     /// (1.2: the form is the length) and a lateness not the terms'.
     pub fn from_parts(terms: &[u8], legs: Vec<XLeg>, moving: &[u8]) -> Result<Two> {
+        Two::from_parts_with(terms, legs, moving, false)
+    }
+
+    fn from_parts_with(terms: &[u8], legs: Vec<XLeg>, moving: &[u8], count_free: bool) -> Result<Two> {
         let bad = |why: &str| Error::Decode(format!("not an account of two: {why}"));
         if moving.len() != TWO_MOVING_LEN {
             return Err(bad("its moving part is 183 bytes"));
@@ -547,7 +556,7 @@ impl Two {
         if a.moving() != moving {
             return Err(bad("its bytes"));
         }
-        a.check()?;
+        a.check_with(count_free)?;
         Ok(a)
     }
 
@@ -709,6 +718,10 @@ fn account_bytes(a: &Two) -> Vec<u8> {
 
 /// An account read from the front of `rest`, and how many bytes it took.
 fn account_read(rest: &[u8]) -> Result<(Two, usize)> {
+    account_read_with(rest, false)
+}
+
+fn account_read_with(rest: &[u8], count_free: bool) -> Result<(Two, usize)> {
     let bad = |why: &str| Error::Decode(format!("not the state of an object of two: {why}"));
     if rest.len() < 91 {
         return Err(bad("an account's length"));
@@ -719,7 +732,7 @@ fn account_read(rest: &[u8]) -> Result<(Two, usize)> {
         return Err(bad("an account's length"));
     }
     let legs = rest[91..91 + 111 * k].chunks(111).map(crate::thin::leg_read).collect::<Option<Vec<_>>>().ok_or_else(|| bad("a leg"))?;
-    Ok((Two::from_parts(&rest[..90], legs, &rest[91 + 111 * k..end])?, end))
+    Ok((Two::from_parts_with(&rest[..90], legs, &rest[91 + 111 * k..end], count_free)?, end))
 }
 
 impl TwoObj {
@@ -802,6 +815,24 @@ impl TwoObj {
                 })
             }
             _ => Err(bad("unknown kind")),
+        }
+    }
+
+    /// The state of an account read for a close by both alone (review T32-7): as `decode`, but an account whose
+    /// count of legs is not its chain's is taken. Only a lie nobody disputed writes one (its stater's time odd); every
+    /// statement on it is answered wrong, and no gather by nobody and no net takes it, so a close by both ends it.
+    /// Every other reader of a file refuses it (`decode`).
+    pub fn decode_to_close(b: &[u8]) -> Result<Two> {
+        let bad = |why: &str| Error::Decode(format!("not the state of an account of two: {why}"));
+        match b.split_first() {
+            Some((27, rest)) => {
+                let (a, end) = account_read_with(rest, true)?;
+                if end != rest.len() {
+                    return Err(bad("an account's length"));
+                }
+                Ok(a)
+            }
+            _ => Err(bad("not of kind 27")),
         }
     }
 }
@@ -1385,11 +1416,13 @@ fn stated_read(b: &[u8]) -> Option<(Stated, usize)> {
 //
 // Two accounts of the same two keys made one (`KpfTGather2`) and two legs of one market in one account set off or
 // merged (`KpfTNet2`), each by nobody's signature where every side's time is nothing or even (never stated on: a
-// statement writes its stater's time odd, a hand-over keeps the parity it finds) and by both keys' for any times
-// (the review's L1); each moves the time at will two latenesses on (L3). The first account of a gather is shown by
-// its last leg and the chain before it (the review's "Sizes"); the legs of one market, or both accounts marked, the
-// marks equal (L9). A net scales the cushions by the share of worth at entries that cancels (R7) and writes the
-// prices promised again where it leaves one leg (L5).
+// statement writes its stater's time odd, a hand-over keeps the parity it finds), by one side's key alone where its
+// own time is nothing or even (review T32-2: the other side's odd time is its own doing), and by both keys' for any
+// times (the review's L1); each moves the time at will two latenesses on (L3), and unless both sign it is sent two
+// latenesses after each account landed (T32-3). The first account of a gather is shown by its last leg and the chain
+// before it (the review's "Sizes"); the legs of one market, or both accounts marked, the marks equal (L9). A net
+// scales the cushions by the share of worth at entries that cancels (R7) and writes the prices promised again where
+// it leaves one leg (L5), or the sentinel where that would pass 64 bits (T32-4).
 
 /// The chain of `legs` from `g` (`g_i = blake2b(g_(i-1) + leg_i)`).
 pub fn chain_of(g: [u8; 32], legs: &[XLeg]) -> [u8; 32] {
@@ -1405,6 +1438,58 @@ pub fn later_time(x: i64, y: i64) -> i64 {
     } else {
         t
     }
+}
+
+/// Who signs a gather or a net (`KpfTGather2`, `KpfTNet2`): nobody, one side alone (A or B of the first account), or
+/// both. A side's time may be odd (it stated) only where the other side signs (review T32-2): an account a side stated
+/// on is gathered and netted by the other side's key alone, or by both; never by nobody's, nor by its stater's alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Nobody,
+    A,
+    B,
+    Both,
+}
+
+impl By {
+    pub fn a_signs(self) -> bool {
+        matches!(self, By::A | By::Both)
+    }
+    pub fn b_signs(self) -> bool {
+        matches!(self, By::B | By::Both)
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            By::Nobody => "signed by nobody",
+            By::A => "signed by A's key alone",
+            By::B => "signed by B's key alone",
+            By::Both => "signed by both keys",
+        }
+    }
+}
+
+impl From<bool> for By {
+    /// `true` both sign, `false` nobody does: the two ways before review T32.
+    fn from(both: bool) -> By {
+        if both {
+            By::Both
+        } else {
+            By::Nobody
+        }
+    }
+}
+
+/// Why a side's times refuse a gather or a net by `by` (`None`: they do not): a side's time odd in `a_odd`/`b_odd`
+/// where the other side does not sign.
+fn parity_refusal(a_odd: bool, b_odd: bool, by: By, what: &'static str) -> Option<&'static str> {
+    if !((a_odd && !by.b_signs()) || (b_odd && !by.a_signs())) {
+        return None;
+    }
+    Some(match (by, what) {
+        (By::Nobody, "gather") => "a side's time is odd: the account was stated on, and nobody's signature gathers it (the other side's key alone, or both)",
+        (By::Nobody, _) => "a side's time is odd: the account was stated on, and nobody's signature nets it (the other side's key alone, or both)",
+        _ => "the signer's own time is odd: an account a side stated on is gathered or netted by the other side's key alone, or by both",
+    })
 }
 
 /// What a gather or a net is shown of one account of two: the account, what its output holds, and the DAA it landed.
@@ -1442,9 +1527,12 @@ impl Two {
 }
 
 /// Why `KpfTGather2` refuses to make one account of `x1` and `x2` (`None`: it takes it, the signatures aside), with
-/// an input that landed at `f_landed`; `both`: A and B sign (any times), else nobody does (every side's time nothing
-/// or even). Its rows, in the script's order. The account read is the first as its last leg and its chain shows it.
-pub fn gather_refusal(x1: &Shown, x2: &Shown, f_landed: i64, both: bool) -> Option<&'static str> {
+/// an input that landed at `f_landed`, signed `by` (`true` both, `false` nobody, or one side's key alone: `By`): a
+/// side's time odd where the other side does not sign, and unless both sign an input landed less than two latenesses
+/// after an account did (review T32-3). Its rows, in the script's order. The account read is the first as its last
+/// leg and its chain shows it.
+pub fn gather_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -> Option<&'static str> {
+    let by = by.into();
     let (a, b) = (x1.x, x2.x);
     if a.terms() != b.terms() {
         return Some("the two accounts are not of one terms");
@@ -1481,11 +1569,15 @@ pub fn gather_refusal(x1: &Shown, x2: &Shown, f_landed: i64, both: bool) -> Opti
     if a.a_margin.checked_add(o.a_margin).is_none_or(|v| v > MARGIN_MAX) || a.b_margin.checked_add(o.b_margin).is_none_or(|v| v > MARGIN_MAX) {
         return Some("a summed margin is above MARGIN_MAX");
     }
-    if !both && [a.a_time, a.b_time, b.a_time, b.b_time].iter().any(|t| t % 2 != 0) {
-        return Some("a side's time is odd: the account was stated on, and nobody's signature gathers it (both sign)");
+    if let Some(why) = parity_refusal(a.a_time % 2 != 0 || o.a_time % 2 != 0, a.b_time % 2 != 0 || o.b_time % 2 != 0, by, "gather") {
+        return Some(why);
     }
     if [a.at_will, b.at_will, a.a_time, a.b_time, b.a_time, b.b_time].iter().any(|t| f_landed < *t) {
         return Some("no input shown landed at or after both times at will and the four sides' times");
+    }
+    let late2 = a.t.late_daa.saturating_mul(2);
+    if by != By::Both && [x1.landed, x2.landed].iter().any(|l| f_landed < l.saturating_add(late2)) {
+        return Some("no input shown landed two latenesses after each account did: only both signatures respend an account sooner");
     }
     None
 }
@@ -1495,9 +1587,9 @@ impl Two {
     /// at the first's slot: the first's keys and periods, the first's legs and then the second's (turned where its keys
     /// stand the other way round), each margin and each cushion summed, nothing promised (`PROMISED_NONE`), the counts
     /// summed and the mark, each side's later time (odd where either was), and the time at will the later of both and
-    /// of each landing and two latenesses.
-    pub fn gather(x1: &Shown, x2: &Shown, f_landed: i64, both: bool) -> Result<Two> {
-        if let Some(why) = gather_refusal(x1, x2, f_landed, both) {
+    /// of each landing and two latenesses. `by`: who signs (`gather_refusal`).
+    pub fn gather(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -> Result<Two> {
+        if let Some(why) = gather_refusal(x1, x2, f_landed, by) {
             return no(format!("KpfTGather2 refuses it: {why}"));
         }
         let (a, b) = (x1.x, x2.x);
@@ -1581,10 +1673,12 @@ pub fn due_at(a: &Two, side: i64, p: &[i64]) -> i64 {
 impl Two {
     /// `KpfTNet2`: the legs at `ia < ib` (of one market, each of way 1 or 2) set off or merged in this account
     /// holding `held`, landed at `landed`, with an input that landed at `f_landed`; `ep` the merged leg's entry (0 for
-    /// a set-off); `both`: A and B sign (any times), else nobody does (both sides' times nothing or even). Refuses what
-    /// the script refuses, a margin below nothing among it.
+    /// a set-off); `by`: who signs (`true` both, any times; `false` nobody, both sides' times nothing or even; one side
+    /// alone, its own time nothing or even), and unless both sign the input landed two latenesses after the account
+    /// (review T32-3). Refuses what the script refuses, a margin below nothing among it.
     #[allow(clippy::too_many_arguments)]
-    pub fn net(&self, held: i64, ia: usize, ib: usize, ep: i64, landed: i64, f_landed: i64, both: bool) -> Result<TwoNet> {
+    pub fn net(&self, held: i64, ia: usize, ib: usize, ep: i64, landed: i64, f_landed: i64, by: impl Into<By>) -> Result<TwoNet> {
+        let by = by.into();
         let bad = |why: &str| no(format!("KpfTNet2 refuses it: {why}"));
         let n = self.legs_n();
         if !(2..=6).contains(&n) || self.legs.len() as i64 != n {
@@ -1651,11 +1745,14 @@ impl Two {
         if am < 0 || bm < 0 {
             return bad("a margin would fall below nothing: a debt the other legs' gains might pay is not forgiven");
         }
-        if !both && !self.never_stated() {
-            return bad("a side's time is odd: the account was stated on, and nobody's signature nets it (both sign)");
+        if let Some(why) = parity_refusal(self.a_time % 2 != 0, self.b_time % 2 != 0, by, "net") {
+            return bad(why);
         }
         if f_landed < self.at_will {
             return bad("no input shown landed at or after the time at will");
+        }
+        if by != By::Both && f_landed < landed.saturating_add(self.t.late_daa.saturating_mul(2)) {
+            return bad("no input shown landed two latenesses after the account did: only both signatures respend an account sooner");
         }
         let will = self.at_will.max(landed.checked_add(2 * self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         if after.is_empty() {
@@ -1672,15 +1769,36 @@ impl Two {
         let (ca, cb) = (scaled(self.a_cushion, cancel, wt), scaled(self.b_cushion, cancel, wt));
         let (mut pa, mut pb) = (self.a_price, self.b_price);
         if after.len() == 1 {
+            // (Review T32-4: a cover of whole units past the limit moves the price past it with no product; where a
+            // cover's remainder times the scale would pass 64 bits, nothing is promised, the sentinel of several legs.
+            // What else would pass 64 bits does so only of a leg out of its bound: the script fails, and so this.)
             let l = after[0];
-            let over = || Error::Invalid("KpfTNet2 refuses it: the prices promised overflow (a leg too large to promise a price of)".into());
-            let cover = |c: i64| -> Option<i64> { (c / l.size).checked_mul(l.scale)?.checked_add(((c % l.size).checked_mul(l.scale)?) / l.size) };
-            let (mut da, mut db) = (cover(ca).ok_or_else(over)?, cover(cb).ok_or_else(over)?);
+            let over = || Error::Invalid("KpfTNet2 refuses it: the prices promised overflow (a leg out of its bound)".into());
+            if l.scale <= 0 || l.size <= 0 {
+                return bad("a leg left of no size or scale");
+            }
+            let (top, big) = (l.price_max / l.scale, i64::MAX / l.scale);
+            let past = l.price_max.checked_add(1).ok_or_else(over)?;
+            let mut none = false;
+            let mut cover = |c: i64| -> Result<i64> {
+                if c / l.size > top {
+                    return Ok(past);
+                }
+                if c % l.size > big {
+                    none = true;
+                    return Ok(past);
+                }
+                (c / l.size).checked_mul(l.scale).and_then(|v| v.checked_add(((c % l.size) * l.scale) / l.size)).ok_or_else(over)
+            };
+            let (mut da, mut db) = (cover(ca)?, cover(cb)?);
             if l.dir == SHORT {
                 (da, db) = (-da, -db);
             }
             pa = l.entry.checked_add(da).ok_or_else(over)?.clamp(0, l.price_max);
             pb = l.entry.checked_sub(db).ok_or_else(over)?.clamp(0, l.price_max);
+            if none {
+                (pa, pb) = PROMISED_NONE;
+            }
         }
         Ok(TwoNet::Goes(Two { count: after.len() as i64 + MARK * (self.count / MARK), legs: after, a_margin: am, b_margin: bm, at_will: will, a_cushion: ca, b_cushion: cb, a_price: pa, b_price: pb, ..self.clone() }))
     }

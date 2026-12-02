@@ -9,11 +9,15 @@ then the second's side by side, each margin and each cushion the sum. No price i
 margins. The sender's coins pay the fees and the copy's 0.002 KAS; nothing is tipped (an account has no field to pay
 one from).
 
-**Who may.** Nobody signs where every side's time of both is nothing or even: a statement writes its stater's time
-odd (`KpfTChange2`) and a hand-over keeps the parity it finds (`KpfTPass2`), so such an account was never stated on.
-Where a side stated (a take is a statement), A's and B's keys of the first both sign the whole (`sa`, `sb`): the
-review's L1, so that a side that took a gain and later sells still has its two accounts made one. `sa` whose last
-byte is not 1 (the tool sends 65 bytes of nothing) is the nobody path.
+**Who may.** A side signs where its place (`sa` A's, `sb` B's, of the first's keys) holds a signature of the whole,
+its last byte 1; 65 bytes of nothing (or a signature of another kind) is no signature. A side's time, in both
+accounts, is nothing or even unless the OTHER side signs. So: nobody signs where every side's time of both is
+nothing or even (a statement writes its stater's time odd, `KpfTChange2`, and a hand-over keeps the parity it finds,
+`KpfTPass2`, so such an account was never stated on); one side's key alone where its own time is nothing or even
+in both, the other side's any (review T32-2: a counterparty's small take no longer shuts the owner out); both keys
+for any times (the review's L1). A stater never gathers alone what it stated on: an account a false statement of
+its own wrote carries its own odd time, through any hand-over (the parity is kept) and any gather (the later time is
+odd where either was). What a false statement of the other side wrote, the signer gathers by its own will.
 
 **What is held.** The two are two inputs of one id with no third under it and one output under it. Each state is
 its slot's: the first shown by its last leg and the chain before it (`last1`, `prev1`: the review's "Sizes"), the
@@ -24,7 +28,8 @@ together six at the most, and the marks equal, 0 or 1 (L9). Without the mark eve
 first's last leg's market, committee, scale and limit: an account without the mark that may be gathered is of one
 market by induction (every multi-leg account was written by a gather or a net). Each input holds its two margins;
 each summed margin is within `MARGIN_MAX`. An input `f` landed at or after both times at will and the four sides'
-times (R3).
+times (R3), and unless both sign two latenesses after each account landed (review T32-3: a stranger, or one side,
+respends an account once in two latenesses at the most; both together at will).
 
 **What is written.** The first's keys and periods; the legs' chain going on from the first's with the second's legs
 (turned where it is); the margins and cushions summed (the second's sides swapped where turned); the time at will
@@ -41,5 +46,6 @@ account a lie wrote has its stater's time odd and is gathered by both keys alone
 200,000 random pairs). **The limit**: a lie nobody disputes on the gathered account takes all the two hold under
 that key in it (`gather_lie`).
 
-**Sizes and stack.** 2,336 bytes compiled, 12 arguments. A gather of two accounts of one leg is 4,263 bytes, of five
-legs and one 4,263, of one and three legs 4,486 (the second's legs are shown). The most stack a run asked: 170 of 244.
+**Sizes and stack.** 2,403 bytes compiled (2,336 before review T32), 12 arguments. A gather of two accounts of one
+leg is 4,330 bytes, of three legs and one 4,330, of one and three legs 4,553 (the second's legs are shown). The most
+stack a run asked: 172 of 244.
