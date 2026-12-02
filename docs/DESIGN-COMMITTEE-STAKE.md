@@ -507,3 +507,12 @@ against 0.24 of dues: absence is provable only by an ask); no double use of one 
 Nothing here waits on the founder. What it changes in the order of building: nothing; the tool's two showings
 (the fewest seats of a quorum; stake against what stands under a committee) go with step 3's tool work.
 
+**The number of seats (the founder, 3 December 2026: "fifteen may be too many; five to nine seems right; it is
+a variable, later is fine").** Noted for the roster's next opening, with the weight's cap. With the quorum at
+67 % of equal weights: 5 seats need 4 (one may be away; four must lie); 7 need 5 (two away; five lie); 9 need
+7 (two away; seven lie); 10 need 7 (three away); 15 need 11 (four away). Seven is the author's choice to
+begin from: it stands two members away as nine does, a lie still needs five, and a citation carries five
+signatures where it carries eleven today (a price answered is about 8 kB now, most of it signatures). Fewer
+seats are fewer parties to agree on a lie; with custodians expected on the seats the count that matters is of
+owners, which no number of seats gives. Not built: the roster's scripts hold fifteen.
+
