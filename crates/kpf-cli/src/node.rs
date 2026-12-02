@@ -194,6 +194,20 @@ pub fn pick(len: usize) -> usize {
     pick_of(nanos, std::process::id(), len)
 }
 
+/// How long a command waits for the transaction that took a copy of a script it took too to be in a block, and how
+/// often it asks (docs/LIVE-35.md, its second note: on a busy node a copy is taken for as long as its last spender
+/// waits).
+pub const SPENT_WAIT: Duration = Duration::from_secs(60);
+pub const SPENT_ASK: Duration = Duration::from_secs(2);
+
+/// The waiting transaction a refusal for an output another transaction spent names (rusty-kaspa v2.1.0
+/// `RejectDoubleSpendInMempool`: "output (TXID, INDEX) already spent by transaction ID in the mempool").
+pub fn spender_named(refusal: &str) -> Option<String> {
+    let rest = refusal.split("already spent by transaction ").nth(1)?;
+    let id: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    (id.len() == 64).then_some(id)
+}
+
 /// Node operations on any transport.
 pub struct Node<T: Transport> {
     pub t: T,
@@ -246,6 +260,32 @@ impl<T: Transport> Node<T> {
             }
         }
         Ok(out)
+    }
+
+    /// Whether the node holds the transaction `id` waiting (`getMempoolEntry`, the orphans with it); its refusal
+    /// "not found" is a no.
+    pub fn waiting(&mut self, id: &str) -> Result<bool, String> {
+        match self.t.call("getMempoolEntry", json!({ "transactionId": id, "includeOrphanPool": true, "filterTransactionPool": false })) {
+            Ok(_) => Ok(true),
+            Err(x) if x.contains("not found") => Ok(false),
+            Err(x) => Err(x),
+        }
+    }
+
+    /// Waits until the node holds `id` waiting no more (it is in a block, or it was dropped), asking every `every`,
+    /// `bound` at the most (`sleep` sleeps): how long it waited, or `None` where it still waits.
+    pub fn wait_out(&mut self, id: &str, every: Duration, bound: Duration, sleep: &dyn Fn(Duration)) -> Result<Option<Duration>, String> {
+        let mut waited = Duration::ZERO;
+        loop {
+            if !self.waiting(id)? {
+                return Ok(Some(waited));
+            }
+            if waited >= bound {
+                return Ok(None);
+            }
+            sleep(every);
+            waited += every;
+        }
     }
 
     /// The virtual DAA score and the sink (the chain's newest block), after the check of the network.
@@ -463,6 +503,43 @@ mod tests {
         let old: std::collections::HashSet<usize> = (0..400u64).flat_map(|t| (1..40usize).map(move |p| (((t * 100) as usize) ^ (p * 4).wrapping_mul(2_654_435_761)) % 16)).collect();
         assert_eq!(old.len(), 4);
         assert_eq!(pick_of(7, 7, 0), 0);
+    }
+
+    /// A node that answers `getMempoolEntry` "found" `n` times, then "not found".
+    struct Waits {
+        n: usize,
+    }
+    impl Transport for Waits {
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            assert_eq!(method, "getMempoolEntry");
+            assert_eq!(params["includeOrphanPool"], true);
+            if self.n == 0 {
+                return Err(format!("node rejected the request: Transaction {} not found", params["transactionId"].as_str().unwrap_or("")));
+            }
+            self.n -= 1;
+            Ok(json!({"entry": {}}))
+        }
+    }
+
+    #[test]
+    fn a_copy_taken_by_a_waiting_transaction_is_waited_for_in_a_block() {
+        let refusal = format!("the node refused the transaction (its files, if any, are under x): node rejected the request: output ({}, 1) already spent by transaction {} in the mempool", "ab".repeat(32), "cd".repeat(32));
+        assert_eq!(spender_named(&refusal), Some("cd".repeat(32)));
+        assert_eq!(spender_named("transaction x is an orphan where orphan is disallowed"), None);
+        let slept = std::cell::Cell::new(0u32);
+        let sleep = |d: Duration| {
+            assert_eq!(d, SPENT_ASK, "no more often than every 2 s");
+            slept.set(slept.get() + 1);
+        };
+        // In a block after three asks: 4 s waited.
+        let mut n = Node::new(Waits { n: 2 });
+        assert_eq!(n.wait_out(&"cd".repeat(32), SPENT_ASK, SPENT_WAIT, &sleep).unwrap(), Some(Duration::from_secs(4)));
+        assert_eq!(slept.get(), 2);
+        // Still waiting after the bound: said, not waited longer.
+        slept.set(0);
+        let mut n = Node::new(Waits { n: 1_000 });
+        assert_eq!(n.wait_out(&"cd".repeat(32), SPENT_ASK, SPENT_WAIT, &sleep).unwrap(), None);
+        assert_eq!(slept.get(), 30, "60 s at 2 s an ask");
     }
 
     #[test]

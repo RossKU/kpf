@@ -1059,27 +1059,29 @@ pub(crate) fn cmarket_from(path: &str) -> R<(CMarket, Option<Genesis>)> {
     Ok((m, gen))
 }
 
+/// What a market's terms mean, in the words of docs/GLOSSARY.md (docs/LIVE-35.md, its seventh note: `market check` spoke
+/// of claims and pairs, the words of the earlier families).
 fn market_words(m: &CMarket) -> String {
     let p = &m.p;
     format!(
-        "Prices come only from epoch tables of committee {}: no party states a price, and without the signatures of its quorum nothing settles.\n\
-         A claim must land within {} DAA ({}) of the time it uses; the tolerance g is {} % (inside every liquidation trigger and against every closer).\n\
-         Maintenance margin {} %; a liquidation can be cured for {} DAA ({}); its proposer is paid {} % of the notional (at least {} KAS).\n\
-         A pair's lease is {} DAA ({}); anyone renews it with any signed price; {} DAA ({}) after an unrenewed lease anyone settles the pair at its entry price.\n\
-         A party entry needs the pair to be {} DAA ({}) old. What a lying quorum can take is every pair of the market: check the committee (`committee show`).\n",
+        "Prices come only from epoch tables of the committee {}: its members sign a price where a statement is disputed, and a disputed price is answered by the signatures of its quorum and nothing else.\n\
+         A statement lands within the max delay, {} DAA ({}), of its time; the tolerance is {} % (how far a stated price may sit from the committee's).\n\
+         The maintenance margin is {} %; the liquidation fee is {} % of the notional (at least {} KAS), the liquidator's.\n\
+         Of the earlier families alone (`kpf legacy`): a position's term of {} DAA ({}), closed at its entry {} DAA ({}) after a term nobody renewed, a liquidation cured within {} DAA ({}), and a fallback close after {} DAA ({}) of the committee's silence.\n\
+         What a quorum that lies can take is every position of the market whose other side is its accomplice: check the committee (`committee show`).\n",
         to_hex(&m.committee_id),
         p.late_daa,
         secs(p.late_daa),
         p.g_bps as f64 / 100.0,
         p.mmr_bps as f64 / 100.0,
-        p.grace_daa,
-        secs(p.grace_daa),
         p.liq_fee_bps as f64 / 100.0,
         fmt_kas(p.keeper_fee_min as i128),
         p.term,
         secs(p.term),
         p.idle_daa,
         secs(p.idle_daa),
+        p.grace_daa,
+        secs(p.grace_daa),
         p.quiet_daa,
         secs(p.quiet_daa)
     )
@@ -1096,7 +1098,7 @@ fn spread_or_refuse(m: &CMarket, r: &CommitteeParams) -> R<()> {
         return Ok(());
     }
     Err(format!(
-        "REFUSED: the committee's spread is {} % and the market's tolerance g {} %: g must be at least {} times the spread (a claimant chooses the price within the spread, and g is what that may cost a party); no epoch table of this committee prices this market",
+        "REFUSED: the committee's spread is {} % and the market's tolerance {} %: the tolerance must be at least {} times the spread (a stater chooses the price within the spread, and the tolerance is what that may cost a side); no epoch table of this committee prices this market",
         r.spread_bps as f64 / 100.0,
         m.p.g_bps as f64 / 100.0,
         SPREAD_MARGIN
@@ -1108,33 +1110,33 @@ fn market_warnings(m: &CMarket, r: &CommitteeParams) -> Vec<String> {
     let p = &m.p;
     let mut w = vec![];
     if p.quiet_daa * 4 >= p.term {
-        w.push(format!("quietDaa ({}) is a quarter of the term or more: renewals alone can keep every party entry out", p.quiet_daa));
+        w.push(format!("the fallback period (--fallback-daa, {}) is a quarter of the term or more: in the earlier families renewals alone keep every entry out", p.quiet_daa));
     }
     if p.mmr_bps <= p.g_bps {
-        w.push(format!("the maintenance margin ({} %) is not above g ({} %): a side can be bankrupt before it can be liquidated", p.mmr_bps as f64 / 100.0, p.g_bps as f64 / 100.0));
+        w.push(format!("the maintenance margin ({} %) is not above the tolerance ({} %): a side can be bankrupt before it can be liquidated", p.mmr_bps as f64 / 100.0, p.g_bps as f64 / 100.0));
     }
     if p.late_daa > r.exit {
-        w.push(format!("lateDaa ({}) is longer than the committee's exit time ({}): a member's stake is released while its signed prices can still settle claims", p.late_daa, r.exit));
+        w.push(format!("the max delay ({}) is longer than the committee's unbonding time ({}): a member's stake is released while its signed prices can still answer statements", p.late_daa, r.exit));
     }
     if p.keeper_fee_min > p.carrier {
-        w.push("the proposer's least fee is above the carrier: liquidating in the smallest parts pays more than the fee rate".into());
+        w.push("the liquidation fee's least is above the carrier: liquidating in the smallest parts pays more than the fee's rate".into());
     }
     if p.idle_daa == 0 {
-        w.push("idleDaa is 0: a pair is settled at its entry the moment its lease ends".into());
+        w.push("--idle-daa is 0: in the earlier families a position closes at its entry the moment its term ends".into());
     }
     if p.late_daa < 30 {
-        w.push(format!("lateDaa is {} ({}): a claim must be signed, built and accepted within that of its time", p.late_daa, secs(p.late_daa)));
+        w.push(format!("the max delay is {} ({}): a statement must be signed, built and accepted within that of its time", p.late_daa, secs(p.late_daa)));
     }
     // (Review T31-14: statements are of the members' grid, a multiple of 100 DAA, and an acceptance takes thirty to
     // fifty.)
     if (30..100).contains(&p.late_daa) {
-        w.push(format!("lateDaa is {} ({}): a statement is of a time of the members' grid (a multiple of 100 DAA) and is accepted thirty to fifty DAA after it is sent: below 100 it seldom lands in time", p.late_daa, secs(p.late_daa)));
+        w.push(format!("the max delay is {} ({}): a statement is of a time of the members' grid (a multiple of 100 DAA) and is accepted thirty to fifty DAA after it is sent: below 100 it seldom lands in time", p.late_daa, secs(p.late_daa)));
     }
     if p.late_daa > 600 {
-        w.push(format!("lateDaa is {} ({}): a claimant chooses among every signed price of that long", p.late_daa, secs(p.late_daa)));
+        w.push(format!("the max delay is {} ({}): a stater chooses among every signed price of that long", p.late_daa, secs(p.late_daa)));
     }
     if p.grace_daa == 0 {
-        w.push("graceDaa is 0: a liquidation is final in the block after it lands; the loser cannot cure".into());
+        w.push("--grace-daa is 0: in the earlier families a liquidation is final in the block after it lands; the liquidated side cannot cure".into());
     }
     if r.spread_bps == 0 {
         w.push("the committee's spread is 0: a price needs a quorum to have signed the very same number".into());

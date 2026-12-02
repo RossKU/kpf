@@ -108,7 +108,7 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   twice). `position merge --net` is the former `acct-gather` (merges, each followed by netting); without it, the
   former `acct-join`. `bid hit` with `--offer` is the former `hit`, without it `bid-fill`. `member forfeit --exit` is
   the former `exit-forfeit`. `key sign` signs every form's partial transaction (it was `cosign` and `two-cosign`).
-- **Job names of `executor run --jobs`**: `apply, void, lapse, dismiss, notes, expire` (a keeper's; `--jobs keep`; over bilateral positions `keep` is `apply` alone, and `void`, `lapse` and `dismiss` are refused),
+- **Job names of `executor run --jobs`**: `apply, void, lapse, dismiss, notes, expire` (a keeper's; `--jobs keep`; over bilateral positions the one pass of `--statement FILE` takes `keep` as `apply` alone, and the watch's loop, `executor run --dir DIR --keys K | --watch-for K`, takes `keep`, `watch`, `liquidate`, `merge`, `net` and `offers`, its `keep` being apply, void, lapse and dismiss: `DESIGN-STEP3-OFFERED.md` 3 and "As built, part B"),
   `dispute, answer` (a watcher's; `--jobs watch`), `liquidate`, `match`, and `take` (KOB's sense: taking an offer).
   `take` and `offer sweep` are the reserve's holder's own tool with its own key, not an Executor's act; moving them
   out of the loop changes behaviour and is left for a later change.
@@ -122,6 +122,13 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   of an option, `--end` of an order), `--offer-coins` (`--note-coins`), `--withdraw-surplus` / `--withdraw-script`,
   `--merge-script`, `--match-min`, `--jobs` (`--do`), and on `market create` `--max-delay`, `--tolerance-bps`,
   `--liquidation-fee-bps`, `--fallback-daa`; on `committee create` `--unbonding-daa`.
+- **Flags of step 3, part B** (`DESIGN-STEP3-OFFERED.md`, "As built, part B"): `--fee-max` (the most network fee one
+  transaction bound to a time pays; beside `--fee-rate`, as KOB's `--fee-max-tx-kas`); of the watch's loop
+  `--watch-for` (a delegate's: the participant's public keys, none of its keys), `--margin-bps` (beyond the tolerance),
+  `--coins`, `--reoffer`, `--resume`, `--loop` (its round's seconds), `--rounds`, `--scripts`, `--begin-from`; and
+  `--judge-stake` (a judge's stake file, for the committee's line). A **delegate** is an Executor given a
+  participant's public keys and folder and no key of its; its watch disputes and answers and never liquidates, offers
+  or sets off.
 - **Batch 2, with the next library** (`NAMING-AUDIT.md` 10): every current script's file, contract and entries
   (`KpfTChange` is `KpfStmtState`, `KpfTCStep` is `KpfResCallClose` and its `step` is `close`, `KpfSlot` is
   `KpfObject`, `KpfNote` is `KpfPriceNote`; the table is 10.1), a few of the scripts' parameters (`claimer`,

@@ -36,6 +36,7 @@ use kpf_protocol::bilateral::{both_paid, past_expiry, By, Bilateral, BilateralOb
 use kpf_protocol::bilateral_build as tb;
 use serde_json::Value;
 
+use crate::fees::{sign_bound, Bound};
 use crate::reserve_cmds::{fresh_coin_at, LATE_COIN};
 use crate::args::{fmt_kas, parse_amount, Args};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
@@ -51,13 +52,19 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
     network is refused. A bilateral position ends by both signatures, by a close of one side alone or by a
     liquidation by the other side; a side states nothing again for twice the statement life (its side cooldown,
     written when it states).
+  A transaction bound to a time (a statement, a dispute, an answer, a void, a lapse, a dismiss; the loop's too) asks
+    the node its fee estimate and pays the cheapest rate estimated to land within half the time it has, of the mass
+    a block counts; --fee-rate N pays N instead; a fee above --fee-max KAS (1 KAS where it is not said) is refused
+    unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
+    counts at --fee-rate (the relay floor of 100 where it is not said).
   library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   a library of the default
                    build's 75 scripts and the fourteen (89; 9 KAS a copy unless --carrier), and a bilateral registry of
                    it, anchors of tag 28 (with --lib: a registry of that library alone)
   order place      --market M.json --direction long|short --units N --price KAS --margin KAS [--counter-margin-bps N]
                    [--margin-cap-bps N] [--tip KAS] [--min-fill N] [--expiry DAA | --days N] [--dispute-period 600]
                    [--bond-bps 1000] [--small] [--market-only] [--apart]
-                   --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE)   an order for a bilateral
+                   --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE) [--committee FILE [--dir DIR]
+                   [--judge-stake FILE]] [--force]   an order for a bilateral
                    position, in the funder's name. MARKED by default (direction 11 or 12): its position may be merged
                    with every position of this key and the counterparty's, in every market whose orders were marked
                    too; --market-only (direction 1 or 2) in this market alone; --apart places it from a key of its
@@ -66,6 +73,11 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
                    or the node's). The most the position can pay its owner is the other side's margin, at least the
                    counter margin the order asks (--counter-margin-bps; 0 asks the maintenance margin).
                    --margin-cap-bps: the most counter margin its owner is held to (0: the maintenance margin).
+                   Before it is signed (docs/DESIGN-STEP3-OFFERED.md 4): with --committee the fewest of its members
+                   that make a quorum, their stake, its judge's aged stake (of the --judge-stake files), its answer
+                   time and what stands under it (in --dir), refused below the line unless --force; a dispute period
+                   below what the measured loop supports (600 DAA, six max delays, one and a half of the larger of D
+                   and C) or a max delay below 50 DAA refused unless --force; the warnings of 4.3
                    ONLY `order cancel` protects an order whose price is stale or whose expiry is past: until
                    somebody refunds it, it is matched at whatever price within both limits its sender picks
   order match      (--long FILE --short FILE | --dir DIR) [--units N] [--price KAS] [--past-expiry] [--small]
@@ -114,6 +126,20 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
                    over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers]
+                   --feed-log MARKET=FILE [...] --bond-max KAS [--coins N] [--margin-bps 16] [--reoffer]
+                   [--resume FILE] [--loop 2] [--rounds N] [--begin-from DIR] [--scripts DIR]
+                   [--anchor FILE | --registry REGISTRY-tx.json]   the watch's loop over the keys' positions in DIR
+                   (docs/DESIGN-STEP3-OFFERED.md 3); it never exits. A round: the other side's wrong statements
+                   disputed, each on its own coin, an end or a row answered chained on its dispute; a shield answered
+                   and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
+                   counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
+                   liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); and
+                   the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
+                   beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
+                   no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
+                   liquidates, offers or sets off. With --node it reads the chain each round; without, the folder
+                   alone, one round unless --rounds
   position merge   --position FILE --with FILE [--alone | --both [--partial FILE]]   anyone: two positions of the
                    same two keys (one market, or both marked) made one at the first's place, legs side by side,
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
@@ -129,14 +155,16 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
                    a hand-over signs last and lands it
   offer place      --position FILE --price KAS [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS]
                    (--anchor FILE --registry REGISTRY-tx.json | --registry REGISTRY-tx.json --node URL) [--dir DIR]
-                   [--small] [--force]   your side offered by a note beside the position, which it does not spend:
+                   [--committee FILE [--judge-stake FILE]] [--small] [--force]   your side offered by a note beside the
+                   position, which it does not spend (a note of your side that stands in --dir is cancelled first):
                    whoever pays it takes the side by its own signature, the side that stays not asked. You are paid the
                    price, the margin added to your side after the offer and the note's coins less the gift (--gift:
                    what the taker keeps of them). Expiry one hour unless said (soft: taken until somebody refunds it).
                    Refused before your side's cooldown, of a broken position, and (unless --force) with a max delay
                    below 50 DAA or, in --dir, a resting order of your key or positions that merge first
-  offer take       --offer FILE --position FILE [--delta KAS] --committee FILE [--dir DIR] (--price KAS | --feed-log
-                   FILE) [--force]   the funder takes the side and adds --delta to its margin; it alone signs.
+  offer take       --offer FILE --position FILE [--delta KAS] --committee FILE [--dir DIR] [--judge-stake FILE]
+                   (--price KAS | --feed-log FILE) [--force]   the funder takes the side and adds --delta to its
+                   margin; it alone signs. What stands under a committee counts the --delta (review T34-4).
                    Refused with no way to force it: a broken position, a max delay below 50 DAA, a committee of a leg
                    not given or below the line (what stands under it in --dir passes half the least stake of a
                    quorum). Refused unless --force: the side with its delta below its maintenance and the tolerance at
@@ -155,7 +183,7 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
 pub const AGAIN: [&str; 17] = ["order place", "order match", "order cancel", "order refund", "position deposit", "position withdraw", "position close", "position liquidate", "statement dispute", "statement answer", "statement apply", "statement void", "statement lapse", "statement dismiss", "position merge", "leg net", "offer refund"];
 
 /// The least the tool writes under an id (docs 15.21), unless `--small`.
-const TOOL_MIN: i64 = 500_000_000;
+pub(crate) const TOOL_MIN: i64 = 500_000_000;
 
 /// The options of a command, and its network: testnet-10 alone where a node is named or a transaction sent (the
 /// paper's section 11). No file is written partly signed but a hand-over's: both keys are given here.
@@ -193,7 +221,7 @@ fn lib_of(a: &Args) -> R<[u8; 32]> {
 }
 
 /// The copy of `name` in the library `lib`: the file `--script`, or a copy found at the node.
-fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
+pub(crate) fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
     let code = tb::code_of(name).map_err(e)?.to_vec();
     let Some(path) = a.get("script") else {
         let f = found(node, net, code, lib, &format!("copy of the script {name}"), "script")?;
@@ -211,17 +239,17 @@ fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Ne
 }
 
 /// A bilateral object read from its file.
-struct Loaded {
-    f: ObjFile,
-    lib: [u8; 32],
-    obj: BilateralObj,
-    v: Value,
+pub(crate) struct Loaded {
+    pub(crate) f: ObjFile,
+    pub(crate) lib: [u8; 32],
+    pub(crate) obj: BilateralObj,
+    pub(crate) v: Value,
 }
 
 /// The object of the file at `path`, its UTXO's facts from the node where one is named: held to the script its
 /// output pays to, and to the least its state says (no script ties an object's value to its state: one that holds
 /// less pays whoever claims first, up to what it holds).
-fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
+pub(crate) fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of a bilateral object"));
@@ -244,7 +272,7 @@ fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
     Ok(Loaded { f, lib, obj, v })
 }
 
-fn live<T>(l: &Loaded, s: T) -> OLive<T> {
+pub(crate) fn live<T>(l: &Loaded, s: T) -> OLive<T> {
     OLive { s, value: l.f.amount, id: (l.f.covenant_id != Hash::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
 }
 
@@ -292,7 +320,7 @@ fn position_to_close(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Bilater
 }
 
 /// What a transaction made that a later command takes as a file.
-enum Made2 {
+pub(crate) enum Made2 {
     /// A bilateral object at an output (an order with its terms).
     Obj(usize, BilateralObj, Option<BilateralTerms>),
     /// The copy of a script, gone on.
@@ -300,7 +328,7 @@ enum Made2 {
 }
 
 /// The files of what `tx` made, in `dir`.
-fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Network, dir: &Path) -> R<()> {
+pub(crate) fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Network, dir: &Path) -> R<()> {
     let tag: String = tx.id().to_string().chars().take(8).collect();
     for m in made {
         let (i, name, v) = match m {
@@ -333,7 +361,7 @@ fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Networ
 /// Verifies, prints, saves and (with `--submit`) sends the signed transaction, then writes the files of what it
 /// made: under `dry-run/` unless the node accepted it, as the position family's commands do. Nothing is written of a
 /// transaction the engine refuses.
-fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made2]) -> R<()> {
+pub(crate) fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made2]) -> R<()> {
     if !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok() {
         return finish_signed(a, title, sg, net, node, false);
     }
@@ -356,7 +384,9 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         (lib_of(a)?, fu)
     } else {
         let value = if a.has("carrier") { price(a, "carrier")? as u64 } else { tb::bilateral_lib_copy_least(1) };
-        let (g, lib) = tb::bilateral_lib_genesis(1, value, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let (mut g, lib) = tb::bilateral_lib_genesis(1, value, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        // (Of the mass a block counts: docs/LIVE-35.md, its third note.)
+        crate::fees::on_block_mass(&mut g);
         tb::bilateral_lib_check(&g.tx).map_err(e)?;
         let ch = &g.tx.outputs[0];
         if ch.covenant.is_some() || ch.script_public_key != kpf_protocol::tx::p2pk_spk(&fk) {
@@ -371,7 +401,8 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         // with the genesis' file makes the registry alone.)
         (lib, vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: gs.tx.id(), index: 0 }, amount: gs.tx.outputs[0].value, daa: 0, key: fk }])
     };
-    let (r, rid) = tb::bilateral_registry_genesis(&lib, anchors, ANCHOR_VALUE_MIN, Payer { funds: &funds, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (mut r, rid) = tb::bilateral_registry_genesis(&lib, anchors, ANCHOR_VALUE_MIN, Payer { funds: &funds, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    crate::fees::on_block_mass(&mut r);
     let made: Vec<Made2> = tb::bilateral_registry_anchors(&r.tx, &lib, 0).iter().map(|x| Made2::Obj(x.op.index as usize, BilateralObj::Anchor, None)).collect();
     let rs = r.sign(&keys).map_err(e)?;
     sent(a, "library create --form bilateral: a bilateral registry of the library", &rs, net, &mut node, &lib, &made)?;
@@ -381,11 +412,33 @@ pub fn lib_cmd(a: &Args) -> R<()> {
 
 /// `order place`: a bilateral order in the funder's name, through an anchor of the registry.
 pub fn place_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart"])?;
+    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force"])?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
     tpl.tool_check().map_err(e)?;
+    // (What the tool shows before a signature: docs/DESIGN-STEP3-OFFERED.md 4.1 to 4.3.)
+    period_held(a, tpl.t.late_daa, tpl.dispute_period, "the terms")?;
+    if a.has("committee") {
+        let given = committees_given(a, &mut node, net)?;
+        let c = given.iter().find(|(g, _)| *g == committee).map(|(_, c)| c.clone()).ok_or_else(|| format!("--committee is not the committee {} the market names", &to_hex(&committee)[..16]))?;
+        let under: i128 = match a.get("dir") {
+            Some(dir) => loaded_in(dir, &mut node, net)?.iter().filter_map(|(_, l)| if let BilateralObj::Position(y) = &l.obj { Some(y) } else { None }).filter(|y| y.legs.iter().any(|g| g.committee == committee)).map(|y| y.pot() as i128).sum(),
+            None => 0,
+        };
+        // (The order's margin, and as much again of whoever fills it: the position it makes.)
+        let mine = 2 * price(a, "margin")? as i128;
+        match line_of(a, &committee, &c, under + mine, &[(market, price_max)], false, &mut node, net)? {
+            Ok(text) => println!("{text}"),
+            Err(why) if a.has("force") => println!("WARNING: {why} (--force)"),
+            Err(why) => return Err(format!("REFUSED: {why}. --force places it all the same")),
+        }
+    } else {
+        println!("NOTE: the committee is not checked: --committee FILE shows the fewest of its members that make a quorum and its stake against what stands under it (docs/DESIGN-STEP3-OFFERED.md 4.1). {QUORUM_LIES}");
+    }
+    for w in warnings_43(tpl.t.late_daa, tpl.dispute_period, &[1, 2, 3, 4, 5, 6], None) {
+        println!("{w}");
+    }
     let side_way = match a.need("direction")? {
         "long" => LONG,
         "short" => SHORT,
@@ -735,7 +788,7 @@ fn price_of(a: &Args) -> R<i64> {
 
 /// The statement of the file at `path`: what it binds, the statement and its words, and the disputed point if any.
 #[allow(clippy::type_complexity)]
-fn stated_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, Bilateral, Statement, Vec<u8>, Option<Pointed>)> {
+pub(crate) fn stated_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, Bilateral, Statement, Vec<u8>, Option<Pointed>)> {
     let l = load(path, node, net)?;
     match l.obj.clone() {
         BilateralObj::Statement { on, st, said } => Ok((l, on, st, said, None)),
@@ -744,7 +797,7 @@ fn stated_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, Bilateral, St
     }
 }
 
-fn side_word(side: i64) -> &'static str {
+pub(crate) fn side_word(side: i64) -> &'static str {
     if side == SIDE_A {
         "A"
     } else {
@@ -752,7 +805,7 @@ fn side_word(side: i64) -> &'static str {
     }
 }
 
-fn kind_word(kind: i64) -> &'static str {
+pub(crate) fn kind_word(kind: i64) -> &'static str {
     match kind {
         KIND_POSITION_WITHDRAW => "a withdrawal (kind 2)",
         KIND_POSITION_LIQUIDATE => "a liquidation (kind 3)",
@@ -833,7 +886,8 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     if kind == KIND_POSITION_WITHDRAW || x.legs.len() > 1 {
         println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
     }
-    let sg = b.sign(&keys).map_err(e)?;
+    // (Bound to its time: it lands within the max delay of t0, or it is void and half its bond burned. LIVE-35, 1.)
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(t0 + x.t.late_daa))?;
     let title = match kind {
         KIND_POSITION_WITHDRAW => "position withdraw",
         KIND_POSITION_LIQUIDATE => "position liquidate",
@@ -887,12 +941,13 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.dispute_period);
-    let sg = b.sign(&keys).map_err(e)?;
+    // (Bound to the last time to dispute: a dispute after it is dismissed.)
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
 /// How a row of a trace on `x` is opened: the chain before it and the leg (`None`: a chain of none of its legs).
-fn opening_bilateral(x: &Bilateral, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
+pub(crate) fn opening_bilateral(x: &Bilateral, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
     let mut prev = [0u8; 32];
     for l in &x.legs {
         let next = blake2b(&[&prev[..], &leg_bytes(l)].concat());
@@ -948,7 +1003,8 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         println!("answered: the point {at} is WRONG: the position again (its stater's cooldown written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         BilateralObj::Position(on)
     };
-    let sg = b.sign(&keys).map_err(e)?;
+    // (A dispute period after the dispute landed, a lapse may come first.)
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + st.dispute_period))?;
     let mut m = vec![Made2::Obj(0, made, None), Made2::Script(1, name)];
     if cited {
         m.push(Made2::Script(2, "KpfPriceCite"));
@@ -1005,7 +1061,8 @@ pub fn void_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     let b = tb::bilateral_void(&l.lib, &obj, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("ended as void: the position again, its stater's cooldown written; half of the bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
-    let sg = b.sign(&keys).map_err(e)?;
+    // (Until the last time to dispute, a dispute may come first.)
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(st.last_dispute()))?;
     sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(on), None), Made2::Script(1, "KpfStmtVoid")])
 }
 
@@ -1021,6 +1078,9 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    // (A dismiss races an answer, which no script holds to a time, until a lapse could take the dispute; a lapse races
+    // the stater's answer from the moment it may be sent.)
+    let bound = if dismiss { Bound::Before(obj.daa as i64 + st.dispute_period) } else { Bound::Race };
     let (b, made, title) = if dismiss {
         let b = tb::bilateral_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
         println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
@@ -1030,7 +1090,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
         println!("lapsed: nobody answered; the position again, its stater's cooldown written, and both bonds back (the committee's limit: docs/DESIGN-BILATERAL-STEP2.md 8)");
         (b, BilateralObj::Position(on), "statement lapse")
     };
-    let sg = b.sign(&keys).map_err(e)?;
+    let sg = sign_bound(a, &mut node, b, &keys, bound)?;
     sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
@@ -1246,8 +1306,12 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "withdraw-surplus", "withdraw-script"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor"])?;
     let mut node = connect(a)?;
+    // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
+    if a.has("dir") && crate::bwatch::is_loop(a) {
+        return crate::bwatch::loop_cmd(a, net, &mut node);
+    }
     if a.has("dir") {
         return watch_dir(a, net, &mut node);
     }
@@ -1430,9 +1494,15 @@ fn two_positions(a: &Args, node: &mut N, net: Network) -> R<[(Loaded, Bilateral)
     Ok([x1, x2])
 }
 
+/// A position's legs in a line; of a position of several markets, each leg's market by a short id (docs/LIVE-35.md, its
+/// sixth note).
 fn legs_line(x: &Bilateral) -> String {
-    x.legs.iter().map(|l| format!("{} {} at {} KAS", if l.dir == LONG { "A long" } else { "A short" }, fmt_kas(l.size as i128 * 100_000_000 / l.scale.max(1) as i128), fmt_kas(l.entry as i128))).collect::<Vec<_>>().join("; ")
+    let several = x.legs.iter().any(|l| l.market != x.legs[0].market);
+    x.legs.iter().map(|l| format!("{} {} at {} KAS{}", if l.dir == LONG { "A long" } else { "A short" }, fmt_kas(l.size as i128 * 100_000_000 / l.scale.max(1) as i128), fmt_kas(l.entry as i128), if several { format!(" (market {})", &to_hex(&l.market)[..16]) } else { String::new() })).collect::<Vec<_>>().join("; ")
 }
+
+/// The start of the refusals of `reserve_cmds::tick_pick` and `grid_tick_pick` where the feed's last reading is old.
+const FEED_OLD: &str = "REFUSED: the feed's last reading";
 
 /// A bilateral transaction, sent as it is (both keys here, or nobody's), or written partly signed for the other key
 /// (`--partial FILE`: `key sign` lands it), as `position hand-over` does.
@@ -1547,17 +1617,29 @@ pub fn net_cmd(a: &Args) -> R<()> {
     }
     let (la, lb) = (x.legs[ia], x.legs[ib]);
     // The withdrawal's time and price, held as `position withdraw` holds them, before anything is sent.
+    // (A netting needs no price, and an old reading of the feed refuses only the withdrawal: docs/LIVE-35.md, its fifth
+    // note.)
     let take_at = if a.has("withdraw-surplus") && la.dir != lb.dir {
-        let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
-        let feed = if !a.has("feed-log") {
-            None
-        } else if a.has("t0") {
-            Some(crate::reserve_cmds::tick_pick(a)?.1)
-        } else {
-            Some(crate::reserve_cmds::grid_tick_pick(a, &mut node, x.t.late_daa)?.1)
+        let mut at = || -> R<(i64, i64)> {
+            let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
+            let feed = if !a.has("feed-log") {
+                None
+            } else if a.has("t0") {
+                Some(crate::reserve_cmds::tick_pick(a)?.1)
+            } else {
+                Some(crate::reserve_cmds::grid_tick_pick(a, &mut node, x.t.late_daa)?.1)
+            };
+            price_checked(a, p, x.t.g_bps, feed, None)?;
+            Ok((t0, p))
         };
-        price_checked(a, p, x.t.g_bps, feed, None)?;
-        Some((t0, p))
+        match at() {
+            Ok(v) => Some(v),
+            Err(m) if m.contains(FEED_OLD) => {
+                println!("--withdraw-surplus: {m}. The netting needs no price and goes on; the surplus is not withdrawn in this pass (`position withdraw` once the feed reads again)");
+                None
+            }
+            Err(m) => return Err(m),
+        }
     } else {
         None
     };
@@ -1585,11 +1667,22 @@ pub fn net_cmd(a: &Args) -> R<()> {
             states.push(BilateralObj::Position(y.clone()));
             if la.dir != lb.dir {
                 println!("NOTE: the netting scaled both counter margins down (R7): until a winner's surplus is out, a false close stakes as little as {} KAS (by A) or {} KAS (by B) against the whole pot of {} KAS (review T32-5). The tool offers each side's surplus{}", fmt_kas(y.bond_of(SIDE_A) as i128), fmt_kas(y.bond_of(SIDE_B) as i128), fmt_kas(y.pot() as i128), if a.has("withdraw-surplus") { ", and withdraws the funder's side's in this pass" } else { "; --withdraw-surplus withdraws the funder's side's in this pass" });
-                if a.has("price") || a.has("feed-log") {
-                    let p = match take_at {
-                        Some((_, p)) => p,
-                        None => price_of(a)?,
-                    };
+                let shown = match take_at {
+                    Some((_, p)) => Some(p),
+                    None if a.has("price") || a.has("feed-log") => match price_of(a) {
+                        Ok(p) => Some(p),
+                        Err(m) if m.contains(FEED_OLD) => {
+                            println!("  ({m}: what each side may withdraw is not shown; the netting needs no price)");
+                            None
+                        }
+                        Err(m) => return Err(m),
+                    },
+                    None => {
+                        println!("  (give --price KAS or --feed-log FILE to see what each side may withdraw)");
+                        None
+                    }
+                };
+                if let Some(p) = shown {
                     let prices = market_prices(a, y, p)?;
                     for side in [SIDE_A, SIDE_B] {
                         let max = y.take_max(side, &prices);
@@ -1604,8 +1697,6 @@ pub fn net_cmd(a: &Args) -> R<()> {
                     if take_at.is_some() && take.is_none() {
                         println!("  --withdraw-surplus: the funder's side has no surplus of 0.1 KAS or more at this price, or the funder is neither side: nothing is withdrawn");
                     }
-                } else {
-                    println!("  (give --price KAS or --feed-log FILE to see what each side may withdraw)");
                 }
             }
         }
@@ -1653,7 +1744,7 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
     println!("--withdraw-surplus: side {} withdraws {} KAS from the position the netting left, in this pass, funded by the net's change", side_word(side), fmt_kas(amount as i128));
     let on = y.bound(KIND_POSITION_WITHDRAW, side, t0);
     show_stated(&on, &st, &tk, None);
-    let sg2 = b.sign(keys).map_err(e)?;
+    let sg2 = sign_bound(a, node, b, keys, Bound::Land(t0 + y.t.late_daa))?;
     sent(a, "position withdraw", &sg2, net, node, lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])
 }
 
@@ -1662,7 +1753,7 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
 /// other side stated: review T32-2), is merged, else a pair of legs of one market is netted (opposite ones first),
 /// the same way. One transaction a pass, and after a netting the withdrawal of `--withdraw-surplus`; the rest waits for the next
 /// pass (two max delays after what it changed landed: the position cooldown).
-fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
+pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = a.need("dir")?;
     let wants: Vec<&str> = a.get("jobs").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
     if let Some(bad) = wants.iter().find(|w| !["merge", "net"].contains(w)) {
@@ -1686,9 +1777,13 @@ fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     }
     println!("{} bilateral positions of your keys in {dir}", found.len());
     let lives: Vec<OLive<Bilateral>> = found.iter().map(|(_, x)| x.clone()).collect();
+    // (A delegate holds no key of the participant's: it merges and nets by nobody's signature alone, and never sets off
+    // two legs of opposite directions, which leaves a surplus only the participant's key withdraws: docs/DESIGN-STEP3-
+    // OFFERED.md 3.2, 7; review T33's Q16.)
+    let delegate = a.has("watch-for");
     for k in &me {
         if wants.contains(&"merge") {
-            if let Some((i, j, by)) = tb::merges_of(&lives, k).first().copied() {
+            if let Some((i, j, by)) = tb::merges_of(&lives, k).into_iter().find(|(_, _, by)| !delegate || *by == By::Nobody) {
                 println!("merge: {} and {} (one counterparty, {})", found[i].0, found[j].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key"]);
                 next.command = "position merge".into();
@@ -1704,7 +1799,7 @@ fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
             }
         }
         if wants.contains(&"net") {
-            if let Some((idx, (ia, ib, _, by))) = lives.iter().enumerate().find_map(|(i, x)| tb::nets_of(x, k).map(|n| (i, n))) {
+            if let Some((idx, (ia, ib, _, by))) = lives.iter().enumerate().find_map(|(i, x)| tb::nets_of(x, k).filter(|(ia, ib, _, by)| !delegate || (*by == By::Nobody && x.s.legs[*ia].dir == x.s.legs[*ib].dir)).map(|n| (i, n))) {
                 println!("net: the legs {ia} and {ib} of {} ({})", found[idx].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "feed-log", "withdraw-surplus", "withdraw-script", "t0", "force"]);
                 next.command = "leg net".into();
@@ -1734,7 +1829,7 @@ fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
 
 /// The bilateral objects of the files of the folder `dir`, each with its file's path (a file of no bilateral object is
 /// left out).
-fn loaded_in(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, Loaded)>> {
+pub(crate) fn loaded_in(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, Loaded)>> {
     let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
     files.sort();
     Ok(files.into_iter().filter_map(|f| load(&f, node, net).ok().map(|l| (f, l))).collect())
@@ -1749,7 +1844,7 @@ fn offer_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, BilateralOffer
 
 /// Whether the file at `path` holds a broken position (review T32-7): one whose count of legs is not its chain's, which
 /// only a close by both loads.
-fn broken_at(path: &str) -> bool {
+pub(crate) fn broken_at(path: &str) -> bool {
     let Ok(v) = read_json(path) else { return false };
     let Some(b) = v.get("bilateral").and_then(Value::as_str).and_then(|h| from_hex(h).ok()) else { return false };
     BilateralObj::decode(&b).is_err() && BilateralObj::decode_to_close(&b).is_ok()
@@ -1774,11 +1869,13 @@ fn committees_given(a: &Args, node: &mut N, net: Network) -> R<Vec<([u8; 32], kp
 }
 
 /// The committee line of a bilateral position `x` (4.1, review T33's Q10): for each committee its legs name, what stands
-/// under it (the pots of `under`'s positions whose legs name it, `x`'s among them, and the reserve-backed gross of the
-/// folder `--dir` in the legs' markets at 6.92 %, valued at `prices`, one a leg) against half the least stake of a quorum
-/// (with weight equal to stake, the quorum's weight: `quorum_of(total)`). `Err`: why the offer is not taken and not
-/// ranked, with no way to force it; `Ok`: what was shown.
-fn committee_line(a: &Args, x: &Bilateral, under: &[Bilateral], prices: Option<&[i64]>, node: &mut N, net: Network) -> R<Result<Vec<String>, String>> {
+/// under it (the pots of `under`'s positions whose legs name it, `x`'s among them with `delta`, what a taker adds to it
+/// in the taking: review T34-4; and the reserve-backed gross of the folder `--dir` in the legs' markets at 6.92 %,
+/// valued at `prices`, one a leg) against half the least stake of a quorum (with weight equal to stake, the quorum's
+/// weight: `quorum_of(total)`). `Err`: why the offer is not taken and not ranked, with no way to force it; `Ok`: what
+/// was shown.
+#[allow(clippy::too_many_arguments)]
+fn committee_line(a: &Args, x: &Bilateral, under: &[Bilateral], prices: Option<&[i64]>, delta: i64, node: &mut N, net: Network) -> R<Result<Vec<String>, String>> {
     let given = committees_given(a, node, net)?;
     let mut ids: Vec<[u8; 32]> = vec![];
     for l in &x.legs {
@@ -1791,18 +1888,6 @@ fn committee_line(a: &Args, x: &Bilateral, under: &[Bilateral], prices: Option<&
         let Some((_, c)) = given.iter().find(|(g, _)| *g == id) else {
             return Ok(Err(format!("the committee {} that a leg names is not given (--committee FILE, its object's file): the line between its stake and what stands under it is not checked, and no offer under it is taken or ranked", to_hex(&id))));
         };
-        let total = c.total();
-        let least = c.p.quorum_of(total);
-        let fewest = {
-            let mut w: Vec<i64> = c.members.iter().filter(|m| m.taken()).map(|m| m.weight).collect();
-            w.sort_by_key(|v| std::cmp::Reverse(*v));
-            let mut sum = 0i64;
-            w.iter().take_while(|v| {
-                let before = sum;
-                sum += **v;
-                before < least
-            }).count()
-        };
         let mut pots: i128 = 0;
         let mut seen = vec![];
         for y in under.iter().chain(std::iter::once(x)) {
@@ -1811,20 +1896,139 @@ fn committee_line(a: &Args, x: &Bilateral, under: &[Bilateral], prices: Option<&
                 pots += y.pot() as i128;
             }
         }
+        // (The taking lands with the taker's delta in the pot: review T34-4.)
+        pots += delta.max(0) as i128;
         let markets: Vec<([u8; 32], i64)> = x.legs.iter().enumerate().filter(|(_, l)| l.committee == id).map(|(i, l)| (l.market, prices.and_then(|p| p.get(i).copied()).unwrap_or(l.price_max))).collect();
-        let gross = match a.get("dir") {
-            Some(dir) => crate::reserve_cmds::backed_gross_in(dir, &markets, node, net)?,
-            None => 0,
-        };
-        let backed = gross * 692 / 10_000;
-        let stands = pots + backed;
-        let text = format!("the committee {}: {} member(s) with {} KAS at stake; the fewest that make a quorum: {fewest}, with {} KAS at the least; under it: {} KAS of bilateral pots and the reserve-backed line {} KAS (6.92 % of {} KAS of legs{}){}", &to_hex(&id)[..16], c.members.iter().filter(|m| m.taken()).count(), fmt_kas(total as i128), fmt_kas(least as i128), fmt_kas(pots), fmt_kas(backed), fmt_kas(gross), if prices.is_some() { "" } else { ", valued at the markets' limits" }, if a.has("dir") { "" } else { "; no --dir: the folder of the registry is not counted" });
-        if stands * 2 > least as i128 {
-            return Ok(Err(format!("{text}: what stands under it passes half the least stake of a quorum ({} KAS). On a bilateral position a quorum that lies takes your margin wherever your counterparty is its accomplice, at any size; its stake is lost only after a charge is decided, thirteen hours at the least", fmt_kas(least as i128 / 2))));
+        match line_of(a, &id, c, pots, &markets, prices.is_some(), node, net)? {
+            Ok(text) => shown.push(text),
+            Err(why) => return Ok(Err(why)),
         }
-        shown.push(text);
     }
     Ok(Ok(shown))
+}
+
+/// The sentence of 4.1, said with every committee line.
+const QUORUM_LIES: &str = "on a bilateral position a quorum that lies takes your margin wherever your counterparty is its accomplice, at any size; its stake is lost only after a charge is decided, thirteen hours at the least";
+
+/// The line of one committee `c` (4.1): the fewest members that make a quorum and the least stake of one, its judge
+/// block's aged stake held by keys that are not members (of the stakes `--judge-stake FILE` names: a free stake stands
+/// at its owner's own address, and no list of them is kept), its measured answer time `C`, and what stands under it
+/// (`pots` of bilateral positions, and the reserve-backed gross of `--dir` in `markets` at 6.92 %) against half the least
+/// stake of a quorum. `Err`: what stands under it passes the line.
+#[allow(clippy::too_many_arguments)]
+fn line_of(a: &Args, id: &[u8; 32], c: &kpf_protocol::committee::Committee, pots: i128, markets: &[([u8; 32], i64)], priced: bool, node: &mut N, net: Network) -> R<Result<String, String>> {
+    let total = c.total();
+    let least = c.p.quorum_of(total);
+    let fewest = {
+        let mut w: Vec<i64> = c.members.iter().filter(|m| m.taken()).map(|m| m.weight).collect();
+        w.sort_by_key(|v| std::cmp::Reverse(*v));
+        let mut sum = 0i64;
+        w.iter().take_while(|v| {
+            let before = sum;
+            sum += **v;
+            before < least
+        }).count()
+    };
+    let gross = match a.get("dir") {
+        Some(dir) => crate::reserve_cmds::backed_gross_in(dir, markets, node, net)?,
+        None => 0,
+    };
+    let backed = gross * 692 / 10_000;
+    let stands = pots + backed;
+    let judge = &c.p.charge.judge;
+    let judged = if a.has("judge-stake") {
+        let now = if a.has("daa") || node.is_some() { Some(now(a, node)? as i64) } else { None };
+        let mut sum = 0i64;
+        for p in a.all("judge-stake") {
+            let s = crate::ocmds::stake_at(p, node, net)?;
+            let aged = now.is_some_and(|t| s.daa as i64 + judge.p.age <= t);
+            if s.s.m.id == judge.id && aged && !c.members.iter().any(|m| m.taken() && m.key == s.s.owner) {
+                sum += s.value as i64;
+            }
+        }
+        format!("{} KAS of the stakes given (aged {} DAA, held by keys that are not members)", fmt_kas(sum as i128), judge.p.age)
+    } else {
+        "not read: give --judge-stake FILE, each a stake of that judge (a free stake stands at its owner's own address, and no list of them is kept)".into()
+    };
+    let (_, cm, measured) = loop_measure(a);
+    let text = format!(
+        "the committee {}: {} member(s) with {} KAS at stake; the fewest that make a quorum: {fewest}, with {} KAS at the least; its judge block {}: a charge decided by stakes aged {} DAA, {judged}; its answer time C {:.0} s{}; under it: {} KAS of bilateral pots and the reserve-backed line {} KAS (6.92 % of {} KAS of legs{}){}. NOTE: {QUORUM_LIES}",
+        &to_hex(id)[..16],
+        c.members.iter().filter(|m| m.taken()).count(),
+        fmt_kas(total as i128),
+        fmt_kas(least as i128),
+        &to_hex(&judge.id)[..16],
+        judge.p.age,
+        cm,
+        if measured { " (measured by the loop of --dir)" } else { " (assumed: no answer of a price measured)" },
+        fmt_kas(pots),
+        fmt_kas(backed),
+        fmt_kas(gross),
+        if priced { "" } else { ", valued at the markets' limits" },
+        if a.has("dir") { "" } else { "; no --dir: the folder of the registry is not counted" }
+    );
+    if stands * 2 > least as i128 {
+        return Ok(Err(format!("{text}: what stands under it passes half the least stake of a quorum ({} KAS)", fmt_kas(least as i128 / 2))));
+    }
+    Ok(Ok(text))
+}
+
+/// The loop's latency (3.2) as the loop of the folder `--dir` measured it (`watch-state.json`): `D` (a statement's
+/// landing to its dispute's), `C` (a dispute's to its citation's: 40 s where none is measured, 4.2) and whether `C`
+/// was measured.
+fn loop_measure(a: &Args) -> (Option<f64>, f64, bool) {
+    let v = a.get("dir").and_then(|d| read_json(&Path::new(d).join("watch-state.json").display().to_string()).ok());
+    let most = |k: &str| v.as_ref().and_then(|v| v.get(k)).and_then(Value::as_array).and_then(|l| l.iter().rev().take(20).filter_map(Value::as_f64).reduce(f64::max));
+    let d = match (most("seen"), most("landed")) {
+        (None, None) => None,
+        (s, l) => Some(s.unwrap_or(0.0) + l.unwrap_or(0.0)),
+    };
+    match most("cited") {
+        Some(c) => (d, c, true),
+        None => (d, 40.0, false),
+    }
+}
+
+/// The least dispute period the measured loop supports (4.2): 600 DAA, six max delays, and one and a half of the
+/// larger of `D` and `C` (10 DAA a second).
+pub(crate) fn period_least(late: i64, d: Option<f64>, c: f64) -> i64 {
+    let by_loop = (1.5 * d.unwrap_or(0.0).max(c) * 10.0).ceil() as i64;
+    kpf_protocol::thin::DISPUTE_MIN.max(6 * late).max(by_loop)
+}
+
+/// 4.2: a dispute period below what the measured loop supports, or a max delay below 50 DAA, refused unless
+/// `--force`; the honest wait said.
+fn period_held(a: &Args, late: i64, period: i64, what: &str) -> R<()> {
+    let (d, c, measured) = loop_measure(a);
+    let least = period_least(late, d, c);
+    let life = 2 * (2 * period + late) + 1;
+    let kept = (life + kpf_protocol::thin::GRID - 1) / kpf_protocol::thin::GRID * kpf_protocol::thin::GRID;
+    println!("{what}: the dispute period {period} DAA, the max delay {late} DAA; the measured loop supports {least} DAA at the least (600; six max delays, {}; one and a half of the larger of D {} and C {:.0} s{}). The honest wait: a withdrawal lives about {} s (its max delay and its dispute period), then {kept} DAA (about {} s) before the side states again", 6 * late, d.map(|v| format!("{v:.0} s")).unwrap_or_else(|| "(not measured)".into()), c, if measured { "" } else { ", assumed" }, (late + period) / 10, kept / 10);
+    if late < OFFER_MAX_DELAY_MIN && !a.has("force") {
+        return Err(format!("REFUSED: the max delay is {late} DAA, below {OFFER_MAX_DELAY_MIN}: no statement lands in time (`KpfStmtVoid`), and additions respend the position every block. --force if you mean it"));
+    }
+    if period < least && !a.has("force") {
+        return Err(format!("REFUSED: the dispute period of {period} DAA is below what the measured loop supports, {least} DAA: a lie stands before a dispute or a citation lands. --force if you mean it"));
+    }
+    Ok(())
+}
+
+/// The warnings of the legs step's reviews (4.3), numbered as there, of the terms `late` and `period` (DAA).
+pub(crate) fn warnings_43(late: i64, period: i64, which: &[usize], next_end: Option<i64>) -> Vec<String> {
+    let life = 2 * (2 * period + late) + 1;
+    let kept = (life + kpf_protocol::thin::GRID - 1) / kpf_protocol::thin::GRID * kpf_protocol::thin::GRID;
+    let all = [
+        format!("after the counterparty's withdrawal your key alone merges that position only after the counterparty's cooldown ({life} DAA after its time); until then it may liquidate your hedge in another position (T32-2)"),
+        "after your own withdrawal your key alone never merges that position again (T32-8): where you will hedge it later, close it and open anew instead of withdrawing".to_string(),
+        format!("after your own statement you neither withdraw, liquidate nor hand over, by a note or by both, for {kept} DAA (about {} s; T32-6)", kept / 10),
+        format!("anyone respends your position once in two max delays by a merge or a net ({} DAA) and every half max delay by an addition ({} DAA): a statement, a hand-over or a taking lands between, or the tool signs it again", 2 * late, late / 2),
+        "after a set-off withdraw your surplus at once: until then a loser's false close stakes as little as 0.2 KAS against the whole pot (T32-5). A delegate cannot do it for you".to_string(),
+        "a position of two markets asks both committees at one grid time: the weaker holds statements on every leg (L6)".to_string(),
+        "a position whose count and chain disagree (T32-7) ends only by a close by both".to_string(),
+        format!("your counterparty can end your offer once every {kept} DAA for about 0.02 KAS{}; with --reoffer your loop places it again (takable about 70 % of the time); offline, it stays ended", next_end.map(|t| format!(", next from DAA {t}")).unwrap_or_default()),
+        format!("a side near its maintenance can be liquidated at a grid time up to a max delay ({late} DAA) before you take it: take it with --delta"),
+    ];
+    which.iter().filter_map(|n| all.get(n - 1).map(|w| format!("WARNING (4.3, {n}): {w}"))).collect()
 }
 
 /// The prices of the legs of `x` to judge a side's maintenance by (4.3, review T33's Q8): `--price` (a price a market),
@@ -1881,7 +2085,7 @@ fn show_offered(x: &Bilateral, o: &BilateralOffer, note_held: i64, net: Network)
 /// (one hour where none is said). The note is placed through an anchor of the position's registry and does not spend
 /// the position.
 pub fn offer_place_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "price", "to", "gift", "expiry", "days", "offer-coins", "anchor", "registry", "registry-unchecked", "script", "dir", "small", "force"])?;
+    let net = opts(a, &["position", "price", "to", "gift", "expiry", "days", "offer-coins", "anchor", "registry", "registry-unchecked", "script", "dir", "small", "force", "committee", "judge-stake"])?;
     let mut node = connect(a)?;
     let path = a.need("position")?;
     if broken_at(path) {
@@ -1935,18 +2139,74 @@ pub fn offer_place_cmd(a: &Args) -> R<()> {
         return Err("REFUSED: the anchor is not of the position's registry: the note would stand under another id, and no taking reads it".into());
     }
     let script = script_in(a, &l.lib, "KpfOfferPlaceBilateral", &mut node, net)?;
+    // (Review T34-2: a note of this side that stands in --dir is cancelled first, the placement chained on what the
+    // cancel leaves: a re-strike sets a note aside and a later withdrawal at the entries brings it back, at its price.)
+    let (fu, script) = match a.get("dir") {
+        Some(dir) => cancel_standing(a, net, &mut node, &l, &x, side, dir, &keys, fu, script)?,
+        None => {
+            println!("NOTE: no --dir: a note of this side placed before is not looked for. It stands (or stands aside, to be taken again at its price where the position comes back to the root it was of) until `offer cancel` or a refund ends it");
+            (fu, script)
+        }
+    };
     let b = tb::bilateral_offer_place(&l.lib, &anchor, &script, &o, value as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let other = 3 - side;
     println!("offered: side {} of the position for {} KAS, to {}; the taker keeps {} KAS of the note's {} KAS", side_word(side), fmt_kas(o.price as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, fmt_kas(gift as i128), fmt_kas(value as i128));
     println!("at the taking you are paid the price, the margin added to your side after this offer, and the note's coins less the gift: {} KAS now, at the least", fmt_kas((o.price as i128) + value as i128 - gift as i128));
     println!("expiry: DAA {expiry} (soft): from then anyone refunds the note, and until somebody does it is taken. `offer cancel` ends it now");
-    println!("the note outlives additions to either side and the other side's statements; your own statement, a withdrawal applied at a price off an entry, a merge, a net, a hand-over or a taking ends it");
+    println!("the note outlives additions to either side and the other side's statements. Your own statement, a merge, a net, a hand-over or a taking ends it. A withdrawal applied at a price off an entry SETS IT ASIDE, it does not end it: a later withdrawal at every entry's price brings the position back to the root the note is of, and the note is taken again at its price (review T34-2). A note set aside ends by `offer cancel` or a refund alone; placing another with --dir cancels it first");
     println!("WARNING: your counterparty can end this offer once every 2,700 DAA for about 0.02 KAS (an addition and a withdrawal of its own), next from DAA {}: place it again when it does; while your tool is offline it stays ended", x.time_of(other).unwrap_or(0).max(now));
     if t % 2 != 0 {
         println!("WARNING: your side's cooldown is odd (you stated on this position): its taker's key alone never merges or nets it, and it is shown so");
     }
+    for w in warnings_43(x.t.late_daa, x.dispute_period, &[1, 2, 3, 4, 5], None) {
+        println!("{w}");
+    }
+    if a.has("committee") {
+        match committee_line(a, &x, &[], None, 0, &mut node, net)? {
+            Ok(shown) => shown.iter().for_each(|s| println!("{s}")),
+            Err(why) => println!("WARNING: {why}: `offer take` refuses it, and `book` does not rank it"),
+        }
+    }
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "offer place", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Offer(o), None), Made2::Script(1, "KpfOfferPlaceBilateral"), Made2::Obj(2, BilateralObj::Anchor, None)])
+}
+
+/// Review T34-2: the notes of `side` of `x`, of the key that holds it, that stand in the folder `dir` (of `x` as it
+/// stands, or of no position the folder holds: set aside by a re-strike, or of a position gone) are cancelled, one
+/// transaction each, each chained on what the one before left: the funder's coins it paid back and the copy of
+/// `KpfOfferPlaceBilateral` it wrote. Returns the coins and the copy the next transaction goes on with. A cancel the
+/// script refuses (the note's key is not given) is said and left.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cancel_standing(a: &Args, net: Network, node: &mut N, l: &Loaded, x: &Bilateral, side: i64, dir: &str, keys: &kpf_protocol::tx::KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+    let objs = loaded_in(dir, node, net)?;
+    let key = x.key_of(side).ok_or("a side is a or b")?;
+    let positions: Vec<&Bilateral> = objs.iter().filter_map(|(_, o)| if let BilateralObj::Position(y) = &o.obj { Some(y) } else { None }).collect();
+    let standing: Vec<(&String, &Loaded, BilateralOffer)> = objs
+        .iter()
+        .filter_map(|(p, o)| if let BilateralObj::Offer(n) = &o.obj { Some((p, o, *n)) } else { None })
+        .filter(|(_, o, n)| n.key == key && n.side == side && o.lib == l.lib && o.f.covenant_id == l.f.covenant_id && (n.of_position(x) || !positions.iter().any(|y| n.of_position(y))))
+        .collect();
+    let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
+    let (mut fu, mut script) = (fu, script);
+    for (path, o, n) in standing {
+        if !keys.has(&n.key) {
+            println!("a note of this side stands ({path}), and its key is not given: it is not cancelled");
+            continue;
+        }
+        println!("a note of this side stands ({path}, for {} KAS{}): it is cancelled before another is placed (review T34-2)", fmt_kas(n.price as i128), if n.of_position(x) { "" } else { ", set aside: of no position of the folder" });
+        let b = tb::bilateral_offer_cancel(&l.lib, &live(o, n), &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let sg = b.sign(keys).map_err(e)?;
+        sent(a, "offer cancel", &sg, net, node, &l.lib, &[Made2::Script(1, "KpfOfferPlaceBilateral")])?;
+        let id = sg.tx.id();
+        let spk = kpf_protocol::tx::p2pk_spk(&fk);
+        fu = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect();
+        let c = &sg.tx.outputs[1];
+        script = OLive { s: "KpfOfferPlaceBilateral", value: c.value, id: c.covenant.map(|b| b.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 1 }, daa: 0 };
+        if fu.is_empty() {
+            return Err("the cancel left the funder no coin to place the note with: place it again".into());
+        }
+    }
+    Ok((fu, script))
 }
 
 /// `offer take` of a bilateral position (2.3, 4.3, 6.3): the funder, the newcomer, takes the side `--offer` offers of
@@ -1955,7 +2215,7 @@ pub fn offer_place_cmd(a: &Args) -> R<()> {
 /// given). Refused unless `--force`: a side that with its delta stands below its maintenance and the tolerance at the
 /// price given, or at any grid time of the feed's last max delay and its present.
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["offer", "position", "delta", "committee", "dir", "price", "script", "force"])?;
+    let net = opts(a, &["offer", "position", "delta", "committee", "dir", "price", "script", "force", "judge-stake"])?;
     let mut node = connect(a)?;
     let path = a.need("position")?;
     if broken_at(path) {
@@ -1978,7 +2238,7 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
         Some(dir) => loaded_in(dir, &mut node, net)?.into_iter().filter_map(|(_, l)| if let BilateralObj::Position(y) = l.obj { Some(y) } else { None }).collect(),
         None => vec![],
     };
-    match committee_line(a, &x, &under, sets.first().map(|s| s.1.as_slice()), &mut node, net)? {
+    match committee_line(a, &x, &under, sets.first().map(|s| s.1.as_slice()), delta, &mut node, net)? {
         Ok(shown) => shown.iter().for_each(|s| println!("{s}")),
         Err(why) => return Err(format!("REFUSED: {why}. No offer under it is taken, and --force does not take it")),
     }
@@ -2002,6 +2262,10 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
         println!("  its equity at {what}: {} KAS, against the price asked {} KAS (and the margin added since the offer, repaid coin for coin)", fmt_kas(equity as i128), fmt_kas(o.price as i128));
     }
     println!("your watch starts before you sign: a false close right after the taking takes your margin unless it is disputed within the dispute period ({} DAA)", x.dispute_period);
+    period_held(a, x.t.late_daa, x.dispute_period, "the position's terms")?;
+    for w in warnings_43(x.t.late_daa, x.dispute_period, &[1, 2, 3, 4, 5, 6, 7, 9], None) {
+        println!("{w}");
+    }
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let (b, next) = tb::bilateral_offer_take(&l.lib, &pos, &live(&ol, o), &script, fk, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let paid = kpf_protocol::bilateral::offer_paid_least(&x, &o, ol.f.amount as i64).unwrap_or(0);
@@ -2081,8 +2345,13 @@ pub fn book_cmd(a: &Args) -> R<()> {
                     aside.push(format!("an offered side for {} KAS: not listed, its max delay is {} DAA, below {OFFER_MAX_DELAY_MIN}", fmt_kas(o.price as i128), x.t.late_daa));
                     continue;
                 }
+                let (d, c, _) = loop_measure(a);
+                if x.dispute_period < period_least(x.t.late_daa, d, c) {
+                    aside.push(format!("an offered side for {} KAS: not ranked, its dispute period of {} DAA is below what the measured loop supports ({} DAA: 4.2)", fmt_kas(o.price as i128), x.dispute_period, period_least(x.t.late_daa, d, c)));
+                    continue;
+                }
                 let prices = given.map(|p| vec![p; x.legs.len()]);
-                if let Err(why) = committee_line(a, x, &under, prices.as_deref(), &mut node, net)? {
+                if let Err(why) = committee_line(a, x, &under, prices.as_deref(), 0, &mut node, net)? {
                     aside.push(format!("an offered side for {} KAS: NOT RANKED: {why}", fmt_kas(o.price as i128)));
                     continue;
                 }

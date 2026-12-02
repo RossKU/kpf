@@ -768,9 +768,11 @@ fn t34_after_the_taking() {
 /// `bilateral_merge`, `merges_of` and so the tool use; `net_coin_time` likewise) waits two max delays after each
 /// position landed all the same, so T32-9's "at once" (a hedge made one position before a liquidation of either lands)
 /// is not reached through the tool. The right behaviour: hold only a position that carries a position cooldown, as the
-/// model does (one condition in each of the two functions).
+/// model does (one condition in each of the two functions). Closed in part B (docs/DESIGN-STEP3-OFFERED.md, "As built,
+/// part B"): `merge_coin_time` holds only such a position; `net_coin_time` needs no change (a net shows two legs, which
+/// only a merge writes, and a merge writes a position cooldown).
 #[test]
-fn t34_5_defect_the_builder_holds_a_merge_the_script_takes() {
+fn t34_5_closed_the_builder_merges_what_the_script_takes() {
     let w = world();
     let x = w.ab(10, P10);
     let (b, next) = w.take(&w.at(&x, 420), &w.note(&offer_a(&x, KAS, 0), 5 * KAS, 421), &w.n, 0, 422, 6_200).expect("taken");
@@ -781,9 +783,14 @@ fn t34_5_defect_the_builder_holds_a_merge_the_script_takes() {
     let out = Bilateral::merge(&Shown { x: &tk.s, held: tk.value as i64, landed: tk.daa as i64 }, &Shown { x: &ly.s, held: ly.value as i64, landed: ly.daa as i64 }, 6_301, false).expect("the model merges it by nobody at once");
     let gn = tb::bilateral_merge_as(&w.lib, &tk, &ly, &w.script("KpfBiMerge"), &out, tk.value + ly.value, 3, false, w.payer(&w.f, &[fund_at(xk(&w.f), 424, 6_301)])).expect("built");
     ok("a taken position that carries no position cooldown is merged by nobody at once", &gn, &w.keys);
-    let held = tb::bilateral_merge(&w.lib, &tk, &ly, &w.script("KpfBiMerge"), false, w.payer(&w.f, &[fund_at(xk(&w.f), 425, 6_301)]));
-    assert!(held.is_err(), "T34-5: the builder finds no coin: it asks one two max delays after the taking landed");
-    assert_eq!(tb::merge_coin_time(&tk, &ly, By::Nobody), 6_500, "T34-5: 200 DAA the script does not ask");
+    // (Closed in part B: the builder holds only a position that carries a position cooldown, as the script does.)
+    let (built, _) = tb::bilateral_merge(&w.lib, &tk, &ly, &w.script("KpfBiMerge"), false, w.payer(&w.f, &[fund_at(xk(&w.f), 425, 6_301)])).expect("T34-5 closed: the builder takes the coin of 6,301");
+    ok("the builder's merge by nobody at once", &built, &w.keys);
+    assert_eq!(tb::merge_coin_time(&tk, &ly, By::Nobody), tb::merge_time(&tk.s, &ly.s), "T34-5 closed: no two max delays where neither position carries a position cooldown");
+    assert!(tb::merge_coin_time(&tk, &ly, By::Nobody) <= 6_301);
+    // A position that carries one is held as before: two max delays after it landed.
+    let held = OLive { s: Bilateral { cooldown: 6_300, ..tk.s.clone() }, ..tk.clone() };
+    assert_eq!(tb::merge_coin_time(&held, &ly, By::Nobody), (held.daa as i64 + 2 * held.s.t.late_daa).max(tb::merge_time(&held.s, &ly.s)));
 }
 
 // ============================================================================ 5. a broken position offered

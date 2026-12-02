@@ -173,6 +173,15 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve onl
    goes to whoever answers first (N4). A wrong price point waits for the stater's citation; unanswered for a
    period, `kpf statement lapse --statement FILE` (both bonds back).
 5. Letting it pass: a right statement is applied by anyone after its period.
+
+Since step 3, part B (`DESIGN-STEP3-OFFERED.md`, "As built, part B"), the loop does 1 to 5 each round and never exits:
+`kpf executor run --dir DIR --keys YOUR-KEY --feed-log M.json=FEED --bond-max KAS --coins 2 --node URL --funder KEY
+--submit` (`--jobs keep,watch` unless said; `liquidate`, `merge`, `net`, `offers` and `--reoffer` are your own loop's). It
+judges a price at the feed's line of the statement's own time, 16 basis points beyond the tolerance; it reads the
+objects of your folder and their spenders, not the whole registry (keep DIR from each position's birth); a disputed
+price of your own statement alarms with the commands to cite it. A delegate given your public keys and a copy of your
+folder runs it with `--watch-for YOUR-KEY --begin-from YOUR-DIR` and no key of yours. A statement, a dispute and an
+answer pay the node's fee estimate for the time they have (`--fee-rate N` instead; `--fee-max KAS`, 1 KAS unless said).
 6. A dispute of your own statement: `kpf executor run --statement FILE --feed-log FEED --jobs answer`, or by hand
    `kpf statement answer --statement FILE` (the end or a row); a price asks the committee's price note: section 6.2. You have one
    dispute period from the dispute's landing.

@@ -555,7 +555,9 @@ pub fn registry_create_cmd(a: &Args) -> R<()> {
     // (5 KAS an anchor where none is said: an anchor goes on in every opening, and one of 1 KAS is 40,000 of a
     // block's 500,000. Docs 15.21.)
     let value = if a.has("carrier") { price(a, "carrier")? as u64 } else { 500_000_000 };
-    let (b, registry) = tb::registry_genesis(&lib, copies, value, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (mut b, registry) = tb::registry_genesis(&lib, copies, value, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    // (Of the mass a block counts: docs/LIVE-35.md, its third note.)
+    crate::fees::on_block_mass(&mut b);
     println!("registry {}: {copies} anchors of the library {}, {} KAS each (an anchor goes on as it is)", to_hex(&registry), to_hex(&lib), fmt_kas(value as i128));
     debug_assert_eq!(tb::registry_check(&b.tx, &lib).ok(), Some(registry));
     let made: Vec<Made> = tb::registry_anchors(&b.tx, &lib, 0).iter().map(|x| Made::Obj(x.op.index as usize, TObj::Anchor)).collect();
@@ -574,7 +576,8 @@ pub fn lib_create_cmd(a: &Args) -> R<()> {
         Some(r) => Some(hex32(r).map_err(|x| format!("--committee: {x} (the id of the committee the library's oracle fees are for)"))?),
         None => None,
     };
-    let (b, lib) = tb::lib_genesis_for(copies, value, committee, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (mut b, lib) = tb::lib_genesis_for(copies, value, committee, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    crate::fees::on_block_mass(&mut b);
     match committee {
         Some(r) => println!("oracle fees: every operation leaves {} KAS in the copy of the script it used; they gather in the library's fee pool for the committee {} (fees sweep, fees pay). A copy keeps {} KAS", fmt_kas(kpf_protocol::thin::ORACLE_FEE as i128), to_hex(&r), fmt_kas(value as i128)),
         None => println!("NOTE: no --committee: this library has no fee pool, and what its operations leave in the copies ({} KAS each) stays there for good", fmt_kas(kpf_protocol::thin::ORACLE_FEE as i128)),

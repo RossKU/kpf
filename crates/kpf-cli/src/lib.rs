@@ -8,6 +8,7 @@ pub mod args;
 pub mod ccmds;
 pub mod cmds;
 pub mod evcmds;
+pub mod fees;
 pub mod ocmds;
 pub mod files;
 pub mod keys;
@@ -16,6 +17,8 @@ pub mod report;
 pub mod tcmds;
 #[cfg(feature = "bilateral")]
 pub mod bilateral_cmds;
+#[cfg(feature = "bilateral")]
+pub mod bwatch;
 mod reserve_cmds;
 mod ncmds;
 pub mod xcmds;
@@ -367,6 +370,8 @@ pub fn run(argv: &[String]) -> Result<(), String> {
         // (Run again only where this try sent nothing: review T26, A.)
         let before = node::SENT.load(std::sync::atomic::Ordering::Relaxed);
         let sent_nothing = || node::SENT.load(std::sync::atomic::Ordering::Relaxed) == before;
+        // (Each command, each try, picks the feed's readings anew: review T33's Q2.)
+        reserve_cmds::picks_anew();
         match run_one(&a) {
             // (What is done on a position at will shows a coin that landed at or after the position's cooldown, and
             // a funder whose coins are all older has none: it sends itself one, once, and the command again. Found
@@ -374,18 +379,42 @@ pub fn run(argv: &[String]) -> Result<(), String> {
             Err(x) if !fresh && sent_nothing() && a.has("submit") && a.has("node") && x.contains(reserve_cmds::LATE_COIN) => {
                 fresh = true;
                 eprintln!("the position's cooldown asks a coin that landed at or after it, and the funder has none: it sends itself one, and the command again");
-                reserve_cmds::fresh_coin(&a)?;
+                // (The time the refusal names, where it names one: a bilateral position's file is not read as a
+                // reserve-backed one, and a merge asks a time of two positions. Found with docs/LIVE-35.md's fourth note.)
+                match late_coin_time(&x) {
+                    Some(t) => reserve_cmds::fresh_coin_at(&a, t)?,
+                    None => reserve_cmds::fresh_coin(&a)?,
+                }
             }
             Err(x) if again && sent_nothing() && tried < 3 && (x.contains("already spent by transaction") || x.contains("is an orphan where orphan is disallowed")) => {
                 tried += 1;
-                eprintln!("the node refused the transaction for an output another transaction spent: the command again, with what is at the node now ({tried} of 3)");
-                // (The node refused because it holds the other transaction: what that spends it now says, and the
-                // command leaves it aside. No wait is needed for that.)
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                // (Docs/LIVE-35.md, its second note: on a busy node a copy is taken for as long as the transaction that
+                // spent it waits, and three tries at once found it taken each time. The spender the node names is
+                // waited for in a block, asked every two seconds, a minute at the most; then the command again, with
+                // what is at the node now.)
+                match (node::spender_named(&x), cmds::connect(&a)) {
+                    (Some(id), Ok(Some(mut n))) => {
+                        eprintln!("the node refused the transaction for an output another transaction spent ({}, waiting at the node): it is waited for in a block, asked every {} s, {} s at the most ({tried} of 3)", &id[..16], node::SPENT_ASK.as_secs(), node::SPENT_WAIT.as_secs());
+                        match n.wait_out(&id, node::SPENT_ASK, node::SPENT_WAIT, &std::thread::sleep)? {
+                            Some(w) => eprintln!("it left the node's waiting transactions after {} s: the command again, with what is at the node now", w.as_secs()),
+                            None => return Err(format!("{x}\nthe transaction that spent it ({id}) still waits at the node after {} s: the command again later", node::SPENT_WAIT.as_secs())),
+                        }
+                    }
+                    _ => {
+                        eprintln!("the node refused the transaction for an output another transaction spent: the command again in {} s, with what is at the node then ({tried} of 3)", node::SPENT_ASK.as_secs());
+                        std::thread::sleep(node::SPENT_ASK);
+                    }
+                }
             }
             r => return r,
         }
     }
+}
+
+/// The DAA a refusal for a late coin names ("no input landed at or after DAA T").
+fn late_coin_time(refusal: &str) -> Option<i64> {
+    let rest = refusal.split("at or after DAA ").nth(1)?;
+    rest.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
 }
 
 /// `shell [WORDS...]` (docs 15.22 (a)): this tool's commands, a line each from the standard input, in one process.
@@ -837,5 +866,14 @@ fn legacy(a: &Args, name: &str) -> Result<(), String> {
         "change-late" => ncmds::change_late_cmd(a),
         "take-answer" => ncmds::take_answer_cmd(a),
         other => Err(format!("unknown command `legacy {other}` (try `kpf legacy help`)")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_time_a_late_coin_refusal_names_is_read() {
+        assert_eq!(super::late_coin_time("REFUSED: no input landed at or after DAA 30800: fund with a coin that landed at or after it"), Some(30_800));
+        assert_eq!(super::late_coin_time("fund with a coin that landed at or after it"), None);
     }
 }

@@ -864,3 +864,223 @@ time the script refuses (reasoned from `offer_take_cmd` 1957-2013, not run).
 **Not done.** Anything on a node; a sweep of the new copies by `KpfFeeSweep` (no builder of a bilateral sweep; the
 `release` entry is the other 87's text, and `KpfLibCopy` copies both in the builder's `offer_library`); non-minimal
 pushes of the integer arguments (only the places' push was tried); `book`'s ranking beyond reading; part B.
+
+## As built, part B (3 December 2026)
+
+Built: sections 3 and 4 as part A's "What stays open" left them, but for the departures below (above all A1, no
+`registry sync` of a bilateral registry, and A2, no citation by the loop), the corrections of review T34 that are the
+tool's, the fee of a transaction bound to a time (live run 35, its first and third notes) and live run 35's small
+notes. No script, artifact or manifest changed; `kpf-artifacts check` passes in both builds with nothing
+regenerated. Where something was built otherwise than the sections above say, it is below with why; no claim of
+sections 0 to 9 about what a note, a dispute or the loop can take or lock is changed by it. Nothing here ran on a
+node: what only a node shows is the list at the end.
+
+### The fee of a transaction bound to a time (`crates/kpf-cli/src/fees.rs`)
+
+**What the node's estimate is of.** `getFeeEstimate` answers buckets of a feerate and the seconds a transaction
+paying it is estimated to wait: the priority bucket, then the normal ones (the first within a minute), then the low
+ones (the first within an hour). A feerate is sompi a gram of **the mass a block counts**: the largest of the compute
+mass, the storage mass and the transient mass, each normalized to the block's compute limit (rusty-kaspa v2.1.0
+`MutableTransaction::calculated_feerate`, `Mass::normalized_max`; at testnet-10's limits of 500,000, 500,000 and
+1,000,000 the storage mass counts whole and the transient half). That is the tool's `FeeMode::Priority`
+(`MassReport::priority_mass`). `FeeMode::Relay`, which every transaction paid, is charged on the compute mass alone:
+the registry of live run 35 (storage mass 320,000, compute mass 5,282) paid 1.65 sompi a gram of what a block counts.
+
+**What is paid.** With a node, a transaction bound to a time asks the estimate and pays, of the mass a block counts,
+the ceiling of the cheapest bucket whose estimate is within half the time it has (never below the relay floor of 100);
+where none is, the fastest bucket; where even the fastest is estimated past the whole time, a transaction that loses
+where it lands late is refused unless `--force` ("the node's fastest bucket, R sompi a gram, is estimated at S s, and
+this transaction has T s"). It prints what it pays and why ("network fee: the node's estimate for landing within X s
+is R sompi a gram (its bucket: S s; it must land by DAA D, now N), of the mass a block counts", then "network fee
+paid: F KAS (R sompi a gram of M grams ...)"). `--fee-rate N` pays N instead (of the mass a block counts, where there
+is a node). `--fee-max KAS`, 1 KAS where it is not said, refuses unless `--force` a fee above it, with the estimate's
+words ("...: Z KAS, above --fee-max W KAS"). A node that gives no estimate is said, and the relay floor paid. Without
+a node nothing is asked and the fee is as before. The library's and every registry's genesis (`library create`,
+`library create --form bilateral`, `registry create`) pay the mass a block counts at `--fee-rate` (100 unless said):
+the bilateral library at 9 KAS a copy pays about 0.40 KAS where it paid about 0.04, its registry of eight anchors
+about 0.32 KAS where it paid 0.005.
+
+**The time each has** (`Bound`): a statement (`position withdraw`, `close`, `liquidate`, and the surplus withdrawal of
+`leg net --withdraw-surplus`) must land by its time and max delay (`Land(t0 + max delay)`); a dispute by the last
+time to dispute (`Land`). The others race another sender and lose nothing by landing late, so they are priced and
+never refused (`Before`, `Race`): an answer, before a lapse may take the dispute (its landing and a dispute period:
+the answers' scripts read no time, `KpfStmtDisputePoint.lapse` asks the period); a dismiss, before an answer could
+come no more (the same); a void, before a dispute may take the late statement (the last time to dispute); a lapse,
+against a late answer from the moment it may be sent (the fastest bucket). `statement apply`, orders, matches,
+merges, nets, additions, offers and hand-overs keep today's fee unless `--fee-rate`.
+
+Taken from KOB (`vendor/kob`: `kob-protocol/src/fee_estimate.rs`, `kobd/src/fee.rs`, `kob-cli/src/congestion.rs`): the
+reading of the answer (the priority bucket required, the normal and low lists may be empty), the rate as the ceiling
+of the bucket's feerate and never below 100, the storage-inclusive fee mode for what must be in a block soon (KOB's
+`--priority-fee` and its note that the normal fee does not pay the storage mass a block ranks by), and the cap on one
+transaction's fee (KOB's `--fee-max-tx-kas`, 1 KAS). KOB picks a bucket by a job's urgency; here by the time left.
+
+**The reserve-backed form** keeps the fee of its statements the same way: a withdrawal, a leg's close, a liquidation
+and its own kinds are bound to their time, a dispute, an answer, a void, a lapse and a dismiss as above (`reserve_cmds.rs`,
+through `adone`). **Departure D1**: in the default build `--force` is no switch of those commands, so a refusal of the fee
+there is not forced; `--fee-rate N` or a larger `--fee-max` is. A reserve's own statements (`reserve withdraw`,
+`reserve call`) and `leg open` keep the relay floor: step 3 is the bilateral form's, and each is one line
+(`bound(...)` before its `adone`) when its family is taken up.
+
+### The corrections of review T34
+
+- **T34-2.** The words: `offer place` says a withdrawal applied at a price off an entry SETS A NOTE ASIDE (taken again,
+  at its price, where a later withdrawal brings the position back to the root it is of), and only `offer cancel` or a
+  refund ends it. With `--dir DIR` it cancels first every note of the side's key and side that stands in DIR, of the
+  position as it stands or of no position of the folder (set aside, or of a position gone), a transaction each, and
+  places the new note chained on the last cancel's copy of `KpfOfferPlaceBilateral` and its change (both
+  unconfirmed). Without `--dir` it says that no note placed before is looked for. **Departure C1**: the cancel needs the
+  old note's file, so it is done where `--dir` holds it; the loop's `--reoffer` always gives it.
+- **T34-4.** `committee_line` counts the pot with `--delta`: a side of a 40 KAS pot taken with `--delta 3000` is refused
+  as a pot of 3,040 KAS is, with no way to force it. `auditT34_cli.rs`'s test is turned round
+  (`t34_4_closed_the_committee_line_counts_delta`).
+- **T34-5.** `merge_coin_time` holds two max delays only a position that carries a position cooldown, as `KpfBiMerge`
+  and `merge_refusal` do; `merges_of` and `bilateral_merge` follow. `net_coin_time` is unchanged (a net shows two legs,
+  which only a merge writes, and a merge writes a position cooldown). `auditT34_offer.rs`'s test is turned round
+  (`t34_5_closed_the_builder_merges_what_the_script_takes`), and `bilateral3_cli.rs`'s coin a DAA before two max delays
+  after two fresh positions now merges them.
+
+**Live run 35's fourth note, the cause.** Not the markets. The builder held every merge that both did not sign to two
+max delays after each position's landing, a position cooldown or not (T34-5): two positions fresh from their matches
+were merged only with a coin of the funder's that landed 200 DAA after the later of them. The first merge of one market
+came after the third order and its match, so the funder's change had landed 200 DAA after both positions and was
+shown; the merge across markets came at once after the second market's match, whose change landed with the position
+itself, so the tool asked a coin and sent itself one. With T34-5 neither asks one. Found with it: the dispatcher's
+coin for a late time read a bilateral position as a reserve-backed one, took no time from it and sent a coin that might
+land before the time the merge asked; it now takes the time the refusal names ("no input landed at or after DAA T").
+
+### Live run 35's small notes
+
+- **2.** Where the node refuses a transaction for "an output another transaction spent" and names the spender
+  (`RejectDoubleSpendInMempool`), the command waits for that transaction to leave the node's waiting transactions
+  (`getMempoolEntry`; in a block, or dropped), asked every 2 s, 60 s at the most, and runs again with what is at the
+  node then, three times at the most; still waiting after 60 s, it says so and stops. A refusal that names no spender
+  (an orphan) is tried again after 2 s.
+- **5.** `leg net --feed-log` with an old last reading nets: the netting needs no price. Only the surplus withdrawal is
+  left out of the pass ("--withdraw-surplus: REFUSED: the feed's last reading ... The netting needs no price and goes
+  on"), and what each side may withdraw is not shown.
+- **6.** The line of a position of several markets says each leg's market by the first 16 hex digits of its id.
+- **7.** `market check` (and `market create`) speak the glossary's words: a statement, its max delay, the tolerance,
+  the liquidation fee, the liquidator, positions; the term, idle, grace and fallback fields as the earlier families'.
+
+### The watch's loop and its delegate (`crates/kpf-cli/src/bwatch.rs`)
+
+`executor run --dir DIR (--keys KEY,... | --watch-for KEY,...)` is the loop where it is given `--watch-for`,
+`--rounds`, `--loop`, `--bond-max` or a job other than `merge` and `net`; `executor run --dir DIR --jobs merge,net` alone
+is step 2's one pass as it was. A round does section 3.2's duties in its order: 1 and 3 (each dispute on its own coin,
+an end's or a row's answer chained on the unconfirmed dispute and its change), 2 (a right point of a wrong statement
+disputed is answered right and the wrong point disputed chained on the statement that stands again), 4, 5 (apply, the
+counterparty's too; void; lapse; dismiss), 6 (`--keys`), 7 (a delegate's by nobody's signature and same-way nets
+alone), 8 (`--keys`: notes cancelled at their expiry or where of no position; `--reoffer` places a set-aside note again
+at its price, cancelling it first), 9 and 10 (10: a file of a broken position, or any file not read, alarms with the
+paper's words; a lie applied undisputed is not told apart from a right statement applied, whose position the folder
+holds as it was written). What fails in a round is an `ALARM:` line and the next round comes; the
+loop has no exit but `--rounds`. Its state is `DIR/watch-state.json` (positions stopped and why, the disputes it sent,
+its measures), its reading of the chain `DIR/watch-cursor.json`.
+
+Judging (3.3): the line of the statement's market at its own grid time from that market's log (`--feed-log
+MARKET=FILE`, `MARKET` a market file or its id; a log without `MARKET=` serves every market), else the two grid times
+either side, each held to the leg's limit; a price is disputed only where it is beyond the tolerance and `--margin-bps`
+(16; below it refused unless `--force`) from every line; ends and rows exactly (`wrong_point` at the statement's own
+prices). No reading of the market at that time: no price is disputed, and it alarms. A statement that stands again
+after a dispute the loop sent (a bond lost) stops the position: it is disputed no more and alarms every round until
+`--resume FILE` (the position's or a statement's file) with `--margin-bps M`. A bond above `--bond-max` is not posted and
+alarms. `D` is measured with a node (a statement's landing to the round that saw it, and the loop's sends to their
+landing); the alarm of 9 is one and a half of the larger of `D` and `C` past the shortest period watched.
+
+**Departures, and why**
+
+- **A1. `registry sync` of a bilateral registry is not built.** The loop reads what it watches, as 3.1's fast listing
+  does: one call lists the outputs of the watched objects (the positions of the keys, the statements and disputes on
+  them, the keys' notes); an object gone is followed to its spender among the node's waiting transactions, else by the
+  copies of the fifteen scripts that spend such an object (`WALKED`) walked back from where they stand to where the
+  loop's cursor left them, through the chain blocks that accepted them (`xcmds::follow`'s way). What the spender made
+  is rebuilt from its arguments and held to its output's script: a statement (`KpfBiState`), a dispute
+  (`KpfStmtDisputePoint`), an answer, a void, a lapse, a dismiss and an application (by the hashes of what each may
+  make), an addition, a merge (both positions of the folder) and a net. A hand-over, a taking, a close by both and a
+  match are not rebuilt: the object is listed unread and alarms every round (3.1: no blind dispute). New positions of
+  the watched keys come from the folder alone: the files the participant's tool writes, `--begin-from DIR` copying a
+  folder in at the first round. So a delegate sees a position made by a match only if the participant's folder holds it.
+- **A2. No worker threads.** The fast listing and the citations are one round in 3.2's order: every dispute and
+  answer of a round is sent before anything after duty 4. The loop does not cite: members sign a disputed grid time on
+  demand and nothing gives the loop their signatures, so a disputed price of its keys' statement alarms with the
+  commands (`price write`, then `statement answer --price-note`), and `C` is the paper's 40 s until a citation is
+  measured (the state's list for it stays empty in this build).
+- **A3. `--coins N`**: with `--submit` and a node the loop splits the funder's coins (`key coins`) where it holds fewer
+  than N of a bond and 1 KAS; else it alarms with the command. Every send of a round takes a coin of its own; a chained
+  answer takes its dispute's change.
+- **A4.** Without a node the loop reads the folder alone, the present is `--daa`, and one round is run unless `--rounds`
+  says more. The loop's sends never take `--force`: a send the fee's estimate cannot land in time is an alarm.
+- **A5.** A liquidation (duty 6) is `position liquidate` at the newest grid reading of its market's log, of a position
+  of one market; one of several markets alarms (a price a market, by hand).
+- **A6.** 3.2's "one reading of the feed a statement" (Q2): `tick_pick` and `grid_tick_pick` keep what they picked for
+  one statement (`Picks`), the thread's, begun anew by every command (`run`, so every line of `shell` too) and by each
+  statement of the loop; `stated_t0` takes the pick the statement has. The cache is not a parameter of each caller:
+  every caller is one statement, and the shell was the same defect.
+
+### What the tool shows before a signature (section 4)
+
+- **4.1.** `order place --committee FILE [--dir DIR] [--judge-stake FILE]`, `offer place --committee FILE`, `offer take`
+  and `book --form bilateral` show for each committee: the fewest members that make a quorum and the least stake of
+  one, its judge block and the aged stake of the `--judge-stake` files held by keys that are not members, its answer
+  time `C` (measured by the loop of `--dir`, else 40 s assumed), what stands under it, and the sentence of 4.1. Below
+  the line `order place` refuses unless `--force`; `offer take` and `book` as part A (no force). **Departures B1 to B3**:
+  `order place` without `--committee` says that the committee is not checked and places the order (it cannot count
+  what it is not given; refusing would refuse every order of a tool given no committee file). The judge's aged stake is
+  of the stakes given: a free stake stands at its owner's own address and no list of them is kept. An order counts
+  twice its margin under the committee (its own and as much of whoever fills it). `buy`, `sell` and `market risk` are
+  the reserve-backed form's and are unchanged: a bilateral `buy` and `sell` are `KpfTFill2`, not step 3's.
+- **4.2.** `order place` and `offer take` refuse unless `--force` a dispute period below what the measured loop
+  supports (600 DAA, six max delays, one and a half of the larger of `D` and `C` of `--dir`'s loop, 40 s where `C` is not
+  measured) and a max delay below 50 DAA, and say the honest wait (a withdrawal's life, then the side's cooldown);
+  `book` does not rank an offered side of such terms. `offer place` keeps part A's refusal of a max delay below 50.
+- **4.3.** The nine warnings, numbered as there: before `order place` 1 to 6, before `offer place` 1 to 5 (and 8 as part
+  A wrote it), before `offer take` 1 to 7 and 9.
+
+### Tests
+
+New: `crates/kpf-cli/src/fees.rs` (six unit tests: the answer read, the cheapest bucket within half the time, live run
+35's close repriced at 701 sompi a gram against a fabricated estimate of that node's range, a time past or out of
+reach refused unless forced, `--fee-rate` and no estimate, the cap); `crates/kpf-cli/src/node.rs`
+(`a_copy_taken_by_a_waiting_transaction_is_waited_for_in_a_block`); `crates/kpf-cli/src/lib.rs` (the time a late
+coin's refusal names); `crates/kpf-cli/tests/bilateral5_cli.rs` (two: `part_b_at_the_command_line`, T34-2, notes 5 to 7
+and section 7's (f) to (m); `the_showings_before_a_signature`, section 4). Turned round: `auditT34_cli.rs`,
+`auditT34_offer.rs`'s T34-5, `bilateral3_cli.rs`'s early coin. `bilateral4_cli.rs` places its orders of a max delay of
+40 with `--force` (and asserts the refusal without); `committee_cli.rs` reads the market's words of note 7. The
+default build passed 974 tests (966 before), the build with `bilateral` 1,160 (1,150 before), none failed;
+`kpf-artifacts check` passes in both with nothing regenerated, and `python tools/check-sil-comments.py` finds no error.
+Of section 7's (l) the alarm of a file not read is tested; `registry sync` of a bilateral registry is not built (A1).
+
+### What only a node can show (testnet-10, in this order)
+
+1. `kpf node call --method getFeeEstimate --node URL`: the buckets as the node gives them (that `feerate` is of the
+   mass a block counts is read from rusty-kaspa's source, not measured).
+2. `kpf library create --form bilateral --node URL --submit ...`: in a block at once on a busy node; its fee printed
+   as the storage mass at 100 sompi a gram (live run 35's third note).
+3. Two positions of one market and two of another; `position merge` of two fresh positions of two markets: merged at
+   once, no coin sent (T34-5, note 4).
+4. On a busy node (or while another key floods the copies of `KpfBiState`): `position close --side b --feed-log FILE
+   --node URL --submit`: "network fee: the node's estimate for landing within X s is R sompi a gram", landed within the
+   max delay; then the same with `--fee-max 0.0001`: refused with the estimate's words.
+5. Two `order place` seconds apart with one copy of `KpfOrderPlace`: the second waits for the first's spend to be in a
+   block ("it is waited for in a block") and lands (note 2).
+6. `leg net --feed-log OLD --withdraw-surplus` with the feed stopped: the net lands, no withdrawal (note 5).
+7. A delegate: `executor run --dir W --watch-for A --feed-log M.json=FEED.log --bond-max 10 --coins 2 --node URL
+   --funder C --submit` running; B states a false close (`position close --side b --t0 T --price P --force`): the loop
+   reads it (the fast listing, the walk or the waiting transactions), disputes it within the period, and `D` is printed.
+8. The same with a statement whose end is not the rule's (a client other than this tool): the dispute and its answer
+   chained on it land in one round; the bond's half is the delegate's.
+9. A shield: B disputes its own false statement at a right point; the loop answers it right and disputes the wrong one.
+10. B's withdrawal that stood: applied by the loop of A's keys (`--jobs keep`).
+11. A's own loop with `--reoffer`: A offers; B adds 0.2 KAS, withdraws 0.1 at a price off the entry and applies it; the
+    loop places the note again at its price, the old one cancelled first; C takes it.
+12. A dispute answered right by B's citation (members signing the disputed time): the loop stops the position and
+    alarms every round; `--resume FILE --margin-bps 40` resumes it.
+13. A loop over one position while another key sends N transactions of the library a round: `D` against N (section 11,
+    row 8).
+14. `registry sync` of a bilateral registry is not built (A1): a delegate begun with `--begin-from` after a merge sees the
+    merged position only where the participant's folder has it.
+
+**What stays open after part B**: `registry sync` of a bilateral registry (A1) and with it a delegate that learns new
+positions from the chain; a hand-over, a taking, a close by both and a match rebuilt from their arguments; the loop's
+own citations (A2); the fee of a reserve's own statements (D1); a review of part B, then the list above on testnet-10.

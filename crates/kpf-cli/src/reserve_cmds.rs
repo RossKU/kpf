@@ -209,7 +209,11 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     if b.tx.payload.is_empty() && !objs.is_empty() && !a.has("no-publish") {
         b.tx.payload = kpf_protocol::posobj::publish(objs);
     }
-    let sg = b.sign(keys).map_err(e)?;
+    // (A transaction bound to a time pays the node's estimate for it: docs/DESIGN-STEP3-OFFERED.md, "As built, part B".)
+    let sg = match BOUND.with(|c| c.take()) {
+        Some(bound) => crate::fees::sign_bound(a, node, b, keys, bound)?,
+        None => b.sign(keys).map_err(e)?,
+    };
     let submit = a.has("submit");
     let r = finish_signed(a, title, &sg, net, node, submit);
     if a.has("no-save") {
@@ -217,6 +221,16 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     }
     asave(a, &sg.tx, !(submit && r.is_ok()), net, lib, objs, scripts, ledger)?;
     r
+}
+
+thread_local! {
+    /// What the next transaction `adone` signs is bound to (`fees::Bound`): set by the command that builds it.
+    static BOUND: std::cell::Cell<Option<crate::fees::Bound>> = const { std::cell::Cell::new(None) };
+}
+
+/// The next transaction signed is bound to `b` (see `fees`).
+fn bound(b: crate::fees::Bound) {
+    BOUND.with(|c| c.set(Some(b)));
 }
 
 /// How many of the positions' objects a folder holds: the files `chain_apply` and the commands wrote there, less
@@ -2666,10 +2680,12 @@ fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
 /// feed's LAST GRID TIME of the chain's clock and at its reading, where its user says no `--t0` and no
 /// `--prices`: whoever watches by the same feed holds it to the same reading, and two readers of one grid time
 /// differ by when it reached them and by nothing else. The reading is a fresh one (read within eight seconds), or the
-/// command is refused: a feed that stopped states nothing. Picked once a command.
+/// command is refused: a feed that stopped states nothing. Picked once a statement (`Picks`).
 pub(crate) fn tick_pick(a: &Args) -> R<(i64, i64)> {
-    static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
-    PICK.get_or_init(|| {
+    if let Some(p) = PICKS.with(|c| c.borrow().tick.clone()) {
+        return p;
+    }
+    let p = (|| {
         let f = a.need("feed-log")?;
         let text = std::fs::read_to_string(f).map_err(|x| format!("--feed-log {f}: {x}"))?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
@@ -2686,8 +2702,30 @@ pub(crate) fn tick_pick(a: &Args) -> R<(i64, i64)> {
         }
         println!("the feed's reading at {tick}: the statement is of that time, at {} KAS", fmt_kas(p as i128));
         Ok((tick, p))
-    })
-    .clone()
+    })();
+    PICKS.with(|c| c.borrow_mut().tick = Some(p.clone()));
+    p
+}
+
+/// What the feed's log gave one statement (review T33's Q2): the last reading (`tick_pick`) and the reading of its grid
+/// time (`grid_tick_pick`), each picked once and the same for every part of the statement that asks it again. They were
+/// kept in a `static OnceLock` for the life of the process, so that a second statement of one process (the loop, a
+/// shell) was of the first's time: it landed past its max delay and was voided for half its bond. They are kept for one
+/// statement now: every command begins with none (`run`), and the loop begins each statement with none.
+#[derive(Default)]
+pub(crate) struct Picks {
+    tick: Option<R<(i64, i64)>>,
+    grid: Option<R<(i64, i64)>>,
+}
+
+thread_local! {
+    static PICKS: std::cell::RefCell<Picks> = std::cell::RefCell::new(Picks::default());
+}
+
+/// A new statement: what the feed gave the one before is not its own (review T33's Q2).
+pub(crate) fn picks_anew() {
+    PICKS.with(|c| *c.borrow_mut() = Picks::default());
+    BOUND.with(|c| c.set(None));
 }
 
 fn t0_of(a: &Args) -> R<i64> {
@@ -2754,10 +2792,12 @@ pub(crate) fn grid_tick_of(ticks: &[(i64, i64, i64)], now_ms: i64, chain: Option
 /// next time of the grid, waited for in the log, twelve seconds at the most, as `stated_t0` waits for the chain where
 /// there is no log (review T31-3). The chain's time is the node's; with no node, its age is told by when the feed
 /// read it, and where no reading fresh enough comes the command is refused, nothing stated late. A feed whose last
-/// reading is old states nothing. Picked once a command.
+/// reading is old states nothing. Picked once a statement (`Picks`).
 pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
-    static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
-    PICK.get_or_init(|| {
+    if let Some(p) = PICKS.with(|c| c.borrow().grid.clone()) {
+        return p;
+    }
+    let p = (|| {
         let f = a.need("feed-log")?;
         // (The last time of the grid passed over for its age, and that age.)
         let mut passed: Option<(i64, i64)> = None;
@@ -2790,8 +2830,9 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
             Some((tick, age)) => format!("REFUSED: the feed's last reading of the price grid, {tick}, was {age} DAA old (by {by}), more than the max delay less sixty ({} DAA), and no later time of the grid came in twelve seconds: a statement of it would land late and lose its bond. Nothing is stated; run the command again as the next time of the grid is read", late - 60),
             None => format!("REFUSED: the feed's log {f} has no time of the members' grid (a multiple of {GRID_DAA} DAA) the chain has reached, and none came in twelve seconds: run the feed with ticks whose spacing divides {GRID_DAA}"),
         })
-    })
-    .clone()
+    })();
+    PICKS.with(|c| c.borrow_mut().grid = Some(p.clone()));
+    p
 }
 
 /// The prices of a statement (`KpfStmtState`) of the max delay `late`: `--prices`, or with `--feed-log` the reading of
@@ -3531,6 +3572,7 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: PosL
         quiet_over(&x, t0)?;
     }
     let (b, st, said, _) = tb::backed_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Land(st.t0 + st.max_delay));
     let o = PosObj::Statement { on: Host::Position(x), st, said: said.said() };
     show(&o, net);
     adone(a, title, &b, &keys, net, node, &l.lib, &[o], &["KpfStmtState"])
@@ -3837,6 +3879,7 @@ pub fn withdraw_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtState", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, st, tk) = tb::position_withdraw_by(&l.lib, &alive(&l, x.clone(), false)?, &s, sd, amount, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Land(st.t0 + st.max_delay));
     let o = PosObj::Statement { on: Host::Position(x), st, said: tk.said() };
     show(&o, net);
     adone(a, "position withdraw", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfStmtState"])
@@ -3860,6 +3903,7 @@ pub fn leg_close_cmd(a: &Args) -> R<()> {
     if liquidated.owed > 0 {
         println!("the pot does not hold all of side A's gain: {} KAS are owed by the reserve", fmt_kas(liquidated.owed as i128));
     }
+    bound(crate::fees::Bound::Land(st.t0 + st.max_delay));
     let o = PosObj::Statement { on: Host::Position(x), st, said: tk.said() };
     show(&o, net);
     adone(a, "leg close", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfStmtState"])
@@ -3881,6 +3925,7 @@ pub fn liquidate_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtState", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, st, tk) = tb::position_liquidate(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Land(st.t0 + st.max_delay));
     let o = PosObj::Statement { on: Host::Position(x), st, said: tk.said() };
     show(&o, net);
     adone(a, "position liquidate", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfStmtState"])
@@ -3959,6 +4004,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, q) = tb::point_dispute(&l.lib, &alive(&l, st, true)?, &s, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Land(st.last_dispute()));
     let o = PosObj::Pointed { on, q, said };
     show(&o, net);
     adone(a, "statement dispute", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfStmtDisputePoint"])
@@ -3976,6 +4022,7 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_lapse(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Race);
     if st.kind >= kpf_protocol::thin::KIND_RESERVE_WITHDRAW && st.kind != kpf_protocol::backed::KIND_C_ENTER {
         println!("lapsed: the object again. Nobody answered, and the prices were the stater's to show: the disputer has its bond and half of the stater's");
     } else {
@@ -3996,6 +4043,7 @@ pub fn dismiss_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Before(l.f.known_daa()? as i64 + st.dispute_period));
     println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
     adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.again(), said }], &["KpfStmtDisputePoint"])
 }
@@ -4013,6 +4061,7 @@ pub fn void_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtVoid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::stated_void(&l.lib, &alive(&l, st, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    bound(crate::fees::Bound::Before(st.last_dispute()));
     println!("voided: the object again");
     adone(a, "statement void", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfStmtVoid"])
 }
@@ -4192,6 +4241,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         println!("answered: the point {at} is WRONG: the object again; half of the stater's bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         vec![host_obj(&on)]
     };
+    bound(crate::fees::Bound::Before(q.daa as i64 + st.dispute_period));
     adone(a, "statement answer", &b, &keys, net, &mut node, &l.lib, &objs, &[script, "KpfPriceCite"])
 }
 

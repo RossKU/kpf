@@ -62,9 +62,10 @@ fn several_legs_at_the_command_line() {
     for (k, f) in [&x1, &x2].into_iter().enumerate() {
         std::fs::copy(f, format!("{dir}/acct{k}.json")).unwrap();
     }
-    let early = h.funding_at(100_000, 30_799);
-    let err = h.fail(&["executor", "run", "--dir", &dir, "--jobs", "merge,net", "--merge-script", &merge, "--net-script", &net, "--funder", &a, "--funding", &early]);
-    assert!(err.contains("no input landed at or after DAA 30800"), "a coin a DAA before two max delays after the later position: {err}");
+    // (Review T34-5, closed in part B: two positions fresh from their matches carry no position cooldown, and the
+    // builder merges them at once as `KpfBiMerge` takes them; it held them two max delays, to DAA 30,800, before.)
+    let (_, out) = h.run_at(&a, 30_601, &["executor", "run", "--dir", &dir, "--jobs", "merge,net", "--merge-script", &merge, "--net-script", &net]);
+    assert!(out.contains("merge:") && out.contains("signed by nobody"), "positions fresh from their matches merged at once: {out}");
     let (d, out) = h.run_at(&a, 30_800, &["executor", "run", "--dir", &dir, "--jobs", "merge,net", "--merge-script", &merge, "--net-script", &net]);
     assert!(out.contains("2 bilateral positions of your keys") && out.contains("merge:") && out.contains("one bilateral position of 2 legs (marked: of any markets): A long 10 at 10 KAS; A short 4 at 11 KAS") && out.contains("signed by nobody") && out.contains("WHAT YOU HAVE"), "{out}");
     let one = h.obj(&d, "bilateral-position", 31_000);

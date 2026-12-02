@@ -4,7 +4,8 @@
 //! T34-4 (low), a defect: the line is drawn on the position's pot before the taking, so `--delta` takes a side past it.
 //! A side of a position whose pot is 40 KAS is taken with `--delta 3000` (the pot after the taking 3,040 KAS), where a
 //! position whose pot is already 3,040 KAS is refused with no way to force it. The right behaviour: the line counts the
-//! pot with `--delta` (what stands under the committee once the taking lands).
+//! pot with `--delta` (what stands under the committee once the taking lands). Closed in part B (docs/DESIGN-STEP3-
+//! OFFERED.md, "As built, part B"): the test is turned round, the taking with `--delta 3000` refused as the pot of 3,040.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -14,7 +15,7 @@ use serde_json::{json, Value};
 const KAS: u64 = 100_000_000;
 
 #[test]
-fn t34_4_defect_the_committee_line_leaves_out_delta() {
+fn t34_4_closed_the_committee_line_counts_delta() {
     let mut h = H::new("t34");
     let (funder, a, b, c, m0) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("member0"));
     let genesis = h.p("committee.json");
@@ -53,14 +54,17 @@ fn t34_4_defect_the_committee_line_leaves_out_delta() {
     let note = offer(&mut h, &big);
     let err = take(&mut h, &big, &note, &["--force"]).expect_err("a pot of 3,040 KAS");
     assert!(err.contains("passes half the least stake of a quorum") && err.contains("--force does not take it"), "{err}");
-    // T34-4: a pot of 40 KAS taken with 3,000 KAS more: the same 3,040 under the committee once it lands, and taken.
+    // T34-4, closed: a pot of 40 KAS taken with 3,000 KAS more is the same 3,040 under the committee once it lands:
+    // refused as it is, with no way to force it; with 20 KAS more it is taken.
     let small = position(&mut h, "20");
     let note = offer(&mut h, &small);
-    let (dd, out) = take(&mut h, &small, &note, &["--delta", "3000"]).expect("T34-4: taken past the line by --delta");
-    assert!(out.contains("you add 3000 KAS") || out.contains("you add 3,000 KAS"), "{out}");
+    let err = take(&mut h, &small, &note, &["--delta", "3000", "--force"]).expect_err("T34-4 closed: --delta counts");
+    assert!(err.contains("passes half the least stake of a quorum") && err.contains("--force does not take it"), "{err}");
+    let (dd, out) = take(&mut h, &small, &note, &["--delta", "20"]).expect("a delta within the line");
+    assert!(out.contains("you add 20 KAS"), "{out}");
     let taken = h.obj(&dd, "bilateral-position", 31_000);
     let v = read(&taken);
-    assert!(v["amount"].as_u64().unwrap_or(0) >= 3_040 * KAS, "the position holds 3,040 KAS after the taking");
+    assert!(v["amount"].as_u64().unwrap_or(0) >= 60 * KAS, "the position holds 60 KAS after the taking");
 }
 
 fn read(f: &str) -> Value {

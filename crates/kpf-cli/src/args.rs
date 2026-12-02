@@ -32,7 +32,7 @@ pub fn is_switch(name: &str) -> bool {
 }
 
 /// The switches of the bilateral form's commands (the build with the feature `bilateral`).
-const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart"];
+const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer"];
 
 /// Parsed arguments of one command.
 #[derive(Clone, Debug, Default)]

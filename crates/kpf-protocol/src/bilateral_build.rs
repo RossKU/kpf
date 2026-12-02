@@ -714,14 +714,15 @@ pub fn merge_time(x1: &Bilateral, x2: &Bilateral) -> i64 {
 }
 
 /// The earliest DAA the input a merge by `by` shows may have landed at: `merge_time`, and unless both sign two
-/// max delays after each position landed (review T32-3).
+/// max delays after each position that carries a position cooldown landed (review T32-3, as T32-9 left it in
+/// `KpfBiMerge` and `merge_refusal`; review T34-5: a position fresh from a match or a taking merges at once).
 pub fn merge_coin_time(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, by: By) -> i64 {
     let t = merge_time(&x1.s, &x2.s);
     if by == By::Both {
         return t;
     }
     let late2 = x1.s.t.late_daa.saturating_mul(2);
-    t.max((x1.daa as i64).saturating_add(late2)).max((x2.daa as i64).saturating_add(late2))
+    [x1, x2].iter().filter(|x| x.s.cooldown != 0).fold(t, |t, x| t.max((x.daa as i64).saturating_add(late2)))
 }
 
 /// The earliest DAA the input a net by `by` shows may have landed at: the position cooldown, and unless both sign two
