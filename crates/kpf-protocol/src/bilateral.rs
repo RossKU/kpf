@@ -709,6 +709,8 @@ pub enum BilateralObj {
     Statement { on: Bilateral, st: Statement, said: Vec<u8> },
     /// Such a statement, one point of it disputed (`KpfStmtDisputePoint`).
     Pointed { on: Bilateral, q: Pointed, said: Vec<u8> },
+    /// The note of an offered side (step 3: docs/DESIGN-STEP3-OFFERED.md 2.1, `KpfOfferPlaceBilateral`).
+    Offer(BilateralOffer),
 }
 
 /// A position's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes.
@@ -743,6 +745,7 @@ impl BilateralObj {
             BilateralObj::Anchor => anchor_bilateral_hash(),
             BilateralObj::Statement { st, .. } => st.hash(),
             BilateralObj::Pointed { q, .. } => q.hash(),
+            BilateralObj::Offer(o) => o.hash(),
         }
     }
 
@@ -753,13 +756,16 @@ impl BilateralObj {
             BilateralObj::Anchor => "bilateral anchor",
             BilateralObj::Statement { .. } => "bilateral statement",
             BilateralObj::Pointed { .. } => "disputed bilateral statement",
+            BilateralObj::Offer(_) => "offered side",
         }
     }
 
     /// Kind 26 an order (its terms' hash, the owner's key, nine pushed numbers); kind 27 a position (its 90
     /// bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes); kind 28 a bilateral anchor (nothing more);
     /// kind 29 a statement (the position as it binds it, the statement, what it says); kind 30 a statement disputed
-    /// at a point (the same, with the disputer's key and the point before what it says).
+    /// at a point (the same, with the disputer's key and the point before what it says); kind 31 the note of an
+    /// offered side (its hash `h`, the leaver's key, the key it names, five pushed numbers: the side, the base, the price,
+    /// the gift and the expiry).
     pub fn encode(&self) -> Vec<u8> {
         match self {
             BilateralObj::Order(o) => [vec![26], o.tpl.to_vec(), o.owner.to_vec(), [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
@@ -767,6 +773,7 @@ impl BilateralObj {
             BilateralObj::Anchor => vec![ANCHOR_BILATERAL_TAG as u8],
             BilateralObj::Statement { on, st, said } => [vec![29], position_bytes(on), stated_bytes(st), said.clone()].concat(),
             BilateralObj::Pointed { on, q, said } => [vec![30], position_bytes(on), stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
+            BilateralObj::Offer(o) => [vec![OFFER_TAG as u8], o.h.to_vec(), o.key.to_vec(), o.to.to_vec(), [o.side, o.base, o.price, o.gift, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
         }
     }
 
@@ -791,6 +798,15 @@ impl BilateralObj {
                 Ok(BilateralObj::Position(a))
             }
             28 if rest.is_empty() => Ok(BilateralObj::Anchor),
+            31 => {
+                if rest.len() != 96 + 45 || (0..5).any(|i| rest[96 + 9 * i] != 0x08) {
+                    return Err(bad("an offered side's length"));
+                }
+                let v = |i: usize| int8(&rest[96 + 9 * i + 1..96 + 9 * i + 9]);
+                let o = BilateralOffer { h: rest[..32].try_into().expect("32"), key: rest[32..64].try_into().expect("32"), to: rest[64..96].try_into().expect("32"), side: v(0), base: v(1), price: v(2), gift: v(3), expiry: v(4) };
+                o.check()?;
+                Ok(BilateralObj::Offer(o))
+            }
             29 | 30 => {
                 let (on, at) = position_read(rest)?;
                 let (st, n) = stated_read(&rest[at..]).ok_or_else(|| bad("a statement"))?;
@@ -1821,5 +1837,256 @@ impl Bilateral {
             return Some(0);
         }
         merge_entry(la.size, la.entry, lb.size, lb.entry, la.scale, la.price_max).map(|(ep, _)| ep)
+    }
+}
+
+// ================================================================ step 3: the offered side (docs/DESIGN-STEP3-OFFERED.md 2; its last
+// section, review T33, holds over the sections above it)
+//
+// A participant leaves a bilateral position without its counterparty's signature: it signs once a note offering its side
+// (`KpfOfferPlaceBilateral.place`, through an anchor of tag 28, beside the position and not spending it); whoever pays
+// takes the side by its own signature (`KpfOfferTakeBilateral.take`), with no price read. The note's hash `h` leaves out
+// both margins, the position cooldown and the other side's cooldown, so that additions and the stayer's statements leave
+// it standing (2.1); the leaver is paid the price, the margin added since the offer and the note's coins less the gift.
+
+/// The first tag of the note of an offered side (2.1): no other object's state begins with `i9(31)`.
+pub const OFFER_TAG: i64 = 31;
+/// The expiry the tool writes where none is said: one hour of DAA (2.1, open question 5).
+pub const OFFER_EXPIRY_DEFAULT: i64 = 36_000;
+/// The least max delay the tool takes or lists an offered side of (4.2, review T33's Q14): at 0 no statement lands in
+/// time, and additions respend the position every block.
+pub const OFFER_MAX_DELAY_MIN: i64 = 50;
+
+/// The note of an offered side (2.1). Its state is `blake2b(i9(31) + push(h) + push(key) + i9(side) + i9(base) +
+/// i9(price) + i9(gift) + push(to) + i9(expiry))`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BilateralOffer {
+    /// The position's hash with both margins, the position cooldown and the other side's cooldown written as zeros
+    /// (`Bilateral::offer_hash`).
+    pub h: [u8; 32],
+    /// The leaver's key: the side's, which the taking reads at the side's place.
+    pub key: [u8; 32],
+    /// 1 (A) or 2 (B).
+    pub side: i64,
+    /// The side's margin when offered: the taking is refused below it, and margin above it goes back to the leaver.
+    pub base: i64,
+    /// What the taker pays the leaver.
+    pub price: i64,
+    /// What the taker keeps of the note's coins.
+    pub gift: i64,
+    /// The one key that takes it, or 32 zero bytes for anyone.
+    pub to: [u8; 32],
+    /// The DAA from which anyone refunds it (soft: the taking is not refused after it); 0: none.
+    pub expiry: i64,
+}
+
+impl BilateralOffer {
+    pub fn hash(&self) -> [u8; 32] {
+        blake2b(&[i9(OFFER_TAG), p33(&self.h), p33(&self.key), i9(self.side), i9(self.base), i9(self.price), i9(self.gift), p33(&self.to), i9(self.expiry)].concat())
+    }
+
+    /// What the note holds at the least (`KpfOfferPlaceBilateral.place` rule 7, review T33's Q13): its gift and a
+    /// note's least together, so that the leaver is paid a note's least or more.
+    pub fn least(&self) -> i64 {
+        self.gift.saturating_add(NOTE_MIN)
+    }
+
+    /// Whether anyone may take it (`to` is 32 zero bytes).
+    pub fn anyone(&self) -> bool {
+        self.to == [0; 32]
+    }
+
+    /// The ranges `place` asks (`offer_place_refusal` of a note holding its least).
+    pub fn check(&self) -> Result<()> {
+        match offer_place_refusal(self, self.least()) {
+            Some(why) => no(format!("KpfOfferPlaceBilateral refuses it: {why}")),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the note is of the position `x`: its hash is `x`'s at its side, and its key `x`'s at that side.
+    pub fn of_position(&self, x: &Bilateral) -> bool {
+        x.key_of(self.side) == Some(self.key) && x.offer_hash(self.side).is_ok_and(|h| h == self.h)
+    }
+
+    /// `KpfOfferPlaceBilateral.refund`: anyone refunds this note holding `value`; `landed` is the DAA of the input the
+    /// transaction shows (a note with an expiry), `age` the age its input is held to (a note of none). Returns (what the
+    /// leaver is paid at the note's index, what the sender keeps): all the note holds less `PAY_MIN`, and `PAY_MIN`.
+    pub fn refunded(&self, value: i64, landed: i64, age: i64) -> Result<(i64, i64)> {
+        match offer_refund_refusal(self, value, landed, age) {
+            Some(why) => no(format!("KpfOfferPlaceBilateral refuses it: {why}")),
+            None => Ok((value - PAY_MIN, PAY_MIN)),
+        }
+    }
+
+    /// The effective entry of an offered side of one leg (review T33's Q11): `e + (price - gift - base) / units` a whole
+    /// unit where the side is long, `e - ...` where it is short: what the taker pays beyond the margin it receives,
+    /// spread over the units. `None` of a side of several legs (shown as equity against price) or out of range.
+    pub fn effective_entry(&self, x: &Bilateral) -> Option<i64> {
+        let [l] = x.legs.as_slice() else { return None };
+        if l.size <= 0 || l.scale <= 0 || ![LONG, SHORT].contains(&l.dir) {
+            return None;
+        }
+        let long = (l.dir == LONG) == (self.side == SIDE_A);
+        let extra = (self.price as i128 - self.gift as i128 - self.base as i128) * l.scale as i128 / l.size as i128;
+        let e = if long { l.entry as i128 + extra } else { l.entry as i128 - extra };
+        i64::try_from(e).ok()
+    }
+
+    /// Whether the side offered is long (of a position of one leg; `None` of several).
+    pub fn side_long(&self, x: &Bilateral) -> Option<bool> {
+        let [l] = x.legs.as_slice() else { return None };
+        Some((l.dir == LONG) == (self.side == SIDE_A))
+    }
+}
+
+/// Why `KpfOfferPlaceBilateral.place` refuses the note `o` holding `value` (`None`: it takes it, the leaver's signature
+/// and the anchor aside), in the script's order.
+pub fn offer_place_refusal(o: &BilateralOffer, value: i64) -> Option<&'static str> {
+    if o.side != SIDE_A && o.side != SIDE_B {
+        return Some("a side is 1 (A) or 2 (B)");
+    }
+    if ![o.base, o.price, o.gift].iter().all(|v| (0..=MARGIN_MAX).contains(v)) {
+        return Some("a price, a gift and the margin read are 0 to MARGIN_MAX");
+    }
+    if !(0..LOCK_TIME_THRESHOLD).contains(&o.expiry) {
+        return Some("an expiry is a time below the lock-time threshold, or 0");
+    }
+    if value < o.least() {
+        return Some("a note holds its gift and a note's least, the two together, at the least");
+    }
+    None
+}
+
+/// Why `KpfOfferPlaceBilateral.refund` refuses to refund the note `o` holding `value` (`None`: it takes it), with an
+/// input shown that landed at `landed` (a note with an expiry) and the note's input held to the age `age` (one of none).
+pub fn offer_refund_refusal(o: &BilateralOffer, value: i64, landed: i64, age: i64) -> Option<&'static str> {
+    let due = if o.expiry > 0 { o.expiry < LOCK_TIME_THRESHOLD && landed >= o.expiry } else { o.expiry == 0 && age >= IDLE_DAA };
+    if !due {
+        return Some("the note is refunded from its expiry, or after 90 days unchanged where it has none");
+    }
+    if value < NOTE_MIN {
+        return Some("a note is refunded holding a note's least at the least");
+    }
+    None
+}
+
+/// The least `KpfOfferTakeBilateral` asks the leaver be paid of the note `o` holding `note_held` on the position `x`:
+/// the price, the side's margin above the base (read before what the taker adds), and the note's coins less the gift.
+/// `None` where the side's margin is below the base or out of range.
+pub fn offer_paid_least(x: &Bilateral, o: &BilateralOffer, note_held: i64) -> Option<i64> {
+    let m = match o.side {
+        SIDE_A => x.a_margin,
+        SIDE_B => x.b_margin,
+        _ => return None,
+    };
+    if m < o.base {
+        return None;
+    }
+    o.price.checked_add(m - o.base)?.checked_add(note_held.checked_sub(o.gift)?)
+}
+
+/// Why `KpfOfferTakeBilateral.take` refuses the taking of the side `o` offers, of the position `x` (holding `x.held`),
+/// by the newcomer `n` adding `delta`, with an input that landed at `f_landed`, the leaver paid `paid` (`None`: it takes
+/// it, the newcomer's signature and the count of objects under the id aside), in the script's order.
+pub fn offer_take_refusal(x: &Shown, o: &BilateralOffer, note_held: i64, n: [u8; 32], delta: i64, f_landed: i64, paid: i64) -> Option<String> {
+    let p = x.x;
+    if o.side != SIDE_A && o.side != SIDE_B {
+        return Some("a side is 1 (A) or 2 (B)".into());
+    }
+    if !o.of_position(p) {
+        return Some("the note is not of this position: its hash leaves out the two margins, the position cooldown and the other side's cooldown, and nothing else".into());
+    }
+    if !o.anyone() && o.to != n {
+        return Some("the note names another taker".into());
+    }
+    if n == p.a_key || n == p.b_key {
+        return Some("a side is handed to neither key of the position".into());
+    }
+    let m = if o.side == SIDE_A { p.a_margin } else { p.b_margin };
+    if m < o.base {
+        return Some("the side's margin is below what the note read".into());
+    }
+    if !(0..=MARGIN_MAX).contains(&delta) || m.checked_add(delta).is_none_or(|v| v > MARGIN_MAX) {
+        return Some("the margin the taker adds is below nothing or takes the side's margin past MARGIN_MAX".into());
+    }
+    if x.held < p.pot() {
+        return Some("the position holds less than its two margins: it is handed to nobody".into());
+    }
+    let t = p.time_of(o.side).unwrap_or(i64::MAX);
+    if f_landed < t {
+        return Some(format!("the side is taken no earlier than its cooldown, DAA {t}: show an input that landed at or after it"));
+    }
+    if offer_paid_least(p, o, note_held).is_none_or(|least| paid < least) {
+        return Some("the leaver is paid less than the price, the margin added since the offer and the note's coins less the gift".into());
+    }
+    None
+}
+
+impl Bilateral {
+    /// The hash an offer of `side` names (2.1): `blake2b(push(fixed) + m)`, `m` the 183 bytes with A's margin (67), B's
+    /// margin (76), the position cooldown (85) and the other side's cooldown (175 where the side is A, 166 where B)
+    /// written as zeros, the push bytes kept.
+    pub fn offer_hash(&self, side: i64) -> Result<[u8; 32]> {
+        let other = match side {
+            SIDE_A => at::B_TIME,
+            SIDE_B => at::A_TIME,
+            _ => return no("a side is 1 (A) or 2 (B)"),
+        };
+        let mut m = self.moving();
+        for k in [at::A_MARGIN, at::B_MARGIN, at::AT_WILL, other] {
+            m[k..k + 8].fill(0);
+        }
+        Ok(blake2b(&[p33(&self.fixed_hash()), m].concat()))
+    }
+
+    /// The note that offers `side` of this position for `price`, keeping `gift` of its coins for the taker, to `to` (32
+    /// zero bytes: anyone) until `expiry`: its base the side's margin now. Refused where `place` refuses it.
+    pub fn offered(&self, side: i64, price: i64, gift: i64, to: [u8; 32], expiry: i64) -> Result<BilateralOffer> {
+        let key = self.key_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+        let base = if side == SIDE_A { self.a_margin } else { self.b_margin };
+        let o = BilateralOffer { h: self.offer_hash(side)?, key, side, base, price, gift, to, expiry };
+        o.check()?;
+        Ok(o)
+    }
+
+    /// `KpfOfferTakeBilateral.take`: the side `o` offers taken by `n`, which adds `delta` to its margin. `landed` is the DAA
+    /// the position's input landed at, `f_landed` that of the input the transaction shows, `held` what the position
+    /// holds, `note_held` what the note holds. The key, the side's margin (by `delta`) and the side's cooldown alone
+    /// change, the cooldown written as a hand-over writes it (`passed`: the later of it and `landed` plus the max delay,
+    /// its parity kept). Returns the position after and the least the leaver is paid.
+    #[allow(clippy::too_many_arguments)]
+    pub fn taken(&self, o: &BilateralOffer, n: [u8; 32], delta: i64, landed: i64, f_landed: i64, held: i64, note_held: i64) -> Result<(Bilateral, i64)> {
+        let least = offer_paid_least(self, o, note_held).unwrap_or(i64::MAX);
+        if let Some(why) = offer_take_refusal(&Shown { x: self, held, landed }, o, note_held, n, delta, f_landed, least) {
+            return no(format!("KpfOfferTakeBilateral refuses it: {why}"));
+        }
+        let mut next = self.passed(o.side, n, landed, f_landed, held)?;
+        if o.side == SIDE_A {
+            next.a_margin += delta;
+        } else {
+            next.b_margin += delta;
+        }
+        Ok((next, least))
+    }
+
+    /// The tool's refusal of a taking (4.3, review T33's Q8): whether `side`, its margin raised by `delta`, stands below its
+    /// maintenance and the tolerance at the prices `p` (one a leg), as a close counts it (`rate_up(w, mmr + g)` and what
+    /// it keeps whole): the stayer may liquidate it at a grid time up to a max delay before the taking. `None` where the
+    /// prices are not one a leg or the side is not 1 or 2.
+    pub fn short_of_maintenance(&self, side: i64, delta: i64, p: &[i64]) -> Option<bool> {
+        if p.len() != self.legs.len() || self.legs.is_empty() {
+            return None;
+        }
+        let mut x = self.clone();
+        match side {
+            SIDE_A => x.a_margin = x.a_margin.checked_add(delta)?,
+            SIDE_B => x.b_margin = x.b_margin.checked_add(delta)?,
+            _ => return None,
+        }
+        let rows = x.trace(p);
+        let last = rows.last()?;
+        let (w, e) = last.asked(side);
+        Some(x.due_by(side, last) < rate_up(w, x.t.mmr_bps + x.t.g_bps) + e)
     }
 }

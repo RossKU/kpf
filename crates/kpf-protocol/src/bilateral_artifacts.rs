@@ -1,17 +1,18 @@
 //! The pinned compiled scripts of bilateral positions, steps 1 and 2 and several legs (`contracts/artifacts/bilateral/`, written
 //! and checked by `kpf-artifacts --features bilateral`): a list of their own, in no library of the default build (review S1
-//! of docs/DESIGN-BILATERAL-STEP1.md). A library that holds them is the library of the default build and these twelve
-//! (`bilateral_build::bilateral_lib_genesis`): 87 scripts, on testnet-10 alone (docs/DESIGN-STEP2-LEGS.md, its last section: one
-//! library as the testnet's expedient).
+//! of docs/DESIGN-BILATERAL-STEP1.md). A library that holds them is the library of the default build and these fourteen
+//! (`bilateral_build::bilateral_lib_genesis`): 89 scripts, on testnet-10 alone (docs/DESIGN-STEP2-LEGS.md, its last section: one
+//! library as the testnet's expedient; 87 before the offered side's two, docs/DESIGN-STEP3-OFFERED.md 2.6).
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfOrderPlace` 854 (842 before its ways 11 and 12),
 //! `KpfOrderMatch` 3,061 (2,996 before the mark and the least dispute period), `KpfOrderCancel` 1,370, `KpfBiDeposit` 549,
 //! `KpfBiCloseBoth` 420; step 2's `KpfBiState` 1,919 (1,960 before the bond's floor of the stater's counter margin, a withdrawal that
 //! names no leg and the odd time), `KpfBiAnswerWithdraw` 2,189 (1,979 before the count of rows and the other side's liquidation),
 //! `KpfBiAnswerClose` 3,298 (2,412 before an end of n legs and the fee of the largest leg), `KpfBiAnswerPrice` 1,599,
-//! `KpfBiHandOver` 701 (678 before it kept the parity of the side's time); several legs' `KpfBiMerge` 2,331 and `KpfBiNet`
-//! 3,613 (the paper's estimates: 3,000 and 2,700). `bilateral_library`, `two2_library` and `two3_library` hold them to these
-//! numbers.
+//! `KpfBiHandOver` 701 (678 before it kept the parity of the side's time); several legs' `KpfBiMerge` 2,445 and `KpfBiNet`
+//! 3,843 (2,331 and 3,613 before review T32's corrections; the paper's estimates: 3,000 and 2,700); the offered side's `KpfOfferPlaceBilateral` 1,789 and `KpfOfferTakeBilateral`
+//! 1,196 (the paper's estimates: 1,700 to 1,900 and 1,300). `bilateral_library`, `two2_library`, `two3_library` and
+//! `offer_library` hold them to these numbers.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -19,13 +20,13 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use silverscript_abi::SilAbiArtifact;
 
-/// The twelve scripts, in the order a library's genesis writes them after the default library's: step 1's five, then
+/// The fourteen scripts, in the order a library's genesis writes them after the default library's: step 1's five, then
 /// step 2's five (docs/DESIGN-BILATERAL-STEP2.md 0, with its section 10: no `KpfTOver2`), then the two of several legs
-/// (docs/DESIGN-STEP2-LEGS.md 0).
-pub const BILATERAL: [&str; 12] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet"];
+/// (docs/DESIGN-STEP2-LEGS.md 0), then the offered side's two (docs/DESIGN-STEP3-OFFERED.md 2.2 and 2.3).
+pub const BILATERAL: [&str; 14] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/bilateral/manifest.json");
-const TEXTS: [(&str, &str); 12] = [
+const TEXTS: [(&str, &str); 14] = [
     ("KpfOrderPlace", include_str!("../../../contracts/artifacts/bilateral/KpfOrderPlace.json")),
     ("KpfOrderMatch", include_str!("../../../contracts/artifacts/bilateral/KpfOrderMatch.json")),
     ("KpfOrderCancel", include_str!("../../../contracts/artifacts/bilateral/KpfOrderCancel.json")),
@@ -38,6 +39,8 @@ const TEXTS: [(&str, &str); 12] = [
     ("KpfBiHandOver", include_str!("../../../contracts/artifacts/bilateral/KpfBiHandOver.json")),
     ("KpfBiMerge", include_str!("../../../contracts/artifacts/bilateral/KpfBiMerge.json")),
     ("KpfBiNet", include_str!("../../../contracts/artifacts/bilateral/KpfBiNet.json")),
+    ("KpfOfferPlaceBilateral", include_str!("../../../contracts/artifacts/bilateral/KpfOfferPlaceBilateral.json")),
+    ("KpfOfferTakeBilateral", include_str!("../../../contracts/artifacts/bilateral/KpfOfferTakeBilateral.json")),
 ];
 
 #[derive(Clone, Debug, Deserialize)]
@@ -65,7 +68,7 @@ pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the twelve.
+/// (name, the artifact's text) of the fourteen.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }
@@ -75,7 +78,7 @@ fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
     A.get_or_init(|| TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/bilateral/{n}.json: {e}")))).collect())
 }
 
-/// The pinned artifact of one of the twelve (its ABI encodes the signature script of an entry).
+/// The pinned artifact of one of the fourteen (its ABI encodes the signature script of an entry).
 pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
     bases().get(name)
 }
@@ -85,12 +88,12 @@ fn codes() -> &'static BTreeMap<&'static str, Vec<u8>> {
     C.get_or_init(|| bases().iter().map(|(n, a)| (*n, a.contracts.values().next().expect("one contract").compiled.bytecode.clone())).collect())
 }
 
-/// The bytes of one of the twelve.
+/// The bytes of one of the fourteen.
 pub fn script(name: &str) -> Option<&'static [u8]> {
     codes().get(name).map(|v| v.as_slice())
 }
 
-/// The name of one of the twelve, as `&'static str`.
+/// The name of one of the fourteen, as `&'static str`.
 pub fn named(name: &str) -> Option<&'static str> {
     BILATERAL.into_iter().find(|n| *n == name)
 }

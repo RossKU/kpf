@@ -64,6 +64,20 @@
       "source": "contracts/KpfBiState.sil",
       "source_sha256": "6825291064126dccf4ab1481df0e8a76df0d6056e1f5a287cefdd59b5d10fdf3"
     },
+    "KpfOfferPlaceBilateral": {
+      "artifact": "KpfOfferPlaceBilateral.json",
+      "artifact_sha256": "339d19df651d2449f3e3dbbdde62f94d658c802c51538e925639ab6d116ee2e2",
+      "script_len": 1789,
+      "source": "contracts/KpfOfferPlaceBilateral.sil",
+      "source_sha256": "cf246bea9dd649d4551f4c6b1eafdb7f97a5a114dd30bf3f00ee2da98911a14b"
+    },
+    "KpfOfferTakeBilateral": {
+      "artifact": "KpfOfferTakeBilateral.json",
+      "artifact_sha256": "65cb68da684d831d37d5b9c934b83407ce5f3636ccc3f610c87ec615dbf9763c",
+      "script_len": 1196,
+      "source": "contracts/KpfOfferTakeBilateral.sil",
+      "source_sha256": "e96d9362515488bfbc27fc24765c62129fffd38cf532e5d7bf5f4248d3e4a379"
+    },
     "KpfOrderCancel": {
       "artifact": "KpfOrderCancel.json",
       "artifact_sha256": "8175b8d77fa37b47db49b55b0ea3b2b807551b544909f8d4f4a641d5f0c46b4f",

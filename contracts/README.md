@@ -143,7 +143,7 @@ gathered):
 | `KpfStmtVoid.sil` | 855 | KpfStmtVoid ends a statement (KpfStmtState) that landed before the time it prices at, or more than the position's max delay after it. |
 | `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
 
-The bilateral position's twelve, in no library of the default build (cargo's feature `bilateral`; their
+The bilateral position's fourteen, in no library of the default build (cargo's feature `bilateral`; their
 artifacts are in `artifacts/bilateral/`):
 
 | Script | Bytes | What it is |
@@ -160,6 +160,8 @@ artifacts are in `artifacts/bilateral/`):
 | `KpfBiHandOver.sil` | 701 | KpfBiHandOver hands a side of a bilateral position to a newcomer. |
 | `KpfBiMerge.sil` | 2,445 | KpfBiMerge makes one bilateral position of two bilateral positions of the same two keys and the same terms. |
 | `KpfBiNet.sil` | 3,843 | KpfBiNet nets two legs of one market in a bilateral position. |
+| `KpfOfferPlaceBilateral.sil` | 1,789 | KpfOfferPlaceBilateral offers a side of a bilateral position for a price. |
+| `KpfOfferTakeBilateral.sil` | 1,196 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
 
 The first sentence of each row is the first sentence of the script's own header; the bytes are
 the manifests'.

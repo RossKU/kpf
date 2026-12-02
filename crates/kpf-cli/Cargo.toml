@@ -144,3 +144,8 @@ required-features = ["bilateral"]
 name = "bilateral3_cli"
 path = "tests/bilateral3_cli.rs"
 required-features = ["bilateral"]
+
+[[test]]
+name = "bilateral4_cli"
+path = "tests/bilateral4_cli.rs"
+required-features = ["bilateral"]

@@ -1787,6 +1787,27 @@ pub fn market_risk_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
+/// The reserve-backed gross of the folder `dir` in the markets `markets`, each valued at the price given with it: every
+/// reserve once, the units of its rows of those markets at the price (both directions together). The reserve-backed
+/// part of the committee line of an offered side (docs/DESIGN-STEP3-OFFERED.md 4.1).
+#[cfg(feature = "bilateral")]
+pub(crate) fn backed_gross_in(dir: &str, markets: &[([u8; 32], i64)], node: &mut N, net: Network) -> R<i128> {
+    let (mut seen, mut all) = (vec![], 0i128);
+    for (_, l) in aload_dir(dir, node, net)? {
+        let PosObj::Reserve(s) = &l.obj else { continue };
+        if seen.contains(&s.sid) {
+            continue;
+        }
+        seen.push(s.sid);
+        for x in s.rows.iter().filter(|x| !x.no_market() && x.scale > 0) {
+            if let Some((_, p)) = markets.iter().find(|(m, _)| *m == x.key.market) {
+                all += x.gross as i128 * *p as i128 / x.scale as i128;
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// `bid cancel`: the bidder (the funder, or `--key`) spends its bid `--bid`: what it holds returns in the change.
 pub fn bid_cancel_cmd(a: &Args) -> R<()> {
     only(a, &["bid", "script"])?;
@@ -2700,7 +2721,7 @@ pub(crate) fn period_holds(what: &str, period: i64) -> R<()> {
 }
 
 /// The feed's readings in its log (`tools/feed --tick`), the newest first: the time, when it was read (ms), the price.
-fn tick_readings(text: &str) -> Vec<(i64, i64, i64)> {
+pub(crate) fn tick_readings(text: &str) -> Vec<(i64, i64, i64)> {
     text.lines()
         .rev()
         .take(200)

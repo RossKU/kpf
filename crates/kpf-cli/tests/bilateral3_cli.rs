@@ -1,6 +1,6 @@
 //! Several legs between the same two, at the command line (docs/DESIGN-STEP2-LEGS.md 5.3 and 6; its last section
 //! holds; the feature `bilateral`): the story offline, on files (`--funding FILE` in place of the node, the files' `node daa` set
-//! as a node would say it). A library of 87 and a bilateral registry. (a) A buys 10 from B in one market and later sells
+//! as a node would say it). A library of 89 and a bilateral registry. (a) A buys 10 from B in one market and later sells
 //! 4 to B: `executor run --dir` merges the two positions (the second turned) by nobody's signature, and a second pass sets
 //! the two legs off: one leg, A long 6 at 10, the 4 KAS of A's gain moved to A, the counter margins scaled down; (b) two
 //! positions of two markets: `--market-only` ones refused by `position merge`, marked ones merged; (c) on a position of
@@ -257,7 +257,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("87 scripts") && out.contains("KpfBiMerge, KpfBiNet"), "{out}");
+        assert!(out.contains("89 scripts") && out.contains("KpfBiMerge, KpfBiNet"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);

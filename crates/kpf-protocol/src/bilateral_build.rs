@@ -1,9 +1,9 @@
-//! The builders of bilateral positions, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md 7.2, -STEP2.md 6.2,
-//! DESIGN-STEP2-LEGS.md 5.2; the feature `bilateral`): a library that holds the default library's scripts and the twelve
-//! (87: one library, the testnet's expedient), a bilateral registry (anchors of tag 28),
+//! The builders of bilateral positions, steps 1 and 2, several legs and the offered side (docs/DESIGN-BILATERAL-STEP1.md 7.2,
+//! -STEP2.md 6.2, DESIGN-STEP2-LEGS.md 5.2, DESIGN-STEP3-OFFERED.md 6.2; the feature `bilateral`): a library that holds the
+//! default library's scripts and the fourteen (89: one library, the testnet's expedient), a bilateral registry (anchors of tag 28),
 //! an order placed, two orders matched, an order cancelled or refunded, margin added, a position closed by both; and a
 //! statement on a bilateral position, its answers, its application or end, a side handed to a newcomer, two positions
-//! merged and two legs netted. Each
+//! merged and two legs netted; a side offered by a note, the note cancelled or refunded, and the side taken. Each
 //! builds one transaction for the engine; nothing here sends one (the bilateral commands send them, on testnet-10
 //! alone) and nothing here verifies one at the engine (the tests and the commands do).
 //!
@@ -25,7 +25,7 @@ use crate::thin::{leg_bytes, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::bilateral::{anchor_bilateral_hash, both_paid, marks_of, bilateral_match as match_model, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW};
+use crate::bilateral::{anchor_bilateral_hash, both_paid, marks_of, offer_place_refusal, bilateral_match as match_model, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW};
 use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
 
 fn iv(v: i64) -> Arg {
@@ -36,7 +36,7 @@ fn bv(b: Vec<u8>) -> Arg {
     Arg::V(ArtifactValue::Bytes(b))
 }
 
-/// The bytes of a script of a library with the twelve: the default library's, or one of the twelve.
+/// The bytes of a script of a library with the fourteen: the default library's, or one of the fourteen.
 pub fn code_of(name: &str) -> Result<&'static [u8]> {
     pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
 }
@@ -47,20 +47,20 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 }
 
 /// The scripts of a library with bilateral positions, in the order its genesis writes them: the default library's 75,
-/// then the twelve (87).
+/// then the fourteen (89; 87 before the offered side's two: docs/DESIGN-STEP3-OFFERED.md 2.6).
 pub fn bilateral_lib_names() -> Vec<&'static str> {
     SCRIPTS.iter().chain(BILATERAL.iter()).copied().collect()
 }
 
-/// The least each copy of a library with the twelve holds for its genesis to be one transaction a block takes (as
-/// `lib_copy_least`, for its 87 scripts).
+/// The least each copy of a library with the fourteen holds for its genesis to be one transaction a block takes (as
+/// `lib_copy_least`, for its 89 scripts: 9 KAS, docs/DESIGN-STEP3-OFFERED.md 2.6; `--carrier 8` is within a block too).
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
     let outputs = (copies * bilateral_lib_names().len() + 2) as u64;
     let sompi = outputs * 4_000_000_000_000 / 450_000;
     (sompi.div_ceil(100_000_000) * 100_000_000).max(SCRIPT_VALUE_MIN)
 }
 
-/// A library's genesis with the twelve beside the default library's scripts (as `lib_genesis_for`).
+/// A library's genesis with the fourteen beside the default library's scripts (as `lib_genesis_for`).
 pub fn bilateral_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
     if !(1..=COPIES_MAX).contains(&copies) {
         return invalid(format!("a library holds 1 to {COPIES_MAX} copies of each script"));
@@ -90,13 +90,13 @@ pub fn bilateral_lib_genesis(copies: usize, script_value: u64, committee: Option
     Ok((b, id))
 }
 
-/// The name of the script an output pays to, if it pays to one of a library with the twelve.
+/// The name of the script an output pays to, if it pays to one of a library with the fourteen.
 fn bilateral_script_named(spk: &ScriptPublicKey) -> Option<&'static str> {
     bilateral_lib_names().into_iter().find(|n| bilateral_script_spk(n).is_ok_and(|s| s == *spk))
 }
 
-/// `lib_check` for a library with the twelve: every output under the id is one of the 87 scripts (or the fee pool
-/// the payload names), every one of the 87 is there, two copies of `KpfPriceCite`, and the id is these outputs'.
+/// `lib_check` for a library with the fourteen: every output under the id is one of the 89 scripts (or the fee pool
+/// the payload names), every one of the 89 is there, two copies of `KpfPriceCite`, and the id is these outputs'.
 pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let bound: Vec<(u32, &kaspa_consensus_core::tx::TransactionOutput)> = tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.is_some()).map(|(i, o)| (i as u32, o)).collect();
     let first = bound.first().and_then(|(_, o)| o.covenant).ok_or_else(|| Error::Invalid("the transaction writes no output under a covenant id: not a library's genesis".into()))?;
@@ -136,7 +136,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     Ok(id.as_bytes())
 }
 
-/// The copies of the scripts a genesis (or a copy) transaction wrote, the twelve among them, as live UTXOs.
+/// The copies of the scripts a genesis (or a copy) transaction wrote, the fourteen among them, as live UTXOs.
 pub fn bilateral_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
     let mut v = vec![];
     for (i, o) in b.outputs.iter().enumerate() {
@@ -146,7 +146,7 @@ pub fn bilateral_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
     v
 }
 
-/// `KpfLibCopy.copy` of a copy of any script of a library with the twelve (as `lib_copy`): input 0 a copy of
+/// `KpfLibCopy.copy` of a copy of any script of a library with the fourteen (as `lib_copy`): input 0 a copy of
 /// `KpfLibCopy`, input 1 the copy, which runs its `release`; outputs 0 and 1 the two again, then `k` copies more.
 pub fn bilateral_lib_copy(lib: &[u8; 32], script: &LibScript, copy: &LibScript, k: usize, p: Payer) -> Result<OBuilt> {
     let lid = Hash::from_bytes(*lib);
@@ -867,4 +867,125 @@ pub fn nets_of(x: &OLive<Bilateral>, key: &[u8; 32]) -> Option<(usize, usize, i6
     let ep = x.s.net_entry(ia, ib)?;
     let by = bys_of(&x.s, key).into_iter().find(|by| x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, net_coin_time(x, *by), *by).is_ok())?;
     Some((ia, ib, ep, by))
+}
+
+// ================================================================ step 3: the offered side (docs/DESIGN-STEP3-OFFERED.md 2 and 6.2;
+// its last section, review T33, holds)
+//
+// A side offered by a note placed through an anchor (`KpfOfferPlaceBilateral.place`), cancelled by its leaver or refunded by
+// anyone after its expiry (`cancel`, `refund`), and taken by a newcomer that signs alone (`KpfOfferTakeBilateral.take`).
+
+/// `KpfOfferPlaceBilateral.place`: the leaver (`o.key`, which signs) places the note `o` through an anchor of a bilateral
+/// registry, the note holding `value` (its gift and a note's least at the least: the tool writes 5 KAS, docs 15.21).
+/// Output 0 the note, output 1 the copy, output 2 the anchor again.
+pub fn bilateral_offer_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &BilateralOffer, value: u64, p: Payer) -> Result<OBuilt> {
+    if let Some(why) = offer_place_refusal(o, value as i64) {
+        return invalid(format!("KpfOfferPlaceBilateral refuses it: {why}"));
+    }
+    if p.funds.is_empty() {
+        return invalid("an offer needs a funding input");
+    }
+    bilateral_offer_place_as(lib, anchor, script, o, value, p)
+}
+
+/// The same with the note and its value as given (a test's forgeries): nothing is checked here.
+pub fn bilateral_offer_place_as(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &BilateralOffer, value: u64, p: Payer) -> Result<OBuilt> {
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, anchor, &anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
+    let mut args = head(0);
+    args.extend(offer_fields(o));
+    args.push(Arg::Sig(o.key));
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOfferPlaceBilateral", "place", args)?;
+    d.out(value, hash_spk(lib, &o.hash()), Some((0, id)), "offered side", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.out(anchor.value, anchor_bilateral_spk(lib), Some((0, id)), "bilateral anchor", None);
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// The fields `KpfOfferPlaceBilateral`'s entries are shown after the first three: `h`, the key, the side, the base, the
+/// price, the gift, `to` and the expiry.
+fn offer_fields(o: &BilateralOffer) -> Vec<Arg> {
+    vec![bv(o.h.to_vec()), bv(o.key.to_vec()), iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry)]
+}
+
+fn offer_end(lib: &[u8; 32], note: &OLive<BilateralOffer>, script: &LibScript, signed: bool, p: Payer) -> Result<(OBuilt, i64, i64)> {
+    let o = &note.s;
+    let (to_key, k, age, f) = if signed {
+        (note.value as i64, 0, 0, 0)
+    } else if o.expiry > 0 {
+        let f = landed_at_or_after(o.expiry, note.daa, p.funds, 2)?;
+        let landed = if f == 0 { note.daa } else { p.funds[f as usize - 2].daa };
+        let (a, k) = o.refunded(note.value as i64, landed as i64, 0)?;
+        (a, k, 0, f)
+    } else {
+        let (a, k) = o.refunded(note.value as i64, 0, IDLE_DAA)?;
+        (a, k, IDLE_DAA, 0)
+    };
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    slot_in(&mut d, lib, note, &o.hash(), 1, 0, "offered side", age as u64)?;
+    let mut args = head(age);
+    args.extend(offer_fields(o));
+    args.push(if signed { Arg::Sig(o.key) } else { iv(f) });
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOfferPlaceBilateral", if signed { "cancel" } else { "refund" }, args)?;
+    d.payout(to_key, &o.key, "the note, back to its leaver");
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, to_key, k))
+}
+
+/// `KpfOfferPlaceBilateral.cancel`: the leaver cancels its note (its key signs); all the note holds to the leaver at
+/// output 0.
+pub fn bilateral_offer_cancel(lib: &[u8; 32], note: &OLive<BilateralOffer>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    Ok(offer_end(lib, note, script, true, p)?.0)
+}
+
+/// `KpfOfferPlaceBilateral.refund`: anyone refunds a note after its expiry (an input that landed at or after it is shown:
+/// the payer's coin, or the note's own input), or a note of no expiry once its input is `IDLE_DAA` old. The leaver is
+/// paid all the note holds less `PAY_MIN` at output 0; the sender keeps `PAY_MIN` in its change. Returns (the
+/// transaction, what the leaver is paid, what the sender keeps).
+pub fn bilateral_offer_refund(lib: &[u8; 32], note: &OLive<BilateralOffer>, script: &LibScript, p: Payer) -> Result<(OBuilt, i64, i64)> {
+    offer_end(lib, note, script, false, p)
+}
+
+/// `KpfOfferTakeBilateral.take`: the newcomer `n` (which signs and funds: `p`, whose change is its own) takes the side the
+/// note offers of the position, adding `delta` to the side's margin. Input 0 the position, input 1 the copy, input 2 the
+/// note; the payer's coins after them. Output 0 the position (holding `delta` more), output 1 the copy, then the change,
+/// and the leaver's payment last (the place of input 0 counted from the end; fillers of 1 KAS to the change's key
+/// between where the outputs are fewer than the inputs). The payer's first coin that landed at or after the side's
+/// cooldown, or the position's input, shows it. Returns the transaction and the position as it goes on.
+pub fn bilateral_offer_take(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<BilateralOffer>, script: &LibScript, n: [u8; 32], delta: i64, p: Payer) -> Result<(OBuilt, Bilateral)> {
+    let a = &position.s;
+    let t = a.time_of(note.s.side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    let f = landed_at_or_after(t, position.daa, p.funds, 3)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 3].daa };
+    let (next, paid) = a.taken(&note.s, n, delta, position.daa as i64, f_landed as i64, position.value as i64, note.value as i64)?;
+    let b = bilateral_offer_take_as(lib, position, note, script, n, delta, &next, position.value + delta as u64, paid, f, p)?;
+    Ok((b, next))
+}
+
+/// The same with the position written, its value and the leaver's payment as given (a test's forgeries): nothing is
+/// checked here; what the script refuses is refused when the transaction is run.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_offer_take_as(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<BilateralOffer>, script: &LibScript, n: [u8; 32], delta: i64, next: &Bilateral, value: u64, paid: i64, f: i64, p: Payer) -> Result<OBuilt> {
+    let (a, o) = (&position.s, &note.s);
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "bilateral position", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving())];
+    args.extend([iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry), iv(delta), bv(n.to_vec()), iv(f), Arg::Sig(n)]);
+    let (at, lid) = copy_in(&mut d, lib, script, "KpfOfferTakeBilateral", "take", args)?;
+    debug_assert_eq!(at, 1);
+    slot_in(&mut d, lib, note, &o.hash(), 1, 1, "offered side", 0)?;
+    d.out(value, hash_spk(lib, &next.hash()), Some((0, id)), "bilateral position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.last(paid, &o.key, "the leaver: the price, the margin added since the offer and the note's coins less the gift", &p.change_to);
+    d.finish()
+}
+
+/// The notes of offers of the key `key` among `notes`, each with the position of `positions` it is of (`None`: of no
+/// position there): what a leaver's tool cancels at their expiry or where of no position (3.2, 8), and what `book` lists.
+pub fn offers_of(notes: &[OLive<BilateralOffer>], positions: &[OLive<Bilateral>], key: &[u8; 32]) -> Vec<(usize, Option<usize>)> {
+    notes.iter().enumerate().filter(|(_, o)| o.s.key == *key).map(|(i, o)| (i, positions.iter().position(|x| o.s.of_position(&x.s) && x.id == o.id))).collect()
 }

@@ -158,6 +158,31 @@ An object whose state is `blake2b(push8(28))`. `KpfOrderPlace` spends it and wri
 it; no other script spends one (`KpfBackedOpen`, `KpfResOpen` and `KpfBidPlace` ask `blake2b(push8(7))`). A
 bilateral registry is a genesis that writes bilateral anchors and nothing else under its id (`bilateral_registry_check`).
 
+## The note of an offered side
+
+Of the build with the feature `bilateral` alone (`docs/DESIGN-STEP3-OFFERED.md` 2). `KpfOfferPlaceBilateral.place`
+writes it through a bilateral anchor, at the first output under the anchor's id, holding its gift and 0.2 KAS
+together at the least; its `cancel` and `refund` and `KpfOfferTakeBilateral.take` open it. Its state is
+
+`blake2b(push8(31) + push(h) + push(key) + push8(side) + push8(base) + push8(price) + push8(gift) + push(to) + push8(expiry))`.
+
+No other object's state begins with `push8(31)`.
+
+| Field | What |
+|---|---|
+| `h` | `blake2b(push(fixed) + m)`: `m` the position's 183 bytes with A's margin (67), B's margin (76), the position cooldown (85) and the other side's cooldown (175 where the side is A, 166 where B) written as zeros, the push bytes kept |
+| `key` | the leaver's key; the taking reads the side's key at the side's place of the position and holds the note to it |
+| `side` | 1 (A) or 2 (B) |
+| `base` | the side's margin when offered: the taking is refused below it |
+| `price`, `gift` | what the taker pays the leaver; what the taker keeps of the note's coins |
+| `to` | the one key that takes it, or 32 zero bytes for anyone |
+| `expiry` | the DAA from which anyone refunds it (soft: the taking does not read it); 0: none, and it can be refunded once it stood 90 days unchanged |
+
+A taking pays the side's key, at the output `outputs.length - 1 - 4 j` (`j` the position's input), the price, the
+side's margin above `base` (read before what the taker adds) and the note's coins less the gift. The position goes on
+with the newcomer's key at the side's place, the side's margin raised by what the newcomer adds, and the side's
+cooldown written as a hand-over writes it.
+
 ## A statement on a bilateral position
 
 Of the build with the feature `bilateral` alone (`docs/DESIGN-BILATERAL-STEP2.md` 2). `KpfBiState` writes it. Its

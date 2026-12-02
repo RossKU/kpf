@@ -284,12 +284,13 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The twelve scripts of bilateral positions, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md and
-/// DESIGN-STEP2-LEGS.md; the feature `bilateral`): pinned under `contracts/artifacts/bilateral/` with a manifest and `SHA256SUMS`
-/// of their own, in no library of the default build (review S1). Each is compiled as a library holds it (version 1);
-/// `KpfBiAnswerPrice` with the address of the default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
+/// The fourteen scripts of bilateral positions, steps 1 and 2, several legs and the offered side
+/// (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md, DESIGN-STEP2-LEGS.md and DESIGN-STEP3-OFFERED.md; the feature `bilateral`):
+/// pinned under `contracts/artifacts/bilateral/` with a manifest and `SHA256SUMS` of their own, in no library of the default
+/// build (review S1). Each is compiled as a library holds it (version 1); `KpfBiAnswerPrice` with the address of the
+/// default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
 #[cfg(feature = "bilateral")]
-pub const BILATERAL: [&str; 12] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet"];
+pub const BILATERAL: [&str; 14] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"];
 
 #[cfg(feature = "bilateral")]
 fn generate_bilateral(r: &Path) -> Vec<(String, String)> {

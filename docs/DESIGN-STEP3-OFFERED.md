@@ -623,3 +623,126 @@ library's numbers (5,000 a copy, 450,023, 9 KAS, 514,286 at 7, 810 and 720 KAS),
 **What stays open after this reading**: the note that outlives a re-strike (open question 3); the gap between a
 loop's feed and the committee's cited prices, which no run has measured; `D` and `C` of a fast loop, which no node
 has run; the stack of both new scripts; T32-9's reading with 2.4.
+
+## As built, part A (3 December 2026)
+
+Built: the offered side alone, section 11's rows 3 to 6 and, of row 7, an offer's refusals and warnings. The watch's
+loop and its delegate, `--reoffer`, the fast listing, `registry sync` of a bilateral registry, the fee estimate and
+`tick_pick` are part B and were not touched. No existing script changed (`KpfBiHandOver` among them), and the default
+build's 75 scripts' artifacts are byte for byte as they were. Where something was built otherwise than the sections
+above say, it is below with why; no claim of sections 0 to 9 about what a note can take or lock is changed by it.
+
+**The scripts** (`contracts/KpfOfferPlaceBilateral.sil`, `contracts/KpfOfferTakeBilateral.sil`; pinned in
+`contracts/artifacts/bilateral/`, the bilateral manifest's format unchanged):
+
+| | Bytes (m) | The estimate (2.2, 2.3) | Entries, their arguments | Stack, the most items of 244 (m) |
+|---|---|---|---|---|
+| `KpfOfferPlaceBilateral` | 1,789 | 1,700 to 1,900 | `place` 12, `cancel` 12, `refund` 12, `release` 2 | `place` 60 (within `KpfOrderPlace`'s 66), `cancel` 71, `refund` 69 |
+| `KpfOfferTakeBilateral` | 1,196 | about 1,300 | `take` 15, `release` 2 | `take` 74 (about 70) |
+
+Every `require` of 2.2 and 2.3 is in the scripts in that order, each paragraph's comment in the paper's words. The
+taking takes `delta` and reads no other margin (Q7, Q8); the placement holds the note, at the first output under the
+anchor's id, to the sum `gift + NOTE_MIN` (Q13: a sompi below is refused by the model and the engine). The taking's
+inputs are the position at 0, the copy at 1 and the note at 2 (`who` = 0, 2, 2), as `KpfOfferTake`'s; the leaver is
+paid at the last output, fillers of 1 KAS to the taker before it where the outputs are fewer than the inputs.
+
+**The transactions** (m: `crates/kpf-protocol/tests/bilateral_offer.rs`, `offer_sizes_and_stack`, the engine's mass
+calculator; copies of 10 KAS):
+
+| | Bytes | Storage mass | The paper's |
+|---|---|---|---|
+| A placement, a note of 5 KAS, an anchor of 1 KAS | 2,862 | 51,764 | 2.75 to 2.95 kB; about 46,000 |
+| The same, an anchor of 5 KAS | 2,862 | 19,764 | about 16,000 |
+| The same, a note of 0.2 KAS, an anchor of 1 KAS | 2,862 | 243,764 | the note alone 200,000 |
+| A cancel | 2,740 | 5,764 | 2.6 to 2.8 kB |
+| A refund | 2,675 | 5,803 | 2.6 to 2.8 kB |
+| A taking, of 1, 3 or 6 legs, with a `delta` | 2,744 to 2,745 | 6,640 to 5,830 | about 3.2 kB |
+
+A placement's storage mass is the sum of its outputs' (c): the anchor of 1 KAS 40,000, the note of 5 KAS 8,000, the copy
+of 10 KAS 4,000; the paper's 46,000 took an order's placement (45,754) for it. A taking is below the paper's estimate
+and the 3 kB measure, and does not grow with the legs: they are not shown.
+
+**The library** (m: `offer_library`): 89 scripts (75 and 14), 90 copies with the second `KpfPriceCite`; the genesis of
+one copy each is 8,096 bytes. At 8 KAS a copy its storage mass is 450,025 of 500,000 (2.6: 450,023 (c)), 720 KAS locked;
+at 7 KAS it is no transaction a block takes; at the tool's least, 9 KAS (`bilateral_lib_copy_least(1)`: (89 + 2) x 4 x
+10^12 / 450,000 = 8.09, rounded up), 400,002, and 810 KAS locked. `library create --form bilateral` writes 9 KAS a copy
+unless `--carrier` (open question 2's recommendation).
+
+**Departures, and why**
+
+1. The model. `offer_take_refusal` takes the leaver's payment as its last argument and returns an owned string (the
+   cooldown's refusal says its DAA, as 6.1's string does). Its order is the script's, which reads the side before the
+   note (the note's hash is built from the side's places): "a side is 1 (A) or 2 (B)" first, then "the note is not of
+   this position: ...", then 6.1's in its order; the strings are 6.1's, pinned by `offer_take_refused`.
+   `offer_refund_refusal` has a second string, "a note is refunded holding a note's least at the least" (2.2, refund's
+   rule 3). `Bilateral::offered` returns a `Result`: refused where `place` refuses it. Added beside 6.1:
+   `offer_paid_least`, `BilateralOffer::{least, anyone, of_position, refunded, effective_entry, side_long}`,
+   `Bilateral::short_of_maintenance` (4.3's check), and `OFFER_TAG` (31), `OFFER_EXPIRY_DEFAULT` (36,000 DAA) and
+   `OFFER_MAX_DELAY_MIN` (50). A note's file is kind 31, word "offered side".
+2. The builders take the script's copy, as every builder does, and `bilateral_offer_place` the note's value (the
+   script's least is `gift + NOTE_MIN`, the tool's 5 KAS). `offers_of(notes, positions, key)` takes objects and not a
+   folder (the protocol crate reads no file): each note of the key with the position it is of, or none.
+3. `offer place` offers the side whose key is given (the funder's first), through an anchor as `order place` takes one
+   (`--anchor FILE --registry R-tx.json`, or `--registry` and a node), and refuses an anchor of another registry than the
+   position's (a note under another id is taken by nobody). It does not merge and net itself (R10): with `--dir DIR` it
+   refuses, unless `--force`, a resting order of the key and positions of the key that merge now, and says to run
+   `executor run --dir DIR --jobs merge,net` first; without `--dir` nothing of a folder is checked. It refuses a max
+   delay below 50 DAA unless `--force` (4.2 names the floor for the taking and the book; a note no tool takes is not
+   placed by default). It refuses before the side's cooldown (it says when) and a broken position, with no force; it
+   writes an expiry of one hour unless told, and warns of an odd side cooldown and of warning 8 (its DAA the stayer's
+   cooldown, or the present).
+4. `offer take`'s committee line takes `--committee FILE` (the committee object's file) once a committee its legs name;
+   a committee not given is refused as one below the line is, with no force (Q10). What stands under a committee: the
+   pots of the bilateral positions of `--dir` whose legs name it, the taken position's always; and, at 6.92 %, the
+   reserve-backed gross of the reserves of `--dir` in the markets the position's legs name, valued at `--price` (or the
+   feed's newest reading; each market's limit where neither is given). A reserve's row says its market and not its
+   committee, so the rows of the committee's other markets are not counted. The least stake of a quorum is
+   `quorum_of(total)`: in the committee as built a member's weight is its stake, so the smallest stake of a quorum is the
+   quorum's weight and no search of 2^15 sets is needed. The judge block's aged stake (4.1's third row) is not shown:
+   the showings of section 4 beyond an offer's refusals are section 11's row 7.
+5. `offer take`'s maintenance (Q8): the side, its margin raised by `--delta`, at `--price` (a price a market) or at
+   every reading of `--feed-log` of a time of the grid within the max delay before the feed's newest, and at the newest
+   (a newest read more than 8 s ago is refused unless `--force`), against `rate_up(w, mmr + g)` and what the side keeps
+   whole, as a close counts it. With neither price it is refused unless `--force`. It does not write the position into
+   a loop's folder before it sends: that folder is part B's.
+6. `book --form bilateral --dir DIR --market M.json [--committee FILE] [--price KAS]` is the bilateral book;
+   `--form any` and `--form reserve-backed` are not built (the reserve-backed book is `book` without `--form`, as
+   before). An offered side whose committee is not given or is below the line is listed beside the book, NOT RANKED,
+   with why; one of a max delay below 50 DAA is not listed (said beside); one of several legs is beside the book with its
+   equity at `--price`. The orders of the market stand at their limits, a long a bid; every expiry is marked soft.
+
+**Tests.** The default build passed 966 tests, as before; the build with `bilateral` 1,140 (1,118 before), none failed;
+`kpf-artifacts check` passes in both, and `python tools/check-sil-comments.py` finds no error. New:
+`crates/kpf-protocol/tests/bilateral_offer.rs` (21 tests) and `crates/kpf-cli/tests/bilateral4_cli.rs` (one, the story
+of (a) to (e)); the pins of 87 in `bilateral_legs.rs` (`two3_library`), `bilateral_step1.rs`
+(`bilateral_library`, and `two_forms_apart`'s list of what takes a bilateral position by type, now ten),
+`bilateral_step2.rs`, `bilateral_cli.rs`, `bilateral2_cli.rs` and `bilateral3_cli.rs`; the strings of
+`bilateral_cmds.rs` (the help, `lib_of`, `library create`); `help_cli.rs` holds `offer refund` and `book --form
+bilateral`. Section 7's offered side is there by its names, with `offer_file` (the note as a file), `offer_forms_apart`
+(`two3_forms_apart`'s extension: a note at the place of a position, an order or an anchor of every bilateral script that
+opens one, and the two new shown every other object) and `offer_library`. The rows of section 8 that concern an offer:
+
+| Row | Test | What it shows |
+|---|---|---|
+| 1 | `offer_dies` | the stayer's addition, withdrawal at a price off the entry and its application end the note, for 0.0223 KAS of fees and copies' fees (m) |
+| 2 | `offer_survives_stayer_statement` | while a statement stands the position is its object: the taking is refused |
+| 3 | `offer_survives_stayer_statement` | the note stands after the stayer's statement ended wrong, lapsed or void, and after its withdrawal at every entry's price |
+| 4 | `offer_survives_additions` | the note stands after four additions, each at its earliest; the taking of the position as it then stands is taken, the position cooldown not waited for |
+| 5 | `offer_dies` | a merge ends the note |
+| 6 | `offer_take_delta`; CLI (e) | without `delta` the stayer's liquidation at a grid time before the taking is answered right, with it wrong; the tool refuses unless `--delta` covers the side |
+| 7 | `offer_row7_false_close_after` | a false close by the stayer after the taking is answered wrong; 4 KAS of bond against 20 of margin, p* 0.833 |
+| 8 | `offer_row8_broken`; CLI (e) | the script takes a broken position (it reads no leg); the decoders refuse it, and `offer place` and `offer take` refuse it even with `--force` |
+| 9 | `offer_parity_kept` | odd stays odd; the newcomer's key alone does not merge it, the stayer's does |
+| 10 | `offer_twice_then_late`; CLI (a) | a taking after the expiry is taken (soft); the tool's expiry is one hour |
+| 11 | CLI (d), (e) | below the line `offer take` refuses with `--force`, and `book` does not rank it |
+| 12 | `offer_twice_then_late` | a side is taken twice in a row at the most, then a max delay between two |
+
+**Found while building.** `bilateral_artifacts.rs` said `KpfBiMerge` 2,331 and `KpfBiNet` 3,613, where 2,445 and 3,843 are
+pinned (its comment corrected). `auditT32_legs.rs`'s `t32_forms_three_legs` lists nine scripts that take a bilateral
+position by type; the taking is a tenth and passes that test unlisted (shown zeros at `who` it refuses anyway), so the
+audit's file was left as it is. The placement's storage mass of 2.2 is low by about 6,000 (above).
+
+**What stays open after part A**: the watch's loop (part B: duties 1 to 10, the delegate, `--reoffer` of 2.5); the
+reserve-backed rows of a committee's other markets in the line (4 above); the merges and nets before an offer, done by
+the tool itself rather than refused (3 above); the showings of section 4 beyond an offer's refusals; a review at the
+engine, then testnet-10 (section 11, row 8).

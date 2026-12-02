@@ -292,7 +292,7 @@ pub const COMMANDS: &[&str] = &[
 
 /// The commands of bilateral positions alone (orders of two users; the build with the feature `bilateral`).
 #[cfg(feature = "bilateral")]
-pub const BILATERAL_COMMANDS: &[&str] = &["order place", "order match", "order cancel", "order refund"];
+pub const BILATERAL_COMMANDS: &[&str] = &["order place", "order match", "order cancel", "order refund", "offer refund"];
 
 /// The earlier families' commands, each under `kpf legacy`.
 pub const LEGACY_COMMANDS: &[&str] = &[
@@ -462,6 +462,10 @@ fn run_one(a: &Args) -> Result<(), String> {
             reserve_cmds::trade_cmd(a, cmd == "buy")?;
             reserve_cmds::into_after(a, since)
         }
+        // (`--form bilateral`: the offered sides and orders of bilateral positions: docs/DESIGN-STEP3-OFFERED.md 6.3.)
+        #[cfg(feature = "bilateral")]
+        "book" if a.get("form") == Some("bilateral") => bilateral_cmds::book_cmd(&without(a, "form")),
+        "book" if a.has("form") => Err("--form is bilateral (the build with the feature `bilateral`), or left out".into()),
         "book" => reserve_cmds::book_cmd(a),
         "show" => reserve_cmds::show_cmd(a),
 
@@ -567,9 +571,30 @@ fn run_one(a: &Args) -> Result<(), String> {
         #[cfg(feature = "bilateral")]
         "order refund" => bilateral_cmds::cancel_cmd(a, false),
 
-        "offer place" => reserve_cmds::offer_place_cmd(a),
-        "offer take" => reserve_cmds::offer_take_cmd(a),
-        "offer cancel" => reserve_cmds::offer_cancel_cmd(a),
+        // Offers: the form is read from the file (`--position` of a placement, `--offer` of the rest).
+        "offer place" => match form_of(a, "position")? {
+            Form::ReserveBacked => reserve_cmds::offer_place_cmd(a),
+            #[cfg(feature = "bilateral")]
+            Form::Bilateral => bilateral_cmds::offer_place_cmd(a),
+            #[cfg(not(feature = "bilateral"))]
+            Form::Bilateral => no_bilateral(),
+        },
+        "offer take" => match form_of(a, "offer")? {
+            Form::ReserveBacked => reserve_cmds::offer_take_cmd(a),
+            #[cfg(feature = "bilateral")]
+            Form::Bilateral => bilateral_cmds::offer_take_cmd(a),
+            #[cfg(not(feature = "bilateral"))]
+            Form::Bilateral => no_bilateral(),
+        },
+        "offer cancel" => match form_of(a, "offer")? {
+            Form::ReserveBacked => reserve_cmds::offer_cancel_cmd(a),
+            #[cfg(feature = "bilateral")]
+            Form::Bilateral => bilateral_cmds::offer_end_cmd(a, true),
+            #[cfg(not(feature = "bilateral"))]
+            Form::Bilateral => no_bilateral(),
+        },
+        #[cfg(feature = "bilateral")]
+        "offer refund" => bilateral_cmds::offer_end_cmd(a, false),
         "offer sweep" => reserve_cmds::offer_sweep_cmd(a),
         "bid place" => reserve_cmds::bid_place_cmd(a),
         // (With `--offer`: the offered position is sold into the bid by its user; without, a position.)

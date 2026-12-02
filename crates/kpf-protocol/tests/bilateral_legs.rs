@@ -1836,28 +1836,29 @@ fn legs_match_mark() {
     assert_eq!(base.contracts.values().next().expect("one").entries["match"].params.len(), 25, "25 arguments");
 }
 
-// ============================================================================ the library of 87, and one attestation in two libraries
+// ============================================================================ the library of 89, and one attestation in two libraries
 
-/// The library of the step (the review's L4): the default build's 75 and the twelve, 87, pass `bilateral_lib_check`; a
-/// genesis of one copy each at 8 KAS is a transaction a block takes and at 7 KAS is not (its storage mass); `KpfLibCopy`
-/// copies the two new scripts; every entry's count of arguments and every size pinned.
+/// The library of the step (the review's L4): the default build's 75 and the fourteen, 89 (87 before the offered side's
+/// two: docs/DESIGN-STEP3-OFFERED.md 2.6), pass `bilateral_lib_check`; a genesis of one copy each at 8 KAS is a
+/// transaction a block takes and at 7 KAS is not (its storage mass); `KpfLibCopy` copies the two scripts of several legs;
+/// every entry's count of arguments and every size pinned.
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 87);
-    assert_eq!(&BILATERAL[10..], ["KpfBiMerge", "KpfBiNet"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 87"), w.lib);
+    assert_eq!(bilateral_lib_names().len(), 89);
+    assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 89"), w.lib);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
     let (g8, _) = bilateral_lib_genesis(1, 8 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 8 KAS a copy");
     let s8 = ok("a library at 8 KAS a copy", &g8, &w.keys);
-    println!("a library of 87 at 8 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
+    println!("a library of 89 at 8 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
     assert!(s8.mass.storage <= 500_000);
     let r7 = bilateral_lib_genesis(1, 7 * KAS as u64, None, w.payer(&w.f, &funds));
     let at7 = r7.map(|(g, _)| run(&g, &w.keys).map(|s| s.mass.storage));
     println!("at 7 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
-    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 7 KAS a copy the genesis of 87 is more storage mass than a block takes");
+    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 7 KAS a copy the genesis of 89 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843], "the compiled sizes");
+    assert_eq!(sizes, [854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the compiled sizes");
     let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
@@ -1929,7 +1930,8 @@ fn one_attestation_two_libraries() {
 
 /// T28-1 for the two new scripts: each, shown an order, an anchor, a statement or a disputed point at a position's
 /// place (its state, as its slot carries it), refuses at its own input; the moving parts are 183 bytes by type (the
-/// rest of the 87 in `two_forms_apart` of `two_step1`, whose loop is over the library of 87).
+/// rest of the 89 in `two_forms_apart` of `two_step1`, whose loop is over the library of 89; the offered side's two, and
+/// a note at the other scripts' places, in `offer_forms_apart` of `bilateral_offer`).
 #[test]
 fn two3_forms_apart() {
     let w = world();

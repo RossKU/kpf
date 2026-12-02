@@ -388,3 +388,8 @@ required-features = ["bilateral"]
 name = "auditT32_legs"
 path = "tests/auditT32_legs.rs"
 required-features = ["bilateral"]
+
+[[test]]
+name = "bilateral_offer"
+path = "tests/bilateral_offer.rs"
+required-features = ["bilateral"]

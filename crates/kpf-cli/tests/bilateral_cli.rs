@@ -1,6 +1,6 @@
 //! Bilateral positions, step 1, at the command line (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11; the feature `bilateral`): the
 //! paths a node takes, run on files (`--funding FILE` in place of the node, the files' `node daa` set as a node would say
-//! it). A library of 87 and a bilateral registry; A places a long with an end, B a short; the match is refused past the long's
+//! it). A library of 89 and a bilateral registry; A places a long with an end, B a short; the match is refused past the long's
 //! end without `--past-expiry` (2.3, F7) and made with it; C adds to B's side; A and B close it, all of it to the two
 //! (review T28-6). An order ended after its end, one taken off by its owner, two matched from a folder. A node or a
 //! submission on any network but testnet-10 is refused, and an end in the past (S9).
@@ -215,7 +215,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("87 scripts"), "{out}");
+        assert!(out.contains("89 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
