@@ -348,3 +348,42 @@ the cheapest, the leans even out and the price follows the skew of the market.
 yet a form. What must be answered first is of the shard as it is built (W1: a leaving's price), then who fills
 requests and who closes entries (W2, W3). A lean against the shard's own net is worth having in any form.
 
+## A quoting bot's cost on the log (3 December 2026; the founder's question; `tools/feed/mmcost.py`; read by no reviewer)
+
+The founder: "a clearing party that takes entries at a price of its own, signed: it would be like KOB's
+mm-bot; estimate what it costs to run from the chart you have." KOB's bot (`vendor/kob/tools/mm-bot`): a quote
+half a spread each side of a fair price; quoted again only where the fair price moved more than a threshold
+since it was quoted, never on a timer; idle on a jump; a cap on a day's fees. Here a quote is a signed entry
+that stands until the coin it is signed over is spent: taking it back is one small transaction (0.00204 KAS: a
+coin sent to oneself, 318 bytes).
+
+The log: XAG/KAS, 25,212 readings ten seconds apart (2.92 days, 30 November to 3 December). A ten-second move:
+1.9 basis points at the middle, 6.0 at the 90th of a hundred, 13.2 at the 99th, 23.7 at the 99.9th, 59.4 at the
+most. The bot is taken to see a move one reading late (ten seconds: its cycle and an acceptance).
+
+| half a spread | quoted again where moved | requotes a day | their fees, KAS a day | readings with the quote behind the price | the most a quote of 1,000 KAS loses a day (taken whole each such reading) | 1,000 KAS of honest flow earns |
+|---|---|---|---|---|---|---|
+| 5 bp | 5 bp | 1,876 | 3.83 | 21.7 % | 533 KAS | 0.50 KAS |
+| 10 bp | 5 bp | 1,876 | 3.83 | 3.5 % | 102 | 1.00 |
+| 10 bp | 10 bp | 734 | 1.50 | 8.5 % | 228 | 1.00 |
+| 25 bp | 10 bp | 734 | 1.50 | 0.13 % | 8.0 | 2.50 |
+| 25 bp | 25 bp | 159 | 0.32 | 1.8 % | 60 | 2.50 |
+| 50 bp | 25 bp (KOB's own setting) | 159 | 0.32 | 0.02 % | 0.84 | 5.00 |
+| 50 bp | 50 bp | 43 | 0.09 | 0.5 % | 15 | 5.00 |
+
+Read so:
+- **The fees are small** (0.1 to 4 KAS a day). What decides is how late the bot is against how wide it
+  quotes: at a reaction of ten seconds, half a spread of 25 basis points with a requote at 10 leaves the quote
+  behind the price 0.13 % of the time; at 10 basis points, 3.5 to 8.5 %.
+- KOB's own setting (a spread of 1 %, a requote at 0.25 %) is in the safe corner here too.
+- **The terms bound the spread**: a quote must lie within the tolerance of the committee's price less the
+  safety (about 34 basis points at the runs' terms, 9 at terms for a hundred times: the review's W5). So at the
+  runs' terms a bot ten seconds late can quote safely (25 bp); **at a hundred times it cannot**, unless it
+  reacts in about two seconds (the feed by ticks of 20 DAA, and a cancel that lands at once), which this log,
+  of ten seconds, cannot show.
+- The loss column is the worst of each reading, not a forecast: it takes the whole quote taken at every
+  reading it was behind. The flow that pays for it is the founder's unknown: at 25 and 10, about 3,800 KAS of
+  honest flow a day pays the worst case and the fees of a quote of 1,000 KAS.
+- Not counted: the reserve's capital and its requirement; a hedge on a venue; a jump (the log has none above
+  0.6 % in ten seconds); the leaving's price, which a quote does not hold (X12).
+
