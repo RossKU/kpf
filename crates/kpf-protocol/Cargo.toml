@@ -393,3 +393,8 @@ required-features = ["bilateral"]
 name = "bilateral_offer"
 path = "tests/bilateral_offer.rs"
 required-features = ["bilateral"]
+
+[[test]]
+name = "auditT34_offer"
+path = "tests/auditT34_offer.rs"
+required-features = ["bilateral"]

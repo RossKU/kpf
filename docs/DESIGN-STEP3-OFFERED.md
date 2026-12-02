@@ -746,3 +746,121 @@ audit's file was left as it is. The placement's storage mass of 2.2 is low by ab
 reserve-backed rows of a committee's other markets in the line (4 above); the merges and nets before an offer, done by
 the tool itself rather than refused (3 above); the showings of section 4 beyond an offer's refusals; a review at the
 engine, then testnet-10 (section 11, row 8).
+
+## Read at the engine (review T34; 3 December 2026; one reviewer; `auditT34_offer.rs` of nine tests, `auditT34_cli.rs` of one)
+
+**Verdict: part A may go to testnet-10 as built. Nothing found takes or locks another's coins through a note, its
+taking, its cancel, its refund or a copy's release, alone or beside what exists; four findings are low, and one, of
+step 2's builder read with 2.4, low to medium.**
+
+**Found sound** (each by a test that ran in the engine; the two `.sil` read line by line against it). The money of a
+taking: 2,000 takings at random (one to three legs, additions to either side after the offer, the stayer's margin
+lowered, times odd and even, held at, above and a sompi below the pot, notes at and above their least, prices and gifts
+up to `MARGIN_MAX`, `delta` below nothing, nothing, some, the top and a sompi past it, takers of the note, of none, the
+leaver and the stayer, coins a DAA before, at and after the side's time, four forged notes): 448 taken and 1,552
+refused, the engine as the model in every case; of each taken the value kept to the sompi, the leaver paid exactly the
+least at the last output, the position holding what it held and `delta`, and what the taker spent equal to the price,
+the margin above the base, `delta`, the copy's fee and the fee, less the gift; of 142 of them `delta` written to the
+stayer, the position a sompi short, the leaver a sompi short and the leaver's payment one output earlier, each refused.
+`delta` at seven edges (3 taken, 4 refused); 3 KAS held above the pot not taken by `delta`; `delta` credited to the
+stayer refused. The note through four changes its hash leaves out (both additions, the stayer's withdrawal at the
+entry, its close voided), the leaver paid 9 KAS to the sompi; a note on each side, the second of no position once the
+first is taken. After a taking at the engine the newcomer adds, withdraws from its time, hands over, closes by both and
+merges by both; the leaver's key in the same three places is refused; the stayer's close pays the newcomer and not the
+leaver. Places: an anchor of another library refused by the anchor; a second object under the id beside a placement, a
+cancel and a refund refused; a refund shown the note's own input. A copy of `KpfOfferPlaceBilateral` at the note's
+place of a taking, its value written under the library's id to the taker: its `release` passes and the taking refuses
+(the note's place is held to a slot of the object's length), so no copy is captured. Types: a side of 0, 3, -1 and
+`i64::MAX`; five forged places and one that reads 0 but is not the object's 0; the places pushed by `OP_PUSHDATA1`; a
+slot's length a byte short, a byte long and 34; `f` below nothing; the newcomer's key of 31 and 33 bytes (spliced into
+the signature script, since the encoder refuses them; the same splice of the same 32 bytes taken), and `KpfBiHandOver`'s
+newcomer of 33 bytes: all refused. Signatures of the five other kinds in `take`, `place` and `cancel`: 15 refused, the
+three of the whole taken. The stack: `take` 74, `place` 60, `cancel` 71, `refund` 69 of 244; every argument is of a
+fixed length, so nothing shown raises it. A broken position (T32-7) made by an undisputed lie and taken: three statements
+on it, of two and of three rows, both verdicts run (12 answers): each answered wrong. The tool: a pot of 3,040 KAS
+under a committee of 5,000 is refused with `--force`.
+
+| | | What happens | To do |
+|---|---|---|---|
+| T34-1 | low | Checks no test of the builder's pinned: the leaver's payment moved one output earlier, `delta` written to the stayer, an anchor of another library, a second object beside a cancel or a refund, a copy captured through `release`, keys of the wrong length, signatures of other kinds in `place` and `cancel`, the places pushed not minimally | Pinned by the reviewer's tests, as they are |
+| T34-2 | low | A re-strike does not end a note, it sets it aside: the stayer's withdrawal off the entry, then at its next time (2,700 DAA on) one back at the entry, gives the first root, counter margins and promised prices, and the old note is taken at its old price (9 KAS to the leaver, as before). Likewise once the stayer's key went to C and back. The paper (2.5, "dead") and `offer place` ("ends it") say otherwise | Say "set aside until cancelled or refunded"; `offer place` and part B's `--reoffer` cancel the note they replace (0 script bytes) |
+| T34-3 | low (T29-9, T32-7) | The builder's flag, at the engine: a liar that wrote a count its chain does not have offers its side and is taken (paid its price and the note's coins; it is out), the newcomer then holds a side every statement on which is answered wrong, whose only exit is a close by both that the liar's victim prices; the victim's own side is taken too | As built (the tool refuses with no force) for testnet; the script's check costs about 150 to 200 bytes and 201 to 756 bytes a taking (below) |
+| T34-4 | low | `offer take`'s committee line is drawn on the pot before `--delta`: a side of a 40 KAS pot taken with 3,000 KAS more is taken, where a pot of 3,040 KAS is refused with no way to force it | The line counts the pot with `--delta` (two lines, 0 script bytes) |
+| T34-5 | low to medium (T32-9 read with 2.4) | The taking carries the position cooldown and writes none, so a taken position that nothing was added to is merged by nobody at once, by the script and the model (2.4 right); the builder's `merge_coin_time` (`bilateral_merge`, `merges_of`, so the tool) asks two max delays after each landing all the same (6,500 where the script takes 6,301): T32-9's "at once" is not reached through the tool | `merge_coin_time` holds only a position that carries a position cooldown (one condition, 0 script bytes) |
+
+**T34-1. The checks pinned.** `t34_money_random` (the forgeries of a third of the taken), `t34_delta_edges`,
+`t34_place_cancel_refund_release`, `t34_types_places_signatures`. Nothing to do but keep them.
+
+**T34-2. A note set aside, taken again.** The note's hash `h` is the position with both margins, the position
+cooldown and the other side's time zeroed (`KpfOfferTakeBilateral.sil` 129-130); the stayer's withdrawal writes the
+root its last row says (`KpfBiState.sil` 256), its own time (233) and nothing of counter margins or promised prices
+(`bilateral.rs` 1115-1128, `took`). Sequence (`t34_2_defect_a_restruck_note_is_taken_again`): A offers its side at 3
+KAS, gift 1; the position as `t34_note_through_changes` leaves it (A's margin 22 KAS); B withdraws 0.1 KAS at 9.9 (the
+root struck again: the taking refused); at B's next time B withdraws 0.1 KAS at 10, the first entry: the root, A's
+margin (22 KAS) and every other byte of `h` are the first, and the note is taken, A paid 9 KAS, its old price. B's key
+handed to C and back does the same. Harm: none in coins (the leaver is paid what its note said, its margin above the
+base included), but a leaver that took its note for dead and placed another at a new price has two standing after the
+second re-strike, the older one cheaper or dearer; the expiry is soft (one hour, then until somebody refunds), and B
+can time both re-strikes within it; 2.2's "a note of no position is taken by nobody" (line 98) holds only while it
+stays of none. Fix: the words of 2.5 and of `bilateral_cmds.rs` 1943; part B's loop already
+cancels its own notes of no position (3.2, 8), which covers a set-aside note while it runs; `--reoffer` cancels before
+it places (a cancel and a placement are two transactions: both ask one input under the registry's id). 0 script bytes.
+
+**T34-3. A broken position offered.** `KpfOfferTakeBilateral.sil` 105-107 hold the position to its state alone; the
+legs are not read (its header, 23-25). Sequence (`t34_3_defect_a_broken_position_is_taken`, T32's lie): A long 10 at
+10 and 5 at 11 against B, merged; B states a withdrawal of 1 KAS at 9 whose last row's chain has three legs; nobody
+disputes it; applied, the position's count says 2 and its chain 3, B's margin 59 KAS and A's 20. B places a note of its
+side at 10 KAS; N takes it in the engine (B paid 15 KAS: the price and the note's 5); every statement on the position
+after (N's close, A's close, A's liquidation of N, each of two and of three rows) is answered wrong; only a close by A
+and N ends it, at a split A names. C takes A's side the same way. Who profits on purpose: the liar, who leaves a
+position it locked, at a price; the newcomer pays it and is held by the victim. Refused today only by `offer take`
+(`bilateral_cmds.rs` 1961, no force) and `offer place` (1887), and by any taker that reads the chain. The script's
+check: `take` shown the terms (90 bytes) and the legs (111 a leg), `fixed == blake2b(terms + push(chain(legs)))` and the
+count's legs equal to those shown: about 150 to 200 bytes of script (six unrolled leg hashes, as `KpfBiMerge` shows
+its second position's legs) and 201 to 756 bytes a taking (2,745 to about 2,950 to 3,500 bytes, past the 3 kB measure
+from four legs). Recommended: as built for testnet-10, said to takers who use another client; with step 4's bond.
+
+**T34-4. The committee line and `--delta`.** `bilateral_cmds.rs` 1806-1813 sum `under` and `x` (the position as
+offered) and 1981 call the line before `delta` is added; 4.1's line counts "the user's own margins under it", which
+the taking raises by `delta`. Sequence (`auditT34_cli.rs`, offline, a committee of one member of 5,000 KAS): a position
+of 1,520 KAS a side offered and taken: refused, "passes half the least stake of a quorum", with `--force`; a position of
+20 KAS a side offered and taken with `--delta 3000`: taken, the position holding 3,040 KAS under the same committee.
+Harm: the taker's own exposure past the line Q10 holds to with no force (the bait of Q10 is not reopened: the price is
+not the issue). Fix: `committee_line` given the side and `delta`, the pot taken with it (two lines).
+
+**T34-5. The builder holds a merge the script takes.** `KpfBiMerge.sil` 246-249 hold one side's or nobody's merge two
+max delays only where a position carries a position cooldown, as `merge_refusal` (`bilateral.rs` 1595-1599);
+`merge_coin_time` (`bilateral_build.rs` 716-725) asks two max delays after each landing whoever is not both, and
+`bilateral_merge` (742) and `merges_of` (852) take the input from it. Sequence
+(`t34_5_defect_the_builder_holds_a_merge_the_script_takes`): A's side taken by N (the position landed at 6,300, no
+position cooldown); N's other position with B; a merge by nobody shown a coin of 6,301 is taken by the engine; the
+builder finds no coin before 6,500. Harm: T32-9's case (a side near its maintenance whose hedge is merged only after the
+counterparty's step lands) stays open for every user of the tool, 200 DAA a merge. Fix: in `merge_coin_time`, the two
+max delays of a position only where its `cooldown` is not 0 (one condition); `net_coin_time` needs none (a net has two
+legs, which only a merge writes, with a cooldown).
+
+**The tests** (`crates/kpf-protocol/tests/auditT34_offer.rs`, registered under `bilateral`; `crates/kpf-cli/tests/auditT34_cli.rs`,
+registered likewise in `crates/kpf-cli/Cargo.toml`, since that crate lists every test it runs):
+
+| Test | Item | Ran |
+|---|---|---|
+| `t34_note_through_changes` | 1 | four changes out of `h`; the taking paid to the sompi; a note on each side |
+| `t34_2_defect_a_restruck_note_is_taken_again` | 1, T34-2 | two re-strikes, the old note taken at 9 KAS; the stayer's key to C and back |
+| `t34_money_random` | 2 | 2,000 takings: 448 taken, 1,552 refused, model and engine alike; 142 forged four ways |
+| `t34_delta_edges` | 2 | seven `delta`s (3 taken); the excess of 3 KAS kept; `delta` to the stayer refused |
+| `t34_place_cancel_refund_release` | 3 | another library's anchor; three second objects; a refund by the note's own input; a copy's capture |
+| `t34_after_the_taking` | 4 | five operations of the newcomer taken, three of the leaver refused, the stayer's close |
+| `t34_5_defect_the_builder_holds_a_merge_the_script_takes` | 4, T34-5 | a merge by nobody at 6,301 taken; the builder's 6,500 |
+| `t34_3_defect_a_broken_position_is_taken` | 5, T34-3 | the liar's side and the victim's taken; 12 answers; a close by both |
+| `t34_types_places_signatures` | 6 | sides, places, slot lengths, keys of 31 and 33 bytes, 15 signatures, the stack |
+| `t34_4_defect_the_committee_line_leaves_out_delta` | 7, T34-4 | a pot of 3,040 KAS refused; 40 KAS and `--delta 3000` taken |
+
+**Read and not changed by this review.** The paper's table of 2.5 (but its "dead" for a re-strike, T34-2), 2.4 (but the
+tool's hold, T34-5), the attacks' rows 1 to 12 as the builder's tests show them, Q7, Q8 and Q13 as built. The tool signs
+only what it prints: the taker's signature is of the whole and commits each input's amount and script, so a position or
+note file that lies of its value or state gives a transaction no node takes, and one that lies of its landing writes a
+time the script refuses (reasoned from `offer_take_cmd` 1957-2013, not run).
+
+**Not done.** Anything on a node; a sweep of the new copies by `KpfFeeSweep` (no builder of a bilateral sweep; the
+`release` entry is the other 87's text, and `KpfLibCopy` copies both in the builder's `offer_library`); non-minimal
+pushes of the integer arguments (only the places' push was tried); `book`'s ranking beyond reading; part B.
