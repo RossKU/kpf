@@ -1,4 +1,4 @@
-//! Review T23, part 2 (docs/ARCHITECTURE-CLEARING.md 15.22): `KpfTCStep1` beside `KpfTCStep`, at the engine, for the
+//! Review T23, part 2 (docs/ARCHITECTURE-CLEARING.md 15.22): `KpfResCallCloseOneLeg` beside `KpfResCallClose`, at the engine, for the
 //! positions the existing test of round 54 does not make: a token leg alone, an option leg alone before and after its
 //! day, a position whose count says what the legs shown do not. The reviewer's file; the world and the helpers are
 //! `auditT7_second.rs`'s, copied.
@@ -102,7 +102,7 @@ impl World {
     fn reserve(&self) -> OLive<Reserve> {
         let scale = self.markets[0].p.scale;
         let rows = [ReserveRow::of(self.head(0), -60 * scale, 140 * scale), ReserveRow::of(self.head(1), 10 * scale, 30 * scale), ReserveRow::EMPTY, ReserveRow::EMPTY];
-        let s = Reserve { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
+        let s = Reserve { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
         OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -110,7 +110,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -126,14 +126,14 @@ impl World {
         let who = if st.stater_key == xk(&self.c) { &self.c } else { &self.w };
         let f = [fund(xk(who), 30)];
         let s = &reserve.s;
-        let b = state_raw(&self.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &self.script("KpfTChange"), self.payer(who, &f)).unwrap();
+        let b = state_raw(&self.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &self.script("KpfStmtState"), self.payer(who, &f)).unwrap();
         let sg = b.sign(&self.keys).expect("stated");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the withdrawal is stated");
         nth(&sg, 0, *st, 6_510)
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         nth(&s, 0, q, 6_520)
@@ -179,7 +179,7 @@ fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
 }
 
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 
@@ -187,7 +187,7 @@ fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<
 fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
     let who = if st.stater_key == xk(&w.c) { &w.c } else if st.stater_key == xk(&w.f) { &w.f } else { &w.w };
     let f = [fund(xk(who), 34)];
-    let b = position_state(&w.lib, pos, &w.script("KpfTChange"), st, said, w.payer(who, &f)).unwrap();
+    let b = position_state(&w.lib, pos, &w.script("KpfStmtState"), st, said, w.payer(who, &f)).unwrap();
     let sg = b.sign(&w.keys).expect("stated");
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
@@ -195,15 +195,15 @@ fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> 
 }
 
 
-/// A statement of the rule's on a reserve-backed position, stated (with `c_state`), and applied after its dispute period.
+/// A statement of the rule's on a reserve-backed position, stated (with `backed_state`), and applied after its dispute period.
 #[allow(clippy::too_many_arguments)]
 fn c_applied(w: &World, what: &str, pos: &OLive<Position>, kind: i64, amount: i64, skip: i64, a: &[i64], stater_key: &Keypair) -> (OLive<Statement>, CSaid, kpf_protocol::backed::COutcome, OSigned) {
     let f = [fund(xk(stater_key), 33)];
-    let (b, st, s, o) = c_state(&w.lib, pos, &w.script("KpfTChange"), kind, amount, skip, a, T0, xk(stater_key), w.payer(stater_key, &f)).unwrap();
+    let (b, st, s, o) = backed_state(&w.lib, pos, &w.script("KpfStmtState"), kind, amount, skip, a, T0, xk(stater_key), w.payer(stater_key, &f)).unwrap();
     let sg = signed(&format!("{what}: stated"), &b, &w.keys);
     assert_eq!(pos.s.c_wrong_point(kind, &s, &st.stater_key, &st.outs, pos.value as i64, T0, a), None, "{what}");
     let live = nth(&sg, 0, st, 6_510);
-    let b = stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(stater_key, &f)).unwrap();
+    let b = stated_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(stater_key, &f)).unwrap();
     let sg2 = signed(&format!("{what}: applied"), &b, &w.keys);
     (live, s, o, sg2)
 }
@@ -304,7 +304,7 @@ fn int_arg(v: i64) -> Arg {
 }
 
 fn step_scripts(w: &World) -> (LibScript, LibScript) {
-    (w.script("KpfTCStep"), w.script("KpfTCStep1"))
+    (w.script("KpfResCallClose"), w.script("KpfResCallCloseOneLeg"))
 }
 
 /// A reserve called at `T0` whose call lists market 0 at the price `p`, with a futures row of market 0 booked.
@@ -327,7 +327,7 @@ fn alike(a: &OSigned, b: &OSigned, what: &str, funder: &[u8; 32]) {
     }
 }
 
-/// Both scripts on the same step of the same position: (the step taken by `KpfTCStep`, by `KpfTCStep1`).
+/// Both scripts on the same step of the same position: (the step taken by `KpfResCallClose`, by `KpfResCallCloseOneLeg`).
 fn both(w: &World, pos: &OLive<Position>, position: &Position, call: &OLive<Called>, step: &CallClose) -> (Option<OSigned>, Option<OSigned>) {
     let ff = [fund(xk(&w.f), 36)];
     let (six, one) = step_scripts(w);
@@ -360,7 +360,7 @@ fn t23_p2a_a_position_of_one_leg_is_liquidated_alike_by_both_scripts_whatever_th
         assert_eq!(step.is_some(), expect_step, "{what}: the model's step");
         let Some(step) = step else { return };
         let (six, one) = both(&w, &pos, &pos.s, &call, &step);
-        let (six, one) = (six.unwrap_or_else(|| panic!("{what}: KpfTCStep refuses")), one.unwrap_or_else(|| panic!("{what}: KpfTCStep1 refuses")));
+        let (six, one) = (six.unwrap_or_else(|| panic!("{what}: KpfResCallClose refuses")), one.unwrap_or_else(|| panic!("{what}: KpfResCallCloseOneLeg refuses")));
         alike(&six, &one, what, &xk(&w.f));
         cases += 1;
     };
@@ -379,14 +379,14 @@ fn t23_p2a_a_position_of_one_leg_is_liquidated_alike_by_both_scripts_whatever_th
             }
         }
     }
-    println!("T23 P2a: {cases} positions of one leg liquidated alike by KpfTCStep and KpfTCStep1 (the call, the note and every payment the same)");
+    println!("T23 P2a: {cases} positions of one leg liquidated alike by KpfResCallClose and KpfResCallCloseOneLeg (the call, the note and every payment the same)");
     assert!(cases >= 30, "{cases}");
 }
 
 /// P2-b. What neither script takes, at the engine, as the existing test does not make it: a token leg alone, and
 /// an option leg alone whose day is at the call's time (both stay: a position with no leg that leaves is liquidated by
 /// nothing); a position whose count says two and whose chain has one leg shown, or none, or seven; the count one
-/// and two legs shown; a position of a futures leg and a token leg (two legs: `KpfTCStep` takes it, `KpfTCStep1`
+/// and two legs shown; a position of a futures leg and a token leg (two legs: `KpfResCallClose` takes it, `KpfResCallCloseOneLeg`
 /// does not).
 #[test]
 fn t23_p2b_what_neither_takes_and_what_only_the_script_of_six_takes() {
@@ -414,7 +414,7 @@ fn t23_p2b_what_neither_takes_and_what_only_the_script_of_six_takes() {
     // (2) The count says what the chain shown does not.
     for (what, a_min_counter, legs) in [("the count says 2, one leg shown", 2, vec![fut]), ("the count says 0, one leg shown", 0, vec![fut]), ("the count says 1, two legs shown", 1, vec![fut, leg_entered(&fleg(&w, 1, 3, SHORT, P10), 0)]), ("the count says 7, one leg shown", 7, vec![fut])] {
         let real = cov(&w, &reserve, &legs, 20 * KAS1);
-        let lied = OLive { s: Position { a_min_counter, ..real.s.clone() }, ..real.clone() };
+        let lied = OLive { s: Position { a_counter_margin: a_min_counter, ..real.s.clone() }, ..real.clone() };
         let (six, one) = both(&w, &lied, &lied.s, &call, &step0);
         assert!(six.is_none() && one.is_none(), "{what}: refused by both ({} {})", six.is_some(), one.is_some());
     }
@@ -426,9 +426,9 @@ fn t23_p2b_what_neither_takes_and_what_only_the_script_of_six_takes() {
     assert!(step2.after.is_some());
     let (six, one) = both(&w, &two, &two.s, &call, &step2);
     assert!(six.is_some() && one.is_none(), "a futures leg and a token leg: six takes it ({}), one refuses it ({})", six.is_some(), one.is_none());
-    assert!(call_close(&w.lib, &two, &two.s, None, &call, &w.script("KpfTCStep1"), w.payer(&w.f, &ff)).is_err(), "the builder writes no step of two legs by the script of one");
+    assert!(call_close(&w.lib, &two, &two.s, None, &call, &w.script("KpfResCallCloseOneLeg"), w.payer(&w.f, &ff)).is_err(), "the builder writes no step of two legs by the script of one");
     // And the other way: the position of one leg by the builder with the script of one: taken (the control).
-    assert!(call_close(&w.lib, &control, &control.s, None, &call, &w.script("KpfTCStep1"), w.payer(&w.f, &ff)).is_ok());
+    assert!(call_close(&w.lib, &control, &control.s, None, &call, &w.script("KpfResCallCloseOneLeg"), w.payer(&w.f, &ff)).is_ok());
 }
 
 /// P2-c. A step of the control position with one thing changed is refused, and by both scripts alike: the rows
@@ -444,7 +444,7 @@ fn t23_p2c_the_same_changes_are_refused_by_both() {
     let ff = [fund(xk(&w.f), 36)];
     let (six, one) = step_scripts(&w);
     let mut agreed = 0;
-    for (name, script) in [("KpfTCStep", &six), ("KpfTCStep1", &one)] {
+    for (name, script) in [("KpfResCallClose", &six), ("KpfResCallCloseOneLeg", &one)] {
         let b = call_close_as(&w.lib, &pos, &pos.s, None, &call, &step, script, w.payer(&w.f, &ff)).unwrap();
         assert!(accepted(&b, &w.keys), "{name}: the control");
         // (Arguments of step: 4 the legs, 5 the rows, 6 the moving part, 7 the call's time, 8 its body, 9 the form.)

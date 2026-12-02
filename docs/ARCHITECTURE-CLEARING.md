@@ -64,8 +64,8 @@ verified, and the record lies where all can read it).
 
 | Service | Serves | Proof it rests on | Size | Known |
 |---|---|---|---|---|
-| Price note writer (`KpfTNote`, 726 B; the price note, `KpfNote`, 122 B) | a price note: committee, market, time, price, spread | the committee's epoch table spent by its attest beside it | 5.8 kB with three members, once a market and time; what the price note holds returns to its writer | E |
-| Citation (`KpfTCite`, 3,391 B) | "this note was accepted by a chain block within the finality depth" | the block's sequencing commitment, recomputed | alone 5.0 kB and 21,766 script units; the price note is not spent, and may be taken back at once | E; the opcode is live on testnet-10 and the proof's form agrees with a real block (T, done); the script itself not yet spent there |
+| Price note writer (`KpfPriceWrite`, 726 B; the price note, `KpfPriceNote`, 122 B) | a price note: committee, market, time, price, spread | the committee's epoch table spent by its attest beside it | 5.8 kB with three members, once a market and time; what the price note holds returns to its writer | E |
+| Citation (`KpfPriceCite`, 3,391 B) | "this note was accepted by a chain block within the finality depth" | the block's sequencing commitment, recomputed | alone 5.0 kB and 21,766 script units; the price note is not spent, and may be taken back at once | E; the opcode is live on testnet-10 and the proof's form agrees with a real block (T, done); the script itself not yet spent there |
 | Valuation, by size (2, 4, 8, 16 legs) | A's gain over the legs and the maintenance, at given prices | arithmetic over the legs it is shown, held to their hash | 0.7, 1.3, 2.4, 4.6 kB; stack 23 for any number of legs | E |
 
 Rules of serving, for every script of the library (the first is a hole to close in what exists):
@@ -115,10 +115,10 @@ use, and it asks the committee for a signature each time. So:
 | The committee signs | only if it is disputed | once a market and time, for everyone |
 | Who must watch | an executor, as for a close today (`legacy exec-run` does: it disputes, applies, ends) | nobody |
 
-Both are the same scripts (E, `crates/kpf-protocol/tests/thin_statement.rs`): `KpfTChange` (938 B) states,
-`KpfTChangeSettle` (1,080 B) applies, `KpfTChangeDispute` (1,277 B) disputes or lets a dispute lapse,
-`KpfTChangeLate` (680 B) ends a statement that did not land near its time, and the kind's answer decides by the
-committee's prices, disputed or not: `KpfTTake` (3,898 B) for a withdrawal, beside `KpfTCite`. The generic four are shown
+Both are the same scripts (E, `crates/kpf-protocol/tests/thin_statement.rs`): `KpfStmtState` (938 B) states,
+`KpfStmtApply` (1,080 B) applies, `KpfStmtDispute` (1,277 B) disputes or lets a dispute lapse,
+`KpfStmtVoid` (680 B) ends a statement that did not land near its time, and the kind's answer decides by the
+committee's prices, disputed or not: `KpfStmtAnswerWithdrawTwoLegs` (3,898 B) for a withdrawal, beside `KpfPriceCite`. The generic four are shown
 the position as two hashes and its moving part: they do not know how many legs it has.
 
 **A statement shows what it states.** The script takes what is stated and what the position becomes as they are,
@@ -151,9 +151,9 @@ options: below); the chain of the legs up to it, and the same chain with each en
 
 | Point | Says | Script | Shown |
 |---|---|---|---|
-| 2i - 1 | row i follows from row i - 1 and the leg | `KpfTStepRow` (2,560 B) | one leg |
-| 2i | the price of row i is within the tolerance of the committee's | `KpfTStepPrice` (1,545 B) | one leg, one citation |
-| 0 | the last row is the position's, and the statement keeps its kind's rule | `KpfTStepEnd` (2,078 B), `KpfTStepLiq` (2,561 B) | the terms and the last row |
+| 2i - 1 | row i follows from row i - 1 and the leg | `KpfStmtAnswerRow` (2,560 B) | one leg |
+| 2i | the price of row i is within the tolerance of the committee's | `KpfStmtAnswerPrice` (1,545 B) | one leg, one citation |
+| 0 | the last row is the position's, and the statement keeps its kind's rule | `KpfStmtAnswerWithdraw` (2,078 B), `KpfStmtAnswerClose` (2,561 B) | the terms and the last row |
 
 A point answered right leaves the statement standing (its dispute period begins again) and costs the disputer its
 bond; one answered wrong restores the position and costs the stater its bond. A statement is the rule's exactly
@@ -176,7 +176,7 @@ second). The same position of two legs costs 14.7 kB to answer whole
 **A partial liquidation** (kind 3) is stated the same way by anyone: a side stands below its maintenance at the
 prices stated (counted at the maintenance rate less the tolerance, so that it is below at any price within it),
 and one leg closes and leaves the position for the liquidation fee of that leg's worth. The legs that stay stand at the prices
-stated. Its rows and prices are answered by the scripts of a withdrawal, its end by `KpfTStepLiq`; whoever liquidates
+stated. Its rows and prices are answered by the scripts of a withdrawal, its end by `KpfStmtAnswerClose`; whoever liquidates
 states the next partial liquidation while the side is still below (E: a side of three legs is brought above its
 maintenance by one partial liquidation, and no second is stated).
 
@@ -187,9 +187,9 @@ be stated (E):
 | Statement | Now |
 |---|---|
 | kind 2 or 3 on a position of two legs | refused when stated: the statement shows the position's terms and root |
-| kind 1 on a position | ended by `KpfTKind` (813 B), which shows the position: the stater's bond is lost |
+| kind 1 on a position | ended by `KpfStmtVoidWrongKind` (813 B), which shows the position: the stater's bond is lost |
 | kind 2 or 3 disputed whole | refused: it is disputed by a point |
-| a point beyond the trace | answered right by `KpfTStepRow`, without a leg: the disputer's bond is lost |
+| a point beyond the trace | answered right by `KpfStmtAnswerRow`, without a leg: the disputer's bond is lost |
 | a trace of no row, or a withdrawal that leaves a leg out | its end is answered wrong |
 | what is stated in a form its kind's answer could not open | refused when stated: its length is its kind's, and the answers read the bytes as they were shown |
 
@@ -236,13 +236,13 @@ handing over of a side and the move of a leg:
 | Finding | What it was | Now |
 |---|---|---|
 | F56 (medium) | a leg whose worth is beyond 64 bits entered a reserve-backed position: nobody could state on it or answer, and the margins stood locked | `KpfTLegAdd` holds a leg to the position's bound (and its scale to the limit); verified closed |
-| F59 (medium) | a futures leg whose market was called as the options' row is, was counted in that row and set against the options: the owner drew more than the rule gave | a row is named by the hash of a kind and a market, for futures legs too; `KpfTShardPrice` is shown the market and cites it; verified closed |
+| F59 (medium) | a futures leg whose market was called as the options' row is, was counted in that row and set against the options: the owner drew more than the rule gave | a row is named by the hash of a kind and a market, for futures legs too; `KpfResAnswerPrice` is shown the market and cites it; verified closed |
 | F57 (medium) | a holder that kept nothing but its option was liquidated, for a fee, once the option was worth more than the pot | what a side keeps whole is counted less what the pot could not pay it; verified closed |
 | F58 (low) | seventeen of the largest legs sum beyond 64 bits: the last row is answered by neither verdict, at the committee's own prices (my claim that a wrong point stays answerable did not hold) | the tool states on no such position and adds or moves no leg into one. Open in the scripts, which have no count of legs: two parties who sign such legs past the tool (9.8 x 10^10 KAS of them) have a position nobody states on truly |
 
-What held under attack: `KpfTStepRow` against the model on 1,755 answers (every kind and every direction's place
-that is no kind, each of the six numbers off by one, leaving by each side in each kind); `KpfTStepEnd` and
-`KpfTStepLiq` on 1,262; a holder alone liquidated at none of 19,680 random prices and legs; `KpfTHand` (9
+What held under attack: `KpfStmtAnswerRow` against the model on 1,755 answers (every kind and every direction's place
+that is no kind, each of the six numbers off by one, leaving by each side in each kind); `KpfStmtAnswerWithdraw` and
+`KpfStmtAnswerClose` on 1,262; a holder alone liquidated at none of 19,680 random prices and legs; `KpfTHand` (9
 refusals) and `KpfTLegMove` (23). By the rule and not findings: a hand-over to the same key (a margin added), the
 payment of a hand-over (held by the two signatures of the whole), margin that leaves in a move of a leg (every
 party of both positions signs). Not reached: the commands, anything at a node, notes applied in random order over
@@ -348,8 +348,8 @@ yet (D).
 
 | Object | State | Who makes and changes it |
 |---|---|---|
-| Reserve (its output holds 1 KAS beside what it holds) | a position's form with 171 bytes of moving part: the owner's key (A), no second key, what it holds (A's margin), its dispute period, bond rate and max delay, and at the end its own id `sid`; the fixed part is the hash of its terms (the rate on the net, the rate on the gross, the tolerance) and of four market rows (market, committee, scale, price limit, net units, gross units) | `KpfTShardOpen` from an anchor (`sid` is the hash of the outpoint it spends: no two reserves have one); `KpfTAddC` (the owner funds); `KpfTNoteApply`; a stated withdrawal |
-| Reserve-backed position | a position (4b) with 171 bytes of moving part: the same 138, then the `sid` of the reserve that backs it. Side B is the reserve's holder. Every leg of it is backed | `KpfTOpenC` (both sign, no leg yet); `KpfTLegAdd` (both sign, one leg appended: the root of a chain takes one hash); statements; `KpfTAcctEnd` |
+| Reserve (its output holds 1 KAS beside what it holds) | a position's form with 171 bytes of moving part: the owner's key (A), no second key, what it holds (A's margin), its dispute period, bond rate and max delay, and at the end its own id `sid`; the fixed part is the hash of its terms (the rate on the net, the rate on the gross, the tolerance) and of four market rows (market, committee, scale, price limit, net units, gross units) | `KpfResOpen` from an anchor (`sid` is the hash of the outpoint it spends: no two reserves have one); `KpfBackedDeposit` (the owner funds); `KpfTNoteApply`; a stated withdrawal |
+| Reserve-backed position | a position (4b) with 171 bytes of moving part: the same 138, then the `sid` of the reserve that backs it. Side B is the reserve's holder. Every leg of it is backed | `KpfBackedOpen` (both sign, no leg yet); `KpfTLegAdd` (both sign, one leg appended: the root of a chain takes one hash); statements; `KpfBackedCloseEmpty` |
 | Ledger note | to a reserve: its `sid`, a kind, a market's four values, units for the net and the gross, a key, an amount | only the scripts below, each beside the change of a position that it is of; spent by `KpfTNoteApply` |
 
 Why the moving part is longer: `KpfTOpen` and `KpfTBoth` take a position's two parts and both parties' signatures and
@@ -363,7 +363,7 @@ bytes is opened and ended by the scripts of this section alone, each of which wr
 |---|---|---|
 | Join: a leg entered | `KpfTLegAdd` | the row of the leg's kind and market (named by the hash of the two; an option counts there with its size whichever way it stands): net and gross change by the leg's units (the row is taken if it is empty). Only if the ledger note's key, the position's B, is the reserve's holder: nobody adds to another's net |
 | Release: a leg closed | the application of a partial liquidation or of a leg that closes (kinds 3 and 4) | the reverse, under the same condition |
-| Deposit: what the clearing side had | a withdrawal stated for side B of a reserve-backed position (by anyone: it pays the reserve, not the stater); `KpfTAcctEnd` | the reserve holds the amount more |
+| Deposit: what the clearing side had | a withdrawal stated for side B of a reserve-backed position (by anyone: it pays the reserve, not the stater); `KpfBackedCloseEmpty` | the reserve holds the amount more |
 | Owed: what the pot could not pay the user | the application of kind 3 or 4, where the entries standing at the prices stated leave the user more than the pot | the user's key is paid what the reserve holds of it, and the ledger note goes on with the rest |
 
 A reserve-backed position pays its side B nothing by any path: a withdrawal for B is a deposit, the end of a position with no leg
@@ -372,11 +372,11 @@ is a deposit, and what the reserve's holder has is withdrawn from the reserve.
 **The withdrawal (kind 5).** The owner states an amount and a price a row. Within the rule: the stater is the owner, and
 what the reserve then holds is at least the rate on the net of the worth of each row's net and the rate on the gross
 of the worth of its gross, each counted with the tolerance more (the prices are only near the committee's). Points:
-0, the end (`KpfTShardEnd`: four rows are computed in the script, there is no trace to follow); 1 to 4, a row's
-price against the committee's in a citation (`KpfTShardPrice`, which also answers a point beyond the fourth right;
+0, the end (`KpfResAnswerWithdraw`: four rows are computed in the script, there is no trace to follow); 1 to 4, a row's
+price against the committee's in a citation (`KpfResAnswerPrice`, which also answers a point beyond the fourth right;
 a row is named by the hash of its kind and its market, so the answer shows the market whose name hashes to the
 row's, and the citation is of that market: the options of a market are priced as its futures legs are).
-And one more way to end it: `KpfTDrawNote`, anyone shows a ledger note to this reserve that landed before the statement and
+And one more way to end it: `KpfResVoidWithdrawByNote`, anyone shows a ledger note to this reserve that landed before the statement and
 is not applied (the ledger note goes on as it is): the reserve again, the stater's bond lost. A ledger note counts for this only
 where it is of a position whose side B is the owner, and a deposit does not (it only adds). So an owner knows of
 every such ledger note before it lands: a leg enters by its own signature, and a leg's close and what is owed are
@@ -386,7 +386,7 @@ An owner applies what is ready, applies the ledger notes, and withdraws.
 What whoever watches a reserve does not have since `KpfTLegOut` (review 36, to know): time. A leg's close no
 longer waits a dispute period, so an owner can add and remove an equal leg in a position with a key of its own, in
 two transactions and with no bond, apply the release alone, and state a withdrawal over rows that count a user's leg no
-more. The withdrawal is still ended by the join that is not applied (`KpfTDrawNote`; engine), but whoever watches has
+more. The withdrawal is still ended by the join that is not applied (`KpfResVoidWithdrawByNote`; engine), but whoever watches has
 the withdrawal's dispute period to find it, among all the ledger notes to the reserve. That is the work of an executor's loop
 for reserves (section 11, item 3), which is not built.
 
@@ -399,16 +399,16 @@ binds the reserve's holder where it can act (the withdrawal), and nowhere else i
 
 | Script | Change |
 |---|---|
-| `KpfTChange` | the moving part is 138 or 171 bytes; kind 1 on 138 only; kinds 4 and 5; kind 5 states 40 bytes |
-| `KpfTChangeSettle` | an output may be a ledger note (flag 2: an object under the same id), counted |
-| `KpfTPoint` | kinds 2 to 5 |
-| `KpfTStepRow` | what is stated begins with the closing leg's market and units too, held to the leg at its row |
-| `KpfTStepPrice` | the moving part is 138 or 171 bytes |
-| `KpfTStepEnd` | on a reserve-backed position a withdrawal for side B is by anyone and its amount is a deposit |
-| `KpfTStepLiq` | kinds 3 and 4 (a leg closes by its party's own statement: no fee, and the party stands at its maintenance or the other below its own); on a reserve-backed position the release, and the owed where the pot is short |
+| `KpfStmtState` | the moving part is 138 or 171 bytes; kind 1 on 138 only; kinds 4 and 5; kind 5 states 40 bytes |
+| `KpfStmtApply` | an output may be a ledger note (flag 2: an object under the same id), counted |
+| `KpfStmtDisputePoint` | kinds 2 to 5 |
+| `KpfStmtAnswerRow` | what is stated begins with the closing leg's market and units too, held to the leg at its row |
+| `KpfStmtAnswerPrice` | the moving part is 138 or 171 bytes |
+| `KpfStmtAnswerWithdraw` | on a reserve-backed position a withdrawal for side B is by anyone and its amount is a deposit |
+| `KpfStmtAnswerClose` | kinds 3 and 4 (a leg closes by its party's own statement: no fee, and the party stands at its maintenance or the other below its own); on a reserve-backed position the release, and the owed where the pot is short |
 
-New: `KpfTShardOpen`, `KpfTOpenC`, `KpfTLegAdd`, `KpfTAddC`, `KpfTNoteApply`, `KpfTAcctEnd`, `KpfTShardEnd`,
-`KpfTShardPrice`, `KpfTDrawNote`.
+New: `KpfResOpen`, `KpfBackedOpen`, `KpfTLegAdd`, `KpfBackedDeposit`, `KpfTNoteApply`, `KpfBackedCloseEmpty`, `KpfResAnswerWithdraw`,
+`KpfResAnswerPrice`, `KpfResVoidWithdrawByNote`.
 
 **Read by each party.**
 
@@ -440,12 +440,12 @@ scripts, and the seven of 4a and 4b changed as the table above says.
 
 | Script | Bytes | A transaction of it |
 |---|---|---|
-| `KpfTShardOpen` | 620 | a reserve opened: 1,850 |
-| `KpfTOpenC` | 602 | a reserve-backed position opened: 1,892 |
+| `KpfResOpen` | 620 | a reserve opened: 1,850 |
+| `KpfBackedOpen` | 602 | a reserve-backed position opened: 1,892 |
 | `KpfTLegAdd` | 1,059 | a leg added, with its ledger note: 2,497 (a futures leg or an option) |
-| `KpfTAddC` | 535 | a margin added, a reserve funded: 1,620 |
+| `KpfBackedDeposit` | 535 | a margin added, a reserve funded: 1,620 |
 | `KpfTNoteApply` | 1,251 | a ledger note applied: 3,130; what is owed paid: 3,233 |
-| `KpfTAcctEnd` | 678 | a position with no leg ended: 1,781 |
+| `KpfBackedCloseEmpty` | 678 | a position with no leg ended: 1,781 |
 
 What ran: a user goes long ten units against a clearing party under its reserve, the price rises 30 %, the user's leg
 closes by its own statement (2,767 bytes stated, 2,730 applied): the pot pays 2 KAS of its gain, the application
@@ -462,14 +462,14 @@ Two things the engine showed that the design had not:
   its reserve two of them. What a leg costs a clearing party is these, not the reserve alone.
 
 **The second part, the withdrawal, is built** (E, `crates/kpf-protocol/tests/thin_withdraw.rs`, 25 November 2026; not
-reviewed): three scripts, and `KpfTChange` and `KpfTPoint` take kind 5.
+reviewed): three scripts, and `KpfStmtState` and `KpfStmtDisputePoint` take kind 5.
 
 | Script | Bytes | A transaction of it |
 |---|---|---|
-| `KpfTChange` (kind 5) | 1,317 | a withdrawal stated: 2,681; applied by `KpfTChangeSettle`: 2,567 |
-| `KpfTShardEnd` | 2,604 | the end answered: 4,384 |
-| `KpfTShardPrice` | 1,655 | a row's price answered with a citation: 8,056 to 8,108; a row of no market: 3,416 |
-| `KpfTDrawNote` | 1,134 | a withdrawal ended by a ledger note: 2,912 |
+| `KpfStmtState` (kind 5) | 1,317 | a withdrawal stated: 2,681; applied by `KpfStmtApply`: 2,567 |
+| `KpfResAnswerWithdraw` | 2,604 | the end answered: 4,384 |
+| `KpfResAnswerPrice` | 1,655 | a row's price answered with a citation: 8,056 to 8,108; a row of no market: 3,416 |
+| `KpfResVoidWithdrawByNote` | 1,134 | a withdrawal ended by a ledger note: 2,912 |
 
 What ran: a reserve of 50 KAS, 60 units short over 140 of legs in one market and 10 long over 30 in another, at a
 price of 10: it is asked 43.7175 KAS, its owner withdraws 6.2825 and not a sompi more. A withdrawal of more, by another key,
@@ -483,16 +483,16 @@ deposit, a ledger note to another reserve, or one as young as the statement does
 | Hole | What it gave | Closed by |
 |---|---|---|
 | A note of what is owed was paid by the reserve it named, whoever wrote it. A position anybody opens names any reserve. | Two strangers open a position that names a reserve and one is owed by it: the reserve is drained. Critical. | The note names who owes it (the position's side B, where a leg's market would stand); `KpfTNoteApply` pays only where that is the reserve's holder. |
-| A trace could begin with a row of its stater's making whose chain is the seed of every chain (32 zero bytes): its end was right, every row of the position followed from the one before, and the made row could be opened by nobody (review 30's F52 again, by another door). | A gain of the stater's choosing in a statement nobody could answer: a dispute lapsed and returned both bonds. High. | A row that carries the seed is answered wrong with no leg shown (`KpfTStepRow`). |
-| A take, a liquidation step or a leg's leaving could be stated on a reserve (an object of a position's form). | An end computed from rows of the stater's own, none of which anybody could open. High. | `KpfTChange` states only a withdraw on an object of 171 bytes with no second key, and a withdraw on nothing else. |
+| A trace could begin with a row of its stater's making whose chain is the seed of every chain (32 zero bytes): its end was right, every row of the position followed from the one before, and the made row could be opened by nobody (review 30's F52 again, by another door). | A gain of the stater's choosing in a statement nobody could answer: a dispute lapsed and returned both bonds. High. | A row that carries the seed is answered wrong with no leg shown (`KpfStmtAnswerRow`). |
+| A take, a liquidation step or a leg's leaving could be stated on a reserve (an object of a position's form). | An end computed from rows of the stater's own, none of which anybody could open. High. | `KpfStmtState` states only a withdraw on an object of 171 bytes with no second key, and a withdraw on nothing else. |
 
 **Reviewed** (round 32, `docs/audit/REVIEW-T1b.md`, 25 November 2026): no new finding; the three closures hold
 between model and script. What the review did not reach: the order of notes over four rows in full, a random
 comparison of the reserve's arithmetic between model, builder and script as the takes had, two rows of one market
-in a reserve, edges of `KpfTAcctEnd` and `KpfTAddC`, and anything at a node.
+in a reserve, edges of `KpfBackedCloseEmpty` and `KpfBackedDeposit`, and anything at a node.
 
 Its one open question, answered after it (E, `thin_withdraw.rs`): the engine's integers are 64 bits and checked, so a
-reserve whose rows at the stated prices are worth more than that is computed by no script. `KpfTShardEnd` then
+reserve whose rows at the stated prices are worth more than that is computed by no script. `KpfResAnswerWithdraw` then
 accepts neither verdict, a dispute of the end lapses, and the withdrawal ends with both bonds returned: nothing is withdrawn
 that was disputed, and nothing is over-drawn. Rows are that large only by legs the reserve's holder signed for. The
 model follows the script step by step (`Reserve::draw_end_judged`) and the tools state no withdrawal there.
@@ -618,7 +618,7 @@ of a leg, options); each was reviewed (rounds 33 to 35, section 4b).
 | ... without the clearing party's signature | Not as an immediate move. A leg that leaves takes its gain or loss with it: a user who moves its winning leg out leaves a position below its maintenance, and one who moves a losing leg into an empty position of a friend leaves the loss with the clearing party. Whether either is so is a question of prices. So without the clearing party it is the stated path: the leg closes by statement (kind 4, E) and enters by the other position's own opening. | D: this is a limit, not a gap. A whole side is handed over without the clearing party (first row); one leg of several is not. |
 | Spot as margin: a token held in the position counts at a discount | Three parts. (1) A leg of a new kind in the position: a token's market and an amount; its row in a trace adds the amount's worth at the stated price, less the discount, to what side A is counted to have, and gives side B nothing. (2) A vault: an object that is a covenant of its own (one id a position), which owns the tokens (a KCC-20 is owned by a key, by a script's hash or by a covenant id; the vault's id is the owner). (3) Tokens enter by a script that raises the leg's amount and holds the token's output to the vault; they leave by a vault note: a statement's application writes an object that names the vault, a key and an amount (as it writes a ledger note to a reserve today), and the vault's script pays the vault note and holds the rest to itself. A partial liquidation of the leg writes the vault note to the liquidator, who pays the discounted worth into the position. | **M** for the counting (`tests/research_option_spot.rs`): what side A's tokens are worth less the discount, taken from what side A keeps whole (the row has that number since options: section 4b), which counts for side A alone (side B's standing does not read it), and which a liquidator's price covers where the token fell by less than the discount less the liquidator's fee (3,000 random cases). D for the vault and the vault note. T, by another project, for what the form needs of the chain: a script that owns KCC-20 tokens under a covenant id of its own, reads the token's state and holds the token's outputs to its rule is how the order book in `vendor/kob` keeps an ask's custody, and its orders ran on testnet-10 (`vendor/kob/docs/reports/TN10-TEST-2026-10-14.md`; `vendor/kob/docs/spec/matcher.md`, custody). Not known: the size of a vault's transaction (the token's own script runs beside ours), and a price note for a token's market (a committee signs it as it signs any). |
 | A spot purchase and a futures sale in one transaction | The entering of tokens (above) and `KpfTLegAdd` on the same position in one transaction: two scripts of the library, one object. | D. Today each script of a position takes the object alone: either one script does both, or the two are made to run on one object (a thin position's scripts do: an object names the input of its script). |
-| Options | A leg whose direction's place says its kind and its strike, and whose entry is the price it was last counted at (section 4b). Its row adds to A's gain what the option is worth if exercised at the price stated less what it was worth at its entry; a withdrawal moves that as it moves a futures leg's gain. The premium is paid when the leg enters, as margin moves today. It closes by its holder's side alone, for what it is worth exercised. | **E** (`KpfTStepRow`, 2,560 bytes; `KpfTStepEnd`, 2,078; `KpfTStepLiq`, 2,561; `KpfTLegAdd`, 1,059; `KpfTShardPrice`, 1,655; `tests/thin_option.rs`, eight tests; reviewed in rounds 33 to 35, section 4b): a withdrawal on a position of a futures leg, a call held and a put written is stated and applied, and nothing is taken twice; the rows of options are answered right, and wrong where they are miscounted (and on ten random positions); an option ended by whoever wrote it, or by a liquidation of whoever wrote it, has a wrong row; an option enters a reserve-backed position, is counted in a row of its own in the reserve, and closes with the ledger note of that row and what is owed; the price of a row of options is answered with its underlying's citation; a holder that keeps nothing but its option is below no maintenance, withdraws nothing of what the option was counted at before it exercises, and a sompi of it is a wrong end. In numbers: nothing is taken twice (3,000 random positions), and the maintenance of the underlying covers a written option (4,000). Not built: a last day, a price for buying an option back (section 4b). |
+| Options | A leg whose direction's place says its kind and its strike, and whose entry is the price it was last counted at (section 4b). Its row adds to A's gain what the option is worth if exercised at the price stated less what it was worth at its entry; a withdrawal moves that as it moves a futures leg's gain. The premium is paid when the leg enters, as margin moves today. It closes by its holder's side alone, for what it is worth exercised. | **E** (`KpfStmtAnswerRow`, 2,560 bytes; `KpfStmtAnswerWithdraw`, 2,078; `KpfStmtAnswerClose`, 2,561; `KpfTLegAdd`, 1,059; `KpfResAnswerPrice`, 1,655; `tests/thin_option.rs`, eight tests; reviewed in rounds 33 to 35, section 4b): a withdrawal on a position of a futures leg, a call held and a put written is stated and applied, and nothing is taken twice; the rows of options are answered right, and wrong where they are miscounted (and on ten random positions); an option ended by whoever wrote it, or by a liquidation of whoever wrote it, has a wrong row; an option enters a reserve-backed position, is counted in a row of its own in the reserve, and closes with the ledger note of that row and what is owed; the price of a row of options is answered with its underlying's citation; a holder that keeps nothing but its option is below no maintenance, withdraws nothing of what the option was counted at before it exercises, and a sompi of it is a wrong end. In numbers: nothing is taken twice (3,000 random positions), and the maintenance of the underlying covers a written option (4,000). Not built: a last day, a price for buying an option back (section 4b). |
 
 What this says, in one line each:
 
@@ -641,7 +641,7 @@ What this says, in one line each:
   bytes, and an option's row is answered in a transaction of 4,089 to 4,425 bytes on positions of one to five legs.
 
 Order, if these are built (the handing over of a side, the move of a leg and the option leg are): spot's vault
-and vault note (the vault needs the token's scripts in the test bed; `KpfTStepRow` learns the token's leg, and the row
+and vault note (the vault needs the token's scripts in the test bed; `KpfStmtAnswerRow` learns the token's leg, and the row
 is as it is).
 
 ## 11. One form: the position (25 November 2026)
@@ -725,8 +725,8 @@ citation only answers (section 4a).
 |---|---|
 | Who states | the position's two parties, by two signatures on the statement (a statement is one party's today) |
 | What is stated | a trace of the position's legs and of the leg that enters, last, at the prices of the statement's time; and of that leg its row's name in the reserve and side B's units (the 92 bytes a closing leg has today) |
-| The entering leg's row (`KpfTStepRow`) | the leg's entry is its row's price, so it gains nothing as it enters; it is a leg (size within the bound, a kind, a strike within the limit); what the statement says of it is its own |
-| Its price (`KpfTStepPrice`) | within the tolerance of the committee's at the statement's time, as any row's |
+| The entering leg's row (`KpfStmtAnswerRow`) | the leg's entry is its row's price, so it gains nothing as it enters; it is a leg (size within the bound, a kind, a strike within the limit); what the statement says of it is its own |
+| Its price (`KpfStmtAnswerPrice`) | within the tolerance of the committee's at the statement's time, as any row's |
 | The end (a new script) | the row before the last carries the position's chain; side A stands at its maintenance with the leg (its worth, and what the options it holds are counted at); no margin below zero. Outputs: the position with the leg and every entry at its price, and the ledger note that the leg entered |
 | When | stated at once; applied after the dispute period, as any statement. Until then the position carries the statement |
 
@@ -760,10 +760,10 @@ priced by a committee the reserve's users chose.
 | H1: a leg on a market nobody prices, or that the owner's own committee prices | A leg names its own committee, and nothing binds it to one the reserve's users know. A price of a committee of the owner's keys is answered right at any value. A price nobody signs is answered by nobody: a dispute of it lapses, both bonds come back, and what nobody disputed settles. So the owner enters and leaves at prices of its choosing all the same; a watcher is paid nothing for stopping it and must never miss a dispute period | Two rules. (1) **A reserve is of one committee**: its id is the hash of what its anchor gives and of a committee's id, which whoever opens it names; a leg enters a position under it only if the leg's committee is that one (the end of an entry is shown the two and holds the entering leg to it). A user who takes a reserve as its cover reads its committee as it reads its rows. (2) **The price of a leg that enters is the staters' to show**: a dispute of it that nobody answers ends the entry and pays the disputer the staters' bond, where a dispute of any other statement that lapses returns both. An entry on a market nobody prices then costs its staters a bond each time, and whoever watches is paid. No citation where nobody disputes |
 | M1: a position that carries a statement takes no other change | One party states a change (a withdrawal of nothing is enough; for side B anyone states it) and the position is closed to the other for a dispute period, and again: the other's way out at once and its own statement wait as long as the first has coins for bonds that come back. A position of n legs built by entries takes n dispute periods | Open. It is as old as section 4a and is not of this design; an entry by statement makes it met more often. To design: whose turn it is after a settlement, or a shorter period for what moves no value |
 
-Also decided for the building: the statement of an entry carries two signatures (`KpfTChange` takes one today) and
+Also decided for the building: the statement of an entry carries two signatures (`KpfStmtState` takes one today) and
 the bond is the stater's, as any statement's; every row of an entry's trace is a point as in a withdrawal, so an old
 leg marked at a false price in it is answered wrong; the first leg of a position enters after a row that is
-nothing; an entry adds no value (margins are added before it, by `KpfTAddC`).
+nothing; an entry adds no value (margins are added before it, by `KpfBackedDeposit`).
 
 Left as it is, and said: a committee the users chose that stops signing. Nothing priced is answered then, here as
 everywhere in this design; with rule (2) nobody enters under it, and what stands is left by the exit of a market
@@ -774,22 +774,22 @@ library, so F61 is still open):
 
 | Script | Bytes | |
 |---|---|---|
-| `KpfTShardOpen` | 650 | the id is of the opening, the committee, and the reserve's ten terms, max delay, dispute period and bond rate |
+| `KpfResOpen` | 650 | the id is of the opening, the committee, and the reserve's ten terms, max delay, dispute period and bond rate |
 | `KpfTEnter` (new) | 1,326 | the two parties state an entry: three numbers, the leg whole (111 bytes), the seed of the reserve's id, the trace |
-| `KpfTStepRow` | 3,472 | the row the statement names is, in an entry, the leg it shows: a leg, with the row's price for its entry, and it stays |
-| `KpfTStepPrice` | 1,564 | takes an entry's rows |
+| `KpfStmtAnswerRow` | 3,472 | the row the statement names is, in an entry, the leg it shows: a leg, with the row's price for its entry, and it stays |
+| `KpfStmtAnswerPrice` | 1,564 | takes an entry's rows |
 | `KpfTStepEnter` (new) | 1,955 | the end of an entry |
-| `KpfTPoint` | 1,487 | a point of an entry that nobody answers costs the staters their bond |
+| `KpfStmtDisputePoint` | 1,487 | a point of an entry that nobody answers costs the staters their bond |
 | `KpfTLegMove` | 1,481 | the two positions have the same terms and periods |
 
-An entry is stated in a transaction of 2,908 bytes and applied in one of 2,602 (one leg). `KpfTStepRow` is now
+An entry is stated in a transaction of 2,908 bytes and applied in one of 2,602 (one leg). `KpfStmtAnswerRow` is now
 the largest script of an answer: what it asks of an entering leg belongs in a script of its own.
 
 **Review 39** (at the engine) found that the first build did not close F61, and one more thing:
 
 | Finding | What it was | Now |
 |---|---|---|
-| F62 (high) | The tolerance, the maintenance rate, the dispute period, the max delay and the bond rate an entry is judged by were the position's own, which its two keys choose when they open it (`KpfTOpenC` asks nothing of them). A position of the owner's keys with a tolerance of 50 % and no maintenance entered at 5 and left at 15 where the committee said 10, each answered right, and the reserve paid all it held | A reserve's id is of its committee and of the terms and periods the positions under it have, which are its own; the end of an entry holds the position to them, and a leg moves only between positions of the same. Who takes a reserve as its cover reads them in the reserve |
+| F62 (high) | The tolerance, the maintenance rate, the dispute period, the max delay and the bond rate an entry is judged by were the position's own, which its two keys choose when they open it (`KpfBackedOpen` asks nothing of them). A position of the owner's keys with a tolerance of 50 % and no maintenance entered at 5 and left at 15 where the committee said 10, each answered right, and the reserve paid all it held | A reserve's id is of its committee and of the terms and periods the positions under it have, which are its own; the end of an entry holds the position to them, and a leg moves only between positions of the same. Who takes a reserve as its cover reads them in the reserve |
 | F63 (medium) | The leg that entered was shown to nobody: the statement carried its row's name (a hash) and units. An option's strike was in nothing shown, so nobody but the two parties could answer that leg's row, then or later | The statement shows the leg whole, 111 bytes for 92, and its row is held to that leg |
 
 What held: 52 statements refused by `KpfTEnter`; 49 entering rows and 36 ends each as the model says; the lapse of
@@ -802,8 +802,8 @@ and two more ways for an owner with only keys of its own to be owed by its reser
 
 | Finding | What it was | Now |
 |---|---|---|
-| F64 (high) | The terms and periods were held in the answer of an entry's end, and an answer is given only where somebody disputes within the dispute period, which was the position's own: a position of a dispute period of one block settled an entry nobody had the time to dispute, then a leaving at twice the price | `KpfTOpenC` is shown the seed and the committee of the reserve's id and opens a position under it only with the reserve's ten terms, max delay, dispute period and bond rate. The lease and what each party asks of the other stay the position's own |
-| F65 (high) | On a position wholly of its reserve's terms: a leg entered at 9.95 and left at 10.05 where the committee said 10, every point answered right. The prices of a statement are only near the committee's; twice the tolerance of a leg's worth is a gain from prices alone, and what the pot could not pay of it was owed by the reserve. Four rounds emptied a reserve | What the reserve is asked to pay is what is owed at any price within the tolerance: `KpfTStepLiq` writes the note of what the pot could not pay less twice the tolerance of the legs' worth. A futures leg is in both sides' worth and is counted twice in it (exact would take a number more in a row) |
+| F64 (high) | The terms and periods were held in the answer of an entry's end, and an answer is given only where somebody disputes within the dispute period, which was the position's own: a position of a dispute period of one block settled an entry nobody had the time to dispute, then a leaving at twice the price | `KpfBackedOpen` is shown the seed and the committee of the reserve's id and opens a position under it only with the reserve's ten terms, max delay, dispute period and bond rate. The lease and what each party asks of the other stay the position's own |
+| F65 (high) | On a position wholly of its reserve's terms: a leg entered at 9.95 and left at 10.05 where the committee said 10, every point answered right. The prices of a statement are only near the committee's; twice the tolerance of a leg's worth is a gain from prices alone, and what the pot could not pay of it was owed by the reserve. Four rounds emptied a reserve | What the reserve is asked to pay is what is owed at any price within the tolerance: `KpfStmtAnswerClose` writes the note of what the pot could not pay less twice the tolerance of the legs' worth. A futures leg is in both sides' worth and is counted twice in it (exact would take a number more in a row) |
 
 **What F65 makes of the cover, to say plainly.** The reserve pays what a position's pot could not, beyond a band:
 with a tolerance of 0.5 %, 2 % of the worth of the position's futures legs (1 % were it counted once), and 1 % of
@@ -1107,7 +1107,7 @@ Before 3: the model with accounts of more than one leg.
 
 ### Built so far (26 November 2026; at the engine only)
 
-**Stage 1, the reserve's arithmetic** (`KpfTShardEnd`, `KpfTShardOpen`; `reserve.rs`; `tests/thin_withdraw.rs`). A
+**Stage 1, the reserve's arithmetic** (`KpfResAnswerWithdraw`, `KpfResOpen`; `reserve.rs`; `tests/thin_withdraw.rs`). A
 reserve's moving part carries, where a position has its two counter margins, what its legs were entered at and whether it is
 called. The end of a withdrawal counts the equity (what it holds, and what its net units are worth, less that number)
 against the upper level (the maintenance rate of the net's worth and the rate on the gross of the gross's, each
@@ -1120,14 +1120,14 @@ its coins; nothing while called; and on 60 random reserves the script takes the 
 | Finding | What it is | Now |
 |---|---|---|
 | F68 (high while stage 1 stands without what writes the number) | nothing writes what the legs were entered at until an entry is stated with the reserve: a reserve with legs of the old entry has that number at nothing, and its equity counts the whole worth of its long rows as gain. A reserve of 50 KAS with a user short 10 units was withdrawn empty | open until stage 4 and the old entry's removal; the box at the head of 6a stands |
-| F69 (medium) | a row nobody prices is equity at whatever price its owner states: the price's dispute lapsed with both bonds back | a point of a withdrawal that nobody answers costs the stater its bond, as a point of an entry does (`KpfTPoint`) |
-| F70 (low) | a reserve was opened with the bytes the engine reads as nothing in place of nothing; whoever read the numbers and wrote them again had another hash | `KpfTShardOpen` holds the bytes |
+| F69 (medium) | a row nobody prices is equity at whatever price its owner states: the price's dispute lapsed with both bonds back | a point of a withdrawal that nobody answers costs the stater its bond, as a point of an entry does (`KpfStmtDisputePoint`) |
+| F70 (low) | a reserve was opened with the bytes the engine reads as nothing in place of nothing; whoever read the numbers and wrote them again had another hash | `KpfResOpen` holds the bytes |
 | F71 (low) | the model said wrong where the script computes an equity that does not fit and gives no verdict | the model gives none there |
 
 To do with the call (stage 5): a short row's worth is rounded down, which is for the owner by less than a sompi
 a row at the upper level.
 
-**Stage 2, the ledger notes of a close** (`KpfTLeft`, 4,503 bytes; `KpfTDrawNote`; `tests/thin_withdraw.rs`). One ledger
+**Stage 2, the ledger notes of a close** (`KpfResApplyLeft`, 4,503 bytes; `KpfResVoidWithdrawByNote`; `tests/thin_withdraw.rs`). One ledger
 note for legs that closed, one leg or all a position has (the chain of the legs, the user's key, what the reserve is asked):
 applied, each leg is taken out of its row and out of what the legs were entered at, and what is asked is paid as
 far as the reserve holds; what it does not hold goes on as an IOU. Nothing is paid by it while the reserve
@@ -1158,8 +1158,8 @@ straddle's owner takes 47 KAS a path out of a reserve of 500 by acts alone, and 
 39 KAS. What the second test costs users: a leg of theirs that gained was refused closing alone up to 437 times in
 1,000 paths (they then close with all their legs).
 
-**Stage 3, the reserve-backed position's own statements** (`KpfTCRow`, 2,060 bytes; `KpfTCEnd`, 2,700; `backed.rs`;
-kinds 7 to 9 in `KpfTChange`, `KpfTPoint` and `KpfTStepPrice`; the last five tests of `tests/thin_withdraw.rs`).
+**Stage 3, the reserve-backed position's own statements** (`KpfBackedAnswerRow`, 2,060 bytes; `KpfBackedAnswerWithdrawClose`, 2,700; `backed.rs`;
+kinds 7 to 9 in `KpfStmtState`, `KpfStmtDisputePoint` and `KpfStmtAnswerPrice`; the last five tests of `tests/thin_withdraw.rs`).
 
 | Kind | Who | Right when (m: the user's coins; at the prices stated) | Makes |
 |---|---|---|---|
@@ -1172,11 +1172,11 @@ kinds 7 to 9 in `KpfTChange`, `KpfTPoint` and `KpfTStepPrice`; the last five tes
 What is stated is two numbers (the amount: a withdrawal's, or a liquidation's fee; the leg that closes, -1 for all), the chain
 of the leg that closes alone, and a trace of a row a leg (112 bytes, as a position's, with other sums: the net
 gain, what all are worth, what the legs that stay are worth and have lost, what the legs that close gained). A
-dispute names a row (`KpfTCRow`), a price (`KpfTStepPrice`, as it is) or the end (`KpfTCEnd`); a point nobody
+dispute names a row (`KpfBackedAnswerRow`), a price (`KpfStmtAnswerPrice`, as it is) or the end (`KpfBackedAnswerWithdrawClose`); a point nobody
 answers costs the stater its bond.
 
 **Changed against the form above, and why.** There is no deposit beside the ledger note of a close: **the ledger note that
-legs closed asks below zero where the position pays, and holds those coins** (`KpfTLeft` adds them to what the reserve
+legs closed asks below zero where the position pays, and holds those coins** (`KpfResApplyLeft` adds them to what the reserve
 holds). With two ledger notes there was an order in which the coins were in and the leg still in the ledger, its loss
 counted twice; with one there is none. And a ledger note's carrier is not the user's: whoever applies the statement puts
 it in, and whoever applies the ledger note has it.
@@ -1186,7 +1186,7 @@ above, each ledger note applied to a reserve and the ledger compared; the lie th
 closes alone from coins that do not hold the other) answered wrong; the liquidation in its three outcomes; five rows that
 are not the rule's; a price within and beyond the tolerance; a lapse; and 57 random statements on positions of one
 to four legs, each answered right, and wrong with a sompi more. Sizes: a statement on a position of two legs is a
-transaction of 2,952 bytes, its applying 2,602; the applying of a ledger note 6,545 (`KpfTLeft` is 4,532: too large).
+transaction of 2,952 bytes, its applying 2,602; the applying of a ledger note 6,545 (`KpfResApplyLeft` is 4,532: too large).
 
 Not yet: nothing enters a reserve-backed position in this form but a test (stage 4), so F68 and the requirement of
 review 46 stand; a statement is not yet stated over another (review 42's M1: a liquidation over a statement that is
@@ -1199,7 +1199,7 @@ makes what the reserve is good for fall. Found, and what was done:
 
 | Finding | What it is | Now |
 |---|---|---|
-| F72 (high) | a note of more than six legs was applied by nothing: the legs stayed in the books for good, and the note ended every withdrawal | **a note is applied a leg at a time**, the last of its chain first; with its last leg what it asks is settled. Of any number of legs. `KpfTLeft` is 2,278 bytes (it was 4,532) |
+| F72 (high) | a note of more than six legs was applied by nothing: the legs stayed in the books for good, and the note ended every withdrawal | **a note is applied a leg at a time**, the last of its chain first; with its last leg what it asks is settled. Of any number of legs. `KpfResApplyLeft` is 2,278 bytes (it was 4,532) |
 | F73 (medium) | a step that took one leg took its fee before what the legs that stayed had lost | one leg only where the coins pay what it lost, its fee, and what the legs that stay have lost; else every leg, the loss first |
 | F75 (medium) | a note's least stays with the user, and no test counted it | every test counts the user's coins less a note's least |
 | F74 (medium) | one sompi of side B's makes every statement of kinds 7 to 9 wrong | with what a reserve-backed position refuses (section 14) |
@@ -1212,7 +1212,7 @@ not enter is taken out is needed by nothing).
 
 ### Stage 4 on paper: an entry stated with the reserve (26 November 2026; nothing built; superseded by section 14)
 
-**The transaction that states an entry** (one script, `KpfTEnterS`) spends the position and its reserve, with the
+**The transaction that states an entry** (one script, `KpfBackedOpenLeg`) spends the position and its reserve, with the
 user's and the reserve's holder's signatures. What is stated: the coins the user adds; the leg, whole; the row of
 the reserve it takes; a price for each of the reserve's four rows; and the position's trace with the leg as its last
 row. The script computes, there:
@@ -1230,9 +1230,9 @@ no withdrawal, no close, no liquidation.
 
 | The statement then | By | The position | The reserve's ledger |
 |---|---|---|---|
-| is applied after its dispute period | `KpfTChangeSettle`, as it is | the position with the leg, unmarked (what the statement's outputs say) | as they are |
+| is applied after its dispute period | `KpfStmtApply`, as it is | the position with the leg, unmarked (what the statement's outputs say) | as they are |
 | is answered wrong, lapses, or is void | the scripts that end a statement, as they are | the marked position (what the statement was stated on) | still have the leg |
-| ... and is undone | `KpfTEnterOff`, by anyone | the position without the leg, unmarked, the coins added staying | a ledger note that the leg did not enter: applied (no sooner than a dispute period of the reserve after it is written), it takes the leg out at its entry and pays nothing |
+| ... and is undone | `KpfBackedCancelLeg`, by anyone | the position without the leg, unmarked, the coins added staying | a ledger note that the leg did not enter: applied (no sooner than a dispute period of the reserve after it is written), it takes the leg out at its entry and pays nothing |
 
 So no script that ends a statement is changed, and none needs the reserve.
 
@@ -1253,9 +1253,9 @@ own:
 | hold a position of its own under an entry it disputes again and again, so that it is not liquidated | not held yet (review 42's M1: a liquidation is stated over a statement); with stage 5 |
 | gain by ending the entry of a leg that gained | nothing: a leg that did not enter is owed nothing, and its position lost nothing |
 
-**Scripts of stage 4**: `KpfTEnterS`; the end of an entry (`KpfTCEnter`), its rows by `KpfTCRow` and their
-prices by `KpfTStepPrice` (kind 6 of the new form is another kind, 10, so that nothing of the old entry reads
-it); the reserve's four prices by a script made of `KpfTShardPrice`; `KpfTEnterOff`; the ledger note that a leg did not
+**Scripts of stage 4**: `KpfBackedOpenLeg`; the end of an entry (`KpfBackedAnswerOpenLeg`), its rows by `KpfBackedAnswerRow` and their
+prices by `KpfStmtAnswerPrice` (kind 6 of the new form is another kind, 10, so that nothing of the old entry reads
+it); the reserve's four prices by a script made of `KpfResAnswerPrice`; `KpfBackedCancelLeg`; the ledger note that a leg did not
 enter and its applying; the three ways an entry not applied ends a withdrawal. Then the opening of a reserve-backed position
 with no leg, and `KpfTLegAdd` and the old entry go (stage 6), which closes F68 and gives review 46 what it asked.
 
@@ -1283,7 +1283,7 @@ read it. Found on paper, fourteen things; the five that were high, and what this
 
 **Review 49** read the second writing: nine of its thirteen findings closed as written, the others in substance,
 and fourteen new things (R1 to R14), four of them not to be gone past (R3, R5: who pays where an entry lapses or
-lands late; R6: `KpfTOpenC` asks nothing of the places the count and the time are kept in, run at the engine;
+lands late; R6: `KpfBackedOpen` asks nothing of the places the count and the time are kept in, run at the engine;
 R7: the time written left nothing free). It can be finished, the review says, and is not yet for strangers. It
 would cut one thing more, and this writing does: **nobody disputes the reserve's prices at an entry, and no gate
 is computed there.** With the two signers choosing the prices, a gate computed on them held nothing; disputed, it
@@ -1331,14 +1331,14 @@ by anyone at once (a citation only the stater holds would keep a watcher from an
 - **Six legs at most.** The moving part counts them, where a position has its first counter margin: an entry counts one
   more and refuses a seventh; a leg that closes alone, one less.
 - A position of no leg takes a withdrawal (stated with no row) and an entry. The close of its only leg leaves it
-  with no leg; the close of every leg (-1) ends it and pays its user; `KpfTAcctEnd` ends a position of no leg.
+  with no leg; the close of every leg (-1) ends it and pays its user; `KpfBackedCloseEmpty` ends a position of no leg.
 - **The position's time.** A withdrawal, a close and an entry write, in the position they leave (where a position has
   its second counter margin), a time before which its user states nothing again: its own time and **twice** the longest
   a statement lives (the max delay and two dispute periods, twice: review 49, R7). A statement of the user's
   stated before the time the position says has a wrong end. A liquidation is held to no such time: between two
   statements of its user's a position is free for a liquidation for at least as long as it was held (review 42's M1). A statement that is ended writes no time: stating again at once costs a bond each
   time.
-- **A ledger note is applied whole** (F76): `KpfTLeft` for a ledger note of one leg (the common one: 2.3 kB), a second script
+- **A ledger note is applied whole** (F76): `KpfResApplyLeft` for a ledger note of one leg (the common one: 2.3 kB), a second script
   for two to six. No state of the ledger between two legs.
 - From the transaction in which the new entry exists, **nothing of the old form takes a reserve-backed position**:
   kinds 2 to 4 and their answers, `KpfTEnter` and `KpfTStepEnter`, `KpfTLegAdd`, `KpfTLegOut`, `KpfTLegMove`;
@@ -1347,7 +1347,7 @@ by anyone at once (a citation only the stater holds would keep a watcher from an
 
 ### 14.3 An entry (kind 10)
 
-**Stated** by `KpfTEnterS`, in a transaction that spends the position (under no statement, at or after its
+**Stated** by `KpfBackedOpenLeg`, in a transaction that spends the position (under no statement, at or after its
 time) and its reserve (not called), signed by the reserve's holder, who is the position's second key, and by the
 user. **The owner signs first; the user signs last and lands it**: a statement that lands late is its user's
 doing, and costs the user its bond as any late statement does (review 49, R5). What is said: the coins the user
@@ -1364,17 +1364,17 @@ Written: the reserve, with the leg in its ledger; and the statement, on the posi
 of its chain, the coins added, one leg more counted, its moving part a push longer (180 bytes: every script that
 takes a position asks for 171 or 138 and refuses it; review 48 ran that).
 
-**Disputed**, a point at a time, as a reserve-backed position's statements are: a row of the trace (`KpfTCRow`; the last
-row is of the leg said, at its entry), a row's price (`KpfTStepPrice`; the last row's is the leg's own), the end
-(`KpfTCEnter`: the user's coins with what is added, less a ledger note's least, and what all legs gained or lost, are
+**Disputed**, a point at a time, as a reserve-backed position's statements are: a row of the trace (`KpfBackedAnswerRow`; the last
+row is of the leg said, at its entry), a row's price (`KpfStmtAnswerPrice`; the last row's is the leg's own), the end
+(`KpfBackedAnswerOpenLeg`: the user's coins with what is added, less a ledger note's least, and what all legs gained or lost, are
 at the maintenance and the tolerance of what all with the new leg are worth; the outputs are the position with
 the leg, unmarked, with its time). A point answered wrong ends the entry at the user's cost: the trace is the
 user's, and the owner's tool reads it before it signs. **A price nobody answers ends the entry at nobody's
 cost** (both bonds back): an entry is two parties' trade, and with a committee that answers, whoever wants the
 entry to stand answers and has its part of the disputer's bond.
 
-**Applied** by `KpfTChangeSettle` as it is. **Ended** by the scripts that end a statement as they are: the
-marked position again. **Undone** then by `KpfTEnterOff`, by anyone, for the terms' least fee of a keeper out of
+**Applied** by `KpfStmtApply` as it is. **Ended** by the scripts that end a statement as they are: the
+marked position again. **Undone** then by `KpfBackedCancelLeg`, by anyone, for the terms' least fee of a keeper out of
 the position's coins: the position without the leg, unmarked, one leg fewer, the coins added staying; and the ledger note
 that the leg did not enter (a ledger note that a leg closed, asking nothing, of a kind of its own): applied, it takes the
 leg out at its entry.
@@ -1419,7 +1419,7 @@ withdrawal that nobody answers, and lets it lapse, keeps its reserve under withd
 
 ### 14.6 The call
 
-**A call is a statement on the reserve** (kind 11, by anyone; `KpfTChange` as it is): a price for each row, and
+**A call is a statement on the reserve** (kind 11, by anyone; `KpfStmtState` as it is): a price for each row, and
 that at those prices, each moved the tolerance in the reserve's favour, the equity is below the lower level. Its
 bond is the reserve's, and no more than a hundred times the terms' least fee of a keeper. Disputed: a row's price
 (**the caller's to show**: a price nobody answers ends the call at the caller's cost) or the end. Applied, it
@@ -1440,7 +1440,7 @@ the call's price for its row. In this order: what the position lost, to the rese
 they go, a ledger note's least staying; then the terms' least fee of a keeper to whoever liquidated, out of what is left
 and, where that is short, out of the ledger note's least (every position with a leg holds one; a fee is no more than
 it: no claim of a fee on the reserve, which positions of dust would take ahead of every user: review 49, R11); the
-rest to the user. A position marked is first undone (`KpfTEnterOff`); a statement of kind 10 that landed at or
+rest to the user. A position marked is first undone (`KpfBackedCancelLeg`); a statement of kind 10 that landed at or
 after the call's time is ended by showing the call, and one that landed before it stands, as any statement
 (R9); no entry is stated on a called reserve, so no position is marked again.
 
@@ -1455,7 +1455,7 @@ spent. (An owner that adds coins to a called reserve raises the share; it does n
 held against the engine in 14.10 (c)):
 
 - *What a call says* is a withdrawal's 40 bytes with nothing where the amount is, so that a row's price of either is
-  answered by one script (`KpfTShardPrice`, told the kind).
+  answered by one script (`KpfResAnswerPrice`, told the kind).
 - *Its bond* is the reserve's, no more than a hundred of the terms' least fee of a keeper, **and no less than a
   ledger note's least**: the reserve's bond is a rate of what it holds, and a reserve that holds nothing would be called by
   nobody.
@@ -1558,17 +1558,17 @@ corrected in place of ending (14.3); an entry final when it is stated.
 
 **(a) 14.1 and 14.2.** The life of a statement: the end of every answer pays a quarter of the disputer's bond to
 the stater and a quarter to whoever answered, who is anyone; a statement that stands again keeps its max delay
-beside its mark; `KpfTChangeSettle` applies at once a statement written at or after the last time to dispute;
-`KpfTPoint.lapse` takes only a dispute that landed by that time, and `KpfTPoint.dismiss` dismisses one that
-landed after (`KpfTPoint` is 2,499 bytes; it was 1,487). The answerer does not name the next point in the same
+beside its mark; `KpfStmtApply` applies at once a statement written at or after the last time to dispute;
+`KpfStmtDisputePoint.lapse` takes only a dispute that landed by that time, and `KpfStmtDisputePoint.dismiss` dismisses one that
+landed after (`KpfStmtDisputePoint` is 2,499 bytes; it was 1,487). The answerer does not name the next point in the same
 transaction: a stater that answered its own key's dispute could then keep everybody out with no gap; as it is,
 the statement stands undisputed between two rounds and anyone's dispute may land.
 
-A reserve-backed position: `KpfTOpenC` holds the count of legs and the time to nothing; `KpfTCEnd` (3,145 bytes) holds a
+A reserve-backed position: `KpfBackedOpen` holds the count of legs and the time to nothing; `KpfBackedAnswerWithdrawClose` (3,145 bytes) holds a
 withdrawal and a close to the position's time and writes the next one (its own time and twice the max delay and two
 dispute periods), counts a leg less where one closes alone, takes a withdrawal of a position of no leg, and leaves a
-position of no leg where its only leg closes alone. A ledger note is applied whole: `KpfTLeft` (one leg; 2,069 bytes)
-and `KpfTLeftAll` (two to six; 3,767). Not yet: side B's margin refused, and the other refusals of 14.2 (with
+position of no leg where its only leg closes alone. A ledger note is applied whole: `KpfResApplyLeft` (one leg; 2,069 bytes)
+and `KpfResApplyLeftMany` (two to six; 3,767). Not yet: side B's margin refused, and the other refusals of 14.2 (with
 the entry, in (b)).
 
 **Review 50** of (a), at the engine: it does what is said above; the scripts take their model's verdict on 180
@@ -1583,13 +1583,13 @@ reserve-backed position refuses). And a dispute is not made of a statement writt
 
 | Script | Bytes | What |
 |---|---|---|
-| `KpfTEnterS` | 2,130 | an entry is stated: the position and its reserve are spent; the reserve is written with the leg in its ledger, and the statement on the position marked |
-| `KpfTCEnter` | 1,664 | the end of an entry |
-| `KpfTCRow`, `KpfTStepPrice`, `KpfTPoint` | 2,239; 1,698; 2,582 | take kind 10 (the last row of an entry is of the leg said, at its entry; a marked position's moving part; a price of an entry that nobody answers costs nobody) |
-| `KpfTEnterOff` | 770 | an entry that ended is undone: the position without the leg, and the ledger note that the leg did not enter |
-| `KpfTLeft` | 2,104 | takes that ledger note (kind 8, asking nothing) |
-| `KpfTDrawEntry` | 1,370 | a withdrawal is ended by an entry that is not applied: its statement, standing or disputed; a marked position; the ledger note |
-| `KpfTShardEnd` | 3,162 | a withdrawal is stated at or after the time its reserve says, and writes the next |
+| `KpfBackedOpenLeg` | 2,130 | an entry is stated: the position and its reserve are spent; the reserve is written with the leg in its ledger, and the statement on the position marked |
+| `KpfBackedAnswerOpenLeg` | 1,664 | the end of an entry |
+| `KpfBackedAnswerRow`, `KpfStmtAnswerPrice`, `KpfStmtDisputePoint` | 2,239; 1,698; 2,582 | take kind 10 (the last row of an entry is of the leg said, at its entry; a marked position's moving part; a price of an entry that nobody answers costs nobody) |
+| `KpfBackedCancelLeg` | 770 | an entry that ended is undone: the position without the leg, and the ledger note that the leg did not enter |
+| `KpfResApplyLeft` | 2,104 | takes that ledger note (kind 8, asking nothing) |
+| `KpfResVoidWithdrawByOpenLeg` | 1,370 | a withdrawal is ended by an entry that is not applied: its statement, standing or disputed; a marked position; the ledger note |
+| `KpfResAnswerWithdraw` | 3,162 | a withdrawal is stated at or after the time its reserve says, and writes the next |
 
 Sizes of the transactions: an entry stated, 4,590 bytes; applied, 2,514; undone, 2,168; its ledger note applied, 4,002.
 
@@ -1614,15 +1614,15 @@ statements; thirteen things the stating refuses; F77 and F79 closed. Found, and 
 
 | Finding | What it is | Now |
 |---|---|---|
-| F80 (high) | a leg of another committee entered a reserve's books: a row nobody but its maker prices (a call disputed at that row for ever; a withdrawal counted at a price its owner signs) | `KpfTEnterS` is shown the reserve's opening and holds the hash of it, of the leg's committee, and of the position's terms and periods to the reserve's id |
-| F82 (high) | an entry shown to end a withdrawal was written again, landed again, and was late: whoever showed it ended it at its user's cost, and an owner did so on purpose for half a withdrawal's bond | a statement is not shown. **An entry writes the reserve's time**: no withdrawal is stated before it is settled or ended. `KpfTDrawEntry` (1,138 bytes) takes a marked position or the note, which have no time |
-| F81 (medium) | a marked position or a note of a leg that is in no row (a statement nobody disputed can write one) was cleared by nothing and ended every withdrawal | `KpfTLeftVoid` (1,612 bytes): a note of legs one of which is no leg of the books is spent by anyone, the reserve as it is. (Written into the two scripts that apply a note it added 1.4 kB to the one of several legs.) |
+| F80 (high) | a leg of another committee entered a reserve's books: a row nobody but its maker prices (a call disputed at that row for ever; a withdrawal counted at a price its owner signs) | `KpfBackedOpenLeg` is shown the reserve's opening and holds the hash of it, of the leg's committee, and of the position's terms and periods to the reserve's id |
+| F82 (high) | an entry shown to end a withdrawal was written again, landed again, and was late: whoever showed it ended it at its user's cost, and an owner did so on purpose for half a withdrawal's bond | a statement is not shown. **An entry writes the reserve's time**: no withdrawal is stated before it is settled or ended. `KpfResVoidWithdrawByOpenLeg` (1,138 bytes) takes a marked position or the note, which have no time |
+| F81 (medium) | a marked position or a note of a leg that is in no row (a statement nobody disputed can write one) was cleared by nothing and ended every withdrawal | `KpfResVoidLeft` (1,612 bytes): a note of legs one of which is no leg of the books is spent by anyone, the reserve as it is. (Written into the two scripts that apply a note it added 1.4 kB to the one of several legs.) |
 | F83 (low) | the undo of an entry on a small position fits no transaction (three small outputs) | closed later (review 55, below: the undo has no output of the fee, and the position and the note alone fit a block) |
 
-`KpfTEnterS` is 2,282 bytes, an entry stated 4,775. The command that opens a reserve says no time (it wrote 864,000
+`KpfBackedOpenLeg` is 2,282 bytes, an entry stated 4,775. The command that opens a reserve says no time (it wrote 864,000
 where the withdrawal's time now stands).
 
-**Review 52**, at the engine: F80, F82 and F81 are closed. `KpfTLeftVoid` on 170 random books spends a note
+**Review 52**, at the engine: F80, F82 and F81 are closed. `KpfResVoidLeft` on 170 random books spends a note
 exactly where a leg of it is no leg of the books, and **no note that is applied is spent** (76 such notes,
 whichever leg is named). The whole workspace passes (1,291 tests). Found: F84 (low), what a spent note held goes
 to whoever spends it (a note that holds what a position paid is of the books when a right statement writes it;
@@ -1639,13 +1639,13 @@ builders, their model and their tests. What a reserve-backed position was by the
 
 | Script | Now |
 |---|---|
-| `KpfTChange` | kinds 2 to 4 are stated on a position whose moving part is 138 bytes: no reserve backs it |
-| `KpfTPoint` | kind 6 is no kind |
-| `KpfTOpenC` | the place of a second party's margin is the bytes of nothing |
-| `KpfTAddC` | side A alone adds |
-| `KpfTAcctEnd` | ends a position of no leg and nothing of a second party's; no deposit is written |
-| `KpfTDrawNote` | takes a ledger note that legs closed and an IOU, and no other |
-| `KpfTLeftVoid` | the reserve holds what the ledger note it spends held for it (review 52, F84) |
+| `KpfStmtState` | kinds 2 to 4 are stated on a position whose moving part is 138 bytes: no reserve backs it |
+| `KpfStmtDisputePoint` | kind 6 is no kind |
+| `KpfBackedOpen` | the place of a second party's margin is the bytes of nothing |
+| `KpfBackedDeposit` | side A alone adds |
+| `KpfBackedCloseEmpty` | ends a position of no leg and nothing of a second party's; no deposit is written |
+| `KpfResVoidWithdrawByNote` | takes a ledger note that legs closed and an IOU, and no other |
+| `KpfResVoidLeft` | the reserve holds what the ledger note it spends held for it (review 52, F84) |
 
 In the model: the ledger notes of a leg entered or closed, of a deposit and of what is owed are gone (`SNote`), with the
 entry of kind 6; a withdrawal, a close or a liquidation of kinds 2 to 4 on a reserve-backed position is no statement the model
@@ -1666,30 +1666,30 @@ count and time as coins; a leg is in the rows and in the basis by one transactio
 F84 is fixed. The removal opened nothing that was found: kinds 2 to 4 are taken on 138 bytes and refused on 171,
 kind 6 is stated and disputed nowhere, the scripts of a withdrawal and of a note refuse every object of the old notes'
 form, and the scripts of a reserve-backed position refuse a position of 138 bytes. The whole workspace passes (1,251
-tests; it was 1,291 with the old form's). Sizes: `KpfTChange` 1,417 bytes, `KpfTPoint` 2,588, `KpfTOpenC` 672,
-`KpfTAddC` 516, `KpfTAcctEnd` 682, `KpfTDrawNote` 1,159, `KpfTLeftVoid` 1,719.
+tests; it was 1,291 with the old form's). Sizes: `KpfStmtState` 1,417 bytes, `KpfStmtDisputePoint` 2,588, `KpfBackedOpen` 672,
+`KpfBackedDeposit` 516, `KpfBackedCloseEmpty` 682, `KpfResVoidWithdrawByNote` 1,159, `KpfResVoidLeft` 1,719.
 
 | Finding | What it is | Now |
 |---|---|---|
 | F86 (medium) | a note that says it holds what a position paid is taken at its word: the three scripts that spend a note write the reserve holding that much more and never read what the note holds. A right statement writes a note that holds it; a wrong one nobody disputed writes one that holds a note's least and says anything, and whoever clears it pays the difference into the reserve, or (a number too large) nothing clears it, and it ends every withdrawal. F81 again, for a note that asks below zero | closed (reviews 53 and 54, below: the three scripts that spend a note give the reserve what the note holds above its least, and no more than it says) |
-| F85 (low) | what went is still written in five scripts that stay, behind conditions nothing reaches (`KpfTStepEnd`, `KpfTStepLiq`, `KpfTStepRow`, `KpfTStepPrice`, `KpfTAcctEnd`) | taken out later (below, with F98 and F96: `KpfTStepRow` 2,693 bytes from 3,589) |
+| F85 (low) | what went is still written in five scripts that stay, behind conditions nothing reaches (`KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfStmtAnswerRow`, `KpfStmtAnswerPrice`, `KpfBackedCloseEmpty`) | taken out later (below, with F98 and F96: `KpfStmtAnswerRow` 2,693 bytes from 3,589) |
 | F83 (low) | the undo of an entry on a small position fits no transaction | closed later (review 55, below) |
 
-Said, and no finding: `KpfTAcctEnd` takes either party's signature alone, so the clearing party ends a user's
+Said, and no finding: `KpfBackedCloseEmpty` takes either party's signature alone, so the clearing party ends a user's
 account of no leg at will; the coins go to the user.
 
 **(c) 14.6, the call** (26 November 2026; at the engine). The library has 61 scripts. New:
 
 | Script | What it does |
 |---|---|
-| `KpfTCallEnd` | the answer of the end of a call (kind 11): the equity, each price moved the tolerance in the reserve's favour, is below the lower level; the outputs are the reserve called, the call, the fee |
-| `KpfTCStep` | a call close: every leg of a position closes at the call's price; the position as it stands, or under a statement of kinds 7 to 9 (standing or disputed) that landed at or after the call's time |
-| `KpfTCallPay` | `claim`: a claim is paid its share once no row has a unit; `off`: the call ends where nothing is owed |
-| `KpfTCallEnter` | an entry (kind 10) that landed at or after the call's time is ended by showing the call |
+| `KpfResAnswerCall` | the answer of the end of a call (kind 11): the equity, each price moved the tolerance in the reserve's favour, is below the lower level; the outputs are the reserve called, the call, the fee |
+| `KpfResCallClose` | a call close: every leg of a position closes at the call's price; the position as it stands, or under a statement of kinds 7 to 9 (standing or disputed) that landed at or after the call's time |
+| `KpfResCallPay` | `pay`: a claim is paid its share once no row has a unit; `end`: the call ends where nothing is owed |
+| `KpfResCallVoidOpenLeg` | an entry (kind 10) that landed at or after the call's time is ended by showing the call |
 
-Changed: `KpfTChange` states kind 11 on a reserve, with the call's bond; `KpfTPoint` disputes it (a point nobody
-answers costs the caller); `KpfTShardPrice` answers a row's price of a withdrawal or of a call; `KpfTLeft` and
-`KpfTLeftAll`, on a called reserve, pay nothing and write a claim (and count it), and an IOU shown to
+Changed: `KpfStmtState` states kind 11 on a reserve, with the call's bond; `KpfStmtDisputePoint` disputes it (a point nobody
+answers costs the caller); `KpfResAnswerPrice` answers a row's price of a withdrawal or of a call; `KpfResApplyLeft` and
+`KpfResApplyLeftMany`, on a called reserve, pay nothing and write a claim (and count it), and an IOU shown to
 a called reserve goes on as a claim. A reserve has one number more (what it owes by claims, where a position has
 side B's margin), nothing while it is not called.
 
@@ -1714,8 +1714,8 @@ it, disputed or not; one that landed before, not.
 
 **Review 53's F86 is closed** before it: the three scripts that spend a note give the reserve what the note's
 output holds above a note's least, and no more than the note says; seven notes that say more or less than they
-hold, of a leg in the books and of none, are cleared at nobody's cost (`KpfTLeft`, `KpfTLeftAll`,
-`KpfTLeftVoid`). F85 (what went, still written behind conditions nothing reaches) is left for the pass that
+hold, of a leg in the books and of none, are cleared at nobody's cost (`KpfResApplyLeft`, `KpfResApplyLeftMany`,
+`KpfResVoidLeft`). F85 (what went, still written behind conditions nothing reaches) is left for the pass that
 follows the call.
 
 Not built of 14.6: the commands; what an Executor does (to call, to close at the call, to apply, to pay). Not decided by a
@@ -1728,9 +1728,9 @@ call on 344 calls (the edges: a price at its limit moved up, a price of a sompi 
 with no net, the largest numbers, a maintenance below the tolerance), a step on 140 random positions in the three
 forms, a claim's share on 765 cases at the edges of the units (no claim above its exact share; over 300 random
 sets of claims in random orders, never more paid than held). No way was found to be paid twice, or to lose what
-a called reserve owes or that it is called. The whole workspace passes (1,277 tests). Sizes: `KpfTCallEnd` 3,622
-bytes, `KpfTCStep` 3,173, `KpfTCallPay` 1,562, `KpfTCallEnter` 1,013; `KpfTChange` 1,508, `KpfTShardPrice`
-1,772, `KpfTLeft` 2,239, `KpfTLeftAll` 3,846, `KpfTLeftVoid` 1,747. Every transaction of a call at the smallest
+a called reserve owes or that it is called. The whole workspace passes (1,277 tests). Sizes: `KpfResAnswerCall` 3,622
+bytes, `KpfResCallClose` 3,173, `KpfResCallPay` 1,562, `KpfResCallVoidOpenLeg` 1,013; `KpfStmtState` 1,508, `KpfResAnswerPrice`
+1,772, `KpfResApplyLeft` 2,239, `KpfResApplyLeftMany` 3,846, `KpfResVoidLeft` 1,747. Every transaction of a call at the smallest
 positions and claims is taken by a block (the heaviest, a claim of a sompi topped up to an amount that is paid:
 414,346 grams of 500,000).
 
@@ -1738,7 +1738,7 @@ What it found is of whether a call reaches its end, not of its sums:
 
 | Finding | What it is |
 |---|---|
-| F87 (medium) | a note whose chain nobody opens (seven legs; 32 bytes that are no chain) ends every withdrawal and is cleared by nothing: `KpfTDrawNote` reads the chain and opens none |
+| F87 (medium) | a note whose chain nobody opens (seven legs; 32 bytes that are no chain) ends every withdrawal and is cleared by nothing: `KpfResVoidWithdrawByNote` reads the chain and opens none |
 | F88 (medium) | an owner keeps its reserve from being called, and from every note, by statements of its own: a withdrawal that is not the rule's, disputed and answered wrong by its second key, gives the reserve back to the sompi for half a bond, and the bond is a rate of what the reserve holds (0.01 KAS on a reserve of 1 KAS) |
 | F89 (medium) | a position whose output holds less than it must pay is liquidated by nothing, its leg stays in the row, and no claim of that reserve is ever paid |
 | F95 (medium) | under a call a user leaves at a later price by a statement of its own, where nobody steps over it within its period; and nobody is paid to (F93) |
@@ -1753,7 +1753,7 @@ What it found is of whether a call reaches its end, not of its sums:
 
 | Finding | Closed by |
 |---|---|
-| F87 | what ends a withdrawal is opened: `KpfTDrawNote` is shown the legs of a note that legs left (one to six) and holds their chain to the note; `KpfTDrawEntry` is shown the leg of a note that a leg did not enter, and of a marked position its terms, the chain before its last leg and that leg. An object nobody opens ends no withdrawal |
+| F87 | what ends a withdrawal is opened: `KpfResVoidWithdrawByNote` is shown the legs of a note that legs left (one to six) and holds their chain to the note; `KpfResVoidWithdrawByOpenLeg` is shown the leg of a note that a leg did not enter, and of a marked position its terms, the chain before its last leg and that leg. An object nobody opens ends no withdrawal |
 | F88 | in part: a statement on a reserve (a withdrawal, a call) has a bond of a note's least at the least, whatever the reserve holds. A round of a withdrawal that is not the rule's, answered wrong by the owner's other key, costs half of that and three fees (0.13 KAS) and holds the reserve for the blocks of three transactions: an hour of it costs some thousands of KAS, on a reserve of any size. Not closed: that a caller's statement lands between two rounds is a race in the mempool, which no script decides |
 | F89 | a step pays no more than the position's output holds, and its note says so |
 | F90 | the rule of time above |
@@ -1772,12 +1772,12 @@ a sompi up; the rule of time on 24 cases of the two scripts; whoever steps adds 
 the position has the fee; two IOUs paid 32.07 and 12.83 KAS in either order; the undo of an entry
 taken from a note's least upward, 403,764 grams of a block's 500,000). A step on 180 random positions in the three
 forms, with outputs that hold the coins, more, half, or a sompi: model, arithmetic written out and engine agree.
-The whole workspace passes (1,282 tests). Sizes: `KpfTDrawNote` 1,393 bytes, `KpfTDrawEntry` 1,181, `KpfTChange`
-1,543, `KpfTCStep` 3,239, `KpfTCallEnter` 1,051, `KpfTLeft` 2,197, `KpfTLeftAll` 3,825, `KpfTEnterOff` 719.
+The whole workspace passes (1,282 tests). Sizes: `KpfResVoidWithdrawByNote` 1,393 bytes, `KpfResVoidWithdrawByOpenLeg` 1,181, `KpfStmtState`
+1,543, `KpfResCallClose` 3,239, `KpfResCallVoidOpenLeg` 1,051, `KpfResApplyLeft` 2,197, `KpfResApplyLeftMany` 3,825, `KpfBackedCancelLeg` 719.
 
 | Finding | What it is |
 |---|---|
-| F98 (medium) | a sompi added in every block keeps a position or a reserve from every other transaction: `KpfTAddC` asks no age, and each addition costs a fee and no bond (0.0067 KAS, a twentieth of F88's round). Under a call one such user keeps a row from emptying and every claim unpaid |
+| F98 (medium) | a sompi added in every block keeps a position or a reserve from every other transaction: `KpfBackedDeposit` asks no age, and each addition costs a fee and no bond (0.0067 KAS, a twentieth of F88's round). Under a call one such user keeps a row from emptying and every claim unpaid |
 | F96 (medium) | an IOU that was never counted ends every withdrawal and is paid by nothing: F94's closing turned a theft into a lock |
 | F97 (low) | what the rule of time leaves of F95: a statement of a block before the call's time, landed a max delay after and disputed at once by its user's other key, is not liquidated, and once answered stands again |
 | F99 (low) | the undo of an entry costs whoever makes it the note's least, which it has back only by applying the note too |
@@ -1791,10 +1791,10 @@ found round a position's time, the second test or a statement's bond. What it fo
 
 | Finding | Closed by |
 |---|---|
-| F98 | what a party does at will and for no bond asks that the object's output has stood a max delay: an addition (`KpfTAddC`, on a position and on a reserve), and so a hand-over and a join (15). Between two such there is a max delay in which anybody else's transaction lands |
-| F88, the rest of it | a withdrawal is stated on a reserve that has stood a max delay (`KpfTChange`, kind 5): between two statements of its owner's a call lands. A call asks no age |
-| F96 | an IOU ends a withdrawal only where the reserve owes that much (`KpfTDrawNote`); and one of more than its reserve owes, which was never counted, is spent by `KpfTLeft.rest` for nothing, called or not. It is paid by nothing and locks nothing |
-| F85 | what went with the old form is out of the five scripts that stay: the old entry's branches (kind 6) of `KpfTStepRow` and `KpfTStepPrice`; the reserve-backed position's of `KpfTStepEnd` and `KpfTStepLiq`, which take a position of 138 bytes alone; the deposit note of `KpfTAcctEnd` |
+| F98 | what a party does at will and for no bond asks that the object's output has stood a max delay: an addition (`KpfBackedDeposit`, on a position and on a reserve), and so a hand-over and a join (15). Between two such there is a max delay in which anybody else's transaction lands |
+| F88, the rest of it | a withdrawal is stated on a reserve that has stood a max delay (`KpfStmtState`, kind 5): between two statements of its owner's a call lands. A call asks no age |
+| F96 | an IOU ends a withdrawal only where the reserve owes that much (`KpfResVoidWithdrawByNote`); and one of more than its reserve owes, which was never counted, is spent by `KpfResApplyLeft.rest` for nothing, called or not. It is paid by nothing and locks nothing |
+| F85 | what went with the old form is out of the five scripts that stay: the old entry's branches (kind 6) of `KpfStmtAnswerRow` and `KpfStmtAnswerPrice`; the reserve-backed position's of `KpfStmtAnswerWithdraw` and `KpfStmtAnswerClose`, which take a position of 138 bytes alone; the deposit note of `KpfBackedCloseEmpty` |
 | F97, F99 | left (low): a statement of a block before the call that its user's other key disputes at once; the undo of an entry, whose maker has the note's least back by applying the note |
 
 ## 15. In and out with no wait: a position changes hands (26 November 2026; reviewed on paper, then built at the engine: 15.5, 15.6)
@@ -1831,7 +1831,7 @@ This is the goal's second row ("a side is handed over without the party that sta
 user's side at once") in the form of section 14, and what was asked for on 22 November: a close and an open
 joined in one transaction, a statement of a price the way out when nobody is there.
 
-### 15.1 A hand-over (`KpfTPass`)
+### 15.1 A hand-over (`KpfBackedHandOver`)
 
 Spends a reserve-backed position that carries no statement and no mark, by the signatures of its user and of whoever
 takes it, once its output has stood a max delay; writes it again with the taker's key where the user's was.
@@ -1862,7 +1862,7 @@ equity above its level, while the short has lost what the long is owed: the posi
 its coins.) The tool computes it over every position of the reserve. No script can, and a taker that does not look
 is a user of that reserve like any.
 
-### 15.2 Two positions joined (`KpfTJoinC`)
+### 15.2 Two positions joined (`KpfBackedMerge`)
 
 Spends two reserve-backed positions of one user's key under one reserve, neither carrying a statement or a mark and the
 same in everything but their legs, coins, count and time (N8), by that key's signature; writes one: the legs of
@@ -1934,7 +1934,7 @@ for, seen in the time of a click; more trades a second than there are copies.
 
 ### 15.6 Built (26 November 2026; at the engine)
 
-`KpfTPass` and `KpfTJoinC`; the library has 63 scripts. A hand-over is 1,714 bytes (the position, the script, the
+`KpfBackedHandOver` and `KpfBackedMerge`; the library has 63 scripts. A hand-over is 1,714 bytes (the position, the script, the
 taker's coin; no reserve, no price); a join of two positions, 3,913, of four legs and two, 4,358. Run
 (`tests/thin_withdraw.rs`): a position handed over for 3 KAS paid in the same transaction; five ways of writing the
 position otherwise refused, and the position holding a sompi less; the same transaction without the taker's key
@@ -2053,7 +2053,7 @@ tests, 169 seconds; with the features 1,295, 894 seconds; none failed. Sizes: `K
 - **F106** is said in 15.1's list of what a taker checks: the time the account will say (when its output landed,
   and a lateness) against the chain's, before it signs.
 
-### 15.13 An order as an object: a position offered and taken (`KpfTOffer`; 28 November 2026; built at the engine and the command line, read by no reviewer yet)
+### 15.13 An order as an object: a position offered and taken (`KpfOfferPlace`; 28 November 2026; built at the engine and the command line, read by no reviewer yet)
 
 **State, 2 December 2026** (this heading's words are of its day): read by T20. (`THREAT_MODEL-WHOLE.md` 5.4)
 
@@ -2171,7 +2171,7 @@ at the limit and units at the largest (the products); `left` passed below nothin
 transaction, two bids for one position; `fill` with the bid at the position's place; an `open` that writes a bid
 of a `left` or a price no `fill` can meet; a bid's coins taken by a `fill` that pays `P` to another key.
 
-### 15.15 Sizes: legs of one market and one way made one (`KpfTLegMerge`; built at the engine and the command line, read by no reviewer)
+### 15.15 Sizes: legs of one market and one way made one (`KpfBackedNet`; built at the engine and the command line, read by no reviewer)
 
 **State, 2 December 2026** (this heading's words are of its day): read by T21. (`THREAT_MODEL-WHOLE.md` 5.4)
 
@@ -2195,7 +2195,7 @@ young as its youngest part). The coins, the other legs, the reserve: as they wer
 - **It is no way round a band or a time**: the leg's time is the younger; what a leg gained is as it was but for
   the rounding.
 
-**Built** (`s602` to `s606`; 861 tests passed, none failed, two set aside): `KpfTLegMerge` (1,791 bytes compiled;
+**Built** (`s602` to `s606`; 861 tests passed, none failed, two set aside): `KpfBackedNet` (1,791 bytes compiled;
 the name `KpfTMerge` is a script of the thin position family's), `Position::merged`, `position_net`, `leg net`;
 the library has 90 scripts (two copies in one genesis: 17 KAS a copy, 3,060 KAS). The script is told the merged
 entry and holds it to the rounding: for a long the least price at which the sum is worth no less than the two
@@ -2219,11 +2219,11 @@ them; these are commands, and nothing of a script changed.
 | Gains are usable | `position mark` (kind 13); `reserve apply-note` applies a mark's ledger note | a long is entered anew near the price, its ledger note applied and paid |
 | Spot as margin | `leg token-in`, `leg token-out`, `leg token-sold` (kinds 14, 15), `leg vault-pay`; a vault kept in a file (kind 39), token outputs written as token files | a hundred tokens enter at a discount of 20 %, leave by a statement, and their vault pays the vault note |
 | What a position owes | `position pay-owed`; `reserve apply-note` applies its ledger note | not run at the command line |
-| Under a call | `reserve call-close` on an entry's statement (`KpfTCallEnter`); `reserve apply-note --void K` (`KpfTLeftVoid`, `KpfTLeftVoidD`) | an entry that was not applied is ended, undone, its ledger note applied, the position liquidated; the void is not run |
+| Under a call | `reserve call-close` on an entry's statement (`KpfResCallVoidOpenLeg`); `reserve apply-note --void K` (`KpfResVoidLeft`, `KpfResVoidLeftOption`) | an entry that was not applied is ended, undone, its ledger note applied, the position liquidated; the void is not run |
 
 **Not at the command line**: a spot purchase and a deposit in one transaction (16.12 (g): the order book's fill
-beside `KpfTAddSpot`; not run at the engine either); `leg token-sold` in a liquidation; the answer of a dated row of a
-withdraw's or a call's trace (`KpfTShardRowD`); an answer of a price (it reads a citation at a node: at testnet).
+beside `KpfBackedDepositToken`; not run at the engine either); `leg token-sold` in a liquidation; the answer of a dated row of a
+withdraw's or a call's trace (`KpfResAnswerRowOption`); an answer of a price (it reads a citation at a node: at testnet).
 
 ### 15.16 The book in the tool (no script; built at the command line, 29 November 2026; the loop's reading of a node not run)
 
@@ -2244,7 +2244,7 @@ withdraw's or a call's trace (`KpfTShardRowD`); an answer of a price (it reads a
   The form that publishes a state in its transaction is the next step after this.
 
 **Built** (`s590` to `s596`): `KpfTBid` (2,503 bytes compiled; `open` is told what the bid holds, twice a note's
-least at the least), `Bid`, `Position::filled`, `bid_open` / `bid_fill` / `bid_off`, the object in files (kind
+least at the least), `Bid`, `Position::filled`, `bid_place` / `bid_hit` / `bid_cancel`, the object in files (kind
 38); the library has 89 scripts. At the engine (`a_bid_is_opened_filled_part_by_part_and_spent`): what each entry
 refuses, output by output, and what a bid does not take. At the command line (`bid place`, `bid hit`, `bid cancel`,
 `book`, `offer place --unit-price`; `a_book_of_an_offer_and_a_bid_at_the_command_line`): a bid for fifteen longs
@@ -2258,7 +2258,7 @@ depth and what is left over fills the book. So, before testnet: **a part of a po
 **legs made one** (15.15), `buy` and `sell`, and **the Executor's loop over the chain**. The order below is of
 before that.
 
-**A part of a position, built** (`s597` to `s600`; `KpfTOffer.part`, `KpfTBid.part`; the scripts 3,181 and 4,051
+**A part of a position, built** (`s597` to `s600`; `KpfOfferTakePart.take`, `KpfBidHitPart.hit`; the scripts 3,181 and 4,051
 bytes compiled; read by no reviewer). A position of **one futures leg** is divided where it is taken or handed
 over: **whole units, fewer than all**; its coins in the units' proportion, rounded down (the part and the rest
 each a note's least at the least); of an offer, the price in the same proportion, rounded up, and the rest stays
@@ -2309,10 +2309,10 @@ legs; an ended leg's order over 240 cases by 6 orders, called and not; 20,000 pa
 
 | | Severity | What | Done (`s619` to `s622`; the reviewer has not read the fixes: its three tests of them are turned round by the author) |
 |---|---|---|---|
-| Z1 | Low | `KpfTBid.fill` paid the coins a position's state says, whatever its output held | `fill` and `part` hold the position's input to its coins |
+| Z1 | Low | `KpfBidHit.hit` paid the coins a position's state says, whatever its output held | `fill` and `part` hold the position's input to its coins |
 | Z2 | Medium (the tool) | `buy`/`sell --position` stopped at the best bid where it did not take the position: a bid of 0.4 KAS at a better price blocked the way out | the bid is passed over for the next |
 | Z3 | Low | `open` writes bids no `fill` can meet (a price above the market's limit; numbers beyond what is counted) | `bid place` refuses them; the script is as it was (a bid is its funder's coins, which `off` returns) |
-| Z4 | Low | the rule's "a lateness old" is counted from where the position's output landed: a position that landed before the day, with two legs that gained and a reserve short of coins, waits until it is landed again | **run** (T27, `t27_z4_...` of `auditT27_open.rs`): an addition to the position (`KpfTAddC`) lands it again; a max delay after the day the two legs leave at the engine, in either order, for what the plain position gets and the 2 KAS added |
+| Z4 | Low | the rule's "a lateness old" is counted from where the position's output landed: a position that landed before the day, with two legs that gained and a reserve short of coins, waits until it is landed again | **run** (T27, `t27_z4_...` of `auditT27_open.rs`): an addition to the position (`KpfBackedDeposit`) lands it again; a max delay after the day the two legs leave at the engine, in either order, for what the plain position gets and the 2 KAS added |
 | Z5 | Medium (the tool) | `executor run` took "the one shard in the folder": another's reserve under the registry stopped every round | the loop is told its reserve (`--reserve`, required) and uses that reserve's file as the folder has it |
 | Z6 | Low | `buy` to open bounded the price a unit and not what is paid for a position's coins | `--pay-max`; with none, no more coins than the units are worth at the limit |
 
@@ -2419,7 +2419,7 @@ tests of them are turned round by the author).
 | | Severity | What | Done (`s649` to `s652`) |
 |---|---|---|---|
 | A1 | High (the tool) | the loop read the chain's time once a round and stated every step at it: a step that was a round's second or third act landed outside its max delay, and a late step loses its bond | the time is asked again as each step is built; `--bond-max` |
-| A2 | High (the tool) | no command for `KpfTPoint.dismiss`: a dispute that landed after the last time to dispute neither lapsed nor was answered, and its position stood frozen | `statement dismiss`, and `--do dismiss` |
+| A2 | High (the tool) | no command for `KpfStmtDisputePoint.dismiss`: a dispute that landed after the last time to dispute neither lapsed nor was answered, and its position stood frozen | `statement dismiss`, and `--do dismiss` |
 | A3 | Medium | an entry's time gave 30 of its 100 DAA away, of a coin up to 60 old: built slowly it landed late | 10 DAA, of a coin no older than 40 (the funder sends itself one from 20); asked again before it is sent |
 | A4 | Medium | the indexer read a trade of what a payload said: a bid ended by its own key with the payload of a fill was a line of the chart | a trade is read of the states the transaction's outputs have; an offer taken hands its leg to another key |
 | A5 | Medium | a reserve under a statement (a call, a withdrawal) stopped the whole house; a note applied before the withdrawal spent the reserve the withdrawal was of | the reserve is known by a file read once; only a note asks for its file; the withdrawal is first |
@@ -2519,7 +2519,7 @@ Executor widens it, or stops disputing: `--do` without `dispute`); the 100 DAA a
 ### 15.19 A holding fee, said by the leg (29 November 2026; built; an entry, a leaving, an offer and a buy on a node in live run 28, to the sompi; a bid's fill, a merge and a call's step on no node)
 
 **Why.** A futures leg of a reserve-backed position has no last day, and nothing is asked for holding it. Its user and its
-reserve's holder both sign its entry (`KpfTEnterS`), so no owner carries a leg it did not take; but once it is in,
+reserve's holder both sign its entry (`KpfBackedOpenLeg`), so no owner carries a leg it did not take; but once it is in,
 the owner cannot end it, and it goes from hand to hand on the book. Where the index is a perpetual's price (this
 feed), the leg is that perpetual without its funding: an owner that hedges at the venue pays the venue's funding
 and is paid nothing, and a user long here and short there is paid the funding for no risk. A venue's funding
@@ -2557,7 +2557,7 @@ sompi a day from its entry to its end, whatever the price does; the rate an owne
 the entry's price, by the command.
 
 **Where the coins go.** Nowhere new. A close that gained asks its reserve for less, and the reserve keeps the rest;
-one that lost pays more into its ledger note, and the ledger note pays the reserve (`KpfTLeft`, as it is). The ledger holds a leg's
+one that lost pays more into its ledger note, and the ledger note pays the reserve (`KpfResApplyLeft`, as it is). The ledger holds a leg's
 units and its worth at entry and no gain: they agree as they do. A fee not yet paid is in no number of the reserve:
 its equity reads low by it, the safe side, and what is paid is its owner's to withdraw as any surplus.
 
@@ -2568,7 +2568,7 @@ counted in the position's first sum, and is paid where the leg closes.
 **A part, an offer, a hand-over, a join, a split.** The leg is copied with fewer units or whole: the number is a
 unit's, so the parts owe together what the whole owed (within a sompi a part, rounded up each).
 
-**Two legs made one** (`KpfTLegMerge`). The merged leg's fee a unit a day is the least at which the sum of the
+**Two legs made one** (`KpfBackedNet`). The merged leg's fee a unit a day is the least at which the sum of the
 units is charged a day what the two were (as its entry is the price at which it is worth what they were: rounded
 against the user, who signs). Its fee is counted from the later of the two times theirs were, less so many ticks
 as the earlier leg's part of a day's fee is of the ticks between (both rounded up, against the user: where the
@@ -2584,23 +2584,23 @@ filled before that time pays its seller less than the leg owes yet, and the sell
 beyond it pays for a fee it did not count, as a bid left standing pays a price of the past. An offer of a
 position is valued by who takes it.
 
-**A call close** (`KpfTCStep`). Each futures leg's gain at the call's price is less by its fee to the call's
+**A call close** (`KpfResCallClose`). Each futures leg's gain at the call's price is less by its fee to the call's
 time.
 
 **What changes.**
 
 | script | change |
 |---|---|
-| `KpfTEnterS` | the leg says the entry's time, nothing, and a fee a unit a day within the cap, where it says a time and nothing thrice |
-| `KpfTCRow` | the fee off what a futures leg gained |
-| `KpfTCStep` | the same at the call's time |
-| `KpfTLegMerge` | the merged leg's fee and the time it is counted from, as above |
+| `KpfBackedOpenLeg` | the leg says the entry's time, nothing, and a fee a unit a day within the cap, where it says a time and nothing thrice |
+| `KpfBackedAnswerRow` | the fee off what a futures leg gained |
+| `KpfResCallClose` | the same at the call's time |
+| `KpfBackedNet` | the merged leg's fee and the time it is counted from, as above |
 | `KpfTBid` | two numbers more in a bid; a fill and a part pay less by the fee |
 
 Beside them the model (`backed_row::fee_at`, `crow_after`, `call_close_at`, `merged`, `filled`, `leg_entered`); the
 commands (`leg open --fee-bps`, the fee shown wherever a position is, `book` with each leg's fee, the loop
 valuing what it takes with its fee); tests of the model against the scripts. Not changed: the head of a
-statement, the terms (46 scripts say their 90 bytes), the reserve, the notes, the options' scripts, `KpfTOffer`,
+statement, the terms (46 scripts say their 90 bytes), the reserve, the notes, the options' scripts, `KpfOfferPlace`,
 a hand-over, a join, a split.
 
 **In numbers** (`tests/fee_model.rs`, the model alone): a row with a fee is the row without it but for the
@@ -2624,7 +2624,7 @@ the largest leg a market takes, at the cap, at the last time a statement says, i
 6. **Charged for a thousand days, and no more.** After them a leg is carried for nothing, and its owner cannot
    end it: at a basis point a day it has paid a tenth of its worth by then. An owner that means to be paid for
    longer says a fee that pays it in a thousand days.
-7. **A leg with a fee is an eighth of the largest leg at the most** (`KpfTEnterS`, `KpfTLegMerge`): with its
+7. **A leg with a fee is an eighth of the largest leg at the most** (`KpfBackedOpenLeg`, `KpfBackedNet`): with its
    thousand days it is in a trace's sums no more than a leg without one.
 8. **Units charged nothing a day.** A number below a sompi a day for the leg's units charges nothing; two such
    legs made one say no fee. The entry's command refuses a fee that charges the leg nothing.
@@ -2635,8 +2635,8 @@ model did not hold an entering leg to the entry's time (it does); two legs of th
 overflowed the sums near a thousand days (7); the thousand days and the dust were not said (6, 8); a bid left
 standing beyond its time (the command sets it a day ahead, more by `--fee-days`).
 
-**Built.** The five scripts (`KpfTCRow` 8,061 bytes from 7,778; `KpfTCStep` 7,413 from 6,543, the fee once a leg
-of six; `KpfTEnterS` 3,118 from 3,039), the model, the commands (`leg open --fee-bps N` or `--fee-a-unit KAS`;
+**Built.** The five scripts (`KpfBackedAnswerRow` 8,061 bytes from 7,778; `KpfResCallClose` 7,413 from 6,543, the fee once a leg
+of six; `KpfBackedOpenLeg` 3,118 from 3,039), the model, the commands (`leg open --fee-bps N` or `--fee-a-unit KAS`;
 `bid place --fee-max-a-unit KAS --fee-days N`; `book`, `buy`, `sell`, `offer --unit-price` and the loop's take
 count what a leg owes to the chain's time, or to `--now DAA`). At the engine (`docs_15_19_*`): an entry with a
 fee at the cap, and above it, below nothing, with a time back or a fourth number refused; forty rows of five
@@ -2651,7 +2651,7 @@ trades the indexer reads do not count a leg's fee in an offered position's price
 the copies cap the trades of a second. It is not a small thing: a user takes it that positions which share no
 output wait for nothing of one another's. What holds, read in the scripts and in the node's sources:
 
-- An object asks one thing of the script beside it: that it carries the library's id (`KpfSlot`). There is no
+- An object asks one thing of the script beside it: that it carries the library's id (`KpfObject`). There is no
   operation without an input under that id.
 - A block takes no transaction that spends an output of another of the same block, and the node's mempool
   gives a child to a block only once its parent has left in one. One output turns once a block: a copy serves
@@ -2663,10 +2663,10 @@ output wait for nothing of one another's. What holds, read in the scripts and in
 
 So a book's trades a second were a number chosen at a genesis and paid for at its square.
 
-**The form.** One script more in the library, `KpfTCopy`, and no other script changed.
+**The form.** One script more in the library, `KpfLibCopy`, and no other script changed.
 
 - `copy(who, n, at, k)`: nobody signs. The input at `who[0]` is under the library's id and runs its `release`,
-  as it does beside `KpfTSweep`. It is shown to be a script: the last `n` bytes of its signature script hash to
+  as it does beside `KpfFeeSweep`. It is shown to be a script: the last `n` bytes of its signature script hash to
   what it pays to, and begin as an operation's script begins (ten bytes: a state of eight, its version, which
   is 1; an object's state is a hash of 32 bytes, or two: no object is copied). It goes on as it is, holding no
   less. This script goes on with its fee. The `k` outputs from `at`, 1 to 8, each pay to what the copied input
@@ -2676,9 +2676,9 @@ So a book's trades a second were a number chosen at a genesis and paid for at it
 
 **Why this is no way in.** The one output more has the script of an input under the id, and that input is
 shown to be an operation's script. By the same step from the genesis on, everything under the id is a script of
-the genesis, or an object one of them wrote as it writes it today (`KpfTDayIn`, `KpfTDay`, `KpfTNote`, each
-pinning what it writes). An object is not copied: a note twice would be a claim twice. `KpfTSweep` and
-`KpfTPay` have no `release`: they are not copied (nothing asks ten sweeps a second).
+the genesis, or an object one of them wrote as it writes it today (`KpfResWriteExpiry`, `KpfPriceWriteExpiry`, `KpfPriceWrite`, each
+pinning what it writes). An object is not copied: a note twice would be a claim twice. `KpfFeeSweep` and
+`KpfFeePay` have no `release`: they are not copied (nothing asks ten sweeps a second).
 
 **What a copy costs.** It holds what the copy it is of holds: no less than what the genesis gave each (a sweep
 leaves that in a copy, and nothing else takes value out of one). So the fees of the committee are held back by
@@ -2719,14 +2719,14 @@ writes more waits its turn as any other.
 
 **Read on paper by one reviewer, before the script**: no way in found. From its findings: `k` copies a
 transaction; ten bytes compared, not two; a genesis whose copies hold less than its floor is refused by
-`lib_check`; the comments that said nothing is written under the id after the genesis (`KpfFeePool`, `KpfSlot`,
+`lib_check`; the comments that said nothing is written under the id after the genesis (`KpfFeePool`, `KpfObject`,
 `lib_check`, the `release` of 62 scripts); rows 5 to 7 above. Not done of them: a test of each entry that asks
-the counts `copy` asks (`KpfTDayIn.price` asks two inputs and three outputs and fails beside it only because
+the counts `copy` asks (`KpfResWriteExpiry.price` asks two inputs and three outputs and fails beside it only because
 its second input must pay to a day's note).
 
-**Built.** `KpfTCopy` (1,035 bytes; the library has 65 scripts), `thin_build::lib_copy`, `library copy`, the command
+**Built.** `KpfLibCopy` (1,035 bytes; the library has 65 scripts), `thin_build::lib_copy`, `library copy`, the command
 again where a copy was taken. At the engine (`thin_fees`): three copies of a script whose copy gathered fees,
-eight, two of `KpfTCopy` itself; a copy a sompi short, or paying to another script, the copied copy left short,
+eight, two of `KpfLibCopy` itself; a copy a sompi short, or paying to another script, the copied copy left short,
 this script without its fee, a count told that is not the count written, each refused; the fee pool named where
 the copy is, refused, where another script's copy in the same place is taken; every script of the library
 begins with the ten bytes and no object does.
@@ -2734,7 +2734,7 @@ begins with the ten bytes and no object does.
 **On a node (live run 28, `docs/LIVE-28.md`).** Eight hand-overs started at one moment, each of another user's
 position:
 
-| copies of `KpfTPass` | accepted at the first try | after the tool's retries | refused | s to the last |
+| copies of `KpfBackedHandOver` | accepted at the first try | after the tool's retries | refused | s to the last |
 |---|---|---|---|---|
 | 1 | 1 | 3 | 4 | 10.7 |
 | 9 | 5; 4 | 3; 4 | 0; 0 | 4.9; 5.0 |
@@ -2797,7 +2797,7 @@ tens of KAS; the scripts allow less.
 consumed than today. A user parks it and has it back.
 
 **Whose a ledger note's 0.2 KAS is, read again in the scripts.** It is nobody's loss today. Whoever
-applies a statement puts it in the ledger note (`KpfTChangeSettle` asks each output for at least what the statement
+applies a statement puts it in the ledger note (`KpfStmtApply` asks each output for at least what the statement
 says, and the position's coins pay none of it: in live run 28 a position of 30 KAS became one of 29.969831 and a
 note of 0.230169), and whoever applies the ledger note has it. It is an Executor's own coins, out for a round or two.
 A ledger note that held 5 KAS in the same form would be 5 KAS for whoever applies it first, put there by somebody else.
@@ -2807,16 +2807,16 @@ scripts).
 
 1. **The statement.** A statement of the user's own that writes a ledger note (kind 8, legs close; kind 13, a leg
    marked: each writes one ledger note, in the entry after the first) has a bond of `NOTE_BACK`, 5 KAS, more than the
-   rule's. `KpfTChange` adds it after the floors, so the stater's transaction pays it in with the bond.
-2. **Applied.** `KpfTChangeSettle`, for those two kinds, a bond above `NOTE_BACK` and a ledger note in the entry after
+   rule's. `KpfStmtState` adds it after the floors, so the stater's transaction pays it in with the bond.
+2. **Applied.** `KpfStmtApply`, for those two kinds, a bond above `NOTE_BACK` and a ledger note in the entry after
    the first: that note holds what the statement says and `NOTE_BACK`; the stater is paid the bond less
    `NOTE_BACK`. A statement of those kinds with no ledger note there pays its stater the whole bond.
-3. **Late.** `KpfTChangeLate`, for those two kinds and a bond above `NOTE_BACK`: the stater is paid `NOTE_BACK`
+3. **Late.** `KpfStmtVoid`, for those two kinds and a bond above `NOTE_BACK`: the stater is paid `NOTE_BACK`
    and the bond that is ended is the rest. A user whose statement landed late loses what it loses today.
-4. **A point nobody answered.** `KpfTPoint.lapse`, the same: the stater is paid `NOTE_BACK`, and what the
+4. **A point nobody answered.** `KpfStmtDisputePoint.lapse`, the same: the stater is paid `NOTE_BACK`, and what the
    point costs it (half to the disputer, half in the copy) is the rest.
-5. **The ledger note applied.** The ten scripts that apply a ledger note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`,
-   `KpfTLeftAll`, `C`, `D`, `DC`, `KpfTMarkNote`, `C`): what the note's input holds above a note's least and
+5. **The ledger note applied.** The ten scripts that apply a ledger note of legs or of a mark (`KpfResApplyLeft`, `C`, `D`, `DC`,
+   `KpfResApplyLeftMany`, `C`, `D`, `DC`, `KpfResApplyMark`, `C`): what the note's input holds above a note's least and
    above what goes to the reserve is paid to the note's key, in the output that pays it what the reserve pays, where
    it is a note's least or more. Less than that is whoever applies it's, as all of it was.
 6. **Nothing else changes.** No position's coins, row, band or reserve; no rule of a close or a mark; a note's
@@ -2832,11 +2832,11 @@ A ledger note then holds 5.2 KAS and what the position paid: 7,700 of a block's 
   right. The loop's `--bond-max` is to be above 5.2 KAS and the position's own bond.
 - A statement of those kinds that is not the rule's loses 5 KAS more where it is disputed and answered; and
   where nobody disputed it and its ledger note names a leg of no row, the 5 KAS are whoever spends that ledger note's
-  (`KpfTLeftVoid`, `D`: not changed).
+  (`KpfResVoidLeft`, `D`: not changed).
 - A wallet needs 5 KAS free to state a close.
 - Under a call that ends a standing statement, the whole bond goes back with the position's coins as today; in
   a position with token legs it stays in the position as coins.
-- Bytes: `KpfTChange` 21 more, `KpfTChangeSettle` 83, `KpfTChangeLate` 70, `KpfTPoint` 78, the ten that apply
+- Bytes: `KpfStmtState` 21 more, `KpfStmtApply` 83, `KpfStmtVoid` 70, `KpfStmtDisputePoint` 78, the ten that apply
   a ledger note 28 to 49 each; a ledger note's application pays one output more where the reserve paid nothing.
 
 **Read on paper by one reviewer, before the scripts.** One High: a point nobody answers took the whole bond of
@@ -2884,7 +2884,7 @@ four coins of 3 KAS weighed 16,945, from two of some 15 KAS 4,050).
 |---|---|---|
 | of a liquidation (9), of a keeper's statement (kind 9) | a keeper | the 5 KAS would be the keeper's, paid to the user. It holds what the position lost besides |
 | of an entry undone (8) | a keeper, out of its own coins | the position's coins are its margin: none is taken unasked |
-| of tokens that leave (14) | the user's statement | spent by `KpfTVaultPay`, which pays nobody: off the book's path |
+| of tokens that leave (14) | the user's statement | spent by `KpfBackedPayVaultNote`, which pays nobody: off the book's path |
 | of what is owed (15), an IOU | | no key in the note; off the book's path |
 
 **By the tool alone, in any library** (built, 30 November 2026; `--small` writes what the scripts allow):
@@ -2900,7 +2900,7 @@ Not changed: a library's copies hold 10 KAS where none is said (4,000 a use; `li
 1,000, at four times the coins); what is left in a bid after a part is not looked at by the tool.
 
 **Another way, for the offer alone**: no note; the price said in a mark on the position, as an entry marks it.
-One output less in an offer and in a taking. A larger change of `KpfTOffer`; not chosen.
+One output less in an offer and in a taking. A larger change of `KpfOfferPlace`; not chosen.
 
 ### 15.22 Who meets whom at a copy, and what a user sends (30 November 2026; on paper, a first writing; read by no reviewer; nothing built)
 
@@ -2911,11 +2911,11 @@ third pair's. The founder's words: with only two parties to it, why do the copie
 be cleaner that a user puts on the chain what it wants and an Executor carries it, trying as often as it takes,
 as KOB does. What holds, read in the scripts and measured in live run 30:
 
-- **What is shared.** An object (`KpfSlot`) is held to one thing: an input under the library's id names it. That
+- **What is shared.** An object (`KpfObject`) is held to one thing: an input under the library's id names it. That
   input is a copy of the operation's script, an output, and an output turns once a block. The copies of one
   library serve every market and every reserve under it (a position's legs are of several markets: a library a
   market would part what is one margin). An object's birth spends an anchor of the registry, an output too: 8 in
-  run 29's registry. No input is read without being spent; what `KpfTCite` reads without spending is a past
+  run 29's registry. No input is read without being spent; what `KpfPriceCite` reads without spending is a past
   transaction, shown by the chain's commitment (5 kB), and data cannot run.
 - **What a collision costs today.** Commands that start together and take one copy: one is accepted each 3.0 to
   3.4 s (0.3 a second a copy), the tool's round of connecting, reading the node, building and sending; a copy
@@ -2943,20 +2943,20 @@ statistics, not a cure: two strangers still meet now and then, and whoever write
 
 *Built of (a), the first step*: a process keeps its connection to the node (checked to run testnet-10 once, taken
 again while it answered within 15 s), so a command sent again, and a loop's next round, do not connect anew. On
-a node: four additions at one moment over the one copy of `KpfTAddC` were accepted 5.0, 6.8, 8.9 and 10.8 s
+a node: four additions at one moment over the one copy of `KpfBackedDeposit` were accepted 5.0, 6.8, 8.9 and 10.8 s
 after their start: a round of 1.8 to 2.0 s where it was 2.9 to 3.4 (0.5 a second a copy where it was 0.3). What
 is left of a round is the tool's reading of everything again and its wait of 0.6 s; not done: a second try that
 reads only the copies again, and a process that stays for a user's commands.
 
 **(b) A copy of one's own.** A copy that says a key, and serves only a transaction that spends a plain coin of
 that key (no signature more: the coin's own, of the whole transaction). Strangers never meet at it. What it
-asks: the key is in the script's state, so a copy's script is no longer the same bytes for all; `KpfTCopy`
+asks: the key is in the script's state, so a copy's script is no longer the same bytes for all; `KpfLibCopy`
 writes the copy of a key from a copy of none; **every script that serves users is changed** (the same lines in
-each, 60 or so of 65), and the three that hold `KpfTCite` to its bytes (`KpfTTake`, `KpfTStepPrice`,
-`KpfTShardPrice`: `CITE_SPK`) keep `KpfTCite` of no key. A user of five operations holds five copies, 30 KAS,
+each, 60 or so of 65), and the three that hold `KpfPriceCite` to its bytes (`KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtAnswerPrice`,
+`KpfResAnswerPrice`: `CITE_SPK`) keep `KpfPriceCite` of no key. A user of five operations holds five copies, 30 KAS,
 back when it ends them (an end of a copy is new too: today nothing takes a copy away). Not looked at further
 here: an anchor of one's own (three scripts read an anchor), and a check by the script's hash against a root in
-`KpfSlot` in place of the id (a plain output of the user's as the copy: 224 bytes of proof an operation, and the
+`KpfObject` in place of the id (a plain output of the user's as the copy: 224 bytes of proof an operation, and the
 committee's fee has nowhere to gather, an output of 0.002 KAS being ten blocks heavy).
 
 **(c) The user says what it wants; an Executor carries it (KOB's form).** A KOB order is an output its maker
@@ -2988,8 +2988,8 @@ copy, and tries again.
   taken away. One position still moves at will once in a max delay. A merge of two legs, a join of two positions
   the user's alone can be words too: what was said on 22 November (an Executor brings them together, unsigned)
   in the form the position allows (signed ahead, carried by anyone).
-- *What it costs.* One entry more in each script a word reaches (`KpfTOffer`, `KpfTPass`, `KpfTChange`,
-  `KpfTLegMerge`, `KpfTJoinC` at the first), a signature counted (1,000 of compute mass each, of an offer's
+- *What it costs.* One entry more in each script a word reaches (`KpfOfferPlace`, `KpfBackedHandOver`, `KpfStmtState`,
+  `KpfBackedNet`, `KpfBackedMerge` at the first), a signature counted (1,000 of compute mass each, of an offer's
   9,531), a plain transaction ahead where the word is said on the chain, and an Executor alive. A new library.
 
 **What was decided** (the founder's word of the same day, after (a) to (c) were said to it). **(a) is the
@@ -3009,7 +3009,7 @@ again until the one before is in a block; a command sent again after a collision
 *Found by it, and corrected: the pick among the copies took a quarter of them.* It was the clock's nanoseconds
 XORed with the process's number, modulo the count; on Windows the clock counts in hundreds of nanoseconds and a
 process's number is a multiple of four, so the pick was a multiple of four: sixteen copies were four, eight were
-two. Four additions at one moment over sixteen copies of `KpfTAddC`: two met (3.6 of 4 pass alone by the count).
+two. Four additions at one moment over sixteen copies of `KpfBackedDeposit`: two met (3.6 of 4 pass alone by the count).
 The two are now mixed so that every bit reaches the pick (`node::pick_of`, with its test); after it, four at one
 moment twice: eight of eight at the first try, 3.5 to 6.0 s from start to acceptance. **What runs 28 and 30
 counted as met at the first try was counted with this fault** (their drivers ran on Windows): nine copies and
@@ -3024,10 +3024,10 @@ is what a command reads at the node, a question after another over a far connect
 **One leg only, as a choice at a position's opening** (asked the same day): not as a kind of position (a second
 kind is the thin position family again, and whoever wants a second leg later opens anew). A script that goes over
 every leg gets a form for one leg, taken where the position has one at that moment, as a ledger note of one leg has
-`KpfTLeft` (1,740) beside `KpfTLeftAll` (4,511). Read after it was said: of the three large ones only `KpfTCStep`
-(7,413 bytes: a call close) goes over six legs; `KpfTCRow` (8,061) and `KpfTCEnd` (5,871) answer a point
+`KpfResApplyLeft` (1,740) beside `KpfResApplyLeftMany` (4,511). Read after it was said: of the three large ones only `KpfResCallClose`
+(7,413 bytes: a call close) goes over six legs; `KpfBackedAnswerRow` (8,061) and `KpfBackedAnswerWithdrawClose` (5,871) answer a point
 of one row and have no loop: they are large by the kinds they hold (17.8e's "an operation a script"). **Built:
-`KpfTCStep1`**, the 66th script: `KpfTCStep` with its loop written once, 3,003 bytes; the tool takes it where
+`KpfResCallCloseOneLeg`**, the 66th script: `KpfResCallClose` with its loop written once, 3,003 bytes; the tool takes it where
 the position has one leg. At the engine, in the random positions of round 54's test: every position of one leg is
 liquidated by it as by the other, the call and the ledger note the same outputs, in its three forms (as it stands, under
 a statement, under a disputed one); a position of two to six legs is refused by it. Six legs a position stay as
@@ -3208,7 +3208,7 @@ of compute mass and of storage mass, ten blocks a second.
 
 So the wall of a large reserve at a high leverage is here as well: its size is held by what a call can close
 before the price has gone the maintenance rate less the tolerance. Lighter call closes are the last
-phase's (17.8j: `KpfTCStep`, the heaviest transaction of the form).
+phase's (17.8j: `KpfResCallClose`, the heaviest transaction of the form).
 
 **What an order that rests costs whoever is late** (2 December 2026; the feed's log, 43 hours, every reading a
 start; a measure). An order rests at the price of the moment plus a spread; its maker sees the price as others
@@ -3258,7 +3258,7 @@ offer (15.13: a position with its price, taken by whoever pays it) and a bid (15
 position, filled by a position's user). Each rests and is picked up by an act of the other side. **Two that rest
 and cross stay as they are**: an offer's taking asks the taker's signature, a bid's fill the user's.
 
-**The form: `KpfTMeet`, a script of its own** (the 67th; the bid's script is 4,808 bytes and an entry more
+**The form: `KpfBidMatch`, a script of its own** (the 67th; the bid's script is 4,808 bytes and an entry more
 would be carried by every fill). Two entries.
 
 **`meet(who, ageb, slotLen, terms, leg, moving, b, ask, f)`: nobody signs; anyone sends it.**
@@ -3269,14 +3269,14 @@ would be carried by every fill). Two entries.
   bid. Every other script that spends one of the three asks another count (an offer one and two, a taking two
   and one, a fill two and two, a part two and three, `off` one and none, a bid's opening one and two), so none
   runs beside it, and a fourth object under the id is refused by the count.
-- *Of the position and the bid, every line of a fill* (`KpfTBid.fill`): the position as it stands, of one
+- *Of the position and the bid, every line of a fill* (`KpfBidHit.hit`): the position as it stands, of one
   futures leg; the bid's state of its eight fields; the leg of the bid's terms, market, scale, limit and way;
   `size <= left`; the price above nothing and within the leg's limit; the position's output holding its coins;
   `pay`, what the bid pays by its own rule (the coins, and what the leg is worth at the bid's price less at its
   entry, less the leg's fee to `upto`); the leg's fee within `fmax`; the coins within `cmax` a unit; `pay` at
   least `floor` a unit, at least a note's least, and at most what the bid holds less a note's least; an input
   `f` that landed at or after the position's time.
-- *Of the note, every line of a taking* (`KpfTOffer.take`): it is the note of this position's state as it
+- *Of the note, every line of a taking* (`KpfOfferTake.take`): it is the note of this position's state as it
   stands, of its user's key, at the price `ask`; `ask` is a note's least or more.
 - *It crosses*: `ask <= pay`.
 - *What is paid, and where.* `fee` is the least of: the terms' least fee of a keeper (nothing where that reads
@@ -3322,7 +3322,7 @@ the user, in a match whoever sends. The user agreed to "whoever pays `ask`".
 - *A note is of a state, not of a position* (Y6). A position whose state comes back (handed over and back with
   its time unmoved) is offered again by its old note; an offer made again at another price where the position's
   time does not move leaves two notes of one state. The tool takes the old note off before it offers again.
-- *Whole positions, and parts by a script of their own* (below: `KpfTMeetPart`). A part's fee is a match's:
+- *Whole positions, and parts by a script of their own* (below: `KpfBidMatchPart`). A part's fee is a match's:
   the first writing's "by the units, so that a sender is paid once in all" did not hold (review T25).
 
 **Who sends, and what it must be able to read.** `kpf bid match` by hand; `executor run --jobs match` in the loop
@@ -3364,8 +3364,8 @@ Not decided from reading, by the reviewer or the author: what a meeting weighs (
 before anything else is built on it); whether the node lets a meeting of a higher fee replace an `off` that
 waits; whether an input's DAA score is its accepting block's (a bid and an offer of one block).
 
-**Built (the first step).** `KpfTMeet` (4,032 bytes, the 67th script; `meet`, `hit`, `release`),
-`Position::met`, `thin_build::meet`, `kpf bid match` and `kpf bid hit`. A match is 6,004 bytes: the position, the
+**Built (the first step).** `KpfBidMatch` (4,032 bytes, the 67th script; `match`, `hit`, `release`),
+`Position::met`, `thin_build::bid_match`, `kpf bid match` and `kpf bid hit`. A match is 6,004 bytes: the position, the
 script's copy, the bid, the note and the sender's coin in; the position, the copy, the bid, the sender's change
 and a filler of its own, and the user's payment out (six: the filler keeps the payment at the last place). At
 the engine (`auditT21_board`, three tests): an offer at 35 and a bid that pays 40 for the
@@ -3417,11 +3417,11 @@ untouched for five minutes. A user's own `hit` on a bid opened above its ask was
 and paid it what the bid pays; the loop, a round behind, found the pair spent. A bid and an offer of one key
 were not met by the loop ("below --meet-min").
 
-**A part (built after the run).** `KpfTMeetPart.part`, a script of its own (2,363 bytes, the 68th), sent by
+**A part (built after the run).** `KpfBidMatchPart.match`, a script of its own (2,363 bytes, the 68th), sent by
 anyone and signed by nobody: where a bid still takes fewer units than an offered position has, **those units, all
 of them and no other number** (whoever sends chooses none), go to the bidder with their part of the coins; the
 rest stays its user's and a note is written that offers it for the rest of the price. Every line of
-`KpfTBid.part` and of `KpfTOffer.part`; three inputs and four outputs under the position's id. The user is paid
+`KpfBidHitPart.hit` and of `KpfOfferTakePart.take`; three inputs and four outputs under the position's id. The user is paid
 the part of what it asked, rounded up; the bid is less by that and by **a match's fee** (the terms' keeper's
 fee, a note's least at the most, no more than what is between, nothing where the bid is the user's own). A
 user's own match of a part is its fill of a part (`bid hit --units`), after which it takes its note off.
@@ -3432,7 +3432,7 @@ floor of 5 KAS (`--small`). A part match is 4,457 bytes.
 units): nothing High; two Medium, both of that fee.** Its 20 tests are `auditT25_meetpart`: every line of the
 two `part` entries is in it or is one the rule changes; 66 changes of one output or one field, each refused;
 520 random cases in four scales, the model's to the sompi, and for each accepted one the same units by
-`KpfTBid.part` and by `KpfTOffer.part` pay what this pays; a chain of parts (two quick meetings, then one a
+`KpfBidHitPart.hit` and by `KpfOfferTakePart.take` pay what this pays; a chain of parts (two quick meetings, then one a
 max delay); six other entries beside a part meeting of the same objects, each refused.
 
 | | What | What was done |
@@ -3470,7 +3470,7 @@ clears one for a tip; until somebody does, it is filled: a soft end. What the sa
   which a bid for legs of no fee says) has no end but its key's.
 - *An offer* needs two fields in its note, a time and a tip: a note says the hash of its position's state and
   not the terms, and a position that changed since leaves nobody able to show them. A note's state is hashed by
-  `KpfTOffer`'s four entries, by `KpfTMeet` and by `KpfTMeetPart`: six places, the tool, and every note that
+  `KpfOfferPlace`'s four entries, by `KpfBidMatch` and by `KpfBidMatchPart`: six places, the tool, and every note that
   stands under the library before.
 - *What either gives*: an order of a user who went away is cleared by somebody else, and until it is, it is
   matched at its limit, as today. No script holds "not after".
@@ -3561,30 +3561,30 @@ committee and a market of it. The founder's words: up to three committees chosen
 random an epoch; where one is stuck, the others go on with what the book needs.
 
 **What makes it small.** A committee's id is read as a covenant's id in three places of the library and no
-more: `KpfTNote.note` and `KpfTDay.write`, which are spent beside a committee's epoch table spent by its
-`attest` and write a price note of that committee, and `KpfTPay.pay`. Everything else takes it as 32 bytes: a
-reserve's id is a hash of it (`KpfTShardOpen`, `KpfTOpenC`), an entry holds it to that id, and whoever reads a
-cited price compares the price note's with it (`KpfTTake`, `KpfTStepPrice`, `KpfTShardPrice`, `KpfTDayIn`). So a second
+more: `KpfPriceWrite.write` and `KpfPriceWriteExpiry.write`, which are spent beside a committee's epoch table spent by its
+`attest` and write a price note of that committee, and `KpfFeePay.pay`. Everything else takes it as 32 bytes: a
+reserve's id is a hash of it (`KpfResOpen`, `KpfBackedOpen`), an entry holds it to that id, and whoever reads a
+cited price compares the price note's with it (`KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtAnswerPrice`, `KpfResAnswerPrice`, `KpfResWriteExpiry`). So a second
 way of writing a price note is a second kind of committee, and no script that reads one changes.
 
 **The form: a set of three committees is a committee of its own id.**
 
 - *The set's id*: `S = blake2b("kpf-set-1" + A + B + C)`, the three committees' ids in rising order by a
-  function the script and the tool share (four numbers of eight bytes each, as `KpfTShardPrice` compares keys:
+  function the script and the tool share (four numbers of eight bytes each, as `KpfResAnswerPrice` compares keys:
   to be written out, since two strings that differ in a chunk of nothing compare equal there). No covenant has
   the id S, and no set a committee's.
 - *`KpfTNote2.note(u, v, n, A, B, C, mkt, t0, owner)`*, anyone. The inputs `u` and `v` are epoch tables, each
   spent by its `attest` for the market and the time, **under two different ids of the three** (the ids are
   compared, not the inputs: two tables of one committee write nothing). Their prices `pu`, `pv` and spreads
-  `su`, `sv` as `KpfTNote` reads one. With `lo` the lower price and `s` the larger spread:
+  `su`, `sv` as `KpfPriceWrite` reads one. With `lo` the lower price and `s` the larger spread:
   `(the higher - lo) x 10,000 <= s x lo` (so where one is nothing both are); the price note's price is
   `(pu + pv) / 2` rounded down; **its spread is `su + sv`**. The price note is
   `blake2b(9, S, mkt, t0, price, spread)`.
-- *`KpfTDay2.write`*: the same twin of `KpfTDay.write` (a day's price note has its own tag).
+- *`KpfTDay2.write`*: the same twin of `KpfPriceWriteExpiry.write` (a day's price note has its own tag).
 - *A market of a set* says S where it says its committee, and its reserve's id is of S.
 - *The fees: three pools, and no payment of three at once.* A library has one fee pool, of the committee its
   genesis names, whatever market an operation was of. A library made for a set has three, of A, of B and of C;
-  `KpfTSweep3` moves a third of what a copy gathered into each; `KpfTPay` as it stands pays each committee
+  `KpfTSweep3` moves a third of what a copy gathered into each; `KpfFeePay` as it stands pays each committee
   alone, beside its own table. Nobody is paid twice and nobody waits for another.
 
 **What it gives, as it is.**
@@ -3626,7 +3626,7 @@ smallest stakes**; a user is shown the same before it enters. That is a choice a
 
 **Matched at random an epoch: not taken up.** A market of a pool, of which three serve an epoch by a number
 nobody chose. Read with the reviewer: (a) the number a script reads here is a chain block's commitment, and
-`KpfTCite` takes any block of twelve hours: a draw must hold itself to one block (two proofs more, some 5 kB),
+`KpfPriceCite` takes any block of twelve hours: a draw must hold itself to one block (two proofs more, some 5 kB),
 and that block's miner still chooses what is in it; (b) a pool's places must be by stake, and a stake is no
 output a script reads beside the draw: a past note of it would have to be cited; (c) **a draw is a lottery an
 epoch**: whoever holds a tenth of the pool has two of three in 2.8 % of the epochs, a fifth in 10.4 %, and
@@ -3644,7 +3644,7 @@ The tool's part above.
 
 | | What | What was done |
 |---|---|---|
-| S1 (high), S2 | a payment of the pool to three committees at once (`KpfTPay3`) is stuck for good by one that is dead, never signs or never was; and is a lever, and rarely payable | three pools, `KpfTSweep3`, and `KpfTPay` as it is |
+| S1 (high), S2 | a payment of the pool to three committees at once (`KpfTPay3`) is stuck for good by one that is dead, never signs or never was; and is a lever, and rarely payable | three pools, `KpfTSweep3`, and `KpfFeePay` as it is |
 | S3 | the note's rule was not said in whole numbers | said |
 | S4 | the larger of the two spreads understates what a note's writer does with one committee of three: a note half a spread further than two honest ones allow | the note's spread is the sum; the market's tolerance and the table's row say it |
 | S5 | "the tool reads S as a committee's id" is not so for signing, checking, a note, a day's note, the fees and the market file's guard | said, with what stays |
@@ -3769,7 +3769,7 @@ is what the reserves and their users' positions HOLD (a gain paid at the false p
 honest position liquidated at it, to its last coin): 13.5 % of the gross worth at the least at the runs' terms, a
 half of it where users hold more than they are asked. A cap on the gross would have a quorum stake that much:
 a market of 100,000 KAS of legs behind 13,500 to 60,000 KAS of stake. And the gross is counted where an entry
-is, in `KpfTEnterS`, which has no place of its stack to spare.
+is, in `KpfBackedOpenLeg`, which has no place of its stack to spare.
 
 **What a lie takes leaves through the reserves.** The ways out, each read in the scripts' rules:
 
@@ -3878,7 +3878,7 @@ What a reserve does not hold waits today as well.
 - The numbers are of 40 calm hours; the rent's size is not chosen; the honest flow modelled is the worst
   (every gain out in its epoch), and what users do is not measured.
 - To build: two numbers in a reserve's state and a line in each of the twelve scripts that pay out of a reserve,
-  a script for the cap object and its seasons, the pot and its claims (a citation, `KpfTCite`'s, and the
+  a script for the cap object and its seasons, the pot and its claims (a citation, `KpfPriceCite`'s, and the
   quorum's price of a past time): a new library and its review. Not begun: this is the paper and the model.
 
 ## 16. The goal's rows in this form: what holds, and the rest on paper (26 November 2026; 16.2 to 16.5 on paper, nothing of them built)
@@ -3893,19 +3893,19 @@ ledger, and the user is paid as far as that reserve holds. This section asks aga
 
 | Service of the goal | In this form | On paper | Scripts, at the engine |
 |---|---|---|---|
-| One position, one risk number | a reserve-backed position of up to six legs, futures and tokens: one pot of coins, standing counted on the net, tokens counted as coins at a discount (14.2, 16.12) | yes | yes, for futures, token legs and option legs (a leg with a day: `KpfTEnterSD`, 17.8j; at the engine in reviews T18 and T19, at the command line, on a node in live run 20) |
-| Any counterparty: a side is handed over without the party that stays | a hand-over (15.1): the user's side to another key, the reserve not shown | yes | yes (`KpfTPass`) |
+| One position, one risk number | a reserve-backed position of up to six legs, futures and tokens: one pot of coins, standing counted on the net, tokens counted as coins at a discount (14.2, 16.12) | yes | yes, for futures, token legs and option legs (a leg with a day: `KpfBackedOpenLegOption`, 17.8j; at the engine in reviews T18 and T19, at the command line, on a node in live run 20) |
+| Any counterparty: a side is handed over without the party that stays | a hand-over (15.1): the user's side to another key, the reserve not shown | yes | yes (`KpfBackedHandOver`) |
 | A clearing party takes the user's side at once | the owner (or anyone who makes a market) is the taker of a hand-over: at once, or within a max delay where the position's time is ahead (15.10) | yes | yes |
-| A leg moves between positions | one position is made two by a statement (16.2), and the new one is merged with another (15.2): at the price of a dispute period and the merge's wait | yes | yes (`KpfTCSplit`, `KpfTJoinC`: 16.7) |
+| A leg moves between positions | one position is made two by a statement (16.2), and the new one is merged with another (15.2): at the price of a dispute period and the merge's wait | yes | yes (`KpfBackedAnswerSplit`, `KpfBackedMerge`: 16.7) |
 | One price | the committee's signed price, cited (4a) | yes | yes |
 | Gains are usable: margin for another position | a gain of one leg counts for the standing of the others (14.2) | yes | yes |
-| Gains are usable: taken out without closing | a mark (16.3): the leg is from now entered at a higher price and the reserve is asked what it gained up to there; the band a close takes stays in the leg | yes | yes (`KpfTCMark`, `KpfTMarkNote`: 16.9) |
-| Spot as margin | a token leg: the tokens are owned by a vault born for them under an id of its own, count as coins at their worth less a discount, leave by a vault note, and are sold where the position owes (16.12 to 16.24) | yes | yes, at the engine with the reference token's own script (`KpfTAddSpot`, `KpfTVaultPay`, `KpfTCTok`, `KpfTOwed`), and at the command line (`leg token-in`, `leg token-out`, `leg token-sold`, `leg vault-pay`); reviewed at the engine through a split, a hand-over, a sale and a call close (16.26). On no node |
+| Gains are usable: taken out without closing | a mark (16.3): the leg is from now entered at a higher price and the reserve is asked what it gained up to there; the band a close takes stays in the leg | yes | yes (`KpfBackedAnswerMark`, `KpfResApplyMark`: 16.9) |
+| Spot as margin | a token leg: the tokens are owned by a vault born for them under an id of its own, count as coins at their worth less a discount, leave by a vault note, and are sold where the position owes (16.12 to 16.24) | yes | yes, at the engine with the reference token's own script (`KpfBackedDepositToken`, `KpfBackedPayVaultNote`, `KpfBackedAnswerTokenOut`, `KpfBackedPayOwed`), and at the command line (`leg token-in`, `leg token-out`, `leg token-sold`, `leg vault-pay`); reviewed at the engine through a split, a hand-over, a sale and a call close (16.26). On no node |
 | A spot purchase and a futures sale in one transaction | **two transactions**: the tokens bought are margin from the block they are bought in (a deposit beside the order book's fill: the places do not collide), and the futures leg is an entry stated on that transaction's output, in the next block (16.12 (g)) | said as it is | not run (the deposit alone is) |
 | Default is handled in partial liquidations | a liquidation takes one leg that lost, or all (14.2, kind 9) | yes | yes |
 | One bond behind many positions | the reserve, held to its requirement, called by anyone (12 to 14) | yes | yes |
 | ... touched only at its default | not so: an entry spends it (14.3), every ledger note of a close or a liquidation is applied to it, and a merge shows it. What does not touch it: a hand-over, a withdrawal, a split, and the statement of a close or a liquidation itself | said as it is | yes |
-| Options | under a reserve, as legs with a day in a reserve-backed position, each market's day priced once in the reserve's ledger (17, 17.8g to 17.8j) | 17 | yes (`KpfTEnterSD`, `KpfTDayIn`, `KpfTDayLeg`, the dated twins of the ledger notes' scripts) |
+| Options | under a reserve, as legs with a day in a reserve-backed position, each market's day priced once in the reserve's ledger (17, 17.8g to 17.8j) | 17 | yes (`KpfBackedOpenLegOption`, `KpfResWriteExpiry`, `KpfBackedExpireLeg`, the dated twins of the ledger notes' scripts) |
 
 *(The table as it stood on 26 November said options under a reserve were missing and spot had no command; the two rows and the first are as of 30 November. What the book and the tool gained since is section 15: 15.13 to 15.27.)*
 
@@ -3918,7 +3918,7 @@ One thing is missing: options under a reserve (a leg that moves, a gain withdraw
 coins, and whether that is so is a question of prices. A question of prices is a statement.
 
 **The user states that leg i leaves its position for a position of its own, with `c` of the coins**, at prices
-stated one a leg (a trace, as kinds 7 to 9; the rows are a close's of one leg, and `KpfTCRow` answers them as
+stated one a leg (a trace, as kinds 7 to 9; the rows are a close's of one leg, and `KpfBackedAnswerRow` answers them as
 they are). The end is right where:
 
 - the position that stays passes the test of a withdrawal with what stays: its coins less `c`, less a ledger note's least, are
@@ -3940,10 +3940,10 @@ no leg left them.
 - It waits as a withdrawal waits (the position's time, a dispute period). A user that is in a hurry hands the whole
   position over.
 - *What whoever watches a split answers:* the end does not open the chain the statement says for the new
-  position; the row of the leg that leaves does (`KpfTCRow`, as for a close). A split that names another chain
+  position; the row of the leg that leaves does (`KpfBackedAnswerRow`, as for a close). A split that names another chain
   has a right end and a wrong row (review 59).
-- New: the end of kind 12 (`KpfTCSplit`, of `KpfTCEnd`'s close of one leg: the same sums, other outputs), and
-  kind 12 in `KpfTChange` and `KpfTPoint`. The applying writes the second position as it writes a ledger note (an
+- New: the end of kind 12 (`KpfBackedAnswerSplit`, of `KpfBackedAnswerWithdrawClose`'s close of one leg: the same sums, other outputs), and
+  kind 12 in `KpfStmtState` and `KpfStmtDisputePoint`. The applying writes the second position as it writes a ledger note (an
   object of a hash stated, under the same id).
 
 ### 16.3 A gain withdrawn without closing: a mark (kind 13)
@@ -4003,13 +4003,13 @@ the end's test keeps as much of the position's coins out of every sum.)
 - *The rows.* A mark's trace has a reserve-backed position's five sums, read so: what all the legs are worth; what the
   others are worth (so that the marked leg's worth is had apart); what the others lost, each counted alone;
   what the marked leg gained up to its new entry; and, where the others have what all gained, what the marked leg
-  keeps beyond it, to which no other leg adds. `KpfTCRow` answers them (it has the leg and its direction); the
+  keeps beyond it, to which no other leg adds. `KpfBackedAnswerRow` answers them (it has the leg and its direction); the
   end holds the sums to the rule (it has the tolerance).
 - *No entry's rule is asked* (a max delay after the last, the two signatures): no unit enters the ledger.
 - *Under a call* a mark stated at or after the call's time is ended by a call close, as kinds 7 to 9 and 12 are. A
   ledger note of a mark applied to a called reserve is owed whole, as a ledger note that a leg closed is.
-- New: the row of a mark in `KpfTCRow`; the end of kind 13 (`KpfTCMark`); the applying of its ledger note
-  (`KpfTMarkNote`); kind 13 in `KpfTChange`, `KpfTPoint`, `KpfTStepPrice` and `KpfTCStep`.
+- New: the row of a mark in `KpfBackedAnswerRow`; the end of kind 13 (`KpfBackedAnswerMark`); the applying of its ledger note
+  (`KpfResApplyMark`); kind 13 in `KpfStmtState`, `KpfStmtDisputePoint`, `KpfStmtAnswerPrice` and `KpfResCallClose`.
 
 ### 16.4 Options under a reserve
 
@@ -4031,8 +4031,8 @@ the tolerance of the units' worth at the price), as section 12 said.
 - *What is not known:* whether a position that holds an option and a futures leg of the same market is asked the
   margin of both whole (it is, by the rule above, and that is more than the risk); and the price of an option's
   entry (the premium), which no committee signs: it is what the two agree, and the band does not bound it.
-- Not built, and not the next thing: the rows above ask `KpfTShardEnd`, `KpfTCallEnd`, `KpfTEnterS`, the ledger notes'
-  scripts and `KpfTCStep` to know an option's worth.
+- Not built, and not the next thing: the rows above ask `KpfResAnswerWithdraw`, `KpfResAnswerCall`, `KpfBackedOpenLeg`, the ledger notes'
+  scripts and `KpfResCallClose` to know an option's worth.
 
 ### 16.5 Spot as margin
 
@@ -4067,8 +4067,8 @@ make it usable, and are written for everything at once):
 
 ### 16.7 Built: 16.2, one position made two (26 November 2026; at the engine)
 
-`KpfTCSplit`; the library has 64 scripts. Kind 12 is stated by `KpfTChange` (with the floor of a reserve-backed
-position's bond), disputed by `KpfTPoint`, its rows answered by `KpfTCRow` and its prices by `KpfTStepPrice` as a
+`KpfBackedAnswerSplit`; the library has 64 scripts. Kind 12 is stated by `KpfStmtState` (with the floor of a reserve-backed
+position's bond), disputed by `KpfStmtDisputePoint`, its rows answered by `KpfBackedAnswerRow` and its prices by `KpfStmtAnswerPrice` as a
 close's are, and a split stated at or after a call's time is ended by a call close. A split is stated in 3,181
 bytes and applied in 2,643; its end is answered in 3,887.
 
@@ -4110,9 +4110,9 @@ On paper (sections 16.3 to 16.5), and what was decided:
 
 ### 16.9 Built: 16.3, a gain withdrawn of a leg that stays (26 November 2026; at the engine, my tests)
 
-`KpfTCMark` and `KpfTMarkNote`; the library has 66 scripts. Kind 13 is stated by `KpfTChange` (with the floor of
-a reserve-backed position's bond), disputed by `KpfTPoint`, its rows answered by `KpfTCRow`, its prices by
-`KpfTStepPrice`, and a mark stated at or after a call's time is ended by a call close. A mark is stated in 3,193 bytes
+`KpfBackedAnswerMark` and `KpfResApplyMark`; the library has 66 scripts. Kind 13 is stated by `KpfStmtState` (with the floor of
+a reserve-backed position's bond), disputed by `KpfStmtDisputePoint`, its rows answered by `KpfBackedAnswerRow`, its prices by
+`KpfStmtAnswerPrice`, and a mark stated at or after a call's time is ended by a call close. A mark is stated in 3,193 bytes
 and applied in 2,643; its end is answered in 3,856; its ledger note is applied in 2,785 (2,820 where an IOU
 is written).
 
@@ -4190,7 +4190,7 @@ the whole of custody.
 - So a **vault**: an object under a covenant id V of its own, born by a genesis output. The tokens are owned by V
   (scheme 4, borrowing off). They move only in a transaction that spends the vault, and the vault is a slot: it
   is spent only where a script of the library names it, and that script answers for where the tokens go.
-- The vault's script is the slot every object has (`KpfSlot`): it asks that the input that names it is under
+- The vault's script is the slot every object has (`KpfObject`): it asks that the input that names it is under
   the library's id, and nothing of the id it is under itself. No new script holds a vault.
 - The vault's state begins with a tag no other object's state begins with (so that no script that knows nothing
   of vaults opens one: the static test of the places every script names is then the proof of custody). It says:
@@ -4243,7 +4243,7 @@ opens the reserve's id, the hash of a seed, the committee, the terms and the per
 - The price of a token leg's row is answered as any (the committee's price for the leg's market, cited), by a
   script that opens the reserve's id for the committee.
 
-**(d) Tokens enter: `KpfTAddSpot`.** No statement (more margin is safe at once), and two signatures: the user's
+**(d) Tokens enter: `KpfBackedDepositToken`.** No statement (more margin is safe at once), and two signatures: the user's
 and the reserve's holder's (who signs for the amount and the discount, and by it says its reserve takes this token).
 One transaction: the position, a copy of the script, a token input; outputs: the position with the leg appended
 (its chain is the hash of the old chain and the leg: no leg is opened), the copy, **the vault, born here** (the
@@ -4252,7 +4252,7 @@ genesis, so V is new), the tokens owned by V with the vault's amount, the user's
 is the hash of the vault's token; the vault says the id the position is under. It waits by the position's own time
 and writes it, as an addition of coins. Six legs a position in all; a second deposit is a second leg.
 
-**(e) Tokens leave: `KpfTVaultPay`.** Anyone, with a vault note: the vault, a copy of the script, the vault note (**an
+**(e) Tokens leave: `KpfBackedPayVaultNote`.** Anyone, with a vault note: the vault, a copy of the script, the vault note (**an
 input under the id the vault says**), the vault's tokens (the token's leader, which the vault's presence
 authorizes). The leg is shown: it hashes to the vault note's chain, its V is the vault's id, its amount the
 vault's. Output: the tokens to the vault note's key, whole. No output is under V: the vault ends. The vault note is
@@ -4267,7 +4267,7 @@ from under what it owes. **Built before any token enters a position.**
 **(g) A spot purchase.** A fill of an ask of the order book gives the buyer a token output that the order does
 not pin, and the two projects' places for inputs and outputs do not collide (the order wants its maker's payment
 at the output of its own input's index; ours wants a copy at the copy's index). So one transaction fills the ask
-and runs `KpfTAddSpot`: the tokens bought are margin from the block they are bought in. The futures sale is an
+and runs `KpfBackedDepositToken`: the tokens bought are margin from the block they are bought in. The futures sale is an
 entry stated on that transaction's output, in the next block. An entry that also binds a vault (one transaction
 for both, about 11 kB) is not in the first form (N33).
 
@@ -4278,10 +4278,10 @@ each hold a carrier of some KAS (three outputs of 1 KAS in one transaction are m
 much is computed when the deposit is built.
 
 **(i) The order of building.** (0) The reference token compiled and run once in our script engine. (1) The row of
-120 bytes for reserve-backed positions in the model and in every script that reads one (`KpfTCRow`, `KpfTCEnd`,
-`KpfTCSplit`, `KpfTCMark`, `KpfTStepPrice` for kinds 7 and above, the entry's rows), with TK nothing: every test
-as it was. (2) The token leg in `KpfTCRow` and TK in the tests of the ends. (3) Kinds 14 and 15 and their end.
-(4) The call close and kind 15 under a call. (5) The vault: `KpfTAddSpot`, `KpfTVaultPay`. Each a commit and a
+120 bytes for reserve-backed positions in the model and in every script that reads one (`KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose`,
+`KpfBackedAnswerSplit`, `KpfBackedAnswerMark`, `KpfStmtAnswerPrice` for kinds 7 and above, the entry's rows), with TK nothing: every test
+as it was. (2) The token leg in `KpfBackedAnswerRow` and TK in the tests of the ends. (3) Kinds 14 and 15 and their end.
+(4) The call close and kind 15 under a call. (5) The vault: `KpfBackedDepositToken`, `KpfBackedPayVaultNote`. Each a commit and a
 review.
 
 ### 16.13 Review 61
@@ -4322,28 +4322,28 @@ the order book in `vendor/kob` runs it on the same engine and the same compiler;
 the vault.)
 
 **Step 1, the row.** A row of a reserve-backed position is 120 bytes: the price, six sums, two chains (the sixth sum at
-48, the chains at 56 and 88). `KpfTCRow`, `KpfTCEnd`, `KpfTCSplit`, `KpfTCMark`, `KpfTCEnter`, `KpfTEnterS` and
-`KpfTChange` read that length; `KpfTStepPrice` reads 120 for kinds 7 and above and 112 below; the three scripts
+48, the chains at 56 and 88). `KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerSplit`, `KpfBackedAnswerMark`, `KpfBackedAnswerOpenLeg`, `KpfBackedOpenLeg` and
+`KpfStmtState` read that length; `KpfStmtAnswerPrice` reads 120 for kinds 7 and above and 112 below; the three scripts
 of positions no reserve covers are as they were. With the sixth sum held to what the row before had, every test of
 the workspace but those that say a script's size passed.
 
-**Step 2, the token leg.** `KpfTCRow`: a leg of direction 7 that stays adds nothing to the first five sums and,
+**Step 2, the token leg.** `KpfBackedAnswerRow`: a leg of direction 7 that stays adds nothing to the first five sums and,
 to the sixth, its worth at the row's price less its discount (rounded down) and a sompi; a discount beyond the
 whole is wrong; named by a statement of kinds 8, 9, 12 or 13, or entering by kind 10, its row is wrong. The ends
 take TK as coins: a withdrawal (and no more than the coins: with TK in the sum that had followed from the test, and is
 now said), a futures leg that gained closing, the standing of a liquidation, a split's position that stays (and no more
 than its coins), a mark, an entry. "Every leg" is not while TK is something.
 
-**Step 3, tokens leave or are sold.** `KpfTCTok`; the library has 67 scripts. Kinds 14 and 15 are stated by
-`KpfTChange`, disputed by `KpfTPoint`, their rows answered by `KpfTCRow` (the leg named is a token leg, one; its
+**Step 3, tokens leave or are sold.** `KpfBackedAnswerTokenOut`; the library has 67 scripts. Kinds 14 and 15 are stated by
+`KpfStmtState`, disputed by `KpfStmtDisputePoint`, their rows answered by `KpfBackedAnswerRow` (the leg named is a token leg, one; its
 worth whole is the fifth sum; it counts in the sixth only where it is sold), a 14 stated at or after a call's time
 is ended by a call close. The end is 16.12's table. Two things are as built and not as 16.12 said them:
 
-- *What the stater of a 15 pays is in the statement from the start:* `KpfTChange` asks the statement's output
+- *What the stater of a 15 pays is in the statement from the start:* `KpfStmtState` asks the statement's output
   to hold the position's coins, the bond and what is said where a withdrawal has its amount. A statement's applying
   gives its stater its whole bond back, so a bond cannot hold the payment; this way anybody applies a 15 for a
   ledger note's least. A 15 that ends (answered wrong, or out of its time) leaves what it put in on the position.
-- *The price of a token leg's row:* `KpfTStepPrice` has one argument more, the seed of the reserve's id. For a leg
+- *The price of a token leg's row:* `KpfStmtAnswerPrice` has one argument more, the seed of the reserve's id. For a leg
   of direction 7 it holds the position's reserve to the hash of the seed, the committee the citation is of, the
   position's terms and periods, and the citation's market to the leg's.
 
@@ -4438,11 +4438,11 @@ outside a call: "not every leg while tokens are held" leaves the reserve's holde
 - The sale before any debt (16.12 (c), kind 15: where a liquidation is due and the coins pay no liquidation of a futures leg)
   stays: it keeps a user's futures legs where its tokens can pay. The debt is for what is left when nobody did.
 
-**What changes in what is built.** `KpfTCRow`: of a liquidation of every leg, a token leg stays and adds one to the
-third sum (which is nothing there: so the end knows how many legs the position goes on with). `KpfTCEnd`: a liquidation
-of every leg with tokens writes the position that owes and no payment to the user. `KpfTLeftAll`, `KpfTLeftVoid`:
-a token leg in a ledger note's legs is passed by, and is no leg "that is not in the books". `KpfTCStep`: token legs
-passed by in the sum; the position that goes on. `KpfTCTok`: the sale of a position that owes. New: the payment's
+**What changes in what is built.** `KpfBackedAnswerRow`: of a liquidation of every leg, a token leg stays and adds one to the
+third sum (which is nothing there: so the end knows how many legs the position goes on with). `KpfBackedAnswerWithdrawClose`: a liquidation
+of every leg with tokens writes the position that owes and no payment to the user. `KpfResApplyLeftMany`, `KpfResVoidLeft`:
+a token leg in a ledger note's legs is passed by, and is no leg "that is not in the books". `KpfResCallClose`: token legs
+passed by in the sum; the position that goes on. `KpfBackedAnswerTokenOut`: the sale of a position that owes. New: the payment's
 ledger note and the script that applies it; the user's payment.
 
 **Asked of the review, on paper:** whether the number is safe where every other script asks nothing of it (a
@@ -4496,31 +4496,31 @@ so that no step of every leg is needed and no note names a token leg):
 
 ### 16.19 Built: step 4, a position that owes (27 November 2026; at the engine, my tests; the reviewer's are round 64)
 
-As 16.18 says it. `KpfTOwed` is new; the library has 68 scripts. No token enters a position yet (step 5).
+As 16.18 says it. `KpfBackedPayOwed` is new; the library has 68 scripts. No token enters a position yet (step 5).
 
-- **The number.** Bytes 76 to 84 of a reserve-backed position's moving part are what it owes its reserve. `KpfTAddC` (a
-  position's branch) and `KpfTPass` ask that it is nothing (N36); `KpfTChange` states, of a position that owes, a
+- **The number.** Bytes 76 to 84 of a reserve-backed position's moving part are what it owes its reserve. `KpfBackedDeposit` (a
+  position's branch) and `KpfBackedHandOver` ask that it is nothing (N36); `KpfStmtState` states, of a position that owes, a
   liquidation and a sale and nothing else, and counts no debt in the bond; the ends of a withdrawal, a close, a split, a
   mark, an entry and tokens leaving ask that it is nothing, as they did. (An entry's stating asked already; a
   merge asks it of both.)
-- **A liquidation of one leg** (`KpfTCEnd`, kind 9) on a position that holds tokens and whose coins do not pay the leg:
+- **A liquidation of one leg** (`KpfBackedAnswerWithdrawClose`, kind 9) on a position that holds tokens and whose coins do not pay the leg:
   no turn to every leg. The leg closes; the coins, a ledger note's least apart, pay what they can of what it lost, then
   of the fee; the position owes the rest, and says the time of the statement, a max delay and a dispute period. A
   leg that gained, named where no leg lost, closes alone too. The standing a liquidation is due by counts what is owed
   against the position. A liquidation of every leg is not the rule's while tokens are held, as before.
-- **The call close** (`KpfTCStep`): a token leg is passed by in the sum; the ledger note names the futures legs alone;
+- **The call close** (`KpfResCallClose`): a token leg is passed by in the sum; the ledger note names the futures legs alone;
   the position goes on, a third output under the id, with its token legs, what is left of its coins (no payment
   to the user's key), and owing what its futures legs lost beyond what the coins paid; where that is something it
   says the time its output landed, a max delay and a dispute period. The output holds a ledger note's least at the
   least, which whoever liquidates puts in where the coins are less. A position of token legs alone is not liquidated.
   It ends a sale that stands, as the other kinds.
-- **A sale** (`KpfTCTok`, kind 15): of a position that owes, at or after its time; the stater pays at least the
+- **A sale** (`KpfBackedAnswerTokenOut`, kind 15): of a position that owes, at or after its time; the stater pays at least the
   leg's worth less the liquidation fee's rate; of that the reserve has what is owed, by a ledger note that holds it, and
   the position's coins the rest; the position owes that much less. Its bond is no less than a hundredth of what it
-  pays (`KpfTChange`), and one nobody applies is ended at an age of a max delay and a dispute period (F111). The
+  pays (`KpfStmtState`), and one nobody applies is ended at an age of a max delay and a dispute period (F111). The
   token leg named counts for nothing in the sixth sum, sold or leaving.
-- **The payment** (`KpfTOwed.pay`): anyone, of a position that owes: all of it, or a KAS or more; the position
-  owes that much less and the same ledger note holds the coins. `KpfTOwed.apply`: the reserve holds what the ledger note's
+- **The payment** (`KpfBackedPayOwed.pay`): anyone, of a position that owes: all of it, or a KAS or more; the position
+  owes that much less and the same ledger note holds the coins. `KpfBackedPayOwed.apply`: the reserve holds what the ledger note's
   output holds above a ledger note's least, and no more than it says; called or not.
 
 Run (`tests/thin_withdraw.rs`, 40 pass): a position of a long, 10 tokens and 10 KAS, the long down 500: the liquidation
@@ -4602,13 +4602,13 @@ payment racing a sale.
 
 ### 16.23 Built: step 5, the vault (27 November 2026; at the engine, my tests; the reviewer's are round 66)
 
-`KpfTAddSpot` and `KpfTVaultPay`; the library has 70 scripts. With them tokens enter a position and leave it: the
+`KpfBackedDepositToken` and `KpfBackedPayVaultNote`; the library has 70 scripts. With them tokens enter a position and leave it: the
 goal's row "a token held in the account counts at a discount" runs whole at the script engine, beside the
 reference KCC-20's own script (`vendor/kob`: the token's program, its state and its transfer were already in this
 crate from the order book's evidence; an input's plan takes the token's program as it takes a script of the
 library).
 
-- **Tokens enter** (`KpfTAddSpot.add`), as 16.12 (d) says, with one thing learned at the engine: **a covenant's
+- **Tokens enter** (`KpfBackedDepositToken.deposit`), as 16.12 (d) says, with one thing learned at the engine: **a covenant's
   counts do not see an output that is born.** "No input under the vault's id and one output" cannot be asked by
   counting. The script recomputes the id as the consensus derives it for a genesis of that one output (the hash,
   keyed "CovenantID", of an input's outpoint, the count one, the output's index, value and script), and holds the
@@ -4623,7 +4623,7 @@ library).
   output is that program with the vault's amount, owned by the vault's id, borrowing off, under the token's id;
   the position's output has the leg at the end of its chain and a leg more counted; an input landed at or after
   the position's time, which is written; the user and the reserve's holder sign.
-- **A vault note is paid** (`KpfTVaultPay.pay`), as 16.12 (e): the vault's state; the leg shown hashes to the vault note's
+- **A vault note is paid** (`KpfBackedPayVaultNote.pay`), as 16.12 (e): the vault's state; the leg shown hashes to the vault note's
   chain, is a token leg, names the vault's id and has its amount; the vault note is an input under the id the vault
   says; one input under the vault's id and no output; one input under the position's id (the vault note) and no
   output; the token input is the program, owned by the vault's id (scheme 4), borrowing off, of the vault's
@@ -4992,9 +4992,9 @@ first form. The ordered list is what they would be built on.
 | touches no row (a top-up, a withdrawal's end, a claim paid) | the count, what was paid, the root | 50 |
 
 A reserve of up to four futures markets so pays about 60 bytes less where a row changes and about 220 more where
-one is new. **Open, for the review on paper:** `KpfTShardPrice` reads a row's committee for its citation today:
+one is new. **Open, for the review on paper:** `KpfResAnswerPrice` reads a row's committee for its citation today:
 with none in the key it opens the reserve's id by the seed (an argument more). A call's object holds four heads
-and four prices today (368 bytes): with a tree it holds the root of the call's trace, and `KpfTCStep` is shown
+and four prices today (368 bytes): with a tree it holds the root of the call's trace, and `KpfResCallClose` is shown
 a row of that trace by a path for each underlying of the position's legs (about 280 bytes an underlying, where
 it reads 8 bytes a leg today). Who pays for taking dead rows out, at sixty-four rows.
 
@@ -5031,7 +5031,7 @@ change when a claim is paid and grows by every coin that reaches the reserve.
 
 - A claim is a ledger note of its key, its amount A, and a, what it has been paid.
 - Where T is at least C the claim is paid A less a, and spent. Else its part e is A by T over C (in the unit
-  `KpfTCallPay` has, chosen from C; C rounded up, T down), and it is paid the smaller of e less a and H, and
+  `KpfResCallPay` has, chosen from C; C rounded up, T down), and it is paid the smaller of e less a and H, and
   nothing where e is not above a. H falls and D and a rise by what is paid; the ledger note is written again.
 - A part of less than a ledger note's least is not paid.
 - No claim is paid before the call's time, a max delay and two dispute periods: no statement of before the call
@@ -5094,7 +5094,7 @@ change when a claim is paid and grows by every coin that reaches the reserve.
 3. The tree, futures only, with the leaf as it will stay: every test of today passing.
 4. A withdrawal and a call as traces by a root, one price an underlying; what a called reserve has paid (F114).
 5. The price note of a day, and the transaction by which an ended leg closes.
-6. The position's side: the two sums in `KpfTCRow` (for futures as well: what a futures position is asked changes
+6. The position's side: the two sums in `KpfBackedAnswerRow` (for futures as well: what a futures position is asked changes
    here, and the tests of amounts with it), the option leg, the ends, the statement's rate.
 7. Option rows; the entry with its premium; the liquidation, the call close, the entry that ends.
 
@@ -5119,16 +5119,16 @@ not need the tree; the tree needs traces. Four commits, each with every test of 
    (4,902), a ledger note of one leg applied 4,314 (4,118), a claim paid 3,624 (3,453); the default workspace 674
    tests, none failed. **To know:** no script compares the sum it is shown with the rows it is shown: it holds
    by the hash from the opening on, since the three scripts that rewrite a row rewrite the sum in the same
-   branch. The commit that reads the sum where `KpfTCallPay.off` reads the four rows today (3) keeps both until
+   branch. The commit that reads the sum where `KpfResCallPay.end` reads the four rows today (3) keeps both until
    the tree. And: tests that change an argument by its place in the list were refusing for the wrong reason
    after an argument was added (five of the review's own, found and corrected): a change that adds an argument
    brings the places along.
 2. **A withdrawal and a call as traces, on four rows**, with today's judgement of an end kept as what the trace is
    compared with; the call's object a list of prices. **Built and reviewed** (17.8b; `s294_trace_sil.py`, run after
    `s286`; `Traced`, `Priced`, `TraceRow` and `Reserve::traced` in `reserve.rs`): a withdrawal and a call say a trace;
-   `KpfTShardEnd` and `KpfTCallEnd` read no row; the new `KpfTShardRow` answers a row (the library has 71
-   scripts); `KpfTShardPrice` answers a price of the list (the points 5 and above) and its order; the call's
-   object is the list, and `KpfTCStep` reads a leg's price from it. In the model, on 80,000 random reserves and
+   `KpfResAnswerWithdraw` and `KpfResAnswerCall` read no row; the new `KpfResAnswerRow` answers a row (the library has 71
+   scripts); `KpfResAnswerPrice` answers a price of the list (the points 5 and above) and its order; the call's
+   object is the list, and `KpfResCallClose` reads a leg's price from it. In the model, on 80,000 random reserves and
    prices, the trace judged a row at a time is the verdict of the end over the rows (14,594 right, 61,026
    wrong, 4,380 of no verdict), and each of 291,880 numbers of a right trace moved is wrong at its own row. At
    the engine (`a_draws_trace_is_answered_a_row_at_a_time` and the tests of a withdrawal and a call brought along):
@@ -5160,18 +5160,18 @@ not need the tree; the tree needs traces. Four commits, each with every test of 
 
    Measured: a withdrawal stated 3,382 bytes at two markets and 3,494 at four (about 3,200); a call stated 3,423 and
    3,535 (2,913); a withdrawal's end answered 3,407 and 3,519 (about 5,050); a call's 3,512 and 3,624 (5,402); a row
-   answered 4,176 and 4,288. `KpfTShardEnd` is 1,747 bytes (3,234), `KpfTCallEnd` 1,853 (3,695),
-   `KpfTShardPrice` 2,700 (1,810), `KpfTCStep` 5,056 (4,829), `KpfTShardRow` 2,098. And found on the way: one of
+   answered 4,176 and 4,288. `KpfResAnswerWithdraw` is 1,747 bytes (3,234), `KpfResAnswerCall` 1,853 (3,695),
+   `KpfResAnswerPrice` 2,700 (1,810), `KpfResCallClose` 5,056 (4,829), `KpfResAnswerRow` 2,098. And found on the way: one of
    the earlier reviews' tests had passed for the wrong reason since a point's number changed its meaning, and
    another named places as rows where they are the list's.
 3. **The claims**: no claim paid while a row has a unit, what a called reserve has paid (F114), two classes (L1,
    L4). In three pieces (17.8c). **(a) What a called reserve has paid: built and reviewed**
    (`s310_claims_sil.py`, run after `s294`; `Claims`, `Claim` and `Reserve::claim_paid_at` in `reserve.rs`): a
    reserve's state has the claims' three numbers, shown plain beside the rows (36 bytes where 41 were); the IOU
-   says four numbers everywhere (three of nothing while its reserve is not called); `KpfTCallPay.claim`
+   says four numbers everywhere (three of nothing while its reserve is not called); `KpfResCallPay.pay`
    pays a claim its part of all the reserve ever held for its claims, the first class before the second, from
    the call's time, a max delay and three dispute periods on (an input that landed then shows it), and writes
-   the claim again while it is not whole; `KpfTCallPay.off` ends the call where what was paid is what is owed.
+   the claim again while it is not whole; `KpfResCallPay.end` ends the call where what was paid is what is owed.
    At the engine: a reserve of 24.7 KAS that owes 45 pays its two claims their parts (one share, whatever the
    order), stays called, and takes 30 KAS that reach it late: the claims are then paid whole and the call ends
    with what they left: **F114 is closed in this form.** A part below a ledger note's least waits; a claim that is
@@ -5199,16 +5199,16 @@ not need the tree; the tree needs traces. Four commits, each with every test of 
    | K5 (low) | a part below a note's least waits, for good if nothing more comes: a claim of A is first paid once what the reserve ever held is 0.2 KAS by what it owes over A (in the sequences 50,695 of 84,469 claims shown waited) | said to a user; nothing is taken, the part stays in the reserve |
 
    For (b): a claim counted after another was paid whole (a mark's ledger note applied late, at the engine) has 50 of
-   150 where its part is 75: 17.8c's "second once anything was paid". Measured: `KpfTCallPay` 2,523 bytes
+   150 where its part is 75: 17.8c's "second once anything was paid". Measured: `KpfResCallPay` 2,523 bytes
    (1,691); a claim paid whole 4,455 (3,624; estimated 4,100), a part and written again 4,491, the call's end
    4,345; a ledger note of one leg applied 4,441 to 4,585 (4,314); an entry stated 5,056 (5,040).
 
    **(b) The second class, and (c) the row's gate: built and reviewed (S1, S2 and S6 open)** (`s322_second_sil.py` and
    `s320_gate_sil.py`, run after `s310`; `Reserve::left_class`, `marked_class`, `young`, `CallClose::young` and the
-   gate in `Reserve::entered`). `KpfTCStep` writes a ledger note of tag 9 that says, beside what is asked, what the young
-   legs gained together less their band; `KpfTLeft`, `KpfTLeftAll` and `KpfTMarkNote` (which opens the ledger: 68
+   gate in `Reserve::entered`). `KpfResCallClose` writes a ledger note of tag 9 that says, beside what is asked, what the young
+   legs gained together less their band; `KpfResApplyLeft`, `KpfResApplyLeftMany` and `KpfResApplyMark` (which opens the ledger: 68
    bytes) count what a ledger note asks of a called reserve in its class, and write the claim with both amounts;
-   `KpfTLeftVoid` takes a ledger note of tag 9; `KpfTEnterS` holds the row's gate. At the engine:
+   `KpfResVoidLeft` takes a ledger note of tag 9; `KpfBackedOpenLeg` holds the row's gate. At the engine:
    - **L4's play** (a reserve of 20 KAS, a user's long of 5 units that gained 15 a hundred blocks after it
      entered, an owner's own long of 1,000 units entered at the call's time): the user's call close says 14.35 KAS of
      the young's (15 less the band of 0.65); its ledger note is counted of the second class; the owner does not have
@@ -5244,10 +5244,10 @@ not need the tree; the tree needs traces. Four commits, each with every test of 
    | S4 (medium; a hole in the tests, not the scripts) | about a dozen places in the earlier reviews' tests applied a step's output as a note of tag 6, which no script writes (the builder made the input): two tests passed on the changed scripts so, one of them still asserting L4's hole | re-derived by the review: a step's note is held to its hash and applied with its tag, and the same transaction with the other tag refused. One line of `thin_withdraw.rs` has the same weakness (refused for its outcome, not its hash) |
    | S5 (low) | the gate's arithmetic refuses an entry where its row's gross is worth more than 64 bits at the leg's entry, even a leg that sets the row off | said |
 
-   Measured: an entry stated 5,554 bytes (5,056; `KpfTEnterS` 2,982); a ledger note of one leg applied 4,852 to 4,944
-   (4,441 to 4,533; `KpfTLeft` 2,916, `KpfTLeftAll` 5,093); a call close of one leg 7,355 to 7,407 (6,972 to
-   7,024; `KpfTCStep` 5,439); a mark's ledger note applied about 3,100. **The two common paths are about 10 % and 9 %
-   heavier than before these two pieces, where 17.8c estimated 5 %.** Not reached: `KpfTLeftVoid` with a ledger note
+   Measured: an entry stated 5,554 bytes (5,056; `KpfBackedOpenLeg` 2,982); a ledger note of one leg applied 4,852 to 4,944
+   (4,441 to 4,533; `KpfResApplyLeft` 2,916, `KpfResApplyLeftMany` 5,093); a call close of one leg 7,355 to 7,407 (6,972 to
+   7,024; `KpfResCallClose` 5,439); a mark's ledger note applied about 3,100. **The two common paths are about 10 % and 9 %
+   heavier than before these two pieces, where 17.8c estimated 5 %.** Not reached: `KpfResVoidLeft` with a ledger note
    of tag 9 at the engine; the entry undone after S6's; S1's withdrawal at the engine and S1 in four rows; terms other
    than the tests'.
 
@@ -5257,8 +5257,8 @@ not need the tree; the tree needs traces. Four commits, each with every test of 
 
 **State, 2 December 2026** (this heading's words are of its day): built, read at the engine (T5). (`THREAT_MODEL-WHOLE.md` 5.4)
 
-Today a withdrawal says 40 bytes (an amount and a price a row), and one script, `KpfTShardEnd`, computes its end over
-the four rows: five points (the end, and a price a row). A call the same (`KpfTCallEnd`), and its object holds
+Today a withdrawal says 40 bytes (an amount and a price a row), and one script, `KpfResAnswerWithdraw`, computes its end over
+the four rows: five points (the end, and a price a row). A call the same (`KpfResAnswerCall`), and its object holds
 the four rows' heads and prices (368 bytes). This is what they become, with the rows still four and written
 whole: the rule is the same, and `draw_end_judged` and `call_end_judged` stay in the model as what a trace's
 verdict is compared with, on random reserves.
@@ -5278,13 +5278,13 @@ is a row of the trace, and its sums are the row before's.
 
 | Point | What is answered | By |
 |---|---|---|
-| 0 | the end: the last row's sums against the rule (the upper level for a withdrawal, the lower for a call), the amount, the outputs; and for a call that its object is the list | `KpfTShardEnd`, `KpfTCallEnd`: no row is read, the rule's arithmetic as today |
-| 1 to N | a row: the row of the ledger at that place (of the 408 bytes, until the tree), the price the list has at the place the trace's row names (the hash of its market the row's name, its limit the row's, its day nothing, the price within its limit: judged before any worth is computed; a row with no market adds nothing), the sums the row before's and this row's worths (a call's price moved the tolerance, by the row's net: the answer is told the kind) | a script of its own, `KpfTShardRow` |
-| N + 1 to N + E | a price of the list: within the tolerance of the committee's at the statement's time (the reserve's id opened by the seed: 17.9), and strictly above the entry before it in the order (where the order is wrong, no citation is needed) | `KpfTShardPrice` |
+| 0 | the end: the last row's sums against the rule (the upper level for a withdrawal, the lower for a call), the amount, the outputs; and for a call that its object is the list | `KpfResAnswerWithdraw`, `KpfResAnswerCall`: no row is read, the rule's arithmetic as today |
+| 1 to N | a row: the row of the ledger at that place (of the 408 bytes, until the tree), the price the list has at the place the trace's row names (the hash of its market the row's name, its limit the row's, its day nothing, the price within its limit: judged before any worth is computed; a row with no market adds nothing), the sums the row before's and this row's worths (a call's price moved the tolerance, by the row's net: the answer is told the kind) | a script of its own, `KpfResAnswerRow` |
+| N + 1 to N + E | a price of the list: within the tolerance of the committee's at the statement's time (the reserve's id opened by the seed: 17.9), and strictly above the entry before it in the order (where the order is wrong, no citation is needed) | `KpfResAnswerPrice` |
 
 Five to nine points at four rows, five today. **Every point from nothing up is answered**, and a trace that is
 not well made is answered wrong and not by a script that fails: a point nobody can answer lapses at the
-stater's cost (`KpfTPoint.lapse`), and an owner's other key would end every call for nothing. So a point beyond
+stater's cost (`KpfStmtDisputePoint.lapse`), and an owner's other key would end every call for nothing. So a point beyond
 the trace is answered right with nothing cited, and a place beyond the list or a count that is not the length's
 is wrong. The rates are counted once, at the end, on the totals, as `need_of` does: a trace of the three sums
 gives today's verdict bit for bit (where a worth or a sum does not fit 64 bits, the row's script or the end's
@@ -5293,17 +5293,17 @@ length; with the tree (commit 4) it is the list from the head, and a point more 
 none.
 
 **The call's object** is the list (E by 56 bytes, hashed flat as its body is today): 224 bytes at four markets,
-368 today. `KpfTCStep` reads a leg's price at the place its liquidator names: the entry's market and limit are the
+368 today. `KpfResCallClose` reads a leg's price at the place its liquidator names: the entry's market and limit are the
 leg's, its day nothing. No entry is twice in a list whose prices' points were open to dispute, so whoever liquidates
 has nothing to choose.
 
-**What changes:** `KpfTChange` (what a statement of kind 5 or 11 may say: a length of 184 to 408 bytes by steps of
+**What changes:** `KpfStmtState` (what a statement of kind 5 or 11 may say: a length of 184 to 408 bytes by steps of
 56, where it is 40: about 50 bytes more in every statement of every position, since the script is one),
-`KpfTShardEnd`, `KpfTCallEnd` (they read no row; the call's end hashes the list out of what is said),
-`KpfTShardPrice`, `KpfTCStep` (the entry a leg is shown: its market the leg's, its limit the leg's, its day
-nothing; a price of nothing stays a price), the new `KpfTShardRow`; `Draw`, `Called` and their builders. What
-does not: the rule, the bonds, the times, `KpfTPoint`, `KpfTCallPay.off` and `KpfTCallEnter` (they carry the
-hash of the call's body), `KpfTDrawNote` and `KpfTDrawEntry`, every script of a position.
+`KpfResAnswerWithdraw`, `KpfResAnswerCall` (they read no row; the call's end hashes the list out of what is said),
+`KpfResAnswerPrice`, `KpfResCallClose` (the entry a leg is shown: its market the leg's, its limit the leg's, its day
+nothing; a price of nothing stays a price), the new `KpfResAnswerRow`; `Draw`, `Called` and their builders. What
+does not: the rule, the bonds, the times, `KpfStmtDisputePoint`, `KpfResCallPay.end` and `KpfResCallVoidOpenLeg` (they carry the
+hash of the call's body), `KpfResVoidWithdrawByNote` and `KpfResVoidWithdrawByOpenLeg`, every script of a position.
 
 Sizes, estimated by the review: a withdrawal stated 3,450 to 3,650 bytes (about 3,200 today) and a call stated 3,150
 to 3,350 (2,913); the ends answered about 3,500 (5,050 and 5,402); a row answered 4,300 to 4,500 (new); a
@@ -5318,7 +5318,7 @@ nobody can cite; a user reads the markets of a reserve before it enters.
 The checks of each script, as lists to build from, are in `docs/audit/REVIEW-T4-tree.md` ("Second round").
 
 **The row's gate (for commit 3, with numbers in the model first).** A gate of the whole ledger at every entry
-is a trace on every entry (5.2 to 5.4 kB now, about 3 kB more at sixty rows): not that. But `KpfTEnterS` reads
+is a trace on every entry (5.2 to 5.4 kB now, about 3 kB more at sixty rows): not that. But `KpfBackedOpenLeg` reads
 the leg's own row, and can hold, with nothing more shown and about 200 bytes of script, that **what the reserve
 holds less what it owes is at least the upper requirement of that row with the leg, at the leg's own entry**.
 The 1,000 units of L4's play ask 1,012 KAS of a reserve that holds 19.9: refused; 14.7 units enter. With it the
@@ -5352,7 +5352,7 @@ counted first), nor before the call's time, a max delay and **three** dispute pe
 statement lives: a mark stated a block before the call's time and disputed is applied by then). Then, in
 whatever order:
 
-- First class: its part is A1 where W is at least C1; else A1 by W over C1 (in the unit `KpfTCallPay` has,
+- First class: its part is A1 where W is at least C1; else A1 by W over C1 (in the unit `KpfResCallPay` has,
   chosen from C1; C1 rounded up, W down). It is paid the smaller of its part less a1 and H.
 - Second class: S is W less C1, and nothing is paid where S is not above nothing. Its part is A2 where S is at
   least C2; else A2 by S over C2. It is paid the smaller of its part less a2 and H less what the first class is
@@ -5376,7 +5376,7 @@ call's** (a leg is young where it entered after the call's time less T: 17.9), f
 | Where the claim is born | Class |
 |---|---|
 | an IOU written before the call | first: it is in what is owed already |
-| the call close (`KpfTCStep`) | a ledger note of a kind of its own (tag 9: the legs' chain, the key, what is asked, what the young gained), written by that script alone, so that the ledger note every position's close writes does not change: what the old legs gained, with what the young lost together, first; what the young gained together, less their band, second. Where it is applied it is held to its legs: the young's amount nothing where no leg is young, the other not above nothing where every leg is |
+| the call close (`KpfResCallClose`) | a ledger note of a kind of its own (tag 9: the legs' chain, the key, what is asked, what the young gained), written by that script alone, so that the ledger note every position's close writes does not change: what the old legs gained, with what the young lost together, first; what the young gained together, less their band, second. Where it is applied it is held to its legs: the young's amount nothing where no leg is young, the other not above nothing where every leg is |
 | a ledger note of one leg (a close, a liquidation), a mark's ledger note | by that leg: young at the call, second |
 | a ledger note of two to six legs | second, whole, where any leg is young; else first |
 
@@ -5390,7 +5390,7 @@ call's** (a leg is young where it entered after the call's time less T: 17.9), f
 - Not "stated after the call's time": no script that counts a claim knows when a statement was stated, and an
   owner that says a call's time a max delay back would push a user of old legs down.
 
-**The row's gate.** `KpfTEnterS` reads the row a leg enters, and holds that **what the reserve holds, less what
+**The row's gate.** `KpfBackedOpenLeg` reads the row a leg enters, and holds that **what the reserve holds, less what
 it owes, is at least the upper requirement of that row with the leg, at the leg's own entry, or that the
 row's requirement with the leg is no more than without it** (a leg that sets the row off is not refused: a
 reserve that holds 100 with users long 10,000 units takes the short that brings it from 775 asked to 450). The
@@ -5401,17 +5401,17 @@ need about 990 KAS paid in, which then pay the users. It bounds a leg by what it
 what is held and not the equity, and a row at a time). With it and the second class, L4's user is whole at
 moves of 1 % and 2 % in one row (the review's numbers; in the model before it is built).
 
-**What changes:** `KpfTCStep` (the ledger note of tag 9; the band), `KpfTLeft` (`apply`: the class; `rest`: the IOU
-of four numbers), `KpfTLeftAll`, `KpfTLeftVoid` (it takes a ledger note of tag 9), `KpfTMarkNote` (it opens the
-ledger: under a call it writes what is owed of the second class), `KpfTDrawNote` (an IOU by its new
-hash), `KpfTCallPay` (the two parts; the end), `KpfTEnterS` (the gate), `KpfTShardOpen` and the scripts that
+**What changes:** `KpfResCallClose` (the ledger note of tag 9; the band), `KpfResApplyLeft` (`apply`: the class; `rest`: the IOU
+of four numbers), `KpfResApplyLeftMany`, `KpfResVoidLeft` (it takes a ledger note of tag 9), `KpfResApplyMark` (it opens the
+ledger: under a call it writes what is owed of the second class), `KpfResVoidWithdrawByNote` (an IOU by its new
+hash), `KpfResCallPay` (the two parts; the end), `KpfBackedOpenLeg` (the gate), `KpfResOpen` and the scripts that
 show the claims' numbers. What does not: a position's statements; the ledger note a position's close writes; a reserve
 that is not called.
 
 **In three pieces, each reviewed at the engine:** (a) what a called reserve has paid: the claim of four numbers
 with nothing of the second class, the first formula, the time, the end (F114's reserve is its test); (b) the
 second class: the ledger note of tag 9, the band, the class at the applying, "second once anything was paid", the
-second formula (L1, T29's play, L4 in the model); (c) the gate, in `KpfTEnterS` alone (the tests of F116 and L4
+second formula (L1, T29's play, L4 in the model); (c) the gate, in `KpfBackedOpenLeg` alone (the tests of F116 and L4
 enter legs it refuses: their reserves are paid up, or the legs are within it).
 
 **Said to a user:** a reserve stays called until both classes are whole: an owner that brought a call about
@@ -5449,28 +5449,28 @@ so that the change of what a row is CALLED is not made in the same commit as the
 market, the committee, the scale, the limit (84 bytes), and the list of a withdrawal's prices holds that hash (17.8a,
 2, the one thing not as 17.8b had it). In this stage a row is the tree's row without its last field: the key
 plain (the market, a day and a strike of nothing, futures; an options row of today's one test: calls, with a
-day and a strike), the scale, the limit, the net, the gross, what was entered. No committee: `KpfTShardPrice`
-opens the reserve's id by the seed, as `KpfTStepPrice` does. The list of prices holds the plain market, in the
-keys' order; `KpfTCStep` compares the leg's market with the entry's as bytes (a hash less a leg); a price's
+day and a strike), the scale, the limit, the net, the gross, what was entered. No committee: `KpfResAnswerPrice`
+opens the reserve's id by the seed, as `KpfStmtAnswerPrice` does. The list of prices holds the plain market, in the
+keys' order; `KpfResCallClose` compares the leg's market with the entry's as bytes (a hash less a leg); a price's
 answer needs no market shown beside the citation. The model's `Head` and `ReserveRow` become `ledger::Key` and a
 row of `ledger.rs`'s fields; `Reserve` still holds four of them. Every test of today passes with its rows said so.
 
 **Stage 1 as it is built, and reviewed at the engine (review T9).** A row is 105 bytes, the tree's leaf without its tag
 and the key after: the key (60: the market, a day, a kind and a strike, three of nothing in a futures row), the
 scale and the limit (18), the net, the gross and what its legs were entered at (27; the last nothing, in a
-futures row). Four rows are 420 bytes. `KpfTEnterS`, `KpfTLeft`, `KpfTLeftAll` and `KpfTLeftVoid` name a leg's
+futures row). Four rows are 420 bytes. `KpfBackedOpenLeg`, `KpfResApplyLeft`, `KpfResApplyLeftMany` and `KpfResVoidLeft` name a leg's
 row by the leg's market and three numbers of nothing (no hash); a market of nothing enters no row (the rows of
 no market have its key). What is held is one row a KEY: beside a row of a market with a day (made by hand:
-no script writes one yet) the market's futures leg enters an empty row. `KpfTShardPrice` reads no row: it is shown the seed of the reserve's opening and a
+no script writes one yet) the market's futures leg enters an empty row. `KpfResAnswerPrice` reads no row: it is shown the seed of the reserve's opening and a
 committee, which give the reserve's id with its terms and periods, and the citation is of that committee and of
-the entry's market, plain (an entry no row is of is priced as any other). `KpfTCStep` holds the list's entry
+the entry's market, plain (an entry no row is of is priced as any other). `KpfResCallClose` holds the list's entry
 to the leg's market as bytes. The model: `ReserveRow` (a key, a scale, a limit, the net, the gross, what was
 entered), `RowHead` (what a leg says of its row), `Reserve::row` (the futures row of a market), `of_rows`,
 `seeded`, `is_of`; one entry of a list a market, whatever rows are its (two rows of one market given two
 prices have no trace). The builders of an entry and of a price's answer are given the committee and the seed.
-Measured: `KpfTShardPrice` 2,317 bytes (2,707), `KpfTCStep` 5,319 (5,439), `KpfTEnterS` 2,966 (2,982),
-`KpfTLeft` 2,914 (2,916), `KpfTLeftAll` 5,059 (5,093), `KpfTLeftVoid` 2,093 (2,088), `KpfTCallPay` 2,567
-(2,523: two rows of no market written out, longer), `KpfTShardOpen` 752 (730). Of the transactions: an entry
+Measured: `KpfResAnswerPrice` 2,317 bytes (2,707), `KpfResCallClose` 5,319 (5,439), `KpfBackedOpenLeg` 2,966 (2,982),
+`KpfResApplyLeft` 2,914 (2,916), `KpfResApplyLeftMany` 5,059 (5,093), `KpfResVoidLeft` 2,093 (2,088), `KpfResCallPay` 2,567
+(2,523: two rows of no market written out, longer), `KpfResOpen` 752 (730). Of the transactions: an entry
 stated 5,550 bytes (5,554); a ledger note of one leg applied 4,862 to 5,006 (10 more: the rows are 12 bytes longer); a
 call close 120 less; a claim paid and a call's end 56 more each. The patch of the scripts is
 `run/gen/s333_keys_sil.py`, run after `s320_gate_sil.py`.
@@ -5488,26 +5488,26 @@ the engine for an entry, a leaving of one and of two legs, and a void.
 
 | Finding | What it is | Decided |
 |---|---|---|
-| Q1 (medium) | **two ids that are one market by their numbers enter two rows, and no withdrawal or call over them is right.** The list is ordered by a market's 32 bytes as four numbers, and a script reads eight bytes of nothing with the top bit set as nothing; `KpfTEnterS` compares keys as bytes. Of two ids that differ so in one number, neither entry is below the other: the second is answered wrong, by anybody, in either order. It takes the owner's signature at the entry (the owner's power of P1's rest, by another door); the hashed names had no such pair | closed in stage 2, where a row is put in by `KpfTRowIn` alone: it refuses a market of which a number is nothing written below zero (the model's `Key::well_made`; review T8, P2), and no entry makes a row. Until then: open |
+| Q1 (medium) | **two ids that are one market by their numbers enter two rows, and no withdrawal or call over them is right.** The list is ordered by a market's 32 bytes as four numbers, and a script reads eight bytes of nothing with the top bit set as nothing; `KpfBackedOpenLeg` compares keys as bytes. Of two ids that differ so in one number, neither entry is below the other: the second is answered wrong, by anybody, in either order. It takes the owner's signature at the entry (the owner's power of P1's rest, by another door); the hashed names had no such pair | closed in stage 2, where a row is put in by `KpfResPutRowOption` alone: it refuses a market of which a number is nothing written below zero (the model's `Key::well_made`; review T8, P2), and no entry makes a row. Until then: open |
 | Q2 (low) | an entry no row is of is priced as any other, as built; the model's `trace_wrong_point` still names its point wrong whatever it says (a watcher that disputes by it loses its bond; the tool computes its own) | with stage 2, where a trace's functions are written again |
-| Q3 (low; not reached in stage 1) | a row emptied keeps its nine bytes of what was entered: with a number there it is not the empty row, takes no leg, and `KpfTCallPay` never sees four empty rows | a rule for stage 2 and the day: a row is taken out only with nothing entered (the model's `Ledger::out` has it), and whatever writes "entered" takes it back as the legs leave |
+| Q3 (low; not reached in stage 1) | a row emptied keeps its nine bytes of what was entered: with a number there it is not the empty row, takes no leg, and `KpfResCallPay` never sees four empty rows | a rule for stage 2 and the day: a row is taken out only with nothing entered (the model's `Ledger::out` has it), and whatever writes "entered" takes it back as the legs leave |
 | Q6 (low; usability) | whoever answers a price must know the seed of the reserve's opening: no object says it, and the tool asks for it | the seed is public (the hash of the anchor's outpoint the reserve was opened with: the first transaction of the reserve's chain gives it); the tool should find it there. Not built |
 
 **Stage 2: the tree.** A reserve's state holds the root where it holds the hash of the four rows.
 
 | Script | Is shown | Holds |
 |---|---|---|
-| `KpfTShardOpen` | nothing more | the root of a tree of the head leaf alone, a constant |
-| a row put in (new, `KpfTRowIn`; the owner signs) | the leaf before and its path, the key it names plain, the new row's key, scale and limit, an empty place and its path against the root as the leaf before rewrote it | the leaf before's key below the new key; the key it names above it, or nothing; the rule of a market's first row; the new row of no unit |
-| a row taken out (new, `KpfTRowOut`; anyone for a row whose day has passed, the owner for a futures row) | the row and its path, the leaf before and its path, the key the row names plain | no unit, nothing entered; the futures row's rule; the leaf before names what the row named; the place empty |
-| `KpfTEnterS`, `KpfTLeft`, `KpfTLeftVoid` | the one row and its path (138 + 8 + 192 bytes: the row without its tag, its place, six hashes; 408 are shown today) | the row opens the root; the root with the row rewritten |
-| `KpfTLeftAll` | a row and its path for each leg of the ledger note, in the ledger note's order: each path against the root as the leg before rewrote it (two legs of one row: the second is shown the row as the first left it) | the same, leg by leg |
-| `KpfTShardRow` (a row of a trace) | the row and its path, and the row before it in the trace's order and its path | the row before names this row's key (the first: the head names it); the trace's row as today |
+| `KpfResOpen` | nothing more | the root of a tree of the head leaf alone, a constant |
+| a row put in (new, `KpfResPutRowOption`; the owner signs) | the leaf before and its path, the key it names plain, the new row's key, scale and limit, an empty place and its path against the root as the leaf before rewrote it | the leaf before's key below the new key; the key it names above it, or nothing; the rule of a market's first row; the new row of no unit |
+| a row taken out (new, `KpfResRemoveRowOption`; anyone for a row whose day has passed, the owner for a futures row) | the row and its path, the leaf before and its path, the key the row names plain | no unit, nothing entered; the futures row's rule; the leaf before names what the row named; the place empty |
+| `KpfBackedOpenLeg`, `KpfResApplyLeft`, `KpfResVoidLeft` | the one row and its path (138 + 8 + 192 bytes: the row without its tag, its place, six hashes; 408 are shown today) | the row opens the root; the root with the row rewritten |
+| `KpfResApplyLeftMany` | a row and its path for each leg of the ledger note, in the ledger note's order: each path against the root as the leg before rewrote it (two legs of one row: the second is shown the row as the first left it) | the same, leg by leg |
+| `KpfResAnswerRow` (a row of a trace) | the row and its path, and the row before it in the trace's order and its path | the row before names this row's key (the first: the head names it); the trace's row as today |
 | a point more of a trace (the last) | the last row and its path | it names the key of nothing: no row is left out at the end |
-| `KpfTShardPrice` | no row (the reserve's id by the seed) | as stage 1 |
-| `KpfTMarkNote` | no row, as today: the ledger's three numbers and the root | as today |
-| `KpfTCallPay` | no row: the ledger's three numbers and the root | the sum of the gross is nothing (the four rows compared whole today, beside it) |
-| `KpfTChange` | | a trace's length by its two counts: 24 bytes, 56 a price, 40 a row; sixty-three rows and a number of prices at the most |
+| `KpfResAnswerPrice` | no row (the reserve's id by the seed) | as stage 1 |
+| `KpfResApplyMark` | no row, as today: the ledger's three numbers and the root | as today |
+| `KpfResCallPay` | no row: the ledger's three numbers and the root | the sum of the gross is nothing (the four rows compared whole today, beside it) |
+| `KpfStmtState` | | a trace's length by its two counts: 24 bytes, 56 a price, 40 a row; sixty-three rows and a number of prices at the most |
 
 - A row's place among the sixty-four is whoever puts it in's to choose; the trace's row says the place (the
   first of its five numbers, which says the row's number among four today).
@@ -5518,10 +5518,10 @@ the engine for an entry, a leaving of one and of two legs, and a void.
   today is given by a function (the rows in the keys' order), and a reserve of given rows is made by one.
 
 **To be said by the review:** whether stage 1 is worth a commit of its own, or the two are one; the checks of
-`KpfTRowIn` and `KpfTRowOut` exactly, with the order's comparison (the head by rule; seven numbers) and what
+`KpfResPutRowOption` and `KpfResRemoveRowOption` exactly, with the order's comparison (the head by rule; seven numbers) and what
 "the place is empty in the root as the leaf before rewrote it" needs where the leaf before and the empty place
-share nodes of their paths; `KpfTLeftAll` with paths (bytes, and whether one ledger note of six legs of six rows fits
-a transaction: 6 x 365 bytes of rows and paths, and the script unrolled six times); `KpfTShardRow` with two
+share nodes of their paths; `KpfResApplyLeftMany` with paths (bytes, and whether one ledger note of six legs of six rows fits
+a transaction: 6 x 365 bytes of rows and paths, and the script unrolled six times); `KpfResAnswerRow` with two
 paths; what an owner that never puts a row in, or fills the tree, does to its users (nothing: they do not
 enter); who takes a dated row out and when (its day has passed AND it has no unit); sizes of the common paths
 against today's 5,554 (an entry) and 4,852 (a ledger note of one leg), which review T4 estimated 6 to 15 % heavier
@@ -5540,16 +5540,16 @@ a full one. Decided, before any script:
 | Finding | What it is | Decided |
 |---|---|---|
 | P1 (medium) | with the tree a row stands at no unit until it is taken out, and a trace asks a price of every row with a market: an owner puts in a row of a market its committee never signs, and no call's trace can be answered | **a row whose gross is nothing adds nothing to a trace and reads no price** (what a row of no market is today). The rest stands as today and is open: a leg of one unit in such a market does the same, and a row is the owner's to put in. With the day and the option rows: what a call does with a price nobody can cite |
-| P2 | a key shown as bytes with a day written as nothing below zero is the futures row by its numbers and not by its bytes | `KpfTRowIn` takes the market as 32 bytes and the rest as numbers and writes the key itself; "nothing" on a shown row is compared as bytes; `KpfTChange` holds the two counts as written |
+| P2 | a key shown as bytes with a day written as nothing below zero is the futures row by its numbers and not by its bytes | `KpfResPutRowOption` takes the market as 32 bytes and the rest as numbers and writes the key itself; "nothing" on a shown row is compared as bytes; `KpfStmtState` holds the two counts as written |
 | P3 (medium) | a place of 64 + p opens what p opens: a trace would have two right forms | every place is held within 0 to 63 before its path; a trace's row with a place beyond is answered wrong with nothing opened |
 | P4 | a leaf is 147 bytes hashed (9 + 60 + 45 + 33), not 165 | corrected above; a row with its path is about 345 bytes |
-| P5 (medium) | the arms of a dated row cannot be tested before the day is built | in stage 2 `KpfTRowIn` takes a futures key only and `KpfTRowOut` is the owner's only; the model keeps both arms, for the day |
-| P6 (medium) | `KpfTLeftAll` is the one path that is much heavier: the script about 7.2 to 7.8 kB (5,093), a note of six legs of six rows about 12 kB (7.6), a note of two legs about 10 kB (7.2) | the note stays whole, a path a leg, no limit of legs; it fits (the rows and paths go as one push). A test of the worst case with its bytes; a twin of three legs from the same source if the script measures above 7 kB |
+| P5 (medium) | the arms of a dated row cannot be tested before the day is built | in stage 2 `KpfResPutRowOption` takes a futures key only and `KpfResRemoveRowOption` is the owner's only; the model keeps both arms, for the day |
+| P6 (medium) | `KpfResApplyLeftMany` is the one path that is much heavier: the script about 7.2 to 7.8 kB (5,093), a note of six legs of six rows about 12 kB (7.6), a note of two legs about 10 kB (7.2) | the note stays whole, a path a leg, no limit of legs; it fits (the rows and paths go as one push). A test of the worst case with its bytes; a twin of three legs from the same source if the script measures above 7 kB |
 | P7 (medium) | the model's `Reserve` copies, and with sixty-four places it is 8.7 kB: frames of many of them can overflow a test's stack | the type's change alone first, and the tests run; the stack set larger if it must be; an `Arc` inside and no copying is the fallback. Not fewer places in the model than the scripts take |
 | P8 | stage 1 is worth a commit of its own if the tests' change is spent there once | stage 1 brings the tests the form they keep: a reserve of given rows by a function, a row read by its market and not by its number, the points of a trace by functions |
 | P9 | the last point | folded into the row's answer: the last row of a trace names the key of nothing; a trace of no row shows the head alone. Rows are points 1 to 63, prices from 64 |
-| P10 | `408` is two things in the scripts (the four rows; the longest trace in `KpfTChange`) | the trace's length by its counts: 24 + 56 a price + 40 a row, each count 63 at the most (6,072 bytes the longest) |
-| P12 to P14 | the market of nothing; the opened tree's root; a rule made local; a called reserve | a key of the market of nothing is no row's; a test holds `KpfTShardOpen`'s constant to the model's opened root; `KpfTRowIn` compares the named key's market with the new futures row's; no row is put into a called reserve |
+| P10 | `408` is two things in the scripts (the four rows; the longest trace in `KpfStmtState`) | the trace's length by its counts: 24 + 56 a price + 40 a row, each count 63 at the most (6,072 bytes the longest) |
+| P12 to P14 | the market of nothing; the opened tree's root; a rule made local; a called reserve | a key of the market of nothing is no row's; a test holds `KpfResOpen`'s constant to the model's opened root; `KpfResPutRowOption` compares the named key's market with the new futures row's; no row is put into a called reserve |
 
 Stage 1's own five points for its review: the list's order is the plain markets'; the committee by the seed (a
 reserve made by hand with an id of chosen bytes fails a price's answer); "an entry no row is of is cited by
@@ -5573,18 +5573,18 @@ the scripts do not:
 
 - **The model's rows are the places.** `Reserve.rows` is the sixty-three places a row can stand at, a row of no
   market where none stands; the head leaf is at the last place (63), in the model and in the constant
-  `KpfTShardOpen` writes. The key after each row is not kept: it is the next key of the rows that stand, which
+  `KpfResOpen` writes. The key after each row is not kept: it is the next key of the rows that stand, which
   is what the scripts hold a tree to. A test's row `r` is the place `r`.
 - **The tests' worlds have their markets in the keys' order**, so that the rows a test puts at the places 0, 1,
   2 are the first, second and third rows of a trace.
 - **The tests' reserves are made with their rows put in** (the model's `of_rows`); a test that enters a leg into a
-  reserve of no row puts the row in first, by the model or by `KpfTRowIn`.
+  reserve of no row puts the row in first, by the model or by `KpfResPutRowOption`.
 - **A point is said by a function** (`trace_row_point`, `trace_price_point`): a price's points are from 64.
 
 In this order, the default workspace passing after each: (1) the tests say rows by `of_rows` and points by the
 functions, the worlds' markets in order: nothing changes in what is built; (2) the tree: the scripts that show
-rows, `KpfTRowIn` and `KpfTRowOut`, the model, the builders, the tool, in one commit, reviewed at the engine;
-(3) `KpfTLeftAll`'s worst case measured, and its twin of three legs if it must be (P6).
+rows, `KpfResPutRowOption` and `KpfResRemoveRowOption`, the model, the builders, the tool, in one commit, reviewed at the engine;
+(3) `KpfResApplyLeftMany`'s worst case measured, and its twin of three legs if it must be (P6).
 
 **Stage 2 as it was built, and reviewed at the engine (review T10): kept, and not the form of the futures rows (17.8e).** A reserve's state holds the root of its ledger's tree
 where it held the hash of four rows. A leaf is the hash, under a tag (20), of a row's 138 bytes: its key, its
@@ -5598,37 +5598,37 @@ one of 0 to 62; the ledger of no row has a root that is a constant (`ledger::OPE
   number is nothing written below zero: review T9's Q1 is closed here) and `out` (a row of no unit and nothing
   entered; a futures row only where the row after is another market's). No entry makes a row, and no close
   takes one out: a row of no unit stands.
-- `KpfTEnterS` and `KpfTLeft` are shown the one row (138 bytes) and the six hashes beside its place's way
-  (192), the place being the row the statement or the ledger note names; `KpfTLeftAll` 330 bytes a leg, each against
+- `KpfBackedOpenLeg` and `KpfResApplyLeft` are shown the one row (138 bytes) and the six hashes beside its place's way
+  (192), the place being the row the statement or the ledger note names; `KpfResApplyLeftMany` 330 bytes a leg, each against
   the ledger as the leg before left it. One function, `both`, gives the root with the row as it stands and
   the root with the row rewritten; the reserve is opened by the first and written with the second.
-- `KpfTLeftVoid` is shown the row of the named leg's key (the leg is gone where it is of another scale or limit
+- `KpfResVoidLeft` is shown the row of the named leg's key (the leg is gone where it is of another scale or limit
   or has fewer units), or the leaf before that key and the key it names: no row of the key.
-- `KpfTShardRow` is shown the leaf at the place the trace's row says and the leaf at the place of the row
+- `KpfResAnswerRow` is shown the leaf at the place the trace's row says and the leaf at the place of the row
   before it (the head's, before the first): the one before names this one's key, and the trace's last names
   none, so that a trace right at every row is the rows that stand, each once, in the keys' order. A row of no
   unit adds nothing and reads no price (P1); a point beyond the trace is of nothing. Rows are the points 1 to
   63, prices the points from 64.
-- `KpfTChange` holds a trace's two counts (63 at the most, written as numbers are) and its length to them, so
+- `KpfStmtState` holds a trace's two counts (63 at the most, written as numbers are) and its length to them, so
   that the answers read the counts and no end judges them: a trace whose counts are not its own is no statement
   (it was a statement answered wrong at its end).
-- `KpfTShardPrice`, `KpfTCallPay` and `KpfTLeft.rest` are shown the root (32 bytes) and read no row;
-  `KpfTCallPay` asks that the sum of the gross is nothing, not that four rows are empty.
-- The model: `Reserve.rows` are the sixty-three places; `standing`, `books`, `root`, `shown`, `row_in`,
-  `row_out`; a trace has as many rows as stand. A reserve is kept with its rows and their places. The tool:
+- `KpfResAnswerPrice`, `KpfResCallPay` and `KpfResApplyLeft.rest` are shown the root (32 bytes) and read no row;
+  `KpfResCallPay` asks that the sum of the gross is nothing, not that four rows are empty.
+- The model: `Reserve.rows` are the sixty-three places; `standing`, `books`, `root`, `shown`, `put_row_option`,
+  `remove_row_option`; a trace has as many rows as stand. A reserve is kept with its rows and their places. The tool:
   `shard-row-in`, `shard-row-out` (prices are still said for the first four places: a reserve whose rows stand
   beyond them is not withdrawn from or called by the tool).
 
 **What it weighs: more than was estimated.** The way to the root is twelve hashes written out in each script
 that rewrites a row (six levels, the root before and the root after), about 650 bytes, where review T8 reckoned
-some 150. Measured: `KpfTEnterS` 3,573 bytes (2,966), `KpfTLeft` 3,732 (2,914), `KpfTLeftVoid` 3,618 (2,093),
-`KpfTLeftAll` 10,042 (5,059), `KpfTChange` 1,851 (1,760), `KpfTCallPay` 2,401 (2,567); a ledger note of one leg
+some 150. Measured: `KpfBackedOpenLeg` 3,573 bytes (2,966), `KpfResApplyLeft` 3,732 (2,914), `KpfResVoidLeft` 3,618 (2,093),
+`KpfResApplyLeftMany` 10,042 (5,059), `KpfStmtState` 1,851 (1,760), `KpfResCallPay` 2,401 (2,567); a ledger note of one leg
 applied is a transaction of about 5,735 bytes (4,862: 18 % more), an entry stated about 6,160 (5,550: 11 %
 more; not yet measured as one number). A row shown with its path is 330 bytes where four rows were 420. A
 tree is the lighter form from about nine rows on (four rows shown whole were 420 bytes and no hash); the rows
-of options are dozens. **`KpfTLeftAll` at 10 kB is P6's case**: a ledger note of two legs pays it. Its twin of three
+of options are dozens. **`KpfResApplyLeftMany` at 10 kB is P6's case**: a ledger note of two legs pays it. Its twin of three
 legs, or another form of a ledger note of several legs, is the next piece (not built). And a script's stack has 244
-places, every name of a function set into an entry being one: `KpfTEnterS` has none to spare (the path's
+places, every name of a function set into an entry being one: `KpfBackedOpenLeg` has none to spare (the path's
 function has four names for it).
 
 **Review T10** (`docs/audit/REVIEW-T10-tree.md`; its tests `auditT10_tree.rs`, twenty, kept with the tree; of
@@ -5645,15 +5645,15 @@ another object: no row is put in or taken out between a statement and its answer
 
 | Finding | What it is | For the options' tree |
 |---|---|---|
-| U1 (low to medium) | a note of a leg whose key is a standing row's by its numbers and not by its bytes is spent by `KpfTLeftVoid` with no leaf: the row of the same numbers is neither below nor above the key (before the tree the lookup was by bytes, and the note was spent) | the second arm takes a leaf whose key is neither below nor above the leg's and is not its bytes |
+| U1 (low to medium) | a note of a leg whose key is a standing row's by its numbers and not by its bytes is spent by `KpfResVoidLeft` with no leaf: the row of the same numbers is neither below nor above the key (before the tree the lookup was by bytes, and the note was spent) | the second arm takes a leaf whose key is neither below nor above the leg's and is not its bytes |
 | U4 (low today) | `KpfTRows.put` holds "a market's futures row is its first" by the key the leaf before names alone: after a row of the market made by hand with a day below nothing it takes the futures row | a dated key's day, kind and strike are held above nothing and written as numbers are, in the script |
 | U5 (low to medium; the model) | `trace_wrong_point` names a rightly priced entry wrong where its market's row stands at no unit and no price is given for that place | the model judges an entry it has no price for by its order alone (done for the four rows: below) |
 | U3, U6 (low; the model) | `with_row_for` puts a row in with none of the checks; `Ledger::moved` writes nothing entered where the scripts keep it; a row with something entered and no unit is taken out by nothing; `standing` sorts twin keys by no order | with the day, which writes "entered" |
 | U7 (low to medium; the tool) | a reserve kept in the form of before the tree is not read back | a reserve is kept in one form a stage; an older one is read by its own reader |
-| U8 (by design) | `KpfTCallPay` reads the sum of the gross alone: every script that writes a row keeps the sum | said |
+| U8 (by design) | `KpfResCallPay` reads the sum of the gross alone: every script that writes a row keeps the sum | said |
 
 Measured: `KpfTRows` 6,086 bytes (review T8 reckoned 2.2 to 2.7 kB), a row put in 7,897 and taken out 7,992;
-`KpfTShardRow` 3,985; an entry stated 6,068 (5,550); a ledger note of one leg applied 5,591 (4,862), of two legs
+`KpfResAnswerRow` 3,985; an entry stated 6,068 (5,550); a ledger note of one leg applied 5,591 (4,862), of two legs
 12,357, of six 14,154; a trace's row answered 6,311 (three rows) to 8,767 (sixty-three); a price answered
 8,663. Kept, beside the repository's tree (`run/parked/tree-all-rows/`: the patch against commit `c0ef7bd`,
 `KpfTRows.sil`, the review's tests; the patches of the scripts `s351`, `s352`, `s353`, `s355`, `s365`).
@@ -5668,7 +5668,7 @@ a ledger of many rows needs, stands in the scripts every entry and every close p
 common path: an entry stated and a ledger note of one leg applied. In bytes of script, each number the measured
 difference of the piece when it was built (none measured with the piece taken out):
 
-| | `KpfTEnterS` | `KpfTLeft` | costs |
+| | `KpfBackedOpenLeg` | `KpfResApplyLeft` | costs |
 |---|---|---|---|
 | with the tree for every row (17.8d, stage 2) | 3,573 | 3,732 | |
 | a market's futures row one of four written whole; the tree for dated rows only | less 607 | less 818 | four futures markets a reserve (a row more written whole is 105 bytes in every transaction that shows the rows: eight would be 420 more) |
@@ -5677,13 +5677,13 @@ difference of the piece when it was built (none measured with the piece taken ou
 | | about 2,470 to 2,970 | about 2,500 | |
 
 **An operation a script (built).** A script is shown whole by a transaction that uses one entry of it, and
-`KpfTLeft` carried two operations: the applying of a ledger note of one leg, and the paying of an IOU.
-The second is a script of its own, `KpfTRest` (1,053 bytes), and `KpfTLeft` is 1,949 (2,914). **A ledger note of one
+`KpfResApplyLeft` carried two operations: the applying of a ledger note of one leg, and the paying of an IOU.
+The second is a script of its own, `KpfResPayIou` (1,053 bytes), and `KpfResApplyLeft` is 1,949 (2,914). **A ledger note of one
 leg applied is a transaction of 3,897 bytes (4,862): a fifth less**, with nothing of what is held changed (the
 same lines in two scripts; the default workspace 723 tests, none failed). It was not in the table above: it is
 more than any line of it. The other scripts that carry more than one operation are on no common path
-(`KpfTCTok` 3,492: an answer and a lapse; `KpfTPoint` 2,588: a dispute, a lapse, a dismissal; `KpfTCallPay`
-2,567: a claim and the call's end; `KpfTLiq`, the disputes, `KpfTExit`, `KpfTCancel`, `KpfTOwed`): each is
+(`KpfBackedAnswerTokenOut` 3,492: an answer and a lapse; `KpfStmtDisputePoint` 2,588: a dispute, a lapse, a dismissal; `KpfResCallPay`
+2,567: a claim and the call's end; `KpfTLiq`, the disputes, `KpfTExit`, `KpfTCancel`, `KpfBackedPayOwed`): each is
 taken apart when its path is looked at.
 
 **1. The tree is for the dated rows.** Stage 2 put every row in the tree, and only futures rows exist: every
@@ -5699,20 +5699,20 @@ tests) and comes back with the option rows, where the paper has to say anew: whe
 scale and limit come from (its market's futures row is not in the tree: shown among the four, which must then
 not be emptied while a dated row of the market stands), and how a trace goes over four rows and then a list.
 Lost with it for now, and closed otherwise: review T9's Q1 (two ids that are one market by their numbers) is
-closed in `KpfTEnterS`, which makes a row: a market of which a number is nothing written below zero makes none
-(built, with the model's `entered`: 49 bytes of `KpfTEnterS`, now 3,015, an entry stated 5,599; and review
+closed in `KpfBackedOpenLeg`, which makes a row: a market of which a number is nothing written below zero makes none
+(built, with the model's `entered`: 49 bytes of `KpfBackedOpenLeg`, now 3,015, an entry stated 5,599; and review
 T9's Q2: the model judges an entry no row is of by its order alone). The default workspace: 723 tests, none
 failed.
 
 **2. A called reserve's scripts (built).** A ledger note applied to a reserve that is not called pays or leaves an IOU;
 applied to a called reserve it is counted in one of two classes, with the young legs' dispute period, a call close's
-ledger note of another tag, and what was paid already. The second is rare and is 410 bytes of `KpfTLeft`, 783 of
-`KpfTLeftAll` and 229 of `KpfTMarkNote`, in every application. So: `KpfTLeft`, `KpfTLeftAll` and `KpfTMarkNote`
+ledger note of another tag, and what was paid already. The second is rare and is 410 bytes of `KpfResApplyLeft`, 783 of
+`KpfResApplyLeftMany` and 229 of `KpfResApplyMark`, in every application. So: `KpfResApplyLeft`, `KpfResApplyLeftMany` and `KpfResApplyMark`
 take a reserve that is not called (and a ledger note of a position's own: no call close's ledger note exists without a call), and
-their twins `KpfTLeftC`, `KpfTLeftAllC`, `KpfTMarkNoteC` take a called one; each holds its reserve to its state
+their twins `KpfResApplyLeftCalled`, `KpfResApplyLeftManyCalled`, `KpfResApplyMarkCalled` take a called one; each holds its reserve to its state
 (called, or not), so that no ledger note is applied by the wrong one. Nothing of what is held changes. Measured:
-`KpfTLeft` 1,674 bytes (1,949 after the paying of an IOU left it; 2,914 before), `KpfTLeftAll`
-4,369 (5,059), `KpfTMarkNote` 1,188 (1,419; and it is shown the ledger's hash, 32 bytes, where it was shown 68);
+`KpfResApplyLeft` 1,674 bytes (1,949 after the paying of an IOU left it; 2,914 before), `KpfResApplyLeftMany`
+4,369 (5,059), `KpfResApplyMark` 1,188 (1,419; and it is shown the ledger's hash, 32 bytes, where it was shown 68);
 the twins 1,953, 5,063 and 1,423. **A ledger note of one leg applied to a reserve that is not called is a transaction of
 3,622 bytes: it was 4,862 before this section, a quarter less.** To a called reserve, 3,993. The builders name a
 ledger note's script by its reserve's state (`left_script_on`, `mark_script_on`), and the tests of every review apply
@@ -5727,7 +5727,7 @@ for there, once, by whoever makes a library; it is nothing in a transaction that
 
 **3. The row's gate, where an entry is disputed: not decided.** The gate (17.8c) is about 500 bytes of every
 entry. Judged at the entry's end instead, the entry would say the four numbers it read (what the reserve holds
-and owes, the row's net and gross before it), `KpfTEnterS` would hold them to the reserve, and the end's answer
+and owes, the row's net and gross before it), `KpfBackedOpenLeg` would hold them to the reserve, and the end's answer
 would compute the requirement. But the gate is there so that an owner's leg that its reserve cannot carry is
 never in the ledger (review T3, L4: a call is due at once, and is stated at once); judged only where somebody
 disputes, the leg is in the ledger for a dispute period, and a call stated in that time reads it. That is a
@@ -5749,9 +5749,9 @@ here when it is found, with its number, and is not built:
 | What | What it would give | Why not now |
 |---|---|---|
 | the row's gate judged where an entry is disputed (3, above) | about 400 bytes of an entry | a game in time with a call: a model first |
-| a ledger note of two or three legs by a script of three (`KpfTLeftAll` unrolls six: 4,369 bytes for any ledger note of two to six) | about 1,600 bytes of a ledger note of two or three legs (reckoned) | a script more; a twin for a called reserve |
-| an operation a script, for the scripts that still carry more than one (`KpfTCTok`, `KpfTPoint`, `KpfTCallPay`, `KpfTOwed`, `KpfTLiq`, the disputes, `KpfTExit`, `KpfTCancel`) | what the other operations weigh, in each | none is on a common path |
-| `KpfTEnterS`'s stack (244 places, none to spare) | room for a line more in an entry | nothing needs it yet |
+| a ledger note of two or three legs by a script of three (`KpfResApplyLeftMany` unrolls six: 4,369 bytes for any ledger note of two to six) | about 1,600 bytes of a ledger note of two or three legs (reckoned) | a script more; a twin for a called reserve |
+| an operation a script, for the scripts that still carry more than one (`KpfBackedAnswerTokenOut`, `KpfStmtDisputePoint`, `KpfResCallPay`, `KpfBackedPayOwed`, `KpfTLiq`, the disputes, `KpfTExit`, `KpfTCancel`) | what the other operations weigh, in each | none is on a common path |
+| `KpfBackedOpenLeg`'s stack (244 places, none to spare) | room for a line more in an entry | nothing needs it yet |
 | the most legs a position has (six) | more legs a position | every script that goes over the legs is unrolled to the most: about 540 bytes a leg more (reckoned), in every transaction of several legs |
 | the rows a reserve writes whole (four) | more futures markets a reserve | 105 bytes a row in every entry and every ledger note applied |
 | **S1's rate** (17.8f): the upper rate on the gross at 3.13 % | a close never leaves a reserve below its lower level | **done in the last phase** (17.8f) |
@@ -5780,30 +5780,30 @@ the reserve is still below it once a side closes. What closes it is that a row s
 its sides alone is asked at the lower level: the upper rate on the gross is half of the lower rate on the net
 and the lower rate on the gross together, (4.5 % + 1.75 %) / 2 = 3.125 %. A requirement is a sum over legs, so
 a reserve that held its upper requirement is then at or above its lower level after any legs close, in any
-order (the model's 20,000). It is a number in two scripts (`KpfTEnterS`'s gate, `KpfTShardEnd`) and the model:
+order (the model's 20,000). It is a number in two scripts (`KpfBackedOpenLeg`'s gate, `KpfResAnswerWithdraw`) and the model:
 no byte. What it costs is what the reserve's holder holds before it withdraws or takes a leg: a ledger set off whole,
 6.26 % of one side where it is 4.50 % (39 % more); a one-sided ledger, 8.63 % where it is 7.75 % (11 % more).
 The level a call is due at does not move. (A form that asks the more of today's upper requirement and of the
 larger sides' lower levels leaves a one-sided ledger at 7.75 %, for some 70 bytes in each of the two scripts;
-`KpfTEnterS` has no place of its stack to spare for it.)
+`KpfBackedOpenLeg` has no place of its stack to spare for it.)
 
 **Decided in the last phase (30 November 2026; the founder's word was to go on to the goal without asking, and
 the number is the author's): 3.13 %.** A close that leaves a reserve below its lower level is a hole, and a
 rate that narrows it leaves it. The upper rate on the gross is the larger of the rate on the gross and a
 tolerance (what it was) and half of the rate on the gross and the lower rate on the net together
-(`reserve::gross_rate_up`; `KpfTShardEnd`, `KpfTEnterS`, `KpfTEnterSD`: three scripts, not two, the dated rows'
+(`reserve::gross_rate_up`; `KpfResAnswerWithdraw`, `KpfBackedOpenLeg`, `KpfBackedOpenLegOption`: three scripts, not two, the dated rows'
 gate with them). Where the maintenance rate is below three tolerances the first is the larger, and nothing is
 asked less than it was. It is a number: terms and a later library change it. What was first written, kept: the
 owner of the design agreed to "the rate" on my first number (2.75 %, a fifth more for a ledger set off), which
 does not close S1; the choice was 3.13 % (closed; 39 % and 11 % more), 2.75 % (narrowed: a call still due at
 once, with at the most 0.74 % less than the lower level), or nothing.
 
-**Read at the engine by a reviewer (T23; the three scripts, the model, `KpfTCStep1` of 15.22, 15.21's tests left
+**Read at the engine by a reviewer (T23; the three scripts, the model, `KpfResCallCloseOneLeg` of 15.22, 15.21's tests left
 undone, and every entry's first arguments): nothing High, nothing Medium.** The three scripts and the model are
 one function: 2,503,301 pairs of a maintenance rate and a tolerance against the rule in 128 bits, and the
 engine on 500 statements of an entry, a dated entry and a withdrawal's end at terms of every kind (a rate below a
 tolerance, below three, below nothing; none; too large for 64 bits, where the engine takes neither verdict).
-No other script counts a requirement at its upper level. `KpfTEnterS` runs at its deepest (four rows, a fee, a
+No other script counts a requirement at its upper level. `KpfBackedOpenLeg` runs at its deepest (four rows, a fee, a
 row opened). What was found, all low:
 
 | | What | What was done |
@@ -5836,13 +5836,13 @@ the reserve ends by it.**
 - **The object** (`KpfDay`): under the library's id, in the form the fee pool has (its `go` asks the id of its
   own input and that a script of the library names it), its state `blake2b(push8(22) + push(committee) +
   push(market) + push8(day) + push8(price) + push8(spread))`. No owner; it holds `DAY_MIN` (a note's least).
-- **`KpfTDay.write(u, n, rid, mkt, t0)`**, anyone: the twin of `KpfTNote.note`. Beside the committee's epoch
-  table spent by its attest for the market and the time `t0` (every line `KpfTNote` has of that: the table of
+- **`KpfPriceWriteExpiry.write(u, n, rid, mkt, t0)`**, anyone: the twin of `KpfPriceWrite.write`. Beside the committee's epoch
+  table spent by its attest for the market and the time `t0` (every line `KpfPriceWrite` has of that: the table of
   the time, the quorum, the time not ahead of the chain); the price is the attest's and above nothing, the
   spread the table's; output `n` is the object of that state, under the library's id, holding `DAY_MIN` or
   more; its copy goes on with the fee; one input and two outputs under the library's id. No citation: a price
   note's signatures are public and are used again while a table of the day's dispute period lives.
-- **`KpfTDay.copy(who, ageb, x, n)`**, anyone: the note at the place `who` names, of the state `x`, goes on
+- **`KpfPriceWriteExpiry.copy(who, ageb, x, n)`**, anyone: the note at the place `who` names, of the state `x`, goes on
   as it is (its script, the id, its value or more), and output `n` is a second note of the same script
   holding `DAY_MIN` or more. Two inputs and three outputs under the library's id.
 - **A reader** names the note at a place of `who`; holds its input to the library's id and to the script of
@@ -5865,12 +5865,12 @@ the reserve ends by it.**
   price after it.
 - **The reserve's price note of the day** (state `blake2b(push8(23) + push(sid) + push(market) + push8(day) +
   push8(price or nothing) + push8(1 where none))`) is written by that transaction and copied by anyone
-  (`KpfTDay.copy` takes either note). **It is all the end of a leg reads**: of its position's reserve, by
+  (`KpfPriceWriteExpiry.copy` takes either note). **It is all the end of a leg reads**: of its position's reserve, by
   equality of the market and the day, and nothing of a spread.
 - A withdrawal's and a call's trace count a dated row of an ended day at the leaf's price, answered by the leaf;
   where none is written yet the row is priced as a row of a day to come (the price now, stated and answered).
 
-**C. An ended leg leaves by one transaction of anyone's, always** (`KpfTDayLeg.end`; built with the position's
+**C. An ended leg leaves by one transaction of anyone's, always** (`KpfBackedExpireLeg.expire`; built with the position's
 side, 17.8's sixth step, and B).
 
 - The position, not under a statement (a statement holds the position's hash; an ended leg leaves in the time
@@ -5908,7 +5908,7 @@ gained nothing and gives up no band, and would be due for bands it never pays.) 
 thirty-four paths that left the reserve unpaid leave it paid; a position that took all a withdrawal gives is due at no
 price after a move of the lower rate.
 
-**What is built when.** A now: the note and `KpfTDay.write`. B with the dated rows; C with the position's side.
+**What is built when.** A now: the note and `KpfPriceWriteExpiry.write`. B with the dated rows; C with the position's side.
 What 17.5 said otherwise is replaced by this: the price "written once" is the reserve's leaf; a leg that gained
 leaves by the one transaction, credited; an ended leg is passed by no row (it has left); a citation answers no
 day.
@@ -5917,9 +5917,9 @@ day.
 no command for it yet: both with the first script that reads a day's price note).
 
 - **The note is no contract of its own**: it is the fee pool's script (`KpfFeePool`, 137 bytes) with the day's
-  state where the fee pool's is. `KpfTDay` holds its output to that script by what stands before and after the
-  state (as `KpfTNote` holds a price note's).
-- **`KpfTDay.write(u, n, rid, mkt, t0)`** is `KpfTNote.note` line for line, but for: the tag (22), no owner, the
+  state where the fee pool's is. `KpfPriceWriteExpiry` holds its output to that script by what stands before and after the
+  state (as `KpfPriceWrite` holds a price note's).
+- **`KpfPriceWriteExpiry.write(u, n, rid, mkt, t0)`** is `KpfPriceWrite.write` line for line, but for: the tag (22), no owner, the
   least (`DAY_MIN`, 0.2 KAS, where a price note holds 1), and **a price above nothing** (the committee's attest
   takes a price of nothing, and the price note's script writes it; shown). 761 bytes; its transaction 5,771
   (a price note's 5,769). The library has 76 scripts.
@@ -5928,7 +5928,7 @@ no command for it yet: both with the first script that reads a day's price note)
   of a price note write a day's price note (the table as it went on). **Two true price notes of one day** (the members
   signed one price; a second note is written a spread above it): review T11's D1, as the engine has it. A time
   no table covers has no attest.
-- **A sweep and a day's price note** (D5): `KpfTSweep` takes what a note holds above a copy's floor (it passes for a
+- **A sweep and a day's price note** (D5): `KpfFeeSweep` takes what a note holds above a copy's floor (it passes for a
   copy), and the note stays, of its state, at the floor; a note at its least is below the floor and nothing of
   it moves; a day's price note named where the sweep reads the fee pool is refused. So a reader asks the value the
   note had, never a least.
@@ -5949,14 +5949,14 @@ no command for it yet: both with the first script that reads a day's price note)
   the hash of a state): `blake2b(push8(16) + push(committee) + push(market) + push8(day) + push8(price) +
   push8(spread))`. A day is a time as a statement's time is. It holds a note's least, from whoever writes it,
   and has no owner: nobody takes it back.
-- **How it is written** (`KpfTDay.write`, anyone): beside a citation (a copy of `KpfTCite` spent by `cite`) of
+- **How it is written** (`KpfPriceWriteExpiry.write`, anyone): beside a citation (a copy of `KpfPriceCite` spent by `cite`) of
   that committee, that market and the time that is the day, whose price and spread it copies (the six pushes
-  at the head of the citing input, read as `KpfTShardPrice` reads them). So a day's price note says what the
+  at the head of the citing input, read as `KpfResAnswerPrice` reads them). So a day's price note says what the
   committee signed for that time and what a chain block took, and nothing else can be written into one.
 - **How it is read.** A transaction that needs the day's price spends the note as an input and writes it
   again as it is (its state, its value or more): its script holds the note to the hash of the committee, the
   market, the day and the price it is shown. A note read is one output, so one transaction of a block reads a
-  given note: **`KpfTDay.copy` (anyone) writes a second note of the same state** beside the first, and whoever
+  given note: **`KpfPriceWriteExpiry.copy` (anyone) writes a second note of the same state** beside the first, and whoever
   ends many legs of a day makes the copies it needs. (A citation is read by any number of transactions at
   once, but only while its block is within the finality depth, and it is 5.6 kB a transaction: the day's price note
   is what stays, and is 32 bytes of state.)
@@ -5978,7 +5978,7 @@ no command for it yet: both with the first script that reads a day's price note)
 - **It stays a leg until it leaves.** Nothing new is kept for "a gain that stays": the leg is in the position
   as it was, and every row that passes it counts it at its day's price (17.5: it adds what it gained or lost
   there and nothing to the two sums), the price answered by the day's price note.
-- **One transaction of anyone's, no statement** (`KpfTDayLeg.end`: the position, not under a statement; the
+- **One transaction of anyone's, no statement** (`KpfBackedExpireLeg.expire`: the position, not under a statement; the
   day's price note, which goes on; the leg named), for the two cases that need no other price:
   - *it lost* (what it is worth exercised at the day's price less the same at its entry, and for a held
     option its premium: together below nothing): the coins pay it, as far as they go, into a ledger note to the
@@ -6006,7 +6006,7 @@ a band sooner, and pays whole.
 
 **To be said by the review:** whether a day's price note that anyone copies and nobody takes back is the right form
 against one written into each reserve (the ledger would hold a day's price in its row: a leaf of 8 bytes more,
-written once by a transaction that spends the reserve); what `KpfTDay.write` must hold of the citation beside
+written once by a transaction that spends the reserve); what `KpfPriceWriteExpiry.write` must hold of the citation beside
 the three pushes (the committee's table of the time; the block's depth); whether "a leg is ended" by an input
 that landed at or after the day can be played by whoever chooses the inputs; the two cases of one
 transaction, and whether a leg that lost may leave while a statement stands on its position; the keeper's fee
@@ -6021,9 +6021,9 @@ it is written above.** It is rewritten before any script (not yet done):
 |---|---|---|
 | D1 (high) | **two notes of one day differ with no fault of the committee, and whoever sends picks.** The committee's attest takes its price from whoever builds the transaction (each member's signed price within the spread of it): at a spread of 0.25 % any price from 99.75 to 100.25 is a true note of one time. A user that holds a call in one position and wrote it in another of one reserve ends each by the note it likes: twice the spread of the notional a day, from the reserve. 17.5 took no band at the day because the price was "written once" | one price a reserve, a market and a day, **in the reserve's books** (a leaf put in once by a transaction that spends the reserve beside a day's note; the spread held once), and a note of the reserve's day that the ends of legs read |
 | D2 (high) | the fallback is not exclusive of a note: no script shows that no note is; after the fallback's time a leg is ended either way, by whoever gains | the same leaf says a price or "none", and the first written holds |
-| D3 (high; A cannot be built as written) | `KpfTDay.write` beside a citation cannot write an object: a citation's transaction has as many outputs under the library's id as inputs, and only `KpfTNote.note` writes one more | the day's note is written as a price's note is, beside the committee's attest (a twin of `KpfTNote.note`): no citation, nothing of a block's depth |
+| D3 (high; A cannot be built as written) | `KpfPriceWriteExpiry.write` beside a citation cannot write an object: a citation's transaction has as many outputs under the library's id as inputs, and only `KpfPriceWrite.write` writes one more | the day's note is written as a price's note is, beside the committee's attest (a twin of `KpfPriceWrite.write`): no citation, nothing of a block's depth |
 | D4 (medium) | the fallback pays the owner twice for a committee's silence (it does not pay holders in the money, and has the written options' premiums back); and a day's price is attested within one or two epochs or never (an epoch can be passed over) | at the fallback a written option's premium stays its user's; the fallback's time at least two epochs; a keeper's duty |
-| D5 (medium) | `KpfTSweep` takes a day's note down to a copy's floor | a least of its own; a reader asks the value it had, never a least |
+| D5 (medium) | `KpfFeeSweep` takes a day's note down to a copy's floor | a least of its own; a reader asks the value it had, never a least |
 | D6 (medium) | a leg that lost, ended first, leaves the position owing, and an owing position does nothing (16.19): its user cannot state the leaving of its ended gain | gains are set against what is owed; an owing position may leave an ended leg that gained |
 | D7 (medium) | "gained and others stay: by the user's statement" leaves dead legs and rows: an option written that ended worth nothing (the commonest end) needs a statement, and a dozen positions of dust hold every row of a tree | **every ended leg leaves by the one transaction, and what it gained less its premium is credited to the position** (16.18's number below nothing: counted, no coin, taken by a withdrawal under the same test); the row is free at once |
 | D8 (medium) | M1 | the test counts every band the step takes (the options' as well); the model first |
@@ -6099,8 +6099,8 @@ RL a split's) are 48 bytes a row in a statement of any other kind.
 
 1. **Futures and tokens, whole** (one commit: a withdrawal by R with a liquidation by the rate on W would liquidate a hedged
    position the moment its withdrawal is paid). The row and the head as above with the options' numbers at nothing;
-   `KpfTCRow`; the ends (`KpfTCEnd`, `KpfTCEnter`, `KpfTCSplit`, `KpfTCMark`, `KpfTCTok`); what reads a row by its
-   place (`KpfTStepPrice`); `backed.rs`, the builders, the tool. **What a futures position is asked changes**: a
+   `KpfBackedAnswerRow`; the ends (`KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerOpenLeg`, `KpfBackedAnswerSplit`, `KpfBackedAnswerMark`, `KpfBackedAnswerTokenOut`); what reads a row by its
+   place (`KpfStmtAnswerPrice`); `backed.rs`, the builders, the tool. **What a futures position is asked changes**: a
    long and a short of one market next to one another are asked nothing but what each lost alone; a position of
    one leg, or of legs of several markets, what it is asked today (to the rounding). The tests of amounts
    change with it, and say which.
@@ -6120,7 +6120,7 @@ that names a leg (the fee is of the leg's worth; a leg named again and again); t
 its user's statement, held to the level of an entry (a user that cannot close a losing leg: is that right, and
 what does it do then); a split's leg alone at RL; the rounding of L, U and of a leg's worth at them against
 today's rate on W, and that no position of one leg is asked less than today; the place of an entry and the two
-chains; what `KpfTStepPrice` answers for q (nothing: q is the stater's, held to a by the row); and what of the
+chains; what `KpfStmtAnswerPrice` answers for q (nothing: q is the stater's, held to a by the row); and what of the
 call's scripts reads a position's row.
 
 **Review T12** (`docs/audit/REVIEW-T12-account-side.md`; on paper, nothing run; it holds the row's and the
@@ -6131,7 +6131,7 @@ before any script:
 | Finding | What it is | Decided |
 |---|---|---|
 | E1 (high) | by "lacks less" alone a step names a leg that **gained**: its gain is paid out to the user's key (a note asks it of the reserve) while a leg that stays has lost more than the coins pay. A long that gained 3,000 beside a short that lost 8,000, coins 5,000: named, the long "lacks less" (11,000 to 9,000); 2,000 leave for the user, the fee is paid, and the short's loss is then short by 3,500. The model paid the gain into the coins and did not see it | **a leg that gained is named by a step only where no leg that stays has lost** (as built). "Lacks less" is asked of a leg that lost. Again with 17.8g's C (a gain credited) |
-| E2 (high) | an entry's place is not the rows' alone: `KpfTEnterS` writes the marked position's chain itself with the leg at its end, and `KpfTEnterOff` opens it to undo; a place before the end needs the legs after it shown there, or the old chain kept | **stage 1 keeps the leg that enters last**; the head of an entry has the place's 8 bytes, held to the count; the place is a commit of its own. (Until then a hedge nets where it is entered next after what it hedges) |
+| E2 (high) | an entry's place is not the rows' alone: `KpfBackedOpenLeg` writes the marked position's chain itself with the leg at its end, and `KpfBackedCancelLeg` opens it to undo; a place before the end needs the legs after it shown there, or the old chain kept | **stage 1 keeps the leg that enters last**; the head of an entry has the place's 8 bytes, held to the count; the place is a commit of its own. (Until then a hedge nets where it is entered next after what it hedges) |
 | E3 (medium) | "what is owed then" lets a step leave a position with no token owing: named, a short that lost 14,500 beside a long that gained 20,000, coins 1,000: the position owes 13,500, is not due, and takes nothing but a step | stage 1: **where the coins do not pay the leg named and no token is held, every leg leaves** (as built). What is owed beside options: with stage 2 |
 | E4 (medium) | the model is of one underlying, has no fee, nothing owed and no tokens, and pays a gain in | **the model first**: groups of several markets, the fee, what is owed, a gain paid out; E1's position as a test |
 | E5 (medium) | in a step of every leg a written option pays the larger of its premium and what it lost, a leg at a time: no sum of the row gives it | a number more now, **PO** (what the written options that leave pay, each the larger of the two): the row is **232 bytes** |
@@ -6139,7 +6139,7 @@ before any script:
 | E7 (medium, of use) | **a hedged pair after a move is safe and cannot be undone a leg at a time**: a withdrawal, either leg's leaving and a mark fail (what stays alone would be under); its exits are every leg leaving, which ends the legs of its other markets too, or coins added | not built and not kept room for (a leaving of a group needs a third chain and notes of the reserve's side). **Said to the owner of the design** |
 | E8 (medium) | the fee and the band are of the gross worth: a long of 100,000 and a short of 90,000 barely due leave whole, for a fee of 950 on a net of 10,000 | the fee no more than what the coins hold after the loss and what the legs that stay lost (review 47's rule, kept); its base with the rates, in the last phase |
 | E9 (low) | the row needs twice the tolerance for a band, and the upper rate less the lower is not that where the maintenance is below the tolerance | **the head says the rate, the tolerance and T**; each end holds them: the maintenance and the tolerance of the terms, the tolerance, twice the position's max delay and dispute period |
-| E10 to E12, E14 | a position is asked less than today by at most a sompi a leg; the opening of the leg before is asked, not judged (a false leg shown would make a right row wrong); `KpfTChange`, `KpfTEnterS` and `KpfTStepPrice` hold the shape of what is said; a mark reads the sums of all | while building |
+| E10 to E12, E14 | a position is asked less than today by at most a sompi a leg; the opening of the leg before is asked, not judged (a false leg shown would make a right row wrong); `KpfStmtState`, `KpfBackedOpenLeg` and `KpfStmtAnswerPrice` hold the shape of what is said; a mark reads the sums of all | while building |
 | E13 (stage 2) | a step with every held option on its line of nothing is safe for the reserve and takes a hedge apart (a put held against a long, named alone, "lacks less" so and 5,120 more by the lines that ask least) | a held option is named alone only where every leg that stays is a held option; the model first |
 
 **The model of stage 1** (E4; `tests/research_position_rows.rs`, four tests, no script): futures legs of three
@@ -6169,7 +6169,7 @@ the user's key.
   coins do not pay owed): unpaid on 162 positions. A position at the level of a withdrawal is due at no price.
 
 **Stage 1 as it is built** (the engine; not yet read by a reviewer). A reserve-backed position's statement says its
-head and rows of 232 bytes; `KpfTCRow` computes them (`backed_row.rs` is its model); the ends test by R; a liquidation is due
+head and rows of 232 bytes; `KpfBackedAnswerRow` computes them (`backed_row.rs` is its model); the ends test by R; a liquidation is due
 by one price a group. Every test of the workspace passes (740), the reviewers' randomized walks of the model
 against the engine among them, rewritten where the rule changed (below).
 
@@ -6177,13 +6177,13 @@ against the engine among them, rewritten where the rule changed (below).
 
   | Script | Bytes before | Now | What changed |
   |---|---|---|---|
-  | `KpfTCRow` | 2,547 | 4,193 | the leg before shown and held to the row before's chain; the two ends; a liquidation's price; the group closed; fourteen numbers more, compared as bytes |
-  | `KpfTCEnd` | 3,832 | 4,384 | the head held; R twice; a liquidation due by what it would leave; a leg that lost named, by what the position lacks |
-  | `KpfTCEnter` | 1,721 | 1,994 | the head and the place held; R |
-  | `KpfTCSplit` | 2,388 | 2,614 | the head; R of what stays; what the leg that moves can lose alone |
-  | `KpfTCMark` | 2,298 | 2,546 | the head; R |
-  | `KpfTCTok` | 3,492 | 3,757 | the head; R of what stays |
-  | `KpfTStepPrice`, `KpfTChange`, `KpfTEnterS` | | +16, +1, +2 | where the rows begin, and their length |
+  | `KpfBackedAnswerRow` | 2,547 | 4,193 | the leg before shown and held to the row before's chain; the two ends; a liquidation's price; the group closed; fourteen numbers more, compared as bytes |
+  | `KpfBackedAnswerWithdrawClose` | 3,832 | 4,384 | the head held; R twice; a liquidation due by what it would leave; a leg that lost named, by what the position lacks |
+  | `KpfBackedAnswerOpenLeg` | 1,721 | 1,994 | the head and the place held; R |
+  | `KpfBackedAnswerSplit` | 2,388 | 2,614 | the head; R of what stays; what the leg that moves can lose alone |
+  | `KpfBackedAnswerMark` | 2,298 | 2,546 | the head; R |
+  | `KpfBackedAnswerTokenOut` | 3,492 | 3,757 | the head; R of what stays |
+  | `KpfStmtAnswerPrice`, `KpfStmtState`, `KpfBackedOpenLeg` | | +16, +1, +2 | where the rows begin, and their length |
 
   No script met the stack's limit. The scripts that grew are answers of a dispute: none is spent where a
   statement is stated or applied.
@@ -6241,7 +6241,7 @@ nothing, no position stuck, none due after its own statement.
 | W8 (low) | review 47's walk of "good for" took the most by the rate on the worth, below what the rule gives on 1,335 positions of 5,000 | **closed**: it takes the most by R |
 
 **After review T13** (`s419_t13_fixes.py`; every test passes, 755; the reviewer's tests of W1, W2, W5, W6 and W9
-assert the findings closed). `KpfTCEnd` is 4,374 bytes, `KpfTCRow` 4,240. As a step now is: the leg named lost;
+assert the findings closed). `KpfBackedAnswerWithdrawClose` is 4,374 bytes, `KpfBackedAnswerRow` 4,240. As a step now is: the leg named lost;
 **a position that holds tokens is not taken whole**, so the leg leaves alone and the position owes what the coins
 do not pay; with no token held it leaves alone where the position lacks less without it (what it lacks after,
 counted before the fee) and the coins pay it, and else every leg leaves. W1's position, at the engine: the long
@@ -6266,7 +6266,7 @@ of a statement whose bond is under 0.4 KAS pays its sender nothing: the least bo
 **A liquidation by what is asked** (review T13, W3; `s432_step_net.py`; the model first:
 `research_position_rows.rs`, `a_liquidation_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_the_leg`).
 Whoever liquidates chooses the leg; so no choice may pay it more than the risk it takes away. Three changes, all in
-`KpfTCEnd` (4,471 bytes) and its model, no number more in a row:
+`KpfBackedAnswerWithdrawClose` (4,471 bytes) and its model, no number more in a row:
 
 - **The fee and the band of every leg closing are of what is asked**: R of all the legs (the net, the last
   group closed) by the fee's rate over the rate, rounded down; and by twice the tolerance over the rate, rounded
@@ -6385,7 +6385,7 @@ premium of a written option in a split (the owner's coins move to another positi
 first and premiums after, and where a leg closes alone; the band of a held option that closes alone against
 17.5's (the entry's part); whether the fee on R and the premiums pays whoever liquidates a position of held options
 too little or too much; what E13's rule does to a put held against a long (the long named first); and the
-cost: 256 bytes a row (24 more than is built), and what `KpfTCRow` weighs with two kinds of leg more.
+cost: 256 bytes a row (24 more than is built), and what `KpfBackedAnswerRow` weighs with two kinds of leg more.
 
 **Review T14** (`docs/audit/REVIEW-T14-option-leg.md`; on paper, nothing run; it holds the leg's bytes, the row
 at 256 bytes with its places, each number's rule for an option leg, each end as a line, and thirteen tests of
@@ -6443,7 +6443,7 @@ code from", with these words for it). The first writing above stands but for:
 
 **The order.** (1) The model: the review's tests 1 to 8 and 12 (the row's sums of the four ways against a
 direct count; a liquidation's payments against `liquidated_owing`; the band at the tolerance; O3's position; the walk
-with premiums and the fee). (2) `backed_row.rs` and `KpfTCRow` at 256 bytes, futures and tokens as they are (every
+with premiums and the fee). (2) `backed_row.rs` and `KpfBackedAnswerRow` at 256 bytes, futures and tokens as they are (every
 test of today passing, the band of every leg read from the row). (3) The option leg in the row, and the ends
 with premiums; positions with option legs made in the tests as objects. (4) The engine's review.
 
@@ -6453,12 +6453,12 @@ of the second writing:
 - **The row at 256 bytes** (`s446_row_256.py`), futures and tokens as they were: the band of all the legs is each
   leg's entry's part and what the closed groups lose by a move of the tolerance; the open group's two sums at
   the tolerance; NS. The ends read the band of every leg, and of a leg alone, from the row.
-- **The option leg in the row** (`backed_row.rs` `option_of`, `crow_after`; `KpfTCRow`, `s454_row_option_sil.py`): the
+- **The option leg in the row** (`backed_row.rs` `option_of`, `crow_after`; `KpfBackedAnswerRow`, `s454_row_option_sil.py`): the
   four ways, the two sums exact or along a line, within T of the day no more than nothing, the entry's part,
   the band's ends, the premiums. A statement's row is of its time and of the leg's place (the head's bit).
   Wrong before anything: a strike out of range, a premium below nothing, an ended leg, a close or a mark
   that names it, the leg an entry says, a head whose lines are below nothing.
-- **The ends** (`backed.rs` `c_end_as`; `KpfTCEnd` and the four others, `s457_ends_premium_sil.py`): the premiums
+- **The ends** (`backed.rs` `c_end_as`; `KpfBackedAnswerWithdrawClose` and the four others, `s457_ends_premium_sil.py`): the premiums
   beside what is asked; a liquidation due below the premiums; the leg named in the order loss, premium, fee; the fee
   of an option named alone; E13 and O3 as decided.
 - **Two things the list did not have, found while building.** (1) An end is not shown the leg named, and a
@@ -6468,15 +6468,15 @@ of the second writing:
   written with one leg closing; the premium of the others was then paid by nobody. Of the leg named alone the
   end has what it pays from the row (its premium is PA less PS; a holder's whole, a writer's less what it
   lost). Found at the engine by O3's position: the reserve had 3.95 of its 10.
-- **How a statement is stated** (`c_state`): at its time; with the lines of its held options that ask its user
+- **How a statement is stated** (`backed_state`): at its time; with the lines of its held options that ask its user
   least (`c_head_least`, every choice tried: sixty-four at the most); a liquidation's fee is the rule's
   (`c_end_as`, not strict, then strict).
 
 | Script | Bytes before the option leg | Now |
 |---|---|---|
-| `KpfTCRow` | 4,873 (232 bytes a row: 4,241) | 7,508 |
-| `KpfTCEnd` | 4,488 | 5,459 |
-| `KpfTCEnter`, `KpfTCSplit`, `KpfTCMark`, `KpfTCTok` | 1,993, 2,613, 2,497, 3,756 | 2,003, 2,643, 2,507, 3,767 |
+| `KpfBackedAnswerRow` | 4,873 (232 bytes a row: 4,241) | 7,508 |
+| `KpfBackedAnswerWithdrawClose` | 4,488 | 5,459 |
+| `KpfBackedAnswerOpenLeg`, `KpfBackedAnswerSplit`, `KpfBackedAnswerMark`, `KpfBackedAnswerTokenOut` | 1,993, 2,613, 2,497, 3,756 | 2,003, 2,643, 2,507, 3,767 |
 
 A held call's row answered: 9,189 bytes; an end answered beside it: 7,043; a withdrawal stated beside a held call
 3,423 (a leg). For the last phase: the answer of a row in two scripts, by the kind of its leg (a futures leg's
@@ -6511,15 +6511,15 @@ which no test of mine had tried.
 | Y1 (high) | A take tested the coins and what the tokens count against what is asked and the premiums: tokens stood for premiums. A step pays a premium from coins alone and the rest was not owed. A written call's 2 KAS of the owner's premium beside a quarter of a token: taken out, the call then liquidated out with the token stated the tolerance low; the reserve paid nothing and owed nothing | **Tokens stand for no premium.** Every end that counts what the token legs count (a withdrawal, a leg leaving, a split, a mark, tokens leaving, an entry) holds the premiums to the coins alone as well. **Beside tokens a premium the coins do not pay is owed** (16.18), as a loss is |
 | Y2 (high) | A held option named beside a leg that is not one takes every leg (E13); a position that holds tokens is not taken whole (W1); the other leg is not named while a leg that stays has lost (O2). A put held in the money that lost, a hundredth of a long, a hundredth of a token: no step was right, the legs 99.985 down on coins of 57. W1 again | **Beside tokens a held option named leaves alone**, owing what the coins do not pay of its loss and its premium. E13 stands where no token is held |
 | Y3 (medium) | O3 guards the premiums that stay. An option leaving alone paid of its own premium what the coins held, the rest not owed, while the legs that stay kept what they gained: whoever states the step chose 2 KAS of the reserve's | **An option leaves alone only where the coins pay all of its premium that is not set against what it gained**; else every leg (where what all gained beyond the band is set against the premiums first). Beside tokens it leaves alone and the rest is owed |
-| Y4 (low) | On legs that fail the size's rule the script counts worths the option's rule never reads, and gives no verdict where the model gives one. Nothing bounded a premium | A premium a unit is within the market's limit (`c_check`, the row's model and `KpfTCRow`: wrong before anything). The rest stands: no account of the form has such a leg, and the test shows it as it is |
+| Y4 (low) | On legs that fail the size's rule the script counts worths the option's rule never reads, and gives no verdict where the model gives one. Nothing bounded a premium | A premium a unit is within the market's limit (`c_check`, the row's model and `KpfBackedAnswerRow`: wrong before anything). The rest stands: no account of the form has such a leg, and the test shows it as it is |
 | Y5 (low; a token leg) | A token leg named by kinds 14 and 15 with a discount out of range: right by the model, wrong at the engine | The model holds a token leg to its discount where it is named as where it stays |
-| Y6 (low; the model's `c_state`, no script) | A step's prices read an option as a short futures leg and tried the two ends only (1,920 of 5,783 right steps not stated); the lines were chosen by a withdrawal's test whatever the kind; a leaving, a split and a step that name a token leg were stated, with a wrong row | `c_step_prices_at`: of the ends, the price and every strike between with a sompi either side, the one at which the group gains least by the row's own sum. `c_head_for`: the lines that ask least of what the statement's own end tests. No statement names a leg of the other sort |
+| Y6 (low; the model's `backed_state`, no script) | A step's prices read an option as a short futures leg and tried the two ends only (1,920 of 5,783 right steps not stated); the lines were chosen by a withdrawal's test whatever the kind; a leaving, a split and a step that name a token leg were stated, with a wrong row | `c_step_prices_at`: of the ends, the price and every strike between with a sompi either side, the one at which the group gains least by the row's own sum. `c_head_for`: the lines that ask least of what the statement's own end tests. No statement names a leg of the other sort |
 
 | Script | Before | Now |
 |---|---|---|
-| `KpfTCEnd` | 5,459 | 5,871 |
-| `KpfTCRow` | 7,508 | 7,520 |
-| `KpfTCEnter`, `KpfTCSplit`, `KpfTCMark`, `KpfTCTok` | 2,003, 2,643, 2,507, 3,767 | 2,069, 2,716, 2,573, 3,847 |
+| `KpfBackedAnswerWithdrawClose` | 5,459 | 5,871 |
+| `KpfBackedAnswerRow` | 7,508 | 7,520 |
+| `KpfBackedAnswerOpenLeg`, `KpfBackedAnswerSplit`, `KpfBackedAnswerMark`, `KpfBackedAnswerTokenOut` | 2,003, 2,643, 2,507, 3,767 | 2,069, 2,716, 2,573, 3,847 |
 
 The review's seven tests of the findings hold the closed rule now (Y4's as it stands), and its own writing of
 the step's rule was changed by the three lines of Y2 and Y3. Its walks after the fixes: with no token leg, 12,000 positions (9,939 with options), 6,524 steps of a leg or of every leg: stuck 0, a loss unpaid 0, a premium short 0, due after its user's own statement 0, right steps the model does not state 0 of 11,223. With a
@@ -6529,7 +6529,7 @@ token leg in every position: 6,000 positions, 1,944 steps of a leg: stuck 0 (bef
 once, with no price moved, the block its option comes within T of its day**; the reserve is unpaid nothing; in the
 walk 95 such steps cost their users 100 KAS of fees. The tool must say the day a hedge stops counting.
 
-**For the seventh step, from the review**: `KpfTCStep` (a call's step) asks a leg's way to be 1 or 2, so a position
+**For the seventh step, from the review**: `KpfResCallClose` (a call's step) asks a leg's way to be 1 or 2, so a position
 with an option leg takes no step under a call: not live while no option enters, and decided with the entry. Not
 reached: prices stated the tolerance off with options (W4), a hand-over or a join of a position with option
 legs, the end of a sale (15) at the engine, block weights, and O9, which stands as review T14 left it.
@@ -6539,10 +6539,10 @@ legs, the end of a sale (15) at the engine, block weights, and O9, which stands 
 **State, 2 December 2026** (this heading's words are of its day): built (T19). (`THREAT_MODEL-WHOLE.md` 5.4)
 
 **Where it starts.** A position knows an option leg whole (17.8i, reviews T14 and T15): its row, the ends, a
-liquidation. Nothing lets one in: `KpfTCRow` says the leg an entry says is wrong where it is an option; the reserve's
-ledger takes futures legs only (`Reserve::book_of`); `KpfTCStep` takes the ways 1 and 2. The reserve's ledger is four
+liquidation. Nothing lets one in: `KpfBackedAnswerRow` says the leg an entry says is wrong where it is an option; the reserve's
+ledger takes futures legs only (`Reserve::book_of`); `KpfResCallClose` takes the ways 1 and 2. The reserve's ledger is four
 futures rows written whole; the tree, its two scripts and the answer of a trace's row by paths are built,
-reviewed (T10) and parked (`run/parked/tree-all-rows/`). The committee's price note of a day is built (`KpfTDay`).
+reviewed (T10) and parked (`run/parked/tree-all-rows/`). The committee's price note of a day is built (`KpfPriceWriteExpiry`).
 What 17.6, 17.7 and 17.8g say stands; this section says what they left open (17.8e: where a dated row's scale
 and limit come from, how a trace goes over four rows and then a list; 17.8g: B and C as transactions; reviews
 T14 and T15: O9, a call close), and the order it is built in. Each numbered point is decided here unless it
@@ -6569,7 +6569,7 @@ what its legs were entered at, the hash of the key after. "Of": 1 calls, 2 puts,
 whether a row of that day still stands. A day's leaf holds the price where a row holds what was entered, and 1
 for "none" where a row holds its net; its gross is nothing.
 
-**4. A row put in and taken out** (`KpfTRowIn`, `KpfTRowOut`; the parked scripts, with the four rows shown).
+**4. A row put in and taken out** (`KpfResPutRowOption`, `KpfResRemoveRowOption`; the parked scripts, with the four rows shown).
 - In: the owner signs; the reserve not called; the key well made (a strike within the limit, a day more than T
   after the time the transaction says, which is not ahead of the chain; "of" 1 or 2); the leaf before below it
   and naming a key above it or nothing; an empty place; the market's futures row as point 2 says.
@@ -6620,10 +6620,10 @@ at least what this row alone is asked with the leg, at the leg's entry, at the u
 no more with the leg than without it. A row alone, where the clearing side holds, is asked the rate on the
 gross only.
 
-**8. An option enters** (kind 10, as a futures leg; `KpfTCEnter` is built for it).
-- `KpfTCRow`: the leg an entry says may be an option where: its time is the statement's; its day is more than T
+**8. An option enters** (kind 10, as a futures leg; `KpfBackedAnswerOpenLeg` is built for it).
+- `KpfBackedAnswerRow`: the leg an entry says may be an option where: its time is the statement's; its day is more than T
   after it; its strike and premium are within the limit. Its row is an option leg's that stays.
-- `KpfTEnterSD`, the twin of `KpfTEnterS` for a leg with a day: the dated row and its path where the twin reads
+- `KpfBackedOpenLegOption`, the twin of `KpfBackedOpenLeg` for a leg with a day: the dated row and its path where the twin reads
   one of four; the row is there (4); the leg's scale and limit are the row's; the gate (7); the root rewritten.
 - **The premium of an option the user writes** is put into the position in the transaction that states the
   entry (the entry's "add", which the position's gate then holds: the coins hold every premium, T15's Y1). An
@@ -6635,20 +6635,20 @@ gross only.
 **9. An option closes before its day** in a liquidation, or with its position under a call; never by its user's
 statement (17.4). The ledger note to the reserve says the leg whole (as today: its chain) and what is asked or paid; a
 premium paid is coins in the ledger note, and is no row's number.
-- `KpfTLeftD` (a ledger note of one leg with a day; a reserve not called), its twin for a called reserve, and
-  `KpfTLeftVoidD`: the dated row by its path; the row and the reserve's number lose what the leg was entered at.
-- A ledger note of several legs of which some have a day (`KpfTLeftAllD` and its twin): a futures leg by its place
+- `KpfResApplyLeftOption` (a ledger note of one leg with a day; a reserve not called), its twin for a called reserve, and
+  `KpfResVoidLeftOption`: the dated row by its path; the row and the reserve's number lose what the leg was entered at.
+- A ledger note of several legs of which some have a day (`KpfResApplyLeftManyOption` and its twin): a futures leg by its place
   among the four, a dated leg by its row and path against the root as the legs before left it.
-- Open: whether `KpfTLeftAllD` is one script or the ledger note of a position that holds option legs is written a leg
-  a ledger note (what `KpfTCEnd` writes changes then: a liquidation of every leg writes up to six ledger notes).
+- Open: whether `KpfResApplyLeftManyOption` is one script or the ledger note of a position that holds option legs is written a leg
+  a ledger note (what `KpfBackedAnswerWithdrawClose` writes changes then: a liquidation of every leg writes up to six ledger notes).
 
 **10. The day** (17.8g, B and C, as transactions).
-- **`KpfTDayIn.price`**, anyone: the reserve, beside the committee's price note of the market and the day (read as
+- **`KpfResWriteExpiry.price`**, anyone: the reserve, beside the committee's price note of the market and the day (read as
   17.8g, A says: four times its spread within the tolerance); no leaf of that key stands (the leaf before); the
   leaf is written with the lower of the price and the market's limit; the count of the market's futures row
-  rises. **`KpfTDayIn.none`**: the same with no price note, shown an input that landed at or after the day and the
+  rises. **`KpfResWriteExpiry.fallback`**: the same with no price note, shown an input that landed at or after the day and the
   fallback's time. Either writes **the reserve's price note of the day** (tag 23), which `KpfTDayCopy` copies.
-- **`KpfTDayLeg.end`**, anyone: the position, not under a statement; the reserve's price note of the leg's market and
+- **`KpfBackedExpireLeg.expire`**, anyone: the position, not under a statement; the reserve's price note of the leg's market and
   day; the leg named, its day at or before the price note's. What it gained is what it is worth exercised at the
   day's price less the same at its entry, less the entry's part of its band, and for a held option less its
   premium. Below nothing: the coins pay it into a ledger note to the reserve, and what they do not pay is added to what
@@ -6662,23 +6662,23 @@ premium paid is coins in the ledger note, and is no row's number.
   form a mark's ledger note has, of no leg), and the number rises. A close of every leg asks what is left of it in
   its ledger note. Nothing touches the reserve and a position at once (14).
 - **O9, decided: in a liquidation an ended leg is passed by a row that adds its premium and nothing else, and is named
-  by no liquidation** (it leaves by `KpfTDayLeg.end`). **A position that holds an ended leg is not taken whole**, as
+  by no liquidation** (it leaves by `KpfBackedExpireLeg.expire`). **A position that holds an ended leg is not taken whole**, as
   one that holds tokens: the leg named closes alone, owing what the coins do not pay. In every other kind an
   ended leg's row is wrong, as built: its user ends it first. So a due position is liquidated while no price of a
   day is written; what an ended leg lost waits for the price or the fallback.
 
 **11. Under a call** (17.3, 17.9).
-- `KpfTCStep` takes an option leg of a day after the call's time at the call's price for its market: what it
+- `KpfResCallClose` takes an option leg of a day after the call's time at the call's price for its market: what it
   gained or lost exercised from its entry, as a futures leg; no premium moves; a leg younger than T asks
   nothing (17.9).
-- A position with a leg whose day is at or before the call's time is ended first (`KpfTDayLeg.end`, whose ledger note
+- A position with a leg whose day is at or before the call's time is ended first (`KpfBackedExpireLeg.expire`, whose ledger note
   is a claim of the first class where it asks): the call close refuses it. **Said as it is:** no claim is paid
   while a row has a unit, so one such leg holds every claim until the day's price is written or the fallback's
   time has passed.
 - A row of gross nothing is counted in no call.
 
 **12. What moves an option without a price** (a hand-over, a merge, a split by the two signatures): the leg's
-bytes go as a futures leg's; the premium is in the coins. To be read in `KpfTPass`, `KpfTJoinC` and `KpfTLegOut`
+bytes go as a futures leg's; the premium is in the coins. To be read in `KpfBackedHandOver`, `KpfBackedMerge` and `KpfTLegOut`
 that none of them reads a leg's way as 1 or 2 only, and that a merge keeps legs of one market next to one
 another or the position is asked more (17.4).
 
@@ -6687,10 +6687,10 @@ another or the position is asked more (17.4).
 | | What | Scripts |
 |---|---|---|
 | 0 | **The model first** (no script): a reserve's ledger of futures and dated rows, the requirement by rows against what the legs under them can lose (the rows never ask less), a withdrawal and a call by one price a market, ended rows, a credit in a position through its day; with the walk of 17.8, 1 by rows | none |
-| A | The ledger's hash with a root; the tree back for dated rows; a row put in and out; a trace's row for a dated row; the two sums in a withdrawal and a call (futures amounts move by the rounding) | `KpfTRowIn`, `KpfTRowOut`, `KpfTShardRow` (and a twin for a dated row), `KpfTShardEnd`, `KpfTCallEnd`, `KpfTShardPrice`, every script that shows the rows (33 bytes) |
-| B | An option enters and closes in a liquidation | `KpfTCRow`, `KpfTEnterSD`, `KpfTLeftD` and twins, `KpfTLeftAllD` |
-| C | A call with option legs | `KpfTCStep`, the twins for a called reserve |
-| D | The day: its leaf, the reserve's price note, an ended leg, a credit, O9 | `KpfTDayIn`, `KpfTDayCopy`, `KpfTDayLeg`, `KpfTShardRowE`, `KpfTCRow`, `KpfTCEnd` and the other ends (what is owed below nothing) |
+| A | The ledger's hash with a root; the tree back for dated rows; a row put in and out; a trace's row for a dated row; the two sums in a withdrawal and a call (futures amounts move by the rounding) | `KpfResPutRowOption`, `KpfResRemoveRowOption`, `KpfResAnswerRow` (and a twin for a dated row), `KpfResAnswerWithdraw`, `KpfResAnswerCall`, `KpfResAnswerPrice`, every script that shows the rows (33 bytes) |
+| B | An option enters and closes in a liquidation | `KpfBackedAnswerRow`, `KpfBackedOpenLegOption`, `KpfResApplyLeftOption` and twins, `KpfResApplyLeftManyOption` |
+| C | A call with option legs | `KpfResCallClose`, the twins for a called reserve |
+| D | The day: its leaf, the reserve's price note, an ended leg, a credit, O9 | `KpfResWriteExpiry`, `KpfTDayCopy`, `KpfBackedExpireLeg`, `KpfTShardRowE`, `KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose` and the other ends (what is owed below nothing) |
 | E | The tool: a series listed, an option entered, liquidated, ended; then testnet | none |
 
 About fourteen scripts more: the library's genesis is then of ninety copies (17.8e's last line: with the
@@ -6748,19 +6748,19 @@ credit**: an ended leg is a leg, at its day's price.
 | Finding | What | Decided |
 |---|---|---|
 | Z1 (high) | A credit was in no number of the reserve: the owner ends a user's option in the money, the row is empty, the equity is whole again, and the owner withdraws what the reserve owes | **No credit.** An ended leg stays a leg of its position and a unit of its row until it leaves as a leg does (10, below): the row carries what the reserve owes |
-| Z2 (high) | The day's leaf needed an empty place: a full tree takes neither a price nor "none", for good; the owner keeps the tree full and writes "none" at the fallback's time; anyone writes leaves of days no row is of | **The day's leaf is put in with the first row of its market and day**, saying "not written"; `KpfTDayIn` rewrites it; it leaves with the last row of its day |
-| Z3 (high) | `KpfTCallPay` holds the four rows to four empty rows: a futures row with a count holds every claim | `KpfTCallPay` reads the sum of the gross; anyone takes a row of no unit out of a called reserve |
+| Z2 (high) | The day's leaf needed an empty place: a full tree takes neither a price nor "none", for good; the owner keeps the tree full and writes "none" at the fallback's time; anyone writes leaves of days no row is of | **The day's leaf is put in with the first row of its market and day**, saying "not written"; `KpfResWriteExpiry` rewrites it; it leaves with the last row of its day |
+| Z3 (high) | `KpfResCallPay` holds the four rows to four empty rows: a futures row with a count holds every claim | `KpfResCallPay` reads the sum of the gross; anyone takes a row of no unit out of a called reserve |
 | Z4 (high) | From a day to its leaf a call counted an ended row at its entry: a whole reserve is called, a broken one is not | **The leaf decides**: not written, the row is counted as a row of a day to come, at the market's price; a price, at it; "none", at its entry |
 | Z5 (high) | The trace's end reads no row and could not hold a count of futures rows; nothing opened the head's leaf; a futures row of no unit; what a market's first dated row is checked against | With no rows counted together the four futures rows are traced as today and the dated rows after them as the parked tree's (6, below) |
-| Z6 | `KpfTEnterS` writes nothing into a futures row's ninth field; the four scripts of a leaving write the empty head and keep the field; nothing writes the empty row when the count falls | each said in 2, below |
+| Z6 | `KpfBackedOpenLeg` writes nothing into a futures row's ninth field; the four scripts of a leaving write the empty head and keep the field; nothing writes the empty row when the count falls | each said in 2, below |
 | Z7, Z8 | A number below nothing in eleven scripts; a credit under a call | gone with the credit |
-| Z9 | An entry that ends unapplied leaves what was added in the position, and whoever holds a signed entry sends it late: a written option's premium is the user's for nothing | **An entry of an option the user writes adds its premium exactly; the mark of the position says the amount and a key; `KpfTEnterOff` pays that key** |
+| Z9 | An entry that ends unapplied leaves what was added in the position, and whoever holds a signed entry sends it late: a written option's premium is the user's for nothing | **An entry of an option the user writes adds its premium exactly; the mark of the position says the amount and a key; `KpfBackedCancelLeg` pays that key** |
 | Z10 | "Within the lower rate" made a call easier than today | gone: a call is as built, a row at a time |
 | Z11 | "A row alone where the clearing side holds is asked the rate on the gross only" let the owner in at a third of the gate | the gate is what the row is asked (6), with the leg |
 | Z12 | O9 as decided: from the day to its end an ended leg's loss is counted nowhere, and an ended leg of one unit shelters a position | once the leaf is written an ended leg is counted and liquidated as any leg; the rule of O9 is of the time before the leaf only (10) |
 | Z13 | A script cannot hold "a day more than T after now" | no row is listed for a day whose leaf is written; an entry's own rule holds the rest |
 | Z14 | The order left scripts out | the table below |
-| Z15 to Z17 | A note of several legs with paths is needed under a call anyway; `KpfTDayIn` on a called reserve; a join with an ended leg | one source, two twins; a called reserve takes a day's price; a join carries legs as they are |
+| Z15 to Z17 | A note of several legs with paths is needed under a call anyway; `KpfResWriteExpiry` on a called reserve; a join with an ended leg | one source, two twins; a called reserve takes a day's price; a join carries legs as they are |
 
 **The second writing of 17.8j** (what is built from; where it does not speak the first writing stands).
 
@@ -6768,18 +6768,18 @@ credit**: an ended leg is a leg, at its day's price.
 dated rows' tree, the hash of the claims' numbers. As written.
 
 **2. A market's futures row is its head.** Its ninth field counts the market's leaves in the tree (its dated
-rows and its days' leaves). `KpfTEnterS` keeps the field. `KpfTLeft`, `KpfTLeftAll` and their twins write the
-empty row only where the count is nothing, and else keep the head with no unit. `KpfTRowIn` gives an empty
+rows and its days' leaves). `KpfBackedOpenLeg` keeps the field. `KpfResApplyLeft`, `KpfResApplyLeftMany` and their twins write the
+empty row only where the count is nothing, and else keep the head with no unit. `KpfResPutRowOption` gives an empty
 place to a market that has none (a market that is one: review T9, Q1), with the scale and the limit it says,
-and raises the count; `KpfTRowOut` lowers it and writes the empty row where it is nothing and the row has no
+and raises the count; `KpfResRemoveRowOption` lowers it and writes the empty row where it is nothing and the row has no
 unit. The model: `entered`, `left_class`, `row_for`.
 
 **3. The tree's leaves.** A dated row as written. **A day's leaf** (of 3, the last key of its market and
 day) says: not written; a price; or "none".
 
-**4. In and out.** `KpfTRowIn` (the owner; the reserve not called): the key well made; the leaf before; an empty
+**4. In and out.** `KpfResPutRowOption` (the owner; the reserve not called): the key well made; the leaf before; an empty
 place; the head (2); **and the day's leaf of the row's market and day: put in "not written" where none stands
-(a second empty place), shown and held "not written" where one does.** `KpfTRowOut`: a row of no unit and
+(a second empty place), shown and held "not written" where one does.** `KpfResRemoveRowOption`: a row of no unit and
 nothing entered, by the owner, by anyone once its day's leaf is written, by anyone where the reserve is called;
 the day's leaf by anyone where the leaf before it is not of its market and day.
 
@@ -6798,14 +6798,14 @@ script of a futures reserve's withdrawal or call changes but by the 33 bytes of 
 - **A dated row of an ended day** is counted by its day's leaf (Z4): not written, as a row of a day to come;
   a price, what its net is worth exercised there and nothing asked; "none", what its legs were entered at. **A
   withdrawal is wrong while a row of an ended day has a unit and its leaf is not written.**
-- **The trace**: the four futures rows as today (40 bytes a row, `KpfTShardRow` as it is), then a row a dated
+- **The trace**: the four futures rows as today (40 bytes a row, `KpfResAnswerRow` as it is), then a row a dated
   row in the tree's order, 80 bytes: the leaf's place, the place of its market's price, today's three sums,
   what the dated rows are asked, the hash of the key the leaf names. The answer of the first dated row opens
   the head's leaf and holds the row's key to what it names; of a later one, to the hash the row before
   carries; the point after the last row is answered by the last hash being the key of nothing (after the four
   rows: by the head's leaf naming none). A place is within 0 to 62 (P3). A day's leaf and a row of no unit
   are traced and add nothing; they read no price (P1). The ends read the last row's sums as today and add what
-  the dated rows are asked; `KpfTChange` holds the length by the two counts.
+  the dated rows are asked; `KpfStmtState` holds the length by the two counts.
 - A list's entry is as today (56 bytes); the day's price is the leaf's and is in no list.
 
 **7. The row's gate**: what the reserve holds, less what it owes, is at least what the row is asked with the leg
@@ -6814,13 +6814,13 @@ leg than without it.
 
 **8. An option enters**: as written, and Z9: an entry of an option the user writes adds its premium exactly
 (coins of the user's own are added apart, before); the marked position says the amount and the key it returns
-to; `KpfTEnterOff` pays it there before the keeper's fee.
+to; `KpfBackedCancelLeg` pays it there before the keeper's fee.
 
 **9. An option closes before its day**: as written. The ledger note of several legs with paths is one source and two
 twins (a called reserve needs it: a call close writes one ledger note a position).
 
 **10. The day.**
-- **`KpfTDayIn`**, anyone, a called reserve as well: `price` rewrites a leaf that says "not written", beside the
+- **`KpfResWriteExpiry`**, anyone, a called reserve as well: `price` rewrites a leaf that says "not written", beside the
   committee's price note of the market and the day (17.8g, A's reader), with the lower of the price and the
   market's limit; `none` the same with no price note, shown an input that landed at or after the day and the
   fallback's time. Either writes the reserve's price note of the day (tag 23). `KpfTDayCopy`: left out of the first
@@ -6829,7 +6829,7 @@ twins (a called reserve needs it: a call close writes one ledger note a position
   In every statement it is passed by a row whose price is the day's (or, by "none", its entry): it adds what
   it gained or lost there, its premium as before, and nothing to the two sums. The price's point of such a
   row is answered by the reserve's price note of the day, where a leg of a day to come is answered by a citation
-  (`KpfTDayPrice`, the twin of `KpfTStepPrice`).
+  (`KpfTDayPrice`, the twin of `KpfStmtAnswerPrice`).
 - **It closes as a futures leg does** (17.5's first rule): by its user's statement of a close (kind 8 names
   an ended option; one of a day to come it still does not): one that lost where the coins pay it, one that
   gained where the position stands without it, a held option's premium set against what it gained, a written
@@ -6842,7 +6842,7 @@ twins (a called reserve needs it: a call close writes one ledger note a position
 - Shown in the model (17.8, 1: a gain at the day that stays where the position does not stand without it; the
   walk, where what the coins do not pay is owed).
 
-**11. Under a call**: `KpfTCStep` takes an option leg of a day to come at the call's price for its market, as
+**11. Under a call**: `KpfResCallClose` takes an option leg of a day to come at the call's price for its market, as
 written; **an ended leg at its day's leaf's price, by the reserve's price note** (not written: the position is liquidated
 once it is; "none": at its entry). No claim is paid while a row has a unit, so the legs of a day whose leaf is
 not written hold the claims until the price or the fallback's time: said, and the fallback's time is a number
@@ -6860,12 +6860,12 @@ series" (17.8, left out) is what would make that one statement.
 | | What | Scripts |
 |---|---|---|
 | 0 | The model (done but for: a row asked alone against what it can lose; an ended row by its leaf) | none |
-| A1 | The books' hash with a root; the head's count kept and the empty row's rule (2); `KpfTCallPay` by the sum | every script that shows the rows; `KpfTEnterS`, `KpfTLeft`, `KpfTLeftAll` and twins, `KpfTCallPay`, `KpfTShardOpen` |
-| A2 | The tree for dated rows and days' leaves: a row put in and out | `KpfTRowIn`, `KpfTRowOut` |
-| A3 | The trace over dated rows; what a dated row is asked; the ends | `KpfTShardRowD` (new), `KpfTShardEnd`, `KpfTCallEnd`, `KpfTChange`, `KpfTCStep` (the list's length) |
-| B | An option enters, and closes in a liquidation; the premium's return | `KpfTCRow`, `KpfTEnterSD`, `KpfTEnterOff`, `KpfTLeftD`, `KpfTLeftVoidD`, `KpfTLeftAllD` and the twins |
-| C | A call with option legs | `KpfTCStep` |
-| D | The day: the leaf written, the reserve's price note; an ended leg in a row, at a price's point, in a close, in a liquidation, under a call; an ended row in a trace | `KpfTDayIn`, `KpfTDayPrice`, `KpfTShardRowE`, `KpfTCRow`, `KpfTCEnd`, `KpfTCStep` |
+| A1 | The books' hash with a root; the head's count kept and the empty row's rule (2); `KpfResCallPay` by the sum | every script that shows the rows; `KpfBackedOpenLeg`, `KpfResApplyLeft`, `KpfResApplyLeftMany` and twins, `KpfResCallPay`, `KpfResOpen` |
+| A2 | The tree for dated rows and days' leaves: a row put in and out | `KpfResPutRowOption`, `KpfResRemoveRowOption` |
+| A3 | The trace over dated rows; what a dated row is asked; the ends | `KpfResAnswerRowOption` (new), `KpfResAnswerWithdraw`, `KpfResAnswerCall`, `KpfStmtState`, `KpfResCallClose` (the list's length) |
+| B | An option enters, and closes in a liquidation; the premium's return | `KpfBackedAnswerRow`, `KpfBackedOpenLegOption`, `KpfBackedCancelLeg`, `KpfResApplyLeftOption`, `KpfResVoidLeftOption`, `KpfResApplyLeftManyOption` and the twins |
+| C | A call with option legs | `KpfResCallClose` |
+| D | The day: the leaf written, the reserve's price note; an ended leg in a row, at a price's point, in a close, in a liquidation, under a call; an ended row in a trace | `KpfResWriteExpiry`, `KpfTDayPrice`, `KpfTShardRowE`, `KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose`, `KpfResCallClose` |
 | E | The tool, then testnet | none |
 
 A review at the engine after A3, B and D. About twelve scripts more.
@@ -6886,22 +6886,22 @@ list to build from, and read, before it is built.**
 | Finding | What | Decided |
 |---|---|---|
 | ZZ1 (high; D) | Nobody makes a leg that lost at its day leave: the loss is counted and its coins held, so the reserve is never unpaid, but a final loss makes no position due and its user gains nothing by leaving. The holder of the other side is paid when the loser chooses (which may be the owner's own position); a premium of an option that ended worthless is paid only if its user chooses; a unit left in every series fills the tree | **From the leaf's writing, anyone's step names an ended leg whose gain less its premium is not above nothing, whatever the position's standing**: it leaves alone, the coins pay, what they do not pay is owed (16.18), the fee the keeper's least |
-| ZZ2 (D) | Which of its three forms an ended leg's row takes was its stater's to say, and no row's script sees the leaf: `KpfTStepPrice` answers the price now right for an ended leg | An ended leg's row says "a price" or "none", held by the reserve's note at the price's point; `KpfTStepPrice` answers no ended leg; a step's row of the premium alone is answered wrong by showing the note, both bonds returned |
+| ZZ2 (D) | Which of its three forms an ended leg's row takes was its stater's to say, and no row's script sees the leaf: `KpfStmtAnswerPrice` answers the price now right for an ended leg | An ended leg's row says "a price" or "none", held by the reserve's note at the price's point; `KpfStmtAnswerPrice` answers no ended leg; a step's row of the premium alone is answered wrong by showing the note, both bonds returned |
 | ZZ3 (D) | One price a group makes a long beside a call written on it wrong from the day on | An ended leg's row is of no group and carries the open group's two prices on |
 | ZZ4 (D) | A leaving's end computes no premium; "none" did not say whose premium | A leaving that names an ended option pays its premium as a step does (a holder's set against what it gained, then from the coins; a writer's is its own). By "none" every premium is its user's |
-| ZZ5 (A2) | Nothing said how `KpfTRowIn` knows whether the day's leaf stands | None stands where neither the leaf before the new row nor the key it names is of the row's market and day; else the leaf is shown by its path. `KpfTRowOut` by anyone once the leaf is written is shown the leaf by a second path |
-| ZZ6 (A3) | The futures answers derive the list's count from the statement's length; the points and the layout were not said; a futures head of no unit still reads a price | A withdrawal and a call say: the amount, the two counts, the list, the four rows, **a third count and the dated rows**. `KpfTShardRow`, `KpfTShardEnd`, `KpfTCallEnd` and `KpfTShardPrice` read the counts as written. The points: 0 the end, 1 to 4 the futures rows, the prices as today, **100 and k the dated row k**, one beyond the last. A row whose gross is nothing reads no price, a futures head among them |
-| ZZ7 (B) | The mark is read by six scripts | `KpfTCEnter`, `KpfTCallEnter`, `KpfTDrawEntry`, `KpfTStepPrice`, `KpfTEnterS` and `KpfTEnterOff`, in B. A premium below what an output holds stays in the position, and is said |
+| ZZ5 (A2) | Nothing said how `KpfResPutRowOption` knows whether the day's leaf stands | None stands where neither the leaf before the new row nor the key it names is of the row's market and day; else the leaf is shown by its path. `KpfResRemoveRowOption` by anyone once the leaf is written is shown the leaf by a second path |
+| ZZ6 (A3) | The futures answers derive the list's count from the statement's length; the points and the layout were not said; a futures head of no unit still reads a price | A withdrawal and a call say: the amount, the two counts, the list, the four rows, **a third count and the dated rows**. `KpfResAnswerRow`, `KpfResAnswerWithdraw`, `KpfResAnswerCall` and `KpfResAnswerPrice` read the counts as written. The points: 0 the end, 1 to 4 the futures rows, the prices as today, **100 and k the dated row k**, one beyond the last. A row whose gross is nothing reads no price, a futures head among them |
+| ZZ7 (B) | The mark is read by six scripts | `KpfBackedAnswerOpenLeg`, `KpfResCallVoidOpenLeg`, `KpfResVoidWithdrawByOpenLeg`, `KpfStmtAnswerPrice`, `KpfBackedOpenLeg` and `KpfBackedCancelLeg`, in B. A premium below what an output holds stays in the position, and is said |
 | ZZ8 (D) | A call's step over ended legs needs a note of each day; an owing position cannot state the leaving of an ended leg that gained | With D's list: a call's step is shown two days' notes at the most, and a position with ended legs of more days has them leave first; a leaving that names an ended leg is taken from a position that owes, what it gained set against that |
-| ZZ9 | Before the leaf under a silent committee a loss is counted nowhere until "none"; an ended row at a price is asked nothing while its legs have not paid; `KpfTRowIn` with three paths | said; measured with A2 |
+| ZZ9 | Before the leaf under a silent committee a loss is counted nowhere until "none"; an ended row at a price is asked nothing while its legs have not paid; `KpfResPutRowOption` with three paths | said; measured with A2 |
 
 **A1 as it is built** (the engine; the whole workspace 777 tests, none failed; `s477` to `s482`, the scripts' part
 run after `s463`: `s478_a1_root_sil.py`, `s480_a1_marknote_c.py`). The ledger's hash is of the sum of the gross, the
 hash of the four rows, the root, the hash of the claims' numbers; a reserve is opened with the root of a tree of
-the head leaf alone (`cc9fc119...2d50`, `Reserve::root_opened`, a constant of `KpfTShardOpen`). What a script is
-shown beside the rows is 69 bytes (the sum, the claims' three numbers, the root's push); `KpfTMarkNoteC`, which
-opens the ledger with no row, 101. `KpfTEnterS` keeps a futures row's ninth field; `KpfTLeft`, `KpfTLeftAll` and
-their twins write the empty row only where it is nothing; `KpfTCallPay` reads the sum of the gross and no row
+the head leaf alone (`cc9fc119...2d50`, `Reserve::root_opened`, a constant of `KpfResOpen`). What a script is
+shown beside the rows is 69 bytes (the sum, the claims' three numbers, the root's push); `KpfResApplyMarkCalled`, which
+opens the ledger with no row, 101. `KpfBackedOpenLeg` keeps a futures row's ninth field; `KpfResApplyLeft`, `KpfResApplyLeftMany` and
+their twins write the empty row only where it is nothing; `KpfResCallPay` reads the sum of the gross and no row
 (106 bytes less). Measured: an entry stated 5,833 bytes (5,778); a ledger note of one leg applied 3,686 (3,622); a
 claim paid 4,438 (4,511). The earlier reviews' tests that wrote the 36 bytes by hand say the 69; review T9's
 K1, which held that an entry writes nothing over the ninth field and that a row emptied with a number there is
@@ -6912,20 +6912,20 @@ yet: nothing writes a leaf (A2).
 **A2 as it is built** (the engine; the whole workspace 780 tests, none failed; `s484` to `s488`; the two scripts are written whole by `s485_a2_scripts.py`, the
 tree's own functions being the parked `KpfTRows`'s that review T10 read; the library has 78 scripts).
 - **The model**: `ledger.rs` (`OF_DAY`, `DaySaid`, `Key::day_of`, `Ledger::listed`, `unlisted`, `count_of`,
-  `namer`) and `reserve.rs` (`Reserve::row_in`, `row_out`, `RowOutBy`). A day's leaf says "not written" with its
+  `namer`) and `reserve.rs` (`Reserve::row_in`, `remove_row_option`, `RowOutBy`). A day's leaf says "not written" with its
   three numbers nothing; a price where a row has what was entered; "none" by 1 where a row has its net.
   `tests/thin_rows.rs`: a row listed with its day's leaf and every refusal by hand; 6,000 rows listed and taken
   out at random over six markets, after each of which the list is in order from the head, a day's leaves stand
   next to one another with the day's leaf last, every row has its day's leaf at its scale and limit, a
   market's futures row counts its leaves and stands exactly while it counts any, and the root is the reserve's.
-- **`KpfTRowIn.put`** (6,577 bytes): the owner signs; the reserve not called; the key (calls or puts, a day, a
+- **`KpfResPutRowOption.put`** (6,577 bytes): the owner signs; the reserve not called; the key (calls or puts, a day, a
   strike within the limit) of a market that is one; the market's futures row of that scale and limit among the
   four, or an empty place where none of the four is the market's; the leaf before, below the key, naming a key
   above it or none; **no leaf of the market and day stands where neither the leaf before nor the key it names
   is of them (the first 42 bytes of a key): then the day's leaf is put in after the row, at a second empty
   place; else the day's leaf is shown by its path in the ledger as they are, and says "not written"**; the head
   counts one more, or two.
-- **`KpfTRowOut.out`** (3,131 bytes): a dated row of no unit and nothing entered, by its owner's signature, by
+- **`KpfResRemoveRowOption.out`** (3,131 bytes): a dated row of no unit and nothing entered, by its owner's signature, by
   its day's leaf shown written, or of a called reserve; a day's leaf by anyone, where the leaf that names it is
   not of its market and day; the head counts one less, and is the empty row where it counts none and has no
   unit.
@@ -6947,7 +6947,7 @@ is `s493_a3_scripts.py`, run after `s485`; the library has 79 scripts).
   leaf, in the tree's order, the head's leaf first**: the leaf's place, the place of its market's price, today's
   three sums, what the dated rows are asked, the hash of the key the leaf names. Such a statement is of an odd
   length beyond the 184 bytes, one without of an even one, so the two forms are never one another's; with dated
-  rows the list's count is read as it is written, and `KpfTChange` holds the length to the two counts
+  rows the list's count is read as it is written, and `KpfStmtState` holds the length to the two counts
   (sixty-four rows at the most). The head's leaf is a row so that every dated point is answered with one leaf
   shown (decided while building: with the head carried by the fourth row, the first dated point needed two).
 - **The points**: 100 and k, the dated row k. The first is right where the head's leaf, shown at its place, has
@@ -6955,17 +6955,17 @@ is `s493_a3_scripts.py`, run after `s485`; the library has 79 scripts).
   row before carries. One beyond the last is right where the last hash is the key of nothing; **a trace that
   says no dated row is right at the point 101 where the head's leaf, shown, names none.** A hash that is no
   leaf's key has no answer at the row after it: the row that wrote it is the wrong one.
-- **What a dated row adds** (`Reserve::dated_adds`; `KpfTShardRowD`, 5,745 bytes): with no unit, nothing (a day's
+- **What a dated row adds** (`Reserve::dated_adds`; `KpfResAnswerRowOption`, 5,745 bytes): with no unit, nothing (a day's
   leaf among them; the place of its price is read by nothing). With a unit, of a day to come: what its net is
   worth exercised to the clearing side's worth, its gross at the price to the gross's, and what it is asked
   alone, as the second writing's 6 says; a call's price moved the tolerance in the reserve's favour (up where the
   clearing side holds calls or wrote puts), at the lower rate. A withdrawal is wrong over a row of an ended day that
   has a unit; **a call's row of one has no answer here** (`KpfTShardRowE`, D).
-- **The ends** (`KpfTShardEnd`, `KpfTCallEnd`) read the last row's sums, a dated row's where the trace has any,
-  and add what the dated rows are asked. `KpfTShardRow` and `KpfTShardPrice` read the list's count the same way.
-- **A market's futures row of no unit adds nothing and reads no price** (review T16, ZZ6): in `KpfTShardRow`, in
+- **The ends** (`KpfResAnswerWithdraw`, `KpfResAnswerCall`) read the last row's sums, a dated row's where the trace has any,
+  and add what the dated rows are asked. `KpfResAnswerRow` and `KpfResAnswerPrice` read the list's count the same way.
+- **A market's futures row of no unit adds nothing and reads no price** (review T16, ZZ6): in `KpfResAnswerRow`, in
   the model's judgement of a row, and in the trace the model makes (such a market is in no list). Two earlier
-  tests held the opposite and say the rule as it is: the text of what `KpfTShardRow.answer` requires, and the
+  tests held the opposite and say the rule as it is: the text of what `KpfResAnswerRow.answer` requires, and the
   reviewer's own writing of a row's answer in the withdrawals at random (a row of no unit and of no scale was wrong at
   its point; it is right, and the withdrawal is no longer wrong for it).
 - **A reserve says the sum of the gross of its dated rows** (`dgross`): the ledger's hash is of the sum over every
@@ -6973,10 +6973,10 @@ is `s493_a3_scripts.py`, run after `s485`; the library has 79 scripts).
 
 | Script | Before | Now |
 |---|---|---|
-| `KpfTChange` | 1,761 | 1,886 |
-| `KpfTShardRow` | 2,114 | 2,169 |
-| `KpfTShardPrice` | 2,326 | 2,360 |
-| `KpfTShardEnd`, `KpfTCallEnd` | 1,748, 1,854 | 1,858, 1,963 |
+| `KpfStmtState` | 1,761 | 1,886 |
+| `KpfResAnswerRow` | 2,114 | 2,169 |
+| `KpfResAnswerPrice` | 2,326 | 2,360 |
+| `KpfResAnswerWithdraw`, `KpfResAnswerCall` | 1,748, 1,854 | 1,858, 1,963 |
 
 **Shown.** In the model (`thin_rows.rs`): a dated row alone is asked exactly what it can lose at the worst price
 of the move on 200,000 rows (72,269 of them nothing); on 600 traces of reserves with dated rows, a withdrawal's and a
@@ -6984,19 +6984,19 @@ call's, every point is right (5,332), what is said reads back, the sums of the l
 row, and each number of a dated row moved, a row left out, a row said twice and a trace that says none are
 wrong at their own point (5,685). **At the engine** (`thin_withdraw.rs`,
 `a_dated_row_of_a_trace_is_answered_at_the_engine`): a reserve of a futures row, calls written at 10.3, puts held
-at 10.2 and a row of no unit; a withdrawal and a call stated with their dated rows; the four rows by `KpfTShardRow`
-and the seven dated points by `KpfTShardRowD` each answered right and wrong by nobody; nine statements with one
+at 10.2 and a row of no unit; a withdrawal and a call stated with their dated rows; the four rows by `KpfResAnswerRow`
+and the seven dated points by `KpfResAnswerRowOption` each answered right and wrong by nobody; nine statements with one
 thing changed each answered wrong at its point, the reserve again, and right by nobody; and **the end counts what
 the dated rows are asked**: the most a withdrawal takes is 66.5 KAS where the four rows alone allow 85.5, and a withdrawal of
 the 85.5 is answered wrong at its end. **Measured: a dated row answered is 8,635 bytes.**
 
-**Not done in A:** a price's point (`KpfTShardPrice`) of a statement with dated rows, and a call's end with them
-(`KpfTCallEnd`), are changed and not tested at the engine by me: for the review. Nothing reads `KpfTCStep`'s
+**Not done in A:** a price's point (`KpfResAnswerPrice`) of a statement with dated rows, and a call's end with them
+(`KpfResAnswerCall`), are changed and not tested at the engine by me: for the review. Nothing reads `KpfResCallClose`'s
 list differently (the call's object is the list, as it was).
 
 **Review T17** (the engine; `docs/audit/REVIEW-T17-dated-rows.md`, `tests/auditT17_dated_rows.rs`, fourteen tests).
-The tree's two scripts hold: on books at random, 2,800 transactions of `KpfTRowIn` (431 taken, 2,369 with one
-thing changed refused) and 3,000 of `KpfTRowOut` (338 and 2,662); every one taken wrote the model's reserve, no
+The tree's two scripts hold: on books at random, 2,800 transactions of `KpfResPutRowOption` (431 taken, 2,369 with one
+thing changed refused) and 3,000 of `KpfResRemoveRowOption` (338 and 2,662); every one taken wrote the model's reserve, no
 list was cut, no leaf orphaned, no count made to disagree with the tree. The trace's own script holds: 826
 points of traces of reserves of one to sixty-three leaves, 322 traces said otherwise wrong at their point, no
 wrong trace right at every point, no statement of a length both forms take. **The trace did not hold, by a
@@ -7004,17 +7004,17 @@ script that was not meant to answer it.**
 
 | Finding | What | Closed by (`s499_t17_fixes.py`) |
 |---|---|---|
-| V1 (high) | `KpfTShardPrice` answers every point beyond the list's last price "of nothing: right, with nothing cited". Before A3 no point above 8 meant anything; the points from 101 are the dated rows', and each was such a point. A wrong dated row was so answered right at its own point, with no leaf shown, by whoever landed first: in the test's reserve a withdrawal of 78 KAS stood where the dated rows allow 66.5. My engine test had every dated point answered by the dated rows' script alone | **`KpfTShardPrice` answers no point above 100. `KpfTShardRowD` answers a point beyond the one after its last row right, with nothing shown**, so that no point is one nobody answers. Which script answers which point: 0, the ends; 1 to 4, `KpfTShardRow`; 5 to 100, `KpfTShardPrice` (beyond the list: of nothing); from 101, `KpfTShardRowD` |
+| V1 (high) | `KpfResAnswerPrice` answers every point beyond the list's last price "of nothing: right, with nothing cited". Before A3 no point above 8 meant anything; the points from 101 are the dated rows', and each was such a point. A wrong dated row was so answered right at its own point, with no leaf shown, by whoever landed first: in the test's reserve a withdrawal of 78 KAS stood where the dated rows allow 66.5. My engine test had every dated point answered by the dated rows' script alone | **`KpfResAnswerPrice` answers no point above 100. `KpfResAnswerRowOption` answers a point beyond the one after its last row right, with nothing shown**, so that no point is one nobody answers. Which script answers which point: 0, the ends; 1 to 4, `KpfResAnswerRow`; 5 to 100, `KpfResAnswerPrice` (beyond the list: of nothing); from 101, `KpfResAnswerRowOption` |
 | V2 (low) | A call counted a dated row at the price moved up where the clearing side holds calls, wrote puts, or has puts and no net unit. Where the row's worth does not rise with the price the move only raises the gross's worth: against the reserve, by the rate on the gross of twice the tolerance of the row's gross worth | Closed for a row of no net unit: down, as a futures row of none. **Stands for held calls and written puts out of the money beyond the move** (4,755 of 6,649 and 2,007 of 6,781 at random): for the last phase, with the rates (the price that leaves the reserve better of the two, computed) |
-| V3 (medium; the model) | `Reserve::claim_paid_at` and `call_off` still asked four empty rows where `KpfTCallPay` reads the sum of the gross: the builders refused what the script takes | the model reads the sum |
+| V3 (medium; the model) | `Reserve::claim_paid_at` and `end_call` still asked four empty rows where `KpfResCallPay` reads the sum of the gross: the builders refused what the script takes | the model reads the sum |
 | V4 (low; the model) | The model's call named the market of a futures row of no unit, which the trace does not: another object than the one on chain. The builders that take a withdrawal stated the four rows' trace whatever the tree | The model's call names the markets of rows that have a unit. A builder that makes a trace from a withdrawal refuses a reserve whose tree has leaves (its trace is made over its books). **Left for step C**: with units in dated rows the call's list is the trace's, and the model's call is made of four rows |
 
 The review's four tests of its findings hold the closed rule (V2's in its two parts), and its copy of the
-favour's direction was changed with the rule. The whole workspace: 797 tests (796 passed in the one run of all; the one that failed, review T5's helper that sent every point above 4 to the prices' script, sends the points from 101 to the dated rows' script and passes in its file: a right statement of a reserve with no leaf is so answered right at the points 101, 2^62 and the largest number). `KpfTShardPrice` is 2,367
-bytes (2,360), `KpfTShardRowD` 5,747 (5,745). Read and not run by the review, and for step D: a written day's
+favour's direction was changed with the rule. The whole workspace: 797 tests (796 passed in the one run of all; the one that failed, review T5's helper that sent every point above 4 to the prices' script, sends the points from 101 to the dated rows' script and passes in its file: a right statement of a reserve with no leaf is so answered right at the points 101, 2^62 and the largest number). `KpfResAnswerPrice` is 2,367
+bytes (2,360), `KpfResAnswerRowOption` 5,747 (5,745). Read and not run by the review, and for step D: a written day's
 leaf is taken out with the last row of its day and the day listed again "not written"; a call over an ended
 row with a unit has no answer until `KpfTShardRowE`. Not reached: sequences of listings with entries and
-leavings; `KpfTCStep` under a call with heads of no unit; `KpfTDrawNote` and `KpfTDrawEntry` over a statement
+leavings; `KpfResCallClose` under a call with heads of no unit; `KpfResVoidWithdrawByNote` and `KpfResVoidWithdrawByOpenLeg` over a statement
 with dated rows.
 
 **Step B, the list it is built from** (read off the scripts as they are, after review T17; three commits, a
@@ -7029,36 +7029,36 @@ review at the engine after the third).
   are the row's; the row's gate (the second writing's 7: what the row is asked with the leg, `dated_adds` at the
   leg's entry, at the upper rate, and the rate on its gross; or no more than without it); the root, the sum of
   the gross (`dgross`), the reserve's time as a futures entry writes it. `c_marked` and `c_check` take the leg.
-- **`KpfTCRow`**: the leg an entry says may be an option: its first number of 32 bytes is the statement's time;
+- **`KpfBackedAnswerRow`**: the leg an entry says may be an option: its first number of 32 bytes is the statement's time;
   its day is more than T after it (T: the head's); its strike and its premium a unit are above nothing and
   within the limit. (Today: wrong before anything.) Its row is an option leg's that stays.
-- **`KpfTEnterSD.state`**, written from `KpfTEnterS`: where the twin holds `lg.slice(34, 66)` to the time and
+- **`KpfBackedOpenLegOption.state`**, written from `KpfBackedOpenLeg`: where the twin holds `lg.slice(34, 66)` to the time and
   three numbers of nothing and the way to 1 or 2, this holds the time, a day above it, a strike and a premium
   within the limit, and a way of 3 to 6; where the twin reads one of four rows, this is shown the leaf of the
   key by its path against the root in the 69 bytes, rewrites its net, gross and what was entered, and writes
-  the new root and the sum; the gate by the row's own arithmetic (`KpfTShardRowD`'s, at the leg's entry). The
+  the new root and the sum; the gate by the row's own arithmetic (`KpfResAnswerRowOption`'s, at the leg's entry). The
   four rows are shown and not changed. Everything else as the twin: the two signatures, the reserve's time, the
   statement on the position marked.
-- **At the engine**: a call held and a call written entered (the position's end right by `KpfTCEnter`, the rows
-  by `KpfTCRow`), each refusal by hand; the trace of a withdrawal over the row the leg is in.
+- **At the engine**: a call held and a call written entered (the position's end right by `KpfBackedAnswerOpenLeg`, the rows
+  by `KpfBackedAnswerRow`), each refusal by hand; the trace of a withdrawal over the row the leg is in.
 
 *B2: the premium's return* (review T16, Z9 and ZZ7).
 - An entry of an option the user writes adds its premium exactly (`add` is the premium a unit by the units,
-  held by `KpfTEnterSD`); of any other leg, what its user likes, as today.
+  held by `KpfBackedOpenLegOption`); of any other leg, what its user likes, as today.
 - **The mark says the amount: where it is `i9(1)` today it is `i9(1 + amount)`**, the amount nothing for every
   entry but a written option's. The marked position stays 180 bytes. **No key is said**: what returns, returns
-  to the position's second key, which is its reserve's holder's (`KpfTEnterS` holds the two equal).
-- `KpfTEnterOff.off` pays the amount to that key in an output, before the keeper's fee, where it is a note's
+  to the position's second key, which is its reserve's holder's (`KpfBackedOpenLeg` holds the two equal).
+- `KpfBackedCancelLeg.cancel` pays the amount to that key in an output, before the keeper's fee, where it is a note's
   least or more; below that it stays in the position, and is said. The five scripts that hold the mark to
-  `i9(1)` (`KpfTCEnter`, `KpfTCallEnter`, `KpfTDrawEntry`, `KpfTStepPrice`, `KpfTEnterS`) are shown the number
+  `i9(1)` (`KpfBackedAnswerOpenLeg`, `KpfResCallVoidOpenLeg`, `KpfResVoidWithdrawByOpenLeg`, `KpfStmtAnswerPrice`, `KpfBackedOpenLeg`) are shown the number
   and hold it above nothing.
 
 *B3: an option closes before its day* (a liquidation; the notes).
 - `Reserve::left_class` and its kin take a ledger note whose legs have a day: each out of its row by its path, the root
   as the legs before left it.
-- `KpfTLeftD` (one leg with a day; a reserve not called), `KpfTLeftDC` (called), `KpfTLeftVoidD` (an entry that
-  ended: `KpfTEnterOff`'s note), and one source for a ledger note of two to six legs of which some have a day
-  (`KpfTLeftAllD`, `KpfTLeftAllDC`): a futures leg by its place among the four, a dated leg by its leaf and
+- `KpfResApplyLeftOption` (one leg with a day; a reserve not called), `KpfResApplyLeftOptionCalled` (called), `KpfResVoidLeftOption` (an entry that
+  ended: `KpfBackedCancelLeg`'s note), and one source for a ledger note of two to six legs of which some have a day
+  (`KpfResApplyLeftManyOption`, `KpfResApplyLeftManyOptionCalled`): a futures leg by its place among the four, a dated leg by its leaf and
   path.
 - At the engine: a held call liquidated out with its position's other legs; the reserve paid the premium as coins;
   the row and the reserve's number as before the entry.
@@ -7066,18 +7066,18 @@ review at the engine after the third).
 **Not in B**: a call close over option legs and the call's list with units in dated rows (C; review T17, V4);
 everything of the day (D).
 
-**B1 as it is built: an option enters** (the engine; `s505` to `s508`; `KpfTEnterSD` is written from `KpfTEnterS` by
-`s506_b1_enter_sd.py`, run after `s478`; `KpfTCRow`'s part is in `s505`, run after `s499`; the library has 80
+**B1 as it is built: an option enters** (the engine; `s505` to `s508`; `KpfBackedOpenLegOption` is written from `KpfBackedOpenLeg` by
+`s506_b1_enter_sd.py`, run after `s478`; `KpfBackedAnswerRow`'s part is in `s505`, run after `s499`; the library has 80
 scripts). 798 tests: 796 passed in the one run of all, and the two that failed hold the rule as it is and pass in
 their files (below).
 - **The model**: `Reserve::book_of_option` (the row's key, the clearing side's units, what the leg is worth
   exercised at its entry), `dated_gate`, `entered_d`; `c_marked` takes an option leg; `leg_entered` keeps an
   option's day, strike and premium; `c_enter` states no entry of an option within T of its day (the script that
   states takes any day after the time: the row is what is answered wrong).
-- **`KpfTCRow`** (7,778 bytes; 7,520): the last row of an entry is an option leg's that stays where the leg's
+- **`KpfBackedAnswerRow`** (7,778 bytes; 7,520): the last row of an entry is an option leg's that stays where the leg's
   time is the statement's and its day is more than T after it; else wrong, as it was for every option.
-- **`KpfTEnterSD.state`** (4,271 bytes; the twin 3,039): as the list says. **Found while building: a call of a
-  function takes a place of a script's stack for good**, and `KpfTEnterS` stands at the 244 an entry has: the
+- **`KpfBackedOpenLegOption.state`** (4,271 bytes; the twin 3,039): as the list says. **Found while building: a call of a
+  function takes a place of a script's stack for good**, and `KpfBackedOpenLeg` stands at the 244 an entry has: the
   twin's block reads its numbers and writes its pushes in place, names a number once and writes over it, and
   computes the gate in a loop of two (with the leg, without it) where a function called twice did not fit. The
   row among the four that the statement says is read by nothing.
@@ -7096,7 +7096,7 @@ their files (below).
 - **Two earlier tests say the rule as it is.** Review T15's rows of an entry held every option that an entry
   says wrong: an option of the statement's time is right there now, on 900 entries at random beside option legs,
   and one of another time is wrong whatever its row sums. A list of the scripts that read a reserve's time has
-  `KpfTEnterSD`.
+  `KpfBackedOpenLegOption`.
 - **Not in B1**: the premium of a written option is added with the entry and does not return where the entry
   ends unapplied (B2); no ledger note takes an option leg out of its row (B3): until then an option that entered leaves
   the ledger by nothing.
@@ -7104,11 +7104,11 @@ their files (below).
 **B2 as it is built: the premium's return** (the engine; `s511_b2_premium_back.py`, its scripts' part run after
 `s506` and `s499`; 799 tests: 798 passed in the one run of all, and the one that failed was a size's "before"
 that the helper for sizes had written over, put back). **The mark does not change** (the list had it say the
-amount): `KpfTEnterOff` is shown the leg that did not enter, and computes the premium from it. So the five scripts
+amount): `KpfBackedCancelLeg` is shown the leg that did not enter, and computes the premium from it. So the five scripts
 that hold the mark are as they were, and two change.
-- `KpfTEnterSD` (4,346 bytes; 4,271): an entry of an option the user writes (its way 4 or 6) adds its premium
+- `KpfBackedOpenLegOption` (4,346 bytes; 4,271): an entry of an option the user writes (its way 4 or 6) adds its premium
   exactly, the premium a unit by the units.
-- `KpfTEnterOff.off` (974 bytes; 719; an argument more, the output that pays): where the leg is an option the
+- `KpfBackedCancelLeg.cancel` (974 bytes; 719; an argument more, the output that pays): where the leg is an option the
   user wrote, its premium (as far as the coins go above a note's least) is paid to the position's second key,
   which is its reserve's holder's, before the keeper's fee; less than a note's least stays in the position.
 - The model: `Marked::premium_added`, `undone_back`; `c_enter` states no entry of a written option that adds
@@ -7121,10 +7121,10 @@ that hold the mark are as they were, and two change.
 - **Said as it is**: whose coins pay the premium is the two signers'; the script holds the amount. An entry that
   adds a written option's premium from its user's own coins returns them to the owner where it is undone.
 
-**B3, the first part, as it is built: a ledger note of one option leg** (the engine; `s514_b3_left_d.py`: `KpfTLeftD` is
-written from `KpfTLeft`, run after `s478`; the library has 81 scripts; 800 tests: 794 passed in the one run of
+**B3, the first part, as it is built: a ledger note of one option leg** (the engine; `s514_b3_left_d.py`: `KpfResApplyLeftOption` is
+written from `KpfResApplyLeft`, run after `s478`; the library has 81 scripts; 800 tests: 794 passed in the one run of
 all, and the six that failed were one thing, below).
-- **`KpfTLeftD.apply`** (2,726 bytes; the twin 1,705): a ledger note that one option leg left (a position's own, tag
+- **`KpfResApplyLeftOption.apply`** (2,726 bytes; the twin 1,705): a ledger note that one option leg left (a position's own, tag
   6), or that it did not enter (tag 8), applied to a reserve that is not called: the leaf of the leg's key by its
   path; the row loses the clearing side's units of the leg, the size, and what the leg was worth exercised at
   its entry; so does the reserve's one number; the root and the sum of the gross. What is asked is as the twin
@@ -7135,7 +7135,7 @@ all, and the six that failed were one thing, below).
 - **At the engine** (`thin_withdraw.rs`, `a_note_of_an_option_leg_takes_it_out_of_its_row`): a held call that
   entered leaves by a ledger note that holds its premium of 5 KAS: the reserve holds 5 more, and the row, the root, the
   sum and the reserve's number are as before the entry; six other reserves after are refused. A ledger note that asks 3
-  KAS pays its user. The ledger note that the leg did not enter (the entry undone by `KpfTEnterOff`) takes it out and
+  KAS pays its user. The ledger note that the leg did not enter (the entry undone by `KpfBackedCancelLeg`) takes it out and
   pays nothing. A written call in the money leaves, and the row and the reserve's number lose the 10 KAS that
   were entered. Applied by nothing: a leg of a series that is not listed, of more units than its row has (at
   the engine as well), a futures leg, two legs, a called reserve. **An option's whole way through the ledger is
@@ -7148,10 +7148,10 @@ all, and the six that failed were one thing, below).
   and an option that is taken whole in a liquidation writes one), and the twins for a called reserve: until then such a
   note is applied by nothing.
 
-**B3, the second part, as it is built: a ledger note of several legs** (the engine; `s517_b3_left_all_d.py`: `KpfTLeftAllD`
-is written from `KpfTLeftAll`, run after `s478`; the library has 82 scripts; 801 tests: 756 passed in the one run
+**B3, the second part, as it is built: a ledger note of several legs** (the engine; `s517_b3_left_all_d.py`: `KpfResApplyLeftManyOption`
+is written from `KpfResApplyLeftMany`, run after `s478`; the library has 82 scripts; 801 tests: 756 passed in the one run
 of all, and the 45 that failed were one thing, the library of one test file, below, and pass in their file).
-- **`KpfTLeftAllD.apply`** (**11,887 bytes**; the twin 4,476): for each of two to six legs, a futures leg out of
+- **`KpfResApplyLeftManyOption.apply`** (**11,887 bytes**; the twin 4,476): for each of two to six legs, a futures leg out of
   its row among the four as in the twin, an option leg out of the leaf of its key by its path against the root
   as the legs before it left it. Each leg has a slot of its leaf, its place and its path (read for an option
   leg only).
@@ -7164,13 +7164,13 @@ of all, and the 45 that failed were one thing, the library of one test file, bel
   each with the tree's six hashes twice. It is on no common path (a position that holds an option and is taken
   whole in a liquidation), and it is the heaviest transaction of the form. **For the last phase**: a script of three
   legs from the same source (reckoned: about 6 kB of script, a transaction of about 8.5); or a ledger note a leg where
-  a position holds an option (what `KpfTCEnd` writes changes: review T16, Z15). Whether a block takes 14.7 kB
+  a position holds an option (what `KpfBackedAnswerWithdrawClose` writes changes: review T16, Z15). Whether a block takes 14.7 kB
   is for the testnet (E).
 - **A library's genesis.** Review T1's tests make a library of two copies a script: at 13 KAS a copy the genesis
   of 82 scripts weighs 504,472 against a block's 500,000; 15 KAS a copy now (2,460 KAS in the copies of such a
   library; 1,230 with one copy). 17.8e's last line stands, with these numbers.
-- **Not built**: the twins for a called reserve (`KpfTLeftDC`, `KpfTLeftAllDC`): with the call close for option
-  legs, step C. A ledger note of an option leg that is in no row is spent by nothing (`KpfTLeftVoid` reads futures
+- **Not built**: the twins for a called reserve (`KpfResApplyLeftOptionCalled`, `KpfResApplyLeftManyOptionCalled`): with the call close for option
+  legs, step C. A ledger note of an option leg that is in no row is spent by nothing (`KpfResVoidLeft` reads futures
   rows): no script writes such a note; said.
 
 **Review T18** (the engine; `docs/audit/REVIEW-T18-option-entry.md`, `tests/auditT18_option_entry.rs`, nineteen
@@ -7182,17 +7182,17 @@ them**, twice in a script B did not touch.
 
 | Finding | What | Closed by (`s520_t18_fixes.py`), or where it stands |
 |---|---|---|
-| U1 (high) | `KpfTLeftVoid` took an option leg for "no leg of these books": every note with an option leg was spent by anyone, the user paid nothing and the leg left in its row for good; and a futures leg beside one was "short" by the option's units | **`KpfTLeftVoid` judges no option leg**, and counts the units of futures legs alone against a futures row; the model's `gone_at` the same. Second round: 65 namings of the legs of 37 notes are the model's verdict at the engine; a note with an option leg is voided by nothing but a futures leg of it that really is in no row |
+| U1 (high) | `KpfResVoidLeft` took an option leg for "no leg of these books": every note with an option leg was spent by anyone, the user paid nothing and the leg left in its row for good; and a futures leg beside one was "short" by the option's units | **`KpfResVoidLeft` judges no option leg**, and counts the units of futures legs alone against a futures row; the model's `gone_at` the same. Second round: 65 namings of the legs of 37 notes are the model's verdict at the engine; a note with an option leg is voided by nothing but a futures leg of it that really is in no row |
 | U2 (high) | The output that returns a premium was at a place its builder said: two entries undone in one transaction (a library of two copies) returned 20 KAS of 40, the rest the builder's | **The place is computed from the script's own input** (`outputs.length - 1 - 4 * j`), as every script of positions and reserves pays a key; no argument. Second round: two entries return 50 of 50; beside a withdrawal's settlement and beside a note that pays the same key, each has its own output |
-| U3 (high as the library stood) | An option entered with a day a block after the statement's time; from its day on its position states nothing and its reserve is traced by no withdrawal and no call; under a call its position is liquidated by nothing and its note applied by nothing | **`KpfTEnterSD` holds the day to more than T after the time** (the row held it; the script that states did not): the days from the time to T after it are refused, at the engine. **The rest stands until steps C and D**: an option that entered has no way out at its day and under a call. Nothing of this is deployed, and no option is entered on a chain before D |
+| U3 (high as the library stood) | An option entered with a day a block after the statement's time; from its day on its position states nothing and its reserve is traced by no withdrawal and no call; under a call its position is liquidated by nothing and its note applied by nothing | **`KpfBackedOpenLegOption` holds the day to more than T after the time** (the row held it; the script that states did not): the days from the time to T after it are refused, at the engine. **The rest stands until steps C and D**: an option that entered has no way out at its day and under a call. Nothing of this is deployed, and no option is entered on a chain before D |
 | U4 (low) | The gate is of a row against all the reserve holds: a reserve of 100 KAS takes eight rows asked 799 together | the paper's L4 (17.8c), with the rates |
 | U5 (low) | The model's marked position took a written option adding another amount than its premium | the model holds it |
-| W1 (medium; second round; older than B) | **The two families of scripts count the places of what they pay differently**: positions and reserves four an input, positions two. A position at input 1 and a position's claim at input 2 name one output: one payment of 3,001.2 KAS to an owner served a settled claim and an undone entry's premium of 20 | **Open, and the owner of the design's to decide**: the positions' scripts out of the library (they are the form before positions; the library is then some thirty scripts smaller), or their places moved to four an input. Not specific to `KpfTEnterOff`: any script of the one family that pays a key, beside one of the other |
-| W2 (medium; second round) | With U1 closed, a note of an option leg that is in no row is spent by nothing, and ends every withdrawal of its reserve (`KpfTDrawNote`). No script writes such a note; a wrong statement nobody disputed writes any | `KpfTLeftVoidD` (the leaf before the key shown: no leaf of the key), with the notes' twins of step C |
+| W1 (medium; second round; older than B) | **The two families of scripts count the places of what they pay differently**: positions and reserves four an input, positions two. A position at input 1 and a position's claim at input 2 name one output: one payment of 3,001.2 KAS to an owner served a settled claim and an undone entry's premium of 20 | **Open, and the owner of the design's to decide**: the positions' scripts out of the library (they are the form before positions; the library is then some thirty scripts smaller), or their places moved to four an input. Not specific to `KpfBackedCancelLeg`: any script of the one family that pays a key, beside one of the other |
+| W2 (medium; second round) | With U1 closed, a note of an option leg that is in no row is spent by nothing, and ends every withdrawal of its reserve (`KpfResVoidWithdrawByNote`). No script writes such a note; a wrong statement nobody disputed writes any | `KpfResVoidLeftOption` (the leaf before the key shown: no leaf of the key), with the notes' twins of step C |
 
 The whole workspace after the fixes: 820 tests, none failed (one run of all). Measured after them: an option's entry stated 7,495
-bytes, undone with its premium returned 2,329; `KpfTLeftVoid` 2,244 bytes (2,110), `KpfTEnterSD` 4,366,
-`KpfTEnterOff` 964.
+bytes, undone with its premium returned 2,329; `KpfResVoidLeft` 2,244 bytes (2,110), `KpfBackedOpenLegOption` 4,366,
+`KpfBackedCancelLeg` 964.
 
 **What the two reviews of this step say of how it is built** (T17's V1 and T18's U1 are one mistake twice): a
 thing was given a meaning (a point from 101; a leg's way from 3) that scripts already standing read as "nothing"
@@ -7208,55 +7208,55 @@ a futures leg or as "no leg" any more**; each refuses it or knows it.
 
 | Knows an option leg | Refuses it (a `require`, or the answer says wrong) | Reads no leg's way |
 |---|---|---|
-| `KpfTCRow`, `KpfTEnterSD`, `KpfTEnterOff` (a written one's premium), `KpfTLeftD`, `KpfTLeftAllD` | `KpfTEnterS`, `KpfTLeft`, `KpfTLeftAll`, `KpfTLeftC`, `KpfTLeftAllC`, `KpfTLeftVoid` (as the leg named), `KpfTMarkNote`, `KpfTMarkNoteC`, `KpfTDrawNote` (a mark's ledger note), `KpfTCStep`, `KpfTCTok`, `KpfTAddSpot`, `KpfTVaultPay` | the ends (`KpfTCEnd`, `KpfTCEnter`, `KpfTCSplit`, `KpfTCMark`: by the trace's rows), `KpfTStepPrice` (the leg's market), `KpfTJoinC`, `KpfTPass`, `KpfTDrawEntry` and a close's ledger note in `KpfTDrawNote` (a chain's hash), the reserve's own scripts |
+| `KpfBackedAnswerRow`, `KpfBackedOpenLegOption`, `KpfBackedCancelLeg` (a written one's premium), `KpfResApplyLeftOption`, `KpfResApplyLeftManyOption` | `KpfBackedOpenLeg`, `KpfResApplyLeft`, `KpfResApplyLeftMany`, `KpfResApplyLeftCalled`, `KpfResApplyLeftManyCalled`, `KpfResVoidLeft` (as the leg named), `KpfResApplyMark`, `KpfResApplyMarkCalled`, `KpfResVoidWithdrawByNote` (a mark's ledger note), `KpfResCallClose`, `KpfBackedAnswerTokenOut`, `KpfBackedDepositToken`, `KpfBackedPayVaultNote` | the ends (`KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerOpenLeg`, `KpfBackedAnswerSplit`, `KpfBackedAnswerMark`: by the trace's rows), `KpfStmtAnswerPrice` (the leg's market), `KpfBackedMerge`, `KpfBackedHandOver`, `KpfResVoidWithdrawByOpenLeg` and a close's ledger note in `KpfResVoidWithdrawByNote` (a chain's hash), the reserve's own scripts |
 
 **Where a refusal is a dead end** (review T18's U3, by the line):
-1. `KpfTCStep` refuses the way: a position with an option leg is liquidated by nothing under a call.
-2. A ledger note of an option leg to a called reserve is applied by nothing: `KpfTLeftC` and `KpfTLeftAllC` refuse the
-   way, `KpfTLeftD` and `KpfTLeftAllD` a called reserve; and `KpfTCallEnter` ends an option's entry at a call, whose
+1. `KpfResCallClose` refuses the way: a position with an option leg is liquidated by nothing under a call.
+2. A ledger note of an option leg to a called reserve is applied by nothing: `KpfResApplyLeftCalled` and `KpfResApplyLeftManyCalled` refuse the
+   way, `KpfResApplyLeftOption` and `KpfResApplyLeftManyOption` a called reserve; and `KpfResCallVoidOpenLeg` ends an option's entry at a call, whose
    note (tag 8) is such a note.
-3. So `KpfTCallPay`, which pays no claim while the sum of the gross is not nothing, pays none of a called reserve
+3. So `KpfResCallPay`, which pays no claim while the sum of the gross is not nothing, pays none of a called reserve
    that has an option leg.
-4. `KpfTShardRowD` has no verdict for a call's row of an ended day with a unit: its point lapses at the caller's
+4. `KpfResAnswerRowOption` has no verdict for a call's row of an ended day with a unit: its point lapses at the caller's
    cost, and a reserve with such a row is not called.
-5. `KpfTCRow` says every row of an ended option wrong: its position states nothing, not even a liquidation of it.
+5. `KpfBackedAnswerRow` says every row of an ended option wrong: its position states nothing, not even a liquidation of it.
    Nothing writes a day's leaf.
 
 1 to 3 are step C; 4 and 5 are step D.
 
-*A day*: compared with a statement's time by `KpfTCRow` (an ended leg wrong; an entering leg's day more than T
-after; within T no credit), `KpfTEnterSD` (more than T after), `KpfTShardRowD` (ended, with a unit: a withdrawal wrong,
-a call no verdict). A list's entry of a day is refused by every reader of a list (`KpfTCStep`, `KpfTShardRow`,
-`KpfTShardRowD`, `KpfTShardPrice`): no price of a day is in any list, as the second writing has it. `KpfTLeftD`
-and `KpfTLeftAllD` apply a ledger note whatever the day.
+*A day*: compared with a statement's time by `KpfBackedAnswerRow` (an ended leg wrong; an entering leg's day more than T
+after; within T no credit), `KpfBackedOpenLegOption` (more than T after), `KpfResAnswerRowOption` (ended, with a unit: a withdrawal wrong,
+a call no verdict). A list's entry of a day is refused by every reader of a list (`KpfResCallClose`, `KpfResAnswerRow`,
+`KpfResAnswerRowOption`, `KpfResAnswerPrice`): no price of a day is in any list, as the second writing has it. `KpfResApplyLeftOption`
+and `KpfResApplyLeftManyOption` apply a ledger note whatever the day.
 
-*A point and a length*: the ends answer the point 0; `KpfTCRow` an odd point of a reserve-backed position's kinds, and a
-point beyond the trace right; `KpfTStepPrice` an even one within the trace; `KpfTShardRow` 1 to 4;
-`KpfTShardPrice` 5 to 100, beyond the list right; `KpfTShardRowD` from 101, beyond the one after its last row
-right. `KpfTPoint` takes any point from 0. A withdrawal's and a call's length is held by `KpfTChange` alone (the two
+*A point and a length*: the ends answer the point 0; `KpfBackedAnswerRow` an odd point of a reserve-backed position's kinds, and a
+point beyond the trace right; `KpfStmtAnswerPrice` an even one within the trace; `KpfResAnswerRow` 1 to 4;
+`KpfResAnswerPrice` 5 to 100, beyond the list right; `KpfResAnswerRowOption` from 101, beyond the one after its last row
+right. `KpfStmtDisputePoint` takes any point from 0. A withdrawal's and a call's length is held by `KpfStmtState` alone (the two
 forms).
 
 *The place of what is paid a key*: `outputs.length - 1 - 4 * j` in every script of positions and reserves and in six
-of the positions' (`KpfTTake`, `KpfTKind`, `KpfTStepRow`, `KpfTStepEnd`, `KpfTStepLiq`, `KpfTChangeDispute`);
+of the positions' (`KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`, `KpfStmtAnswerRow`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfStmtDispute`);
 `- 2 * j` in fifteen of the positions' (`KpfTCure`, `KpfTDispute`, `KpfTExit`, `KpfTExitEnd`, `KpfTExitRefute`,
 `KpfTLate`, `KpfTLiq`, `KpfTLiqDispute`, `KpfTLiqProve`, `KpfTLiqSettle`, `KpfTProve`, `KpfTSettle`, `KpfTLeave`,
 `KpfTNovate`, `KpfTReplace`); at the input's own index in eight (below the inputs' count, where the two rules
-above are held at or beyond it: no collision); `KpfTPay` alone in its transaction. **The two rules meet** (review
+above are held at or beyond it: no collision); `KpfFeePay` alone in its transaction. **The two rules meet** (review
 T18, W1): open, the owner of the design's.
 
-*Comments that say what the code no longer does* (to be put right with C): `KpfTCallEnd`'s header (four rows'
-names and four prices), `KpfTShardPrice`'s (points 1 to 4), `KpfTLeft`'s (a tag of 9, which it refuses).
+*Comments that say what the code no longer does* (to be put right with C): `KpfResAnswerCall`'s header (four rows'
+names and four prices), `KpfResAnswerPrice`'s (points 1 to 4), `KpfResApplyLeft`'s (a tag of 9, which it refuses).
 
 **Step C, the list it is built from** (a call with option legs; each a commit; a review at the engine at its end).
-- **C1. `KpfTCStep`**: an option leg of a day after the call's time is taken at the call's price for its market
+- **C1. `KpfResCallClose`**: an option leg of a day after the call's time is taken at the call's price for its market
   (the list's entry of its market, of no day): what it is worth exercised there less the same at its entry, by
   its units, for or against its user; no premium moves; a leg younger than T is counted with the young as a
   futures leg is. Its ledger note names every leg, option legs among them. An option leg of a day at or before the
   call's time: refused here until D (the position is liquidated once its leg has ended).
-- **C2. A ledger note to a called reserve with option legs**: `KpfTLeftDC` (one leg: a position's own, an entry that did
-  not enter, a call close's) and `KpfTLeftAllDC`, from the twins for a called reserve with the dated branch of
-  `KpfTLeftD` and `KpfTLeftAllD`: the leg out of its leaf; what is asked counted in its class.
-- **C3. `KpfTLeftVoidD`** (review T18, W2): a ledger note of an option leg that is in no leaf, or of more units than
+- **C2. A ledger note to a called reserve with option legs**: `KpfResApplyLeftOptionCalled` (one leg: a position's own, an entry that did
+  not enter, a call close's) and `KpfResApplyLeftManyOptionCalled`, from the twins for a called reserve with the dated branch of
+  `KpfResApplyLeftOption` and `KpfResApplyLeftManyOption`: the leg out of its leaf; what is asked counted in its class.
+- **C3. `KpfResVoidLeftOption`** (review T18, W2): a ledger note of an option leg that is in no leaf, or of more units than
   its leaf has, is spent, the reserve as it is: shown the leaf of its key, or the leaf before where none stands.
 - **C4. The model's call** is made of the trace's list (review T17, V4): a market whose units are in dated rows
   alone is in it.
@@ -7267,7 +7267,7 @@ names and four prices), `KpfTShardPrice`'s (points 1 to 4), `KpfTLeft`'s (a tag 
 after `s520`; 821 tests: 819 passed in the one run of all, and the two that failed measure a call close and pass in
 their files with the measures of now). With C4, the model's call made with the reserve's tree
 (`Reserve::called_at_with`: the market of every row that has a unit).
-- **`KpfTCStep`** (6,369 bytes; 5,319): a leg's way is 1 to 6. An option leg of a day after the call's time: what
+- **`KpfResCallClose`** (6,369 bytes; 5,319): a leg's way is 1 to 6. An option leg of a day after the call's time: what
   it is worth exercised at the call's price for its market less the same at its entry, by its units, for its
   user where it holds the option, against it where it wrote it; no premium moves; where it is young (it entered
   less than T before the call's time) it is counted with the young, **its band's base the underlying's worth,
@@ -7286,11 +7286,11 @@ their files with the measures of now). With C4, the model's call made with the r
   in a twin of its own.
 
 **C2 as it is built: a called reserve with option legs** (the engine; `s527_c2_left_dc.py`: the two scripts are
-written from the twins for a called reserve with the dated branch of `KpfTLeftD` and `KpfTLeftAllD`, run after
+written from the twins for a called reserve with the dated branch of `KpfResApplyLeftOption` and `KpfResApplyLeftManyOption`, run after
 `s514` and `s517`; the library has 84 scripts; the whole workspace 822 tests, none failed, in one run).
-- **`KpfTLeftDC.apply`** (3,006 bytes; `KpfTLeftC` 1,984): a ledger note of one option leg (a position's own; that it
+- **`KpfResApplyLeftOptionCalled.apply`** (3,006 bytes; `KpfResApplyLeftCalled` 1,984): a ledger note of one option leg (a position's own; that it
   did not enter; a call close's) applied to a called reserve: the leg out of its leaf, what is asked counted in
-  its class. **`KpfTLeftAllDC.apply`** (12,580 bytes; `KpfTLeftAllC` 5,169): of two to six legs of which some
+  its class. **`KpfResApplyLeftManyOptionCalled.apply`** (12,580 bytes; `KpfResApplyLeftManyCalled` 5,169): of two to six legs of which some
   have a day.
 - **The model**: `Reserve::left_d_class` (the legs out of their rows, a futures leg's among the four and an
   option leg's in the tree; what is asked as `left_class` has it, a leg young by the time it entered whatever
@@ -7306,16 +7306,16 @@ written from the twins for a called reserve with the dated branch of `KpfTLeftD`
 - **This closes the call's half of review T18's U3**: the dead ends 1 to 3 of the list above. What stands is
   the day's (4 and 5: step D).
 - **Measured**: a call close's ledger note of a futures leg and an option leg applied to a called reserve is **15,463 bytes**
-  (the heaviest of the form: the last phase, with `KpfTLeftAllD`); of one option leg 5,326.
+  (the heaviest of the form: the last phase, with `KpfResApplyLeftManyOption`); of one option leg 5,326.
 
 **C3 as it is built: a ledger note of an option leg that no leaf takes is spent** (the engine; `s530_c3_void_d.py`,
-written from `KpfTLeftVoid` as it stands after `s520`; review T18, W2; the library has 85 scripts; the whole
+written from `KpfResVoidLeft` as it stands after `s520`; review T18, W2; the library has 85 scripts; the whole
 workspace 823 tests, none failed, in one run).
-- **`KpfTLeftVoidD.void`** (4,169 bytes; `KpfTLeftVoid` 2,244): the named leg is an option leg. It is no leg of
+- **`KpfResVoidLeftOption.void`** (4,169 bytes; `KpfResVoidLeft` 2,244): the named leg is an option leg. It is no leg of
   the tree where it is no leg at all; or no leaf is of its key (shown the leaf before: its key below the leg's,
   the key it names above it, or none); or the leaf of its key is of another scale or limit, or has fewer units
   than the note's legs of that series together. The note is spent, the reserve as it is, holding what the note
-  held for it. **The model**: `Reserve::gone_at_d`, `voided_d`. **The builder**: `left_void_d`.
+  held for it. **The model**: `Reserve::gone_at_d`, `voided_d`. **The builder**: `void_left_option`.
 - **At the engine** (`thin_withdraw.rs`, `a_note_of_an_option_leg_that_no_leaf_takes_is_spent`; the tree has ten
   units of calls at 11): a ledger note of a call at 12, of twenty units at 11, and of two legs of six at 11 are spent
   (6,546 and 6,657 bytes); a ledger note the tree takes is not; a futures leg named, a ledger that is not the reserve's
@@ -7329,14 +7329,14 @@ it is built, from the second writing's 10 and 11 and ZZ1 to ZZ4 and ZZ8, and C a
 **D1 as it is built: a reserve's price of a day** (`s534`, `s536`, `s537`; the library has 86 scripts; 824 tests:
 819 in the one run, and the five that failed, the audits' lists and two tests at the command line, in their
 files).
-- **`KpfTDayIn`** (3,838 bytes; from `KpfTRowOut`; its constructor the fee pool's script around a state, as
-  `KpfTDay`'s). `price`: a day's leaf that says "not written" is written with the committee's price, beside the
+- **`KpfResWriteExpiry`** (3,838 bytes; from `KpfResRemoveRowOption`; its constructor the fee pool's script around a state, as
+  `KpfPriceWriteExpiry`'s). `price`: a day's leaf that says "not written" is written with the committee's price, beside the
   committee's price note of the market and the day (of the library's id, of the reserve's committee by the seed, four
   times its spread within the tolerance), which goes on as it is; the lower of the price and the limit of the
   market's row. `none`: with no price note, an input landed at or after the day and the fallback's time. Either
   writes **the reserve's price note of the day** (tag 23, in the fee pool's form under the library's id, a note's
   least). A called reserve as well. **The model**: `Reserve::day_in`, `day_fallback`, `DayNote`. **The builder**:
-  `day_in`, `day_in_as`, `day_note_spk`.
+  `write_expiry`, `write_expiry_as`, `expiry_price_spk`.
 - **The fallback's time, chosen here**: the day and twice what a call's claims wait (the late period and three
   dispute periods). To be chosen again with the rates (the last phase): it is to be no less than two epochs of
   the committee.
@@ -7349,7 +7349,7 @@ files).
 
 **D2 as it is built: a dated row of an ended day in a trace** (`s538`, `s540`; 825 tests: 823 in the one run and
 the two that held what stood before, a call with no verdict and no trace, in their files).
-- **In `KpfTShardRowD` itself** (6,950 bytes; 5,747), not in a twin `KpfTShardRowE`: the library stays at 86. A
+- **In `KpfResAnswerRowOption` itself** (6,950 bytes; 5,747), not in a twin `KpfTShardRowE`: the library stays at 86. A
   row of an ended day with a unit is shown its day leaf by a second path. Written with a price: the row adds
   what its net is worth exercised there (against the reserve where the clearing side wrote), nothing to the gross
   sum, nothing asked, and reads no price of the list. Written "none": what its legs were entered at. Not
@@ -7365,8 +7365,8 @@ library has 87 scripts; 826 tests: 825 in the one run, and the audit list of the
 time, in its file).
 - **Not as the second writing has it (10), and to be read by the review of C and D.** There an ended leg is
   passed by a row of every statement at its day price, answered at a price point by the reserve's price note
-  (`KpfTDayPrice`), and leaves by its user's close or a liquidation (ZZ1 to ZZ4, ZZ8): `KpfTCRow`, `KpfTStepPrice`, the
-  ends and a twin, each rewritten. Built instead: **`KpfTDayLeg.end`** (3,641 bytes; from `KpfTLeftD`), with no
+  (`KpfTDayPrice`), and leaves by its user's close or a liquidation (ZZ1 to ZZ4, ZZ8): `KpfBackedAnswerRow`, `KpfStmtAnswerPrice`, the
+  ends and a twin, each rewritten. Built instead: **`KpfBackedExpireLeg.expire`** (3,641 bytes; from `KpfResApplyLeftOption`), with no
   statement and no period. It spends the position as it stands and its reserve (they are under one id), shown the
   leg dated row and its day leaf, written, by their paths. The leg leaves the position chain and its row. What
   it gained from its entry to the day price, exercised (a written one: lost), less a held option premium (a
@@ -7377,13 +7377,13 @@ time, in its file).
   stood in no number of the reserve (Z1): here the reserve is spent, the row loses the leg and the coins move at
   once, so there is no credit.
 - **What it gives up, said**: (1) between its day and the writing of the leaf a position with an ended leg
-  states nothing (`KpfTCRow` says its row wrong, as before) and is liquidated by nothing: anyone writes the leaf
+  states nothing (`KpfBackedAnswerRow` says its row wrong, as before) and is liquidated by nothing: anyone writes the leaf
   (D1), and then anyone ends the leg. (2) A leg that gained is not ended while the reserve does not hold what it
   gained: the reserve is then due for a call. (3) The transaction spends the reserve: one a block and reserve, as an
   entry does. (4) ZZ1 is met by this (anyone ends a leg that lost, and one that gained); ZZ2 and ZZ3 do not
   arise (no row of an ended leg); ZZ4 as said above; ZZ8 the second half (a position that owes is paid by
   set-off).
-- **The model**: `Reserve::day_end`. **The builder**: `day_end`, `day_end_as`. **At the engine** (`thin_withdraw.rs`,
+- **The model**: `Reserve::day_end`. **The builder**: `expire_leg`, `expire_leg_as`. **At the engine** (`thin_withdraw.rs`,
   `an_ended_option_leg_leaves_its_position_at_its_days_price`; a call at 11 of ten units, entries at 10, a premium
   of 5 KAS, the day at 12): held beside a long: the reserve pays 5 KAS into the position, which keeps its long
   (6,719 bytes); written: its coins pay 10 (6,608); a position of 5 KAS pays 4.8 and owes 5.2; by none nothing
@@ -7392,30 +7392,30 @@ time, in its file).
 
 **Review T19** (`docs/audit/REVIEW-T19-options-call-and-day.md`, three rounds by one reviewer; its ten tests in
 `auditT19_options_call_day.rs`; `s548`, `s550`, `s551`; the whole workspace 836 tests, none failed: 827 in the one
-run and the nine that measure `KpfTCStep` in their files). Step C stood. Step D as first built did not: D4 is
+run and the nine that measure `KpfResCallClose` in their files). Step C stood. Step D as first built did not: D4 is
 taken back (a revert), and what stands is this.
 
 | Finding | What | Now |
 |---|---|---|
-| X1 (high) | D3 took a leg out at its day's price and D4 liquidated the other at the call's, with no premium | **closed**: an ended leg leaves at its day's price alone, under a call as well (`KpfTDayLeg` takes a called reserve); a call's trace counts a row of an ended day by its leaf where written |
+| X1 (high) | D3 took a leg out at its day's price and D4 liquidated the other at the call's, with no premium | **closed**: an ended leg leaves at its day's price alone, under a call as well (`KpfBackedExpireLeg` takes a called reserve); a call's trace counts a row of an ended day by its leaf where written |
 | X2 | A leg that gained more than the reserve holds was not ended | **closed**: what the reserve holds into the position, the rest an IOU to the user's key (the reserve's owed); one case waits (X8) |
 | X3 | From the leaf's writing a withdrawal took everything while the row had its legs | **closed**: a withdrawal is wrong, and none is traced, while a row of an ended day has a unit |
-| X4 | A position with an ended leg is liquidated by nothing; statements hold `KpfTDayIn` and `KpfTDayLeg` off for a bond a round | **narrower, open**: under a call `KpfTCStep` (6,543 bytes) lets an ended option leg stay, as a token leg, and takes the others. Where the reserve is not called such a position still states nothing and is not liquidated until its leg is ended; a statement a round still holds the two off. **Narrowed at the tool (1 December 2026)**: the Executor's loop ends such a leg the round its day's leaf is written (`executor run --jobs expire`: `leg expire`, anyone's); what is left is the time until a leaf is written, and whoever pays a bond a round to hold it off |
-| X5 (low) | Nothing reads the reserve's note of the day (tag 23) | open: the last phase (out of `KpfTDayIn`) |
-| X11 (medium) | A user of a reserve-backed position holds off its own step for about half a bond a round: `KpfTCEnd` checks and writes the position's time only where a statement is applied (a statement answered wrong or lapsed writes none), and kind 9 is anyone's and held to no time. A call's step goes over; nothing else does (found by the review of `DESIGN-BILATERAL-STEP2.md`, 2 December 2026; read from the scripts, not run) | open: the answer is the position's time written when a statement is made (that paper's section 10, rule (i)); a change to the 75, with the last phase or before a reserve's holder relies on steps without a call |
+| X4 | A position with an ended leg is liquidated by nothing; statements hold `KpfResWriteExpiry` and `KpfBackedExpireLeg` off for a bond a round | **narrower, open**: under a call `KpfResCallClose` (6,543 bytes) lets an ended option leg stay, as a token leg, and takes the others. Where the reserve is not called such a position still states nothing and is not liquidated until its leg is ended; a statement a round still holds the two off. **Narrowed at the tool (1 December 2026)**: the Executor's loop ends such a leg the round its day's leaf is written (`executor run --jobs expire`: `leg expire`, anyone's); what is left is the time until a leaf is written, and whoever pays a bond a round to hold it off |
+| X5 (low) | Nothing reads the reserve's note of the day (tag 23) | open: the last phase (out of `KpfResWriteExpiry`) |
+| X11 (medium) | A user of a reserve-backed position holds off its own step for about half a bond a round: `KpfBackedAnswerWithdrawClose` checks and writes the position's time only where a statement is applied (a statement answered wrong or lapsed writes none), and kind 9 is anyone's and held to no time. A call's step goes over; nothing else does (found by the review of `DESIGN-BILATERAL-STEP2.md`, 2 December 2026; read from the scripts, not run) | open: the answer is the position's time written when a statement is made (that paper's section 10, rule (i)); a change to the 75, with the last phase or before a reserve's holder relies on steps without a call |
 | X12 (high for a reserve's holder; found by the review of `RESEARCH-PASSIVE-SHARD.md`, 2 December 2026; read from the code and replayed on the feed's log, not run on a node) | A user of a reserve-backed position chooses when each leg leaves and at what price within the tolerance: a gain is paid less the band, a loss is paid whole at the price stated. One that leaves only a little below its entry gains about 24 basis points a leg beyond a fair leaving at the runs' terms (8 at a hundred times), and the reserve loses about 19 a leg with a spread of 5. The band does not pay for it as review T2's note assumed | open: a leaving checked on one side (a loser's price counted the tolerance against it), or a holding fee or a spread that pays for it. Until then a reserve's holder prices it: `--fee-bps` and the spread of `executor run --do take` above it |
-| X13 (**high**; a property of the design written in 15's "A statement nobody disputed reaches the shard" and in no table of findings until a reader of the repository said so, 2 December 2026; read again from the scripts that day) | **A statement nobody disputes is applied as it says, and on a reserve-backed position it is paid by the reserve.** `KpfTChange` takes a statement of ANY key (the stater's signature alone; no kind asks the position's user); its bond is the position's pot at the bond rate, 0.2 KAS at the least, whatever the statement's notes ask of the reserve; `KpfTChangeSettle` checks neither amount nor rule; the rate and the dispute period are the opener's with no bound. So a false leaving on a position of 5 KAS can state a note the reserve's whole reserve pays, for a bond of 0.5 KAS: with a reserve of 60 KAS a lie pays where it is disputed less than about 99 times in 100. Live run 27 had it: a leaving stated 5 % over the feed stood two times of three at a dispute period of 20 s (the loop's round is 17 to 35 s) and none of three at 60 s | open, and before a reserve holds anything of worth: a statement's bond no less than a share of what its notes ask of the reserve (as a sale's bond is of what it pays); a least dispute period the scripts hold a reserve and a template to; a leaving and a mark stated by the position's user alone; 15.29's payout limit for what a reserve pays notes in a period. On paper first, with X11 and X12 (the three are of statements on reserve-backed positions). A bilateral position is not reached by it beyond its own pot: only its two keys state, and it pays no note |
-| X14 (**high**; found by `DESIGN-COMMITTEE-LIMITS.md` and confirmed by its reviewer at the lines, 2 December 2026; read from the scripts, not run) | **A right statement on a reserve-backed position that is disputed at its price point loses its whole bond unless a citation of its own time comes within the dispute period**: half to whoever disputed, half through the copy to the fee pool, that is to the committee's members (`KpfTPoint` 178-200; kinds 5, 7 to 9, 11 to 15). The stater cannot answer its own price point. So disputing right statements pays whenever the committee is silent, slow (a citation took about 40 s against a period of 60 in live run 26), or refuses chosen times (five members of fifteen; refusing cannot be charged); and the loop does not answer disputes, so it is the default state. About 75 s a round: the user loses its bond (0.21 KAS at the least; 10.01 at a bond of 10) | open, with X11 to X13 (one paper: `DESIGN-STATEMENT-HARDENING.md`, and `DESIGN-COMMITTEE-LIMITS.md` with its review): on a user's own kinds both bonds back and the user's time written; what the copy keeps on a lapse never to the pool; a step and a sale stay at the stater's cost |
-| X15 (**critical**; review T30 of `DESIGN-STATEMENT-HARDENING.md`, 2 December 2026; **shown at the engine**: `auditT30_statements.rs`, five tests that pass while they assert it) | X13 is wider than its row, and one way of it gives no time at all. (i) Anyone opens a reserve-backed position with a seed of its own and a dispute period of NOTHING, states a withdrawal whose note names any reserve of the registry, and settles it at once: that reserve pays (100 KAS taken and 50 more owed in the test), for a bond of 0.2 KAS given back; no watch stops it. (ii) A stranger's withdrawal nobody disputes takes a reserve or writes it with the stranger as owner. (iii) A take that writes a leg nobody entered, then a leaving right by the rule, takes 89 KAS of 100. (iv) A stranger's step on a user's position takes the position's coins and a note of all the reserve holds, for 0.2 KAS. **Any reserve of a registry on the testnet is emptied by anyone at no risk** | open; nothing of worth goes into a reserve before it is corrected. The paper's review H1 to H8: `KpfTChange` refuses a dispute period below 600 DAA; who states; outputs held when stated by a twin; a bond of a fifth of what is taken with the answer's half to the disputer; a payout limit on payouts; a mark that asks nothing refused |
+| X13 (**high**; a property of the design written in 15's "A statement nobody disputed reaches the shard" and in no table of findings until a reader of the repository said so, 2 December 2026; read again from the scripts that day) | **A statement nobody disputes is applied as it says, and on a reserve-backed position it is paid by the reserve.** `KpfStmtState` takes a statement of ANY key (the stater's signature alone; no kind asks the position's user); its bond is the position's pot at the bond rate, 0.2 KAS at the least, whatever the statement's notes ask of the reserve; `KpfStmtApply` checks neither amount nor rule; the rate and the dispute period are the opener's with no bound. So a false leaving on a position of 5 KAS can state a note the reserve's whole reserve pays, for a bond of 0.5 KAS: with a reserve of 60 KAS a lie pays where it is disputed less than about 99 times in 100. Live run 27 had it: a leaving stated 5 % over the feed stood two times of three at a dispute period of 20 s (the loop's round is 17 to 35 s) and none of three at 60 s | open, and before a reserve holds anything of worth: a statement's bond no less than a share of what its notes ask of the reserve (as a sale's bond is of what it pays); a least dispute period the scripts hold a reserve and a template to; a leaving and a mark stated by the position's user alone; 15.29's payout limit for what a reserve pays notes in a period. On paper first, with X11 and X12 (the three are of statements on reserve-backed positions). A bilateral position is not reached by it beyond its own pot: only its two keys state, and it pays no note |
+| X14 (**high**; found by `DESIGN-COMMITTEE-LIMITS.md` and confirmed by its reviewer at the lines, 2 December 2026; read from the scripts, not run) | **A right statement on a reserve-backed position that is disputed at its price point loses its whole bond unless a citation of its own time comes within the dispute period**: half to whoever disputed, half through the copy to the fee pool, that is to the committee's members (`KpfStmtDisputePoint` 178-200; kinds 5, 7 to 9, 11 to 15). The stater cannot answer its own price point. So disputing right statements pays whenever the committee is silent, slow (a citation took about 40 s against a period of 60 in live run 26), or refuses chosen times (five members of fifteen; refusing cannot be charged); and the loop does not answer disputes, so it is the default state. About 75 s a round: the user loses its bond (0.21 KAS at the least; 10.01 at a bond of 10) | open, with X11 to X13 (one paper: `DESIGN-STATEMENT-HARDENING.md`, and `DESIGN-COMMITTEE-LIMITS.md` with its review): on a user's own kinds both bonds back and the user's time written; what the copy keeps on a lapse never to the pool; a step and a sale stay at the stater's cost |
+| X15 (**critical**; review T30 of `DESIGN-STATEMENT-HARDENING.md`, 2 December 2026; **shown at the engine**: `auditT30_statements.rs`, five tests that pass while they assert it) | X13 is wider than its row, and one way of it gives no time at all. (i) Anyone opens a reserve-backed position with a seed of its own and a dispute period of NOTHING, states a withdrawal whose note names any reserve of the registry, and settles it at once: that reserve pays (100 KAS taken and 50 more owed in the test), for a bond of 0.2 KAS given back; no watch stops it. (ii) A stranger's withdrawal nobody disputes takes a reserve or writes it with the stranger as owner. (iii) A take that writes a leg nobody entered, then a leaving right by the rule, takes 89 KAS of 100. (iv) A stranger's step on a user's position takes the position's coins and a note of all the reserve holds, for 0.2 KAS. **Any reserve of a registry on the testnet is emptied by anyone at no risk** | open; nothing of worth goes into a reserve before it is corrected. The paper's review H1 to H8: `KpfStmtState` refuses a dispute period below 600 DAA; who states; outputs held when stated by a twin; a bond of a fifth of what is taken with the answer's half to the disputer; a payout limit on payouts; a mark that asks nothing refused |
 | X6 | Under a call the gain was paid whole, ahead of the claims | **closed**: a called reserve pays nothing; the gain less what the position owes is a claim of the first class |
-| X7 | A leg whose day fell inside a call had two ways out | **closed**: under a call `KpfTDayLeg` takes a leg of a day at or before the call's time; a later one is liquidated |
+| X7 | A leg whose day fell inside a call had two ways out | **closed**: under a call `KpfBackedExpireLeg` takes a leg of a day at or before the call's time; a later one is liquidated |
 | X8 | The IOU left the position while its other legs could lose | **closed**: under a call the position is liquidated first (every other leg is one that stays), and what it then owes is set off; not called, a note is written only where every other leg is one that stays, else the leg waits for the reserve to hold the gain or to be called |
 | X9 | Two ended legs in one position, one that gained and one that lost: ended in that order, the gain is noted to the key before the loss is owed | built (below) and closed as stated by review T20; held only under a call (T20, Y2) |
 | X10 (low) | The KAS a step keeps back for an ended leg stays in a position of no leg that owes | built (below) and closed as stated by review T20 |
 
-`KpfTDayLeg` is 4,337 bytes; an ended leg's leaving 7,304 to 7,415.
+`KpfBackedExpireLeg` is 4,337 bytes; an ended leg's leaving 7,304 to 7,415.
 
-**X9 and X10, built after the third round and read by no reviewer yet** (`s553`; `KpfTDayLeg` 4,740 bytes; the
+**X9 and X10, built after the third round and read by no reviewer yet** (`s553`; `KpfBackedExpireLeg` 4,740 bytes; the
 whole workspace 834 tests passed and none failed in one run, the review's two tests of X9 and X10, which assert
 the defect as it stood, set aside with `#[ignore]` until its reviewer turns them round).
 - **X9**: what an ended leg gained beyond what the reserve pays into the position is **held in the position while
@@ -7423,18 +7423,18 @@ the defect as it stood, set aside with `#[ignore]` until its reviewer turns them
   what the reserve owes it (counted in the reserve's owed at once, so it stands in a number of the reserve: Z1). A
   later leg's loss is paid out of it first. The last ended option leg turns what is left into the note of the
   rest. It is written only where every other leg is one that stays, so the position has no leg a liquidation takes;
-  every script that reads what a position owes and is no statement's asks it to be nothing (`KpfTAddC`,
-  `KpfTAddSpot`, `KpfTAcctEnd`, `KpfTPass`, `KpfTJoinC`) or above nothing (`KpfTOwed`); a statement on a
-  position with an ended option leg is wrong by its row (`KpfTCRow`). At the engine (`thin_withdraw.rs`, the same
+  every script that reads what a position owes and is no statement's asks it to be nothing (`KpfBackedDeposit`,
+  `KpfBackedDepositToken`, `KpfBackedCloseEmpty`, `KpfBackedHandOver`, `KpfBackedMerge`) or above nothing (`KpfBackedPayOwed`); a statement on a
+  position with an ended option leg is wrong by its row (`KpfBackedAnswerRow`). At the engine (`thin_withdraw.rs`, the same
   test): under a call a position of 5 KAS with a call held and the same call written, the held one ended
   first: no ledger note, the reserve owes the position 5; then the written one: the 5 pay first, the coins 4.8, 0.2
   owed, and the reserve owes nothing more than before. The other order leaves the same (the model).
 - **X10**: a position left with no leg pays what it holds above a note's least against what it owes.
 - **Open still**: X4 (not called: a position with an ended leg states nothing and is not liquidated until the leg
-  is ended, which the loop's `days` does the round it can; statements hold `KpfTDayIn` and `KpfTDayLeg` off for
+  is ended, which the loop's `days` does the round it can; statements hold `KpfResWriteExpiry` and `KpfBackedExpireLeg` off for
   a bond a round), X5 (the last phase), and that
   an undisputed statement on a position whose owed is below nothing is ended by scripts that were not read for
-  such a number (`KpfTCEnd` and the other ends: wrong by `KpfTCRow` where disputed).
+  such a number (`KpfBackedAnswerWithdrawClose` and the other ends: wrong by `KpfBackedAnswerRow` where disputed).
 
 **No option enters on a chain before the fixes of the second and third rounds and of X9 and X10 are read once
 more by a reviewer, with step E.**
@@ -7443,7 +7443,7 @@ more by a reviewer, with step E.**
 reserve-backed position, added to it and ended it, and no more. Now: **`leg open`** (a futures leg enters: the
 statement on the position marked, in the transaction that spends the reserve; the user funds it with a coin of
 the entry's time and the reserve's holder signs beside), and **`position withdraw`, `leg close`** of a reserve-backed position
-(its own kinds, by `c_state`); `statement apply` applies them and `reserve apply-note` the ledger note a close writes. The
+(its own kinds, by `backed_state`); `statement apply` applies them and `reserve apply-note` the ledger note a close writes. The
 command line's object of a statement stands on a marked position as well (`posobj::Host::Marked`). At the command
 line (`clearing_cli.rs`, `a_leg_enters_a_reserve_backed_position_and_leaves_it_at_the_command_line`): a long of ten
 enters with 5 KAS more, is applied, closes at its price, is applied, and its ledger note is applied to the reserve.
@@ -7470,11 +7470,11 @@ KAS into its position. **Not yet**: `price write-expiry` writes no file of the e
 
 **Step E3: disputes and answers of a reserve-backed position at the command line** (`s563`, `s564`; 838 tests passed, none
 failed, two set aside). `statement dispute --prices` finds the first wrong point of a reserve-backed position's statement
-and of an entry; `statement answer` answers a reserve-backed position's end (`KpfTCEnd`, `KpfTCSplit`, `KpfTCMark`,
-`KpfTCTok`), an entry's end (`KpfTCEnter`), a row of either (`KpfTCRow`, opened with the position's own chain) and
-a price (`KpfTStepPrice`, the reserve's id opened by `--seed`); `position liquidate` states a liquidation of a reserve-backed position; a marked position
+and of an entry; `statement answer` answers a reserve-backed position's end (`KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerSplit`, `KpfBackedAnswerMark`,
+`KpfBackedAnswerTokenOut`), an entry's end (`KpfBackedAnswerOpenLeg`), a row of either (`KpfBackedAnswerRow`, opened with the position's own chain) and
+a price (`KpfStmtAnswerPrice`, the reserve's id opened by `--seed`); `position liquidate` states a liquidation of a reserve-backed position; a marked position
 and the ledger note that a leg did not enter are objects kept in files: **`leg cancel`** undoes an entry that ended
-and `reserve apply-note` applies its ledger note (a futures leg's by `KpfTLeft`, an option leg's by `KpfTLeftD`). At the command
+and `reserve apply-note` applies its ledger note (a futures leg's by `KpfResApplyLeft`, an option leg's by `KpfResApplyLeftOption`). At the command
 line (`a_reserve_backed_positions_statements_are_disputed_and_answered_at_the_command_line`): an entry disputed at a row
 and at its end and answered right; a second entry disputed at a price, lapsed, undone, its note applied; a close
 disputed at its end and at its row and answered right. **Not run at the command line**: an answer of a price (it
@@ -7485,29 +7485,29 @@ reads a citation at a node), and an answer that is wrong.
 one before it states no call of a reserve whose tree has leaves); `statement apply --reserve FILE` applies it and
 writes the called reserve, with its leaves, and the call; **`reserve call-close`** closes a position under it (or a
 statement on one, which the call close ends); `reserve apply-note` applies a call close's ledger note and a position's own to a called
-reserve (`KpfTLeftC`, `KpfTLeftAllC`; with option legs `KpfTLeftDC`, `KpfTLeftAllDC`, and to a reserve that is
-not called `KpfTLeftD`, `KpfTLeftAllD`), and pays a claim or an IOU of a called reserve
-(`KpfTCallPay`); **`reserve call-end`** ends the call. `statement dispute` and `statement answer` take a call (its end
-by `KpfTCallEnd`). New objects in files: the call, a call close's ledger note, a claim. At the command line: a reserve of 50
+reserve (`KpfResApplyLeftCalled`, `KpfResApplyLeftManyCalled`; with option legs `KpfResApplyLeftOptionCalled`, `KpfResApplyLeftManyOptionCalled`, and to a reserve that is
+not called `KpfResApplyLeftOption`, `KpfResApplyLeftManyOption`), and pays a claim or an IOU of a called reserve
+(`KpfResCallPay`); **`reserve call-end`** ends the call. `statement dispute` and `statement answer` take a call (its end
+by `KpfResAnswerCall`). New objects in files: the call, a call close's ledger note, a claim. At the command line: a reserve of 50
 KAS against a long of ten units from 10 is called at 14.5, liquidated (45 KAS gained), its claim paid whole at the
 time of the claims and the call ended; and a reserve whose only units are a held call's is called at 20, liquidated,
 its note applied to the tree and its claim of 90 paid 49.9. **Not at the command line yet**: an entry ended under
-a call (`KpfTCallEnter`), a ledger note no row takes (`KpfTLeftVoid`, `KpfTLeftVoidD`), a mark's ledger note, and the answer
-of a dated row of a withdrawal's or a call's trace (`KpfTShardRowD`).
+a call (`KpfResCallVoidOpenLeg`), a ledger note no row takes (`KpfResVoidLeft`, `KpfResVoidLeftOption`), a mark's ledger note, and the answer
+of a dated row of a withdrawal's or a call's trace (`KpfResAnswerRowOption`).
 
 **Step E5, the first part: a position changes hands at the command line** (`s569`, `s570`; 841 tests passed, none
-failed, two set aside). **`position hand-over`** hands a reserve-backed position to another key (`KpfTPass`, section 15.1) for
+failed, two set aside). **`position hand-over`** hands a reserve-backed position to another key (`KpfBackedHandOver`, section 15.1) for
 what the taker pays in the same transaction: both keys at hand, or the taker first (`--partial FILE`, its own
 key as `--key` and as `--funder`) and the user by **`key sign`**, which reads a partly signed transaction of a
-position (format `kpf-account-partial/1`: every input and output is a plain coin, a script of the library or an
+position (format `kpf-position-partial/1`: every input and output is a plain coin, a script of the library or an
 object whose state the file gives; the inputs are looked up at the node) and writes the files of what it makes.
-**`position merge`** makes two positions of one user under one reserve one (`KpfTJoinC`, 15.2). At the command line: two
+**`position merge`** makes two positions of one user under one reserve one (`KpfBackedMerge`, 15.2). At the command line: two
 positions merged (a leg, 45 KAS), the merged one handed over for 3 KAS by a partial file and a co-signature (a key
 it does not wait for signs nothing), and handed back. **This is 15.3's first form of an order**: an offer to take
 is a partly signed hand-over. An order as an object is 15.13.
 
 **Step E5, the second and third parts: an order as an object** (`s571` to `s579`; 843 tests passed, none failed,
-two set aside, and the command line's 98 after the third part). 15.13 on paper, then `KpfTOffer` (9,127 bytes of
+two set aside, and the command line's 98 after the third part). 15.13 on paper, then `KpfOfferPlace` (9,127 bytes of
 source, 1,812 compiled; three entries; the library has 88 scripts, and two copies of it in one genesis need 15 KAS
 a copy), its model (`Position::offered`, `taken_by`, `Offer`), its builders and its object in files (kind 37). At
 the engine (`a_position_is_offered_and_taken_or_its_offer_is_spent`): what each entry refuses, output by output.
@@ -7523,7 +7523,7 @@ round). Seven findings, and what was done (`s581`, `s582`; the fixes read by the
 
 | | Severity | What | Done |
 |---|---|---|---|
-| Y1 | High, across two registries | `KpfTOffer.take` paid "the last output" wherever its position stood: one output was its payment and another script's to the same key | it pays at the place of its position from the end (`- 4 * j`), as every script |
+| Y1 | High, across two registries | `KpfOfferTake.take` paid "the last output" wherever its position stood: one output was its payment and another script's to the same key | it pays at the place of its position from the end (`- 4 * j`), as every script |
 | Y2 | Medium | what an ended leg gained and the reserve did not pay was held in the position (X9) of a reserve that is not called as well: a later call of a time before the other leg's day left the position to no script | held only under a call; of a reserve that is not called it is the IOU at once |
 | Y3 | Low to medium | under a call the bilateral order ended legs still decided between coins and a claim at a share | under a call, while another ended option leg is left, a leg that lost takes no coin: what it lost is owed, whole, and set off against what the other gains; the last pays what is owed out of the coins |
 | Y4 | Medium | the least a reserve-backed position's file must hold counted what it owes as coins: no command took a position that owes | its coins |
@@ -7565,8 +7565,8 @@ the same, and **nothing bounds a leg's size against what the reserve holds** (no
 owner's own position enters a long of 10,000 units at the tolerance below a price of 103 (56,400 KAS of coins,
 which it has back); the reserve is far below its lower level from that transaction; the owner calls at the
 tolerance above: the leg has gained 10,300 KAS and is a claim at one share. A reserve that holds 1,000 KAS and
-would have paid an honest claim of 350 whole pays it 33. Read in `KpfTCStep` (what is asked is what was gained,
-whole), `KpfTCallEnd` (the call holds the prices as stated), `KpfTShardPrice` and `KpfTStepPrice` (the bounds of
+would have paid an honest claim of 350 whole pays it 33. Read in `KpfResCallClose` (what is asked is what was gained,
+whole), `KpfResAnswerCall` (the call holds the prices as stated), `KpfResAnswerPrice` and `KpfStmtAnswerPrice` (the bounds of
 a stated price rounded outward); in numbers in `research_options.rs` (an honest claim of 401 paid 37.8).
 
 **A band under a call is not enough**, though it was the first answer here. It takes back the two edges (and
@@ -7609,14 +7609,14 @@ nobody disputes is.
   premium a unit, nothing for a futures leg (a token leg names its vault there, as before). `leg_more`,
   `leg_time`, `leg_entered` in `backed.rs`.
 - **The committee is shown apart.** A reserve has one committee, in its id (the hash of a seed, the committee, the
-  terms and the periods). `KpfTEnterS` is shown it (one argument more), holds it into the id, writes it in the
+  terms and the periods). `KpfBackedOpenLeg` is shown it (one argument more), holds it into the id, writes it in the
   head of the row, and holds the leg's second push to the statement's time and three numbers of nothing.
-  `KpfTStepPrice` opens the id by the seed for every leg of a reserve-backed position (kinds 7 and above), as it did
-  for a token leg: whoever answers a price of a reserve-backed position shows the seed of its reserve (`c_price_seeded`;
-  `c_enter_price` takes it).
+  `KpfStmtAnswerPrice` opens the id by the seed for every leg of a reserve-backed position (kinds 7 and above), as it did
+  for a token leg: whoever answers a price of a reserve-backed position shows the seed of its reserve (`backed_answer_price_seeded`;
+  `open_leg_answer_price` takes it).
 - **A leg's row** in a reserve and in a call is found by its market's name, its scale and its price's limit
-  (`KpfTCStep`, `KpfTLeft`, `KpfTLeftAll`, `KpfTLeftVoid`; `Head::same_row`).
-- **The call close** (`KpfTCStep`, `call_close_at`) sums the legs that entered after the call's time less T
+  (`KpfResCallClose`, `KpfResApplyLeft`, `KpfResApplyLeftMany`, `KpfResVoidLeft`; `Head::same_row`).
+- **The call close** (`KpfResCallClose`, `call_close_at`) sums the legs that entered after the call's time less T
   apart, and adds that sum only where it is below nothing.
 - At the engine (`under_a_call_the_young_legs_of_a_position_ask_nothing`): a long that entered T before the
   call asks its 30 KAS and one that entered a block later asks nothing, as does one that says a time after the
@@ -7632,11 +7632,11 @@ brought along: 27 of them failed by the change, every one as it was meant to, no
 workspace 668 tests, none failed). **F116 as found is closed at the engine, at the step**: a reserve of 19.9 KAS,
 an honest claim of 15 KAS, an owner's long that gained 3,000 KAS: the honest claim is paid 15 where the owner's
 leg entered a block before the call's time, and 0.099 where it entered T before. Held under attack: the time
-is written by `KpfTEnterS` alone and is the statement's; a join, a hand-over, a mark and a split carry it, and
+is written by `KpfBackedOpenLeg` alone and is the statement's; a join, a hand-over, a mark and a split carry it, and
 written otherwise each is refused or answered wrong; no leg makes its position one that cannot be liquidated (the
 largest time, the largest below nothing, bytes of 0xff); a position has its reserve's periods; F80 stays closed
 (another committee shown; the reserve's shown and another's head written; a row of another committee made by
-hand); the model and the engine agree on 180 random positions of young and old legs. `KpfTCStep` is 4,829 bytes
+hand); the model and the engine agree on 180 random positions of young and old legs. `KpfResCallClose` is 4,829 bytes
 (4,113), a step of one leg 6,890 (6,174), of six 7,538; an entry stated 4,902 (4,825).
 
 | Finding | What it is | Decided |

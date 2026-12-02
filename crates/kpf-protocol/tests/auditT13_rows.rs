@@ -83,7 +83,7 @@ impl World {
     fn stated(&self, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
         let who = self.who(&st.stater_key);
         let f = [fund(xk(who), 34)];
-        let b = position_state(&self.lib, pos, &self.script("KpfTChange"), st, said, self.payer(who, &f)).unwrap();
+        let b = position_state(&self.lib, pos, &self.script("KpfStmtState"), st, said, self.payer(who, &f)).unwrap();
         let sg = b.sign(&self.keys).expect("stated");
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
@@ -91,7 +91,7 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         nth(&s, 0, q, 6_520)
@@ -133,14 +133,14 @@ fn cov(w: &World, legs: &[XLeg], coins: i64) -> OLive<Position> {
     cov_owing(w, legs, coins, 0)
 }
 fn cov_owing(w: &World, legs: &[XLeg], coins: i64, owes: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(SID) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(SID) };
     OLive { s, value: coins as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(80), daa: 6_100 }
 }
 
 /// A statement on a reserve-backed position written by hand, whatever the rule says of it: its outputs, the position as it is.
 fn by_hand(x: &OLive<Position>, kind: i64, s: &CSaid, stater_key: [u8; 32]) -> Statement {
     let held = x.value as i64;
-    Statement { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs: Outs::of(&[Out { key: false, to: x.s.hash(), value: held }]).unwrap(), bond: x.s.c_bond_for(kind, s.amount), stater_key, held }
+    Statement { position: x.s.hash(), dispute_period: x.s.dispute_period, max_delay: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs: Outs::of(&[Out { key: false, to: x.s.hash(), value: held }]).unwrap(), bond: x.s.c_bond_for(kind, s.amount), stater_key, held }
 }
 
 fn verdicts(model: Option<bool>) -> (bool, bool) {
@@ -155,17 +155,17 @@ fn verdicts(model: Option<bool>) -> (bool, bool) {
 fn row_taken(w: &World, q: &OLive<Pointed>, s: &CSaid, at: i64, prev: &[u8; 32], lb: Option<&XLeg>, leg: &XLeg) -> (bool, bool) {
     let take = |v: bool| {
         let f = [fund(xk(&w.w), 36)];
-        c_row(&w.lib, q, s, at, prev, lb, leg, &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+        backed_answer_row(&w.lib, q, s, at, prev, lb, leg, &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
     };
     (take(true), take(false))
 }
 
 fn end_script(kind: i64) -> &'static str {
     match kind {
-        12 => "KpfTCSplit",
-        13 => "KpfTCMark",
-        14 | 15 => "KpfTCTok",
-        _ => "KpfTCEnd",
+        12 => "KpfBackedAnswerSplit",
+        13 => "KpfBackedAnswerMark",
+        14 | 15 => "KpfBackedAnswerTokenOut",
+        _ => "KpfBackedAnswerWithdrawClose",
     }
 }
 
@@ -174,7 +174,7 @@ fn end_taken(w: &World, pos: &OLive<Position>, live: &OLive<Statement>, s: &CSai
     let q = w.pointed(live, 0);
     let take = |v: bool| {
         let f = [fund(xk(&w.w), 35)];
-        c_end(&w.lib, &q, &pos.s, s, &w.script(end_script(live.s.kind)), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+        backed_answer_withdraw_close(&w.lib, &q, &pos.s, s, &w.script(end_script(live.s.kind)), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
     };
     (take(true), take(false))
 }
@@ -243,7 +243,7 @@ fn t13_w1_closed_a_due_position_with_a_token_leg_and_a_partly_hedged_group_is_li
         // And the tokens of a position that owes are sold.
         let last2 = OLive { s: after2.clone(), value: after2.a_margin as u64, ..pos.clone() };
         // (At or after the time the position says: a step that made it owe wrote it. 16.18.)
-        assert!(last2.s.b_min_counter > T0 && last2.s.c_state(kpf_protocol::backed::KIND_C_TOK_SOLD, 0, 1, &[P10], last2.s.b_min_counter, last2.value as i64, xk(&w.c)).is_ok(), "the tokens of a position that owes are sold");
+        assert!(last2.s.b_counter_margin > T0 && last2.s.c_state(kpf_protocol::backed::KIND_C_TOK_SOLD, 0, 1, &[P10], last2.s.b_counter_margin, last2.value as i64, xk(&w.c)).is_ok(), "the tokens of a position that owes are sold");
     }
     // The same legs with the tokens' 0.8 KAS as coins: liquidated at once, of every leg.
     let plain = cov(&w, &[long, short], coins + 8 * KAS1 / 10);
@@ -253,7 +253,7 @@ fn t13_w1_closed_a_due_position_with_a_token_leg_and_a_partly_hedged_group_is_li
 }
 
 // ================================================================================================================
-// 1. `KpfTCRow` against `backed_row.rs`, number by number.
+// 1. `KpfBackedAnswerRow` against `backed_row.rs`, number by number.
 
 const NAMES: [&str; 21] = ["a", "gain", "w", "ws", "ls", "gl", "tk", "q", "m", "ba", "bl", "dda", "dua", "ra", "dds", "dus", "rs", "rl", "pa", "ps", "po"];
 
@@ -495,7 +495,7 @@ fn t13_a_liquidations_price_and_a_head_at_their_edges() {
     println!("T13 a step's price and a head at their edges: {n} rows; the rule, the model and the engine agree on all but W5 (a step's price of -(2^63 - 1): wrong by the model, answered by neither verdict)");
 }
 
-/// W9. `KpfTCRow` computes what a leg is worth at the two ends before it finds the leg a token leg and counts
+/// W9. `KpfBackedAnswerRow` computes what a leg is worth at the two ends before it finds the leg a token leg and counts
 /// nothing of them; the model computes none for a token leg. A token leg whose worth at its row's price is within
 /// 64 bits and at the upper end is not (9 * 10^18 sompi at the price, 5.5 % more above): the model says the row of
 /// the rule's is right, and the engine takes neither verdict. The same leg a tenth the size is answered right.
@@ -795,7 +795,7 @@ fn t13_held_the_ends_at_their_edges_a_sompi_either_side() {
     println!("T13 the ends at their edges: {n} ends at the engine, each as the rule written out says, a sompi either side");
 }
 
-/// 10, an entry, on the model (`c_enter`, `c_enter_end`; the engine against the model is review 47's walk). A long
+/// 10, an entry, on the model (`c_enter`, `answer_open_leg`; the engine against the model is review 47's walk). A long
 /// of 10 from 12, at 11 (it lost 10). A short of 4 of its market enters at 11: the two are asked the rate on the 6
 /// between them (3.63), and the coins and what all gained stand at that. The leg before is stated at the entry's
 /// price, or there is no trace. The place said is the count of the legs, or the end is wrong.
@@ -822,7 +822,7 @@ fn t13_held_an_entry_at_its_edge_on_the_model() {
     assert!(cov(&w, &[long], need2).s.c_enter(apart, 0, 0, &[p11], T0, need2).is_ok() && cov(&w, &[long], need2 - 1).s.c_enter(apart, 0, 0, &[p11], T0, need2 - 1).is_err());
 }
 
-/// 10 at the engine: the rows of an entry (`KpfTCRow` reads the head and the rows at other places, and names no leg
+/// 10 at the engine: the rows of an entry (`KpfBackedAnswerRow` reads the head and the rows at other places, and names no leg
 /// that leaves). A long of another market and a long of 10 of market 0; a short of 6 of market 0 enters at 11, next
 /// to it. Each row as the model writes it is answered right; each number of each row a sompi off, wrong. The last
 /// row: of another leg than the one said, at another price than its entry (its group at that price), and the leg
@@ -846,7 +846,7 @@ fn t13_held_the_rows_of_an_entry_a_sompi_off_and_its_last_row() {
         let q = w.pointed(&live, 2 * i as i64 - 1);
         let take = |v: bool| {
             let f = [fund(xk(&w.w), 36)];
-            c_enter_row(&w.lib, &q, t, 2 * i as i64 - 1, &before.g, lb, &all[i - 1], &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+            open_leg_answer_row(&w.lib, &q, t, 2 * i as i64 - 1, &before.g, lb, &all[i - 1], &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
         };
         (model, (take(true), take(false)))
     };
@@ -1128,7 +1128,7 @@ fn walk(w: &World, seed: u64, positions: usize, tolerance: i64, policy: i64, mov
                                 out.unpaid_most = out.unpaid_most.max(-gain + asked);
                             }
                         }
-                        o.after.unwrap_or(Position { legs: vec![], a_min_counter: 0, ..x.clone() })
+                        o.after.unwrap_or(Position { legs: vec![], a_counter_margin: 0, ..x.clone() })
                     }),
                     3 => x.c_state(KIND_C_MARK, 0, r.range(1, n + 1), &a, t, x.a_margin, xk(&w.w)).ok().and_then(|(_, _, o)| {
                         out.marks += 1;
@@ -1197,7 +1197,7 @@ fn t13_held_a_hedge_that_took_all_and_a_hedge_stated_the_tolerance_off() {
     let (_, o, e) = ruled(&w, &x, KIND_C_WITHDRAW, 100 * KAS1, 0, &[P10; 2], &w.w).expect("all the coins but a note's least");
     assert_eq!(e, (true, false));
     let bare = o.after.unwrap();
-    let t = bare.b_min_counter;
+    let t = bare.b_counter_margin;
     for price in [P10 * 15 / 10, P10 * 15 / 10 / 1_000 * 1_005, P10 * 15 / 10 / 1_000 * 995, P10 / 2] {
         let a = [price; 2];
         assert!((1..=2).all(|k| bare.c_state(KIND_C_LIQUIDATE, 0, k, &a, t, NOTE_MIN, xk(&w.c)).is_err()), "a hedge is due at {price}");
@@ -1213,14 +1213,14 @@ fn t13_held_a_hedge_that_took_all_and_a_hedge_stated_the_tolerance_off() {
     let (_, o, e) = ruled(&w, &x, KIND_C_WITHDRAW, most, 0, &[lo; 2], &w.w).expect("the most a withdrawal gives at the lowest price");
     assert_eq!(e, (true, false));
     let y = o.after.unwrap();
-    let t = y.b_min_counter;
+    let t = y.b_counter_margin;
     // (No step at any price that may be stated.)
     assert!([lo, P10 * 11 / 10, hi].iter().all(|p| (1..=2).all(|k| y.c_state(KIND_C_LIQUIDATE, 0, k, &[*p; 2], t, y.a_margin, xk(&w.c)).is_err())));
     let (_, _, o) = y.c_state(KIND_C_LEG_CLOSE, 0, 2, &[lo; 2], t, y.a_margin, xk(&w.w)).expect("the short leaves at the lowest price");
     let paid_reserve = -o.note.unwrap().asked;
     let z = o.after.unwrap();
     assert_eq!((paid_reserve, z.a_margin), (10 * (lo - P10), NOTE_MIN));
-    let t = z.b_min_counter;
+    let t = z.b_counter_margin;
     let (_, _, o) = z.c_state(KIND_C_LEG_CLOSE, 0, 1, &[hi], t, z.a_margin, xk(&w.w)).expect("the long leaves at the highest price");
     let asked = o.note.unwrap().asked;
     assert_eq!(asked, 10 * (hi - P10) - up_of(10 * hi, 100));
@@ -1265,7 +1265,7 @@ fn t13_w4_on_the_model_with_prices_stated_the_tolerance_off() {
 /// Engine. Four legs, three of which say a fee (one counted from long before its time, as a merged leg says; one
 /// of a number that charges its units nothing a day), in a withdrawal, a leaving of one leg, a leaving of all and a mark:
 /// each row as the model writes it at the statement's time is right by the model and answered right, and not
-/// wrong, by `KpfTCRow`. The rows of the same legs with the fee counted to another time (the time nothing, eight
+/// wrong, by `KpfBackedAnswerRow`. The rows of the same legs with the fee counted to another time (the time nothing, eight
 /// ticks earlier) are wrong at the leg that owes and right at each that owes nothing, by both.
 #[test]
 fn docs_15_19_a_row_of_a_leg_with_a_fee_is_answered_as_the_model_writes_it() {

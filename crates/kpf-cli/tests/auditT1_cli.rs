@@ -170,8 +170,8 @@ fn t1b_fixed_the_command_line_opens_no_position_in_a_library_it_cannot_check() {
     let outs = outputs(&mut v).clone();
     let scripts: Vec<usize> = (0..outs.len()).filter(|i| !outs[*i]["covenant"].is_null()).collect();
     let plain: Vec<usize> = (0..outs.len()).filter(|i| outs[*i]["covenant"].is_null()).collect();
-    // (Round 31, F55 fix: a one-copy library writes a second KpfTCite, so one more script output than the count.)
-    assert_eq!(scripts.len(), kpf_protocol::thin_artifacts::SCRIPTS.len() + 1, "one copy of each of the scripts, and a second KpfTCite");
+    // (Round 31, F55 fix: a one-copy library writes a second KpfPriceCite, so one more script output than the count.)
+    assert_eq!(scripts.len(), kpf_protocol::thin_artifacts::SCRIPTS.len() + 1, "one copy of each of the scripts, and a second KpfPriceCite");
     assert!(!plain.is_empty(), "the funder's change");
     let cov = outs[scripts[0]]["covenant"].clone();
     let key_spk = outs[plain[0]]["scriptPublicKey"].clone();
@@ -1214,8 +1214,8 @@ fn t1b_r19_a_library_with_a_fee_pool_at_the_command_line() {
     let outs = outputs(&mut v).clone();
     let bound: Vec<usize> = (0..outs.len()).filter(|i| !outs[*i]["covenant"].is_null()).collect();
     let plain: Vec<usize> = (0..outs.len()).filter(|i| outs[*i]["covenant"].is_null()).collect();
-    // (Round 31, F55 fix: a one-copy library writes a second KpfTCite, so the scripts, that extra copy, and the fee pool.)
-    assert_eq!(bound.len(), kpf_protocol::thin_artifacts::SCRIPTS.len() + 2, "one copy of each of the scripts, a second KpfTCite, and the fee pool");
+    // (Round 31, F55 fix: a one-copy library writes a second KpfPriceCite, so the scripts, that extra copy, and the fee pool.)
+    assert_eq!(bound.len(), kpf_protocol::thin_artifacts::SCRIPTS.len() + 2, "one copy of each of the scripts, a second KpfPriceCite, and the fee pool");
     let fee_pool = *bound.last().unwrap();
     assert_eq!(outs[fee_pool]["value"].as_u64(), Some(14 * KAS), "the fee pool holds what a copy holds");
     let key_spk = outs[plain[0]]["scriptPublicKey"].clone();
@@ -2784,30 +2784,30 @@ fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
     let gone = ["KpfTLegAdd", "KpfTEnter", "KpfTStepEnter", "KpfTLegOut", "KpfTLegMove", "KpfTHand", "KpfTNoteApply"];
     // (Round 54: 61, with the four of the call; round 56: 63, with the two of section 15.)
     // (Round 59: 64, with the split of 16.2; round 60: 66, with the two of a mark.)
-    // (Review T5, docs 17.8b: 71, with `KpfTShardRow`, the answer of a row of a draw's or a call's trace.)
-    // (72 with `KpfTRest`: an operation a script, docs 17.8e.)
-    // (76 with `KpfTDay`: docs 17.8g, A.)
-    // (78 with `KpfTRowIn` and `KpfTRowOut`: docs 17.8j, A2.)
-    // (79 with `KpfTShardRowD`: docs 17.8j, A3.)
-    // (80 with `KpfTEnterSD`: docs 17.8j, B1.)
-    // (81 with `KpfTLeftD`: docs 17.8j, B3.)
-    // (82 with `KpfTLeftAllD`: docs 17.8j, B3.)
-    // (84 with `KpfTLeftDC` and `KpfTLeftAllDC`: docs 17.8j, C2.)
-    // (85 with `KpfTLeftVoidD`: docs 17.8j, C3.)
-    // (88 with `KpfTOffer`: docs 15.13.)
+    // (Review T5, docs 17.8b: 71, with `KpfResAnswerRow`, the answer of a row of a draw's or a call's trace.)
+    // (72 with `KpfResPayIou`: an operation a script, docs 17.8e.)
+    // (76 with `KpfPriceWriteExpiry`: docs 17.8g, A.)
+    // (78 with `KpfResPutRowOption` and `KpfResRemoveRowOption`: docs 17.8j, A2.)
+    // (79 with `KpfResAnswerRowOption`: docs 17.8j, A3.)
+    // (80 with `KpfBackedOpenLegOption`: docs 17.8j, B1.)
+    // (81 with `KpfResApplyLeftOption`: docs 17.8j, B3.)
+    // (82 with `KpfResApplyLeftManyOption`: docs 17.8j, B3.)
+    // (84 with `KpfResApplyLeftOptionCalled` and `KpfResApplyLeftManyOptionCalled`: docs 17.8j, C2.)
+    // (85 with `KpfResVoidLeftOption`: docs 17.8j, C3.)
+    // (88 with `KpfOfferPlace`: docs 15.13.)
     // (89 with `KpfTBid`: docs 15.14.)
-    // (90 with `KpfTLegMerge`: docs 15.15.)
-    // (94 with `KpfTCopy`, `KpfTCStep1`, `KpfTMeet` and `KpfTMeetPart`: docs 15.20, 15.22, 15.24.)
-    // (101 with a script an operation: `KpfTBid`, `KpfTOffer` and `KpfTMeet` are ten, each of one entry.)
+    // (90 with `KpfBackedNet`: docs 15.15.)
+    // (94 with `KpfLibCopy`, `KpfResCallCloseOneLeg`, `KpfBidMatch` and `KpfBidMatchPart`: docs 15.20, 15.22, 15.24.)
+    // (101 with a script an operation: `KpfTBid`, `KpfOfferPlace` and `KpfBidMatch` are ten, each of one entry.)
     assert_eq!(names.len(), 101, "{names:?}");
-    assert!(names.iter().any(|n| n == "KpfTShardRow"), "{names:?}");
+    assert!(names.iter().any(|n| n == "KpfResAnswerRow"), "{names:?}");
     assert!(gone.iter().all(|g| !names.iter().any(|n| n == g)), "{names:?}");
     for cmd in ["acct-leg", "acct-out"] {
         let (ok, out, err) = s.h.run(&[cmd, "--position", "nothing.json"]);
         assert!(!ok && (err.contains("unknown") || err.contains(cmd)), "{cmd}: {out} {err}");
     }
     // A shard of 50 KAS and a covered account of 20 against it.
-    let (shard_s, open_c, add_c, change, end_s) = (s.script("KpfTShardOpen"), s.script("KpfTOpenC"), s.script("KpfTAddC"), s.script("KpfTChange"), s.script("KpfTAcctEnd"));
+    let (shard_s, open_c, add_c, change, end_s) = (s.script("KpfResOpen"), s.script("KpfBackedOpen"), s.script("KpfBackedDeposit"), s.script("KpfStmtState"), s.script("KpfBackedCloseEmpty"));
     let d = s.h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchor, "--script", &shard_s, "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "50"]);
     let shard = s.h.obj(&d, "shard", 33_100);
     let seed = s.h.last.split("seed ").nth(1).and_then(|x| x.get(..64)).expect("the shard's seed").to_string();

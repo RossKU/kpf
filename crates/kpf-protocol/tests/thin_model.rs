@@ -54,7 +54,7 @@ fn an_objects_script_is_the_slot_with_its_two_values() {
     t[0] ^= 1;
     assert_eq!(k.read(&t), None);
     assert_eq!(k.read(&s[1..]), None);
-    assert_eq!(k.read(k.script("KpfTAddC").unwrap()), None);
+    assert_eq!(k.read(k.script("KpfBackedDeposit").unwrap()), None);
 }
 
 #[test]

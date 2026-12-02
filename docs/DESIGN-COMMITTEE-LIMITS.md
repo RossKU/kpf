@@ -10,15 +10,15 @@ this paper takes of A is listed at its end, and nothing of A is designed here.
 ## 0. What a committee is asked for, and when it is silent
 
 - **Only a price point needs it.** A statement shows a trace; its rows and its end are answered by scripts that
-  compute (`KpfTCRow`, `KpfTCEnd`; `KpfTStepRow`, `KpfTStepEnd2`, `KpfTStepLiq2`). A row's price (point 2i) is
-  answered by `KpfTStepPrice` (or `KpfTStepPrice2`) and by nothing else: a citation (`KpfTCite`) of the committee's
-  price note for the leg's market at the statement's own time t0 (`KpfTStepPrice.sil` 232-275). A wrong statement can be
+  compute (`KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose`; `KpfStmtAnswerRow`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`). A row's price (point 2i) is
+  answered by `KpfStmtAnswerPrice` (or `KpfBiAnswerPrice`) and by nothing else: a citation (`KpfPriceCite`) of the committee's
+  price note for the leg's market at the statement's own time t0 (`KpfStmtAnswerPrice.sil` 232-275). A wrong statement can be
   answered wrong at any point (187), so a statement wrong in its sums falls without the committee; one whose only
   fault is a price beyond the tolerance does not.
 - **So a silence matters only where somebody disputes a price point.** A statement nobody disputes is applied
-  whatever the committee does (`KpfTChangeSettle`): that is A's matter.
-- **Silent means unanswered within a dispute period.** `KpfTPoint.lapse` is anyone's once the disputed object is a
-  period old (`KpfTPoint.sil` 161-162). A third of the weight unsigned stops a market (`DESIGN-COMMITTEE.md` 7); a
+  whatever the committee does (`KpfStmtApply`): that is A's matter.
+- **Silent means unanswered within a dispute period.** `KpfStmtDisputePoint.lapse` is anyone's once the disputed object is a
+  period old (`KpfStmtDisputePoint.sil` 161-162). A third of the weight unsigned stops a market (`DESIGN-COMMITTEE.md` 7); a
   committee slower than the period is the same for that point. Measured: a price answered about 40 s after its
   dispute (`LIVE-26.md`: the members' signatures 4.7 s, the price note 20 s with its wait for a block, the answer 11.5 s).
   At the period of 60 s that 15.18 runs by, a committee 20 s late is silent. And a price of a time is attested
@@ -31,14 +31,14 @@ this paper takes of A is listed at its end, and nothing of A is designed here.
 
 | | the stater's bond | the disputer's | the position after | a time written | stated again |
 |---|---|---|---|---|---|
-| a reserve-backed position's own kinds (7 withdraw, 8 close, 9 liquidation, 12 split, 13 mark, 14, 15) and a reserve's (5 withdraw, 11 call) | **lost whole**: half to the disputer, half to the script's copy; of kinds 8 and 13 the 5 KAS `NOTE_BACK` back (`KpfTPoint.sil` 178-200) | back | as it was (170-175) | none (14.2: "a statement that is ended writes no time") | at once, for a bond each time |
+| a reserve-backed position's own kinds (7 withdraw, 8 close, 9 liquidation, 12 split, 13 mark, 14, 15) and a reserve's (5 withdraw, 11 call) | **lost whole**: half to the disputer, half to the script's copy; of kinds 8 and 13 the 5 KAS `NOTE_BACK` back (`KpfStmtDisputePoint.sil` 178-200) | back | as it was (170-175) | none (14.2: "a statement that is ended writes no time") | at once, for a bond each time |
 | an entry (10) | back | back | the marked position, then undone (14.3) | none | at once |
-| a bilateral position (2, 3, 4 on 183 bytes) | back (`KpfTPoint.sil` 201-212) | back | as the statement bound it: **with the stater's time written** (`KpfTChange2.sil` 224-228, 256) | t0 and twice the max delay and two periods | after that time: two lives |
-| the frozen thin position family (kind 1) | back (`KpfTChangeDispute.sil` 135-149) | back | as it was | none | at once |
+| a bilateral position (2, 3, 4 on 183 bytes) | back (`KpfStmtDisputePoint.sil` 201-212) | back | as the statement bound it: **with the stater's time written** (`KpfBiState.sil` 224-228, 256) | t0 and twice the max delay and two periods | after that time: two lives |
+| the frozen thin position family (kind 1) | back (`KpfStmtDispute.sil` 135-149) | back | as it was | none | at once |
 
 The stater's loss on kinds 5 and up is 14.1's fourth rule ("for kinds 5 and up at the claimer's cost: its prices
 are the claimer's to show"). Its reasons were a withdrawal's and an entry's (reviews 38 and 45: "a market nobody prices
-would else let a leg in at any price, or count a row as equity at any price": `docs/spec/scripts/KpfTPoint.md`
+would else let a leg in at any price, or count a row as equity at any price": `docs/spec/scripts/KpfStmtDisputePoint.md`
 91-95); the reserve-backed position's kinds 7 to 15 fall under it by their numbers. `DESIGN-BILATERAL-STEP2.md` 10 and
 open row X11 say "half a bond": that is what a user loses disputing its own statement by a second key, which is
 paid the other half. Against anybody else the stater loses all of it, and the disputer is paid half.
@@ -52,14 +52,14 @@ The user is paid as far as that reserve holds.
 | a withdrawal (7); a close (8); a mark (13); a split (12); tokens out or sold (14, 15) | yes: each row's price | ended; the user's bond lost, half to the disputer; the position as it was; no time; stated again at once | disputes each, and is **paid** half the user's bond a round. No exit by a statement is left that does not pay it |
 | a liquidation (9), anyone's | yes | ended; the liquidator's bond lost, half to the disputer | the loser disputes every liquidation and is paid for it: never liquidated (D10, now at a profit) |
 | a call (11), anyone's | yes: the caller's to show (14.6) | ended at the caller's cost | the owner disputes every call and is paid: no reserve is called |
-| a call close (`KpfTCStep`) | no: the call's prices, answered when it was applied | not a statement; it ends the position's statements that landed after the call, bonds back (header 12-22) | cannot hold it once a call stands |
-| a withdrawal (5), the owner's | yes | ended; the owner's bond, a KAS at the least (`KpfTChange.sil` 206-208), lost | anyone holds every withdrawal, for profit, to the users' good |
-| a ledger note applied (`KpfTLeft`, `KpfTMarkNote`, `KpfTDrawNote`, ...) | no: it pays what an applied statement wrote | not held | cannot |
-| an option's expiry (`KpfTDayIn`, `KpfTDayLeg`) | the committee's price note of the expiry, or "none" | no dispute: after the fallback's time "none" is written and the leg ends at its entry; a held option's premium back, a written one's stays its user's (17.8g C: "silence of the committee the owner named pays the owner nothing") | cannot hold it past the fallback's time (the expiry, the max delay and three periods twice; two epochs at the least: 7294-7296) |
-| a hand-over (`KpfTPass`) | no (header 12) | | only by keeping the position under statements: a liquidation a round, its bond lost to the user under a silence |
-| an offer taken, a bid hit, a match (`KpfTOfferTake`, `KpfTBidFill`, `KpfTMeet`) | no (headers 9, 6, 5) | | as a hand-over |
-| an order cancelled (`KpfTOfferOff`, `KpfTBidOff`) | no | | cannot |
-| a position of no leg ended (`KpfTAcctEnd`) | no; its withdrawal states no row (14.2) | | cannot |
+| a call close (`KpfResCallClose`) | no: the call's prices, answered when it was applied | not a statement; it ends the position's statements that landed after the call, bonds back (header 12-22) | cannot hold it once a call stands |
+| a withdrawal (5), the owner's | yes | ended; the owner's bond, a KAS at the least (`KpfStmtState.sil` 206-208), lost | anyone holds every withdrawal, for profit, to the users' good |
+| a ledger note applied (`KpfResApplyLeft`, `KpfResApplyMark`, `KpfResVoidWithdrawByNote`, ...) | no: it pays what an applied statement wrote | not held | cannot |
+| an option's expiry (`KpfResWriteExpiry`, `KpfBackedExpireLeg`) | the committee's price note of the expiry, or "none" | no dispute: after the fallback's time "none" is written and the leg ends at its entry; a held option's premium back, a written one's stays its user's (17.8g C: "silence of the committee the owner named pays the owner nothing") | cannot hold it past the fallback's time (the expiry, the max delay and three periods twice; two epochs at the least: 7294-7296) |
+| a hand-over (`KpfBackedHandOver`) | no (header 12) | | only by keeping the position under statements: a liquidation a round, its bond lost to the user under a silence |
+| an offer taken, a bid hit, a match (`KpfOfferTake`, `KpfBidHit`, `KpfBidMatch`) | no (headers 9, 6, 5) | | as a hand-over |
+| an order cancelled (`KpfOfferCancel`, `KpfBidCancel`) | no | | cannot |
+| a position of no leg ended (`KpfBackedCloseEmpty`) | no; its withdrawal states no row (14.2) | | cannot |
 | an entry (10) | yes | ended at nobody's cost (14.3) | either signer ends any entry for fees (14.7) |
 | a close by both | no such script: what two sign together is an offer, a bid or a hand-over (15.17's table) | | |
 
@@ -67,12 +67,12 @@ The user is paid as far as that reserve holds.
 
 | Exit or change | Asks a price | Disputed, no citation ever | An attacker that knows the committee is silent |
 |---|---|---|---|
-| a withdrawal (2), the side's own key | yes | ended; both bonds back; the position with the stater's time written; the stater states again two lives after t0 (`KpfTChange2.sil` 168-179, 224-228) | anyone disputes each, for fees; the stater loses two lives a round and its fees |
+| a withdrawal (2), the side's own key | yes | ended; both bonds back; the position with the stater's time written; the stater states again two lives after t0 (`KpfBiState.sil` 168-179, 224-228) | anyone disputes each, for fees; the stater loses two lives a round and its fees |
 | a close (4) | yes | the same | the same |
 | a liquidation (3), the other side's key alone | yes | the same; the liquidator's time written | the loser disputes every liquidation for fees: never liquidated while the silence lasts (STEP2 2.4) |
-| a hand-over (`KpfTPass2`) | no (header 13) | | not by disputes. Refused under a statement (88-91) and held to the side cooldown (111-121), so a side that stated waits two lives. Additions respend the position every half max delay (T29-8, open): **the other side holds it** for about 98 KAS of fees a day at a max delay of 100 DAA (STEP2 14) |
-| a close by both (`KpfTBoth2` 77-86) | no | | the other side refuses |
-| an order cancelled (`KpfTOff2`) | no | | cannot |
+| a hand-over (`KpfBiHandOver`) | no (header 13) | | not by disputes. Refused under a statement (88-91) and held to the side cooldown (111-121), so a side that stated waits two lives. Additions respend the position every half max delay (T29-8, open): **the other side holds it** for about 98 KAS of fees a day at a max delay of 100 DAA (STEP2 14) |
+| a close by both (`KpfBiCloseBoth` 77-86) | no | | the other side refuses |
+| an order cancelled (`KpfOrderCancel`) | no | | cannot |
 | a ledger note, a mark, a withdrawal, an expiry | none exists: no ledger note of a bilateral position is applied (STEP2 2.5); no option leg | | |
 
 ### 1.4 The reader's "worse", verified
@@ -164,7 +164,7 @@ silence it disputes the other's statements (1.3: fees) and fallback closes; afte
 the other loses the move since: in a bilateral position at most the pot, on a reserve-backed position the reserve's (as the
 option's fallback puts a silence on the owner that named the committee). Bounded by Q; by anyone who holds a later
 price note (one member's signature is no price note: a quorum's is); and by how recent the strike is, which the winner keeps
-recent (a withdrawal moves the entry: `KpfTChange2.sil` 249; a mark on a reserve-backed position). Without a2 the same party
+recent (a withdrawal moves the entry: `KpfBiState.sil` 249; a mark on a reserve-backed position). Without a2 the same party
 holds the other for as long as the silence lasts, and if the committee never comes back, for good.
 
 **CHOSEN HERE: a2 in both forms**, Q no less than a day (the frozen exit time's default, 864,000 DAA, and the
@@ -173,9 +173,9 @@ side's. A stated fallback close that is ended writes the stater's time, as a bil
 not a way to hold a liquidation: under a speaking committee it holds one for a price note and a citation (about 40 s), for half
 its bond.
 
-- *Scripts*: three a form: the fallback close (a kind of `KpfTChange` and `KpfTChange2`, which `KpfTPoint` does not take);
-  its end by a citation (`KpfTCite` read as `KpfTStepPrice` reads it, for any time at or after S); its settlement
-  after Q (a bilateral position pays both margins, as `KpfTBoth2` with its outputs fixed; a reserve-backed position: every leg
+- *Scripts*: three a form: the fallback close (a kind of `KpfStmtState` and `KpfBiState`, which `KpfStmtDisputePoint` does not take);
+  its end by a citation (`KpfPriceCite` read as `KpfStmtAnswerPrice` reads it, for any time at or after S); its settlement
+  after Q (a bilateral position pays both margins, as `KpfBiCloseBoth` with its outputs fixed; a reserve-backed position: every leg
   closes at its entry, with the ledger note of a close of nothing gained, an option's premium as the expiry's "none"). Q is
   a term (the 138 form's exit time is the bilateral position's position cooldown now: STEP1 1.1). A library of 78, and of
   91 with `bilateral`.
@@ -193,8 +193,8 @@ its bond.
 | b3 | the stater pays (the reserve-backed position today) | a statement false in its price alone costs its liar even under a silence | a silence pays every disputer; a slow committee is a silence; A's larger bonds raise what an honest user loses |
 | b4 | **by the kind**: the stater pays where the statement is a reserve's (5, 11: the reasons of reviews 38 and 45); b1 where it is a position's (7 to 9, 12 to 15; 2 to 4) | each rule where its reason holds | a reserve-backed loser holds its liquidation for fees under a silence, as a loser of a bilateral position does |
 
-**CHOSEN HERE: b4.** `KpfTPoint.lapse`'s line 182 (`kind >= 5 && kind != 10`) becomes kinds 5 and 11; the
-reserve-backed position's time is written when a statement is stated (X11's rule (i), which `KpfTChange` and the ends
+**CHOSEN HERE: b4.** `KpfStmtDisputePoint.lapse`'s line 182 (`kind >= 5 && kind != 10`) becomes kinds 5 and 11; the
+reserve-backed position's time is written when a statement is stated (X11's rule (i), which `KpfStmtState` and the ends
 must carry: a change to the 75, and to A's paper if A builds it). What it costs: under a silence a reserve-backed
 user's try costs fees and two lives, not a bond. What remains: a liar on either form states under a silence for
 fees, and a disputed false statement is still not applied; a call and a withdrawal still cost their stater under a
@@ -213,8 +213,8 @@ by a call close or by a2.
 built) would keep the strike fresh with no committee: for D's paper. **The rule where two sources meet**: a
 citation of the committee for a time at or after S, shown before Q, always ends a fallback close; the last strike is paid
 only where none was shown; what was paid is not undone (D9). The miners' price, once established, becomes a
-second ender and answerer: only the scripts that read a citation change (`KpfTStepPrice`, `KpfTStepPrice2`,
-`KpfTShardPrice`, `KpfTDayIn`, a2's ender), as `DESIGN-COMMITTEE.md` 1027-1030 said of the first form.
+second ender and answerer: only the scripts that read a citation change (`KpfStmtAnswerPrice`, `KpfBiAnswerPrice`,
+`KpfResAnswerPrice`, `KpfResWriteExpiry`, a2's ender), as `DESIGN-COMMITTEE.md` 1027-1030 said of the first form.
 
 ### 3d. Bounding a lie's take a period, and its time
 
@@ -230,7 +230,7 @@ pot and nothing else.
 
 ### 3e. What users can do themselves
 
-- **The committee.** A reserve's id hashes its committee (`KpfTStepPrice.sil` 250-257); a bilateral position's leg
+- **The committee.** A reserve's id hashes its committee (`KpfStmtAnswerPrice.sil` 250-257); a bilateral position's leg
   names its committee and market (258-261). Two users choose a market whose committee both trust. A committee of
   three equal members is no help: at 67 % every member must sign (two are 66.67 %), so either party alone is a silence.
 - **The dispute period**: no shorter than a citation and a watch's round (60 s against 40 s and 17 to 35 s:
@@ -253,7 +253,7 @@ period below the committee's answer and a round. No script; the least the script
 | an epoch; a member's unbonding; the quorum; the spread | 3,000 DAA (5 min); 72,000 (2 h); 67 %; 10 bp | `committee.rs` 428-429 |
 | the dispute period; the max delay; the tolerance | 600 DAA (60 s); 100 (10 s); 50 bp | 15.18 |
 | a statement's life; two | 130 s; 260 s | 14.1; 15.18's last table |
-| the bond: rate; least | 10 % (1.2 KAS on margins of 6: `LIVE-34.md`); 0.2 KAS | `KpfTChange.sil` 202-210; `KpfTChange2.sil` 209-222 |
+| the bond: rate; least | 10 % (1.2 KAS on margins of 6: `LIVE-34.md`); 0.2 KAS | `KpfStmtState.sil` 202-210; `KpfBiState.sil` 209-222 |
 | an operation landed; a citation answered; a watch's round | 3 to 5 s; about 40 s after its dispute; 17 to 35 s | `DESIGN-OPEN.md`; `LIVE-26.md`; `LIVE-27.md` |
 | a statement's fee; the copy's | about 0.007 KAS for 3.5 kB (`LIVE-34.md`); 0.002 KAS an operation | `ORACLE_FEE` |
 
@@ -310,7 +310,7 @@ position struck often.
 
 ## Open for the reviewer
 
-1. Is the stater's whole bond lost on an unanswered point of kinds 7 to 9 and 12 to 15 (`KpfTPoint.sil` 182) what
+1. Is the stater's whole bond lost on an unanswered point of kinds 7 to 9 and 12 to 15 (`KpfStmtDisputePoint.sil` 182) what
    14.1 meant, or did "kinds 5 and up" take them in by their numbers? STEP2 10 and X11 say "half a bond".
 2. 15.26 (lines 3590-3592) says a point no price note answers lapses with both bonds back: true of kinds 2 to 4 and 10
    alone. To be corrected there?

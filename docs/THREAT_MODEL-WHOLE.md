@@ -35,24 +35,24 @@ writer did not check against a script or a run. Where documents disagree, sectio
 
 | Asset | Where it lives | Who can move it without its holder's signature, as built |
 |---|---|---|
-| A user's margin in a reserve-backed position | a position of 171 bytes under a reserve (`KpfTOpenC`, `KpfTCEnd`, `KpfTCRow`) | any key's statement nobody disputes (X13, X15 iv); a liquidation at the committee's price; a call close (`KpfTCStep`) |
-| A reserve's coins | `KpfTShardOpen`; paid out by `KpfTLeft*`, `KpfTMarkNote*`, `KpfTRest`, `KpfTCallPay`, `KpfTDayLeg` (HARD 2.5) | any ledger note under the registry (X15 i); a withdrawal by any key nobody disputes (X15 ii); honest winners' ledger notes |
-| Both margins of a bilateral position | a position of 183 bytes (`KpfTMatch2`, `KpfTChange2`) | the other side's statement nobody disputes (T29-9); the other side's liquidation; a lying quorum (LIMITS 2.2) |
-| An order's coins | an offer of a reserve-backed position (`KpfTOffer`), a bid (`KpfTBidOpen`), a bilateral order (`KpfTPlace2`) | anyone fills or matches it at its limit until its key cancels it (ARCH 15.24a; STEP1 S9); a bilateral order past its expiry is refunded by anyone for one min fill's share of its tip (S7) |
-| A bond | inside a statement or a dispute (`KpfTChange`, `KpfTChange2`, `KpfTPoint`) | lost by the rule; on a reserve-backed position lost even when right if no citation comes (X14) |
+| A user's margin in a reserve-backed position | a position of 171 bytes under a reserve (`KpfBackedOpen`, `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerRow`) | any key's statement nobody disputes (X13, X15 iv); a liquidation at the committee's price; a call close (`KpfResCallClose`) |
+| A reserve's coins | `KpfResOpen`; paid out by `KpfResApplyLeft*`, `KpfResApplyMark*`, `KpfResPayIou`, `KpfResCallPay`, `KpfBackedExpireLeg` (HARD 2.5) | any ledger note under the registry (X15 i); a withdrawal by any key nobody disputes (X15 ii); honest winners' ledger notes |
+| Both margins of a bilateral position | a position of 183 bytes (`KpfOrderMatch`, `KpfBiState`) | the other side's statement nobody disputes (T29-9); the other side's liquidation; a lying quorum (LIMITS 2.2) |
+| An order's coins | an offer of a reserve-backed position (`KpfOfferPlace`), a bid (`KpfBidPlace`), a bilateral order (`KpfOrderPlace`) | anyone fills or matches it at its limit until its key cancels it (ARCH 15.24a; STEP1 S9); a bilateral order past its expiry is refunded by anyone for one min fill's share of its tip (S7) |
+| A bond | inside a statement or a dispute (`KpfStmtState`, `KpfBiState`, `KpfStmtDisputePoint`) | lost by the rule; on a reserve-backed position lost even when right if no citation comes (X14) |
 | A member's stake | `contracts/committee/KpfCommittee.sil`, `KpfExit.sil`, `KpfCharge.sil` | anyone with two signed prices for one grid time (forfeit); a refuted charge's slash (COMM 5a) |
 | Judge stake | the oracle family's `KpfStake` (`contracts/legacy/`) | the losing side of a judge's dispute |
 | The library's copies | outputs under one covenant id, about 5 to 8 KAS each (ARCH 15.21; 7 KAS in LIVE-34) | nobody takes a copy's value; each operation leaves 0.002 KAS in it (`ORACLE_FEE`) |
-| The fee pool | `KpfFeePool`, swept by `KpfTSweep`, paid by `KpfTPay` | anyone sweeps or pays (a twentieth to the sender); paid to members by weight; receives half a lapsed bond on a reserve-backed position (K1) |
+| The fee pool | `KpfFeePool`, swept by `KpfFeeSweep`, paid by `KpfFeePay` | anyone sweeps or pays (a twentieth to the sender); paid to members by weight; receives half a lapsed bond on a reserve-backed position (K1) |
 | IOUs, claims | objects under the registry | applied by anyone; a forged ledger note struck an honest user's leg in T30's test (i) |
 | Liveness | every exit | disputes under a silence; additions (T29-8); one operation a copy a block (ARCH 15.20) |
 
 | Actor | What it can do with no rule broken |
 |---|---|
-| A user of a reserve-backed position | state kinds 7, 8, 12 to 14 on its position; choose a close's time and price within the tolerance (X12); hold off its own liquidation for about half a bond a round (X11); add coins (`KpfTAddC` 125-131) |
+| A user of a reserve-backed position | state kinds 7, 8, 12 to 14 on its position; choose a close's time and price within the tolerance (X12); hold off its own liquidation for about half a bond a round (X11); add coins (`KpfBackedDeposit` 125-131) |
 | A counterparty (bilateral position) | state a withdrawal or a close alone from its own side cooldown; liquidate the other below the maintenance less the tolerance (U2 iii); add to its own margin; hold a hand-over by additions (T29-8); dispute anything |
-| A reserve's holder | sign entries (`KpfTEnterS` 135); withdraw by a statement; price X12 by fees and spread; leave its loop off; walk away (SERV review) |
-| A stranger with coins | open a position or a reserve through any anchor with its own seed (`KpfTOpenC` 113-120); state withdraws, liquidations, sales and calls on anyone's objects (HARD 1); dispute, apply, lapse, void, dismiss; fill or match orders at their limits |
+| A reserve's holder | sign entries (`KpfBackedOpenLeg` 135); withdraw by a statement; price X12 by fees and spread; leave its loop off; walk away (SERV review) |
+| A stranger with coins | open a position or a reserve through any anchor with its own seed (`KpfBackedOpen` 113-120); state withdraws, liquidations, sales and calls on anyone's objects (HARD 1); dispute, apply, lapse, void, dismiss; fill or match orders at their limits |
 | Whoever funds a transaction | is the sender: keeps a keeper's fee, a twentieth of a sweep, a tenth of a forfeit proof (COMM 5a); picks a match's price within both limits (S9) |
 | A watcher or Executor | disputes posting the stater's bond; answers a wrong end for half the stater's bond, a race (N4); applies what stood its period; liquidates losers for the fee |
 | A committee member | signs or does not sign any time; refusing cannot be charged (K2); one signature is no price note (LIMITS 3a) |
@@ -65,19 +65,19 @@ writer did not check against a script or a run. Where documents disagree, sectio
 ## 2. The trust the design asks
 
 **Enforced by a script alone** (no watcher needed): the signatures each script asks (a bilateral position states
-only by its own two keys, `KpfTChange2` 168-179, and a liquidation only by the other side, U2 iii); the forms kept apart
-by length (183, 171, 138: STEP1 S1, T28); a bilateral registry whose anchors (tag 28) only `KpfTPlace2` spends
-(STEP2 1); hand-overs signed whole by both and refused under a statement (`KpfTPass`, `KpfTPass2`); a bilateral statement's
+only by its own two keys, `KpfBiState` 168-179, and a liquidation only by the other side, U2 iii); the forms kept apart
+by length (183, 171, 138: STEP1 S1, T28); a bilateral registry whose anchors (tag 28) only `KpfOrderPlace` spends
+(STEP2 1); hand-overs signed whole by both and refused under a statement (`KpfBackedHandOver`, `KpfBiHandOver`); a bilateral statement's
 bond bounded by twice the greater of the lesser margin and the lesser counter margin (T29-1, T29-7); a bilateral withdrawal
 held when stated (T29-6); a forfeit for two signed prices for one grid time (COMM 5a); payments to the sompi of what an applied
 statement says. **Not enforced by any script: that a statement is true.** Whatever nobody disputes in time is
-applied as it says (`KpfTChangeSettle` 107-117, 163-177).
+applied as it says (`KpfStmtApply` 107-117, 163-177).
 
 **Resting on somebody disputing in time.**
 
 | Quantity | Value | Source |
 |---|---|---|
-| A dispute must land by | `t0` + max delay + dispute period | `KpfTPoint.sil` 132-138 |
+| A dispute must land by | `t0` + max delay + dispute period | `KpfStmtDisputePoint.sil` 132-138 |
 | Default period of the tool | 600 DAA (60 s) for `reserve open` and `order place` | `reserve_cmds.rs` 2868; `bilateral_cmds.rs` HELP |
 | Least period a script holds | none: a position's opener sets it, nothing for some | T30 H1; X15 (i) |
 | Max delay, testnet terms | 100 DAA (10 s) | ARCH 15.18 |
@@ -98,7 +98,7 @@ and answers no dispute (578; K1). `executor run` is one pass over one position o
 (`bilateral_cmds.rs` 1088-1092).
 
 **Resting on the committee.** Every price point is answered by a citation of the committee's price note for the
-statement's own `t0` and nothing else (`KpfTStepPrice.sil` 232-275; LIMITS 0). A quorum that lies takes what an
+statement's own `t0` and nothing else (`KpfStmtAnswerPrice.sil` 232-275; LIMITS 0). A quorum that lies takes what an
 position can lose; a third of the weight that is silent holds every exit that asks a price; a verdict comes 13 h
 after a charge at the earliest and has no upper bound (LIMITS 2.3, 5).
 
@@ -113,21 +113,21 @@ not built).
 
 | # | The act | Who | What it takes, from whom | State | Answer proposed | Exercised |
 |---|---|---|---|---|---|---|
-| CS1 | Open a position with one's own seed and a dispute period of nothing; state a withdrawal whose ledger note names reserve S; apply it at once | anyone | all S holds (100 KAS and 50 owed in the test; an honest user's leg struck); bond 0.2 given back | OPEN-BUILT X15 (i) critical; no watch can stop it (`KpfTOpenC` 113-120 asks no reserve to exist) | `KpfTChange` refuses a period below 600 DAA (T30 H1) | engine `i_a_lie_on_an_account_of_the_attackers_own_writes_a_note_that_another_shard_pays`; node never |
-| CS2 | A withdrawal (kind 5) stated by a stranger, undisputed | anyone | the reserve's 100 KAS, or the reserve written with the stranger as owner; bond a tenth, 1 KAS at least, back | WATCHED; OPEN-BUILT X15 (ii) high (`KpfTShardEnd` 184-188 checks the owner only when disputed) | kind 5 by the owner (HARD 2.1) | engine `ii_a_draw_by_any_key_undisputed_takes_the_shard`; `thin_draw` disputes one |
+| CS1 | Open a position with one's own seed and a dispute period of nothing; state a withdrawal whose ledger note names reserve S; apply it at once | anyone | all S holds (100 KAS and 50 owed in the test; an honest user's leg struck); bond 0.2 given back | OPEN-BUILT X15 (i) critical; no watch can stop it (`KpfBackedOpen` 113-120 asks no reserve to exist) | `KpfStmtState` refuses a period below 600 DAA (T30 H1) | engine `i_a_lie_on_an_account_of_the_attackers_own_writes_a_note_that_another_shard_pays`; node never |
+| CS2 | A withdrawal (kind 5) stated by a stranger, undisputed | anyone | the reserve's 100 KAS, or the reserve written with the stranger as owner; bond a tenth, 1 KAS at least, back | WATCHED; OPEN-BUILT X15 (ii) high (`KpfResAnswerWithdraw` 184-188 checks the owner only when disputed) | kind 5 by the owner (HARD 2.1) | engine `ii_a_draw_by_any_key_undisputed_takes_the_shard`; `thin_draw` disputes one |
 | CS3 | A withdrawal writes a leg nobody entered; a later close, right by the rule, takes it out | any position holder | 89 KAS of a reserve of 100; bonds 0.2 then 5.2 | WATCHED (the first statement only); OPEN-BUILT X15 (iii) critical | the twin `KpfTChangeC` folds the position from its legs (HARD 2.2) | engine `iii_a_lie_that_asks_nothing_writes_a_leg_and_a_right_leaving_takes_it_out` |
 | CS4 | A stranger's liquidation (kind 9) pays itself the user's coins and writes a ledger note of the user's leg asking all the reserve holds | anyone | the user's 2 KAS and the reserve's 100, for 0.2 | WATCHED; OPEN-BUILT X15 (iv) critical | outputs held when stated (HARD (b)); bond a fifth of T (T30 H2) | engine `iv_a_strangers_step_takes_the_users_coins_and_its_shard` |
 | CS5 | A mark whose ledger note asks below nothing moves the leg's entry; a right close then takes it | a user | 89 KAS of 100 | WATCHED; OPEN-BUILT T30 H3 high | the twin refuses a mark that asks nothing | engine `v_a_mark_below_nothing_fits_the_papers_shape_and_a_right_leaving_launders_it` |
 | CS6 | A false close on a position (its ledger note paid by the reserve) | the user; any key | a reserve of 60 for a bond of 0.5: pays unless disputed in more than 99.17 % of cases (600: 99.967 %) | WATCHED (the loop, as in section 2); OPEN-BUILT X13 high | HARD (c)(b)(a)(e)(d) with T30 H1 to H8 | node LIVE-27 (2 of 3 stood at 200 DAA, none at 600); model `the_readers_sum_and_the_cheapest_lie_today` |
 | CS7 | A ledger note written on a position of reserve S1 is applied at S2; S2's loop follows S2 alone | any key | what S2 pays | OPEN-BUILT (HARD 1, H1; part of X15) | the loop disputes over the whole registry (HARD 7, step 2); ledger notes held to their own reserve (b) | engine test (i) |
-| CS8 | Dispute the price point of a RIGHT statement; no citation of its `t0` comes in the period | a liquidated loser, an owner against closes, anyone | the stater's whole bond, 0.21 KAS a 75-s round at the least, 10.01 at 10 KAS: half to the disputer, half via the copy to the pool | OPEN-BUILT X14 / K1 high (`KpfTPoint` 182) | b4 for kinds 7, 8, 12 to 14; the copy's half never to the pool (K1, K3) | no engine test found (unverified); node: lapses of false statements only (LIVE-27) |
+| CS8 | Dispute the price point of a RIGHT statement; no citation of its `t0` comes in the period | a liquidated loser, an owner against closes, anyone | the stater's whole bond, 0.21 KAS a 75-s round at the least, 10.01 at 10 KAS: half to the disputer, half via the copy to the pool | OPEN-BUILT X14 / K1 high (`KpfStmtDisputePoint` 182) | b4 for kinds 7, 8, 12 to 14; the copy's half never to the pool (K1, K3) | no engine test found (unverified); node: lapses of false statements only (LIVE-27) |
 | CS9 | Five members of fifteen refuse chosen `t0`s while an accomplice disputes them | a third of the weight | as CS8, aimed; refusing is not chargeable | OPEN-BUILT K2 high | as CS8 | never |
 | CS10 | A user holds off its own liquidation: states, is answered wrong or lapses, states again | a user | about half a bond a round: 240 KAS a day on 5 KAS, 1,440 on 30 | DETERRED; OPEN-BUILT X11 medium | the time written when stated (HARD 4) | model `a_user_that_holds_off_its_own_liquidation` |
 | CS11 | A leg closed only a little below its entry, at the tolerance's best price | a user | about 24 bp a leg (8 at a hundred times); the reserve about 19 at a spread of 5 | OPEN-BUILT X12 / W1 high for an owner | a losing close checked on one side (HARD 3); until then `--fee-bps` and the spread of `--jobs take` | feed log replayed; model `x12_a_price_checked_on_one_side` |
 | CS12 | A false withdrawal, tokens out, or an understated loss: what leaves passes no payer | a user | the margin that covers its losses | WATCHED; OPEN-BUILT K8 medium, T30 H4 high | the bound said of payouts only; a token's worth in T (H4) | read, not run |
 | CS13 | A false call (kind 11) closes every position at its prices | anyone | losses into the reserve, gains as claims at a share; bond at most 100 keeper's fees (10 KAS here) | WATCHED; OPEN-BUILT T30 H4 high | a call's bond a hundredth of the reserve at least | read, not run |
 | CS14 | A stranger's sale (kind 15) at a false price | anyone | a token leg, for 0.2 KAS | WATCHED; OPEN-BUILT T30 H5 medium | a sale held to a price in clear | read |
-| CS15 | The owner's false withdrawal by its own key | the owner | the users' cover | WATCHED; DETERRED (bond at the rate, 1 KAS least, half to the disputer: `KpfTChange` 206-208, `KpfTPoint` 178-200) | a payout limit with withdraws inside (T30 H6) | engine `thin_draw` |
+| CS15 | The owner's false withdrawal by its own key | the owner | the users' cover | WATCHED; DETERRED (bond at the rate, 1 KAS least, half to the disputer: `KpfStmtState` 206-208, `KpfStmtDisputePoint` 178-200) | a payout limit with withdraws inside (T30 H6) | engine `thin_draw` |
 | CS16 | A false liquidation by the user's other key, answered wrong, to keep a position young | a user | 0.1287 KAS a round | DETERRED (F100, F104: a bond of a note's least) | | engine (ARCH 15.10-15.12; names unverified) |
 | CS17 | Additions or ledger notes every max delay keep a reserve from entries and withdraws | anyone | fees; a lock | DETERRED (an addition is 0.2 KAS or more and asks an age: F98, F101, F103); OPEN-DESIGN one entry a max delay (W3) | quiet dispute periods (SERV 2.3) | engine (names unverified) |
 | CS18 | Under a call a user closes at a later price by its own statement nobody liquidates over | a user | the move since the call | WATCHED; OPEN-DESIGN F95 ("open by decision", ARCH 1777) | | |
@@ -146,10 +146,10 @@ not built).
 | # | The act | Who | What it takes, from whom | State | Answer proposed | Exercised |
 |---|---|---|---|---|---|---|
 | TW1 | A false withdrawal, close or liquidation nobody disputes in the period | the other side | all the other side's margin (39.8 of 40); the leg struck again | WATCHED; OPEN-DESIGN T29-9 (low, as designed) | a watcher or a delegate (REST 5) | engine `t29_unwatched_false_statements`; node never |
-| TW2 | Swell one's own margin so the bond prices the other side out | a side | the other's exits and disputes | PREVENTED (`KpfTChange2`: twice the lesser margin, T29-1) | | engine `t29_1_bond_follows_a_pot_either_side_raises` |
+| TW2 | Swell one's own margin so the bond prices the other side out | a side | the other's exits and disputes | PREVENTED (`KpfBiState`: twice the lesser margin, T29-1) | | engine `t29_1_bond_follows_a_pot_either_side_raises` |
 | TW3 | The winner's withdrawal writes the loser's margin down so every bond falls to 0.2 KAS | either side | 39.6 KAS for 0.2 | PREVENTED (floor of the lesser counter margin; T29-7, read in T29's third round: STEP2 16) | | engine `t29_7_the_bond_after_a_winners_take`, `t29_12_bond_script_against_model` |
 | TW4 | The lesser counter margin sets the floor for both: false statements stake 1 KAS, not 4 | the side asked less | a cheaper lie | OPEN-BUILT T29-12 low | the floor of the counter margin asked of the stater | engine `t29_12_counter_margins_fixed_and_the_losers_exits` |
-| TW5 | Additions every half max delay hold a hand-over | the side that stays | about 98 KAS of fees a day, 3,456 parked; the leaver's exit | OPEN-BUILT T29-8 medium | a hand-over in two steps (`KpfTOffer2`, `KpfTOfferTake2`: REST 2) | engine `t29_8_additions_every_half_lateness`; node not run |
+| TW5 | Additions every half max delay hold a hand-over | the side that stays | about 98 KAS of fees a day, 3,456 parked; the leaver's exit | OPEN-BUILT T29-8 medium | a hand-over in two steps (`KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`: REST 2) | engine `t29_8_additions_every_half_lateness`; node not run |
 | TW6 | `executor run` judges at the feed's last reading, not the statement's | the tool's own user; a counterparty timing a move | the dispute's bond | OPEN-BUILT T29-10 low to medium (tool) | the line of the feed log at `t0` (REST 5.1) | read only |
 | TW7 | No test fails for the count of outputs under the id alone | | | OPEN-BUILT T29-11 low | a test | |
 | TW8 | A liquidation over the other's statement cancels a right one | the other side | a right close, for a bond | PREVENTED (no liquidation over a statement: U1) | | engine (`bilateral_step2.rs`; names unverified) |
@@ -159,15 +159,15 @@ not built).
 | TW12 | A price typed wrong states or disputes at a loss | the tool's user | the bond; two lives | PREVENTED (tool: held to the feed reading unless `--force`, T29-4) | | `bilateral2_cli.rs` |
 | TW13 | A partly signed hand-over pays the leaver less than agreed | the newcomer | the price | PREVENTED (tool only: `key sign --price`, T29-5); no script holds a price | | `bilateral2_cli.rs`; node LIVE-34 |
 | TW14 | A lying quorum's price note: the accomplice side withdraws, closes or liquidates at a false price | a side with a quorum | the pot | OPEN-DESIGN (LIMITS 2.2; BIL 13 decision 4) | none on paper (BIL 11.3) | never |
-| TW15 | Under a silence anyone disputes each statement for fees | anyone | the stater: two lives and fees a round; the attacker about 0.02 KAS a round (6.6 a day) | OPEN-DESIGN (both bonds back: `KpfTPoint` 201-212) | depends on a2, "no price since S" (LIMITS 3a, not built) | never |
+| TW15 | Under a silence anyone disputes each statement for fees | anyone | the stater: two lives and fees a round; the attacker about 0.02 KAS a round (6.6 a day) | OPEN-DESIGN (both bonds back: `KpfStmtDisputePoint` 201-212) | depends on a2, "no price since S" (LIMITS 3a, not built) | never |
 | TW16 | A period below a citation (50 DAA): no price point can be answered; the counterparty blocks every withdrawal | a counterparty | takes, for fees (P6) | OPEN-BUILT (the tool takes any `--dispute-period`) | depends on who owns a template's least period (SERV review: nobody yet) | node LIVE-34 ran at 50 DAA |
-| TW17 | Half the liar's bond goes to whoever answers: a race; a counterparty farms an escrowed bounty | anyone | 0.081 KAS a right dispute at the least bond | OPEN-BUILT N4 medium (`KpfTStepEnd2` 107, 126) | the half to the disputer | read |
+| TW17 | Half the liar's bond goes to whoever answers: a race; a counterparty farms an escrowed bounty | anyone | 0.081 KAS a right dispute at the least bond | OPEN-BUILT N4 medium (`KpfBiAnswerWithdraw` 107, 126) | the half to the disputer | read |
 | TW18 | A winner away is not liquidated for: only the other side liquidates | nobody's act | a winner's gain left to a standing loser | OPEN-DESIGN (U2 iii) | a delegate, `on` (REST 4) | |
 | TW19 | `on` keeps the winner's side cooldown two lives; the loser cures and repeats; a stranger's `on` takes the fee | a loser; a stranger | about 200 s to 3 days of the winner's | PAPER R1 high | `on` writes its landing; the stater says if it may be handed on | reviewer's model (no file) |
 | TW20 | One false withdrawal nobody disputed poisons a key: later positions merged into it and liquidated | a counterparty | every later position of that key with it | PAPER R2 high | merge only positions never stated on; a new key after a lapse | |
 | TW21 | Merges across markets, a time spread by a merge, going out of the middle paying K above X | anyone | R3 to R7, medium | PAPER (R4 is the founder's to say) | as the R review | reviewer's model, 79,272 moves |
 | TW22 | A reserve behind bilateral positions moves jump risk onto counterparties | a user running the tool of form 1 | at a 10 % jump counterparties paid 65 % (separate margins 99.6 %) | PAPER P1 high | the book shows the counter margin | model `research_reserve_behind.rs` (changed by the reviewer, no file) |
-| TW23 | The reserve's cure loses a race to `KpfTChangeSettle` | a liquidator | the cure | PAPER P2 high | only "pays what the pot did not" | |
+| TW23 | The reserve's cure loses a race to `KpfStmtApply` | a liquidator | the cure | PAPER P2 high | only "pays what the pot did not" | |
 | TW24 | The loop's real round (0 to 35 s) misses its target; honest winners wait hours to days; one pot beats one reserve | | | PAPER P3, P4, P5 high | the trigger from the round; the founder decides the wait | |
 
 ### 3.3 The book and orders
@@ -182,9 +182,9 @@ not built).
 | BO6 | `buy` takes an offer of one unit that holds 5,000 KAS | a maker | the buyer's coins, held behind a statement | PREVENTED (tool: `--pay-max`, Z6) | | read |
 | BO7 | A sale at the market goes on to a bid at half the best | | the seller | PREVENTED (tool: T26 B) | | `auditT26_orders.rs` |
 | BO8 | A command run again whole buys twice | | the funder | PREVENTED (tool: again only where nothing was sent, T26 A) | | `auditT26_orders.rs` |
-| BO9 | A match's sender takes more than a keeper's fee; parts pay more in all | a sender | the user | PREVENTED (`KpfTMeet`, `KpfTMeetPart`; T24, T25) | | `auditT24_match.rs`, `auditT25_matchpart.rs` |
+| BO9 | A match's sender takes more than a keeper's fee; parts pay more in all | a sender | the user | PREVENTED (`KpfBidMatch`, `KpfBidMatchPart`; T24, T25) | | `auditT24_match.rs`, `auditT25_matchpart.rs` |
 | BO10 | An offer taken after its position changed | anyone | | PREVENTED (the note hashes the position's state: 15.24a) | | engine (T20) |
-| BO11 | Offers, bids or positions under the reserve-backed registry written by an undisputed statement | anyone | a taker's coins into a forged row | OPEN-BUILT (STEP1 S2 of the reserve-backed registry: `KpfTChangeSettle` 163-177; part of X15) | HARD (b) | read |
+| BO11 | Offers, bids or positions under the reserve-backed registry written by an undisputed statement | anyone | a taker's coins into a forged row | OPEN-BUILT (STEP1 S2 of the reserve-backed registry: `KpfStmtApply` 163-177; part of X15) | HARD (b) | read |
 | BO12 | A trade read from a payload; a chart's markup | anyone | the index (no coin) | PREVENTED (tool: T22 A4, A10) | | T22 tests |
 | BO13 | A loop that began later does not see older orders | | a match | OPEN-DESIGN (15.24a; a node keeps about 1.5 days) | `registry sync --begin-from` | node (15.24a) |
 | BO14 | Two orders spend one copy of a script; one is refused | anyone | liveness | OPEN-DESIGN (one operation a copy a block: 15.20) | `library copy`; the tool tries again | node LIVE-27 |
@@ -216,7 +216,7 @@ not built).
 |---|---|---|---|---|---|---|
 | LR1 | A genesis writes one output more under the library's id | the library's maker | every object in it is anybody's | PREVENTED by the tool alone (`library check`, F4); DETECTED where checked | | T1b tests; T27 (A9) |
 | LR2 | One registry for every reserve: any position's ledger note names any reserve | anyone | as CS1, CS7 | OPEN-BUILT X15 critical | a new library (its count: section 7) | engine test (i) |
-| LR3 | An anchor spent for a position of one's own seed with no reserve behind it | anyone | as CS1 | OPEN-BUILT X15 (i) (`KpfTOpenC` 113-120) | the period's floor in `KpfTChange` | engine test (i) |
+| LR3 | An anchor spent for a position of one's own seed with no reserve behind it | anyone | as CS1 | OPEN-BUILT X15 (i) (`KpfBackedOpen` 113-120) | the period's floor in `KpfStmtState` | engine test (i) |
 | LR4 | A second reserve under the registry stops the owner's loop | anyone (a reserve of 1 KAS) | the loop's rounds | PREVENTED (tool: `--reserve` required, Z5) | | `t21_z5_...` |
 | LR5 | The half of a lapsed bond on a reserve-backed position swept and paid to members | anyone (`fees sweep`, `fees pay`) | as CJ6 | OPEN-BUILT K1 | | |
 | LR6 | The sender of a sweep or a pay keeps a twentieth | whoever sends | a twentieth | OPEN-DESIGN (HELP of `fees sweep`, `fees pay`) | | unverified on a node |
@@ -326,7 +326,7 @@ not built).
 - Reviewers' variants kept in no file: V, W, R, N, P (each review's first lines).
 - Whether 5 % in 4 h 20 min, or 15.29's bucket, lets honest flow through: "not shown" (K, question 7); 15.29's
   honest numbers are of 40 calm hours and one path.
-- Whether `KpfTLeftAllD` (11,922 bytes), `KpfTLeftAllDC` (12,629) and `KpfTEnterS` take a payout limit (T30 H9).
+- Whether `KpfResApplyLeftManyOption` (11,922 bytes), `KpfResApplyLeftManyOptionCalled` (12,629) and `KpfBackedOpenLeg` take a payout limit (T30 H9).
 - Whether T29-1 is true of the 138 and 171 forms: read for the 171 form only (STEP2 13 "Left").
 - The cover: a seller's load, the law of jumps, what it costs to build (V review).
 
@@ -336,32 +336,32 @@ Verified against `contracts/`, `crates/` and `docs/audit/`. None is edited here.
 
 | File, line | The heading says | What is there | It should say |
 |---|---|---|---|
-| ARCH 854 (12) | "on paper and in numbers, nothing built" | `KpfTShardOpen.sil`, `KpfTEnterS.sil`; 13's "Built so far" (1102) | built in 13's form |
+| ARCH 854 (12) | "on paper and in numbers, nothing built" | `KpfResOpen.sil`, `KpfBackedOpenLeg.sil`; 13's "Built so far" (1102) | built in 13's form |
 | ARCH 987 (13) | "on paper, after review 43" | "Built so far" at 1102 | on paper, then built at the engine |
-| ARCH 1256 (14) | "nothing of it built" | 14.10 "Built of it"; `KpfTChange`, `KpfTCEnd`, `KpfTCRow`, `KpfTCStep`, `KpfTCallEnd`, `KpfTCallPay` | built (14.10) |
+| ARCH 1256 (14) | "nothing of it built" | 14.10 "Built of it"; `KpfStmtState`, `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerRow`, `KpfResCallClose`, `KpfResAnswerCall`, `KpfResCallPay` | built (14.10) |
 | ARCH 2048 (15.13) | "read by no reviewer yet" | REVIEW-T20-offer-and-step-E.md | read by T20 |
-| ARCH 2100 (15.14) | "read by no reviewer" | REVIEW-T21-board.md (`KpfTBid`, now `KpfTBidOpen/Fill/Off/Part`) | read by T21 |
-| ARCH 2162 (15.15) | "read by no reviewer" | REVIEW-T21 (`KpfTLegMerge`) | read by T21 |
+| ARCH 2100 (15.14) | "read by no reviewer" | REVIEW-T21-board.md (`KpfTBid`, now `KpfBidPlace/Fill/Off/Part`) | read by T21 |
+| ARCH 2162 (15.15) | "read by no reviewer" | REVIEW-T21 (`KpfBackedNet`) | read by T21 |
 | ARCH 2214 (15.16) | "the loop's reading of a node not run" | LIVE-19 line 15, LIVE-23 to -27 | run on a node from live run 19 |
-| ARCH 2889 (15.22) | "read by no reviewer; nothing built" | `shell` (`lib.rs` 459-463 cites 15.22); `KpfTCStep1.sil` (T23 read it "of 15.22") | parts built and read (T23) |
+| ARCH 2889 (15.22) | "read by no reviewer; nothing built" | `shell` (`lib.rs` 459-463 cites 15.22); `KpfResCallCloseOneLeg.sil` (T23 read it "of 15.22") | parts built and read (T23) |
 | ARCH 3439 (15.24a) | "on paper; not built" | its own subsection "A folder that begins from another's (built; on a node)" | the end not built; `--begin-from` built |
 | ARCH 3738 (15.29) | "read by no reviewer" | BIL 10.5 (D12) read "15.29's correction"; LIMITS and its review used it | read in part (BIL 10.5) |
-| ARCH 3862 (16) | "16.2 to 16.5 on paper, nothing of them built" | `KpfTCSplit` (16.7), `KpfTCMark` (16.9), spot and vault (16.14, 16.23), options (17) | built |
-| ARCH 4149 (16.12) | "the whole of it on paper; nothing built" | `KpfTAddSpot`, `KpfTVaultPay`, `KpfTCTok`; 16.14, 16.19, 16.23 | built in steps 1 to 5 |
-| ARCH 4381 (16.17) | "Step 4 on paper ... nothing built" | `KpfTOwed.sil`; 16.19 | built (16.19) |
-| ARCH 4697 (17) | "on paper; a model in numbers, no script" | `KpfTDay`, `KpfTDayIn`, `KpfTDayLeg`, `KpfTShardRow`, `-RowD`, `KpfTRowIn/Out`; T19 | built |
-| ARCH 5226 (17.8b) | "on paper, reviewed" | REVIEW-T5 "at the script engine"; `KpfTShardEnd`, `KpfTCallEnd` | built, read at the engine (T5) |
-| ARCH 5297 (17.8c) | "on paper, reviewed" | REVIEW-T6 "at the script engine"; `KpfTCallPay`; the gate in `KpfTEnterS`, `KpfTEnterSD`, `KpfTDrawNote` | built (T6) |
+| ARCH 3862 (16) | "16.2 to 16.5 on paper, nothing of them built" | `KpfBackedAnswerSplit` (16.7), `KpfBackedAnswerMark` (16.9), spot and vault (16.14, 16.23), options (17) | built |
+| ARCH 4149 (16.12) | "the whole of it on paper; nothing built" | `KpfBackedDepositToken`, `KpfBackedPayVaultNote`, `KpfBackedAnswerTokenOut`; 16.14, 16.19, 16.23 | built in steps 1 to 5 |
+| ARCH 4381 (16.17) | "Step 4 on paper ... nothing built" | `KpfBackedPayOwed.sil`; 16.19 | built (16.19) |
+| ARCH 4697 (17) | "on paper; a model in numbers, no script" | `KpfPriceWriteExpiry`, `KpfResWriteExpiry`, `KpfBackedExpireLeg`, `KpfResAnswerRow`, `-RowD`, `KpfResPutRowOption/Out`; T19 | built |
+| ARCH 5226 (17.8b) | "on paper, reviewed" | REVIEW-T5 "at the script engine"; `KpfResAnswerWithdraw`, `KpfResAnswerCall` | built, read at the engine (T5) |
+| ARCH 5297 (17.8c) | "on paper, reviewed" | REVIEW-T6 "at the script engine"; `KpfResCallPay`; the gate in `KpfBackedOpenLeg`, `KpfBackedOpenLegOption`, `KpfResVoidWithdrawByNote` | built (T6) |
 | ARCH 5394 (17.8d) | "on paper, for review" | REVIEW-T9 (stage 1), REVIEW-T10 (stage 2), both at the engine | built (T9, T10) |
-| ARCH 5625 (17.8e) | "on paper" | its own table says "built: below"; `KpfTLeftC`, `-DC`, `KpfTLeftAllC`, `-DC` | decided and partly built |
-| ARCH 5786 (17.8g) | "on paper" | `KpfTDay`, `KpfTDayIn`, `KpfTDayLeg`; LIVE-25 | built and run |
+| ARCH 5625 (17.8e) | "on paper" | its own table says "built: below"; `KpfResApplyLeftCalled`, `-DC`, `KpfResApplyLeftManyCalled`, `-DC` | decided and partly built |
+| ARCH 5786 (17.8g) | "on paper" | `KpfPriceWriteExpiry`, `KpfResWriteExpiry`, `KpfBackedExpireLeg`; LIVE-25 | built and run |
 | ARCH 5992 (17.8h) | "on paper, for review" | REVIEW-T12; commit `1f89ec0` named by REVIEW-T14 | built |
 | ARCH 6271 (17.8i) | "on paper, for review" | REVIEW-T14, T15, T18; `leg open --kind --day --strike --premium` | built |
-| ARCH 6493 (17.8j) | "nothing of it built" | REVIEW-T19 "17.8j as built"; `KpfTCStep`, `KpfTLeftDC` | built (T19) |
+| ARCH 6493 (17.8j) | "nothing of it built" | REVIEW-T19 "17.8j as built"; `KpfResCallClose`, `KpfResApplyLeftOptionCalled` | built (T19) |
 | COMM 505 (8a) | "measured, not built" | the thin position family it designs is in `contracts/legacy/positions/` (26 scripts, e.g. `KpfTLiqProve.sil`) | built, now legacy and frozen |
 
 Not headings, the same kind: COMM line 9 and line 445 ("Pools and fees are designed, not built"; "the rest of
-this section is designed, not built"), while `KpfFeePool.sil`, `KpfTSweep.sil`, `KpfTPay.sil`, `fees sweep` and
+this section is designed, not built"), while `KpfFeePool.sil`, `KpfFeeSweep.sil`, `KpfFeePay.sil`, `fees sweep` and
 `fees pay` exist (pools of a member are not built); COMM 625 and 657 ("not built: the proof"; "`KpfTLiqProve` is not
 built") while `contracts/legacy/positions/KpfTLiqProve.sil` exists; COMM 1324 ("not built yet: the member's
 tool ... publishes its signed price") while `price write --statement` writes the price note on chain (LIVE-26; a
@@ -371,7 +371,7 @@ member's tool that watches disputes is still not built); and the HELP of `crates
 ## 6. Severity by today's state
 
 **(a) Before anything of worth is put into a reserve**
-1. X15, critical (CS1 to CS5): `KpfTChange` refuses a period below 600 DAA (H1); kind 5 by its owner and the
+1. X15, critical (CS1 to CS5): `KpfStmtState` refuses a period below 600 DAA (H1); kind 5 by its owner and the
    reserve-backed kinds by their user (c); the twin with every object held when stated, a mark that asks nothing refused
    (b, H3, H5); a bond of a fifth of T with the answer's half to the disputer (H2). One new library; nothing of
    the 75 carried over (HARD 7).
@@ -384,7 +384,7 @@ member's tool that watches disputes is still not built); and the HELP of `crates
 5. X12 high for the owner (priced by `--fee-bps` until checked on one side); X11 medium.
 
 **(b) Before a bilateral position is opened with a counterparty one does not control** (STEP2 14, 15)
-1. T29-8: a hand-over in two steps (REST 2; `KpfTOffer2`, `KpfTOfferTake2`); until then the other side holds it.
+1. T29-8: a hand-over in two steps (REST 2; `KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`); until then the other side holds it.
 2. T29-10 and TK13: `executor run` at the statement's own feed reading, and as a loop (REST 5.1, its step 0).
 3. A period no shorter than a citation and a round (about 60 s): the tool takes 50 DAA today (TW16, P6).
 4. A watch that runs for every period (T29-9: an undisputed false statement takes the whole margin).
@@ -406,11 +406,11 @@ member's tool that watches disputes is still not built); and the HELP of `crates
 - **Y12, Y13**: "not read by a reviewer" (`DESIGN-OPEN.md` row I; `THREAT_MODEL.md` 523; ARCH 7510) against
   "closed" by T21 (REVIEW-T21 23-29; ARCH 2289).
 - **T29-7**: listed as unread in `DESIGN-OPEN.md` row I and `THREAT_MODEL.md` 523; read in T29's third round (STEP2 16).
-- **What a lapse costs on a reserve-backed position**: "half a bond" (STEP2 10; open row X11) against the whole bond (`KpfTPoint` 182;
+- **What a lapse costs on a reserve-backed position**: "half a bond" (STEP2 10; open row X11) against the whole bond (`KpfStmtDisputePoint` 182;
   LIMITS 1.1; K1); ARCH 15.26 (3590-3592) says both bonds back (LIMITS question 2).
 - **The payout limit**: 10 % at once and 2 % an hour, refilled by time, withdraws inside (HARD; T30) against 5 % a period
   of 4 h 20 min (LIMITS 3d, 4.3) and a refill by season (SERV 2.6) (K4).
-- **Who is paid the answer's half**: "anyone, a race" (`KpfTCEnd` 123-133; `KpfTStepEnd2` 107, 126; HARD 5)
+- **Who is paid the answer's half**: "anyone, a race" (`KpfBackedAnswerWithdrawClose` 123-133; `KpfBiAnswerWithdraw` 107, 126; HARD 5)
   against the disputer (T30 H2; N4).
 - **The dispute period of a bilateral position**: 600 DAA (REST; HARD) against 50 DAA (RESERVE's model; LIVE-34); nobody owns a
   template's least (SERV review).

@@ -72,7 +72,7 @@ pub(crate) fn position_of(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Th
 pub(crate) fn script_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
     // (E6, docs 11 and 15.17: the thin position family's scripts are in no library of this build.)
     if !pinned::SCRIPTS.contains(&name) {
-        return Err(format!("REFUSED: {name} is a script of the thin position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): a position does this (`acct-...`, `stated-...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
+        return Err(format!("REFUSED: {name} is a script of the thin position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): a position does this (`position ...`, `statement ...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
     }
     let Some(path) = a.get("script") else {
         // No file: a live copy is found at the node (every copy of a script is at one address, under the library's
@@ -531,7 +531,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
             let ready = copies.iter().filter(|c| !pinned::COLLECTORS.contains(&c.s) && kpf_protocol::thin::swept(c.value as i64, of.floor).is_some()).count();
             println!("oracle fees (for the committee {}): {} KAS in the copies above the {} KAS each keeps; {ready} of them hold enough to sweep (fees sweep)", to_hex(&of.committee), fmt_kas(above), fmt_kas(of.floor as i128));
             match &fee_pool {
-                Some(p) => println!("fee pool: {} KAS above its floor (fees pay shares it among the committee's members)", fmt_kas(p.value as i128 - of.floor as i128)),
+                Some(p) => println!("fee pool: {} KAS above its floor (`fees pay` shares it among the committee's members)", fmt_kas(p.value as i128 - of.floor as i128)),
                 None => println!("fee pool: not at the node this moment (in a transaction not yet in a block)"),
             }
         }
@@ -681,14 +681,14 @@ fn lib_copy_once(a: &Args, k: i64) -> R<()> {
     let n = node.as_mut().ok_or("the copies are read at the node: give --node URL")?;
     let list = n.utxos(&fee_pool_addrs(None, net))?;
     let (copies, _) = fee_pool_among(&list, &lib, None);
-    let copier = copies.iter().find(|c| c.s == "KpfTCopy").ok_or("no copy of KpfTCopy is at the node this moment (each is in a transaction not yet in a block, or the library has none): ask again")?;
+    let copier = copies.iter().find(|c| c.s == "KpfLibCopy").ok_or("no copy of KpfLibCopy is at the node this moment (each is in a transaction not yet in a block, or the library has none): ask again")?;
     let of = copies.iter().filter(|c| c.s == want).min_by_key(|c| c.value).ok_or("no copy of that script is at the node this moment: ask again")?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::lib_copy(&lib, copier, of, k as usize, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let live = copies.iter().filter(|c| c.s == want).count();
     println!("{k} more cop{} of {want}, each holding {} KAS: {} at the node before, {} after", if k == 1 { "y" } else { "ies" }, fmt_kas(of.value as i128), live, live as i64 + k);
-    let mut made = vec![Made::Script(0, "KpfTCopy")];
-    if want != "KpfTCopy" {
+    let mut made = vec![Made::Script(0, "KpfLibCopy")];
+    if want != "KpfLibCopy" {
         made.push(Made::Script(1, of.s));
     }
     done(a, "library copy", &b, &keys, net, &mut node, &lib, &made)
@@ -702,7 +702,7 @@ pub fn fee_sweep_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let lib = lib_of(a)?;
     let (copies, fee_pool) = fee_pool_now(a, &mut node, net, &lib)?;
-    let sweeper = copies.iter().find(|c| c.s == "KpfTSweep").ok_or("no copy of KpfTSweep is at the node this moment: ask again")?;
+    let sweeper = copies.iter().find(|c| c.s == "KpfFeeSweep").ok_or("no copy of KpfFeeSweep is at the node this moment: ask again")?;
     let want = a.get("copy");
     if let Some(w) = want {
         if !pinned::SCRIPTS.contains(&w) || pinned::COLLECTORS.contains(&w) {
@@ -713,7 +713,7 @@ pub fn fee_sweep_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, moved, to_fee_pool) = tb::sweep(&lib, &fee_pool, sweeper, best, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("swept: {} KAS out of a copy of {}: {} KAS to the fee pool (which then holds {} KAS above its floor), {} KAS the sender's before the fee", fmt_kas(moved as i128), best.s, fmt_kas(to_fee_pool as i128), fmt_kas(fee_pool.value as i128 + to_fee_pool as i128 - fee_pool.s.floor as i128), fmt_kas((moved - to_fee_pool) as i128));
-    done(a, "fees sweep", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfTSweep"), Made::Script(2, best.s)])
+    done(a, "fees sweep", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfFeeSweep"), Made::Script(2, best.s)])
 }
 
 /// `fees pay`: the library's fee pool is paid to the members of its committee, each by its weight; the sender keeps one part
@@ -725,7 +725,7 @@ pub fn fee_pay_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let lib = lib_of(a)?;
     let (copies, fee_pool) = fee_pool_now(a, &mut node, net, &lib)?;
-    let payer_script = copies.iter().find(|c| c.s == "KpfTPay").ok_or("no copy of KpfTPay is at the node this moment: ask again")?;
+    let payer_script = copies.iter().find(|c| c.s == "KpfFeePay").ok_or("no copy of KpfFeePay is at the node this moment: ask again")?;
     let epoch_table = crate::ccmds::epoch_table_of(a, "epoch-table", &mut node, net)?;
     let present = now(a, &mut node)?;
     if (present as i64) < epoch_table.s.until {
@@ -753,7 +753,7 @@ pub fn fee_pay_cmd(a: &Args) -> R<()> {
     }
     let pot = (fee_pool.value as i64 - fee_pool.s.floor).min(kpf_protocol::thin::ORACLE_FEE_POT_MAX);
     println!("paid: {} KAS to {} members by their weights; {} KAS the sender's before the fee; {} KAS stay in the fee pool", fmt_kas(paid as i128), shares.len(), fmt_kas((pot / kpf_protocol::thin::ORACLE_FEE_CUT) as i128), fmt_kas((fee_pool.value as i64 - fee_pool.s.floor - paid - pot / kpf_protocol::thin::ORACLE_FEE_CUT) as i128));
-    done(a, "fees pay", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfTPay")])
+    done(a, "fees pay", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfFeePay")])
 }
 
 /// `legacy pos-open`: a position between `--a` and `--b` in the library `--lib`, through `--anchor` (an anchor of its registry)

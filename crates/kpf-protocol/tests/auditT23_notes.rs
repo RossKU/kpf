@@ -95,7 +95,7 @@ impl World {
     }
     /// A reserve of 100 KAS with no leg and no dated row, whose id is what an entry holds it to.
     fn bare(&self) -> OLive<Reserve> {
-        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
+        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
         OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -103,7 +103,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -115,7 +115,7 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok(), "the point {point} is disputed");
         nth(&s, 0, q, 6_520)
@@ -211,7 +211,7 @@ fn oleg(w: &World, i: usize, way: i64, units: i64, strike: i64, entry: i64, day:
     XLeg { dir: way, committee: leg_more(6_000, day, strike, premium), ..fleg(w, i, units, LONG, entry) }
 }
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
@@ -220,7 +220,7 @@ fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
 fn key_of(w: &World, calls: bool, strike: i64, day: i64) -> Key {
     Key { market: w.head(0).key.market, day, of: if calls { OF_CALLS } else { OF_PUTS }, strike }
 }
-/// The series `k` listed in the books of the reserve (by the model: `KpfTRowIn` is review T17's).
+/// The series `k` listed in the books of the reserve (by the model: `KpfResPutRowOption` is review T17's).
 fn listed(w: &World, s: Reserve, b: &Ledger, k: Key) -> (Reserve, Ledger) {
     let h = w.head(0);
     let free: Vec<usize> = (0..64).filter(|i| b.leaves[*i].is_none()).collect();
@@ -246,14 +246,14 @@ fn gate_of(s: &Reserve, row: &Row, e: i64) -> i64 {
     let (_, wg, asked) = s.dated_adds(row, e, false).expect("the row's sums");
     asked + rate_up(wg, kpf_protocol::reserve::gross_rate_up(&s.t))
 }
-/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfTEnterSD` would
+/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfBackedOpenLegOption` would
 /// write were the gate not there.
 fn as_if_entered(s: &Reserve, ledger: &Ledger, l: &XLeg, t0: i64) -> (Reserve, Ledger) {
     let (head, units, basis) = Reserve::book_of_option(l).expect("an option leg");
     let nb = ledger.moved(&head.key, units, l.size, basis).expect("the row takes the leg");
-    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, expiry: t0 + s.t.late_daa + 2 * s.dispute_daa, ..*s }, nb)
+    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, cooldown: t0 + s.t.late_daa + 2 * s.dispute_period, ..*s }, nb)
 }
-/// The entry `b` (built by `c_enter_state_d_as` of the statement `st`) saying the leg `leg` in place of its own:
+/// The entry `b` (built by `open_leg_option_state_as` of the statement `st`) saying the leg `leg` in place of its own:
 /// what is said, the hash of what is said, and the marked position the statement stands on, all with that leg. So
 /// a refusal is of the leg, and of nothing the test left out.
 fn restated(w: &World, b: &OBuilt, st: &Statement, said: &CEnterSaid, marked: &Marked, leg: &XLeg) -> OBuilt {
@@ -288,7 +288,7 @@ fn tleg(w: &World, i: usize, units: i64) -> XLeg {
 fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
     let who = if st.stater_key == xk(&w.c) { &w.c } else if st.stater_key == xk(&w.f) { &w.f } else { &w.w };
     let f = [fund(xk(who), 34)];
-    let b = position_state(&w.lib, pos, &w.script("KpfTChange"), st, said, w.payer(who, &f)).unwrap();
+    let b = position_state(&w.lib, pos, &w.script("KpfStmtState"), st, said, w.payer(who, &f)).unwrap();
     let sg = b.sign(&w.keys).expect("stated");
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
@@ -331,7 +331,7 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
     let (mut built, mut not_built) = (0, vec![]);
     for (what, kind, pos, amount, skip, a, who) in cases {
         let fwho = [fund(xk(who), 43)];
-        let (b, st, s, _o) = match c_state(&w.lib, &pos, &w.script("KpfTChange"), kind, amount, skip, &a, T0, xk(who), w.payer(who, &fwho)) {
+        let (b, st, s, _o) = match backed_state(&w.lib, &pos, &w.script("KpfStmtState"), kind, amount, skip, &a, T0, xk(who), w.payer(who, &fwho)) {
             Ok(x) => x,
             Err(e) => {
                 println!("T23 N1: {what}: not built: {e}");
@@ -347,13 +347,13 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
         let sg = signed(&format!("{what}: stated"), &b, &w.keys);
         assert_eq!(sg.tx.outputs[0].value, pos.value + st.bond as u64, "{what}: the object holds the bond");
         // The script takes no other bond.
-        let raw = |st: &Statement| state_raw(&w.lib, &pos, &pos.s.fixed_hash(), &pos.s.moving(), st, &s.said(), pos.s.form(), &w.script("KpfTChange"), w.payer(who, &fwho));
+        let raw = |st: &Statement| state_raw(&w.lib, &pos, &pos.s.fixed_hash(), &pos.s.moving(), st, &s.said(), pos.s.form(), &w.script("KpfStmtState"), w.payer(who, &fwho));
         assert!(raw(&st).is_ok_and(|b| accepted(&b, &w.keys)), "{what}: control");
         assert!(raw(&Statement { bond: st.bond + NOTE_BACK, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "{what}: the rule's bond and 5 KAS more");
         assert!(raw(&Statement { bond: st.bond - 1, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "{what}: a sompi less");
         // Settled: the stater has the whole bond, and no payment of 5 KAS is made.
         let live_st = nth(&sg, 0, st, 6_510);
-        let settled = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff));
+        let settled = stated_apply(&w.lib, &live_st, &w.script("KpfStmtApply"), w.payer(&w.f, &ff));
         match settled {
             Ok(b) => {
                 if let Ok(sgs) = b.sign(&w.keys) {
@@ -371,7 +371,7 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
         // Out of its time: stated ahead, ended as late.
         if let Ok((st7, s7, _)) = pos.s.c_state(kind, amount, skip, &a, 7_500, pos.value as i64, xk(who)) {
             let late = pos_stated(&w, &pos, &st7, &s7.said());
-            let b = stated_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.f), w.payer(&w.f, &ff)).unwrap();
+            let b = stated_void(&w.lib, &late, &w.script("KpfStmtVoid"), xk(&w.f), w.payer(&w.f, &ff)).unwrap();
             let sg3 = signed(&format!("{what}: ended as late"), &b, &w.keys);
             assert!(pays(&sg3, &xk(&w.f), st7.bond / 2), "{what}: whoever ends it is paid half of the bond");
             assert!(!sg3.tx.outputs.iter().any(|o| o.script_public_key == p2pk_spk(&st7.stater_key) && o.value == NOTE_BACK as u64), "{what}: the stater has no 5 KAS back");
@@ -405,7 +405,7 @@ fn t23_n2_a_call_close_that_ends_a_standing_leaving_returns_the_whole_bond() {
     for (what, legs) in [("two futures legs", vec![long10, short4]), ("a futures leg and a token leg", vec![long10, tok])] {
         let pos = cov(&w, &reserve, &legs, 100 * KAS1);
         let aa: Vec<i64> = if legs.len() == 2 { vec![p, p] } else { vec![p, P10] };
-        let (b, st, _, _) = match c_state(&w.lib, &pos, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, 1, &aa, T0, xk(&w.w), w.payer(&w.w, &fw)) {
+        let (b, st, _, _) = match backed_state(&w.lib, &pos, &w.script("KpfStmtState"), KIND_C_LEG_CLOSE, 0, 1, &aa, T0, xk(&w.w), w.payer(&w.w, &fw)) {
             Ok(x) => x,
             Err(e) => {
                 println!("T23 N2: {what}: no leaving built: {e}");
@@ -417,7 +417,7 @@ fn t23_n2_a_call_close_that_ends_a_standing_leaving_returns_the_whole_bond() {
         let live_st = nth(&sg, 0, st, 6_510);
         let plain = pos.s.call_close_at(&call.s, pos.value as i64, None, 6_100).expect("the plain step");
         // Standing, liquidated over.
-        let (sb, over) = call_close(&w.lib, &live_st, &pos.s, Some((&st, None)), &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let (sb, over) = call_close(&w.lib, &live_st, &pos.s, Some((&st, None)), &call, &w.script("KpfResCallClose"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
         let ssg = signed(&format!("{what}: the step ends a standing leaving"), &sb, &w.keys);
         if let Some(after) = &over.after {
             let plain_after = plain.after.as_ref().expect("the plain step goes on");
@@ -440,10 +440,10 @@ fn t23_n2_a_call_close_that_ends_a_standing_leaving_returns_the_whole_bond() {
         }
         assert!(!accepted(&t, &w.keys), "{what}: a sompi less of the bond");
         // Disputed by another key: the user and the disputer have the bond each.
-        let (pb, q) = point_dispute(&w.lib, &live_st, &w.script("KpfTPoint"), xk(&w.f), 0, w.payer(&w.f, &[fund(xk(&w.f), 31)])).unwrap();
+        let (pb, q) = point_dispute(&w.lib, &live_st, &w.script("KpfStmtDisputePoint"), xk(&w.f), 0, w.payer(&w.f, &[fund(xk(&w.f), 31)])).unwrap();
         let psg = signed(&format!("{what}: disputed"), &pb, &w.keys);
         let qlive = nth(&psg, 0, q, 6_520);
-        let (db, dover) = call_close(&w.lib, &qlive, &pos.s, Some((&st, Some((xk(&w.f), 0)))), &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let (db, dover) = call_close(&w.lib, &qlive, &pos.s, Some((&st, Some((xk(&w.f), 0)))), &call, &w.script("KpfResCallClose"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
         let dsg = signed(&format!("{what}: the step ends a disputed leaving"), &db, &w.keys);
         assert_eq!(dover.disputer_bond, st.bond, "{what}: the disputer's bond is the statement's, 5 KAS in it");
         assert!(pays(&dsg, &xk(&w.f), st.bond), "{what}: the disputer has it back, to the sompi");
@@ -475,9 +475,9 @@ fn held_for_its_user(what: &str, w: &World, b: &OBuilt, key: &[u8; 32], expect: 
     assert!(!accepted(&t, &w.keys), "{what}: the payment made to whoever applies the note");
 }
 
-/// N3. The ten scripts that apply a note of legs or of a mark, each by its own assertion: `KpfTLeft`, `KpfTLeftAll`,
-/// `KpfTLeftC`, `KpfTLeftAllC`, `KpfTLeftD`, `KpfTLeftAllD`, `KpfTLeftDC`, `KpfTLeftAllDC`, `KpfTMarkNote`,
-/// `KpfTMarkNoteC`. The note holds a note's least and the 5 KAS (and what its position paid, below zero); a reserve that
+/// N3. The ten scripts that apply a note of legs or of a mark, each by its own assertion: `KpfResApplyLeft`, `KpfResApplyLeftMany`,
+/// `KpfResApplyLeftCalled`, `KpfResApplyLeftManyCalled`, `KpfResApplyLeftOption`, `KpfResApplyLeftManyOption`, `KpfResApplyLeftOptionCalled`, `KpfResApplyLeftManyOptionCalled`, `KpfResApplyMark`,
+/// `KpfResApplyMarkCalled`. The note holds a note's least and the 5 KAS (and what its position paid, below zero); a reserve that
 /// is not called pays what it is asked (3 KAS here), a called one pays nothing; the note's key is paid what the
 /// reserve pays and the 5 KAS, to the sompi, in one output, and a sompi less, or the same to another key, is refused.
 #[test]
@@ -493,21 +493,21 @@ fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
     let note_live = |reserve: &OLive<Reserve>, legs: Vec<XLeg>, asked: i64, k: u8| OLive { s: Left { sid: reserve.s.sid, legs, key, asked }, value: (NOTE_MIN + NOTE_BACK) as u64, id: reserve.id, op: op(60 + k), daa: 6_200 };
     let mut shown = vec![];
     // The reserves: not called, futures only; called, futures only.
-    let held = Reserve { held: 200 * KAS1, expiry: 0, ..base.s.booked(&fut0).unwrap().booked(&fut1).unwrap() };
+    let held = Reserve { held: 200 * KAS1, cooldown: 0, ..base.s.booked(&fut0).unwrap().booked(&fut1).unwrap() };
     let plain = OLive { s: held, value: (held.held + RESERVE_CARRIER) as u64, ..base.clone() };
     let (called, _) = called_objs(&plain, [p13, p13, 0, 0], 6_600);
-    // 1, 2: KpfTLeft, KpfTLeftAll.
-    for (name, legs) in [("KpfTLeft", vec![fut0]), ("KpfTLeftAll", vec![fut0, fut1])] {
+    // 1, 2: KpfResApplyLeft, KpfResApplyLeftMany.
+    for (name, legs) in [("KpfResApplyLeft", vec![fut0]), ("KpfResApplyLeftMany", vec![fut0, fut1])] {
         let n = note_live(&plain, legs.clone(), 3 * KAS1, 1);
-        let (b, next, claim) = left_apply_c(&w.lib, &plain, &n, NOTE_LEFT, 0, &w.script(left_script_on(&plain.s, legs.len())), w.payer(&w.f, &ff)).unwrap();
+        let (b, next, claim) = apply_left_called(&w.lib, &plain, &n, NOTE_LEFT, 0, &w.script(left_script_on(&plain.s, legs.len())), w.payer(&w.f, &ff)).unwrap();
         assert!(claim.is_none() && next.held == plain.s.held - 3 * KAS1);
         held_for_its_user(name, &w, &b, &key, 3 * KAS1 + NOTE_BACK);
         shown.push(name);
     }
     // 3, 4: the called twins: nothing is paid under a call; the 5 KAS still are.
-    for (name, legs) in [("KpfTLeftC", vec![fut0]), ("KpfTLeftAllC", vec![fut0, fut1])] {
+    for (name, legs) in [("KpfResApplyLeftCalled", vec![fut0]), ("KpfResApplyLeftManyCalled", vec![fut0, fut1])] {
         let n = note_live(&called, legs.clone(), 3 * KAS1, 2);
-        let (b, next, claim) = left_apply_c(&w.lib, &called, &n, NOTE_LEFT, 0, &w.script(left_script_on(&called.s, legs.len())), w.payer(&w.f, &ff)).unwrap();
+        let (b, next, claim) = apply_left_called(&w.lib, &called, &n, NOTE_LEFT, 0, &w.script(left_script_on(&called.s, legs.len())), w.payer(&w.f, &ff)).unwrap();
         assert!(claim.is_some() && next.held == called.s.held, "{name}: nothing is paid under a call, what is asked is a claim");
         held_for_its_user(name, &w, &b, &key, NOTE_BACK);
         shown.push(name);
@@ -519,13 +519,13 @@ fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
     let with_opt = OLive { s: s2, value: (s2.held + RESERVE_CARRIER) as u64, ..plain.clone() };
     let (c2, _) = s2.called_at_with(&b2, [p13, p13, 0, 0], T0, 0);
     let called_opt = OLive { s: c2, value: with_opt.value - CALL_HOLD as u64, ..with_opt.clone() };
-    for (name, legs, reserve, is_called) in [("KpfTLeftD", vec![oleg], &with_opt, false), ("KpfTLeftAllD", vec![oleg, fut0], &with_opt, false), ("KpfTLeftDC", vec![oleg], &called_opt, true), ("KpfTLeftAllDC", vec![oleg, fut0], &called_opt, true)] {
+    for (name, legs, reserve, is_called) in [("KpfResApplyLeftOption", vec![oleg], &with_opt, false), ("KpfResApplyLeftManyOption", vec![oleg, fut0], &with_opt, false), ("KpfResApplyLeftOptionCalled", vec![oleg], &called_opt, true), ("KpfResApplyLeftManyOptionCalled", vec![oleg, fut0], &called_opt, true)] {
         let n = note_live(reserve, legs.clone(), 3 * KAS1, 3);
         let script = w.script(name);
         let built = if is_called {
-            left_apply_dc(&w.lib, reserve, &b2, &n, NOTE_LEFT, 0, &script, w.payer(&w.f, &ff)).map(|x| x.0)
+            apply_left_option_called(&w.lib, reserve, &b2, &n, NOTE_LEFT, 0, &script, w.payer(&w.f, &ff)).map(|x| x.0)
         } else {
-            left_apply_d(&w.lib, reserve, &b2, &n, &script, w.payer(&w.f, &ff)).map(|x| x.0)
+            apply_left_option(&w.lib, reserve, &b2, &n, &script, w.payer(&w.f, &ff)).map(|x| x.0)
         };
         match built {
             Ok(b) => {
@@ -542,9 +542,9 @@ fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
     let asked = 10 * ne - 100 * KAS1;
     assert!(asked > 0);
     let mark = MarkNote { sid: plain.s.sid, leg: fut0, entry: ne, key, asked };
-    for (name, reserve, expect) in [("KpfTMarkNote", &plain, asked + NOTE_BACK), ("KpfTMarkNoteC", &called, NOTE_BACK)] {
+    for (name, reserve, expect) in [("KpfResApplyMark", &plain, asked + NOTE_BACK), ("KpfResApplyMarkCalled", &called, NOTE_BACK)] {
         let n = OLive { s: mark, value: (NOTE_MIN + NOTE_BACK) as u64, id: reserve.id, op: op(70), daa: 6_200 };
-        let (b, _, _) = mark_apply_c(&w.lib, reserve, &n, &w.script(mark_script_on(&reserve.s)), w.payer(&w.f, &ff)).unwrap();
+        let (b, _, _) = apply_mark_called(&w.lib, reserve, &n, &w.script(mark_script_on(&reserve.s)), w.payer(&w.f, &ff)).unwrap();
         held_for_its_user(name, &w, &b, &key, expect);
         shown.push(name);
     }

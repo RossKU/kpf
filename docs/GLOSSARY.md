@@ -103,7 +103,7 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   (`--window-daa`, `--quiet-daa`, `--account` of `x-*`, `--min-counter-margin`), and `c-account` is dispatched as
   `c-position`, the name its help already gave.
 - **One verb for both forms reads the form from the file** (a bilateral object's file holds its state under the key
-  `two`). Where the two forms' commands took different flags, one was chosen: `position hand-over --price` (was
+  `bilateral`). Where the two forms' commands took different flags, one was chosen: `position hand-over --price` (was
   `--paid`), `leg net --legs I,J` (was `--leg N --with N`), `position merge --position F --with F` (was `--account`
   twice). `position merge --net` is the former `acct-gather` (merges, each followed by netting); without it, the
   former `acct-join`. `bid hit` with `--offer` is the former `hit`, without it `bid-fill`. `member forfeit --exit` is
@@ -122,16 +122,20 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   of an option, `--end` of an order), `--offer-coins` (`--note-coins`), `--withdraw-surplus` / `--withdraw-script`,
   `--merge-script`, `--match-min`, `--jobs` (`--do`), and on `market create` `--max-delay`, `--tolerance-bps`,
   `--liquidation-fee-bps`, `--fallback-daa`; on `committee create` `--unbonding-daa`.
-- **Kept until the next library (batch 2):** the files' kinds and keys (`covered account`, `shard`, `account of two`,
-  the key `two`, `ticket of a token leg`), because they name the files of objects already on chain and the tool
-  reads its folders back by them; the scripts' file names, contract names and entries; and the names of a few Rust
-  builders that mirror a script's name (`step_end`, `step_row`, `meet_as`).
+- **Batch 2, with the next library** (`NAMING-AUDIT.md` 10): every current script's file, contract and entries
+  (`KpfTChange` is `KpfStmtState`, `KpfTCStep` is `KpfResCallClose` and its `step` is `close`, `KpfSlot` is
+  `KpfObject`, `KpfNote` is `KpfPriceNote`; the table is 10.1), a few of the scripts' parameters (`claimer`,
+  `window`, `late`; the bilateral order's fields), the files' kinds and keys (`covered account` is `reserve-backed
+  position`, `shard` is `reserve`, the key `two` is `bilateral`, `clearing` is `backed`, `books` is `ledger`), the
+  state fields of the Rust, and the builders named after the scripts (`step_end` is `answer_withdraw`). No old kind,
+  key or name is read: objects on the earlier libraries are not carried over.
 - **Rust:** `Account` is `Position` (the frozen thin family's `Position` became `ThinPosition`), `Two*` is
   `Bilateral*` (`TwoTemplate` is `BilateralTerms`), `Shard*` is `Reserve*`, `Books` is `Ledger`, `Stated` is
   `Statement`, `claimer` is `stater_key`; modules `bilateral`, `bilateral_build`, `bilateral_artifacts`, `backed`
   (was `covered`), `ledger` (`books`), `posobj` (`aobj`), `backed_row` (`crow`); in the command line
-  `bilateral_cmds` (`twocmds`) and `reserve_cmds` (`acmds`). The fields of the order and position states keep their
-  names (`way`, `limit`, `ask`, `keep`, `least`, `end`, `a_time`): they are the scripts' fields, and change with them.
+  `bilateral_cmds` (`twocmds`) and `reserve_cmds` (`acmds`). The fields of the order and position states changed
+  with the scripts' in batch 2 (`way` is `direction`, `limit` is `price`, `ask` is `counter_margin`, `keep` is
+  `margin_cap`, `least` is `min_fill`, `end` is `expiry`, `a_time` is `a_cooldown`; `NAMING-AUDIT.md` 10.5).
 - **Documents' file names are kept** (`DESIGN-JUDGE-FROM-SEATS.md`, `RESEARCH-PASSIVE-SHARD.md`,
   `DESIGN-SHARD-SERVICES.md`): records cite them by name.
 - **The three earlier families' documents** (`DESIGN.md`, `DESIGN-ORACLE*.md`, `DESIGN-TWO-STEP.md`,
@@ -142,9 +146,8 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
 - **Words the vocabulary had none for:** the feed's tick as a time is a **grid time**; "claim of no price" is a
   **statement of no price** (its end is the fallback close); the note an offer carries stays "the offer's note";
   putting a position under a reserve has no verb of its own (the documents say "backed by").
-- **Kept under `contracts/`** (nothing there changes in this batch): `contracts/README.md` and
-  `contracts/COMMENTS.md` keep their words until the next library, and the pinned bilateral manifest keeps
-  `--features two` in its line "regenerate" (its generator writes it so, byte for byte).
+- **Under `contracts/`**, batch 2 changed the scripts' names and comments and `contracts/README.md`; the bilateral
+  artifacts moved to `artifacts/bilateral/`, and their manifest's line "regenerate" says `--features bilateral`.
 - **The feed tool** (`tools/feed/xag_kas.py`) calls `kpf node daa` where it called `kpf daa`: the command was renamed
   and no old name is kept, so its call changed with it.
 
@@ -199,6 +202,10 @@ For whoever reads a record. A word in more than one sense is given by its sense.
 | script value, `--value`, `--script-value` | carrier, `--carrier` |
 | template (an order's), `tpl` | terms |
 | g, band | tolerance |
+| slot (an object), `KpfSlot`; `KpfNote` | object, `KpfObject`; price note, `KpfPriceNote` |
+| the scripts' `KpfT*` names (`KpfTChange`, `KpfTCStep`, `KpfTPass2`, ...) | `NAMING-AUDIT.md` 10.1 (`KpfStmtState`, `KpfResCallClose`, `KpfBiHandOver`, ...) |
+| day, dated (an option's), the suffix `D` | expiry, option (`KpfResApplyLeftOption`) |
+| the suffix `C` (called), `All` (two to six legs), `1` (one leg) | `Called`, `Many`, `OneLeg` |
 | 口座, 席, 控え, シャード, 壺, 参加者 | ポジション, メンバー／サイド, リザーブ, リザーブ, 証拠金合計, 利用者 |
 
 The commands, old to new: `acct-open` → `position open`; `acct-add`, `two-add` → `position deposit`; `acct-take`,

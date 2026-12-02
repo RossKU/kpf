@@ -472,11 +472,11 @@ market and time, where an epoch table answered one a block.
 
 | Step | What was built | Known |
 |---|---|---|
-| 1 | `KpfNote` (122 B), `KpfTNote` (726 B), `KpfTCite` (3,391 B) in the library; builders; `cite.rs` makes the witness from what a node says | E, 5 tests; the opcode and the proof's form on testnet-10 (section 12) |
-| 2 | A statement of a position: `KpfTChange` (938 B), `KpfTChangeSettle` (1,080 B), `KpfTChangeDispute` (1,283 B), `KpfTChangeLate` (680 B); the answer of a withdrawal by cited prices, `KpfTTake` (3,898 B) | E, 7 tests, 31 random takes |
-| 3 | A position of any number of legs, a withdrawal on it stated with a trace and answered a point at a time: `KpfTPoint` (1,364 B), `KpfTStepRow` (1,582 B), `KpfTStepPrice` (1,405 B), `KpfTStepEnd` (1,707 B), `KpfTKind` (813 B) | E, 10 tests, 40 random positions of 1 to 16 legs |
+| 1 | `KpfPriceNote` (122 B), `KpfPriceWrite` (726 B), `KpfPriceCite` (3,391 B) in the library; builders; `cite.rs` makes the witness from what a node says | E, 5 tests; the opcode and the proof's form on testnet-10 (section 12) |
+| 2 | A statement of a position: `KpfStmtState` (938 B), `KpfStmtApply` (1,080 B), `KpfStmtDispute` (1,283 B), `KpfStmtVoid` (680 B); the answer of a withdrawal by cited prices, `KpfStmtAnswerWithdrawTwoLegs` (3,898 B) | E, 7 tests, 31 random takes |
+| 3 | A position of any number of legs, a withdrawal on it stated with a trace and answered a point at a time: `KpfStmtDisputePoint` (1,364 B), `KpfStmtAnswerRow` (1,582 B), `KpfStmtAnswerPrice` (1,405 B), `KpfStmtAnswerWithdraw` (1,707 B), `KpfStmtVoidWrongKind` (813 B) | E, 10 tests, 40 random positions of 1 to 16 legs |
 | 4 | The reserve as objects: a reserve, positions that name it, notes between them | M, 7 tests; no script |
-| 5 | A step of a liquidation of a position: one leg leaves for a fee, `KpfTStepLiq` (1,601 B) | E |
+| 5 | A step of a liquidation of a position: one leg leaves for a fee, `KpfStmtAnswerClose` (1,601 B) | E |
 | 6 | Commands (`price write`, `price cite`, `price reclaim`, `legacy pos-take`, `legacy take-answer`, `legacy change-settle`, `legacy change-dispute`, `legacy change-lapse`, `legacy change-late`), `legacy exec-run` watching statements, and live runs 17 and 18 | T for a position (`LIVE-4.md`, parts 15 and 16) |
 
 The library is 41 scripts. Its genesis writes 42 outputs: with one copy each it needs 3.4 KAS a copy or more for

@@ -59,7 +59,7 @@ impl ObjFile {
             amount: g("amount")?.as_u64().ok_or("`amount` is not an integer")?,
             daa: match v.get("daa") {
                 None | Some(Value::Null) => None,
-                Some(d) => Some(d.as_u64().ok_or("`node daa` is not a non-negative integer")?),
+                Some(d) => Some(d.as_u64().ok_or("`daa` is not a non-negative integer")?),
             },
             covenant_id: Hash::from_bytes(hex32(g("covenantId")?.as_str().unwrap_or("")).map_err(|e| format!("covenantId: {e}"))?),
             redeem: from_hex(g("redeem")?.as_str().unwrap_or("")).map_err(|e| format!("redeem: {e}"))?,
@@ -84,7 +84,7 @@ impl ObjFile {
         match self.decoded()? {
             Decoded::Pair(p) => Ok(LivePair { p, value: self.amount, id: self.covenant_id, op: self.op, daa: self.known_daa()? }),
             Decoded::Open(_) => Err("this object is an order, not a pair".into()),
-            Decoded::Pending(_) => Err("this object is a pending part (a claim on it awaits its challenge dispute period, DESIGN 4.5d), not a pair: use challenge, cure, finalize or guarantee".into()),
+            Decoded::Pending(_) => Err("this object is a pending part (a claim on it awaits its challenge window, DESIGN 4.5d), not a pair: use challenge, cure, finalize or guarantee".into()),
             Decoded::Lock(_) => Err("this object is a guarantor's lock (DESIGN 4.5f), not a pair: use dispute or release".into()),
         }
     }

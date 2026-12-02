@@ -4,7 +4,7 @@
 //! `thin_withdraw.rs`.
 //!
 //! Turned round by step 1 (each now asserts the attack REFUSED when stated):
-//! (i)   a lie on a position of a dispute period below 600 DAA (H1): `KpfTChange` takes no statement on it;
+//! (i)   a lie on a position of a dispute period below 600 DAA (H1): `KpfStmtState` takes no statement on it;
 //! (ii)  a stranger's withdrawal (kind 5): a withdrawal is its reserve's holder's;
 //! (iv)  a stranger's step (kind 9): a step is the position's user's or its reserve's holder's (the founder's decision 5).
 //!
@@ -165,8 +165,8 @@ impl World {
             rows: [ReserveRow::EMPTY; 4].into(),
             owner: xk(&self.c),
             held,
-            expiry: 0,
-            dispute_daa: period,
+            cooldown: 0,
+            dispute_period: period,
             bond_bps: 1_000,
             sid: [0; 32],
             basis: 0,
@@ -186,7 +186,7 @@ impl World {
     /// A reserve-backed position of `user` under `shard` (made by hand, as the tests of `thin_draw` make theirs), of the
     /// reserve's periods.
     fn cov(&self, reserve: &OLive<Reserve>, user: &Keypair, legs: &[XLeg], coins: i64, n: u8) -> OLive<Position> {
-        let s = Position { t: self.terms(), legs: legs.to_vec(), a_key: xk(user), b_key: xk(&self.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: reserve.s.dispute_daa, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+        let s = Position { t: self.terms(), legs: legs.to_vec(), a_key: xk(user), b_key: xk(&self.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: reserve.s.dispute_period, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
         OLive { s, value: coins as u64, id: reserve.id, op: op(n), daa: 6_100 }
     }
     /// A futures leg of market `i` as it stands in a reserve-backed position (entered at time 0).
@@ -195,21 +195,21 @@ impl World {
         let l = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir: LONG, entry };
         leg_entered(&l, 0)
     }
-    /// `KpfTChange.state` of `st` on the position, built (nothing checked) for its stater.
+    /// `KpfStmtState.state` of `st` on the position, built (nothing checked) for its stater.
     fn state_built(&self, pos: &OLive<Position>, st: &Statement, said: &[u8], who: &Keypair) -> OBuilt {
         let f = [fund(xk(who), 34)];
-        position_state(&self.lib, pos, &self.script("KpfTChange"), st, said, self.payer(who, &f)).unwrap()
+        position_state(&self.lib, pos, &self.script("KpfStmtState"), st, said, self.payer(who, &f)).unwrap()
     }
-    /// `KpfTChange.state` of `st` on the position, signed by its stater, landed at `node daa`.
+    /// `KpfStmtState.state` of `st` on the position, signed by its stater, landed at `node daa`.
     fn stated(&self, what: &str, pos: &OLive<Position>, st: &Statement, said: &[u8], who: &Keypair, daa: u64) -> OLive<Statement> {
         let sg = signed(what, &self.state_built(pos, st, said, who), &self.keys);
         nth(&sg, 0, *st, daa)
     }
-    /// `KpfTChange.state` of `st` on the reserve, built (nothing checked) for its stater.
+    /// `KpfStmtState.state` of `st` on the reserve, built (nothing checked) for its stater.
     fn reserve_state_built(&self, reserve: &OLive<Reserve>, st: &Statement, said: &[u8], who: &Keypair) -> OBuilt {
         let f = [fund(xk(who), 31)];
         let s = &reserve.s;
-        state_raw(&self.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &self.script("KpfTChange"), self.payer(who, &f)).unwrap()
+        state_raw(&self.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &self.script("KpfStmtState"), self.payer(who, &f)).unwrap()
     }
     /// The owner's withdrawal of all the reserve holds above its requirement, at `t0`: its statement and its bytes (the
     /// model's: nothing checked, so that it is made at any period).
@@ -219,16 +219,16 @@ impl World {
         let (st, d) = s.draw(s.draw_max(prices), prices, t0, reserve.value as i64).expect("the owner's withdrawal");
         (st, s.traced(&d, false).expect("a trace").said())
     }
-    /// `KpfTChangeSettle`: nobody disputed it.
+    /// `KpfStmtApply`: nobody disputed it.
     fn settled(&self, what: &str, live: &OLive<Statement>, who: &Keypair) -> OSigned {
         let f = [fund(xk(who), 35)];
-        let b = stated_settle(&self.lib, live, &self.script("KpfTChangeSettle"), self.payer(who, &f)).unwrap();
+        let b = stated_apply(&self.lib, live, &self.script("KpfStmtApply"), self.payer(who, &f)).unwrap();
         signed(what, &b, &self.keys)
     }
-    /// `KpfTLeft` / `KpfTLeftAll`: the note applied to the reserve.
+    /// `KpfResApplyLeft` / `KpfResApplyLeftMany`: the note applied to the reserve.
     fn left(&self, what: &str, reserve: &OLive<Reserve>, note: &OLive<Left>, who: &Keypair) -> (OSigned, Reserve, Option<Rest>) {
         let f = [fund(xk(who), 36)];
-        let (b, next, rest) = left_apply(&self.lib, reserve, note, &self.script(left_script_on(&reserve.s, note.s.legs.len())), self.payer(who, &f)).unwrap();
+        let (b, next, rest) = apply_left(&self.lib, reserve, note, &self.script(left_script_on(&reserve.s, note.s.legs.len())), self.payer(who, &f)).unwrap();
         (signed(what, &b, &self.keys), next, rest)
     }
 }
@@ -255,7 +255,7 @@ fn world() -> World {
 }
 
 /// What a reserve-backed position's statement shows where nothing reads it unless it is disputed: two numbers, a chain, a
-/// head, no row (80 bytes; `KpfTChange` checks only the length).
+/// head, no row (80 bytes; `KpfStmtState` checks only the length).
 fn blank_said() -> Vec<u8> {
     vec![0u8; 80]
 }
@@ -265,16 +265,16 @@ fn blank_said() -> Vec<u8> {
 fn lie(pos: &OLive<Position>, kind: i64, said: &[u8], outs: Outs, stater_key: &Keypair, t0: i64) -> Statement {
     let a = &pos.s;
     let amount = kpf_protocol::state::int8(&said[..8]);
-    Statement { position: a.hash(), window: a.dispute_daa, late: a.t.late_daa, kind, t0, arg: blake2b(said), outs, bond: a.c_bond_for(kind, amount), stater_key: xk(stater_key), held: pos.value as i64 }
+    Statement { position: a.hash(), dispute_period: a.dispute_period, max_delay: a.t.late_daa, kind, t0, arg: blake2b(said), outs, bond: a.c_bond_for(kind, amount), stater_key: xk(stater_key), held: pos.value as i64 }
 }
 
 // ---------------------------------------------------------------- (i)
 
 /// TURNED ROUND (H1; X15 i). A position of the attacker's own, opened under the registry with a reserve id of a seed of
-/// its own (it signs as user AND as clearing party: `KpfTOpenC` asks no reserve to exist, and step 1 leaves it so: the
+/// its own (it signs as user AND as clearing party: `KpfBackedOpen` asks no reserve to exist, and step 1 leaves it so: the
 /// tool's `position open` refuses below 600 DAA; such a position names no reserve that can exist, so it takes no leg, and
-/// its user ends it at will by `KpfTAcctEnd`). A take (kind 7) stated on it writes a note naming ANOTHER reserve S2 of
-/// the registry. With a dispute period of nothing, or of 599 DAA, `KpfTChange` now REFUSES the statement. At 600 the
+/// its user ends it at will by `KpfBackedCloseEmpty`). A take (kind 7) stated on it writes a note naming ANOTHER reserve S2 of
+/// the registry. With a dispute period of nothing, or of 599 DAA, `KpfStmtState` now REFUSES the statement. At 600 the
 /// same lie is taken, and stands a period: a watch of the whole registry disputes it within t0 + max delay + 600.
 #[test]
 fn i_a_position_of_a_dispute_period_below_600_takes_no_statement() {
@@ -288,15 +288,15 @@ fn i_a_position_of_a_dispute_period_below_600_takes_no_statement() {
     let own_seed = [0xa5; 32];
     // The attacker's position: 1 KAS, no leg, bond rate 0 (the bond is then a note's least, 0.2 KAS), the period said.
     let position_of = |period: i64| {
-        let mut a = Position { t: w.terms(), legs: vec![], a_key: xk(&w.z), b_key: xk(&w.z), a_margin: KAS1, b_margin: 0, expiry: 0, dispute_daa: period, bond_bps: 0, a_min_counter: 0, b_min_counter: 0, reserve: None };
+        let mut a = Position { t: w.terms(), legs: vec![], a_key: xk(&w.z), b_key: xk(&w.z), a_margin: KAS1, b_margin: 0, cooldown: 0, dispute_period: period, bond_bps: 0, a_counter_margin: 0, b_counter_margin: 0, reserve: None };
         a.reserve = Some(reserve_sid(&own_seed, &w.committee(), &a.terms(), &a.periods()));
         a
     };
     let f = [fund(xk(&w.z), 40)];
     let a0 = position_of(0);
     assert_ne!(a0.reserve, Some(s2.s.sid));
-    let ob = position_open_c(&w.lib, &w.anchor, &w.script("KpfTOpenC"), &a0, own_seed, w.committee(), w.payer(&w.z, &f)).unwrap();
-    let opened = signed("(i) the attacker's position opened: period 0 (KpfTOpenC unchanged), its own sid, it signs as both keys", &ob, &w.keys);
+    let ob = position_open(&w.lib, &w.anchor, &w.script("KpfBackedOpen"), &a0, own_seed, w.committee(), w.payer(&w.z, &f)).unwrap();
+    let opened = signed("(i) the attacker's position opened: period 0 (KpfBackedOpen unchanged), its own sid, it signs as both keys", &ob, &w.keys);
     let (k, _) = out_of(&opened, &hash_spk(&w.lib, &a0.hash()));
     let live0 = nth(&opened, k, a0.clone(), 6_200);
     assert_eq!(live0.id, s2.id, "the position is under the registry's id, as S2 is");
@@ -308,7 +308,7 @@ fn i_a_position_of_a_dispute_period_below_600_takes_no_statement() {
         let pos = OLive { s: a.clone(), ..live0.clone() };
         let outs = Outs::with_notes(&[(Out { key: false, to: a.hash(), value: KAS1 }, false), (Out { key: false, to: note.hash(), value: NOTE_MIN }, true)]).unwrap();
         let st = lie(&pos, KIND_C_WITHDRAW, &blank_said(), outs, &w.z, T0);
-        assert_eq!((st.bond, st.window), (NOTE_MIN, period), "bond 0.2 KAS, the period said");
+        assert_eq!((st.bond, st.dispute_period), (NOTE_MIN, period), "bond 0.2 KAS, the period said");
         (pos, st)
     };
     for period in [0, 1, PERIOD - 1] {
@@ -317,17 +317,17 @@ fn i_a_position_of_a_dispute_period_below_600_takes_no_statement() {
     }
     // At 600 the lie is taken when stated, and stands a period: a dispute lands up to its last time.
     let (pos, st) = lie_on(PERIOD);
-    let live = w.stated("(i) the same lie on a position of 600 DAA: taken when stated", &pos, &st, &blank_said(), &w.z, (T0 + st.late) as u64);
-    assert_eq!(st.last_dispute(), T0 + st.late + PERIOD);
+    let live = w.stated("(i) the same lie on a position of 600 DAA: taken when stated", &pos, &st, &blank_said(), &w.z, (T0 + st.max_delay) as u64);
+    assert_eq!(st.last_dispute(), T0 + st.max_delay + PERIOD);
     let fd = [fund(xk(&w.f), 41)];
-    let (pb, _) = point_dispute(&w.lib, &live, &w.script("KpfTPoint"), xk(&w.f), 0, w.payer(&w.f, &fd)).expect("a dispute in time");
+    let (pb, _) = point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.f), 0, w.payer(&w.f, &fd)).expect("a dispute in time");
     signed("(i) a watch disputes it: it landed before its last time to dispute", &pb, &w.keys);
     println!("(i) refused at 0, 1 and 599 DAA; at 600 the lie stands {} DAA after t0 (the max delay and the period) for a watch of the whole registry, bond 0.2 KAS", st.last_dispute() - T0);
 }
 
 // ---------------------------------------------------------------- (ii)
 
-/// TURNED ROUND (X15 ii). A withdrawal (kind 5) stated by a stranger's key: `KpfTChange` now holds a withdrawal's stater to the
+/// TURNED ROUND (X15 ii). A withdrawal (kind 5) stated by a stranger's key: `KpfStmtState` now holds a withdrawal's stater to the
 /// reserve's first key, its owner. Both lies of the review (all it holds to the stranger; the reserve written with the
 /// stranger as its owner) are REFUSED when stated; the owner's own statement of the same bytes is taken (what an
 /// owner's withdrawal may write is step 4's: the twin).
@@ -358,7 +358,7 @@ fn ii_a_strangers_draw_is_refused_when_stated() {
 /// DEFECT KEPT (H3; X15 iii; closed by step 4: the position folded from its legs shown, the twin). Laundering.
 /// Statement 1 (the user's withdrawal, kind 7, asking nothing of the reserve) writes the position with a leg nobody entered:
 /// long 10 units of market 0 entered at 1 KAS. Statement 2 is the leaving of that leg, right by the rule at the price
-/// of 10: the model and `KpfTCEnd` answer it right. The reserve pays. After step 1 statement 1 is the user's own (it is),
+/// of 10: the model and `KpfBackedAnswerWithdrawClose` answer it right. The reserve pays. After step 1 statement 1 is the user's own (it is),
 /// and stands 600 DAA: a watch of the whole registry that rebuilds it disputes its end (it is wrong: point 0).
 #[test]
 fn iii_a_lie_that_asks_nothing_writes_a_leg_and_a_right_leaving_takes_it_out() {
@@ -368,10 +368,10 @@ fn iii_a_lie_that_asks_nothing_writes_a_leg_and_a_right_leaving_takes_it_out() {
     let reserve = OLive { s: s0.s.booked(&w.leg(0, 10, P10)).unwrap(), ..s0 };
     let pos = w.cov(&reserve, &w.z, &[], KAS1, 80);
     // Statement 1: the rule's bytes of a withdrawal of 0.8 KAS, and outputs of its own: the position with the leg.
-    let fake = Position { legs: vec![w.leg(0, 10, P10 / 10)], a_min_counter: 1, ..pos.s.clone() };
+    let fake = Position { legs: vec![w.leg(0, 10, P10 / 10)], a_counter_margin: 1, ..pos.s.clone() };
     let (st0, s0said, _) = pos.s.c_state(KIND_C_WITHDRAW, KAS1 - NOTE_MIN, 0, &[], T0, pos.value as i64, xk(&w.z)).unwrap();
     let st = Statement { outs: Outs::of(&[Out { key: false, to: fake.hash(), value: KAS1 }]).unwrap(), ..st0 };
-    assert_eq!((st.bond, st.window), (NOTE_MIN, PERIOD));
+    assert_eq!((st.bond, st.dispute_period), (NOTE_MIN, PERIOD));
     assert_eq!(pos.s.c_wrong_point(KIND_C_WITHDRAW, &s0said, &st.stater_key, &st.outs, pos.value as i64, T0, &[]), Some(0), "statement 1 is wrong: disputed in time, it loses 0.2 KAS");
     // (Stated at T0, landed 10 DAA after; settled once its period stood: 600 DAA later.)
     let live = w.stated("(iii) statement 1: a withdrawal that writes a leg", &pos, &st, &s0said.said(), &w.z, (T0 + 10) as u64);
@@ -380,16 +380,16 @@ fn iii_a_lie_that_asks_nothing_writes_a_leg_and_a_right_leaving_takes_it_out() {
     // Statement 2: the leaving of every leg at 10, by the rule, at the next grid time after the position landed.
     let t2 = T0 + 700;
     let f = [fund(xk(&w.z), 42)];
-    let (b, st2, s2said, o) = c_state(&w.lib, &faked, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], t2, xk(&w.z), w.payer(&w.z, &f)).unwrap();
+    let (b, st2, s2said, o) = backed_state(&w.lib, &faked, &w.script("KpfStmtState"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], t2, xk(&w.z), w.payer(&w.z, &f)).unwrap();
     assert_eq!(faked.s.c_wrong_point(KIND_C_LEG_CLOSE, &s2said, &st2.stater_key, &st2.outs, faked.value as i64, t2, &[P10]), None, "statement 2 is the rule's");
     let live2 = nth(&signed("(iii) statement 2: the leaving, right by the rule", &b, &w.keys), 0, st2, (t2 + 10) as u64);
     // (Disputed, its end is answered right: a watcher that disputes it loses its bond.)
     {
         let fw = [fund(xk(&w.w), 43)];
-        let (pb, q) = point_dispute(&w.lib, &live2, &w.script("KpfTPoint"), xk(&w.w), 0, w.payer(&w.w, &fw)).unwrap();
+        let (pb, q) = point_dispute(&w.lib, &live2, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &fw)).unwrap();
         let ps = signed("(iii) statement 2 disputed", &pb, &w.keys);
         let ql: OLive<Pointed> = nth(&ps, 0, q, (t2 + 20) as u64);
-        let (eb, right) = c_end(&w.lib, &ql, &faked.s, &s2said, &w.script("KpfTCEnd"), xk(&w.w), w.payer(&w.w, &fw), None).unwrap();
+        let (eb, right) = backed_answer_withdraw_close(&w.lib, &ql, &faked.s, &s2said, &w.script("KpfBackedAnswerWithdrawClose"), xk(&w.w), w.payer(&w.w, &fw), None).unwrap();
         assert!(right, "statement 2's end is answered right");
         signed("(iii) statement 2's end answered right", &eb, &w.keys);
     }
@@ -407,8 +407,8 @@ fn iii_a_lie_that_asks_nothing_writes_a_leg_and_a_right_leaving_takes_it_out() {
 
 /// TURNED ROUND (X15 iv; the founder's decision 5). The cheapest lie: a step (kind 9) by a stranger on a user's
 /// position of 2 KAS (a bond of 0.2 KAS). Its first entry pays the position's coins to the stranger; its second is a
-/// note of the user's own leg to the position's reserve asking all the reserve holds. `KpfTChange` now takes a step from
-/// the position's user or its second key (the reserve's holder, as `KpfTEnterS` holds it) alone: the stranger's is
+/// note of the user's own leg to the position's reserve asking all the reserve holds. `KpfStmtState` now takes a step from
+/// the position's user or its second key (the reserve's holder, as `KpfBackedOpenLeg` holds it) alone: the stranger's is
 /// REFUSED when stated. The same lie by the owner is taken, and stands the position's period (its outputs are step 4's).
 #[test]
 fn iv_a_strangers_step_is_refused_when_stated() {
@@ -436,7 +436,7 @@ fn iv_a_strangers_step_is_refused_when_stated() {
 /// whose outputs keep every line of the paper's table for a reserve-backed position's kinds: keys, reserve, terms, periods,
 /// rate, time, count; the legs the legs shown with the marked one at the price said; the coins as before; no debt;
 /// the note of the position's own reserve, kind 13 and user, with what it asks in clear: below nothing (-90 KAS), so
-/// the paper's T is 0 and the bond is the rule's. The note asks below nothing and `KpfTMarkNote` applies none such,
+/// the paper's T is 0 and the bond is the rule's. The note asks below nothing and `KpfResApplyMark` applies none such,
 /// so the reserve's books keep the old entry. A later leaving, right by the rule, is asked from the price said. After
 /// step 1 the mark is the user's own (it is), and stands 600 DAA.
 #[test]
@@ -451,8 +451,8 @@ fn v_a_mark_below_nothing_fits_the_papers_shape_and_a_right_leaving_launders_it(
     let mark = MarkNote { sid: reserve.s.sid, leg, entry: low, key: xk(&w.z), asked: -90 * KAS1 };
     // (b)'s lines, one by one.
     let (x, y) = (&pos.s, &marked);
-    assert!(x.a_key == y.a_key && x.b_key == y.b_key && x.reserve == y.reserve && x.t == y.t && x.dispute_daa == y.dispute_daa && x.bond_bps == y.bond_bps && x.expiry == y.expiry);
-    assert!(y.a_min_counter == x.a_min_counter && y.a_margin <= x.a_margin && y.b_margin >= 0 && y.legs.len() == x.legs.len());
+    assert!(x.a_key == y.a_key && x.b_key == y.b_key && x.reserve == y.reserve && x.t == y.t && x.dispute_period == y.dispute_period && x.bond_bps == y.bond_bps && x.cooldown == y.cooldown);
+    assert!(y.a_counter_margin == x.a_counter_margin && y.a_margin <= x.a_margin && y.b_margin >= 0 && y.legs.len() == x.legs.len());
     assert!(mark.sid == x.reserve.unwrap() && mark.key == x.a_key && mark.asked == (low - leg.entry) * 10);
     let t_paper = mark.asked.max(0);
     assert_eq!(t_paper, 0, "the paper's T: the note's ask above nothing, no debt lowered, no withdrawal");
@@ -464,10 +464,10 @@ fn v_a_mark_below_nothing_fits_the_papers_shape_and_a_right_leaving_launders_it(
     let after = nth(&sg, 0, marked.clone(), (T0 + 10 + PERIOD + 10) as u64);
     let (k, _) = out_of(&sg, &hash_spk(&w.lib, &mark.hash()));
     let f = [fund(xk(&w.z), 44)];
-    assert!(mark_apply(&w.lib, &reserve, &nth(&sg, k, mark, after.daa), &w.script("KpfTMarkNote"), w.payer(&w.z, &f)).is_err(), "no script applies a mark that asks below nothing");
+    assert!(apply_mark(&w.lib, &reserve, &nth(&sg, k, mark, after.daa), &w.script("KpfResApplyMark"), w.payer(&w.z, &f)).is_err(), "no script applies a mark that asks below nothing");
     // The leaving at the true price, 10 (the leg's true gain: nothing), at the next grid time.
     let t2 = T0 + 700;
-    let (b, st2, s2said, o) = c_state(&w.lib, &after, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], t2, xk(&w.z), w.payer(&w.z, &f)).unwrap();
+    let (b, st2, s2said, o) = backed_state(&w.lib, &after, &w.script("KpfStmtState"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], t2, xk(&w.z), w.payer(&w.z, &f)).unwrap();
     assert_eq!(after.s.c_wrong_point(KIND_C_LEG_CLOSE, &s2said, &st2.stater_key, &st2.outs, after.value as i64, t2, &[P10]), None, "the leaving is the rule's");
     let live2 = nth(&signed("(v) the leaving stated", &b, &w.keys), 0, st2, (t2 + 10) as u64);
     let sg2 = w.settled("(v) the leaving applied", &live2, &w.z);
@@ -518,7 +518,7 @@ fn vi_a_strangers_call_with_false_outputs_stakes_a_hundredth_of_the_reserve() {
 // ---------------------------------------------------------------- (vii): the members' grid (Z2)
 
 /// CLOSED (Z2), turned round after review T31 settled the stop (docs/DESIGN-STEP1-HARDENING.md, "T31's findings
-/// corrected"): `KpfTChange` holds a statement's time to the members' grid, a constant of 100 DAA in the script
+/// corrected"): `KpfStmtState` holds a statement's time to the members' grid, a constant of 100 DAA in the script
 /// (`require(t0 % GRID == 0)`). Where this asserted the defect (a statement off the grid TAKEN: a point of its price
 /// answered by no citation where the members sign the grid alone), the owner's withdrawal is now taken at T0 and T0 + 100
 /// and refused at T0 + 1, T0 + 37 and T0 + 99; the model refuses the same (`Reserve::draw`).
@@ -546,7 +546,7 @@ fn vii_a_statement_off_the_grid_is_refused_by_the_script() {
 fn viii_a_lapsed_points_other_half_is_burned_and_no_pool_or_fee_takes_it() {
     let w = world();
     let burn = kpf_protocol::lock::burn_spk();
-    let point = w.script("KpfTPoint");
+    let point = w.script("KpfStmtDisputePoint");
     // A withdrawal (kind 5): no note's coins in its bond. A leaving (kind 8): 5 KAS of them, back to the stater.
     let reserve = w.reserve(SEED, 12);
     let (dst, dsaid) = w.draw_of(&reserve, T0);
@@ -554,7 +554,7 @@ fn viii_a_lapsed_points_other_half_is_burned_and_no_pool_or_fee_takes_it() {
     let leg = w.leg(0, 10, P10);
     let pos = w.cov(&w.reserve(SEED, 13), &w.w, &[leg], 5 * KAS1, 83);
     let f = [fund(xk(&w.w), 45)];
-    let (lb, lst, _, _) = c_state(&w.lib, &pos, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], T0, xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (lb, lst, _, _) = backed_state(&w.lib, &pos, &w.script("KpfStmtState"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], T0, xk(&w.w), w.payer(&w.w, &f)).unwrap();
     let lsg = signed("(viii) the user's leaving", &lb, &w.keys);
     for (what, sg, st, at) in [("a withdrawal's price of row 1", &dsg, dst, 5i64), ("a leaving's price of leg 1", &lsg, lst, 2)] {
         let live = nth(sg, 0, st, (T0 + 10) as u64);
@@ -587,8 +587,8 @@ fn viii_a_lapsed_points_other_half_is_burned_and_no_pool_or_fee_takes_it() {
 
 // ---------------------------------------------------------------- (ix): the least dispute period at its edge
 
-/// CLOSED (H1; Z12): `KpfTChange` takes no statement on an object of a dispute period of 599 DAA and takes one at
-/// 600, of a position and of a reserve; `KpfTShardOpen` opens no reserve of 599 and opens one of 600.
+/// CLOSED (H1; Z12): `KpfStmtState` takes no statement on an object of a dispute period of 599 DAA and takes one at
+/// 600, of a position and of a reserve; `KpfResOpen` opens no reserve of 599 and opens one of 600.
 #[test]
 fn ix_the_least_dispute_period_at_its_edge() {
     let w = world();
@@ -601,25 +601,25 @@ fn ix_the_least_dispute_period_at_its_edge() {
         // The reserve: its owner's withdrawal.
         let (dst, dsaid) = w.draw_of(&reserve, T0);
         assert_eq!(accepted(&w.reserve_state_built(&reserve, &dst, &dsaid, &w.c), &w.keys), period >= DISPUTE_MIN, "a reserve's withdrawal at a period of {period}");
-        // `KpfTShardOpen`.
+        // `KpfResOpen`.
         let f = [fund(xk(&w.c), 47)];
-        let (ob, _) = reserve_open(&w.lib, &w.anchor, &w.script("KpfTShardOpen"), w.terms(), w.committee(), xk(&w.c), 100 * KAS1, 0, period, 1_000, w.payer(&w.c, &f)).unwrap();
+        let (ob, _) = reserve_open(&w.lib, &w.anchor, &w.script("KpfResOpen"), w.terms(), w.committee(), xk(&w.c), 100 * KAS1, 0, period, 1_000, w.payer(&w.c, &f)).unwrap();
         assert_eq!(accepted(&ob, &w.keys), period >= DISPUTE_MIN, "a reserve opened at a period of {period}");
     }
     // The builders and the tool say so before anything is signed.
     let reserve = w.reserve_of(SEED, 12, 100 * KAS1, PERIOD - 1);
     let f = [fund(xk(&w.c), 48)];
-    assert!(reserve_withdraw(&w.lib, &reserve, &w.script("KpfTChange"), KAS1, [P10, 0, 0, 0], T0, w.payer(&w.c, &f)).is_err());
+    assert!(reserve_withdraw(&w.lib, &reserve, &w.script("KpfStmtState"), KAS1, [P10, 0, 0, 0], T0, w.payer(&w.c, &f)).is_err());
     println!("(ix) 599 DAA refused and 600 taken: a statement on a position, a withdraw on a reserve, a reserve's opening");
 }
 
 // ---------------------------------------------------------------- (x): who states each kind
 
-/// CLOSED (H1's "who states"; X15 ii, iv; the founder's decision 5). Each kind `KpfTChange` takes, stated by the
+/// CLOSED (H1's "who states"; X15 ii, iv; the founder's decision 5). Each kind `KpfStmtState` takes, stated by the
 /// position's user (its first key), by the reserve's holder (the position's second key; a reserve's first) and by a
 /// stranger, on the same object with the same bytes: a withdrawal by the owner alone; a withdrawal, a leaving, a split, a mark,
 /// tokens out by the user alone; a step and a sale by the user or the owner; a call by anyone. And the stack
-/// `KpfTChange` asked at its deepest of these runs, measured for the first time.
+/// `KpfStmtState` asked at its deepest of these runs, measured for the first time.
 #[test]
 fn x_who_states_each_kind() {
     let w = world();
@@ -670,7 +670,7 @@ fn x_who_states_each_kind() {
     }
     // A covered statement with a trace of rows (the user's leaving at the rule's bytes).
     let f = [fund(xk(user), 49)];
-    let (lb, _, _, _) = c_state(&w.lib, &pos, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], T0, xk(user), w.payer(user, &f)).unwrap();
+    let (lb, _, _, _) = backed_state(&w.lib, &pos, &w.script("KpfStmtState"), KIND_C_LEG_CLOSE, 0, ALL, &[P10], T0, xk(user), w.payer(user, &f)).unwrap();
     let (failed, d) = stack_of(&lb.sign(&w.keys).unwrap(), 1);
     assert!(!failed);
     deepest = deepest.max(d);
@@ -678,5 +678,5 @@ fn x_who_states_each_kind() {
     for l in &lines {
         println!("(x) {l}");
     }
-    println!("(x) KpfTChange's stack at its deepest of these runs: {deepest} of 244");
+    println!("(x) KpfStmtState's stack at its deepest of these runs: {deepest} of 244");
 }

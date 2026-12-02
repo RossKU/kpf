@@ -1,0 +1,184 @@
+pragma silverscript ^0.1.0;
+
+// KpfResCallVoidOpenLeg ends an opening that landed at or after a call's time.
+// No leg opens under a called reserve. An opening that was stated, as kind 10
+// on the position marked, and landed at or after the call's time is ended by
+// anyone who shows the call. The opening may stand or be disputed. The leg is
+// then undone as any that was not opened (KpfBackedCancelLeg). An opening that
+// landed before the call's time stands, as any statement.
+//
+// Entries:
+//   void(who, ageb, slotLen, efixed, emoving, t0, arg, outs, bond, stater,
+//        disputePeriod, maxDelay, held, form, dkey, point, ctime, body)
+//       Anyone ends it, and nobody signs. The value `form` is 1 for the
+//       statement and 2 for the statement disputed at `point`. The call is
+//       shown by `ctime` and `body`, the hash of its rows and prices. The
+//       marked position is written again and the bonds go back, at nobody's
+//       cost.
+//
+// A bond of less than a ledger note's least is not asked. Beside the position
+// and the call a block takes no smaller payment, and the bond is whoever ends
+// the opening's.
+//
+// Reads: an opening of a marked position, and the call of its reserve.
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 14.6.
+contract KpfResCallVoidOpenLeg(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    int constant POINT_TAG = 11;
+    int constant NOTE_TAG = 12;
+    int constant CALL = 11;
+    int constant KEEPER_AT = 37;
+    // A payment of less than this has no output of its own. Beside a ledger
+    // note and the call, a block takes no smaller.
+    int constant PAY_MIN = 20000000;
+    int constant LEFT = 6;
+    int constant REST = 7;
+    // The mark in the max delay of a statement that stands again after a point
+    // of it is answered right.
+    int constant LATE_AGAIN = 499999999999;
+    int constant FUTURES_TAG = 14;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    // The least a ledger note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a reserve's output holds beside what it holds for its users. A
+    // reserve that paid everything out is still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry void(byte[24] who, byte[8] ageb, int slotLen, byte[32] efixed, byte[180] emoving, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, int form, byte[32] dkey, int point, int ctime, byte[32] body) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The opening is at place 0, and the call at places 1 and
+        // 2. They are different inputs.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] em = byte[](emoving);
+
+        // The marked position. The mark follows its reserve's id. The call at
+        // input n is the call of that reserve.
+        require(em.slice(171, 180) == i9(1));
+        byte[32] position = blake2b(p33(efixed) + em);
+        require(blake2b(i9(NOTE_TAG) + em.slice(138, 171) + i9(CALL) + i9(ctime) + p33(body)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // The opening. It is a statement of kind 10 on the marked position. It
+        // stands as form 1, or is disputed at `point` as form 2, and the object
+        // at input j holds it.
+        byte[32] c0 = blake2b(i9(CHANGE_TAG) + p33(position) + i9(10) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held));
+        require(form == 1 || form == 2);
+        if (form == 2) {
+            c0 = blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point));
+        }
+        require(c0 == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // After the call. The opening's time is the call's or after it, as a
+        // call close reads it. For a statement that has not stood again, the
+        // time its object landed counts as well.
+        int after = 0;
+        if (t0 >= ctime) { after = 1; }
+        if (form == 1 && maxDelay < LATE_AGAIN) {
+            if (OpTxInputDaaScore(j) >= ctime) { after = 1; }
+        }
+        require(after == 1);
+
+        // Two objects of one id. The opening and the call are the only inputs
+        // of their id, and two outputs of it stand.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+        require(OpCovOutputCount(id) == 2);
+        int c = OpCovOutputIdx(id, 0);
+        int c1 = OpCovOutputIdx(id, 1);
+
+        // The bonds. The opening's object holds the stater's bond, and the
+        // disputer's too where it is disputed.
+        int v = tx.inputs[j].value;
+        require(bond > 0);
+        require(v >= form * bond);
+
+        // The position again. The marked position is written again as it is,
+        // without the bonds. The call goes on as it is.
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= v - form * bond);
+        require(tx.outputs[c1].scriptPubKey == tx.inputs[n].scriptPubKey);
+        require(tx.outputs[c1].value >= tx.inputs[n].value);
+
+        // The bonds back. The stater has its bond at the last payment m, and
+        // the disputer has its bond at the one before. A bond below PAY_MIN is
+        // not paid out.
+        if (bond >= PAY_MIN) {
+            int m = tx.outputs.length - 1 - 4 * j;
+            require(m - (form - 1) >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
+            require(tx.outputs[m].value >= bond);
+            if (form == 2) {
+                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
+                require(tx.outputs[m - 1].value >= bond);
+            }
+        }
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

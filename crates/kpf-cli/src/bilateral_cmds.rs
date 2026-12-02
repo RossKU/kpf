@@ -5,14 +5,14 @@
 //! names one, the funder's coins read from the node or from `--funding`, and the files of what a transaction makes
 //! written under `--out-dir` (under its `dry-run/` unless the node accepted the transaction). On testnet-10 alone
 //! (section 11, the founder's word: "it may be used on the testnet"): a node or a submission on any other network is
-//! refused. Since step 2 a bilateral position is also ended by one side alone, by a statement (a close alone, a step by
-//! the other side), and a gain is taken by one; a side is handed to a newcomer that signs.
+//! refused. Since step 2 a bilateral position is also ended by one side alone, by a statement (a close, liquidation by
+//! the other side), and a gain is withdrawn by one; a side is handed to a newcomer that signs.
 //!
-//! The file of an object of two is an object's file (`kpf-object/1`: its UTXO and its redeem script) with the
-//! object's state (`two`, `BilateralObj::encode`) and its library; an order's holds its template's 201 bytes too. A copy
+//! The file of a bilateral object is an object's file (`kpf-object/1`: its UTXO and its redeem script) with the
+//! object's state (`two`, `BilateralObj::encode`) and its library; an order's holds its terms' 201 bytes too. A copy
 //! of a script is a file of its own (`--script`): after a transaction, the copy it used is the file of the output at
-//! the copy's index. A bilateral anchor's file is an object of two of kind 28; a statement's holds the position as the
-//! statement binds it (its stater's time written), the statement and its words.
+//! the copy's index. A bilateral anchor's file is an object of kind 28; a statement's holds the position as the
+//! statement binds it (its stater's cooldown written), the statement and its words.
 
 use std::path::Path;
 
@@ -32,7 +32,7 @@ use kpf_protocol::thin::ORACLE_FEE;
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{hash_spk, LibScript, Payer, ANCHOR_VALUE_MIN};
 use kpf_protocol::tx::KeyUtxo;
-use kpf_protocol::bilateral::{both_paid, past_end, By, Bilateral, BilateralObj, BilateralOrder, BilateralRest, BilateralTerms, NOTE_MIN};
+use kpf_protocol::bilateral::{both_paid, past_expiry, By, Bilateral, BilateralObj, BilateralOrder, BilateralRest, BilateralTerms, NOTE_MIN};
 use kpf_protocol::bilateral_build as tb;
 use serde_json::Value;
 
@@ -144,7 +144,7 @@ fn opts(a: &Args, extra: &[&str]) -> R<Network> {
 
 fn opts_with(a: &Args, extra: &[&str], partial: bool) -> R<Network> {
     if a.has("partial") && !partial {
-        return Err("this transaction of two is not written partly signed: give both keys here (--key twice). A hand-over is (position hand-over --partial)".into());
+        return Err("this bilateral transaction is not written partly signed: give both keys here (--key twice). A hand-over is (position hand-over --partial)".into());
     }
     only(a, extra)?;
     let said = a.get("network").unwrap_or("testnet-10");
@@ -189,7 +189,7 @@ fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Ne
     Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
 }
 
-/// An object of two read from its file.
+/// A bilateral object read from its file.
 struct Loaded {
     f: ObjFile,
     lib: [u8; 32],
@@ -203,8 +203,8 @@ struct Loaded {
 fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
-    let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of an object of two"));
-    let obj = BilateralObj::decode(&from_hex(text("two")?).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of a bilateral object"));
+    let obj = BilateralObj::decode(&from_hex(text("bilateral")?).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
     let lib = hex32(text("library")?).map_err(e)?;
     if pinned::kit().read(&f.redeem) != Some((lib, obj.hash())) {
         return Err(format!("{path}: the state in the file is not the one its script carries"));
@@ -226,14 +226,14 @@ fn live<T>(l: &Loaded, s: T) -> OLive<T> {
     OLive { s, value: l.f.amount, id: (l.f.covenant_id != Hash::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
 }
 
-/// The order of the file at `path`, and its template (the file holds its 201 bytes).
+/// The order of the file at `path`, and its terms (the file holds its 201 bytes).
 fn order_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, BilateralOrder, BilateralTerms)> {
     let l = load(path, node, net)?;
     let BilateralObj::Order(o) = l.obj else { return Err(format!("{path} is an {}, not a bilateral order", l.obj.kind())) };
     let hex = l.v.get("template").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `template`"))?;
     let tpl = BilateralTerms::from_bytes(&from_hex(hex).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
     if tpl.hash() != o.tpl {
-        return Err(format!("{path}: the template is not the order's"));
+        return Err(format!("{path}: the terms are not the order's"));
     }
     Ok((l, o, tpl))
 }
@@ -257,7 +257,7 @@ fn position_to_close(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Bilater
     let path = a.need("position")?;
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
-    let Some(x) = v.get("two").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| BilateralObj::decode_to_close(&b).ok()) else { return Err(first) };
+    let Some(x) = v.get("bilateral").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| BilateralObj::decode_to_close(&b).ok()) else { return Err(first) };
     let lib = hex32(v.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`"))?).map_err(e)?;
     if pinned::kit().read(&f.redeem) != Some((lib, x.hash())) {
         return Err(format!("{path}: the state in the file is not the one its script carries"));
@@ -271,7 +271,7 @@ fn position_to_close(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Bilater
 
 /// What a transaction made that a later command takes as a file.
 enum Made2 {
-    /// An object of two at an output (an order with its template).
+    /// A bilateral object at an output (an order with its terms).
     Obj(usize, BilateralObj, Option<BilateralTerms>),
     /// The copy of a script, gone on.
     Script(usize, &'static str),
@@ -285,7 +285,7 @@ fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], net: Networ
             Made2::Obj(i, o, t) => {
                 let mut v = file_of(tx.id(), None, tx, *i, pinned::kit().object(lib, &o.hash()), net);
                 v["kind"] = Value::from(o.kind());
-                v["two"] = Value::from(to_hex(&o.encode()));
+                v["bilateral"] = Value::from(to_hex(&o.encode()));
                 v["library"] = Value::from(to_hex(lib));
                 if let Some(t) = t {
                     v["template"] = Value::from(to_hex(&t.bytes()));
@@ -343,7 +343,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} (87 scripts: the default build's 75 and KpfTPlace2, KpfTMatch2, KpfTOff2, KpfTAdd2, KpfTBoth2, KpfTChange2, KpfTStepEnd2, KpfTStepLiq2, KpfTStepPrice2, KpfTPass2, KpfTGather2, KpfTNet2; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
+        println!("library {} (87 scripts: the default build's 75 and KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)
@@ -362,14 +362,14 @@ pub fn place_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart"])?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
-    let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_daa: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
+    let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
     tpl.tool_check().map_err(e)?;
     let side_way = match a.need("direction")? {
         "long" => LONG,
         "short" => SHORT,
         w => return Err(format!("--direction is long or short, not `{w}`")),
     };
-    // The mark by default (docs/DESIGN-STEP2-LEGS.md 3.1, decided): way 11 or 12; --market-only writes 1 or 2.
+    // The mark by default (docs/DESIGN-STEP2-LEGS.md 3.1, decided): direction 11 or 12; --market-only writes 1 or 2.
     let marked = !a.has("market-only");
     let way = BilateralOrder::way_of(side_way, marked);
     let left = parse_amount(a.need("units")?, scale)?;
@@ -401,7 +401,7 @@ pub fn place_cmd(a: &Args) -> R<()> {
         hex32(read_json(path)?.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`: not an anchor's file"))?).map_err(e)?
     };
     let anchor = anchor_bilateral_of(a, &lib, &mut node, net)?;
-    let s = script_in(a, &lib, "KpfTPlace2", &mut node, net)?;
+    let s = script_in(a, &lib, "KpfOrderPlace", &mut node, net)?;
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     // --apart: a key of its own, derived from the funder's secret and this anchor's outpoint, and written beside the
     // files (docs/DESIGN-STEP2-LEGS.md 4): anyone merges only positions of the same two keys.
@@ -416,7 +416,7 @@ pub fn place_cmd(a: &Args) -> R<()> {
     } else {
         fk
     };
-    let o = BilateralOrder { tpl: tpl.hash(), owner, way, left, limit: price(a, "price")?, margin, tip, ask: int_or(a, "counter-margin-bps", 0)?, keep: int_or(a, "margin-cap-bps", 0)?, least, end };
+    let o = BilateralOrder { tpl: tpl.hash(), owner, direction: way, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill: least, expiry: end };
     o.check().map_err(e)?;
     // What the order's position will be, said before it is placed (WHOLE 4.7).
     if marked {
@@ -425,23 +425,23 @@ pub fn place_cmd(a: &Args) -> R<()> {
     } else {
         println!("its position will be one margin with everything this key holds with whoever fills it, in this market");
     }
-    println!("{}", legs_limits(tpl.t.late_daa, tpl.dispute_daa));
+    println!("{}", legs_limits(tpl.t.late_daa, tpl.dispute_period));
     let b = tb::bilateral_place(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "order place", &sg, net, &mut node, &lib, &[Made2::Obj(0, BilateralObj::Order(o), Some(tpl)), Made2::Script(1, "KpfTPlace2"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
+    sent(a, "order place", &sg, net, &mut node, &lib, &[Made2::Obj(0, BilateralObj::Order(o), Some(tpl)), Made2::Script(1, "KpfOrderPlace"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
     println!("NOTE: the most the bilateral position can pay you is the other side's margin, at least the counter margin this order asks; no cover");
-    println!("NOTE: only order cancel protects an order whose limit is stale or whose end is past: until somebody ends it, it is matched at whatever price within both limits its sender picks");
+    println!("NOTE: only order cancel protects an order whose price is stale or whose expiry is past: until somebody refunds it, it is matched at whatever price within both limits its sender picks");
     Ok(())
 }
 
-/// The files of the order of the folder `dir` that are of the way `way` (with a node, those whose outputs it lists).
+/// The files of the order of the folder `dir` that are of direction `way` (with a node, those whose outputs it lists).
 fn orders_in(dir: &str, way: i64, node: &mut N, net: Network) -> R<Vec<String>> {
     let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
     files.sort();
     Ok(files.into_iter().filter(|p| order_at(p, node, net).is_ok_and(|(_, o, _)| o.side_way() == way)).collect())
 }
 
-/// `order match`: the funder matches the long order and the short one (`--long`, `--short`; or the one of each way
+/// `order match`: the funder matches the long order and the short one (`--long`, `--short`; or one of each direction
 /// that the folder `--dir` holds). The units are `--units` or all both allow; the price is `--price` or the limit of
 /// the order whose output landed first (the paper's 3.4): the tool picks nothing else.
 pub fn match_cmd(a: &Args) -> R<()> {
@@ -462,7 +462,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
     let (ll, l, tpl) = order_at(&lp, &mut node, net)?;
     let (sl, s, t2) = order_at(&sp, &mut node, net)?;
     if t2 != tpl || sl.lib != ll.lib {
-        return Err("the two orders are not of one template and one library".into());
+        return Err("the two orders do not have the same terms and library".into());
     }
     if l.side_way() != LONG || s.side_way() != SHORT {
         return Err("--long is a long order and --short a short one".into());
@@ -474,8 +474,8 @@ pub fn match_cmd(a: &Args) -> R<()> {
         }
         let now = now(a, &mut node)? as i64;
         for (o, which) in [(&l, "long"), (&s, "short")] {
-            if past_end(o, now) {
-                return Err(format!("REFUSED: the {which} order ended at DAA {} (now {now}): its owner expects it back, not matched. `order refund` returns it; --past-expiry matches it", o.end));
+            if past_expiry(o, now) {
+                return Err(format!("REFUSED: the {which} order ended at DAA {} (now {now}): its owner expects it back, not matched. `order refund` returns it; --past-expiry matches it", o.expiry));
             }
         }
     }
@@ -485,18 +485,18 @@ pub fn match_cmd(a: &Args) -> R<()> {
     } else {
         match (ll.f.daa, sl.f.daa) {
             (Some(dl), Some(ds)) if dl < ds => {
-                println!("the price: the long order's limit, {} KAS (it landed first, at DAA {dl})", fmt_kas(l.limit as i128));
-                l.limit
+                println!("the price: the long order's limit, {} KAS (it landed first, at DAA {dl})", fmt_kas(l.price as i128));
+                l.price
             }
             (Some(dl), Some(ds)) if ds < dl => {
-                println!("the price: the short order's limit, {} KAS (it landed first, at DAA {ds})", fmt_kas(s.limit as i128));
-                s.limit
+                println!("the price: the short order's limit, {} KAS (it landed first, at DAA {ds})", fmt_kas(s.price as i128));
+                s.price
             }
             (Some(d), Some(_)) => return Err(format!("both orders landed at DAA {d}: neither landed first, and the tool picks no price of its own. Say it: --price KAS, within both limits")),
             _ => return Err("which order landed first is not known (an order's file says no DAA: --node URL reads it), and the tool picks no price of its own: give --price KAS, within both limits".into()),
         }
     };
-    let script = script_in(a, &ll.lib, "KpfTMatch2", &mut node, net)?;
+    let script = script_in(a, &ll.lib, "KpfOrderMatch", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, m) = tb::bilateral_match(&ll.lib, &tpl, &live(&ll, l), &live(&sl, s), &script, n, x, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let small = [Some(m.position.pot()), if let BilateralRest::Order(_, v) = m.long { Some(v) } else { None }, if let BilateralRest::Order(_, v) = m.short { Some(v) } else { None }];
@@ -508,7 +508,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
         println!("NOTE: the tips ({} KAS) do not pay this match's fees ({} KAS): a sender looking for a gain does not send it", fmt_kas(m.tips as i128), fmt_kas((sg.fee as i64 + ORACLE_FEE) as i128));
     }
     let find = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&ll.lib, h));
-    let mut made = vec![Made2::Obj(find(&m.position.hash()).ok_or("the position is not written")?, BilateralObj::Position(m.position.clone()), None), Made2::Script(2, "KpfTMatch2")];
+    let mut made = vec![Made2::Obj(find(&m.position.hash()).ok_or("the position is not written")?, BilateralObj::Position(m.position.clone()), None), Made2::Script(2, "KpfOrderMatch")];
     for r in [m.long, m.short] {
         if let BilateralRest::Order(o, _) = r {
             made.push(Made2::Obj(find(&o.hash()).ok_or("a rest is not written")?, BilateralObj::Order(o), Some(tpl)));
@@ -516,7 +516,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
     }
     let w = kpf_protocol::bilateral::worth(n, x, tpl.scale);
     println!("{}", if m.position.marked() { "the position is MARKED (both orders were): it may be merged across markets" } else { "the position is of this market alone (an order was not marked)" });
-    println!("a bilateral position: A long {} units at {} KAS, worth {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); the prices promised {} and {}", fmt_kas(n as i128 * 100_000_000 / tpl.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), fmt_kas(m.position.a_price as i128), fmt_kas(m.position.b_price as i128));
+    println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); the prices promised {} and {}", fmt_kas(n as i128 * 100_000_000 / tpl.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), fmt_kas(m.position.a_price as i128), fmt_kas(m.position.b_price as i128));
     sent(a, "order match", &sg, net, &mut node, &ll.lib, &made)
 }
 
@@ -526,7 +526,7 @@ pub fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
     let net = opts(a, &["order", "script"])?;
     let mut node = connect(a)?;
     let (l, o, _) = order_at(a.need("order")?, &mut node, net)?;
-    let script = script_in(a, &l.lib, "KpfTOff2", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfOrderCancel", &mut node, net)?;
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
         let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -540,12 +540,12 @@ pub fn cancel_cmd(a: &Args, by_owner: bool) -> R<()> {
             b
         };
         let sg = b.sign(&keys).map_err(e)?;
-        sent(a, if by_owner { "order cancel" } else { "order refund" }, &sg, net, node, &l.lib, &[Made2::Script(1, "KpfTOff2")])
+        sent(a, if by_owner { "order cancel" } else { "order refund" }, &sg, net, node, &l.lib, &[Made2::Script(1, "KpfOrderCancel")])
     };
     match step(&mut node) {
         Err(x) if !by_owner && x.contains(LATE_COIN) && a.has("submit") && node.is_some() => {
             println!("the order's end asks a coin that landed at or after it, and the funder has none: it sends itself one");
-            fresh_coin_at(a, o.end)?;
+            fresh_coin_at(a, o.expiry)?;
             step(&mut node)
         }
         r => r,
@@ -565,19 +565,19 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
     if amount < NOTE_MIN {
         return Err("an addition is 0.2 KAS or more (docs/DESIGN-BILATERAL-STEP1.md 10, S5)".into());
     }
-    let script = script_in(a, &l.lib, "KpfTAdd2", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiDeposit", &mut node, net)?;
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let step = |node: &mut N| -> R<()> {
         let (fk, keys, fu) = funding(a, net, node)?;
         let (b, next) = tb::bilateral_deposit(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-        println!("{} KAS added to side {}; nothing is done on the position at will before DAA {}", fmt_kas(amount as i128), crate::tcmds::word(side), next.at_will);
+        println!("{} KAS added to side {}; the position cooldown is DAA {}", fmt_kas(amount as i128), crate::tcmds::word(side), next.cooldown);
         let sg = b.sign(&keys).map_err(e)?;
-        sent(a, "position deposit", &sg, net, node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(next), None), Made2::Script(1, "KpfTAdd2")])
+        sent(a, "position deposit", &sg, net, node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(next), None), Made2::Script(1, "KpfBiDeposit")])
     };
     match step(&mut node) {
         Err(m) if m.contains(LATE_COIN) && a.has("submit") && node.is_some() => {
             println!("the position's time asks a coin that landed at or after it, and the funder has none: it sends itself one");
-            fresh_coin_at(a, x.at_will)?;
+            fresh_coin_at(a, x.cooldown)?;
             step(&mut node)
         }
         r => r,
@@ -592,22 +592,22 @@ pub fn close_cmd(a: &Args) -> R<()> {
     let (l, x) = position_to_close(a, &mut node, net)?;
     let (to_a, to_b) = (price(a, "to-a")?, price(a, "to-b")?);
     both_paid(l.f.amount as i64, to_a, to_b).map_err(|m| format!("REFUSED: {m}. The position holds {} KAS: --to-a and --to-b are all of it", fmt_kas(l.f.amount as i128)))?;
-    let script = script_in(a, &l.lib, "KpfTBoth2", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiCloseBoth", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::bilateral_close_both(&l.lib, &live(&l, x.clone()), &script, to_a, to_b, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("A ({}) is paid {} KAS and B ({}) {} KAS: all the position holds", p2pk_address(&x.a_key, net), fmt_kas(to_a as i128), p2pk_address(&x.b_key, net), fmt_kas(to_b as i128));
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "position close --both", &sg, net, &mut node, &l.lib, &[Made2::Script(1, "KpfTBoth2")])
+    sent(a, "position close --both", &sg, net, &mut node, &l.lib, &[Made2::Script(1, "KpfBiCloseBoth")])
 }
 
 // ================================================================ step 2 (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds)
 //
 // The statements on a bilateral position (`position withdraw`, `position close`, `position liquidate`), what follows them (`statement dispute`,
 // `statement answer`, `statement apply`, `statement void`, `statement lapse`, `statement dismiss`), a side handed on (`position hand-over`, partly signed,
-// then `key sign`), and one pass over one position or statement (`executor run`). The generic part of the covered
-// family's `stated-*` commands is their builders' (`thin_build::point_dispute`, `stated_settle`, `stated_late`,
-// `point_lapse`, `point_dismiss`, `step_row_at`), which these commands use as they are (through `bilateral_build`'s names
-// for them); the covered commands themselves read files of `aobj`, which knows no object of two (step 1, 11).
+// then `key sign`), and one pass over one position or statement (`executor run`). The common part of the reserve-backed
+// family's `statement *` commands is their builders' (`thin_build::point_dispute`, `stated_apply`, `stated_void`,
+// `point_lapse`, `point_dismiss`, `answer_row_at`), which these commands use as they are (through `bilateral_build`'s names
+// for them); the reserve-backed commands themselves read files of `posobj`, which knows no object of two (step 1, 11).
 
 /// The format of a partly signed transaction of two (`position hand-over --partial`), which `key sign` reads.
 pub const BILATERAL_PARTIAL: &str = "kpf-two-partial/1";
@@ -650,9 +650,9 @@ fn anchor_bilateral_of(a: &Args, lib: &[u8; 32], node: &mut N, net: Network) -> 
     Ok(live(&l, ()))
 }
 
-/// The time and the price a statement of the max delay `late` is of (`KpfTChange2` takes a time of the members' grid
-/// alone; review T31-9), as the covered family's (`reserve_cmds::stated_t0`): `--t0 DAA`, refused off the grid (`on_grid`),
-/// and `--price KAS`; or the feed's last tick of the grid no older than the max delay less sixty DAA, else the next
+/// The time and the price a statement of the max delay `late` is of (`KpfBiState` takes a time of the members' grid
+/// alone; review T31-9), as the reserve-backed family's (`reserve_cmds::stated_t0`): `--t0 DAA`, refused off the grid (`on_grid`),
+/// and `--price KAS`; or the feed's last reading on the grid no older than the max delay less sixty DAA, else the next
 /// (`--feed-log FILE`, docs 15.23; `reserve_cmds::grid_tick_pick`), its time and its reading. With neither time, the node's:
 /// the last time of the grid that leaves sixty DAA of the max delay, or the next, waited for.
 fn tick_of(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
@@ -661,27 +661,27 @@ fn tick_of(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
     Ok((t0, p))
 }
 
-/// Review T29-4: a price typed by hand (`--price`) is held to the feed's last tick (`--feed-log`), or where there is
+/// Review T29-4: a price typed by hand (`--price`) is held to the feed's last reading (`--feed-log`), or where there is
 /// none to `reference` (a statement's own price, for a watch or a dispute): one further than the position's tolerance
 /// (`g_bps`) from it is refused unless `--force`. With neither, a statement's price is refused unless `--force`: a
 /// price checked against nothing is answered wrong where it is typed wrong, and its bond is lost. The feed's own
 /// reading (`--feed-log` and no `--price`) is used as it is.
 ///
-/// `feed`: the feed's reading the price is held to where there is `--feed-log` (a statement's: the tick of the grid it
-/// is of, `reserve_cmds::grid_tick_pick`; a watch's or a dispute's: the last tick, `reserve_cmds::tick_pick`).
+/// `feed`: the feed's reading the price is held to where there is `--feed-log` (a statement's: the grid time it
+/// is of, `reserve_cmds::grid_tick_pick`; a watch's or a dispute's: the last reading, `reserve_cmds::tick_pick`).
 fn price_checked(a: &Args, p: i64, g_bps: i64, feed: Option<i64>, reference: Option<(i64, &str)>) -> R<()> {
     if !a.has("price") {
         return Ok(());
     }
     let (r, what) = if let Some(f) = feed {
-        (f, "the feed's last tick")
+        (f, "the feed's last reading")
     } else if let Some(x) = reference {
         x
     } else if a.has("force") {
         println!("WARNING: --price {} KAS is held to nothing (no --feed-log): taken as it is (--force)", fmt_kas(p as i128));
         return Ok(());
     } else {
-        return Err(format!("REFUSED: --price {} KAS is held to nothing: give --feed-log FILE (the feed's last tick), and the price is held to it within the position's tolerance ({g_bps} basis points). A price typed wrong is answered wrong: the bond lost and the side's time written for two lives. --force if you mean it. Nothing is sent", fmt_kas(p as i128)));
+        return Err(format!("REFUSED: --price {} KAS is held to nothing: give --feed-log FILE (the feed's last reading), and the price is held to it within the position's tolerance ({g_bps} basis points). A price typed wrong is answered wrong: the bond lost and the side's cooldown written for two lives. --force if you mean it. Nothing is sent", fmt_kas(p as i128)));
     };
     let off = (p as i128 - r as i128).abs() * 10_000;
     if off <= r as i128 * g_bps as i128 {
@@ -695,19 +695,19 @@ fn price_checked(a: &Args, p: i64, g_bps: i64, feed: Option<i64>, reference: Opt
     Err(format!("REFUSED: --price {} KAS is {bps} basis points from {what} ({} KAS), beyond the position's tolerance of {g_bps}: a typing error is answered against you and costs the bond. Nothing is sent; --force if that is the market", fmt_kas(p as i128), fmt_kas(r as i128)))
 }
 
-/// The feed's reading of its last tick where there is `--feed-log` (a watch's or a dispute's reference).
+/// The feed's reading of its last grid time where there is `--feed-log` (a watch's or a dispute's reference).
 fn last_tick(a: &Args) -> R<Option<i64>> {
     Ok(if a.has("feed-log") { Some(crate::reserve_cmds::tick_pick(a)?.1) } else { None })
 }
 
-/// The price: `--price KAS`, or the feed's reading of its last tick (`--feed-log FILE`).
+/// The price: `--price KAS`, or the feed's reading of its last grid time (`--feed-log FILE`).
 fn price_of(a: &Args) -> R<i64> {
     if a.has("price") {
         price(a, "price")
     } else if a.has("feed-log") {
         Ok(crate::reserve_cmds::tick_pick(a)?.1)
     } else {
-        Err("give --price KAS (the price of the statement's time), or --feed-log FILE (the feed's last tick)".into())
+        Err("give --price KAS (the price of the statement's time), or --feed-log FILE (the feed's last reading)".into())
     }
 }
 
@@ -733,7 +733,7 @@ fn side_word(side: i64) -> &'static str {
 fn kind_word(kind: i64) -> &'static str {
     match kind {
         KIND_POSITION_WITHDRAW => "a withdrawal (kind 2)",
-        KIND_POSITION_LIQUIDATE => "a step (kind 3)",
+        KIND_POSITION_LIQUIDATE => "a liquidation (kind 3)",
         _ => "a close alone (kind 4)",
     }
 }
@@ -742,7 +742,7 @@ fn kind_word(kind: i64) -> &'static str {
 fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<u64>) {
     let stater = stater_of(st.kind, tk.side);
     println!("{} on side {}, stated by side {} at the price {} KAS of DAA {}; bond {} KAS", kind_word(st.kind), side_word(tk.side), side_word(stater), tk.rows.last().map(|r| fmt_kas(r.a as i128)).unwrap_or_default(), st.t0, fmt_kas(st.bond as i128));
-    println!("side {}'s time is written into the position it binds: it states nothing of a time before DAA {}, whatever becomes of this statement (docs/DESIGN-BILATERAL-STEP2.md 10, U2)", side_word(stater), on.time_of(stater).unwrap_or(0));
+    println!("side {}'s cooldown is written into the position it binds: it states nothing of a time before DAA {}, whatever becomes of this statement (docs/DESIGN-BILATERAL-STEP2.md 10, U2)", side_word(stater), on.time_of(stater).unwrap_or(0));
     for (i, o) in st.outs.list().iter().enumerate() {
         if o.key {
             println!("  entry {i}: {} KAS to {}", fmt_kas(o.value as i128), if o.to == on.a_key { "A" } else if o.to == on.b_key { "B" } else { "another key" });
@@ -751,20 +751,20 @@ fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<
         }
     }
     if let Some(d) = landed {
-        println!("applied by anyone once it stood {} DAA nobody disputing it (from DAA {}); disputed by DAA {} at the latest", st.window, d as i64 + st.window, st.last_dispute());
+        println!("applied by anyone once it stood {} DAA nobody disputing it (from DAA {}); disputed by DAA {} at the latest", st.dispute_period, d as i64 + st.dispute_period, st.last_dispute());
     }
 }
 
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
-/// feed's tick). A take and a close alone are the side's own key's; a step on a side is the other side's.
+/// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let net = opts(a, &["position", "side", "amount", "leave", "price", "t0", "script", "force"])?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
     let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
-    // (The feed's reading a typed price is held to: of the tick the statement is of, where its time is the feed's; of
-    // the last tick, where `--t0` is said.)
+    // (The feed's reading a typed price is held to: of the statement's grid time, where its time is the feed's; of
+    // the last reading, where `--t0` is said.)
     let feed = if !a.has("feed-log") {
         None
     } else if a.has("t0") {
@@ -774,7 +774,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     };
     price_checked(a, p, x.t.g_bps, feed, None)?;
     if a.has("feed-log") && x.t.g_bps < 25 {
-        println!("NOTE: the position's tolerance is {} basis points: two readers of one tick differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
+        println!("NOTE: the position's tolerance is {} basis points: two readers of one grid time differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
     }
     let prices = market_prices(a, &x, p)?;
     let stater = stater_of(kind, side);
@@ -782,7 +782,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
         let d = x.time_of(stater).unwrap_or(0) - t0;
         return Err(format!("REFUSED: side {} states nothing of a time before DAA {} (its last statement's time and twice the longest a statement lives): {d} DAA after this one, about {} s. Nothing is sent", side_word(stater), x.time_of(stater).unwrap_or(0), d / 10 + 1));
     }
-    let script = script_in(a, &l.lib, "KpfTChange2", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiState", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let stater_key = x.key_of(stater).ok_or("a side is a or b")?;
     if !keys.has(&stater_key) {
@@ -794,7 +794,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
         KIND_POSITION_WITHDRAW => {
             let max = x.take_max(side, &prices);
             let amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0) };
-            println!("side {} takes {} KAS (the most it takes at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
+            println!("side {} withdraws {} KAS (the most it withdraws at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
         }
         _ => {
@@ -809,7 +809,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
         println!("of the whole: {} legs, one price a market of one grid time; no leg leaves alone", x.legs.len());
     }
     if kind == KIND_POSITION_WITHDRAW || x.legs.len() > 1 {
-        println!("{}", legs_limits(x.t.late_daa, x.dispute_daa));
+        println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
     }
     let sg = b.sign(&keys).map_err(e)?;
     let title = match kind {
@@ -817,7 +817,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
         KIND_POSITION_LIQUIDATE => "position liquidate",
         _ => "position close",
     };
-    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfTChange2")])
+    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])
 }
 
 /// The prices of a statement on `x`, one a leg: `--price KAS` for every leg, or (several legs, several markets) `--price`
@@ -860,13 +860,13 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         let c = vec![p; on.legs.len()];
         on.wrong_point(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
     };
-    let script = script_in(a, &l.lib, "KpfTPoint", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.window);
+    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.dispute_period);
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfTPoint")])
+    sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
 /// How a row of a trace on `x` is opened: the chain before it and the leg (`None`: a chain of none of its legs).
@@ -883,8 +883,8 @@ fn opening_bilateral(x: &Bilateral, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
 }
 
 /// `statement answer`: anyone answers a point of the disputed statement `--statement`: the point disputed, or `--at N`, another
-/// that is wrong. The end (0) by `KpfTStepEnd2` or `KpfTStepLiq2`, a row by `KpfTStepRow`, a price by
-/// `KpfTStepPrice2` with the committee's price in the citation of `--price-note` (a price note's file; `--node`).
+/// that is wrong. The end (0) by `KpfBiAnswerWithdraw` or `KpfBiAnswerClose`, a row by `KpfStmtAnswerRow`, a price by
+/// `KpfBiAnswerPrice` with the committee's price in the citation of `--price-note` (a price note's file; `--node`).
 pub fn answer_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "at", "price-note", "script"])?;
     let mut node = connect(a)?;
@@ -896,17 +896,17 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, right, name, cited) = if at == 0 {
-        let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
+        let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
         let s = script_in(a, &l.lib, name, &mut node, net)?;
-        let (b, r) = tb::bilateral_answer_end(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
+        let (b, r) = tb::bilateral_answer_withdraw(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
         (b, r, name, false)
     } else if at % 2 == 1 || (at as usize + 1) / 2 > tk.rows.len() {
         let i = ((at + 1) / 2) as usize;
         let g = tk.rows.get(i - 1).map(|r| r.g).unwrap_or([0; 32]);
         let (prev, leg) = opening_bilateral(&on, &g).ok_or("the row carries a chain that is none of the position's: nobody opens it. The row after it (or the end, if it is the last) is the point that is wrong: answer that one (--at)")?;
-        let s = script_in(a, &l.lib, "KpfTStepRow", &mut node, net)?;
+        let s = script_in(a, &l.lib, "KpfStmtAnswerRow", &mut node, net)?;
         let (b, r) = tb::bilateral_answer_row(&l.lib, &obj, &tk, at, &prev, &leg, &s, fk, p, None).map_err(e)?;
-        (b, r, "KpfTStepRow", false)
+        (b, r, "KpfStmtAnswerRow", false)
     } else {
         if at != q.point {
             return Err("a price is answered only where it is the point disputed".into());
@@ -914,22 +914,22 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         let n = node.as_mut().ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
         let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, n)?;
         kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
-        let copy = crate::ncmds::copy_at(&l.lib, "KpfTCite", &mut node, net, &[])?;
-        let s = script_in(a, &l.lib, "KpfTStepPrice2", &mut node, net)?;
+        let copy = crate::ncmds::copy_at(&l.lib, "KpfPriceCite", &mut node, net, &[])?;
+        let s = script_in(a, &l.lib, "KpfBiAnswerPrice", &mut node, net)?;
         let (b, r) = tb::bilateral_answer_price(&l.lib, &obj, &on, &tk, &s, (&copy, &cited), fk, p, None).map_err(e)?;
-        (b, r, "KpfTStepPrice2", true)
+        (b, r, "KpfBiAnswerPrice", true)
     };
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond");
         BilateralObj::Statement { on, st: st.again(), said }
     } else {
-        println!("answered: the point {at} is WRONG: the position again (its stater's time written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
+        println!("answered: the point {at} is WRONG: the position again (its stater's cooldown written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         BilateralObj::Position(on)
     };
     let sg = b.sign(&keys).map_err(e)?;
     let mut m = vec![Made2::Obj(0, made, None), Made2::Script(1, name)];
     if cited {
-        m.push(Made2::Script(2, "KpfTCite"));
+        m.push(Made2::Script(2, "KpfPriceCite"));
     }
     sent(a, "statement answer", &sg, net, &mut node, &l.lib, &m)
 }
@@ -945,11 +945,11 @@ pub fn apply_cmd(a: &Args) -> R<()> {
         return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
     let tk = PosWithdraw::read(&said).ok_or("the statement's words are not a withdrawal's or an end's")?;
-    let script = script_in(a, &l.lib, "KpfTChangeSettle", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     let b = tb::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let mut made = vec![Made2::Script(1, "KpfTChangeSettle")];
+    let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
     if !first.key {
         match on.took(tk.side, tk.amount, &tk.rows).filter(|x| x.hash() == first.to) {
@@ -970,7 +970,7 @@ pub fn apply_cmd(a: &Args) -> R<()> {
 }
 
 /// `statement void`: anyone ends the statement `--statement`, which landed outside the max delay of its time: the position
-/// as it binds it (its stater's time written), half of the bond to the funder.
+/// as it binds it (its stater's cooldown written), half of the bond to the funder.
 pub fn void_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "script"])?;
     let mut node = connect(a)?;
@@ -978,24 +978,24 @@ pub fn void_cmd(a: &Args) -> R<()> {
     if q.is_some() {
         return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
-    let script = script_in(a, &l.lib, "KpfTChangeLate", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfStmtVoid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     let b = tb::bilateral_void(&l.lib, &obj, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("ended as late: the position again, its stater's time written; half of the bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
+    println!("ended as void: the position again, its stater's cooldown written; half of the bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(on), None), Made2::Script(1, "KpfTChangeLate")])
+    sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(on), None), Made2::Script(1, "KpfStmtVoid")])
 }
 
 /// `statement lapse` (`dismiss` false) and `statement dismiss`: a disputed point nobody answered within the dispute period
-/// lapses, the position again (its stater's time written) and both bonds back; a dispute that landed after the last
+/// lapses, the position again (its stater's cooldown written) and both bonds back; a dispute that landed after the last
 /// time to dispute is dismissed, the statement standing again.
 pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     let net = opts(a, &["statement", "script"])?;
     let mut node = connect(a)?;
     let (l, on, st, said, q) = stated_at(a.need("statement")?, &mut node, net)?;
     let q = q.ok_or("the statement is not disputed: it is applied (statement apply)")?;
-    let script = script_in(a, &l.lib, "KpfTPoint", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -1005,11 +1005,11 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
         (b, BilateralObj::Statement { on, st: st.again(), said }, "statement dismiss")
     } else {
         let b = tb::bilateral_lapse(&l.lib, &obj, &script, p).map_err(e)?;
-        println!("lapsed: nobody answered; the position again, its stater's time written, and both bonds back (the committee's limit: docs/DESIGN-BILATERAL-STEP2.md 8)");
+        println!("lapsed: nobody answered; the position again, its stater's cooldown written, and both bonds back (the committee's limit: docs/DESIGN-BILATERAL-STEP2.md 8)");
         (b, BilateralObj::Position(on), "statement lapse")
     };
     let sg = b.sign(&keys).map_err(e)?;
-    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfTPoint")])
+    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
 /// `position hand-over`: the side `--side` of `--position` is handed to `--to` (docs/DESIGN-BILATERAL-STEP2.md 3): the key alone
@@ -1024,7 +1024,7 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     let side = side_of(a.need("side")?)?;
     let to = crate::keys::party(a.need("to")?, net)?;
     let paid = if a.has("price") { price(a, "price")? } else { 0 };
-    let script = script_in(a, &l.lib, "KpfTPass2", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiHandOver", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let r = rate(a)?;
@@ -1035,12 +1035,12 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     };
     let w = kpf_protocol::bilateral::worth(x.legs[0].size, x.legs[0].entry, x.legs[0].scale).max(1);
     let (held_to, asked) = if side == SIDE_A { (x.b_counter_margin, x.a_counter_margin) } else { (x.a_counter_margin, x.b_counter_margin) };
-    println!("side {} to {}: the newcomer is held to the counter margin of {} KAS ({} basis points of the worth at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg and the prices are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128);
-    println!("the newcomer pays the leaver {} KAS in the same transaction; the side's time is DAA {} after it (DAA {} before): its newcomer states, and hands it on again, from then (docs/DESIGN-BILATERAL-STEP2.md 13, T29-2)", fmt_kas(paid as i128), next.time_of(side).unwrap_or(0), x.time_of(side).unwrap_or(0));
+    println!("side {} to {}: the newcomer is held to the counter margin of {} KAS ({} basis points of the notional at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg and the prices are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128);
+    println!("the newcomer pays the leaver {} KAS in the same transaction; the side's cooldown is DAA {} after it (DAA {} before): its newcomer states, and hands it on again, from then (docs/DESIGN-BILATERAL-STEP2.md 13, T29-2)", fmt_kas(paid as i128), next.time_of(side).unwrap_or(0), x.time_of(side).unwrap_or(0));
     if x.legs.len() > 1 {
-        println!("the side of all {} legs is handed on whole. {}", x.legs.len(), legs_limits(x.t.late_daa, x.dispute_daa));
+        println!("the side of all {} legs is handed on whole. {}", x.legs.len(), legs_limits(x.t.late_daa, x.dispute_period));
     }
-    let made = [Made2::Obj(0, BilateralObj::Position(next.clone()), None), Made2::Script(1, "KpfTPass2")];
+    let made = [Made2::Obj(0, BilateralObj::Position(next.clone()), None), Made2::Script(1, "KpfBiHandOver")];
     let Some(path) = a.get("partial") else {
         let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
         return sent(a, "position hand-over", &sg, net, &mut node, &l.lib, &made);
@@ -1068,9 +1068,9 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `key sign`: whoever must still sign a partly signed transaction of two (`position hand-over --partial`) reads what it does,
+/// `key sign`: whoever must still sign a partly signed bilateral transaction (`position hand-over --partial`) reads what it does,
 /// signs, and with `--submit` lands it. Every input and output is a plain coin, a script of the library of 85, or an
-/// object of two whose state the file gives; anything else is refused. The inputs are looked up at the node.
+/// bilateral object whose state the file gives; anything else is refused. The inputs are looked up at the node.
 pub fn cosign_cmd(a: &Args) -> R<()> {
     a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "price"])?;
     let net = opts_with(&a.with_only(&["network", "submit", "node"]), &[], false)?;
@@ -1078,7 +1078,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
     let path = a.need("tx")?;
     let v = read_json(path)?;
     if v["format"].as_str() != Some(BILATERAL_PARTIAL) {
-        return Err(format!("{path} is not a partly signed transaction of two ({BILATERAL_PARTIAL})"));
+        return Err(format!("{path} is not a partly signed bilateral transaction ({BILATERAL_PARTIAL})"));
     }
     if v["network"].as_str() != Some(net.name()) {
         return Err(format!("{path} is for the network {}, not {}", v["network"], net.name()));
@@ -1123,7 +1123,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
             continue;
         }
         let Some(o) = object_at(spk) else {
-            return Err(format!("REFUSED: input {i} is neither a plain coin, a script of the library, nor an object of two whose state the file gives. Nothing was signed"));
+            return Err(format!("REFUSED: input {i} is neither a plain coin, a script of the library, nor a bilateral object whose state the file gives. Nothing was signed"));
         };
         let Some(id) = en.covenant_id.filter(|_| !waits) else { return Err(format!("REFUSED: input {i} is an {} under no covenant id. Nothing was signed", o.kind())) };
         ids.push(id);
@@ -1219,7 +1219,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 }
 
 /// `executor run`: one pass over one position or one statement (docs/DESIGN-BILATERAL-STEP2.md 6.3): what stands on it,
-/// judged at `--price` (or the feed's tick), and what the funder's tool sends of it (`--jobs dispute,answer,apply`):
+/// judged at `--price` (or the feed's reading), and what the funder's tool sends of it (`--jobs dispute,answer,apply`):
 /// a statement wrong at the price is disputed at its first wrong point; a point of the funder's own statement that
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
@@ -1237,9 +1237,9 @@ pub fn run_cmd(a: &Args) -> R<()> {
     if let Some(bad) = wants.iter().find(|w| !["dispute", "answer", "apply"].contains(w)) {
         return Err(format!("--jobs takes dispute, answer and apply (or keep: apply; watch: dispute and answer), not `{bad}`"));
     }
-    // Review T29-4: a dispute is sent at the feed's tick alone, never at a price typed by hand.
+    // Review T29-4: a dispute is sent at the feed's reading alone, never at a price typed by hand.
     if wants.contains(&"dispute") && !a.has("feed-log") {
-        return Err("REFUSED: --jobs dispute disputes at the feed's last tick alone: give --feed-log FILE. A dispute at a price typed wrong is answered right against you and loses its bond. Nothing is sent".into());
+        return Err("REFUSED: --jobs dispute disputes at the feed's last reading alone: give --feed-log FILE. A dispute at a price typed wrong is answered right against you and loses its bond. Nothing is sent".into());
     }
     let now = now(a, &mut node)? as i64;
     let me = crate::cmds::funder_and_keys(a, false)?.map(|f| f.key).unwrap_or([0; 32]);
@@ -1247,7 +1247,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
     if let Some(path) = a.get("position") {
         let l = load(path, &mut node, net)?;
         let BilateralObj::Position(x) = l.obj else { return Err(format!("--position is an {}, not a bilateral position", l.obj.kind())) };
-        // (A position's watch sends nothing: a typed price is held to the tick where there is one.)
+        // (A position's watch sends nothing: a typed price is held to the reading where there is one.)
         if a.has("feed-log") {
             price_checked(a, p, x.t.g_bps, last_tick(a)?, None)?;
         }
@@ -1259,7 +1259,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
             let max = x.take_max(side, &c);
             let liq = x.liq(side, &c, now, l.f.amount as i64).is_ok();
             let leave = x.leave(side, &c, now, l.f.amount as i64).is_ok();
-            println!("  side {}: {free}; takes up to {} KAS; closes alone: {}; liquidated by the other side: {}", side_word(side), fmt_kas(max as i128), if leave { "yes" } else { "no" }, if liq { "YES (position liquidate)" } else { "no" });
+            println!("  side {}: {free}; withdraws up to {} KAS; closes alone: {}; liquidated by the other side: {}", side_word(side), fmt_kas(max as i128), if leave { "yes" } else { "no" }, if liq { "YES (position liquidate)" } else { "no" });
         }
         if !wants.is_empty() {
             println!("nothing stands on the position: there is nothing to dispute, answer or apply");
@@ -1283,7 +1283,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
     next.unset("position");
     next.unset("force");
     match q {
-        None if !st.in_time(landed) => println!("it landed outside the max delay of its time: anyone ends it as late (statement void), for half its bond"),
+        None if !st.in_time(landed) => println!("it landed outside the max delay of its time: anyone voids it (statement void), for half its bond"),
         None => match wrong {
             Some(pt) if st.stater_key != me => {
                 println!("WRONG at {} KAS: its point {pt} (0 the end, 2i - 1 a row, 2i a price)", fmt_kas(p as i128));
@@ -1297,19 +1297,19 @@ pub fn run_cmd(a: &Args) -> R<()> {
                 }
             }
             Some(pt) => println!("your own statement is wrong at this price at its point {pt}: a dispute of it would be answered against you"),
-            None if now >= landed as i64 + st.window || (landed as i64) >= st.last_dispute() => {
+            None if now >= landed as i64 + st.dispute_period || (landed as i64) >= st.last_dispute() => {
                 println!("the rule's at this price, and it stood its dispute period: anyone applies it");
                 if wants.contains(&"apply") {
                     return apply_cmd(&next);
                 }
                 println!("apply it: kpf statement apply --statement {path}");
             }
-            None => println!("the rule's at this price; applied by anyone from DAA {}", landed as i64 + st.window),
+            None => println!("the rule's at this price; applied by anyone from DAA {}", landed as i64 + st.dispute_period),
         },
         Some(q) => {
             println!("disputed at its point {} by {}", q.point, if q.disputer == me { "you" } else { "another key" });
             let answerable = |pt: i64| pt == 0 || pt % 2 == 1 || (pt as usize + 1) / 2 > tk.rows.len();
-            if now >= landed as i64 + st.window {
+            if now >= landed as i64 + st.dispute_period {
                 println!("nobody answered within the dispute period: it lapses (kpf statement lapse --statement {path}), the position again, both bonds back");
                 return Ok(());
             }
@@ -1339,8 +1339,8 @@ pub fn run_cmd(a: &Args) -> R<()> {
 
 // ================================================================ several legs (docs/DESIGN-STEP2-LEGS.md 5.3; its last section holds)
 //
-// `position merge` (two positions of the same two keys made one), `leg net` (two legs of one market set off or merged),
-// each by nobody's signature where every side's time is nothing or even, and with `--both` by both keys' for any
+// `position merge` (two positions of the same two keys made one), `leg net` (two legs of one market netted),
+// each by nobody's signature where every side's cooldown is nothing or even, and with `--both` by both keys' for any
 // times (partly signed with `--partial`, landed by `key sign`); `executor run --dir DIR --jobs merge,net`, one pass that
 // merges and nets the funder's positions with each counterparty by itself.
 
@@ -1353,11 +1353,11 @@ pub fn legs_limits(late: i64, dispute: i64) -> String {
     let life = 2 * (2 * dispute + late) + 1;
     let kept = (life + grid - 1) / grid * grid;
     let respend = 2 * late;
-    format!("WHAT YOU HAVE (docs/DESIGN-STEP2-LEGS.md): your fills with one counterparty in one market become one position of one leg by the tool's loop, with one margin a side; in different markets only where both orders were marked, and then one margin behind all of them. A position a side has stated on (a gain taken is a statement) is merged and netted by the OTHER side's key alone, or by both: after a withdrawal of your counterparty's your tool merges with your key alone once its time has passed, {life} DAA after the time its withdrawal is of (until then it may step a position of yours in another position), and nets with your key alone. After a statement of your own (a withdrawal among them) you neither take again nor step for {kept} DAA (about {} s). A position that no merge, net or addition has touched joins another at once (a hedge is one position with what it hedges with the first coin after it lands); after that anyone respends it by a merge or a net once in two max delays, {respend} DAA (about {} s): a statement or a hand-over of yours lands within that, or is signed again. After a set-off that makes your position smaller, take your surplus at once (--withdraw-surplus): until it is out a loser's false close stakes as little as the least bond against the whole pot. But a withdrawal is a statement of yours: after it this position is merged again by the other side's key or by both alone, so a later hedge of it stays a second position that can be liquidated by itself; where you mean to hedge this position later, close it alone and open anew in place of the withdrawal (review T32-8). One leg a market is reached but where a set-off would take a side's margin below nothing (that side can be liquidated) or a merge would pass a leg's bound. No market's position leaves a merged position alone. A lie nobody disputes takes all that the two hold under that key in that position.", kept / 10, respend / 10)
+    format!("WHAT YOU HAVE (docs/DESIGN-STEP2-LEGS.md): your fills with one counterparty in one market become one position of one leg by the tool's loop, with one margin a side; in different markets only where both orders were marked, and then one margin for all of them. A position a side has stated on (a withdrawal is a statement) is merged and netted by the OTHER side's key alone, or by both: after a withdrawal of your counterparty's your tool merges with your key alone once its time has passed, {life} DAA after the time its withdrawal is of (until then it may liquidate a position of yours in another position), and nets with your key alone. After a statement of your own (a withdrawal among them) you neither withdraw again nor liquidate for {kept} DAA (about {} s). A position that no merge, net or addition has touched merges with another at once (a hedge is one position with what it hedges with the first coin after it lands); after that anyone respends it by a merge or a net once in two max delays, {respend} DAA (about {} s): a statement or a hand-over of yours lands within that, or is signed again. After a netting that makes your position smaller, withdraw your surplus at once (--withdraw-surplus): until it is out a loser's false close stakes as little as the least bond against the whole pot. But a withdrawal is a statement of yours: after it this position is merged again by the other side's key or by both alone, so a later hedge of it stays a second position that can be liquidated by itself; where you mean to hedge this position later, close it alone and open anew in place of the withdrawal (review T32-8). One leg a market is reached but where a netting would take a side's margin below nothing (that side can be liquidated) or a combination would pass a leg's bound. No market's position leaves a merged position alone. A lie nobody disputes takes all that the two hold under that key in that position.", kept / 10, respend / 10)
 }
 
 /// Who signs a merge or a net from the command line: both keys (`--both`), one side's alone (`--alone`: the side
-/// of `x` whose key is given, the funder's or a `--key`, that `refusal` takes, its own time nothing or even), or
+/// of `x` whose key is given, the funder's or a `--key`, that `refusal` takes, its own cooldown nothing or even), or
 /// nobody.
 fn by_of(a: &Args, x: &Bilateral, keys: &kpf_protocol::tx::KeySet, refusal: &dyn Fn(By) -> Option<String>) -> R<By> {
     if a.has("both") && a.has("alone") {
@@ -1384,13 +1384,13 @@ fn by_of(a: &Args, x: &Bilateral, keys: &kpf_protocol::tx::KeySet, refusal: &dyn
 /// What a merge or a net by one side alone says before it is signed (review T32-2).
 fn alone_note(by: By) {
     if by == By::A || by == By::B {
-        println!("NOTE: {}: the other side stated on a position here (its time is odd). You merge or net it by your own will: whatever a statement of its that nobody disputed wrote is in it", by.word());
+        println!("NOTE: {}: the other side stated on a position here (its cooldown is odd). You merge or net it by your own will: whatever a statement of its that nobody disputed wrote is in it", by.word());
     }
 }
 
 /// Of a marked order (the review's L6): a position of two markets is stated at one grid time for every leg, each price
 /// answered by its own committee.
-pub const MARKED_NOTE: &str = "NOTE: a statement on a position of several markets is of one grid time for every leg, each price answered by its own market's committee: where one committee does not sign that time, a dispute of its price lapses, and the weakest committee holds steps on every leg (docs/DESIGN-STEP2-LEGS.md, L6)";
+pub const MARKED_NOTE: &str = "NOTE: a statement on a position of several markets is of one grid time for every leg, each price answered by its own market's committee: where one committee does not sign that time, a dispute of its price lapses, and the weakest committee holds liquidations on every leg (docs/DESIGN-STEP2-LEGS.md, L6)";
 
 /// The two positions `--position` names twice, in their order.
 fn two_positions(a: &Args, node: &mut N, net: Network) -> R<[(Loaded, Bilateral); 2]> {
@@ -1412,7 +1412,7 @@ fn legs_line(x: &Bilateral) -> String {
     x.legs.iter().map(|l| format!("{} {} at {} KAS", if l.dir == LONG { "A long" } else { "A short" }, fmt_kas(l.size as i128 * 100_000_000 / l.scale.max(1) as i128), fmt_kas(l.entry as i128))).collect::<Vec<_>>().join("; ")
 }
 
-/// A transaction of two, sent as it is (both keys here, or nobody's), or written partly signed for the other key
+/// A bilateral transaction, sent as it is (both keys here, or nobody's), or written partly signed for the other key
 /// (`--partial FILE`: `key sign` lands it), as `position hand-over` does.
 #[allow(clippy::too_many_arguments)]
 fn sent_or_partial(a: &Args, title: &str, mk: &dyn Fn(thb::Swap) -> R<kpf_protocol::oracle_build::OBuilt>, keys: &kpf_protocol::tx::KeySet, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made2], states: &[BilateralObj]) -> R<()> {
@@ -1444,8 +1444,8 @@ fn sent_or_partial(a: &Args, title: &str, mk: &dyn Fn(thb::Swap) -> R<kpf_protoc
 }
 
 /// `position merge`: the two positions `--position FILE --position FILE` (of the same two keys and terms) made one at the
-/// first's slot (`KpfTGather2`): by nobody's signature where every side's time is nothing or even, by one side's key
-/// alone with `--alone` where that side's own time is nothing or even in both (review T32-2), by both keys' with
+/// first's slot (`KpfBiMerge`): by nobody's signature where every side's cooldown is nothing or even, by one side's key
+/// alone with `--alone` where that side's own cooldown is nothing or even in both (review T32-2), by both keys' with
 /// `--both` for any times. Unless both sign, the coin shown landed two max delays after each position (T32-3). The
 /// funder pays the fees and the copy's 0.002 KAS.
 pub fn merge_cmd(a: &Args) -> R<()> {
@@ -1460,11 +1460,11 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     let refusal = |by: By| kpf_protocol::bilateral::merge_refusal(&shown(&s1), &shown(&s2), i64::MAX, by);
     if !a.has("alone") {
         if let Some(why) = refusal(if a.has("both") { By::Both } else { By::Nobody }) {
-            let hint = if !a.has("both") && why.contains("odd") { " (--alone signs with your key where your own time is nothing or even in both; --both with both keys)" } else { "" };
+            let hint = if !a.has("both") && why.contains("odd") { " (--alone signs with your key where your own cooldown is nothing or even in both; --both with both keys)" } else { "" };
             return Err(format!("REFUSED: {why}{hint}. Nothing is sent"));
         }
     }
-    let script = script_in(a, &l1.lib, "KpfTGather2", &mut node, net)?;
+    let script = script_in(a, &l1.lib, "KpfBiMerge", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let by = by_of(a, &x1, &keys, &|by| refusal(by).map(String::from))?;
     if by == By::Both && !a.has("partial") && !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
@@ -1472,34 +1472,34 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     }
     let r = rate(a)?;
     let lib = l1.lib;
-    let (_, one) = tb::two_merge(&lib, &s1, &s2, &script, by, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let (_, one) = tb::bilateral_merge(&lib, &s1, &s2, &script, by, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
     let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
         let sw = |x: &OLive<Bilateral>| OLive { s: Bilateral { a_key: f(x.s.a_key), b_key: f(x.s.b_key), ..x.s.clone() }, ..x.clone() };
-        tb::two_merge(&lib, &sw(&s1), &sw(&s2), &script, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+        tb::bilateral_merge(&lib, &sw(&s1), &sw(&s2), &script, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
     };
     println!("one bilateral position of {} legs ({}): {}", one.legs_n(), if one.marked() { "marked: of any markets" } else { "of one market" }, legs_line(&one));
-    println!("A's margin {} KAS, B's {} KAS; the counter margins {} (B keeps) and {} (A keeps); nothing promised; nothing at will before DAA {}; {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_counter_margin as i128), fmt_kas(one.b_counter_margin as i128), one.at_will, by.word());
+    println!("A's margin {} KAS, B's {} KAS; the counter margins {} (B keeps) and {} (A keeps); nothing promised; the position cooldown is DAA {}; {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_counter_margin as i128), fmt_kas(one.b_counter_margin as i128), one.cooldown, by.word());
     if by != By::Both {
         println!("unless both sign, nothing merges or nets it before two max delays ({} DAA) after it lands", 2 * one.t.late_daa);
     }
     alone_note(by);
-    println!("{}", legs_limits(one.t.late_daa, one.dispute_daa));
+    println!("{}", legs_limits(one.t.late_daa, one.dispute_period));
     if one.marked() && one.legs.iter().any(|l| l.market != one.legs[0].market) {
         println!("{MARKED_NOTE}");
     }
-    let made = [Made2::Obj(0, BilateralObj::Position(one.clone()), None), Made2::Script(2, "KpfTGather2")];
+    let made = [Made2::Obj(0, BilateralObj::Position(one.clone()), None), Made2::Script(2, "KpfBiMerge")];
     sent_or_partial(a, "position merge", &mk, &keys, net, &mut node, &lib, &made, &[BilateralObj::Position(x1), BilateralObj::Position(x2), BilateralObj::Position(one)])
 }
 
-/// `leg net`: two legs of one market of `--position` (`--legs I,J`, from 0, or the tool's pair: opposite ways first)
-/// set off or merged (`KpfTNet2`), signed as `position merge` is (nobody, `--alone`, `--both`). After a set-off the tool
-/// offers each side's surplus (`--price KAS` or `--feed-log FILE`: what it may take out at that price), and with
-/// `--withdraw-surplus` takes the funder's side's out in the same pass (review T32-5: until it is out, a loser's false
+/// `leg net`: two legs of one market of `--position` (`--legs I,J`, from 0, or the tool's pair: opposite ones first)
+/// netted or combined (`KpfBiNet`), signed as `position merge` is (nobody, `--alone`, `--both`). After a netting the tool
+/// offers each side's surplus (`--price KAS` or `--feed-log FILE`: what it may withdraw at that price), and with
+/// `--withdraw-surplus` withdraws the funder's side's in the same pass (review T32-5: until it is out, a loser's false
 /// close stakes as little as the least bond against the whole pot).
 pub fn net_cmd(a: &Args) -> R<()> {
     let net = opts_with(a, &["position", "legs", "both", "alone", "price", "script", "withdraw-surplus", "withdraw-script", "t0", "force"], true)?;
     if a.has("withdraw-surplus") && a.has("partial") {
-        return Err("--withdraw-surplus takes the surplus after a net sent here, not after one written partly signed".into());
+        return Err("--withdraw-surplus withdraws the surplus after a net sent here, not after one written partly signed".into());
     }
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
@@ -1510,13 +1510,13 @@ pub fn net_cmd(a: &Args) -> R<()> {
             let [i, j] = v.as_slice() else { return Err("--legs I,J names two legs".into()) };
             (*i.min(j), *i.max(j))
         }
-        None => x.net_pair().ok_or("REFUSED: the position has no two legs of one market to set off or merge. Nothing is sent")?,
+        None => x.net_pair().ok_or("REFUSED: the position has no two legs of one market to net or combine. Nothing is sent")?,
     };
-    let ep = x.net_entry(ia, ib).ok_or("REFUSED: the two legs have no merged entry within their limit. Nothing is sent")?;
+    let ep = x.net_entry(ia, ib).ok_or("REFUSED: the two legs have no combined entry within their limit. Nothing is sent")?;
     if !a.has("alone") && !a.has("both") && !x.never_stated() {
-        return Err("REFUSED: a side of this position has stated (its time is odd): it is netted by the other side's key alone (--alone: your key, where your own time is nothing or even) or by both keys (--both). Nothing is sent".into());
+        return Err("REFUSED: a side of this position has stated (its cooldown is odd): it is netted by the other side's key alone (--alone: your key, where your own cooldown is nothing or even) or by both keys (--both). Nothing is sent".into());
     }
-    let script = script_in(a, &l.lib, "KpfTNet2", &mut node, net)?;
+    let script = script_in(a, &l.lib, "KpfBiNet", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let held = l.f.amount as i64;
     let by = by_of(a, &x, &keys, &|by| x.net(held, ia, ib, ep, landed as i64, i64::MAX, by).err().map(|m| m.to_string()))?;
@@ -1547,10 +1547,10 @@ pub fn net_cmd(a: &Args) -> R<()> {
         let y = OLive { s: Bilateral { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() }, ..pos.clone() };
         tb::bilateral_net(&lib, &y, &script, ia, ib, ep, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
     };
-    println!("the legs {ia} and {ib}: {} ({}); {}", legs_line(&Bilateral { legs: vec![la, lb], ..x.clone() }), if la.dir == lb.dir { format!("one way: merged at {} KAS", fmt_kas(ep as i128)) } else { "opposite ways: set off".into() }, by.word());
+    println!("the legs {ia} and {ib}: {} ({}); {}", legs_line(&Bilateral { legs: vec![la, lb], ..x.clone() }), if la.dir == lb.dir { format!("one direction: combined at {} KAS", fmt_kas(ep as i128)) } else { "opposite directions: netted".into() }, by.word());
     alone_note(by);
-    println!("{}", legs_limits(x.t.late_daa, x.dispute_daa));
-    let mut made = vec![Made2::Script(1, "KpfTNet2")];
+    println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
+    let mut made = vec![Made2::Script(1, "KpfBiNet")];
     let mut states = vec![BilateralObj::Position(x.clone())];
     let mut take: Option<(Bilateral, i64, i64, Vec<i64>)> = None;
     match &result {
@@ -1562,7 +1562,7 @@ pub fn net_cmd(a: &Args) -> R<()> {
             made.insert(0, Made2::Obj(0, BilateralObj::Position(y.clone()), None));
             states.push(BilateralObj::Position(y.clone()));
             if la.dir != lb.dir {
-                println!("NOTE: the set-off scaled both counter margins down (R7): until a winner's surplus is out, a false close stakes as little as {} KAS (by A) or {} KAS (by B) against the whole pot of {} KAS (review T32-5). The tool offers each side's surplus{}", fmt_kas(y.bond_of(SIDE_A) as i128), fmt_kas(y.bond_of(SIDE_B) as i128), fmt_kas(y.pot() as i128), if a.has("withdraw-surplus") { ", and takes the funder's side's in this pass" } else { "; --withdraw-surplus takes the funder's side's in this pass" });
+                println!("NOTE: the netting scaled both counter margins down (R7): until a winner's surplus is out, a false close stakes as little as {} KAS (by A) or {} KAS (by B) against the whole pot of {} KAS (review T32-5). The tool offers each side's surplus{}", fmt_kas(y.bond_of(SIDE_A) as i128), fmt_kas(y.bond_of(SIDE_B) as i128), fmt_kas(y.pot() as i128), if a.has("withdraw-surplus") { ", and withdraws the funder's side's in this pass" } else { "; --withdraw-surplus withdraws the funder's side's in this pass" });
                 if a.has("price") || a.has("feed-log") {
                     let p = match take_at {
                         Some((_, p)) => p,
@@ -1573,17 +1573,17 @@ pub fn net_cmd(a: &Args) -> R<()> {
                         let max = y.take_max(side, &prices);
                         if max >= kpf_protocol::bilateral::PAY_MIN {
                             let mine = y.key_of(side) == Some(fk);
-                            println!("  side {} may take out {} KAS at {} KAS{}: kpf position withdraw --position <the position's file> --side {} --amount {} --feed-log FILE", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), if mine { " (the funder's side)" } else { "" }, if side == SIDE_A { "a" } else { "b" }, fmt_kas(max as i128));
+                            println!("  side {} may withdraw {} KAS at {} KAS{}: kpf position withdraw --position <the position's file> --side {} --amount {} --feed-log FILE", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), if mine { " (the funder's side)" } else { "" }, if side == SIDE_A { "a" } else { "b" }, fmt_kas(max as i128));
                             if mine && take_at.is_some() {
                                 take = Some((y.clone(), side, max, prices.clone()));
                             }
                         }
                     }
                     if take_at.is_some() && take.is_none() {
-                        println!("  --withdraw-surplus: the funder's side has no surplus of 0.1 KAS or more at this price, or the funder is neither side: nothing is taken");
+                        println!("  --withdraw-surplus: the funder's side has no surplus of 0.1 KAS or more at this price, or the funder is neither side: nothing is withdrawn");
                     }
                 } else {
-                    println!("  (give --price KAS or --feed-log FILE to see what each side may take out)");
+                    println!("  (give --price KAS or --feed-log FILE to see what each side may withdraw)");
                 }
             }
         }
@@ -1597,21 +1597,21 @@ pub fn net_cmd(a: &Args) -> R<()> {
     take_surplus(a, net, &mut node, &lib, &keys, fk, &sg, &y, side, amount, &prices, t0)
 }
 
-/// Review T32-5: the funder's side's surplus taken out of the position a set-off left (`y`, output 0 of the net `sg`)
-/// in the same pass: a withdrawal (`KpfTChange2`, its copy `--withdraw-script` or found at the node) of `amount` at the prices
+/// Review T32-5: the funder's side's surplus withdrawn from the position a netting left (`y`, output 0 of the net `sg`)
+/// in the same pass: a withdrawal (`KpfBiState`, its copy `--withdraw-script` or found at the node) of `amount` at the prices
 /// `prices` of `t0`, funded by the net's change to the funder. Until it is out a loser's false close stakes as little
-/// as the least bond against the whole pot. A take the side's own time or the model refuses is said, and not sent.
+/// as the least bond against the whole pot. A withdrawal the cooldown or the model refuses is said, and not sent.
 #[allow(clippy::too_many_arguments)]
 fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf_protocol::tx::KeySet, fk: [u8; 32], sg: &OSigned, y: &Bilateral, side: i64, amount: i64, prices: &[i64], t0: i64) -> R<()> {
     if t0 < y.time_of(side).unwrap_or(0) {
-        println!("--withdraw-surplus: side {}'s own time is DAA {} (its last statement's): its surplus is taken from then (position withdraw). Nothing more is sent", side_word(side), y.time_of(side).unwrap_or(0));
+        println!("--withdraw-surplus: side {}'s own cooldown is DAA {} (its last statement's): its surplus is withdrawn from then (position withdraw). Nothing more is sent", side_word(side), y.time_of(side).unwrap_or(0));
         return Ok(());
     }
     let mut s = a.with_only(&["node", "network"]);
     if let Some(p) = a.get("withdraw-script") {
         s.set("script", p);
     }
-    let script = script_in(&s, lib, "KpfTChange2", node, net)?;
+    let script = script_in(&s, lib, "KpfBiState", node, net)?;
     let id = sg.tx.id();
     let o = &sg.tx.outputs[0];
     let pos = OLive { s: y.clone(), value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 0 }, daa: 0 };
@@ -1628,17 +1628,17 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
             return Ok(());
         }
     };
-    println!("--withdraw-surplus: side {} takes {} KAS out of the position the set-off left, in this pass, funded by the net's change", side_word(side), fmt_kas(amount as i128));
+    println!("--withdraw-surplus: side {} withdraws {} KAS from the position the netting left, in this pass, funded by the net's change", side_word(side), fmt_kas(amount as i128));
     let on = y.bound(KIND_POSITION_WITHDRAW, side, t0);
     show_stated(&on, &st, &tk, None);
     let sg2 = b.sign(keys).map_err(e)?;
-    sent(a, "position withdraw", &sg2, net, node, lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfTChange2")])
+    sent(a, "position withdraw", &sg2, net, node, lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])
 }
 
 /// `executor run --dir DIR --jobs merge,net`: one pass over the positions of the folder `DIR` that are the funder's (or of
 /// `--keys`): the oldest pair with one counterparty that nobody's signature merges, or else the key's alone (the
-/// other side stated: review T32-2), is merged, else a pair of legs of one market is netted (opposite ways first),
-/// the same way. One transaction a pass, and after a set-off the withdrawal of `--withdraw-surplus`; the rest waits for the next
+/// other side stated: review T32-2), is merged, else a pair of legs of one market is netted (opposite ones first),
+/// the same way. One transaction a pass, and after a netting the withdrawal of `--withdraw-surplus`; the rest waits for the next
 /// pass (two max delays after what it changed landed: the position cooldown).
 fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = a.need("dir")?;
@@ -1698,6 +1698,6 @@ fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
             }
         }
     }
-    println!("nothing to merge or net now: one position a counterparty and one leg a market, or what is left waits for its time (two max delays after it landed, a side's time, or a margin a set-off would take below nothing)");
+    println!("nothing to merge or net now: one position a counterparty and one leg a market, or what is left waits for its time (two max delays after it landed, a side's cooldown, or a margin a netting would take below nothing)");
     Ok(())
 }

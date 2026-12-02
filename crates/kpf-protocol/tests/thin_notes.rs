@@ -1,4 +1,4 @@
-//! Price notes and their citation (`KpfTNote`, `KpfNote`, `KpfTCite`; docs/ARCHITECTURE-CLEARING.md 3): the
+//! Price notes and their citation (`KpfPriceWrite`, `KpfPriceNote`, `KpfPriceCite`; docs/ARCHITECTURE-CLEARING.md 3): the
 //! committee's price for a market and a time is written once under the library's id beside its attest, and any
 //! number of transactions hold, against the commitment of the chain block that accepted that writing, that it was
 //! written. Every transaction is built, signed and run through `verify::verify`; the chain block is one made here
@@ -87,7 +87,7 @@ impl World {
         let funds = vec![fund(xk(&self.f), 30)];
         let table = self.epoch_table();
         let att = self.attest(&table, MARKET, PRICE);
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&table, &att), owner, self.payer(&funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&table, &att), owner, self.payer(&funds)).unwrap();
         let s = signed("note", &b, &self.keys);
         (b, s, note)
     }
@@ -109,7 +109,7 @@ fn world() -> World {
     let gs = signed("library genesis", &g, &keys);
     let scripts = lib_scripts(&gs.tx, 6_000);
     assert_eq!(scripts.len(), kpf_protocol::thin_artifacts::SCRIPTS.len() + 1, "one copy of each, and a second of the citing script");
-    assert_eq!(scripts.iter().filter(|s| s.s == "KpfTCite").count(), 2);
+    assert_eq!(scripts.iter().filter(|s| s.s == "KpfPriceCite").count(), 2);
     assert!(lib_check(&gs.tx).is_ok());
     let fee_pool = lib_fee_pool(&gs.tx, 6_000).expect("a fee pool");
     World { f, members, keys, rid, table, lib, scripts, fee_pool }
@@ -149,8 +149,8 @@ fn the_committees_price_is_written_once_as_a_note_beside_its_attest() {
     let (b, s, note) = w.written(owner);
     assert_eq!(note, Note { committee: w.rid.as_bytes(), market: MARKET, t0: T0, price: PRICE, spread_bps: CommitteeParams::testnet().spread_bps, owner });
     assert_eq!(s.tx.inputs.len(), 3, "a coin, the script and the epoch table");
-    assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key, s.tx.outputs[0].covenant.map(|c| c.covenant_id.as_bytes())), (NOTE_VALUE as u64, &note_spk(&note), Some(w.lib)));
-    assert_eq!(s.tx.outputs[1].value, w.script("KpfTNote").value + ORACLE_FEE as u64, "the script's copy keeps the oracle fees");
+    assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key, s.tx.outputs[0].covenant.map(|c| c.covenant_id.as_bytes())), (NOTE_VALUE as u64, &price_note_spk(&note), Some(w.lib)));
+    assert_eq!(s.tx.outputs[1].value, w.script("KpfPriceWrite").value + ORACLE_FEE as u64, "the script's copy keeps the oracle fees");
     assert_eq!(s.tx.outputs[2].covenant.map(|c| c.covenant_id), Some(w.rid), "the epoch table goes on");
 
     // A note of another price, market, time, committee or spread than the attest's: refused.
@@ -163,12 +163,12 @@ fn the_committees_price_is_written_once_as_a_note_beside_its_attest() {
         ("writer", Note { owner: xk(&w.f), ..note }),
     ] {
         let mut t = b.clone();
-        t.tx.outputs[0].script_public_key = note_spk(&other);
+        t.tx.outputs[0].script_public_key = price_note_spk(&other);
         assert!(!accepted(&t, &w.keys), "a note of another {what} than was attested and asked is written");
     }
     // A second note beside the first, or the note under no id: refused.
     let mut t = b.clone();
-    t.tx.outputs.push(lib_out(&w, NOTE_VALUE as u64, note_spk(&Note { price: 2 * PRICE, ..note }), 1));
+    t.tx.outputs.push(lib_out(&w, NOTE_VALUE as u64, price_note_spk(&Note { price: 2 * PRICE, ..note }), 1));
     assert!(!accepted(&t, &w.keys), "a second note is written by one attest");
     let mut t = b.clone();
     t.tx.outputs[0].covenant = None;
@@ -179,8 +179,8 @@ fn the_committees_price_is_written_once_as_a_note_beside_its_attest() {
     let att = w.attest(&table, MARKET, PRICE);
     let mut lying = att.clone();
     lying.p = PRICE * 2;
-    assert!(note_write(&w.lib, &w.script("KpfTNote"), (&table, &lying), owner, w.payer(&funds)).is_err(), "a price the members did not sign");
-    assert!(note_write(&w.lib, &w.script("KpfTCite"), (&table, &att), owner, w.payer(&funds)).is_err(), "another script's copy");
+    assert!(price_write(&w.lib, &w.script("KpfPriceWrite"), (&table, &lying), owner, w.payer(&funds)).is_err(), "a price the members did not sign");
+    assert!(price_write(&w.lib, &w.script("KpfPriceCite"), (&table, &att), owner, w.payer(&funds)).is_err(), "another script's copy");
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn what_a_note_holds_returns_to_its_writer_and_its_spend_writes_nothing() {
     let (_, s, note) = w.written(owner);
     let live = OLive { s: note, value: s.tx.outputs[0].value, id: Some(Hash::from_bytes(w.lib)), op: TransactionOutpoint { transaction_id: s.tx.id(), index: 0 }, daa: 6_600 };
     let funds = vec![fund(xk(&w.f), 32)];
-    let b = note_reclaim(&live, w.payer(&funds)).unwrap();
+    let b = price_note_reclaim(&live, w.payer(&funds)).unwrap();
     let r = signed("note reclaimed", &b, &w.keys);
     assert_eq!((r.tx.outputs[0].value, &r.tx.outputs[0].script_public_key), (NOTE_VALUE as u64, &p2pk_spk(&owner)));
     // To another key: refused. And nothing is written under the library's id by a note's spend: not a note nobody
@@ -198,7 +198,7 @@ fn what_a_note_holds_returns_to_its_writer_and_its_spend_writes_nothing() {
     let mut t = b.clone();
     t.tx.outputs[0].script_public_key = p2pk_spk(&xk(&w.f));
     assert!(!accepted(&t, &w.keys), "the note's value goes to another key");
-    for spk in [note_spk(&Note { price: 2 * PRICE, ..note }), script_spk("KpfTCite").unwrap(), p2pk_spk(&owner)] {
+    for spk in [price_note_spk(&Note { price: 2 * PRICE, ..note }), script_spk("KpfPriceCite").unwrap(), p2pk_spk(&owner)] {
         let mut t = b.clone();
         t.tx.outputs.push(lib_out(&w, KAS1 as u64, spk, 0));
         assert!(!accepted(&t, &w.keys), "a note's spend writes under the library's id");
@@ -216,16 +216,16 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
     let c = Cited::of(&s.tx, &w.lib, note, wit.clone()).unwrap();
     assert_eq!(c.commitment(), commitment);
     let funds = vec![fund(xk(&w.f), 33)];
-    let b = cite(&w.lib, &w.script("KpfTCite"), &c, w.payer(&funds)).unwrap();
+    let b = cite(&w.lib, &w.script("KpfPriceCite"), &c, w.payer(&funds)).unwrap();
     let sg = signed("citation alone", &b, &w.keys);
-    assert_eq!(sg.tx.outputs[0].value, w.script("KpfTCite").value + ORACLE_FEE as u64);
+    assert_eq!(sg.tx.outputs[0].value, w.script("KpfPriceCite").value + ORACLE_FEE as u64);
     // What a reader finds at the head of the citing input's signature script: the block, then what the note says.
     let head = [&[0x20][..], &wit.block.as_bytes(), &note.served()].concat();
     assert_eq!(&sg.tx.inputs[0].signature_script[..head.len()], &head[..]);
     assert_eq!(head.len(), 33 + 33 + 33 + 9 + 9 + 9);
     // The note is not spent by it: a second transaction cites it beside the first (another coin, the copy as the
     // first left it).
-    let mut again = w.script("KpfTCite");
+    let mut again = w.script("KpfPriceCite");
     again.value = sg.tx.outputs[0].value;
     again.op = TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 };
     let funds2 = vec![fund(xk(&w.f), 34)];
@@ -240,14 +240,14 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
         ("spread", Note { spread_bps: note.spread_bps + 1, ..note }),
     ] {
         let lie = Cited { note: other, ..c.clone() };
-        let r = cite(&w.lib, &w.script("KpfTCite"), &lie, w.payer(&funds));
+        let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));
         assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "a citation says another {what} than the note's");
     }
     // A block the chain does not have, or a commitment that is not the block's: refused.
     let (other, _) = block(s.tx.id(), 2, 11, 4, 2);
-    assert!(cite(&w.lib, &w.script("KpfTCite"), &Cited { witness: other.clone(), ..c.clone() }, w.payer(&funds)).is_err(), "a block that is not in the chain view");
+    assert!(cite(&w.lib, &w.script("KpfPriceCite"), &Cited { witness: other.clone(), ..c.clone() }, w.payer(&funds)).is_err(), "a block that is not in the chain view");
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment), (other.block, commitment)]);
-    assert!(cite(&w.lib, &w.script("KpfTCite"), &Cited { witness: other, ..c.clone() }, w.payer(&funds)).is_err(), "the witness does not lead to the block's commitment");
+    assert!(cite(&w.lib, &w.script("KpfPriceCite"), &Cited { witness: other, ..c.clone() }, w.payer(&funds)).is_err(), "the witness does not lead to the block's commitment");
     // Each part of the witness moved: the script does not reach the commitment (the builder is passed by).
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
     let x = Hash::from_bytes([0x77; 32]);
@@ -287,7 +287,7 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
 fn cite_unchecked(w: &World, c: &Cited, funds: &[KeyUtxo]) -> OBuilt {
     let truth = kpf_protocol::verify::chain_commitment(&c.witness.block).expect("the block");
     kpf_protocol::verify::set_chain_view(vec![(c.witness.block, c.commitment())]);
-    let b = cite(&w.lib, &w.script("KpfTCite"), c, w.payer(funds));
+    let b = cite(&w.lib, &w.script("KpfPriceCite"), c, w.payer(funds));
     kpf_protocol::verify::set_chain_view(vec![(c.witness.block, truth)]);
     b.expect("built against its own commitment")
 }
@@ -308,7 +308,7 @@ fn only_a_notes_writing_is_cited() {
         kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
         assert!(Cited::of(&forged, &w.lib, note, wit.clone()).is_err());
         let lie = Cited { note, id: forged.id(), rest: kaspa_consensus_core::hashing::tx::transaction_v1_rest_preimage(&forged), inputs: forged.inputs.len(), payload_digest: kaspa_consensus_core::hashing::tx::payload_digest(&forged.payload), witness: wit };
-        let r = cite(&w.lib, &w.script("KpfTCite"), &lie, w.payer(&funds));
+        let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));
         assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "a note under {cov:?} is cited");
     }
     // The note's script at the second output (the first is anyone's): refused. And an input count that moves where
@@ -319,19 +319,19 @@ fn only_a_notes_writing_is_cited() {
     let (wit, commitment) = block(forged.id(), 0, 3, 2, 4);
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
     let lie = Cited { note, id: forged.id(), rest: kaspa_consensus_core::hashing::tx::transaction_v1_rest_preimage(&forged), inputs: forged.inputs.len(), payload_digest: kaspa_consensus_core::hashing::tx::payload_digest(&forged.payload), witness: wit };
-    let r = cite(&w.lib, &w.script("KpfTCite"), &lie, w.payer(&funds));
+    let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));
     assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "a note that is not the first output is cited");
     let (wit, commitment) = block(s.tx.id(), 0, 3, 2, 5);
     kpf_protocol::verify::set_chain_view(vec![(wit.block, commitment)]);
     let good = Cited::of(&s.tx, &w.lib, note, wit).unwrap();
     for n in [2usize, 4] {
-        let r = cite(&w.lib, &w.script("KpfTCite"), &Cited { inputs: n, ..good.clone() }, w.payer(&funds));
+        let r = cite(&w.lib, &w.script("KpfPriceCite"), &Cited { inputs: n, ..good.clone() }, w.payer(&funds));
         assert!(r.is_err() || !accepted(&r.unwrap(), &w.keys), "the transaction is read as one of {n} inputs");
     }
     // A citation writes nothing under the library's id but its own copy.
-    let b = cite(&w.lib, &w.script("KpfTCite"), &good, w.payer(&funds)).unwrap();
+    let b = cite(&w.lib, &w.script("KpfPriceCite"), &good, w.payer(&funds)).unwrap();
     let mut t = b.clone();
-    t.tx.outputs.push(lib_out(&w, NOTE_VALUE as u64, note_spk(&Note { price: 2 * PRICE, ..note }), 0));
+    t.tx.outputs.push(lib_out(&w, NOTE_VALUE as u64, price_note_spk(&Note { price: 2 * PRICE, ..note }), 0));
     assert!(!accepted(&t, &w.keys), "a citation writes a note");
 }
 
@@ -339,10 +339,10 @@ fn only_a_notes_writing_is_cited() {
 fn the_new_scripts_copies_let_go_beside_the_sweep_as_every_copy_does() {
     let w = world();
     let funds = vec![fund(xk(&w.f), 30)];
-    for name in ["KpfTNote", "KpfTCite"] {
+    for name in ["KpfPriceWrite", "KpfPriceCite"] {
         let mut copy = w.script(name);
         copy.value += (250 * ORACLE_FEE) as u64;
-        let (b, moved, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfTSweep"), &copy, w.payer(&funds)).unwrap();
+        let (b, moved, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfFeeSweep"), &copy, w.payer(&funds)).unwrap();
         assert_eq!(moved, 50_000_000);
         signed(&format!("sweep of {name}"), &b, &w.keys);
     }

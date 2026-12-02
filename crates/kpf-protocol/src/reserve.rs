@@ -1,12 +1,12 @@
 //! The reserve (docs/ARCHITECTURE-CLEARING.md 6a): a clearing party's reserve, the notes written to it by what happens
-//! in the positions it covers, and what applying a note does. The model of `KpfTShardOpen`, `KpfTLeft`,
-//! `KpfTLeftAll`, `KpfTLeftVoid` and `KpfTAcctEnd`, with the scripts' integer arithmetic.
+//! in the positions it backs, and what applying a note does. The model of `KpfResOpen`, `KpfResApplyLeft`,
+//! `KpfResApplyLeftMany`, `KpfResVoidLeft` and `KpfBackedCloseEmpty`, with the scripts' integer arithmetic.
 //!
 //! - A [`Reserve`] has a position's form with a moving part of 171 bytes: its owner's key as A, no second key, what it
-//!   holds as A's margin, and its own id at the end. Its fixed part is the hash of its terms and of its books (four
+//!   holds as A's margin, and its own id at the end. Its fixed part is the hash of its terms and of its ledger (four
 //!   rows, each named by its key: docs 17.8d).
-//! - A reserve-backed position is an [`Position`] with `shard` set: the same 171 bytes, the id being the reserve's.
-//! - A note to a reserve is an object of its own ([`Left`], [`Rest`]; the old form's notes, of a leg entered or left, a
+//! - A reserve-backed position is a [`Position`] with `reserve` set: the same 171 bytes, the id being the reserve's.
+//! - A note to a reserve is an object of its own ([`Left`], [`Rest`]; the old form's notes: a leg opened or closed, a
 //!   deposit, or what a user is still owed.
 
 use crate::ledger::Key;
@@ -17,9 +17,9 @@ use crate::state::{sm8, LONG};
 use crate::state::BPS;
 use crate::thin::{Position, Out, Outs, Statement, KIND_RESERVE_WITHDRAW};
 
-/// The rows of a reserve that the scripts take, until the books are a tree (docs 17.8d, stage 2): the first four places.
+/// The rows of a reserve that the scripts take, until the ledger is a tree (docs 17.8d, stage 2): the first four places.
 pub const RESERVE_ROWS: usize = 4;
-/// The places a row can stand at in a reserve's books: the leaves of the tree but the head's.
+/// The places a row can stand at in a reserve's ledger: the leaves of the tree but the head's.
 pub const PLACES: usize = 63;
 
 /// One of something a place: a row, a price, a row's head. Made of four (the first four places), it has nothing at
@@ -87,7 +87,7 @@ impl<T: Copy> Places<T> {
 }
 /// The least a note holds (`NOTE_MIN` of the scripts).
 pub const NOTE_MIN: i64 = 20_000_000;
-/// What a reserve's output holds beside what the reserve holds for its users (`RESERVE_CARRIER` of `KpfTShardOpen`): a
+/// What a reserve's output holds beside what the reserve holds for its users (`RESERVE_CARRIER` of `KpfResOpen`): a
 /// reserve that paid everything out is still an output a block takes.
 pub const RESERVE_CARRIER: i64 = 100_000_000;
 
@@ -135,7 +135,7 @@ impl Head {
 
 /// A reserve's id: the hash of its opening (`seed`, the hash of its anchor's outpoint), of the one committee whose
 /// prices the positions under it are counted at, and of the terms and periods (max delay, dispute period, bond rate)
-/// those positions have, which are the reserve's own. A leg enters a position under the reserve only where the leg's
+/// those positions have, which are the reserve's own. A leg opens in a position under the reserve only where the leg's
 /// committee and the position's terms and periods give this id.
 pub fn reserve_sid(seed: &[u8; 32], committee: &[u8; 32], terms: &[u8], periods: &[u8]) -> [u8; 32] {
     blake2b(&[&seed[..], committee, terms, periods].concat())
@@ -152,7 +152,7 @@ pub fn futures_market(market: &[u8; 32]) -> [u8; 32] {
 }
 
 /// What a leg says of the row it is counted in (docs 17.6, 17.8d), 78 bytes: the row's key, plain (the market, and
-/// a day, a kind and a strike: three of nothing for a market's futures row), its market's scale and its price's
+/// an expiry, a kind and a strike: three of nothing for a market's futures row), its market's scale and its price's
 /// limit. No committee: every row of a reserve is of the reserve's one, which its id is opened by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowHead {
@@ -188,8 +188,8 @@ impl RowHead {
 }
 
 /// A row of a reserve, 105 bytes (the tree's leaf without its tag and the key after it): its key, its market's scale
-/// and price's limit, the clearing party's net units in it over the positions the reserve covers (below zero: it is
-/// short), the sum of the legs' sizes, and what its legs were entered at (kept in a row with a day: nothing in a
+/// and price's limit, the clearing party's net units in it over the positions the reserve backs (below zero: it is
+/// short), the sum of the legs' sizes, and what its legs were opened at (kept in a row with an expiry: nothing in a
 /// futures row, whose legs' entries are in the one number over all rows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReserveRow {
@@ -230,7 +230,7 @@ impl ReserveRow {
 
 /// The point of a withdrawal's or a call's dispute that is a row of its trace (the row's number among the trace's, from
 /// nothing) and the one that is a price of its list (its number in the list, from nothing): tests and tools say
-/// points by these, which move when the books are a tree.
+/// points by these, which move when the ledger is a tree.
 pub fn trace_row_point(row: usize) -> i64 {
     row as i64 + 1
 }
@@ -248,22 +248,22 @@ pub struct Reserve {
     pub rows: Places<ReserveRow>,
     pub owner: [u8; 32],
     pub held: i64,
-    pub expiry: i64,
-    pub dispute_daa: i64,
+    pub cooldown: i64,
+    pub dispute_period: i64,
     pub bond_bps: i64,
     pub sid: [u8; 32],
-    /// What its legs were entered at: the sum of side B's units times their entries (where a position has what A
-    /// asks of B). With it the reserve knows what its side has gained or lost at given prices.
+    /// What its legs were opened at: the sum of side B's units times their entries (where a position has A's counter
+    /// margin). With it the reserve knows what its side has gained or lost at given prices.
     pub basis: i64,
-    /// Whether it is called (where a position has what B asks of A): nothing, or the time of the call.
+    /// Whether it is called (where a position has B's counter margin): nothing, or the time of the call.
     pub called: i64,
     /// What it owes by claims (where a position has side B's margin): nothing while it is not called.
     pub owed: i64,
     /// The claims' numbers of a called reserve (docs 17.8c): three of nothing while it is not called.
     pub claims: Claims,
-    /// The root of the tree of its dated rows (docs 17.8j, 1): of the head leaf alone while it has none.
+    /// The root of the tree of its option rows (docs 17.8j, 1): of the head leaf alone while it has none.
     pub root: [u8; 32],
-    /// The sum of the gross units of its dated rows: with the four rows', the sum in the books' hash.
+    /// The sum of the gross units of its option rows: with the four rows', the sum in the ledger's hash.
     pub dgross: i64,
 }
 
@@ -287,19 +287,19 @@ impl Claims {
 impl Reserve {
     /// A position with this reserve's terms and moving part and no leg: what the bytes are taken from.
     fn shell(&self) -> Position {
-        Position { t: self.t, legs: vec![], a_key: self.owner, b_key: [0; 32], a_margin: self.held, b_margin: self.owed, expiry: self.expiry, dispute_daa: self.dispute_daa, bond_bps: self.bond_bps, a_min_counter: self.basis, b_min_counter: self.called, reserve: Some(self.sid) }
+        Position { t: self.t, legs: vec![], a_key: self.owner, b_key: [0; 32], a_margin: self.held, b_margin: self.owed, cooldown: self.cooldown, dispute_period: self.dispute_period, bond_bps: self.bond_bps, a_counter_margin: self.basis, b_counter_margin: self.called, reserve: Some(self.sid) }
     }
 
-    /// A reserve as `KpfTShardOpen` writes it: no row taken.
+    /// A reserve as `KpfResOpen` writes it: no row taken.
     pub fn opened(t: XTerms, owner: [u8; 32], held: i64, expiry: i64, dispute_daa: i64, bond_bps: i64, sid: [u8; 32]) -> Reserve {
-        Reserve { t, rows: Places::default(), owner, held, expiry, dispute_daa, bond_bps, sid, basis: 0, called: 0, owed: 0, claims: Claims::default(), root: Reserve::root_opened(), dgross: 0 }
+        Reserve { t, rows: Places::default(), owner, held, cooldown: expiry, dispute_period: dispute_daa, bond_bps, sid, basis: 0, called: 0, owed: 0, claims: Claims::default(), root: Reserve::root_opened(), dgross: 0 }
     }
 
     pub fn terms(&self) -> Vec<u8> {
         self.shell().terms()
     }
 
-    /// The root of a tree of dated rows with the head leaf alone: what a reserve is opened with (`KpfTShardOpen`'s
+    /// The root of a tree of option rows with the head leaf alone: what a reserve is opened with (`KpfResOpen`'s
     /// constant).
     pub fn root_opened() -> [u8; 32] {
         crate::ledger::Ledger::opened().root()
@@ -321,12 +321,12 @@ impl Reserve {
     }
 
     /// What a script that shows the rows is shown beside them, 69 bytes: the sum of the gross and the claims'
-    /// three numbers, plain, and the root of the dated rows' tree.
+    /// three numbers, plain, and the root of the option rows' tree.
     pub fn books_head(&self) -> Vec<u8> {
         [i9(self.gross_sum()), self.claims.bytes(), p33(&self.root)].concat()
     }
 
-    /// The books' hash (docs 17.6, 17.8a): of the sum of the rows' gross units, of the hash of the rows, and of the
+    /// The ledger's hash (docs 17.6, 17.8a): of the sum of the rows' gross units, of the hash of the rows, and of the
     /// hash of the claims' numbers. A script that touches no row carries it as 32 bytes.
     pub fn books_hash(&self) -> [u8; 32] {
         blake2b(&[i9(self.gross_sum()), p33(&blake2b(&self.rows_bytes())), p33(&self.root), p33(&self.claims_hash())].concat())
@@ -345,7 +345,7 @@ impl Reserve {
         blake2b(&[p33(&self.fixed_hash()), self.moving()].concat())
     }
 
-    /// The row a leg of the head `head` enters: the row of that head, or the first empty one.
+    /// The row a leg of the head `head` is opened in: the row of that head, or the first empty one.
     pub fn row_for(&self, head: &RowHead) -> Option<usize> {
         self.rows.iter().take(RESERVE_ROWS).position(|r| r.head() == *head).or_else(|| self.rows.iter().take(RESERVE_ROWS).position(|r| *r == ReserveRow::EMPTY))
     }
@@ -387,23 +387,23 @@ pub fn units_of(l: &XLeg) -> i64 {
 }
 
 impl Position {
-    /// `KpfTAcctEnd`: what a reserve-backed position of no leg pays its user where it is ended.
+    /// `KpfBackedCloseEmpty`: what a reserve-backed position of no leg pays its user where it is ended.
     pub fn ended(&self) -> Result<i64> {
         if self.reserve.is_none() || !self.legs.is_empty() || self.b_margin != 0 {
-            return Err(Error::Invalid("a position is ended where a reserve covers it, it has no leg (each leaves by its own statement first), and nothing of a second party's".into()));
+            return Err(Error::Invalid("a position is ended where a reserve backs it, it has no leg (each closes by its own statement first), and nothing of a second party's".into()));
         }
         Ok(self.a_margin)
     }
 }
 
-/// The note that legs left a reserve-backed position (`KpfTLeft`; `docs/ARCHITECTURE-CLEARING.md` 13).
+/// The note that legs left a reserve-backed position (`KpfResApplyLeft`; `docs/ARCHITECTURE-CLEARING.md` 13).
 pub const NOTE_LEFT: i64 = 6;
 /// What a note that legs left asked and the reserve did not hold.
 pub const NOTE_REST: i64 = 7;
 
 /// The note that legs left a reserve-backed position: the legs (one, or all the position had), the user's key, and what
 /// the reserve is asked for them; below zero where the position paid the reserve (the legs lost), and the note then
-/// holds those coins. It is applied whole: each leg is taken out of the reserve's books and what is asked is settled,
+/// holds those coins. It is applied whole: each leg is taken out of the reserve's ledger and what is asked is settled,
 /// in one transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Left {
@@ -433,27 +433,27 @@ impl Left {
         NOTE_MIN.saturating_add(self.asked.saturating_neg().max(0))
     }
 
-    /// The hash of the note a call's step writes (tag 9; docs 17.8c): it says, beside what is asked, what the
+    /// The hash of the note a call close writes (tag 9; docs 17.8c): it says, beside what is asked, what the
     /// young legs gained together less their band, which is a claim of the second class.
     pub fn hash_step(&self, young: i64) -> [u8; 32] {
         blake2b(&[i9(12), p33(&self.sid), i9(NOTE_LIQUIDATE), p33(&Left::chain(&self.legs)), p33(&self.key), i9(self.asked), i9(young)].concat())
     }
 
-    /// The note's hash by its kind: a position's own (6), or a call's step's (9) with what the young gained.
+    /// The note's hash by its kind: a position's own (6), or a call close's (9) with what the young gained.
     pub fn hash_as(&self, tag: i64, young: i64) -> [u8; 32] {
         if tag == NOTE_LIQUIDATE { self.hash_step(young) } else { self.hash() }
     }
 }
 
-/// The note that legs left by a call's step (`KpfTCStep`): of a kind of its own, since it says two amounts.
+/// The note that legs left by a call close (`KpfResCallClose`): of a kind of its own, since it says two amounts.
 pub const NOTE_LIQUIDATE: i64 = 9;
 
-/// The note that a leg of a reserve-backed position was marked (`KpfTMarkNote`; docs 16.3).
+/// The note that a leg of a reserve-backed position was marked (`KpfResApplyMark`; docs 16.3).
 pub const NOTE_MARK: i64 = 13;
 
 /// The note that a leg was marked: the leg as it was, its new entry, the user's key, and what the reserve is asked:
 /// what the leg gained between its two entries. No unit moves by it: the reserve's rows are as they were, and what
-/// its legs were entered at takes the new entry for the old.
+/// its legs were opened at takes the new entry for the old.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarkNote {
     pub sid: [u8; 32],
@@ -479,11 +479,11 @@ impl MarkNote {
     }
 }
 
-/// What a position that goes on from a call's step keeps of its coins, and its output holds at the least: a KAS
+/// What a position that goes on from a call close keeps of its coins, and its output holds at the least: a KAS
 /// (review 64, F113).
 pub const OWING_KEEP: i64 = 100_000_000;
 
-/// The note that holds what was paid of what a reserve-backed position owes its reserve (`KpfTOwed`; docs 16.18).
+/// The note that holds what was paid of what a reserve-backed position owes its reserve (`KpfBackedPayOwed`; docs 16.18).
 pub const NOTE_OWED: i64 = 15;
 
 /// The note of a payment of what a position owes: the reserve and the amount. It holds a note's least and the
@@ -563,7 +563,7 @@ pub fn held_for(asked: i64, holds: i64) -> i64 {
 }
 
 /// What a note of legs or of a mark holds for its user (docs 15.21): 5 KAS, in the bond of the statement that
-/// writes the note (kinds 8 and 13). The settlement puts it in the note; a late statement and a point nobody
+/// writes the note (kinds 8 and 13). Applying it puts it in the note; a void statement and a point nobody
 /// answered give it back to the stater. A note of a note's least alone weighs two fifths of a block's room.
 pub const NOTE_BACK: i64 = 500_000_000;
 
@@ -582,20 +582,20 @@ pub fn note_back(kind: i64, bond: i64) -> i64 {
 }
 
 impl Reserve {
-    /// What a futures leg is to the books: the row of its market's futures legs, side B's units in it (the size
-    /// below zero where A is long), and its worth at its entry signed as side B's (what it adds to what the legs
-    /// were entered at).
+    /// What a futures leg is to the ledger: the row of its market's futures legs, side B's units in it (the size
+    /// below zero where A is long), and its notional at its entry signed as side B's (what it adds to what the legs
+    /// were opened at).
     fn book_of(l: &XLeg) -> Result<(RowHead, i64, i64)> {
         if (l.dir != LONG && l.dir != crate::state::SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 {
-            return Err(Error::Invalid("the books are of futures legs: a direction, a size, a scale and an entry".into()));
+            return Err(Error::Invalid("the ledger is of futures legs: a direction, a size, a scale and an entry".into()));
         }
-        let we = worth(l.size, l.scale, l.entry).ok_or_else(|| Error::Invalid("the leg's worth is beyond what is counted".into()))?;
+        let we = worth(l.size, l.scale, l.entry).ok_or_else(|| Error::Invalid("the leg's notional is beyond what is counted".into()))?;
         let head = RowHead::of(l);
         Ok(if l.dir == LONG { (head, -l.size, -we) } else { (head, l.size, we) })
     }
 
-    /// The reserve with the leg in its books: its row with the leg's units, and what the legs were entered at with
-    /// the leg's entry (what the statement of an entry does, in the transaction that states it).
+    /// The reserve with the leg in its ledger: its row with the leg's units, and what the legs were opened at with
+    /// the leg's entry (what the statement of the leg's opening does, in the transaction that states it).
     pub fn booked(&self, l: &XLeg) -> Result<Reserve> {
         let (head, units, basis) = Reserve::book_of(l)?;
         let r = self.row_for(&head).ok_or_else(|| Error::Invalid("the reserve has no row for the leg's market: its four are other markets'".into()))?;
@@ -604,48 +604,48 @@ impl Reserve {
         (row.key, row.scale, row.price_max) = (head.key, head.scale, head.price_max);
         row.net = row.net.checked_add(units).ok_or_else(|| Error::Invalid("the row is beyond what is counted".into()))?;
         row.gross = row.gross.checked_add(l.size).ok_or_else(|| Error::Invalid("the row is beyond what is counted".into()))?;
-        s.basis = s.basis.checked_add(basis).ok_or_else(|| Error::Invalid("what the legs were entered at is beyond what is counted".into()))?;
+        s.basis = s.basis.checked_add(basis).ok_or_else(|| Error::Invalid("what the legs were opened at is beyond what is counted".into()))?;
         Ok(s)
     }
 
-    /// What an option leg is to the books (docs 17.8j, 5): the dated row of its market, its day, calls or puts, and
+    /// What an option leg is to the ledger (docs 17.8j, 5): the option row of its market, its expiry, calls or puts, and
     /// its strike; the clearing side's units in it (the size where the user wrote it, the size below nothing
     /// where the user holds it); and what it is worth exercised at its entry, signed the same way: what the
-    /// row's number and the reserve's one number of what the legs were entered at take. No premium is in the books.
+    /// row's number and the reserve's one number of what the legs were opened at take. No premium is in the ledger.
     pub fn book_of_option(l: &XLeg) -> Result<(RowHead, i64, i64)> {
         let Some(o) = crate::backed_row::option_of(l) else { return Err(Error::Invalid("the leg is no option leg".into())) };
         if l.size <= 0 || l.scale <= 0 || l.entry <= 0 || o.strike <= 0 || o.day <= 0 {
-            return Err(Error::Invalid("an option leg has a size, a scale, an entry, a strike and a day".into()));
+            return Err(Error::Invalid("an option leg has a size, a scale, an entry, a strike and an expiry".into()));
         }
         let ex = if o.call { l.entry.checked_sub(o.strike) } else { o.strike.checked_sub(l.entry) }.map(|v| v.max(0));
-        let we = ex.and_then(|x| worth(l.size, l.scale, x)).ok_or_else(|| Error::Invalid("the leg's worth is beyond what is counted".into()))?;
+        let we = ex.and_then(|x| worth(l.size, l.scale, x)).ok_or_else(|| Error::Invalid("the leg's notional is beyond what is counted".into()))?;
         let key = Key { market: l.market, day: o.day, of: if o.call { crate::ledger::OF_CALLS } else { crate::ledger::OF_PUTS }, strike: o.strike };
         let head = RowHead { key, scale: l.scale, price_max: l.price_max };
         Ok(if o.held { (head, -l.size, -we) } else { (head, l.size, we) })
     }
 
-    /// What a dated row is asked alone, at the price `p` and the upper rate, with the rate on its gross (the row's
+    /// What an option row is asked alone, at the price `p` and the upper rate, with the rate on its gross (the row's
     /// gate: docs 17.8j, 7).
     fn dated_gate(&self, row: &crate::ledger::Row, p: i64) -> Option<i64> {
         let (_, wg, asked) = self.dated_adds(row, p, false)?;
         asked.checked_add(rate_up(wg, gross_rate_up(&self.t))?)
     }
 
-    /// `KpfTEnterSD`: the reserve with an option leg in its books (docs 17.8j, 5 and 7), `books` being its tree. The
-    /// leg's row is listed (no entry puts a row in) and has the leg's scale and limit; the row and what the legs
-    /// were entered at take the leg, within bounds; the row's gate: what the reserve holds, less what it owes, is
+    /// `KpfBackedOpenLegOption`: the reserve with an option leg in its ledger (docs 17.8j, 5 and 7), `books` being its tree. The
+    /// leg's row is listed (no opening puts a row in) and has the leg's scale and limit; the row and what the legs
+    /// were opened at take the leg, within bounds; the row's gate: what the reserve holds, less what it owes, is
     /// at least what the row is asked with the leg, at the leg's entry; or the row is asked no more with the leg
-    /// than without it. The reserve's time as a futures entry writes it. Not while the reserve is called.
+    /// than without it. The reserve's time as a futures opening writes it. Not while the reserve is called.
     pub fn entered_d(&self, ledger: &crate::ledger::Ledger, l: &XLeg, t0: i64) -> Result<(Reserve, crate::ledger::Ledger)> {
         let no = |why: &str| Err(Error::Invalid(format!("the reserve does not take the option leg: {why}")));
         if self.called != 0 {
             return no("it is called");
         }
         if ledger.root() != self.root {
-            return no("the books shown are not the reserve's");
+            return no("the ledger shown is not the reserve's");
         }
         let (head, units, basis) = Reserve::book_of_option(l)?;
-        let Some(row) = ledger.row(&head.key) else { return no("its series is not listed in the reserve's books") };
+        let Some(row) = ledger.row(&head.key) else { return no("its series is not listed in the reserve's ledger") };
         if (row.scale, row.price_max) != (head.scale, head.price_max) {
             return no("the leg's scale and limit are not its row's");
         }
@@ -659,20 +659,20 @@ impl Reserve {
         if self.held.checked_sub(self.owed).is_none_or(|free| free < need) && need > before {
             return no("the row's gate: what the reserve holds, less what it owes, is below what the leg's row is asked with the leg, and the leg raises it");
         }
-        let until = self.dispute_daa.checked_mul(2).and_then(|w| w.checked_add(self.t.late_daa)).and_then(|x| x.checked_add(t0));
+        let until = self.dispute_period.checked_mul(2).and_then(|w| w.checked_add(self.t.late_daa)).and_then(|x| x.checked_add(t0));
         let Some(until) = until else { return no("its time is beyond what is counted") };
-        if self.expiry.checked_add(self.t.late_daa).is_none_or(|least| until < least) {
-            return no("an entry's time is a max delay after the last: the reserve's time is too near, or ahead");
+        if self.cooldown.checked_add(self.t.late_daa).is_none_or(|least| until < least) {
+            return no("an opening's time is a max delay after the last: the reserve's time is too near, or ahead");
         }
         let next = ledger.moved(&head.key, units, l.size, basis)?;
         let Some(dgross) = self.dgross.checked_add(l.size) else { return no("its books are beyond what is counted") };
-        Ok((Reserve { root: next.root(), dgross, basis: b, expiry: until, ..*self }, next))
+        Ok((Reserve { root: next.root(), dgross, basis: b, cooldown: until, ..*self }, next))
     }
 
-    /// `KpfTLeftD.apply` (docs 17.8j, 9): the reserve, and its tree `books`, once a note of legs of which some have a
-    /// day is applied: each option leg out of its dated row (the row has it: its units, its scale and limit) and
-    /// out of what the legs were entered at; the futures legs and what is asked as `left_holding` has them. Not
-    /// of a called reserve (its notes are counted in their class: with the call's step for option legs).
+    /// `KpfResApplyLeftOption.apply` (docs 17.8j, 9): the reserve, and its tree `books`, once a note of legs of which some have an
+    /// expiry is applied: each option leg out of its option row (the row has it: its units, its scale and limit) and
+    /// out of what the legs were opened at; the futures legs and what is asked as `left_holding` has them. Not
+    /// of a called reserve (its notes are counted in their class: with the call close for option legs).
     #[allow(clippy::type_complexity)]
     pub fn left_d(&self, ledger: &crate::ledger::Ledger, n: &Left, holds: i64) -> Result<(Reserve, crate::ledger::Ledger, Vec<usize>, i64, Option<Rest>)> {
         let no = |why: &str| Err(Error::Invalid(format!("the note is not applied: {why}")));
@@ -680,7 +680,7 @@ impl Reserve {
             return no("the reserve is called");
         }
         if ledger.root() != self.root {
-            return no("the books shown are not the reserve's");
+            return no("the ledger shown is not the reserve's");
         }
         let (mut b, mut s) = (ledger.clone(), *self);
         for l in n.legs.iter().filter(|l| crate::backed_row::option_of(l).is_some()) {
@@ -690,7 +690,7 @@ impl Reserve {
                 return no("an option leg's row is of another scale or limit, or has fewer units than the leg");
             }
             b = b.moved(&head.key, units.checked_neg().unwrap_or(0), -l.size, basis.checked_neg().unwrap_or(0))?;
-            let (Some(bs), Some(dg)) = (s.basis.checked_sub(basis).filter(|x| *x != i64::MIN), s.dgross.checked_sub(l.size).filter(|x| *x >= 0)) else { return no("the books are beyond what is counted") };
+            let (Some(bs), Some(dg)) = (s.basis.checked_sub(basis).filter(|x| *x != i64::MIN), s.dgross.checked_sub(l.size).filter(|x| *x >= 0)) else { return no("the ledger is beyond what is counted") };
             (s.basis, s.dgross) = (bs, dg);
         }
         s.root = b.root();
@@ -705,7 +705,7 @@ impl Reserve {
         if n.sid != self.sid || n.legs.is_empty() || n.legs.len() > 6 {
             return no("it is to another reserve, or not of one to six legs");
         }
-        let beyond = || Error::Invalid("the books are beyond what is counted".into());
+        let beyond = || Error::Invalid("the ledger is beyond what is counted".into());
         if n.asked < 0 {
             s.held = s.held.checked_add(held_for(n.asked, holds)).ok_or_else(beyond)?;
         }
@@ -716,28 +716,28 @@ impl Reserve {
         Ok((s, b, vec![], pay, (owed > 0).then_some(Rest { sid: n.sid, key: n.key, amount: owed })))
     }
 
-    /// `KpfTLeftDC.apply`, `KpfTLeftAllDC.apply` (and their twins for a reserve that is not called): `left_class` of a
+    /// `KpfResApplyLeftOptionCalled.apply`, `KpfResApplyLeftManyOptionCalled.apply` (and their twins for a reserve that is not called): `left_class` of a
     /// note of which some legs are option legs, with the reserve's tree `books` (docs 17.8j, 9 and C2). Each option
-    /// leg out of its dated row, each futures leg out of its row among the four; what is asked as `left_class` has
+    /// leg out of its option row, each futures leg out of its row among the four; what is asked as `left_class` has
     /// it: paid as far as the reserve holds where it is not called, counted in its class where it is, a leg young by
-    /// the time it entered whatever it is.
+    /// the time it was opened whatever it is.
     #[allow(clippy::type_complexity)]
     pub fn left_d_class(&self, ledger: &crate::ledger::Ledger, n: &Left, tag: i64, young: i64, holds: i64) -> Result<(Reserve, crate::ledger::Ledger, Vec<usize>, i64, Option<Claim>)> {
         let no = |why: &str| Err(Error::Invalid(format!("the note that legs left is not applied: {why}")));
         let step = tag == NOTE_LIQUIDATE;
         if (!step && (tag != NOTE_LEFT || young != 0)) || (step && (self.called == 0 || young < 0)) {
-            return no("it is a position's own (6), or a call's step's (9), which is of a called reserve and says what its young legs gained");
+            return no("it is a position's own (6), or a call close's (9), which is of a called reserve and says what its young legs gained");
         }
         if step && ((young != 0 && !n.legs.iter().any(|l| self.young(l))) || (n.asked > 0 && n.legs.iter().all(|l| self.young(l)))) {
-            return no("a step's note is held to its legs: nothing of the young's where no leg is young, nothing asked above nothing where every leg is");
+            return no("a call close's note is held to its legs: nothing of the young's where no leg is young, nothing asked above nothing where every leg is");
         }
         if n.sid != self.sid || n.legs.is_empty() || n.legs.len() > 6 {
             return no("it is to another reserve, or not of one to six legs");
         }
         if ledger.root() != self.root {
-            return no("the books shown are not the reserve's");
+            return no("the ledger shown is not the reserve's");
         }
-        let beyond = || Error::Invalid("the books are beyond what is counted".into());
+        let beyond = || Error::Invalid("the ledger is beyond what is counted".into());
         let (mut b, mut s, mut at) = (ledger.clone(), *self, vec![]);
         for l in &n.legs {
             if crate::backed_row::option_of(l).is_some() {
@@ -782,7 +782,7 @@ impl Reserve {
         Ok((s, b, at, pay, (a1 > 0 || a2 > 0).then_some(Claim { sid: n.sid, key: n.key, amount1: a1, paid1: 0, amount2: a2, paid2: 0 })))
     }
 
-    /// `KpfTLeftVoidD` (docs 17.8j, C3; review T18, W2): the first option leg of a note that is no leg of the reserve's
+    /// `KpfResVoidLeftOption` (docs 17.8j, C3; review T18, W2): the first option leg of a note that is no leg of the reserve's
     /// tree `books`: no leg at all (`book_of_option` refuses it); or no leaf is of its key; or its leaf is of
     /// another scale or limit, or has fewer units than the note's legs of that series together. Such a note is
     /// applied by nothing, and is spent, the reserve as it is. `None`: every option leg is in the tree.
@@ -798,34 +798,34 @@ impl Reserve {
         })
     }
 
-    /// `KpfTLeftVoidD`: the reserve once such a note is spent: as it is, holding what the note held for it.
+    /// `KpfResVoidLeftOption`: the reserve once such a note is spent: as it is, holding what the note held for it.
     pub fn voided_d(&self, ledger: &crate::ledger::Ledger, n: &Left, holds: i64) -> Result<Reserve> {
         if n.sid != self.sid || ledger.root() != self.root || self.gone_at_d(ledger, n).is_none() {
-            return Err(Error::Invalid("the note is not spent: it is to another reserve, the books shown are not the reserve's, or every option leg of it is in the reserve's tree".into()));
+            return Err(Error::Invalid("the note is not spent: it is to another reserve, the ledger shown is not the reserve's, or every option leg of it is in the reserve's tree".into()));
         }
-        let held = self.held.checked_add(held_for(n.asked, holds)).ok_or_else(|| Error::Invalid("the books are beyond what is counted".into()))?;
+        let held = self.held.checked_add(held_for(n.asked, holds)).ok_or_else(|| Error::Invalid("the ledger is beyond what is counted".into()))?;
         Ok(Reserve { held, ..*self })
     }
 
-    /// `KpfTDayIn` (docs 17.8g, B; 17.8j, 10; D1): the day's leaf of a market and a day, which says "not written", is
-    /// written once: with the committee's price of the day (the lower of it and the market's limit), or, with no
-    /// price, "none". The reserve, its books, and the reserve's note of the day.
+    /// `KpfResWriteExpiry` (docs 17.8g, B; 17.8j, 10; D1): the expiry's leaf of a market and an expiry, which says "not written", is
+    /// written once: with the committee's price of the expiry (the lower of it and the market's limit), or, with no
+    /// price, "none". The reserve, its ledger, and the reserve's price note of the expiry.
     pub fn day_in(&self, ledger: &crate::ledger::Ledger, market: [u8; 32], day: i64, price: Option<i64>) -> Result<(Reserve, crate::ledger::Ledger, DayNote)> {
         use crate::ledger::DaySaid;
-        let no = |why: &str| Err(Error::Invalid(format!("the day's leaf is not written: {why}")));
+        let no = |why: &str| Err(Error::Invalid(format!("the expiry's leaf is not written: {why}")));
         if ledger.root() != self.root {
-            return no("the books shown are not the reserve's");
+            return no("the ledger shown is not the reserve's");
         }
         let key = Key::day_of(market, day);
         if ledger.row(&key).and_then(|l| l.day_said()) != Some(DaySaid::NotWritten) {
-            return no("no leaf of the market and the day stands, or it is written");
+            return no("no leaf of the market and the expiry stands, or it is written");
         }
         let (next, note) = match price {
             Some(p) => {
                 let Some(row) = self.rows.iter().take(RESERVE_ROWS).find(|x| x.key == Key::futures(market) && !x.no_market()) else { return no("its market has no row among the four") };
                 let p = p.min(row.price_max);
                 if p <= 0 {
-                    return no("a day's price is above nothing");
+                    return no("an expiry's price is above nothing");
                 }
                 (ledger.moved(&key, 0, 0, p)?, DayNote { sid: self.sid, market, day, price: p, none: false })
             }
@@ -834,14 +834,14 @@ impl Reserve {
         Ok((Reserve { root: next.root(), ..*self }, next, note))
     }
 
-    /// The time from which "none" is written for a day (`KpfTDayIn.none`): twice what a call's claims wait.
+    /// The time from which "none" is written for an expiry (`KpfResWriteExpiry.fallback`): twice what a call's claims wait.
     pub fn day_fallback(&self, day: i64) -> Option<i64> {
-        day.checked_add(self.t.late_daa.checked_add(self.dispute_daa.checked_mul(3)?)?.checked_mul(2)?)
+        day.checked_add(self.t.late_daa.checked_add(self.dispute_period.checked_mul(3)?)?.checked_mul(2)?)
     }
 
-    /// What a dated row of an ended day adds to a trace's sum of net worth, by its day's leaf (docs 17.8j, 6; D2):
+    /// What an option row past its expiry adds to a trace's sum of net worth, by its expiry's leaf (docs 17.8j, 6; D2):
     /// written with a price, what its net is worth exercised there (below nothing where the clearing side wrote);
-    /// written "none", what its legs were entered at; `Some(None)` where the leaf is not written (or does not
+    /// written "none", what its legs were opened at; `Some(None)` where the leaf is not written (or does not
     /// stand). `None`: beyond what is counted.
     pub fn ended_adds(ledger: &crate::ledger::Ledger, row: &crate::ledger::Row) -> Option<Option<i64>> {
         use crate::ledger::DaySaid;
@@ -856,31 +856,31 @@ impl Reserve {
         }
     }
 
-    /// `KpfTDayLeg.end` (docs 17.8j, D3): the option leg `k` of the position `a`, whose day's leaf is written, leaves
-    /// the position and its row at the day's price. The reserve, its books and the position after, and what the
+    /// `KpfBackedExpireLeg.expire` (docs 17.8j, D3): the option leg `k` of the position `a`, whose expiry's leaf is written, leaves
+    /// the position and its row at the expiry's price. The reserve, its ledger and the position after, and what the
     /// position's output holds more (what the reserve paid into it), or less (what it paid the reserve). `value` and
     /// `node daa`: what the position's output holds, and where it landed.
     #[allow(clippy::type_complexity)]
     pub fn day_end(&self, ledger: &crate::ledger::Ledger, a: &crate::thin::Position, k: usize, value: i64, daa: i64) -> Result<(Reserve, crate::ledger::Ledger, crate::thin::Position, i64, Option<Claim>)> {
         use crate::ledger::DaySaid;
         let no = |why: &str| Err(Error::Invalid(format!("no ended leg leaves its position: {why}")));
-        let beyond = || Error::Invalid("the books are beyond what is counted".into());
-        // (A called reserve as well: under a call an ended leg leaves so, and by no step. Review T19, X1.)
+        let beyond = || Error::Invalid("the ledger is beyond what is counted".into());
+        // (A called reserve as well: under a call an ended leg leaves so, and by no call close. Review T19, X1.)
         if a.reserve != Some(self.sid) || ledger.root() != self.root {
-            return no("the position is of another reserve, or the books shown are not the reserve's");
+            return no("the position is of another reserve, or the ledger shown is not the reserve's");
         }
         let Some(l) = a.legs.get(k) else { return no("the position has no such leg") };
         let Some(o) = crate::backed_row::option_of(l) else { return no("the leg named is no option leg") };
-        // (The legs that a step leaves: a token leg, an option leg of a day at or before the time, the call's or
-        // where the position's output landed. Under a call the leg is of a day at or before the call's time, and
+        // (The legs that a call close leaves: a token leg, an option leg of an expiry at or before the time, the call's or
+        // where the position's output landed. Under a call the leg is of an expiry at or before the call's time, and
         // every other leg is such a leg: the position is liquidated first. Review T19, X7 and X8.)
         let now = if self.called != 0 { self.called } else { daa };
         let live = a.legs.iter().enumerate().filter(|(i, x)| *i != k && x.dir != crate::backed::DIR_SPOT && !crate::backed_row::option_of(x).is_some_and(|y| y.day <= now)).count();
         let others = a.legs.iter().enumerate().filter(|(i, x)| *i != k && crate::backed_row::option_of(x).is_some_and(|y| y.day <= now)).count();
-        // (The other ended option legs whose day is less than a max delay old: review T20, Y13.)
+        // (The other ended option legs whose expiry is less than a max delay old: review T20, Y13.)
         let fresh = a.legs.iter().enumerate().filter(|(i, x)| *i != k && crate::backed_row::option_of(x).is_some_and(|y| y.day <= now && y.day.saturating_add(a.t.late_daa) > now)).count();
         if self.called != 0 && (o.day > self.called || live != 0) {
-            return no("under a call: a leg of a day after the call's time is liquidated, and a position is liquidated before its ended legs leave");
+            return no("under a call: a leg of an expiry after the call's time is liquidated, and a position is liquidated before its ended legs leave");
         }
         let (d, po) = match ledger.row(&Key::day_of(l.market, o.day)).and_then(|r| r.day_said()) {
             Some(DaySaid::Price(p)) => {
@@ -904,7 +904,7 @@ impl Reserve {
         s.root = b.root();
         let mut pos = a.clone();
         pos.legs.remove(k);
-        pos.a_min_counter -= 1;
+        pos.a_counter_margin -= 1;
         // (What the position owes; or, below nothing, what the reserve owes it of ended legs that gained while another
         // ended option leg was left in it: review T19, X9.)
         let (mut credit, mut owes, mut margin, mut delta) = ((-a.b_margin).max(0), a.b_margin.max(0), a.a_margin, 0i64);
@@ -920,10 +920,10 @@ impl Reserve {
                 return no("the reserve does not pay what the leg gained, and the position has a leg that may lose: the rest would leave it");
             }
             // (Of a reserve that is not called it is held in the position, while another ended option leg is left,
-            // only where each such leg's day is a max delay old: a call that lands later is of a time at or after
-            // their days. The leg waits a max delay at the most. Review T20, Y2, Y9, Y13.)
+            // only where each such leg's expiry is a max delay old: a call that lands later is of a time at or after
+            // their expiries. The leg waits a max delay at the most. Review T20, Y2, Y9, Y13.)
             if a1 > 0 && self.called == 0 && others > 0 && fresh > 0 {
-                return no("the reserve does not hold what the leg gained, and another ended option leg of the position ended less than a max delay ago: a max delay after its day, or that one first");
+                return no("the reserve does not hold what the leg gained, and another ended option leg of the position ended less than a max delay ago: a max delay after its expiry, or that one first");
             }
             s.held -= paid;
             margin += paid;
@@ -942,7 +942,7 @@ impl Reserve {
             let due = need + back;
             if pay + back < due {
                 owes += due - pay - back;
-                pos.b_min_counter = pos.b_min_counter.max(daa + a.t.late_daa + a.dispute_daa);
+                pos.b_counter_margin = pos.b_counter_margin.max(daa + a.t.late_daa + a.dispute_period);
             }
             s.held += pay;
             margin -= pay;
@@ -951,7 +951,7 @@ impl Reserve {
         // (A position left with no leg pays what it holds above a note's least against what it owes: X10.)
         // (And under a call the last ended option leg of a position: what the legs before it lost was owed. Y3.)
         if (a.legs.len() == 1 || (self.called != 0 && others == 0)) && owes > 0 {
-            // (A position that goes on with other legs keeps a KAS, as a call's step leaves it.)
+            // (A position that goes on with other legs keeps a KAS, as a call close leaves it.)
             let keep = if a.legs.len() == 1 { NOTE_MIN } else { OWING_KEEP };
             let r2 = (margin.min(value + delta) - keep).max(0).min(owes);
             owes -= r2;
@@ -968,14 +968,14 @@ impl Reserve {
         Ok((s, b, pos, delta, claim))
     }
 
-    /// The reserve's committee is the leg's, for a leg that enters: the reserve's id is the hash of `seed`, of that
-    /// committee, and of the terms and periods of the positions under it (`KpfTEnterS`; review 51, F80).
+    /// The reserve's committee is the leg's, for a leg that is opened: the reserve's id is the hash of `seed`, of that
+    /// committee, and of the terms and periods of the positions under it (`KpfBackedOpenLeg`; review 51, F80).
     pub fn of_committee(&self, seed: &[u8; 32], l: &XLeg) -> bool {
         self.sid == reserve_sid(seed, &l.committee, &self.terms(), &self.moving()[93..120])
     }
 
-    /// `KpfTEnterS`: the reserve with the leg in its books, in the row `r`: the row is the leg's market's, or no
-    /// market's where no other row is that market's; the row and what the legs were entered at take the leg, within
+    /// `KpfBackedOpenLeg`: the reserve with the leg in its ledger, in the row `r`: the row is the leg's market's, or no
+    /// market's where no other row is that market's; the row and what the legs were opened at take the leg, within
     /// bounds. Not while the reserve is called.
     pub fn entered(&self, l: &XLeg, r: usize, t0: i64) -> Result<Reserve> {
         let no = |why: &str| Err(Error::Invalid(format!("the reserve does not take the leg: {why}")));
@@ -997,7 +997,7 @@ impl Reserve {
         let net = s.rows[r].net.checked_add(units).filter(|n| (-max..=max).contains(n));
         let gross = s.rows[r].gross.checked_add(l.size).filter(|g| *g <= max);
         let (Some(net), Some(gross), Some(b)) = (net, gross, s.basis.checked_add(basis).filter(|b| *b != i64::MIN)) else { return no("its books are beyond what is counted") };
-        // The row's gate (docs 17.8c; `KpfTEnterS`): what the reserve holds, less what it owes, is at least the upper
+        // The row's gate (docs 17.8c; `KpfBackedOpenLeg`): what the reserve holds, less what it owes, is at least the upper
         // requirement of this row with the leg, at the leg's own entry; or the row is asked no more with the leg
         // than without it.
         let asked = |n: i64, g: i64| need_of(worth(n.checked_abs()?, l.scale, l.entry)?, worth(g, l.scale, l.entry)?, &self.t, true);
@@ -1008,20 +1008,20 @@ impl Reserve {
         // (The row's ninth field, the count of its market's leaves in the tree, stays: 17.8j, 2.)
         s.rows[r] = ReserveRow { entered: self.rows[r].entered, ..ReserveRow::of(head, net, gross) };
         s.basis = b;
-        // (The reserve's time: no withdrawal before the entry is settled or ended. Review 51, F82. And an entry's time is
-        // a max delay after the last: what this entry writes is a max delay or more after what the reserve says.
+        // (The reserve's time: no withdrawal before the opening is applied or ended. Review 51, F82. And an opening's time is
+        // a max delay after the last: what this opening writes is a max delay or more after what the reserve says.
         // Review 57, F103.)
-        let until = self.dispute_daa.checked_mul(2).and_then(|w| w.checked_add(self.t.late_daa)).and_then(|x| x.checked_add(t0));
+        let until = self.dispute_period.checked_mul(2).and_then(|w| w.checked_add(self.t.late_daa)).and_then(|x| x.checked_add(t0));
         let Some(until) = until else { return no("its time is beyond what is counted") };
-        if self.expiry.checked_add(self.t.late_daa).is_none_or(|least| until < least) {
-            return no("an entry's time is a max delay after the last: the reserve's time is too near, or ahead");
+        if self.cooldown.checked_add(self.t.late_daa).is_none_or(|least| until < least) {
+            return no("an opening's time is a max delay after the last: the reserve's time is too near, or ahead");
         }
-        s.expiry = until;
+        s.cooldown = until;
         Ok(s)
     }
 
-    /// `KpfTLeft.apply` (a note of one leg) and `KpfTLeftAll.apply` (of two to six): the reserve once the note that
-    /// legs left is applied, whole: each leg out of its row and out of what the legs were entered at; what is
+    /// `KpfResApplyLeft.apply` (a note of one leg) and `KpfResApplyLeftMany.apply` (of two to six): the reserve once the note that
+    /// legs left is applied, whole: each leg out of its row and out of what the legs were opened at; what is
     /// asked paid as far as the reserve holds, and the IOU; or, below zero, what the note holds added
     /// to what the reserve holds. Also the row of each leg. Refused where a leg is in no row, or where the reserve is
     /// called and something is asked.
@@ -1029,10 +1029,10 @@ impl Reserve {
         self.left_holding(n, n.value())
     }
 
-    /// Whether a leg is young at this reserve's call (docs 17.9): it entered after the call's time less T, T twice a
+    /// Whether a leg is young at this reserve's call (docs 17.9): it was opened after the call's time less T, T twice a
     /// max delay and a dispute period. No leg is, of a reserve that is not called.
     pub fn young(&self, l: &XLeg) -> bool {
-        let t = self.t.late_daa.saturating_add(self.dispute_daa).saturating_mul(2);
+        let t = self.t.late_daa.saturating_add(self.dispute_period).saturating_mul(2);
         self.called != 0 && crate::backed::leg_time(l) > self.called.saturating_sub(t)
     }
 
@@ -1041,8 +1041,8 @@ impl Reserve {
         self.claims.paid1.saturating_add(self.claims.paid2) > 0
     }
 
-    /// The books as `KpfTMarkNoteC` is shown them, 101 bytes: the sum of the rows' gross units, the hash of the
-    /// rows, the claims' three numbers, and the root of the dated rows' tree.
+    /// The ledger as `KpfResApplyMarkCalled` is shown them, 101 bytes: the sum of the rows' gross units, the hash of the
+    /// rows, the claims' three numbers, and the root of the option rows' tree.
     pub fn books_open(&self) -> Vec<u8> {
         [i9(self.gross_sum()), blake2b(&self.rows_bytes()).to_vec(), self.claims.bytes(), p33(&self.root)].concat()
     }
@@ -1067,18 +1067,18 @@ impl Reserve {
         }
     }
 
-    /// `KpfTLeft.apply`, `KpfTLeftAll.apply` (docs 17.8c): a note that legs left, of a position's own (`tag` 6) or
-    /// of a call's step (`tag` 9, with what its young legs gained, `young`), applied to this reserve. Not called: as
+    /// `KpfResApplyLeft.apply`, `KpfResApplyLeftMany.apply` (docs 17.8c): a note that legs left, of a position's own (`tag` 6) or
+    /// of a call close (`tag` 9, with what its young legs gained, `young`), applied to this reserve. Not called: as
     /// ever, what is asked is paid as far as the reserve holds and the rest is owed. Called: nothing is paid, and
     /// what is asked is counted in its class. The reserve after, the rows, what is paid, and the claim written.
     pub fn left_class(&self, n: &Left, tag: i64, young: i64, holds: i64) -> Result<(Reserve, Vec<usize>, i64, Option<Claim>)> {
         let no = |why: &str| Err(Error::Invalid(format!("the note that legs left is not applied: {why}")));
         let step = tag == NOTE_LIQUIDATE;
         if (!step && (tag != NOTE_LEFT || young != 0)) || (step && (self.called == 0 || young < 0)) {
-            return no("it is a position's own (6), or a call's step's (9), which is of a called reserve and says what its young legs gained");
+            return no("it is a position's own (6), or a call close's (9), which is of a called reserve and says what its young legs gained");
         }
         if step && ((young != 0 && !n.legs.iter().any(|l| self.young(l))) || (n.asked > 0 && n.legs.iter().all(|l| self.young(l)))) {
-            return no("a step's note is held to its legs: nothing of the young's where no leg is young, nothing asked above nothing where every leg is");
+            return no("a call close's note is held to its legs: nothing of the young's where no leg is young, nothing asked above nothing where every leg is");
         }
         if n.sid != self.sid {
             return no("it is to another reserve");
@@ -1086,9 +1086,9 @@ impl Reserve {
         if n.legs.is_empty() || n.legs.len() > 6 {
             return no("it is of one to six legs");
         }
-        let beyond = || Error::Invalid("the books are beyond what is counted".into());
+        let beyond = || Error::Invalid("the ledger is beyond what is counted".into());
         if self.gone(n) {
-            return no("a leg of it is in no row of the reserve, or the row has fewer units than the note's legs of it: it is applied by nothing, and spent by `KpfTLeftVoid`");
+            return no("a leg of it is in no row of the reserve, or the row has fewer units than the note's legs of it: it is applied by nothing, and spent by `KpfResVoidLeft`");
         }
         let mut s = *self;
         let mut at = vec![];
@@ -1127,12 +1127,12 @@ impl Reserve {
         Ok((s, at, pay, (a1 > 0 || a2 > 0).then_some(Claim { sid: n.sid, key: n.key, amount1: a1, paid1: 0, amount2: a2, paid2: 0 })))
     }
 
-    /// `KpfTLeftVoid`: the first leg of a note that is no leg of these books (no futures leg; no row of its
+    /// `KpfResVoidLeft`: the first leg of a note that is no leg of this ledger (no futures leg; no row of its
     /// market; or its market's row has fewer units than the note's legs of it): such a note is applied by nothing,
-    /// and is spent, the reserve as it is (review 51, F81). `None`: every leg is in the books.
+    /// and is spent, the reserve as it is (review 51, F81). `None`: every leg is in the ledger.
     pub fn gone_at(&self, n: &Left) -> Option<usize> {
         n.legs.iter().position(|l| {
-            // (An option leg is a leg of the dated rows: `KpfTLeftVoid` judges none, and counts the units of
+            // (An option leg is a leg of the option rows: `KpfResVoidLeft` judges none, and counts the units of
             // futures legs alone against a futures row. Review T18, U1.)
             if crate::backed_row::option_of(l).is_some() {
                 return false;
@@ -1148,7 +1148,7 @@ impl Reserve {
         self.gone_at(n).is_some()
     }
 
-    /// `KpfTLeftVoid`: the reserve after a note of a leg that is no leg of its books is spent: as it is, but that it
+    /// `KpfResVoidLeft`: the reserve after a note of a leg that is no leg of its ledger is spent: as it is, but that it
     /// holds what the note held for it (asked below zero: what a position paid. Review 52, F84).
     pub fn voided(&self, n: &Left) -> Result<Reserve> {
         self.voided_holding(n, n.value())
@@ -1157,15 +1157,15 @@ impl Reserve {
     /// As `voided`, of a note whose output holds `holds` (as `left_holding`).
     pub fn voided_holding(&self, n: &Left, holds: i64) -> Result<Reserve> {
         if n.sid != self.sid || n.legs.is_empty() || n.legs.len() > 6 || !self.gone(n) {
-            return Err(Error::Invalid("a note is spent so where it is to this reserve, of one to six legs, and one of them is no leg of the books".into()));
+            return Err(Error::Invalid("a note is spent so where it is to this reserve, of one to six legs, and one of them is no leg of the ledger".into()));
         }
-        let held = self.held.checked_add(held_for(n.asked, holds)).ok_or_else(|| Error::Invalid("the books are beyond what is counted".into()))?;
+        let held = self.held.checked_add(held_for(n.asked, holds)).ok_or_else(|| Error::Invalid("the ledger is beyond what is counted".into()))?;
         Ok(Reserve { held, ..*self })
     }
 
-    /// `KpfTMarkNote.apply`: the reserve once the note that a leg was marked is applied. What is asked is what the
+    /// `KpfResApplyMark.apply`: the reserve once the note that a leg was marked is applied. What is asked is what the
     /// leg gained between its two entries (a note that asks anything else is applied by nothing); what the legs
-    /// were entered at moves by as much, so that the equity is what it was at any price; and it is paid as far as
+    /// were opened at moves by as much, so that the equity is what it was at any price; and it is paid as far as
     /// the reserve holds (nothing while it is called), the rest owed and written as an IOU. No row is
     /// read: it is applied whatever the rows hold by then.
     pub fn marked(&self, n: &MarkNote) -> Result<(Reserve, i64, Option<Rest>)> {
@@ -1176,7 +1176,7 @@ impl Reserve {
         }
     }
 
-    /// `KpfTMarkNote.apply` (docs 16.3, 17.8c): as `left_class`, of the note that a leg was marked: under a call
+    /// `KpfResApplyMark.apply` (docs 16.3, 17.8c): as `left_class`, of the note that a leg was marked: under a call
     /// its amount is of the second class where the leg is young or anything was paid to a claim.
     pub fn marked_class(&self, n: &MarkNote) -> Result<(Reserve, i64, Option<Claim>)> {
         let no = |why: &str| Err(Error::Invalid(format!("the note that a leg was marked is not applied: {why}")));
@@ -1187,7 +1187,7 @@ impl Reserve {
         if (l.dir != LONG && l.dir != crate::state::SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 || n.entry <= 0 || n.asked <= 0 {
             return no("it is of a futures leg, an entry, and something asked");
         }
-        let beyond = || Error::Invalid("the books are beyond what is counted".into());
+        let beyond = || Error::Invalid("the ledger is beyond what is counted".into());
         let fits = |v: Option<i64>| v.filter(|x| *x != i64::MIN).ok_or_else(beyond);
         let (we, wn) = (fits(worth(l.size, l.scale, l.entry))?, fits(worth(l.size, l.scale, n.entry))?);
         let dlt = fits(wn.checked_sub(we))?;
@@ -1211,18 +1211,18 @@ impl Reserve {
         Ok((s, pay, (a1 > 0 || a2 > 0).then_some(Claim { sid: n.sid, key: n.key, amount1: a1, paid1: 0, amount2: a2, paid2: 0 })))
     }
 
-    /// `KpfTOwed.apply`: the reserve once a note of what a position paid of what it owed is applied, the note's
+    /// `KpfBackedPayOwed.apply`: the reserve once a note of what a position paid of what it owed is applied, the note's
     /// output holding `holds`: the reserve holds what that is above a note's least, and no more than the note says.
     pub fn paid_in(&self, n: &Owed, holds: i64) -> Result<Reserve> {
         if n.sid != self.sid || n.amount <= 0 {
             return Err(Error::Invalid("the note of a payment is to this reserve, and of something".into()));
         }
         let more = holds.saturating_sub(NOTE_MIN).clamp(0, n.amount);
-        let held = self.held.checked_add(more).ok_or_else(|| Error::Invalid("the books are beyond what is counted".into()))?;
+        let held = self.held.checked_add(more).ok_or_else(|| Error::Invalid("the ledger is beyond what is counted".into()))?;
         Ok(Reserve { held, ..*self })
     }
 
-    /// `KpfTLeft.rest`: an IOU is paid as far as the reserve holds.
+    /// `KpfResApplyLeft.rest`: an IOU is paid as far as the reserve holds.
     pub fn rest_paid(&self, r: &Rest) -> Result<(Reserve, i64, Option<Rest>)> {
         if r.sid != self.sid || r.amount <= 0 {
             return Err(Error::Invalid("the IOU is to this reserve, and of something".into()));
@@ -1256,7 +1256,7 @@ pub const DRAW_BOND_MIN: i64 = 100_000_000;
 /// What a call holds, out of its reserve's carrier.
 pub const CALL_HOLD: i64 = RESERVE_CARRIER / 2;
 
-/// The call of a reserve: an object of its own under the reserve's id, written where a call is applied. Every step
+/// The call of a reserve: an object of its own under the reserve's id, written where a call is applied. Every call close
 /// under the call is shown it: the rows' names as they stood, and the price of each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Called {
@@ -1268,7 +1268,7 @@ pub struct Called {
 
 impl Called {
     /// The list of the call's prices (docs 17.8b): one for each market a row has (the market plain, its price's
-    /// limit, no day, the price), in the order of the markets. (A market of two rows has one price: the first
+    /// limit, no expiry, the price), in the order of the markets. (A market of two rows has one price: the first
     /// row's.)
     pub fn list(&self) -> Vec<Priced> {
         let mut list: Vec<Priced> = vec![];
@@ -1286,7 +1286,7 @@ impl Called {
         self.list().iter().flat_map(|p| p.bytes()).collect()
     }
 
-    /// The hash of the call of a reserve at a time, of a list's bytes (what `KpfTCallEnd` writes out of what a
+    /// The hash of the call of a reserve at a time, of a list's bytes (what `KpfResAnswerCall` writes out of what a
     /// call's statement says).
     pub fn hash_of(sid: &[u8; 32], time: i64, list: &[u8]) -> [u8; 32] {
         blake2b(&[i9(12), p33(sid), i9(NOTE_CALL), i9(time), p33(&blake2b(list))].concat())
@@ -1297,7 +1297,7 @@ impl Called {
     }
 
     /// What the call's output holds: half of what the reserve's output held beside what the reserve holds (an output
-    /// under a covenant weighs four times a plain one in a block, and a step writes the call again beside a
+    /// under a covenant weighs four times a plain one in a block, and a call close writes the call again beside a
     /// note: at a note's least the two were four fifths of a block).
     pub fn value(&self) -> i64 {
         CALL_HOLD
@@ -1334,8 +1334,8 @@ fn rate_up(w: i64, r: i64) -> Option<i64> {
     (w / BPS).checked_mul(r)?.checked_add((w % BPS).checked_mul(r)?.checked_add(BPS - 1)? / BPS)
 }
 
-/// The rate on the gross: half the maintenance rate less three times the tolerance. What a book that is set off
-/// keeps for the time between one side's leaving and a call (`docs/ARCHITECTURE-CLEARING.md` 12).
+/// The rate on the gross: half the maintenance rate less three times the tolerance. What a book that is netted
+/// keeps for the time between one side's close and a call (`docs/ARCHITECTURE-CLEARING.md` 12).
 pub fn gross_rate(t: &crate::cross::XTerms) -> i64 {
     // (Counted without wrapping: a reserve is opened with any terms, and a script's same steps fail where they do
     // not fit 64 bits. Review T23, L3.)
@@ -1343,7 +1343,7 @@ pub fn gross_rate(t: &crate::cross::XTerms) -> i64 {
 }
 
 /// The rate on the gross at the upper level (docs 17.8f, S1): half of the rate on the gross and the lower rate on the
-/// net together, and the tolerance more than the rate on the gross at the least. A book set off whole then holds
+/// net together, and the tolerance more than the rate on the gross at the least. A book netted whole then holds
 /// what one of its sides alone is asked at the lower level: a reserve that held its upper requirement is at or above
 /// its lower level after any of its legs leave. (It was the rate and the tolerance: 2.25 % where this is 3.13 %,
 /// at a maintenance rate of 5 % and a tolerance of 0.5 %.)
@@ -1358,7 +1358,7 @@ pub fn gross_rate_up(t: &crate::cross::XTerms) -> i64 {
 
 /// The requirement at its upper level (`up`: the rate on the net counted the tolerance more, the rate on the gross
 /// at its upper level; a withdrawal and an entry are held to
-/// it) or its lower (the rate on the net the tolerance less; a call is right below it), of the worth `wn` of the
+/// it) or its lower (the rate on the net the tolerance less; a call is right below it), of the notional `wn` of the
 /// net units and `wg` of the gross.
 fn need_of(wn: i64, wg: i64, t: &crate::cross::XTerms, up: bool) -> Option<i64> {
     let (rn, rg) = if up { (t.mmr_bps.saturating_add(t.g_bps), gross_rate_up(t)) } else { (t.mmr_bps.saturating_sub(t.g_bps).max(0), gross_rate(t)) };
@@ -1366,15 +1366,15 @@ fn need_of(wn: i64, wg: i64, t: &crate::cross::XTerms, up: bool) -> Option<i64> 
 }
 
 impl Reserve {
-    /// The bond of a statement on the reserve: its bond rate of what it holds (`KpfTChange`'s arithmetic).
+    /// The bond of a statement on the reserve: its bond rate of what it holds (`KpfStmtState`'s arithmetic).
     pub fn bond(&self) -> i64 {
-        // (A withdrawal's bond is a KAS at the least: `KpfTChange`. A withdrawal that is not the rule's, answered wrong by
+        // (A withdrawal's bond is a KAS at the least: `KpfStmtState`. A withdrawal that is not the rule's, answered wrong by
         // its owner's other key, gives the reserve back for half of it, and no age holds a withdrawal: reviews 54 and
         // 56, F88, F101.)
         self.shell().bond().max(DRAW_BOND_MIN)
     }
 
-    /// (The worth of the net units summed, of the gross, and what side B's net units are worth: above zero where it
+    /// (The notional of the net units summed, of the gross, and what side B's net units are worth: above zero where it
     /// is long.) `None` where a row that has a market has no price within its limit, or a number is beyond 64 bits.
     fn worths(&self, p: &Places<i64>) -> Option<(i64, i64, i64)> {
         let (mut wn, mut wg, mut sn) = (0i64, 0i64, 0i64);
@@ -1393,9 +1393,9 @@ impl Reserve {
         Some((wn, wg, sn))
     }
 
-    /// What the reserve is asked at the prices `p` (one a row), at its upper level, with `KpfTShardEnd`'s
-    /// arithmetic: the maintenance rate of the worth of every row's net units and the rate on the gross of the
-    /// worth of every row's gross units, each counted the tolerance more.
+    /// What the reserve is asked at the prices `p` (one a row), at its upper level, with `KpfResAnswerWithdraw`'s
+    /// arithmetic: the maintenance rate of the notional of every row's net units and the rate on the gross of the
+    /// notional of every row's gross units, each counted the tolerance more.
     pub fn requirement(&self, p: impl Into<Places<i64>>) -> Option<i64> {
         self.level(p, true)
     }
@@ -1407,13 +1407,13 @@ impl Reserve {
     }
 
     /// The reserve's equity at the prices `p`: what it holds, and what its net units are worth there, less what its
-    /// legs were entered at.
+    /// legs were opened at.
     pub fn equity(&self, p: impl Into<Places<i64>>) -> Option<i64> {
         let (_, _, sn) = self.worths(&p.into())?;
         self.held.checked_add(sn)?.checked_sub(self.basis)
     }
 
-    /// `KpfTShardEnd`, step by step: whether the end of a withdrawal is within the rule before its outputs are looked at
+    /// `KpfResAnswerWithdraw`, step by step: whether the end of a withdrawal is within the rule before its outputs are looked at
     /// (`Some(true)`), is not (`Some(false)`), or cannot be computed by the script (`None`: a sum or a product is
     /// beyond 64 bits, and the script fails whatever verdict is shown). Where it cannot be computed nobody answers
     /// a dispute of the end, the dispute lapses and the withdrawal ends with both bonds returned: such a reserve is withdrawn
@@ -1447,23 +1447,23 @@ impl Reserve {
         }
         // (Not before the time the reserve says; and the time a withdrawal writes is computed whatever was found.)
         self.draw_time(t0)?;
-        Some(ok && has >= 0 && self.called == 0 && equity >= need && t0 >= self.expiry)
+        Some(ok && has >= 0 && self.called == 0 && equity >= need && t0 >= self.cooldown)
     }
 
     /// The time a withdrawal stated at `t0` writes, before which no withdrawal is stated again: its own time and twice the
     /// longest a statement lives (the max delay and two dispute periods). It stands where a position has its
     /// expiry (`docs` 14.5).
     pub fn draw_time(&self, t0: i64) -> Option<i64> {
-        let life = self.t.late_daa.checked_add(self.dispute_daa.checked_mul(2)?)?;
+        let life = self.t.late_daa.checked_add(self.dispute_period.checked_mul(2)?)?;
         t0.checked_add(life.checked_mul(2)?).filter(|x| *x != i64::MIN)
     }
 
     /// The reserve once `amount` is withdrawn by a withdrawal stated at `t0`.
     pub fn drawn(&self, amount: i64, t0: i64) -> Reserve {
-        Reserve { held: self.held - amount, expiry: self.draw_time(t0).unwrap_or(self.expiry), ..*self }
+        Reserve { held: self.held - amount, cooldown: self.draw_time(t0).unwrap_or(self.cooldown), ..*self }
     }
 
-    /// `KpfTShardEnd`: whether the end of a withdrawal stated by `claimer` is right for this reserve, whose output held
+    /// `KpfResAnswerWithdraw`: whether the end of a withdrawal stated by `stater_key` is right for this reserve, whose output held
     /// `held` when it was stated.
     pub fn draw_end_right(&self, d: &Draw, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
         if self.draw_end_judged(d, stater_key, t0) != Some(true) {
@@ -1472,7 +1472,7 @@ impl Reserve {
         Outs::of(&[Out { key: false, to: self.drawn(d.amount, t0).hash(), value: held - d.amount }, Out { key: true, to: *stater_key, value: d.amount }]).is_some_and(|o| o == *outs)
     }
 
-    /// `KpfTShardPrice`: whether the price of the row `r` (1 to 4) of a withdrawal is within the tolerance of the
+    /// `KpfResAnswerPrice`: whether the price of the row `r` (1 to 4) of a withdrawal is within the tolerance of the
     /// committee's `c`. A row with no market is of nothing: right.
     pub fn draw_price_right(&self, d: &Draw, r: usize, c: i64) -> bool {
         let Some(row) = self.rows.get(r.wrapping_sub(1)) else { return true };
@@ -1493,7 +1493,7 @@ impl Reserve {
         }
     }
 
-    /// The first point of a stated trace that is wrong, at the committee's prices `c` (one a row of the books):
+    /// The first point of a stated trace that is wrong, at the committee's prices `c` (one a row of the ledger):
     /// 0 the end, 1 to 4 a row, 4 + e the price e of the list (docs 17.8b). `None`: it is the rule's.
     #[allow(clippy::too_many_arguments)]
     pub fn trace_wrong_point(&self, t: &Traced, call: bool, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64, c: impl Into<Places<i64>>) -> Option<i64> {
@@ -1505,13 +1505,13 @@ impl Reserve {
             return Some(r as i64);
         }
         let c: Places<i64> = c.into();
-        // (An entry no row is of is priced as any other, at a price this is not given: only its order and its day
+        // (An entry no row is of is priced as any other, at a price this is not given: only its order and its expiry
         // are judged here. Review T9, Q2.)
         let cited = |x: &Priced| self.rows.iter().position(|r| r.key.market == x.market && !r.no_market()).map_or(x.price, |i| c[i]);
         (1..=t.list.len()).find(|e| !self.trace_price_right(t, *e, cited(&t.list[*e - 1]))).map(|e| 4 + e as i64)
     }
 
-    /// `KpfTShardEnd`, of a trace: whether the end of a withdrawal is right, its outputs with it.
+    /// `KpfResAnswerWithdraw`, of a trace: whether the end of a withdrawal is right, its outputs with it.
     pub fn draw_trace_end_right(&self, t: &Traced, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
         if self.draw_trace_end_judged(t, stater_key, t0) != Some(true) {
             return false;
@@ -1534,7 +1534,7 @@ impl Reserve {
         Outs::with_notes(&v)
     }
 
-    /// `KpfTCallEnd`, of a trace: whether the end of a call is right, its outputs with it.
+    /// `KpfResAnswerCall`, of a trace: whether the end of a call is right, its outputs with it.
     pub fn call_trace_end_right(&self, t: &Traced, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
         self.call_trace_outs(t, stater_key, t0, held).is_some_and(|o| o == *outs)
     }
@@ -1555,20 +1555,20 @@ impl Reserve {
     /// `held`. Refused where the reserve would hold less than its requirement at those prices.
     pub fn draw(&self, amount: i64, p: impl Into<Places<i64>>, t0: i64, held: i64) -> Result<(Statement, Draw)> {
         if !crate::thin::statable_time(t0) {
-            return Err(Error::Invalid(format!("a withdrawal is stated at a time of the members' grid, a multiple of {} DAA (`KpfTChange`): {t0} is not", crate::thin::GRID)));
+            return Err(Error::Invalid(format!("a withdrawal is stated at a time of the members' grid, a multiple of {} DAA (`KpfStmtState`): {t0} is not", crate::thin::GRID)));
         }
         let p: Places<i64> = p.into();
         let d = Draw { amount, prices: p };
         let outs = Outs::of(&[Out { key: false, to: self.drawn(amount, t0).hash(), value: held - amount }, Out { key: true, to: self.owner, value: amount }]).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
         if !self.draw_end_right(&d, &self.owner, &outs, held, t0) {
-            return Err(Error::Invalid(format!("the reserve would hold less than its requirement at these prices (it holds {}, and is asked {:?}), or the amount is not above zero, or it is stated before the time the reserve says ({})", self.held, self.requirement(p), self.expiry)));
+            return Err(Error::Invalid(format!("the reserve would hold less than its requirement at these prices (it holds {}, and is asked {:?}), or the amount is not above zero, or it is stated before the time the reserve says ({})", self.held, self.requirement(p), self.cooldown)));
         }
         let t = self.traced(&d, false).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this withdraw".into()))?;
-        Ok((Statement { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind: KIND_RESERVE_WITHDRAW, t0, arg: t.arg(), outs, bond: self.bond(), stater_key: self.owner, held }, d))
+        Ok((Statement { position: self.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_RESERVE_WITHDRAW, t0, arg: t.arg(), outs, bond: self.bond(), stater_key: self.owner, held }, d))
     }
 
     /// The bond of a call: the reserve's, no more than a hundred times the terms' least fee of a keeper, then no less
-    /// than a hundredth of what the reserve holds, and no less than a note's least (`KpfTChange`: a reserve that holds
+    /// than a hundredth of what the reserve holds, and no less than a note's least (`KpfStmtState`: a reserve that holds
     /// nothing is called still, and a large one by anyone; the floor of a hundredth wins over the cap, step 1, T30
     /// H4: a false call stakes a hundredth of what it can take, however large the reserve).
     pub fn call_bond(&self) -> i64 {
@@ -1577,12 +1577,12 @@ impl Reserve {
         (if self.t.keeper_fee_min <= i64::MAX / CALL_BOND_FEES { b.min(CALL_BOND_FEES * self.t.keeper_fee_min) } else { b }).max(self.held / CALL_HELD_DIV).max(NOTE_MIN)
     }
 
-    /// Whether `claimer` may state `kind` on this reserve (`KpfTChange`, step 1): a withdrawal its owner alone, a call anyone.
+    /// Whether `stater_key` may state `kind` on this reserve (`KpfStmtState`, step 1): a withdrawal its owner alone, a call anyone.
     pub fn may_state(&self, kind: i64, stater_key: &[u8; 32]) -> bool {
         crate::thin::may_state(kind, &self.owner, &[0; 32], stater_key)
     }
 
-    /// `KpfTCallEnd`, step by step, before the outputs are looked at: whether a call at the prices `d` says (and
+    /// `KpfResAnswerCall`, step by step, before the outputs are looked at: whether a call at the prices `d` says (and
     /// nothing where a withdrawal says its amount), stated at `t0` on the reserve whose output held `held`, is within the
     /// rule; and what the caller is paid out of what the reserve holds. `None` where the script computes no verdict
     /// (a sum or a product beyond 64 bits). The prices are each moved the tolerance in the reserve's favour: up
@@ -1628,14 +1628,14 @@ impl Reserve {
     }
 
     /// The reserve called at `t0`, having paid `pay`; and the call, at the prices `p`. (The call names the market of
-    /// every futures row that has a unit: a head of no unit is in no list. Review T17, V4. With units in dated rows
-    /// the list is the trace's: with the call's step for option legs, 17.8j's step C.)
+    /// every futures row that has a unit: a head of no unit is in no list. Review T17, V4. With units in option rows
+    /// the list is the trace's: with the call close for option legs, 17.8j's step C.)
     pub fn called_at(&self, p: impl Into<Places<i64>>, t0: i64, pay: i64) -> (Reserve, Called) {
         (Reserve { held: self.held - pay, called: t0, ..*self }, Called { sid: self.sid, time: t0, heads: self.rows.map(|r| if r.gross != 0 || r.net != 0 { r.head() } else { RowHead::default() }), prices: p.into() })
     }
 
     /// As `called_at`, of a reserve whose tree is `books` (docs 17.8j, C4; review T17, V4): the call names the market
-    /// of every row that has a unit, a futures row's and a dated row's by its market's head among the four: the
+    /// of every row that has a unit, a futures row's and an option row's by its market's head among the four: the
     /// list a call's trace says (`traced_with`).
     pub fn called_at_with(&self, ledger: &crate::ledger::Ledger, p: impl Into<Places<i64>>, t0: i64, pay: i64) -> (Reserve, Called) {
         let dated: Vec<[u8; 32]> = ledger.in_order().iter().skip(1).filter(|r| r.gross != 0).map(|r| r.key.market).collect();
@@ -1657,7 +1657,7 @@ impl Reserve {
         Outs::with_notes(&v)
     }
 
-    /// `KpfTCallEnd`: whether the end of a call stated by `claimer` is right for this reserve, whose output held
+    /// `KpfResAnswerCall`: whether the end of a call stated by `stater_key` is right for this reserve, whose output held
     /// `held` when it was stated.
     pub fn call_end_right(&self, d: &Draw, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
         self.call_outs(d, stater_key, t0, held).is_some_and(|o| o == *outs)
@@ -1672,19 +1672,19 @@ impl Reserve {
         }
     }
 
-    /// The statement of a call at the prices `p` by `claimer` (anyone), on a reserve whose output holds `held`.
+    /// The statement of a call at the prices `p` by `stater_key` (anyone), on a reserve whose output holds `held`.
     /// Refused where the reserve is not below its lower level at those prices.
     pub fn call(&self, p: impl Into<Places<i64>>, t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, Draw)> {
         if !crate::thin::statable_time(t0) {
-            return Err(Error::Invalid(format!("a call is stated at a time of the members' grid, a multiple of {} DAA (`KpfTChange`): {t0} is not", crate::thin::GRID)));
+            return Err(Error::Invalid(format!("a call is stated at a time of the members' grid, a multiple of {} DAA (`KpfStmtState`): {t0} is not", crate::thin::GRID)));
         }
         let d = Draw { amount: 0, prices: p.into() };
         let outs = self.call_outs(&d, &stater_key, t0, held).ok_or_else(|| Error::Invalid("no call is due at these prices: the reserve's equity, each price moved the tolerance in its favour, is at its lower level or above; or the reserve is called; or a row that has a market has no price".into()))?;
         let t = self.traced(&d, true).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;
-        Ok((Statement { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind: KIND_CALL, t0, arg: t.arg(), outs, bond: self.call_bond(), stater_key, held }, d))
+        Ok((Statement { position: self.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_CALL, t0, arg: t.arg(), outs, bond: self.call_bond(), stater_key, held }, d))
     }
 
-    /// `KpfTCallPay.claim`: an IOU is paid its share by its called reserve, once no row has a unit: the
+    /// `KpfResCallPay.pay`: an IOU is paid its share by its called reserve, once no row has a unit: the
     /// amount times what the reserve holds over what it owes, rounded down, and no more than the amount. Above 3,000,000,000 sompi
     /// owed both are counted in a larger unit (what is owed rounded up, what is held down), so that no product
     /// is beyond a script's numbers. The reserve after, and what is paid.
@@ -1695,10 +1695,10 @@ impl Reserve {
     /// The time from which a called reserve pays its claims: the call's time, a max delay and three dispute periods
     /// (every statement of before the call is applied by then, and its note counted).
     pub fn claims_time(&self) -> Option<i64> {
-        self.called.checked_add(self.t.late_daa)?.checked_add(self.dispute_daa.checked_mul(3)?)
+        self.called.checked_add(self.t.late_daa)?.checked_add(self.dispute_period.checked_mul(3)?)
     }
 
-    /// `KpfTCallPay.claim` (docs 17.8c): a claim is paid by its called reserve, once no row has a unit and an input
+    /// `KpfResCallPay.pay` (docs 17.8c): a claim is paid by its called reserve, once no row has a unit and an input
     /// of the transaction landed at `landed`, at or after the time of the claims. W is all the reserve ever held
     /// for its claims (what it holds and what it has paid). The first class: the amount where W covers what is
     /// owed, else its part of W over what is owed, rounded down (above 3,000,000,000 sompi owed both are counted
@@ -1708,7 +1708,7 @@ impl Reserve {
     /// after, what is paid, and the claim as it goes on where it is not whole.
     pub fn claim_paid_at(&self, c: &Claim, landed: i64) -> Result<(Reserve, i64, Option<Claim>)> {
         let no = |why: &str| Err(Error::Invalid(format!("the claim is not paid: {why}")));
-        // (By the sum of the gross of every row, as `KpfTCallPay`: a market's head of no unit may stand. T17, V3.)
+        // (By the sum of the gross of every row, as `KpfResCallPay`: a market's head of no unit may stand. T17, V3.)
         if c.sid != self.sid || self.called == 0 || self.gross_sum() != 0 {
             return no("a claim is paid by its reserve, called, once no row of it has a unit");
         }
@@ -1746,7 +1746,7 @@ impl Reserve {
         Ok((next, pay, (!whole).then_some(Claim { paid1: c.paid1 + p1, paid2: c.paid2 + p2, ..*c })))
     }
 
-    /// `KpfTCallPay.off`: the call ends where no row has a unit and nothing is owed by claims: the reserve not
+    /// `KpfResCallPay.end`: the call ends where no row has a unit and nothing is owed by claims: the reserve not
     /// called.
     pub fn call_off(&self, call: &Called) -> Result<Reserve> {
         if call.sid != self.sid || self.called == 0 || self.gross_sum() != 0 || self.claims.paid1 != self.owed || self.claims.paid2 != self.claims.owed2 {
@@ -1755,7 +1755,7 @@ impl Reserve {
         Ok(Reserve { called: 0, owed: 0, claims: Claims::default(), ..*self })
     }
 
-    /// The form a statement on the reserve shows: its terms and the books' hash.
+    /// The form a statement on the reserve shows: its terms and the ledger's hash.
     pub fn form(&self) -> Vec<u8> {
         [self.terms(), self.books_hash().to_vec()].concat()
     }
@@ -1773,7 +1773,7 @@ fn num8(b: &[u8]) -> i64 {
 }
 
 /// A price of the list a withdrawal and a call say (docs 17.8b), 56 bytes: a market, plain (one entry a market, whatever
-/// rows are its), its price's limit, a day (nothing: the price now) and the price.
+/// rows are its), its price's limit, an expiry (nothing: the price now) and the price.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Priced {
     pub market: [u8; 32],
@@ -1787,7 +1787,7 @@ impl Priced {
         [self.market.to_vec(), sm8(self.limit).to_vec(), sm8(self.day).to_vec(), sm8(self.price).to_vec()].concat()
     }
 
-    /// What the list is ordered by: the market's 32 bytes as four numbers of 8 bytes, then the day.
+    /// What the list is ordered by: the market's 32 bytes as four numbers of 8 bytes, then the expiry.
     pub fn numbers(&self) -> [i64; 5] {
         let m = |i: usize| num8(&self.market[8 * i..8 * i + 8]);
         [m(0), m(1), m(2), m(3), self.day]
@@ -1798,7 +1798,7 @@ impl Priced {
     }
 }
 
-/// A row of a withdrawal's or a call's trace, 40 bytes: the row's place in the books, the place of its price in the
+/// A row of a withdrawal's or a call's trace, 40 bytes: the row's place in the ledger, the place of its price in the
 /// list, and the three sums up to and with it: what the net units are worth, what the gross units are worth, and
 /// what the clearing side's net units are worth signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1810,7 +1810,7 @@ pub struct TraceRow {
     pub sn: i64,
 }
 
-/// By what a dated row is taken out of a reserve's books (docs 17.8j, 4): its owner's signature; its day's leaf, written;
+/// By what an option row is taken out of a reserve's ledger (docs 17.8j, 4): its owner's signature; its expiry's leaf, written;
 /// or the reserve being called.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowOutBy {
@@ -1820,18 +1820,18 @@ pub enum RowOutBy {
 }
 
 impl Reserve {
-    /// `KpfTRowIn.put` (docs 17.8j, 2 and 4): the owner lists a dated row. `books` are the reserve's (their root is
+    /// `KpfResPutRowOption.put` (docs 17.8j, 2 and 4): the owner lists an option row. `books` are the reserve's (their root is
     /// its root). The row `r` of the four is the market's futures row, whose scale and limit the row takes; or an
     /// empty place where no row is the market's, which becomes its head with no unit. Its ninth field counts the
-    /// market's leaves in the tree: one more, and two where the day's leaf is put in with the row. Not while the
+    /// market's leaves in the tree: one more, and two where the expiry's leaf is put in with the row. Not while the
     /// reserve is called.
     pub fn row_in(&self, ledger: &crate::ledger::Ledger, key: Key, scale: i64, limit: i64, r: usize, place: usize, place_day: Option<usize>) -> Result<(Reserve, crate::ledger::Ledger)> {
-        let no = |why: &str| Err(Error::Invalid(format!("no row is put into the reserve's books: {why}")));
+        let no = |why: &str| Err(Error::Invalid(format!("no row is put into the reserve's ledger: {why}")));
         if self.called != 0 {
             return no("it is called");
         }
         if ledger.root() != self.root {
-            return no("the books shown are not the reserve's");
+            return no("the ledger shown is not the reserve's");
         }
         let head = RowHead { key: Key::futures(key.market), scale, price_max: limit };
         let Some(row) = self.rows.get(r).filter(|_| r < RESERVE_ROWS).copied() else { return no("it has four rows") };
@@ -1849,14 +1849,14 @@ impl Reserve {
         Ok((s, next))
     }
 
-    /// `KpfTRowOut.out` (docs 17.8j, 4): a dated row of no unit is taken out by the owner, by anyone once its day's
-    /// leaf is written, or by anyone where the reserve is called; a day's leaf by anyone, where no row of its day
+    /// `KpfResRemoveRowOption.out` (docs 17.8j, 4): an option row of no unit is taken out by the owner, by anyone once its expiry's
+    /// leaf is written, or by anyone where the reserve is called; an expiry's leaf by anyone, where no row of its expiry
     /// stands. The market's futures row counts one less, and is the empty row where it counts nothing and has no
     /// unit.
     pub fn row_out(&self, ledger: &crate::ledger::Ledger, key: &Key, by: RowOutBy) -> Result<(Reserve, crate::ledger::Ledger)> {
-        let no = |why: &str| Err(Error::Invalid(format!("no row is taken out of the reserve's books: {why}")));
+        let no = |why: &str| Err(Error::Invalid(format!("no row is taken out of the reserve's ledger: {why}")));
         if ledger.root() != self.root {
-            return no("the books shown are not the reserve's");
+            return no("the ledger shown is not the reserve's");
         }
         let Some(r) = self.rows.iter().take(RESERVE_ROWS).position(|x| x.key == Key::futures(key.market) && !x.no_market()) else { return no("its market has no row among the four") };
         if key.is_dated() {
@@ -1886,7 +1886,7 @@ impl Reserve {
 }
 
 /// What a withdrawal (kind 5) and a call (kind 11) say (docs 17.8b): an amount (a call's is nothing), the list of prices
-/// in order, and a row of the trace a row of the books. `e` and `n` are the two counts as they are written (the
+/// in order, and a row of the trace a row of the ledger. `e` and `n` are the two counts as they are written (the
 /// list's and the rows' lengths, where the statement is well made).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Traced {
@@ -1895,19 +1895,19 @@ pub struct Traced {
     pub list: Vec<Priced>,
     pub n: i64,
     pub rows: Vec<TraceRow>,
-    /// A row a leaf of the tree of dated rows, in the tree's order, the head's leaf first (docs 17.8j, 6): none for
+    /// A row a leaf of the tree of option rows, in the tree's order, the head's leaf first (docs 17.8j, 6): none for
     /// a reserve whose tree has the head's leaf alone.
     pub dated: Vec<DatedTrace>,
 }
 
-/// The byte that begins the dated rows of a trace, after the four rows: with it a statement that has them is of an
+/// The byte that begins the option rows of a trace, after the four rows: with it a statement that has them is of an
 /// odd length beyond a trace's 184 bytes, and one that has none is of an even one.
 pub const DATED_TAG: u8 = 0x44;
-/// The most dated rows a trace says: the head's leaf and the sixty-three a tree has beside it.
+/// The most option rows a trace says: the head's leaf and the sixty-three a tree has beside it.
 pub const DATED_MAX: usize = 64;
 
-/// A row of a trace that is of a leaf of the tree (a dated row, or a day's leaf), 80 bytes: the leaf's place, the
-/// place of its market's price in the list, the three sums of a trace's row up to and with it, what the dated rows
+/// A row of a trace that is of a leaf of the tree (an option row, or an expiry's leaf), 80 bytes: the leaf's place, the
+/// place of its market's price in the list, the three sums of a trace's row up to and with it, what the option rows
 /// are asked up to and with it, and the hash of the key the leaf names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DatedTrace {
@@ -1926,7 +1926,7 @@ impl DatedTrace {
     }
 }
 
-/// The point of a withdrawal's or a call's dispute that is the dated row `k` of its trace (from 1; one beyond the last is
+/// The point of a withdrawal's or a call's dispute that is the option row `k` of its trace (from 1; one beyond the last is
 /// the point that no leaf is left out at the end).
 pub fn trace_dated_point(k: usize) -> i64 {
     100 + k as i64
@@ -1955,7 +1955,7 @@ impl Traced {
             return None;
         }
         let n = |at: usize| num8(&said[at..at + 8]);
-        // (With dated rows, of an odd length: the count of the list is read as it is written, and after the four
+        // (With option rows, of an odd length: the count of the list is read as it is written, and after the four
         // rows come a byte, a count and 80 bytes a row. Docs 17.8j, 6.)
         let has = (said.len() - 184) % 2 == 1;
         let e = if has { usize::try_from(n(8)).ok().filter(|e| *e <= RESERVE_ROWS)? } else { (said.len() - 184) / 56 };
@@ -1995,9 +1995,9 @@ impl Reserve {
     }
 
     /// The trace of a withdrawal or a call at the prices `d` gives, one a row (docs 17.8b): the list of the rows' prices
-    /// in order, and a row of the trace a row of the books. A row with no market, and a row whose price is not
+    /// in order, and a row of the trace a row of the ledger. A row with no market, and a row whose price is not
     /// one (nothing, or beyond its limit), adds nothing: the second is answered wrong at its point. `None` where
-    /// a worth or a sum is beyond 64 bits, and where two rows of one market are given two prices or have two
+    /// a notional or a sum is beyond 64 bits, and where two rows of one market are given two prices or have two
     /// limits (a market has one entry of the list): nobody states such a trace.
     pub fn traced(&self, d: &Draw, call: bool) -> Option<Traced> {
         let mut list: Vec<Priced> = vec![];
@@ -2029,7 +2029,7 @@ impl Reserve {
         Some(Traced { amount: d.amount, e: list.len() as i64, list, n: RESERVE_ROWS as i64, rows, dated: vec![] })
     }
 
-    /// What a dated row of a day to come adds to a trace at its market's price `p` (docs 17.8j, 6): to the clearing
+    /// What an option row of an expiry to come adds to a trace at its market's price `p` (docs 17.8j, 6): to the clearing
     /// side's worth, what its net is worth exercised; to the gross's worth, its gross at the price; and what it is
     /// asked alone by a move of the rate. Where the clearing side wrote: what its net is worth exercised at the
     /// worse end, less the same now. Where it holds: what it is worth now less the same at the worse end, and all
@@ -2068,12 +2068,12 @@ impl Reserve {
     }
 
     /// The trace of a withdrawal or a call over the reserve's four rows and the leaves of `books` (its tree: their root
-    /// is its root), at the time `t0`: `traced`, and a row a leaf. A leaf of no unit (a day's leaf among them)
-    /// carries the sums. `None` as `traced`, and where a dated row with a unit has no price or is of an ended day
+    /// is its root), at the time `t0`: `traced`, and a row a leaf. A leaf of no unit (an expiry's leaf among them)
+    /// carries the sums. `None` as `traced`, and where an option row with a unit has no price or is past its expiry
     /// (a withdrawal is wrong over one, and a call's row of one is answered by another script: 17.8j, 6 and D).
     pub fn traced_with(&self, ledger: &crate::ledger::Ledger, d: &Draw, call: bool, t0: i64) -> Option<Traced> {
         let leaves: Vec<crate::ledger::Row> = ledger.in_order().into_iter().skip(1).collect();
-        // (The list has the market of every row that has a unit: a futures row's, and a dated row's by its market's
+        // (The list has the market of every row that has a unit: a futures row's, and an option row's by its market's
         // head among the four.)
         let mut list: Vec<Priced> = vec![];
         let price_of = |m: &[u8; 32]| self.rows.iter().zip(&d.prices).find(|(r, _)| r.key.market == *m && !r.no_market()).map(|(r, p)| (r.price_max, *p));
@@ -2110,10 +2110,10 @@ impl Reserve {
         for leaf in &leaves {
             let mut at = 0;
             if leaf.gross != 0 {
-                // (A row of an ended day is counted by its day's leaf: written, what it says and no price read; not
-                // written, a withdrawal is wrong and a call counts it as a row of a day to come. Docs 17.8j, 6; D2.)
+                // (A row past its expiry is counted by its expiry's leaf: written, what it says and no price read; not
+                // written, a withdrawal is wrong and a call counts it as a row of an expiry to come. Docs 17.8j, 6; D2.)
                 let ended = if leaf.key.is_dated() && leaf.key.day <= t0 {
-                    // (No withdrawal is traced over a row of an ended day that has a unit: review T19, X3.)
+                    // (No withdrawal is traced over a row past its expiry that has a unit: review T19, X3.)
                     if !call {
                         return None;
                     }
@@ -2140,12 +2140,12 @@ impl Reserve {
         Some(Traced { amount: d.amount, e: list.len() as i64, list, n: RESERVE_ROWS as i64, rows, dated })
     }
 
-    /// `KpfTShardRowD`: whether the dated row `k` (from 1) of a trace is right for these books, at the time `t0`.
+    /// `KpfResAnswerRowOption`: whether the option row `k` (from 1) of a trace is right for this ledger, at the time `t0`.
     /// The first is of the head's leaf (the fourth row's sums, and the key the head names); a later one of the leaf
-    /// whose key the row before carries. One beyond the last is right where no key is left; with no dated row
+    /// whose key the row before carries. One beyond the last is right where no key is left; with no option row
     /// said, where the head's leaf names none. `None` where the script
     /// computes no verdict: a sum beyond 64 bits; a hash carried that is no leaf's key; a call's row of an ended
-    /// day with a unit (another script's: D).
+    /// expiry with a unit (another script's: D).
     pub fn trace_dated_judged(&self, ledger: &crate::ledger::Ledger, t: &Traced, k: usize, call: bool, t0: i64) -> Option<bool> {
         if k == 0 || t.rows.len() != RESERVE_ROWS {
             return Some(false);
@@ -2157,7 +2157,7 @@ impl Reserve {
         let head = ledger.row(&Key::HEAD)?;
         let last4 = t.rows[RESERVE_ROWS - 1];
         if t.dated.is_empty() {
-            // (No dated row is said: right where the head's leaf, shown, names none.)
+            // (No option row is said: right where the head's leaf, shown, names none.)
             return Some(head.next == Key::HEAD.hash());
         }
         if k == 1 {
@@ -2179,7 +2179,7 @@ impl Reserve {
             return Some(ok && (cur.wn, cur.wg, cur.sn, cur.ro) == (prev.wn, prev.wg, prev.sn, prev.ro));
         }
         if leaf.key.is_dated() && leaf.key.day <= t0 {
-            // (An ended day: by its day's leaf, which the script is shown. Docs 17.8j, 6; D2.)
+            // (An expired option: by its expiry's leaf, which the script is shown. Docs 17.8j, 6; D2.)
             ledger.row(&Key::day_of(leaf.key.market, leaf.key.day))?;
             if leaf.scale <= 0 {
                 return Some(false);
@@ -2205,8 +2205,8 @@ impl Reserve {
         Some(ok)
     }
 
-    /// `KpfTShardRow`: whether the row `at` (1 to 4) of a trace is right for these books. `None` where the script
-    /// computes no verdict (a worth or a sum beyond 64 bits).
+    /// `KpfResAnswerRow`: whether the row `at` (1 to 4) of a trace is right for this ledger. `None` where the script
+    /// computes no verdict (a notional or a sum beyond 64 bits).
     pub fn trace_row_judged(&self, t: &Traced, at: usize, call: bool) -> Option<bool> {
         let (Some(row), Some(cur)) = (self.rows.get(at.wrapping_sub(1)), t.rows.get(at.wrapping_sub(1))) else { return Some(false) };
         let prev = if at >= 2 { t.rows[at - 2] } else { TraceRow { place: 0, at: 0, wn: 0, wg: 0, sn: 0 } };
@@ -2229,9 +2229,9 @@ impl Reserve {
         Some(cur.wn == prev.wn.checked_add(w)? && cur.wg == prev.wg.checked_add(v)? && cur.sn == sn)
     }
 
-    /// `KpfTShardPrice`: whether the price `e` (from 1) of a trace's list is right: in its order after the one
-    /// before it, of no day, and within the tolerance of the committee's `c`. One beyond the list is of nothing:
-    /// right. (Where the order or the day is wrong, no price is cited.)
+    /// `KpfResAnswerPrice`: whether the price `e` (from 1) of a trace's list is right: in its order after the one
+    /// before it, of no expiry, and within the tolerance of the committee's `c`. One beyond the list is of nothing:
+    /// right. (Where the order or the expiry is wrong, no price is cited.)
     pub fn trace_price_right(&self, t: &Traced, e: usize, c: i64) -> bool {
         let Some(en) = t.list.get(e.wrapping_sub(1)) else { return true };
         if (e >= 2 && !t.list[e - 2].below(en)) || en.day != 0 {
@@ -2251,12 +2251,12 @@ impl Reserve {
         }
     }
 
-    /// What the dated rows of a trace are asked, by its last row (nothing where it has none).
+    /// What the option rows of a trace are asked, by its last row (nothing where it has none).
     fn trace_asked(t: &Traced) -> i64 {
         t.dated.last().map_or(0, |r| r.ro)
     }
 
-    /// `KpfTShardEnd`, of a trace: whether the end of a withdrawal is within the rule, by the last row's sums and no row
+    /// `KpfResAnswerWithdraw`, of a trace: whether the end of a withdrawal is within the rule, by the last row's sums and no row
     /// read. `None` where the script computes no verdict.
     pub fn draw_trace_end_judged(&self, t: &Traced, stater_key: &[u8; 32], t0: i64) -> Option<bool> {
         let (made, wn, wg, sn) = Reserve::trace_sums(t);
@@ -2268,10 +2268,10 @@ impl Reserve {
             return None;
         }
         self.draw_time(t0)?;
-        Some(ok && has >= 0 && self.called == 0 && equity >= need && t0 >= self.expiry)
+        Some(ok && has >= 0 && self.called == 0 && equity >= need && t0 >= self.cooldown)
     }
 
-    /// `KpfTCallEnd`, of a trace: whether a call is the rule's, by the last row's sums, and what the caller is
+    /// `KpfResAnswerCall`, of a trace: whether a call is the rule's, by the last row's sums, and what the caller is
     /// paid. `None` where the script computes no verdict.
     pub fn call_trace_end_judged(&self, t: &Traced, t0: i64, held: i64) -> Option<(bool, i64)> {
         let (made, wn, wg, sn) = Reserve::trace_sums(t);
@@ -2328,7 +2328,7 @@ mod trace_tests {
         }
         s.held = r.below(1_000_000_000_000);
         s.basis = r.below(2_000_000_000_000) - 1_000_000_000_000;
-        s.expiry = r.below(3) * 5_000;
+        s.cooldown = r.below(3) * 5_000;
         if r.below(20) == 0 {
             s.called = 6_000;
         }
@@ -2432,7 +2432,7 @@ mod trace_tests {
     }
 }
 
-/// The reserve's note of a day (docs 17.8g, B; written by `KpfTDayIn`): the one price of a market and a day for every
+/// The reserve's price note of an expiry (docs 17.8g, B; written by `KpfResWriteExpiry`): the one price of a market and an expiry for every
 /// leg of the reserve, or "none". An object in the fee pool's form under the library's id, with no owner.
 pub const NOTE_DAY: i64 = 23;
 

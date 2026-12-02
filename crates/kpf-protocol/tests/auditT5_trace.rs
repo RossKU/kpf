@@ -99,7 +99,7 @@ impl World {
     fn reserve(&self) -> OLive<Reserve> {
         let scale = self.markets[0].p.scale;
         let rows = [ReserveRow::of(self.head(0), -60 * scale, 140 * scale), ReserveRow::of(self.head(1), 10 * scale, 30 * scale), ReserveRow::EMPTY, ReserveRow::EMPTY];
-        let s = Reserve { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
+        let s = Reserve { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
         // (Review T9, docs 17.8d: a price's answer opens the reserve's id by the seed of its opening and its
         // committee. The reserve made by hand has the id that opening gives it.)
         let s = s.seeded(&SEED, &self.markets[0].committee_id);
@@ -110,7 +110,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -126,14 +126,14 @@ impl World {
         let who = if st.stater_key == xk(&self.c) { &self.c } else { &self.w };
         let f = [fund(xk(who), 30)];
         let s = &reserve.s;
-        let b = state_raw(&self.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &self.script("KpfTChange"), self.payer(who, &f)).unwrap();
+        let b = state_raw(&self.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &self.script("KpfStmtState"), self.payer(who, &f)).unwrap();
         let sg = b.sign(&self.keys).expect("stated");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the withdrawal is stated");
         nth(&sg, 0, *st, 6_510)
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         nth(&s, 0, q, 6_520)
@@ -180,7 +180,7 @@ fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
 }
 
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 
@@ -188,7 +188,7 @@ fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<
 fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
     let who = if st.stater_key == xk(&w.c) { &w.c } else if st.stater_key == xk(&w.f) { &w.f } else { &w.w };
     let f = [fund(xk(who), 34)];
-    let b = position_state(&w.lib, pos, &w.script("KpfTChange"), st, said, w.payer(who, &f)).unwrap();
+    let b = position_state(&w.lib, pos, &w.script("KpfStmtState"), st, said, w.payer(who, &f)).unwrap();
     let sg = b.sign(&w.keys).expect("stated");
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
@@ -196,15 +196,15 @@ fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> 
 }
 
 
-/// A statement of the rule's on a reserve-backed position, stated (with `c_state`), and applied after its dispute period.
+/// A statement of the rule's on a reserve-backed position, stated (with `backed_state`), and applied after its dispute period.
 #[allow(clippy::too_many_arguments)]
 fn c_applied(w: &World, what: &str, pos: &OLive<Position>, kind: i64, amount: i64, skip: i64, a: &[i64], stater_key: &Keypair) -> (OLive<Statement>, CSaid, kpf_protocol::backed::COutcome, OSigned) {
     let f = [fund(xk(stater_key), 33)];
-    let (b, st, s, o) = c_state(&w.lib, pos, &w.script("KpfTChange"), kind, amount, skip, a, T0, xk(stater_key), w.payer(stater_key, &f)).unwrap();
+    let (b, st, s, o) = backed_state(&w.lib, pos, &w.script("KpfStmtState"), kind, amount, skip, a, T0, xk(stater_key), w.payer(stater_key, &f)).unwrap();
     let sg = signed(&format!("{what}: stated"), &b, &w.keys);
     assert_eq!(pos.s.c_wrong_point(kind, &s, &st.stater_key, &st.outs, pos.value as i64, T0, a), None, "{what}");
     let live = nth(&sg, 0, st, 6_510);
-    let b = stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(stater_key, &f)).unwrap();
+    let b = stated_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(stater_key, &f)).unwrap();
     let sg2 = signed(&format!("{what}: applied"), &b, &w.keys);
     (live, s, o, sg2)
 }
@@ -308,7 +308,7 @@ const BPS: i64 = 10_000;
 /// given, written whatever the rule says.
 fn stated_as(reserve: &OLive<Reserve>, kind: i64, said: &[u8], outs: Outs, stater_key: [u8; 32], t0: i64) -> Statement {
     let s = &reserve.s;
-    Statement { position: s.hash(), window: s.dispute_daa, late: s.t.late_daa, kind, t0, arg: blake2b(said), outs, bond: if kind == KIND_CALL { s.call_bond() } else { s.bond() }, stater_key, held: reserve.value as i64 }
+    Statement { position: s.hash(), dispute_period: s.dispute_period, max_delay: s.t.late_daa, kind, t0, arg: blake2b(said), outs, bond: if kind == KIND_CALL { s.call_bond() } else { s.bond() }, stater_key, held: reserve.value as i64 }
 }
 /// The outputs a withdrawal of `amount` stated at `t0` writes: the reserve holding the amount less, the amount to the stater.
 fn draw_outs(reserve: &OLive<Reserve>, amount: i64, t0: i64, stater_key: [u8; 32]) -> Option<Outs> {
@@ -331,12 +331,12 @@ fn list_of(said: &[u8]) -> &[u8] {
     &said[16..16 + 56 * ((said.len() - 184) / 56)]
 }
 
-/// The statement `st` stated on the reserve with the bytes `said`: taken by `KpfTChange` or not.
+/// The statement `st` stated on the reserve with the bytes `said`: taken by `KpfStmtState` or not.
 fn states(w: &World, reserve: &OLive<Reserve>, st: &Statement, said: &[u8]) -> Option<OLive<Statement>> {
     let who = if st.stater_key == xk(&w.c) { &w.c } else { &w.w };
     let f = [fund(xk(who), 30)];
     let s = &reserve.s;
-    let b = state_raw(&w.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &w.script("KpfTChange"), w.payer(who, &f)).ok()?;
+    let b = state_raw(&w.lib, reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &w.script("KpfStmtState"), w.payer(who, &f)).ok()?;
     let sg = b.sign(&w.keys).ok()?;
     kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok().then(|| nth(&sg, 0, *st, (st.t0 + 10) as u64))
 }
@@ -382,17 +382,17 @@ fn answer_as(w: &World, q: &OLive<Pointed>, s: &Reserve, raw: &[u8], t: &Traced,
     let qc = OLive { s: Pointed { st: Statement { arg: t.arg(), ..q.s.st }, ..q.s }, ..q.clone() };
     let f = [fund(xk(&w.f), 36)];
     let p = w.payer(&w.f, &f);
-    let cs = w.script("KpfTCite");
+    let cs = w.script("KpfPriceCite");
     let (b, said_at) = if at == 0 {
         if q.s.st.kind == KIND_CALL {
-            (call_end_t(&w.lib, &qc, s, t, &w.script("KpfTCallEnd"), xk(&w.f), p, Some(verdict)).ok()?.0, 7)
+            (answer_call_t(&w.lib, &qc, s, t, &w.script("KpfResAnswerCall"), xk(&w.f), p, Some(verdict)).ok()?.0, 7)
         } else {
-            (reserve_end_t(&w.lib, &qc, s, t, &w.script("KpfTShardEnd"), xk(&w.f), p, Some(verdict)).ok()?.0, 7)
+            (reserve_answer_withdraw_t(&w.lib, &qc, s, t, &w.script("KpfResAnswerWithdraw"), xk(&w.f), p, Some(verdict)).ok()?.0, 7)
         }
     } else if at <= 4 {
-        (reserve_row_t(&w.lib, &qc, s, t, at, &w.script("KpfTShardRow"), xk(&w.f), p, Some(verdict)).ok()?.0, 8)
+        (reserve_answer_row_t(&w.lib, &qc, s, t, at, &w.script("KpfResAnswerRow"), xk(&w.f), p, Some(verdict)).ok()?.0, 8)
     } else {
-        (reserve_price_t(&w.lib, &qc, s, SEED, t, at, &w.script("KpfTShardPrice"), cite.map(|c| (&cs, c)), xk(&w.f), p, Some(verdict)).ok()?.0, 8)
+        (reserve_answer_price_t(&w.lib, &qc, s, SEED, t, at, &w.script("KpfResAnswerPrice"), cite.map(|c| (&cs, c)), xk(&w.f), p, Some(verdict)).ok()?.0, 8)
     };
     // (The place of what is said among the arguments: 7 of an end's, 8 of a row's and of a price's.)
     assert!(matches!(&args_of(&mut b.clone(), 1)[said_at], Arg::V(ArtifactValue::Bytes(x)) if x[..] == t.said()[..]), "the bytes said are argument {said_at}");
@@ -409,12 +409,12 @@ fn taken_as(w: &World, q: &OLive<Pointed>, s: &Reserve, raw: &[u8], t: &Traced, 
     (take(true), take(false))
 }
 fn taken_raw(w: &World, q: &OLive<Pointed>, s: &Reserve, raw: &[u8], at: i64, cite: Option<&Cited>) -> (bool, bool) {
-    // (17.8j, 6; review T17, V1: the points from 101 are the dated rows' of a trace, and `KpfTShardRowD`'s. A reserve
+    // (17.8j, 6; review T17, V1: the points from 101 are the dated rows' of a trace, and `KpfResAnswerRowOption`'s. A reserve
     // of no leaf says no dated row: right at 101 where the head's leaf names none, and of nothing beyond it.)
     if at > 100 {
         let f = [fund(xk(&w.w), 77)];
         let t = Traced::read(raw);
-        let take = |v: bool| t.as_ref().is_some_and(|t| reserve_row_d(&w.lib, q, s, &kpf_protocol::ledger::Ledger::opened(), t, at - 100, &w.script("KpfTShardRowD"), xk(&w.w), w.payer(&w.w, &f), Some(v)).is_ok_and(|(b, _)| accepted(&b, &w.keys)));
+        let take = |v: bool| t.as_ref().is_some_and(|t| reserve_answer_row_option(&w.lib, q, s, &kpf_protocol::ledger::Ledger::opened(), t, at - 100, &w.script("KpfResAnswerRowOption"), xk(&w.w), w.payer(&w.w, &f), Some(v)).is_ok_and(|(b, _)| accepted(&b, &w.keys)));
         return (take(true), take(false));
     }
     let take = |v: bool| answer_raw(w, q, s, raw, at, v, cite).is_some_and(|b| accepted(&b, &w.keys));
@@ -453,13 +453,13 @@ fn raw(c: [u8; 32], l: XLeg) -> XLeg {
     XLeg { committee: c, ..l }
 }
 
-/// R1, closed (second round). `KpfTShardRow` and `KpfTShardPrice` now hold the day's eight bytes to eight bytes of
-/// nothing, as `KpfTCStep` does, and `Traced::read` reads no trace of bytes it does not write back. The call of
+/// R1, closed (second round). `KpfResAnswerRow` and `KpfResAnswerPrice` now hold the day's eight bytes to eight bytes of
+/// nothing, as `KpfResCallClose` does, and `Traced::read` reads no trace of bytes it does not write back. The call of
 /// the first round (a reserve of 20 KAS short 10 units of market 0 and 3 of market 1, at 13; the last byte of the
 /// day of market 0's entry `0x80`), and the same of a DRAW of a KAS on those books holding 500. At the engine, the
 /// answers written past the builders (the trace read with that day as nothing; the bytes, the object and the
 /// output put in after):
-///  - it is stated (`KpfTChange` holds the length alone);
+///  - it is stated (`KpfStmtState` holds the length alone);
 ///  - the row of that market (the point 1) is answered WRONG and not right;
 ///  - the price of that entry (the point 5 + its place) is answered WRONG with nothing cited, and not right; with
 ///    its market's citation shown, no answer of it is taken, right or wrong;
@@ -521,7 +521,7 @@ fn t5_r1_closed_a_day_of_nothing_below_zero_is_wrong_at_its_row_and_at_its_price
 /// two forms only where it is nothing. In a statement of the rule's the numbers that are nothing are: an entry's
 /// day (R1); the place of the price of the row that names the list's first entry; the place in the books of row
 /// 1; the amount of a call; the sums up to a row before any worth; the count of an empty list. Each of the last
-/// five is read by the answers alone, as a number, and by nothing that compares bytes: `KpfTCStep` is shown the
+/// five is read by the answers alone, as a number, and by nothing that compares bytes: `KpfResCallClose` is shown the
 /// object, which is the list (bytes 16 on of what is said) and has none of them. Run, each written as nothing
 /// below zero in a statement that is else the rule's: every point is answered right and none wrong, by the same
 /// answers as with eight zero bytes; and for the call, applied, its object is the very object of the rule's call
@@ -565,13 +565,13 @@ fn t5_r1_the_other_numbers_of_nothing_have_one_way_of_being_read() {
         let raw = below(&t.said(), at);
         let live = all_right(what, &reserve, true, &t, &raw);
         // Applied: the object is the rule's call's, and a position of market 0 is liquidated as the builder writes it.
-        let ap = signed(&format!("{what}, nothing below zero: the call applied"), &stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+        let ap = signed(&format!("{what}, nothing below zero: the call applied"), &stated_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
         let (next, call) = reserve.s.called_at(&up, T0, reserve.s.t.keeper_fee_min);
         assert_eq!((list_of(&raw), &ap.tx.outputs[0].script_public_key), (&call.body()[..], &hash_spk(&w.lib, &next.hash())));
         let called = nth(&ap, 0, next, 6_800);
         let call = nth(&ap, out_of(&ap, &hash_spk(&w.lib, &call.hash())).0, call, 6_800);
         let a = cov(&w, &called, &entered(&[l0], 0), 40 * KAS1);
-        let (b, _) = call_close(&w.lib, &a, &a.s, None, &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap();
+        let (b, _) = call_close(&w.lib, &a, &a.s, None, &call, &w.script("KpfResCallClose"), w.payer(&w.f, &ff)).unwrap();
         assert!(accepted(&b, &w.keys), "{what}: a position liquidated under the call");
         run.push(what);
     }
@@ -682,7 +682,7 @@ fn random_books(w: &World, r: &mut Rng, call: bool) -> (OLive<Reserve>, [i64; 4]
         prices[row] = P10 / 2 + r.below(3 * P10);
         of[row] = Some(m);
     }
-    let mut s = Reserve { t: w.terms(), rows: rows.into(), owner: xk(&w.c), held: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
+    let mut s = Reserve { t: w.terms(), rows: rows.into(), owner: xk(&w.c), held: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
     // (Review T9, docs 17.8d: the id its opening gives it, so that its prices are answered. It was: "the point 5
     // of the rule's trace" not taken, the reserve's id being of chosen bytes: no disagreement of model and engine.)
     s = s.seeded(&SEED, &w.markets[0].committee_id);
@@ -783,7 +783,7 @@ fn lies_of(t: &Traced, s: &Reserve, r: &mut Rng) -> Vec<(String, Traced)> {
 /// not wrong; one price of each, cited 3 % away, is answered wrong and not right.
 /// Then about thirty lies a statement (one number of the trace moved, the counts, the list reordered, an entry
 /// twice, an entry of no row, no list, a row's price another entry's, a row written as empty; and a false price
-/// with the trace the rule makes of it): each is stated (`KpfTChange` holds the length alone), the model names its
+/// with the trace the rule makes of it): each is stated (`KpfStmtState` holds the length alone), the model names its
 /// first wrong point, and at that point the engine takes the wrong answer and not the right; under a dispute of
 /// another point the same wrong answer is taken, and no right one. An entry in its order that no row is of has no
 /// citation: nobody answers its point (the builder refuses; the engine is run on it in B3).
@@ -871,7 +871,7 @@ fn t5_b1_the_trace_of_a_withdrawal_and_of_a_call_on_random_reserves_the_model_an
 // B2, B3. What the end does not look at; sums at the end of 64 bits; an entry of no row; the lapse.
 
 /// A reserve of 100 KAS over two rows: market 0, its side long 10 units; market 1, its side short 60 units; every leg
-/// from 10. (A row that is short AFTER a row: what `KpfTShardRow` adds before it looks at the sign.)
+/// from 10. (A row that is short AFTER a row: what `KpfResAnswerRow` adds before it looks at the sign.)
 fn long_then_short(w: &World) -> OLive<Reserve> {
     let x = w.reserve();
     let scale = w.markets[0].p.scale;
@@ -937,7 +937,7 @@ fn t5_b2_the_end_reads_no_row_and_a_sum_at_the_end_of_64_bits_is_judged_by_the_m
     assert_eq!((got[1], got[2], s.trace_row_judged(&lie, 2, false)), ((false, true), (false, false), Some(false)), "R3 is closed");
 }
 
-/// (Review T9, docs 17.8d: `KpfTShardPrice` reads no row and requires none of the entry's name: "an entry no row
+/// (Review T9, docs 17.8d: `KpfResAnswerPrice` reads no row and requires none of the entry's name: "an entry no row
 /// is of is priced as any other". What this test holds is what it always ran: an entry of a market the reserve's
 /// COMMITTEE SIGNS NO PRICE OF is answered by nobody, and costs whoever wrote it. An entry of no row whose market
 /// the committee does sign is answered right or wrong by its price, by anybody: `auditT9_keys.rs`.)
@@ -945,11 +945,11 @@ fn t5_b2_the_end_reads_no_row_and_a_sum_at_the_end_of_64_bits_is_judged_by_the_m
 /// A call that is the rule's but for one entry more in its list, in its order, of a market no row has. Its end and
 /// its rows are answered right (the builder; B1). The point of that entry: the engine takes no answer of it:
 /// written with the citation of another entry's market, right or wrong; written with nothing cited, right or
-/// wrong (`KpfTShardPrice` requires a row of the entry's name, and a citation of an entry in its order). Disputed,
+/// wrong (`KpfResAnswerPrice` requires a row of the entry's name, and a citation of an entry in its order). Disputed,
 /// it lapses after a dispute period: the reserve again, not called; the disputer has its bond and half of the
-/// caller's; the script's copy keeps the other half; the caller has nothing (`KpfTPoint.lapse`, kinds 5 and up).
+/// caller's; the script's copy keeps the other half; the caller has nothing (`KpfStmtDisputePoint.lapse`, kinds 5 and up).
 /// So it costs whoever wrote it, as 17.8b says, and the call ends: an entry more is not a way to hold a call.
-/// And a point below nothing is disputed by nobody (`KpfTPoint.dispute`), where the point 7 is (the control).
+/// And a point below nothing is disputed by nobody (`KpfStmtDisputePoint.dispute`), where the point 7 is (the control).
 #[test]
 fn t5_b3_an_entry_no_row_is_of_is_answered_by_nobody_and_its_dispute_lapses_at_the_callers_cost() {
     let w = world();
@@ -979,16 +979,16 @@ fn t5_b3_an_entry_no_row_is_of_is_answered_by_nobody_and_its_dispute_lapses_at_t
     assert_eq!(s.trace_wrong_point(&lie, true, &caller, &st.outs, reserve.value as i64, T0, &prices), None, "the model names no point for an entry no row is of");
     // The point 6, at the engine. The builder writes the answer of the point 5 (with its citation) and of a point
     // beyond the list (with none), for the same statement disputed at those points; the point answered (argument
-    // 17 of `KpfTShardPrice.answer`) and the object are then made the point 6's.
+    // 17 of `KpfResAnswerPrice.answer`) and the object are then made the point 6's.
     let q6 = w.pointed(&live, 6);
     let ff = [fund(xk(&w.f), 36)];
-    let cs = w.script("KpfTCite");
+    let cs = w.script("KpfPriceCite");
     let c = w.cited(0, p13);
     let mut tried = 0;
     for (as_point, cite) in [(5i64, Some(&c)), (9, None)] {
         for verdict in [true, false] {
             let q = OLive { s: Pointed { point: as_point, ..q6.s }, ..q6.clone() };
-            let (b, _) = reserve_price_t(&w.lib, &q, s, SEED, &lie, as_point, &w.script("KpfTShardPrice"), cite.map(|c| (&cs, c)), xk(&w.f), w.payer(&w.f, &ff), Some(verdict)).unwrap();
+            let (b, _) = reserve_answer_price_t(&w.lib, &q, s, SEED, &lie, as_point, &w.script("KpfResAnswerPrice"), cite.map(|c| (&cs, c)), xk(&w.f), w.payer(&w.f, &ff), Some(verdict)).unwrap();
             // (Control: as the builder wrote it, of its own point, on its own object, it is taken where it is right.)
             assert_eq!(accepted(&b, &w.keys), verdict, "(control) the point {as_point} answered {verdict}");
             assert!(matches!(&args_of(&mut b.clone(), 1)[17], Arg::V(ArtifactValue::Int(x)) if *x == as_point) && matches!(&args_of(&mut b.clone(), 1)[16], Arg::V(ArtifactValue::Int(x)) if *x == as_point), "arguments 16 and 17: the point disputed and the point answered");
@@ -999,7 +999,7 @@ fn t5_b3_an_entry_no_row_is_of_is_answered_by_nobody_and_its_dispute_lapses_at_t
         }
     }
     // The lapse.
-    let lapse = signed("B3: the dispute of an entry of no row lapsed", &point_lapse(&w.lib, &q6, &w.script("KpfTPoint"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+    let lapse = signed("B3: the dispute of an entry of no row lapsed", &point_lapse(&w.lib, &q6, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
     let k = lapse.tx.outputs.len();
     let half = st.bond / 2;
     assert_eq!(&lapse.tx.outputs[0].script_public_key, &hash_spk(&w.lib, &s.hash()), "the reserve again, not called");
@@ -1010,10 +1010,10 @@ fn t5_b3_an_entry_no_row_is_of_is_answered_by_nobody_and_its_dispute_lapses_at_t
     assert_eq!((lapse.tx.outputs[k - 2].value, &lapse.tx.outputs[k - 2].script_public_key), ((st.bond - half) as u64, &kpf_protocol::lock::burn_spk()), "the other half burned");
     // A point below nothing.
     let fw = [fund(xk(&w.w), 31)];
-    let (b, _) = point_dispute(&w.lib, &live, &w.script("KpfTPoint"), xk(&w.w), 0, w.payer(&w.w, &fw)).unwrap();
+    let (b, _) = point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &fw)).unwrap();
     assert!(accepted(&b, &w.keys));
     let n = args_of(&mut b.clone(), 1).len();
-    assert!(matches!(&args_of(&mut b.clone(), 1)[n - 1], Arg::V(ArtifactValue::Int(0))), "the last argument of `KpfTPoint.dispute` is the point");
+    assert!(matches!(&args_of(&mut b.clone(), 1)[n - 1], Arg::V(ArtifactValue::Int(0))), "the last argument of `KpfStmtDisputePoint.dispute` is the point");
     let as_point = |p: i64| {
         let mut x = with_arg(&b, n - 1, Arg::V(ArtifactValue::Int(p)));
         x.tx.outputs[0].script_public_key = hash_spk(&w.lib, &Pointed { st, disputer: xk(&w.w), point: p }.hash());
@@ -1027,8 +1027,8 @@ fn t5_b3_an_entry_no_row_is_of_is_answered_by_nobody_and_its_dispute_lapses_at_t
 // ================================================================================================================
 // B4. The call's step, and the list.
 
-/// B4. `KpfTCStep` and the list.
-///  - A call's object of five entries, 280 bytes (no script writes one: `KpfTChange` holds a call's bytes to 408):
+/// B4. `KpfResCallClose` and the list.
+///  - A call's object of five entries, 280 bytes (no script writes one: `KpfStmtState` holds a call's bytes to 408):
 ///    no step is taken under it. Of four entries, the leg's first and three of markets made up after it, out of
 ///    their order: the step is taken (the control of how the object is put in; and the step does not look at the
 ///    order: it is held where a price's point is disputed, 17.8b, T25).
@@ -1044,7 +1044,7 @@ fn t5_b4_a_liquidation_under_a_list_of_five_of_a_price_of_nothing_and_a_call_of_
     let l0 = fleg(&w, 0, 10, LONG, P10);
     let reserve = OLive { s: Reserve { held: 20 * KAS1, ..base.s.booked(&l0).unwrap() }, value: (20 * KAS1 + RESERVE_CARRIER) as u64, ..base.clone() };
     let ff = [fund(xk(&w.f), 36)];
-    let step_s = w.script("KpfTCStep");
+    let step_s = w.script("KpfResCallClose");
     let p13 = P10 * 13 / 10;
     let (called, call) = called_objs(&reserve, [p13, 0, 0, 0], 6_600);
     let a = cov(&w, &called, &entered(&[l0], 0), 40 * KAS1);
@@ -1093,8 +1093,8 @@ fn t5_b4_a_liquidation_under_a_list_of_five_of_a_price_of_nothing_and_a_call_of_
 /// world's twelve whose names stand the other way in the list than their rows in the books. A long of 10 units
 /// and a short of 4 in the first row, a long of 3 in the second, all from 10; the call at 30 and 10. Stated,
 /// applied (the object holds the list: 112 bytes); the position of the two legs of the first row is liquidated naming
-/// the place 1 twice, the position of the second row's leg naming the place 0; the notes applied (`KpfTLeftAll`,
-/// `KpfTLeft`); the claim paid; the call ended. A step naming the row's place instead of the list's is refused.
+/// the place 1 twice, the position of the second row's leg naming the place 0; the notes applied (`KpfResApplyLeftMany`,
+/// `KpfResApplyLeft`); the claim paid; the call ended. A step naming the row's place instead of the list's is refused.
 #[test]
 fn t5_b4_the_whole_way_of_a_call_whose_list_is_not_in_the_order_of_its_rows() {
     let w = world();
@@ -1115,22 +1115,22 @@ fn t5_b4_the_whole_way_of_a_call_whose_list_is_not_in_the_order_of_its_rows() {
     // (Step 1: the claims are paid from the call's time, a max delay and three dispute periods of 600: the call is of
     // 4,500, so that the funder's coin of 6,500 lands after that time, 6,400, as it did after 6,750 at 50.)
     let call_t = 4_500;
-    let (b, st, d) = reserve_call(&w.lib, &reserve, &w.script("KpfTChange"), up, call_t, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+    let (b, st, d) = reserve_call(&w.lib, &reserve, &w.script("KpfStmtState"), up, call_t, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
     let t = reserve.s.traced(&d, true).unwrap();
     assert_eq!((t.rows[0].at, t.rows[1].at, t.list[0].price, t.list[1].price), (1, 0, P10, P10 * 3), "the list is in the order of the names, the other way than the rows");
     let live = nth(&signed("B4: the call stated", &b, &w.keys), 0, st, 4_510);
-    let ap = signed("B4: the call applied", &stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+    let ap = signed("B4: the call applied", &stated_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
     let fee = reserve.s.t.keeper_fee_min;
     let (next, call) = reserve.s.called_at(&up, call_t, fee);
     assert_eq!((call.body(), call.hash()), (t.list_bytes(), Called::hash_of(&reserve.s.sid, call_t, &t.list_bytes())));
     assert_eq!(&ap.tx.outputs[0].script_public_key, &hash_spk(&w.lib, &next.hash()));
     let mut called = nth(&ap, 0, next, 6_800);
     let call = nth(&ap, out_of(&ap, &hash_spk(&w.lib, &call.hash())).0, call, 6_800);
-    let step_s = w.script("KpfTCStep");
+    let step_s = w.script("KpfResCallClose");
     let a_two = cov(&w, &called, &entered(&legs[..2], 0), 50 * KAS1);
     let a_one = OLive { op: op(84), ..cov(&w, &called, &entered(&legs[2..], 0), 20 * KAS1) };
     let mut claims = vec![];
-    for (what, a, script, places, wrong) in [("two legs of the first row", &a_two, "KpfTLeftAll", vec![1usize, 1], vec![0usize, 0]), ("the leg of the second row", &a_one, "KpfTLeft", vec![0], vec![1])] {
+    for (what, a, script, places, wrong) in [("two legs of the first row", &a_two, "KpfResApplyLeftMany", vec![1usize, 1], vec![0usize, 0]), ("the leg of the second row", &a_one, "KpfResApplyLeft", vec![0], vec![1])] {
         let (b, step) = call_close(&w.lib, a, &a.s, None, &call, &step_s, w.payer(&w.f, &ff)).unwrap();
         assert_eq!(step.at, places, "{what}: the places are the list's");
         let sg = signed(&format!("B4: the position of {what} liquidated"), &b, &w.keys);
@@ -1140,7 +1140,7 @@ fn t5_b4_the_whole_way_of_a_call_whose_list_is_not_in_the_order_of_its_rows() {
         // object the step does not write, which the engine took: REVIEW-T7, S4. Now the step's output is held to
         // the note's hash and applied as the step wrote it; its legs are old: a claim of the first class.)
         assert_eq!(&sg.tx.outputs[2].script_public_key, &hash_spk(&w.lib, &step.note_hash()), "{what}: the step's note is of tag 9");
-        let (b, next, claim) = left_apply_c(&w.lib, &called, &nth(&sg, 2, step.note.clone(), 6_810), kpf_protocol::reserve::NOTE_LIQUIDATE, step.young, &w.script(left_script_on(&(&called).s, (&nth(&sg, 2, step.note.clone(), 6_810)).s.legs.len())), w.payer(&w.f, &ff)).unwrap();
+        let (b, next, claim) = apply_left_called(&w.lib, &called, &nth(&sg, 2, step.note.clone(), 6_810), kpf_protocol::reserve::NOTE_LIQUIDATE, step.young, &w.script(left_script_on(&(&called).s, (&nth(&sg, 2, step.note.clone(), 6_810)).s.legs.len())), w.payer(&w.f, &ff)).unwrap();
         let claim = claim.map(|c| { assert_eq!((c.amount2, c.paid1), (0, 0), "{what}"); kpf_protocol::reserve::Rest { sid: c.sid, key: c.key, amount: c.amount1 } });
         let sg = signed(&format!("B4: the note of {what} applied"), &b, &w.keys);
         if let Some(c) = claim {
@@ -1155,26 +1155,26 @@ fn t5_b4_the_whole_way_of_a_call_whose_list_is_not_in_the_order_of_its_rows() {
     // its owner, the claim is paid whole and the call ends.)
     assert!(called.s.claims_time().unwrap() <= 6_820);
     let c0 = OLive { s: claims[0].s.claim(), value: claims[0].value, id: claims[0].id, op: claims[0].op, daa: claims[0].daa };
-    let (b, next, paid, left) = claim_pay_c(&w.lib, &called, &c0, &w.script("KpfTCallPay"), w.payer(&w.f, &ff)).unwrap();
+    let (b, next, paid, left) = call_pay_claim(&w.lib, &called, &c0, &w.script("KpfResCallPay"), w.payer(&w.f, &ff)).unwrap();
     let sg = signed("B4: the claim paid its part", &b, &w.keys);
     assert_eq!((paid, next.held, next.owed, next.claims.paid1), (100 * KAS1 - fee, 0, 120 * KAS1, 100 * KAS1 - fee));
     let (called, c0) = (nth(&sg, 0, next, 6_830), nth(&sg, 2, left.expect("the claim again"), 6_830));
-    assert!(call_off(&w.lib, &called, &call, &w.script("KpfTCallPay"), w.payer(&w.f, &ff)).is_err(), "the call ends while the claim is not whole");
+    assert!(end_call(&w.lib, &called, &call, &w.script("KpfResCallPay"), w.payer(&w.f, &ff)).is_err(), "the call ends while the claim is not whole");
     let fc = [fund(xk(&w.c), 38)];
-    let (b, next) = reserve_deposit(&w.lib, &called, &w.script("KpfTAddC"), 20 * KAS1 + fee, w.payer(&w.c, &fc)).unwrap();
+    let (b, next) = reserve_deposit(&w.lib, &called, &w.script("KpfBackedDeposit"), 20 * KAS1 + fee, w.payer(&w.c, &fc)).unwrap();
     let called = nth(&signed("B4: the owner pays its called reserve up", &b, &w.keys), 0, next, 6_840);
-    let (b, next, paid, left) = claim_pay_c(&w.lib, &called, &c0, &w.script("KpfTCallPay"), w.payer(&w.f, &ff)).unwrap();
+    let (b, next, paid, left) = call_pay_claim(&w.lib, &called, &c0, &w.script("KpfResCallPay"), w.payer(&w.f, &ff)).unwrap();
     let sg = signed("B4: the claim paid whole", &b, &w.keys);
     assert_eq!((paid, left, next.held, next.owed, next.claims.paid1), (20 * KAS1 + fee, None, 0, 120 * KAS1, 120 * KAS1));
-    let (b, open) = call_off(&w.lib, &nth(&sg, 0, next, 6_850), &call, &w.script("KpfTCallPay"), w.payer(&w.f, &ff)).unwrap();
+    let (b, open) = end_call(&w.lib, &nth(&sg, 0, next, 6_850), &call, &w.script("KpfResCallPay"), w.payer(&w.f, &ff)).unwrap();
     signed("B4: the call ends", &b, &w.keys);
     assert_eq!((open.called, open.owed, open.claims, open.rows), (0, 0, kpf_protocol::reserve::Claims::default(), [ReserveRow::EMPTY; 4].into()));
 }
 
 // ================================================================================================================
-// B5. KpfTChange.
+// B5. KpfStmtState.
 
-/// B5. What `KpfTChange` holds of a withdrawal's and a call's bytes: a length of 184 to 408 by steps of 56, and nothing
+/// B5. What `KpfStmtState` holds of a withdrawal's and a call's bytes: a length of 184 to 408 by steps of 56, and nothing
 /// else (the counts written are the end's to hold). A withdrawal and a call of the rule's, their bytes cut or filled
 /// with zero bytes to each length: stated at 184, 240, 296, 352 and 408; refused at 0, 40 (the length of before),
 /// 183, 185, 239, 241, 407, 409, 464 and 520. And two statements of a position as controls (the script is in
@@ -1206,16 +1206,16 @@ fn t5_b5_the_length_of_what_a_withdrawal_and_a_call_say_and_two_statements_of_a_
     let f = [fund(xk(&w.w), 33)];
     let mut controls = 0;
     for (kind, amount, skip) in [(kpf_protocol::backed::KIND_C_WITHDRAW, KAS1, 0), (KIND_C_LEG_CLOSE, 0, 1)] {
-        let (b, st, said, _) = c_state(&w.lib, &pos, &w.script("KpfTChange"), kind, amount, skip, &[P10], T0, xk(&w.w), w.payer(&w.w, &f)).unwrap();
+        let (b, st, said, _) = backed_state(&w.lib, &pos, &w.script("KpfStmtState"), kind, amount, skip, &[P10], T0, xk(&w.w), w.payer(&w.w, &f)).unwrap();
         assert!(accepted(&b, &w.keys), "(control) a statement of kind {kind} on a reserve-backed position");
         let more = [said.said(), vec![0u8]].concat();
-        let longer = position_state(&w.lib, &pos, &w.script("KpfTChange"), &Statement { arg: blake2b(&more), ..st }, &more, w.payer(&w.w, &f));
+        let longer = position_state(&w.lib, &pos, &w.script("KpfStmtState"), &Statement { arg: blake2b(&more), ..st }, &more, w.payer(&w.w, &f));
         assert!(longer.is_err() || !accepted(&longer.unwrap(), &w.keys), "a statement of kind {kind} that says a byte more");
-        let draws = position_state(&w.lib, &pos, &w.script("KpfTChange"), &Statement { kind: KIND_RESERVE_WITHDRAW, ..st }, &said.said(), w.payer(&w.w, &f));
+        let draws = position_state(&w.lib, &pos, &w.script("KpfStmtState"), &Statement { kind: KIND_RESERVE_WITHDRAW, ..st }, &said.said(), w.payer(&w.w, &f));
         assert!(draws.is_err() || !accepted(&draws.unwrap(), &w.keys), "a withdrawal stated on a position");
         controls += 1;
     }
-    println!("T5 B5: KpfTChange is {} bytes (1,728 before); the lengths (a call, the length, stated): {seen:?}; {controls} statements of a reserve-backed position stated as before", kpf_protocol::thin_artifacts::kit().script("KpfTChange").unwrap().len());
+    println!("T5 B5: KpfStmtState is {} bytes (1,728 before); the lengths (a call, the length, stated): {seen:?}; {controls} statements of a reserve-backed position stated as before", kpf_protocol::thin_artifacts::kit().script("KpfStmtState").unwrap().len());
 }
 
 // ================================================================================================================
@@ -1276,13 +1276,13 @@ fn t5_b6_a_futures_row_and_an_options_row_of_one_market_are_one_entry_and_one_pr
 fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
     let w = world();
     let kit = kpf_protocol::thin_artifacts::kit();
-    let sizes: Vec<(&str, usize)> = ["KpfTShardEnd", "KpfTCallEnd", "KpfTShardPrice", "KpfTCStep", "KpfTChange", "KpfTShardRow"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
-    // (Before, from the artifacts of 5281d25: KpfTShardEnd 3,234; KpfTCallEnd 3,695; KpfTShardPrice 1,810; KpfTCStep
-    // 4,829; KpfTChange 1,728; KpfTShardRow is new. Second round: the day held as eight bytes (R1) is three bytes
-    // in each of KpfTShardPrice (2,700 from 2,697) and KpfTShardRow (2,098 from 2,095); the others as they were.)
-    // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    // (Docs 17.8f, S1's rate: KpfTShardEnd 1,891 from 1,858.)
-    assert_eq!(sizes, vec![("KpfTShardEnd", 1891), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 7_413), ("KpfTChange", 2023), ("KpfTShardRow", 2169)]);
+    let sizes: Vec<(&str, usize)> = ["KpfResAnswerWithdraw", "KpfResAnswerCall", "KpfResAnswerPrice", "KpfResCallClose", "KpfStmtState", "KpfResAnswerRow"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
+    // (Before, from the artifacts of 5281d25: KpfResAnswerWithdraw 3,234; KpfResAnswerCall 3,695; KpfResAnswerPrice 1,810; KpfResCallClose
+    // 4,829; KpfStmtState 1,728; KpfResAnswerRow is new. Second round: the day held as eight bytes (R1) is three bytes
+    // in each of KpfResAnswerPrice (2,700 from 2,697) and KpfResAnswerRow (2,098 from 2,095); the others as they were.)
+    // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
+    // (Docs 17.8f, S1's rate: KpfResAnswerWithdraw 1,891 from 1,858.)
+    assert_eq!(sizes, vec![("KpfResAnswerWithdraw", 1891), ("KpfResAnswerCall", 1963), ("KpfResAnswerPrice", 2367), ("KpfResCallClose", 7_413), ("KpfStmtState", 2023), ("KpfResAnswerRow", 2169)]);
     let scale = w.markets[0].p.scale;
     let two = w.reserve();
     // (Four markets' books are asked 100.34 KAS at the upper level since docs 17.8f's rate on the gross, 3.13 %, where
@@ -1294,32 +1294,32 @@ fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
         let (fc, fw, ff) = ([fund(xk(&w.c), 30)], [fund(xk(&w.w), 30)], [fund(xk(&w.f), 36)]);
         let s = &reserve.s;
         // A withdraw: stated; its end, a row and a price answered right.
-        let (b, st, d) = reserve_withdraw(&w.lib, reserve, &w.script("KpfTChange"), KAS1, prices, T0, w.payer(&w.c, &fc)).unwrap();
+        let (b, st, d) = reserve_withdraw(&w.lib, reserve, &w.script("KpfStmtState"), KAS1, prices, T0, w.payer(&w.c, &fc)).unwrap();
         let sg = signed(&format!("sizes, {what}: a withdrawal stated"), &b, &w.keys);
         let live = nth(&sg, 0, st, 6_510);
-        let (b, _) = reserve_end(&w.lib, &w.pointed(&live, 0), s, &d, &w.script("KpfTShardEnd"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+        let (b, _) = reserve_answer_withdraw(&w.lib, &w.pointed(&live, 0), s, &d, &w.script("KpfResAnswerWithdraw"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         let end = signed(&format!("sizes, {what}: a withdrawal's end answered"), &b, &w.keys);
-        let (b, _) = reserve_row(&w.lib, &w.pointed(&live, 1), s, &d, 1, &w.script("KpfTShardRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+        let (b, _) = reserve_answer_row(&w.lib, &w.pointed(&live, 1), s, &d, 1, &w.script("KpfResAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         let row = signed(&format!("sizes, {what}: a row answered"), &b, &w.keys);
         let p1 = 5 + s.traced(&d, false).unwrap().rows[0].at;
         let c = w.cited(0, P10);
-        let (b, _) = reserve_price(&w.lib, &w.pointed(&live, p1), s, SEED, &d, p1, &w.script("KpfTShardPrice"), Some((&w.script("KpfTCite"), &c)), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+        let (b, _) = reserve_answer_price(&w.lib, &w.pointed(&live, p1), s, SEED, &d, p1, &w.script("KpfResAnswerPrice"), Some((&w.script("KpfPriceCite"), &c)), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         let price = signed(&format!("sizes, {what}: a price answered"), &b, &w.keys);
         // A call, on the same books holding 5 KAS and having lost.
         let low = OLive { s: Reserve { held: 5 * KAS1, basis: s.basis + 300 * KAS1, ..*s }, value: (5 * KAS1 + RESERVE_CARRIER) as u64, ..reserve.clone() };
-        let (b, cst, cd) = reserve_call(&w.lib, &low, &w.script("KpfTChange"), prices, T0, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+        let (b, cst, cd) = reserve_call(&w.lib, &low, &w.script("KpfStmtState"), prices, T0, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
         let csg = signed(&format!("sizes, {what}: a call stated"), &b, &w.keys);
         let clive = nth(&csg, 0, cst, 6_510);
-        let (b, _) = call_end(&w.lib, &w.pointed(&clive, 0), &low.s, &cd, &w.script("KpfTCallEnd"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+        let (b, _) = answer_call(&w.lib, &w.pointed(&clive, 0), &low.s, &cd, &w.script("KpfResAnswerCall"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         let cend = signed(&format!("sizes, {what}: a call's end answered"), &b, &w.keys);
-        let ap = signed(&format!("sizes, {what}: a call applied"), &stated_settle(&w.lib, &clive, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+        let ap = signed(&format!("sizes, {what}: a call applied"), &stated_apply(&w.lib, &clive, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
         // A step of one leg and of six under the call's object.
         let (called, call) = called_objs(&low, prices, 6_600);
         let legs6: Vec<XLeg> = (0..6).map(|k| fleg(&w, k % 2, 1, if k % 2 == 0 { LONG } else { kpf_protocol::state::SHORT }, P10)).collect();
         let mut steps = vec![];
         for legs in [&legs6[..1], &legs6[..]] {
             let a = cov(&w, &called, &entered(legs, 0), 40 * KAS1);
-            let (b, _) = call_close(&w.lib, &a, &a.s, None, &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap();
+            let (b, _) = call_close(&w.lib, &a, &a.s, None, &call, &w.script("KpfResCallClose"), w.payer(&w.f, &ff)).unwrap();
             steps.push(signed(&format!("sizes, {what}: a step of {} legs", legs.len()), &b, &w.keys).mass.size);
         }
         out.push((what, s.traced(&d, false).unwrap().said().len(), sg.mass.size, csg.mass.size, end.mass.size, cend.mass.size, row.mass.size, price.mass.size, ap.mass.size, steps[0], steps[1]));
@@ -1328,7 +1328,7 @@ fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
 }
 
 /// B3, the order of events. A withdraw whose END is right and whose row 1 is wrong (the worth of the gross said a
-/// sompi less from row 1 on: the requirement of the end is the same or a sompi less). `KpfTPoint` remembers no
+/// sompi less from row 1 on: the requirement of the end is the same or a sompi less). `KpfStmtDisputePoint` remembers no
 /// point: the owner's other key disputes the end, it is answered right, the withdrawal stands again; the end is
 /// disputed AGAIN, and answered right again; each round costs the disputer its bond. What that buys:
 ///  - while the end is disputed, the wrong row is answered wrong all the same (`at == point || verdict == 0`), and
@@ -1374,7 +1374,7 @@ fn t5_b3_the_end_answered_right_again_and_again_shields_no_wrong_row() {
         // Not applied before it stood a dispute period.
         let ff = [fund(xk(&w.f), 36)];
         let early = OLive { daa: landed, ..live.clone() };
-        let b = stated_settle(&w.lib, &early, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap();
+        let b = stated_apply(&w.lib, &early, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap();
         assert!(accepted(&b, &w.keys), "(control) applied once it stood a dispute period");
         let mut at_once = b.clone();
         at_once.tx.inputs[0].sequence = 0;
@@ -1385,8 +1385,8 @@ fn t5_b3_the_end_answered_right_again_and_again_shields_no_wrong_row() {
     let last = OLive { daa: 7_200, ..live.clone() };
     let ff = [fund(xk(&w.f), 36)];
     let fw = [fund(xk(&w.w), 31)];
-    let b = stated_settle(&w.lib, &last, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap();
+    let b = stated_apply(&w.lib, &last, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap();
     assert!(accepted(&b, &w.keys) && b.tx.inputs[0].sequence == 0, "written at the last time to dispute, it is applied at once");
-    assert!(point_dispute(&w.lib, &last, &w.script("KpfTPoint"), xk(&w.w), 1, w.payer(&w.w, &fw)).is_err());
+    assert!(point_dispute(&w.lib, &last, &w.script("KpfStmtDisputePoint"), xk(&w.w), 1, w.payer(&w.w, &fw)).is_err());
     println!("T5 B3: {rounds} rounds of the end disputed and answered right: in each the wrong row is answered wrong under the dispute of the end, and after it; the last time to dispute stays 7,200");
 }

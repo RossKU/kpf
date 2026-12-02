@@ -26,18 +26,18 @@
 //!   are tied by one common normal withdraw (a Gaussian copula) at a correlation said: no second market was
 //!   logged. No day of news is in the log; a jump is put in by hand.
 //! - A step: the counterparty states it at the tick the user's side stands below the maintenance less the
-//!   tolerance (`KpfTStepLiq2` lines 277-280, 299); it lands as any transaction; nothing is added under it
-//!   (`KpfTAdd2` line 78 refuses a position under a statement); it is applied a dispute period and an
+//!   tolerance (`KpfBiAnswerClose` lines 277-280, 299); it lands as any transaction; nothing is added under it
+//!   (`KpfBiDeposit` line 78 refuses a position under a statement); it is applied a dispute period and an
 //!   acceptance later; the position ends, the user is paid its due less the fee, and is NOT entered again that
 //!   day. Nobody disputes; every statement is right. The counterparty takes no gain itself and holds no time
 //!   of its own (a counterparty that took a gain could not step for two lives: the user's best case, left out).
 //! - A take (ii, iii): stated where the user's due is a band above its target and its time is free; the bond is
-//!   twice the user's margin at the bond rate (`KpfTChange2` lines 215-222, the counterparty holding no less),
+//!   twice the user's margin at the bond rate (`KpfBiState` lines 215-222, the counterparty holding no less),
 //!   out of the reserve until it is applied; applied a dispute period and an acceptance after it lands; the
-//!   user's time is its landing and two lives (`KpfTChange2` line 228); the target is no less than the withdrawal's
-//!   floor (`KpfTStepEnd2` lines 233-254). The counterparty is taken to hold what the user gained.
+//!   user's time is its landing and two lives (`KpfBiState` line 228); the target is no less than the withdrawal's
+//!   floor (`KpfBiAnswerWithdraw` lines 233-254). The counterparty is taken to hold what the user gained.
 //! - An addition (ii, iii): sent where the due is below the trigger, of what brings it to the target, 0.2 KAS
-//!   at the least; held to the position cooldown (`KpfTAdd2` lines 99-104). The loop keeps one bond in the reserve
+//!   at the least; held to the position cooldown (`KpfBiDeposit` lines 99-104). The loop keeps one bond in the reserve
 //!   while any position has a gain to take.
 //! - The cure (iii): on paper only (the paper's section 3). Its target is the loop's.
 //! - "Solvent": the reserve, what is on its way, and every open position's margin and gain are together no less

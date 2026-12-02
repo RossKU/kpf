@@ -33,7 +33,7 @@ impl Rng {
     }
 }
 
-/// What holds of every reserve and its books made by `row_in` and `row_out`.
+/// What holds of every reserve and its books made by `put_row_option` and `remove_row_option`.
 fn held(s: &Reserve, b: &Ledger) {
     assert!(b.well_linked() && b.root() == s.root);
     let rows = b.in_order();

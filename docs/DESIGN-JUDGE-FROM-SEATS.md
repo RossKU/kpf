@@ -44,7 +44,7 @@ founder answered: "I want them to be THE SAME. Put conditions on it, optimise it
 | A free stake carries no covenant id: anyone writes one | `judge.rs` 410-417, 824 |
 | A commitment may be signed SINGLE|ANYONECANPAY, an opening needs ALL | `judge.rs` 500-510, 475-478 |
 | A verdict lives in the charge's own object and ends with its settlement: no script reads it | `KpfCharge.sil` 208-263; `DESIGN-BOND-BEHIND.md` review B2 |
-| The fee pool pays members by weight, every member or none | `KpfTPay.sil` 150-167 |
+| The fee pool pays members by weight, every member or none | `KpfFeePay.sil` 150-167 |
 | Testnet: a charge's bond 10 KAS, contested within 36,000 DAA; the judge's least stake 100 KAS, aged 7 days | `committee.rs` 228-231; `judge.rs` 124-126 |
 | "A quorum of seats cannot rule on itself" is why the judge is a stake apart | `DESIGN-COMMITTEE.md` 5a (359-361) |
 | The judge stands where honest aged stake of about 0.95 of every lie in a week stands ready; nobody pays it | `DESIGN-COMMITTEE-STAKE.md` S2, S4, "Decided" 5 |
@@ -267,8 +267,8 @@ committee's own minority knows the price at once, and nothing but plain stake ca
   its principal with that `since`, its winnings to its key (D2); `show` re-creates a stake unchanged for a claim.
 - **The charge** (`KpfCharge`, new generation): the author's window (C8): the opener's owner is `payKey` before
   `born + 6,000`; its judge template the variant.
-- **The pot** (`KpfJudgePot`, new, under R): `KpfTPay` sends it the share; `claim(i)`: member i's key, the stamped
-  stakes shown, member i's key read from an epoch table as `KpfTPay` reads one; pays rate times min(shown, one cap)
+- **The pot** (`KpfJudgePot`, new, under R): `KpfFeePay` sends it the share; `claim(i)`: member i's key, the stamped
+  stakes shown, member i's key read from an epoch table as `KpfFeePay` reads one; pays rate times min(shown, one cap)
   times the days since its last claim (15 times 8 bytes of state).
 - **Forfeit and exit**: as built, on the home alone. A pledge leaves by unbonding (seven days); a member's exit does not
   wait for its pledges.
@@ -371,8 +371,8 @@ together: the coin a lie would lock is the coin the same moment needs, and their
 | `KpfJStake` (new; a variant of `KpfStake`, 9,665) | J lineage, stamp and `since`, opening of seven, YES bar, winnings out, `show` | about 11,000 | the same |
 | `KpfJGate` (new) | entry to J; stamps from a committee's `pledge` | about 1,200 | the same |
 | `KpfJudgePot` (new, under the committee's id) | the share's claims by roll-call | about 1,600 | the same |
-| `KpfTPay` | the share to the pot | 2,075, about 100 more | the same |
-| `KpfEpochTable`, `KpfTNote`, `KpfTDay`, `KpfTCite` | none: weights are capped and do not move when a member judges | | |
+| `KpfFeePay` | the share to the pot | 2,075, about 100 more | the same |
+| `KpfEpochTable`, `KpfPriceWrite`, `KpfPriceWriteExpiry`, `KpfPriceCite` | none: weights are capped and do not move when a member judges | | |
 | `judge.rs`, the tool | the variant's model; `pledge`, `pot-claim`, the watch of every committee's charges, the showing of part 4 | | with the scripts; the showing now |
 
 ## Not established

@@ -458,7 +458,7 @@ pub fn target_fee(r: &MassReport, rate: u64, mode: FeeMode) -> u64 {
     }
 }
 
-/// Smallest compute budget whose payout limit covers `units` script units.
+/// Smallest compute budget that covers `units` script units.
 pub fn budget_for_units(units: u64) -> u16 {
     ComputeBudget::checked_covering_script_units(ScriptUnits(units)).map(|b| b.value()).unwrap_or(u16::MAX)
 }
@@ -510,7 +510,7 @@ pub struct Built {
     pub input_labels: Vec<String>,
     pub output_labels: Vec<String>,
     pub created: Vec<Created>,
-    /// The output that absorbs the fee (the funder's change, or the payout of a cancel or cooperative close).
+    /// The output that absorbs the fee (the funder's change, or the payout of a cancel or a close by both).
     pub change: Option<usize>,
     pub fee_rate: u64,
     pub fee_mode: FeeMode,

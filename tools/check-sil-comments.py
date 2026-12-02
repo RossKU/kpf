@@ -46,7 +46,7 @@ def base_text(ref, path):
 
 # Scripts that kept their name when one script became several (an entry each). What is left of such a script
 # is part of what it was: every code line of it is a code line of the base, in the same order.
-SPLIT = ("contracts/KpfTOffer.sil", "contracts/KpfTMeet.sil")
+SPLIT = ("contracts/KpfOfferPlace.sil", "contracts/KpfBidMatch.sil")
 
 
 def split_of(before, after, path):

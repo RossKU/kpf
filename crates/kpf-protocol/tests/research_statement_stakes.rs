@@ -52,18 +52,18 @@ const EPOCH_S: f64 = 300.0;
 const DAY_S: f64 = 86_400.0;
 
 // ---- The terms of the runs (docs/LIVE-27.md, LIVE-29.md; ARCHITECTURE-CLEARING.md 15.18).
-/// The bond rate of a position (`KpfTChange` 188-190: the pot at the rate): a bond of 3 on 30 KAS in live run 29.
+/// The bond rate of a position (`KpfStmtState` 188-190: the pot at the rate): a bond of 3 on 30 KAS in live run 29.
 const BOND_RATE: f64 = 0.10;
-/// The least bond of a reserve-backed position's statement (`CALL_BOND_MIN`, `KpfTChange` 109, 209-210).
+/// The least bond of a reserve-backed position's statement (`CALL_BOND_MIN`, `KpfStmtState` 109, 209-210).
 const BOND_MIN: f64 = 0.2;
 /// What a leaving's or a mark's bond holds for its note (`NOTE_BACK`, 15.21). Given back where a price point lapses
-/// (`KpfTPoint` 183-200), so it is never counted at stake here.
+/// (`KpfStmtDisputePoint` 183-200), so it is never counted at stake here.
 const NOTE_BACK: f64 = 5.0;
 const LATENESS_S: f64 = 10.0;
 /// The least dispute period the paper holds a reserve to (15.18: 60 s, 600 DAA).
 const PERIOD_S: f64 = 60.0;
 /// A user's next statement, with its time written when it states: its time and twice the longest a statement
-/// lives (`KpfTCEnd` 298; 14.2): 260 s at these periods.
+/// lives (`KpfBackedAnswerWithdrawClose` 298; 14.2): 260 s at these periods.
 const LIVES_S: f64 = 2.0 * (LATENESS_S + 2.0 * PERIOD_S);
 
 // ---- A watcher (15.18, live run 27).
@@ -76,7 +76,7 @@ const SEE_S: f64 = 6.0;
 const LAND_MIN_S: f64 = 4.0;
 const LAND_MAX_S: f64 = 10.0;
 
-// ---- The reserve's requirement at the runs' terms (`KpfTEnterS` 292-311): 5.5 % of the net worth (the maintenance
+// ---- The reserve's requirement at the runs' terms (`KpfBackedOpenLeg` 292-311): 5.5 % of the net worth (the maintenance
 // rate and the tolerance) and 3.13 % of the gross (the upper level of the rate on the gross, S1).
 const REQ_NET: f64 = 0.055;
 const REQ_GROSS: f64 = 0.0313;
@@ -121,7 +121,7 @@ impl Rng {
     }
 }
 
-/// The bond of a reserve-backed position's statement today: the pot at the rate, `BOND_MIN` at the least (`KpfTChange`
+/// The bond of a reserve-backed position's statement today: the pot at the rate, `BOND_MIN` at the least (`KpfStmtState`
 /// 190, 209-210), the note's part aside.
 fn bond_rule(pot: f64) -> f64 {
     (pot * BOND_RATE).max(BOND_MIN)
@@ -134,7 +134,7 @@ fn bond_design(pot: f64, take: f64) -> f64 {
 
 /// What a lie of `take` is worth to its maker where a dispute in time comes with probability `p`: it is paid
 /// where nobody disputes it, and it loses its bond where somebody does (a price point that lapses: half to the
-/// disputer, half to the copy, `KpfTPoint` 182-200; an end answered wrong loses it all, `KpfTCEnd` 123-133).
+/// disputer, half to the copy, `KpfStmtDisputePoint` 182-200; an end answered wrong loses it all, `KpfBackedAnswerWithdrawClose` 123-133).
 fn ev(p: f64, take: f64, bond: f64) -> f64 {
     (1.0 - p) * take - p * bond
 }
@@ -150,7 +150,7 @@ fn share_for(p: f64) -> f64 {
 }
 
 /// One watcher's chance to land a dispute within `window` seconds of a statement's landing (the time left is the
-/// period at the least: the last time to dispute is `t0 + lateness + period`, `KpfTPoint` 132-138).
+/// period at the least: the last time to dispute is `t0 + lateness + period`, `KpfStmtDisputePoint` 132-138).
 fn catch_one(window: f64, rng: &mut Rng, n: usize) -> f64 {
     let mut k = 0usize;
     for _ in 0..n {

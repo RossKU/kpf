@@ -1,4 +1,4 @@
-//! Review T20: an order as an object (`KpfTOffer`, docs 15.13), the fixes of T19's X9 and X10 (`KpfTDayLeg`), and
+//! Review T20: an order as an object (`KpfOfferPlace`, docs 15.13), the fixes of T19's X9 and X10 (`KpfBackedExpireLeg`), and
 //! what the command line reads of a position (step E). The reviewer's tests. A test of an open finding passes while
 //! the defect stands (its messages begin "YN is open:"). The helpers are `auditT19_options_call_day.rs`'s. Every
 //! transaction named "engine" is built, signed and run through `verify::verify`; what is of the model alone is
@@ -99,7 +99,7 @@ fn world() -> World {
 
 /// A reserve of no leg that holds 100 KAS, opened by `seed`, under the covenant id of the byte `id`.
 fn reserve_of(w: &World, seed: &[u8; 32], id: u8, n: u8) -> OLive<Reserve> {
-    let s = Reserve { t: w.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(seed, &w.markets[0].committee_id);
+    let s = Reserve { t: w.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(seed, &w.markets[0].committee_id);
     OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([id; 32])), op: op(n), daa: 6_100 }
 }
 fn seeded(w: &World) -> OLive<Reserve> {
@@ -109,7 +109,7 @@ fn live(base: &OLive<Reserve>, s: Reserve) -> OLive<Reserve> {
     OLive { s, value: (s.held + RESERVE_CARRIER) as u64, ..base.clone() }
 }
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
@@ -158,8 +158,8 @@ fn plain(key: &[u8; 32], value: i64) -> kaspa_consensus_core::tx::TransactionOut
 
 /// One transaction of two operations, each built alone as: inputs 0 an object, 1 its script, 2 a note, 3 a coin;
 /// outputs 0 the object, 1 the script. `first` keeps its places (its object at the input 0); `take`, an
-/// `offer_take`, has its position at the input 3, `KpfTOfferTake` at 4, the note at 5; the coin of `take` is the input 6
-/// and funds all. Outputs: 0 and 1 `first`'s, 2 the position, 3 a filler, 4 `KpfTOfferTake`, 5 the change, then `tail`.
+/// `offer_take`, has its position at the input 3, `KpfOfferTake` at 4, the note at 5; the coin of `take` is the input 6
+/// and funds all. Outputs: 0 and 1 `first`'s, 2 the position, 3 a filler, 4 `KpfOfferTake`, 5 the change, then `tail`.
 fn merged(w: &World, first: &OBuilt, first_is_take: bool, take: &OBuilt, tail: Vec<kaspa_consensus_core::tx::TransactionOutput>) -> OBuilt {
     let mut m = take.clone();
     m.tx.inputs = [&first.tx.inputs[..3], &take.tx.inputs[..4]].concat();
@@ -195,7 +195,7 @@ fn to_user(w: &World, sg: &OSigned) -> Vec<u64> {
     sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.w))).map(|o| o.value).collect()
 }
 
-/// Y1, closed in the second round (engine). First round: `KpfTOfferTake.take` paid the user "in the last output"
+/// Y1, closed in the second round (engine). First round: `KpfOfferTake.take` paid the user "in the last output"
 /// wherever its position stood, and one output of 7.2 KAS was the 5 KAS an IOU of another reserve paid
 /// the same key and the 7.2 KAS of an offer taken. Now `take` pays at `outputs - 1 - 4j` of its position at the
 /// input j: that one output is refused; with the position at the input 3, of twenty outputs the last is the note's
@@ -207,14 +207,14 @@ fn t20_y1_one_last_output_pays_the_price_of_a_taken_position_and_a_note_of_the_r
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let reserve = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &reserve, &[l1], 20 * KAS1);
-    let script = w.script("KpfTOffer");
-    let take_script = w.script("KpfTOfferTake");
+    let script = w.script("KpfOfferPlace");
+    let take_script = w.script("KpfOfferTake");
     let ff = [fund(xk(&w.f), 36)];
-    let (b, offered, offer) = position_offer(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let (b, offered, offer) = offer_place(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("Y1: a position offered", &b, &w.keys);
     let landed = a1.daa + 10;
     let (pos, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
-    let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
+    let coin = [KeyUtxo { daa: offered.cooldown as u64, ..fund(xk(&w.f), 38) }];
     let (take, mine) = offer_take(&w.lib, &pos, &note, &take_script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
     assert_eq!(to_user(&w, &signed("Y1: the position taken alone", &take, &w.keys)), vec![(7 * KAS1 + NOTE_MIN) as u64]);
     // Another reserve, under another id, owes the same key 5 KAS by an IOU, which anyone pays.
@@ -222,7 +222,7 @@ fn t20_y1_one_last_output_pays_the_price_of_a_taken_position_and_a_note_of_the_r
     let other = OLive { s: Reserve { owed: 5 * KAS1, ..other.s }, ..other };
     let r = Rest { sid: other.s.sid, key: xk(&w.w), amount: 5 * KAS1 };
     let rnote = OLive { s: r, value: r.value() as u64, id: other.id, op: op(14), daa: 6_100 };
-    let (rest, next, _) = rest_apply(&w.lib, &other, &rnote, &w.script("KpfTRest"), w.payer(&w.f, &ff)).unwrap();
+    let (rest, next, _) = pay_iou(&w.lib, &other, &rnote, &w.script("KpfResPayIou"), w.payer(&w.f, &ff)).unwrap();
     assert_eq!(to_user(&w, &signed("Y1: the IOU paid alone", &rest, &w.keys)), vec![5 * KAS1 as u64]);
     // The first round's transaction: eight outputs, the last the one payment. Refused.
     let one = merged(&w, &rest, false, &take, tail_of(&w, 8, &[(7, 7 * KAS1 + NOTE_MIN)]));
@@ -249,8 +249,8 @@ fn t20_y1_one_last_output_pays_the_price_of_a_taken_position_and_a_note_of_the_r
 #[test]
 fn t20_y1_two_withdrawals_in_one_transaction_pay_at_two_places() {
     let w = world_of(2);
-    let copies: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfTOffer").cloned().collect();
-    let take_copies: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfTOfferTake").cloned().collect();
+    let copies: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfOfferPlace").cloned().collect();
+    let take_copies: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfOfferTake").cloned().collect();
     assert_eq!(copies.len(), 2);
     assert_eq!(take_copies.len(), 2);
     let l1 = fleg(&w, 0, 10, LONG, P10);
@@ -260,10 +260,10 @@ fn t20_y1_two_withdrawals_in_one_transaction_pay_at_two_places() {
         let reserve = live(sh, sh.s.booked(&l1).unwrap());
         let a = OLive { op: op(80 + i as u8), ..cov(&w, &reserve, &[l1], 20 * KAS1) };
         let ff = [fund(xk(&w.f), 36 + i as u8)];
-        let (b, offered, offer) = position_offer(&w.lib, &a, &copies[i], price * KAS1, w.payer(&w.f, &ff)).unwrap();
+        let (b, offered, offer) = offer_place(&w.lib, &a, &copies[i], price * KAS1, w.payer(&w.f, &ff)).unwrap();
         let sg = signed("Y1: a position offered", &b, &w.keys);
         let (pos, note) = (nth(&sg, 0, offered.clone(), a.daa + 10), nth(&sg, 2, offer, a.daa + 10));
-        let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 40 + i as u8) }];
+        let coin = [KeyUtxo { daa: offered.cooldown as u64, ..fund(xk(&w.f), 40 + i as u8) }];
         let (take, _) = offer_take(&w.lib, &pos, &note, &take_copies[i], xk(&w.f), w.payer(&w.f, &coin)).unwrap();
         signed("Y1: taken alone", &take, &w.keys);
         takes.push(take);
@@ -291,9 +291,9 @@ fn spread(w: &World, base: &OLive<Reserve>, legs: &[(i64, i64)], held: i64, call
     }
     let made: Vec<XLeg> = legs.iter().map(|(way, strike)| opt(w, *way, 10, *strike)).collect();
     for l in &made {
-        (s, b) = Reserve { held: 100_000 * KAS1, expiry: 0, ..s }.entered_d(&b, l, 6_000).unwrap();
+        (s, b) = Reserve { held: 100_000 * KAS1, cooldown: 0, ..s }.entered_d(&b, l, 6_000).unwrap();
     }
-    let (s, b, _) = Reserve { held, expiry: 0, called, ..s }.day_in(&b, h.key.market, DAY, Some(P10 / 10 * 15)).unwrap();
+    let (s, b, _) = Reserve { held, cooldown: 0, called, ..s }.day_in(&b, h.key.market, DAY, Some(P10 / 10 * 15)).unwrap();
     (s, b, made)
 }
 
@@ -308,7 +308,7 @@ fn ends(w: &World, base: &OLive<Reserve>, s0: &Reserve, b0: &Ledger, legs: &[XLe
         let k = a.legs.iter().position(|l| *l == legs[*i]).expect("the leg is in the position");
         let live_a = OLive { s: a.clone(), value: a.a_margin as u64, id: base.id, op: op(80 + n as u8), daa: landed };
         let (s2, b2, a2, _, c) = if engine {
-            let (t, s2, b2, a2, d, c) = day_end(&w.lib, &live(base, s), &b, &live_a, k, &w.script("KpfTDayLeg"), w.payer(&w.f, &f)).unwrap();
+            let (t, s2, b2, a2, d, c) = expire_leg(&w.lib, &live(base, s), &b, &live_a, k, &w.script("KpfBackedExpireLeg"), w.payer(&w.f, &f)).unwrap();
             signed("an ended leg leaves", &t, &w.keys);
             (s2, b2, a2, d, c)
         } else {
@@ -334,16 +334,16 @@ fn t20_y2_a_position_that_holds_a_credit_and_a_leg_of_a_day_after_a_calls_time_i
     let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (4, p9)], 20 * KAS1, 0);
     let reserve = live(&base, s5);
     let f = [fund(xk(&w.f), 36)];
-    let script = w.script("KpfTDayLeg");
+    let script = w.script("KpfBackedExpireLeg");
     let pos = OLive { daa: 6_450, ..cov(&w, &reserve, &legs, 26 * KAS1) };
-    assert!(day_end(&w.lib, &reserve, &b5, &pos, 0, &script, w.payer(&w.f, &f)).is_err(), "the model: the leg that gained waits");
+    assert!(expire_leg(&w.lib, &reserve, &b5, &pos, 0, &script, w.payer(&w.f, &f)).is_err(), "the model: the leg that gained waits");
     // (The reserve's books and the position's legs after, from the same end by a reserve that holds the gain.)
     let (n_r, _, a_r, _, _) = Reserve { held: 100 * KAS1, ..s5 }.day_end(&b5, &pos.s, 0, pos.value as i64, pos.daa as i64).unwrap();
     let next = Reserve { held: 0, owed: s5.owed + 15 * KAS1, ..n_r };
-    let credit = day_end_as(&w.lib, &reserve, &b5, &pos, 0, next, &Position { a_margin: 46 * KAS1, b_margin: -15 * KAS1, ..a_r.clone() }, 20 * KAS1, None, &script, w.payer(&w.f, &f));
+    let credit = expire_leg_as(&w.lib, &reserve, &b5, &pos, 0, next, &Position { a_margin: 46 * KAS1, b_margin: -15 * KAS1, ..a_r.clone() }, 20 * KAS1, None, &script, w.payer(&w.f, &f));
     assert!(credit.is_err() || !accepted(&credit.unwrap(), &w.keys), "Y2 is closed: a credit in a position of a reserve that is not called is refused");
     let note = kpf_protocol::reserve::Claim { sid: s5.sid, key: xk(&w.w), amount1: 15 * KAS1, paid1: 0, amount2: 0, paid2: 0 };
-    let noted = day_end_as(&w.lib, &reserve, &b5, &pos, 0, next, &Position { a_margin: 46 * KAS1, b_margin: 0, ..a_r.clone() }, 20 * KAS1, Some(note), &script, w.payer(&w.f, &f));
+    let noted = expire_leg_as(&w.lib, &reserve, &b5, &pos, 0, next, &Position { a_margin: 46 * KAS1, b_margin: 0, ..a_r.clone() }, 20 * KAS1, Some(note), &script, w.payer(&w.f, &f));
     assert!(noted.is_err() || !accepted(&noted.unwrap(), &w.keys), "Y9 is closed: the IOU while another ended option leg is left is refused");
 }
 
@@ -490,11 +490,11 @@ fn t20_y6_the_note_of_a_position_that_changed_takes_another_position_of_the_same
     let reserve = live(&base, base.s.booked(&l1).unwrap().booked(&l1).unwrap());
     let first = cov(&w, &reserve, &[l1], 20 * KAS1);
     let second = OLive { op: op(82), ..first.clone() };
-    let script = w.script("KpfTOffer");
-    let take_script = w.script("KpfTOfferTake");
+    let script = w.script("KpfOfferPlace");
+    let take_script = w.script("KpfOfferTake");
     let offer = |a: &OLive<Position>, price: i64, n: u8| {
         let ff = [fund(xk(&w.f), n)];
-        let (b, offered, note) = position_offer(&w.lib, a, &script, price * KAS1, w.payer(&w.f, &ff)).unwrap();
+        let (b, offered, note) = offer_place(&w.lib, a, &script, price * KAS1, w.payer(&w.f, &ff)).unwrap();
         let sg = signed("Y6: a position offered", &b, &w.keys);
         (nth(&sg, 0, offered, a.daa + 10), nth(&sg, 2, note, a.daa + 10))
     };
@@ -502,9 +502,9 @@ fn t20_y6_the_note_of_a_position_that_changed_takes_another_position_of_the_same
     let (second1, note9) = offer(&second, 9, 37);
     assert!(first1.op != second1.op && first1.s.hash() == second1.s.hash() && note7.s.hash() != note9.s.hash());
     // The first is offered again, for 10: the note of 7 is not of the first position any more.
-    let again = OLive { daa: first1.s.expiry as u64, ..first1.clone() };
+    let again = OLive { daa: first1.s.cooldown as u64, ..first1.clone() };
     let (first2, _) = offer(&again, 10, 39);
-    let coin = [KeyUtxo { daa: second1.s.expiry as u64, ..fund(xk(&w.f), 38) }];
+    let coin = [KeyUtxo { daa: second1.s.cooldown as u64, ..fund(xk(&w.f), 38) }];
     assert!(offer_take(&w.lib, &first2, &note7, &take_script, xk(&w.f), w.payer(&w.f, &coin)).is_err(), "the note of 7 is not of the first position as it is");
     // It takes the second, which its user offered for 9.
     let (b, _) = offer_take(&w.lib, &second1, &note7, &take_script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
@@ -513,7 +513,7 @@ fn t20_y6_the_note_of_a_position_that_changed_takes_another_position_of_the_same
     assert_eq!(to_user, vec![(7 * KAS1 + NOTE_MIN) as u64], "Y6 is open: the position offered for 9 KAS is taken for 7 by the note of another position, which its user had left by offering that one again");
 }
 
-/// Y13, open, medium (the model; the refusals are `KpfTDayLeg`'s as in `t20_held_two_legs_...`). Y9's wait is not
+/// Y13, open, medium (the model; the refusals are `KpfBackedExpireLeg`'s as in `t20_held_two_legs_...`). Y9's wait is not
 /// always ended by a call. Two calls held by one position, both ended and both gained (35 and 15 KAS); the reserve
 /// is not called and holds 10. Neither leg leaves. Beside them the reserve's books have a long of another position
 /// that lost (twenty units from 10, the price at 6): by the rows the reserve is above its level and **no call is
@@ -535,7 +535,7 @@ fn t20_y13_two_legs_that_gained_wait_on_a_reserve_that_is_short_of_coins_and_due
     let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (3, p13)], 10 * KAS1, 0);
     let m = &w.markets[0];
     let long = kpf_protocol::backed::leg_entered(&XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: 20 * m.p.scale, dir: LONG, entry: P10 }, 6_000);
-    let s6 = Reserve { held: 10 * KAS1, ..Reserve { held: 100_000 * KAS1, expiry: 0, ..s5 }.entered(&long, 0, 6_000).unwrap() };
+    let s6 = Reserve { held: 10 * KAS1, ..Reserve { held: 100_000 * KAS1, cooldown: 0, ..s5 }.entered(&long, 0, 6_000).unwrap() };
     let pos = cov(&w, &live(&base, s6), &legs, 26 * KAS1).s;
     let late = pos.t.late_daa;
     for k in [0, 1] {
@@ -558,7 +558,7 @@ fn t20_y13_two_legs_that_gained_wait_on_a_reserve_that_is_short_of_coins_and_due
 }
 
 /// Docs 15.21, engine. An offer's note may hold more than a note's least: it is its user's own, and whoever takes
-/// the position pays it back with the price. A note of 5 KAS is written by `KpfTOffer.offer` and the taking pays
+/// the position pays it back with the price. A note of 5 KAS is written by `KpfOfferPlace.place` and the taking pays
 /// the price and those 5 KAS; one of less than the least is written by no builder.
 #[test]
 fn docs_15_21_an_offers_note_holds_what_its_user_puts_there_and_the_taker_pays_it_back() {
@@ -567,18 +567,18 @@ fn docs_15_21_an_offers_note_holds_what_its_user_puts_there_and_the_taker_pays_i
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let reserve = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &reserve, &[l1], 20 * KAS1);
-    let script = w.script("KpfTOffer");
-    let take_script = w.script("KpfTOfferTake");
+    let script = w.script("KpfOfferPlace");
+    let take_script = w.script("KpfOfferTake");
     let ff = [fund(xk(&w.f), 36)];
-    let (b, offered, offer) = position_offer_holding(&w.lib, &a1, &script, 7 * KAS1, 5 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let (b, offered, offer) = offer_place_holding(&w.lib, &a1, &script, 7 * KAS1, 5 * KAS1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("a position offered, its note holding 5 KAS", &b, &w.keys);
     assert_eq!(sg.tx.outputs[2].value, 5 * KAS1 as u64);
     let landed = a1.daa + 10;
     let (pos, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
-    let coin = [KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), 38) }];
+    let coin = [KeyUtxo { daa: offered.cooldown as u64, ..fund(xk(&w.f), 38) }];
     let (take, _) = offer_take(&w.lib, &pos, &note, &take_script, xk(&w.f), w.payer(&w.f, &coin)).unwrap();
     assert_eq!(to_user(&w, &signed("the position taken: the price and what the note held", &take, &w.keys)), vec![(7 * KAS1 + 5 * KAS1) as u64]);
-    assert!(position_offer_holding(&w.lib, &a1, &script, 7 * KAS1, NOTE_MIN - 1, w.payer(&w.f, &ff)).is_err());
+    assert!(offer_place_holding(&w.lib, &a1, &script, 7 * KAS1, NOTE_MIN - 1, w.payer(&w.f, &ff)).is_err());
 }
 
 /// Live run 29. A taking paid from several coins carries fillers (the payer's own plain outputs, written so that
@@ -592,14 +592,14 @@ fn live29_the_fillers_and_the_change_share_what_is_left_in_equal_parts() {
     let l1 = fleg(&w, 0, 10, LONG, P10);
     let reserve = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &reserve, &[l1], 20 * KAS1);
-    let script = w.script("KpfTOffer");
-    let take_script = w.script("KpfTOfferTake");
+    let script = w.script("KpfOfferPlace");
+    let take_script = w.script("KpfOfferTake");
     let ff = [fund(xk(&w.f), 36)];
-    let (b, offered, offer) = position_offer(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
+    let (b, offered, offer) = offer_place(&w.lib, &a1, &script, 7 * KAS1, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("a position offered", &b, &w.keys);
     let landed = a1.daa + 10;
     let (pos, note) = (nth(&sg, 0, offered.clone(), landed), nth(&sg, 2, offer, landed));
-    let coins: Vec<KeyUtxo> = (38..42).map(|n| KeyUtxo { daa: offered.expiry as u64, ..fund(xk(&w.f), n) }).collect();
+    let coins: Vec<KeyUtxo> = (38..42).map(|n| KeyUtxo { daa: offered.cooldown as u64, ..fund(xk(&w.f), n) }).collect();
     let (take, _) = offer_take(&w.lib, &pos, &note, &take_script, xk(&w.f), w.payer(&w.f, &coins)).unwrap();
     let fill: Vec<u64> = (0..take.tx.outputs.len()).filter(|k| take.output_labels[*k] == "filler").map(|k| take.tx.outputs[k].value).collect();
     let change = take.tx.outputs[take.change.unwrap()].value;

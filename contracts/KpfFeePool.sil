@@ -3,13 +3,13 @@ pragma silverscript ^0.1.0;
 // KpfFeePool is where a library's oracle fees gather. It is an object under the
 // library's own id. A library's genesis writes one, and no script writes
 // another: under the id a script writes a note of its own form, or more copies
-// of a script. It is KpfSlot with the id it carries in place of the library's.
-// An object of a library cannot be written at the library's genesis, because
-// its script would hold the id that the genesis makes.
+// of a script. It is KpfObject with the id it carries in place of the
+// library's. An object of a library cannot be written at the library's genesis,
+// because its script would hold the id that the genesis makes.
 //
 // Carries: the hash of its state (stateHash), blake2b(push8(8) + push(committee
 // id) + push8(floor)). It names who the oracle fees are for and what a copy
-// keeps when it is swept. KpfTSweep and KpfTPay hold it to that.
+// keeps when it is swept. KpfFeeSweep and KpfFeePay hold it to that.
 //
 // Entries:
 //   go(l, k)

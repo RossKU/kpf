@@ -33,19 +33,19 @@ fn world_b(h: &mut H, tag: &str) -> W {
     let (bd, _) = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "4"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
-    let reserve0 = h.obj(&d, "shard", 33_100);
+    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
+    let reserve0 = h.obj(&d, "reserve", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
-    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
-    let position0 = h.obj(&d, "covered account", 33_110);
+    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
+    let position0 = h.obj(&d, "reserve-backed position", 33_110);
     let fund = h.p(&format!("funding-{tag}-entry.json"));
     std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_e100u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
     let outd = h.p("out-entry");
-    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
+    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfBackedOpenLeg"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
-    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfTChangeSettle"), "--daa", "33300"]);
-    let position1 = h.obj(&d, "covered account", 33_310);
+    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "reserve", 33_160));
+    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfStmtApply"), "--daa", "33300"]);
+    let position1 = h.obj(&d, "reserve-backed position", 33_310);
     W { market, lib_dir, genesis, registry, anchors, me, exec, watch, reserve1, position1 }
 }
 
@@ -57,7 +57,7 @@ fn coin_file(h: &H, name: &str, daa: u64) -> String {
 
 /// B2 (open, low): `chain_apply` now holds each state of a payload to an output of the transaction "with its least"
 /// (`obj.least_value()`), and `trade_of` reads the trade of the states that survive. A bid's least is 0.4 KAS; the
-/// script lets a fill leave it with 0.2 KAS (`pay <= held - NOTE_MIN`), and `bid_fill` writes the bid again with
+/// script lets a fill leave it with 0.2 KAS (`pay <= held - NOTE_MIN`), and `bid_hit` writes the bid again with
 /// what is left. A fill that leaves the bid under 0.4 KAS (the last coins of a bid that is emptied, the usual end of
 /// a bid with a price in mind) is written as a trade by no indexer: the bid again is not "made", and `trade_of`
 /// needs it (`left`). Here two bids of ten units at 12 for one position of ten: one holds 100 KAS (the control: the
@@ -66,7 +66,7 @@ fn coin_file(h: &H, name: &str, daa: u64) -> String {
 fn t22b_b2_the_fill_that_empties_a_bid_under_its_least_is_no_trade() {
     let mut h = H::new("t22b2");
     let w = world_b(&mut h, "b2");
-    let (bs, fs) = (h.obj(&w.lib_dir, "script-KpfTBidOpen", 33_050), h.obj(&w.lib_dir, "script-KpfTBidFill", 33_050));
+    let (bs, fs) = (h.obj(&w.lib_dir, "script-KpfBidPlace", 33_050), h.obj(&w.lib_dir, "script-KpfBidHit", 33_050));
     let read_fill = |h: &mut H, coins: &str, anchor: &str, tag: &str| -> String {
         let (d, _) = h.build(&w.exec, &["bid", "place", "--reserve", &w.reserve1, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "10", "--coins", coins, "--coins-a-unit", "3", "--anchor", anchor, "--registry", &w.registry, "--script", &bs]);
         let bid = h.obj(&d, "bid", 40_000);
@@ -88,11 +88,11 @@ fn t22b_b2_the_fill_that_empties_a_bid_under_its_least_is_no_trade() {
 fn t22b_b2b_a_part_of_an_offer_taken_is_a_trade() {
     let mut h = H::new("t22b2b");
     let w = world_b(&mut h, "b2b");
-    let (os, ps) = (h.obj(&w.lib_dir, "script-KpfTOffer", 33_050), h.obj(&w.lib_dir, "script-KpfTOfferPart", 33_050));
+    let (os, ps) = (h.obj(&w.lib_dir, "script-KpfOfferPlace", 33_050), h.obj(&w.lib_dir, "script-KpfOfferTakePart", 33_050));
     let outd = h.p("out-offer");
     h.ok(&["offer", "place", "--position", &w.position1, "--price", "7", "--script", &os, "--funder", &w.me, "--funding", &coin_file(&h, "offer", 50_000), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
     let outd = h.p("out-part");
     h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &ps, "--funder", &w.watch, "--funding", &coin_file(&h, "part", 60_000), "--out-dir", &outd]);
     let seen = h.p("seen");
@@ -118,7 +118,7 @@ fn t22b_b1_the_loop_disputes_a_statement_that_stood_again_and_its_own_liquidatio
     let mut h = H::new("t22b1");
     let w = world_b(&mut h, "b1");
     let script = |h: &H, name: &str| h.obj(&w.lib_dir, &format!("script-{name}"), 33_050);
-    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTPoint", "KpfTCRow"] {
+    for name in ["KpfStmtApply", "KpfStmtVoid", "KpfStmtState", "KpfStmtDisputePoint", "KpfBackedAnswerRow"] {
         script(&h, name);
     }
     // (Step 1: who sends a round. A step is stated by the position's user or its reserve's holder alone: the loop that
@@ -136,10 +136,10 @@ fn t22b_b1_the_loop_disputes_a_statement_that_stood_again_and_its_own_liquidatio
     };
     // 1. A leaving stated at 12 (the committee's price of its time, say: the statement is right), disputed at its
     // first row and answered right: it stands again, landed at 41,030, its last time to dispute 41,700.
-    let (ld, _) = h.build(&w.me, &["leg", "close", "--position", &w.position1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
+    let (ld, _) = h.build(&w.me, &["leg", "close", "--position", &w.position1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfStmtState")]);
     let wrong = h.obj(&ld, "statement", 41_010);
-    let (d, _) = h.build(&w.watch, &["statement", "dispute", "--statement", &wrong, "--point", "1", "--script", &script(&h, "KpfTPoint")]);
-    let (d, out) = h.build(&w.me, &["statement", "answer", "--statement", &h.obj(&d, "disputed statement", 41_020), "--script", &script(&h, "KpfTCRow")]);
+    let (d, _) = h.build(&w.watch, &["statement", "dispute", "--statement", &wrong, "--point", "1", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let (d, out) = h.build(&w.me, &["statement", "answer", "--statement", &h.obj(&d, "disputed statement", 41_020), "--script", &script(&h, "KpfBackedAnswerRow")]);
     assert!(out.contains("is RIGHT"), "{out}");
     let again = h.obj(&d, "statement", 41_030);
     let (out, _) = round(&mut h, &[&again, &w.reserve1], "apply,dispute", "41040", "10", &w.watch);
@@ -164,10 +164,10 @@ fn t22b_b3_the_watch_is_off_where_the_price_is_gone_or_the_market_is_not_said() 
     let mut h = H::new("t22b3");
     let w = world_b(&mut h, "b3");
     let script = |h: &H, name: &str| h.obj(&w.lib_dir, &format!("script-{name}"), 33_050);
-    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTPoint"] {
+    for name in ["KpfStmtApply", "KpfStmtVoid", "KpfStmtState", "KpfStmtDisputePoint"] {
         script(&h, name);
     }
-    let (ld, _) = h.build(&w.me, &["leg", "close", "--position", &w.position1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
+    let (ld, _) = h.build(&w.me, &["leg", "close", "--position", &w.position1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfStmtState")]);
     let wrong = h.obj(&ld, "statement", 41_010);
     let folder_of = |h: &mut H| -> String {
         h.n += 1;

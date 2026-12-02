@@ -98,7 +98,7 @@ impl World {
     }
     /// A reserve of 100 KAS with no leg and no dated row, whose id is what an entry holds it to.
     fn bare(&self) -> OLive<Reserve> {
-        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
+        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
         OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -106,7 +106,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -118,7 +118,7 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok(), "the point {point} is disputed");
         nth(&s, 0, q, 6_520)
@@ -214,7 +214,7 @@ fn oleg(w: &World, i: usize, way: i64, units: i64, strike: i64, entry: i64, day:
     XLeg { dir: way, committee: leg_more(6_000, day, strike, premium), ..fleg(w, i, units, LONG, entry) }
 }
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
@@ -223,7 +223,7 @@ fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
 fn key_of(w: &World, calls: bool, strike: i64, day: i64) -> Key {
     Key { market: w.head(0).key.market, day, of: if calls { OF_CALLS } else { OF_PUTS }, strike }
 }
-/// The series `k` listed in the books of the reserve (by the model: `KpfTRowIn` is review T17's).
+/// The series `k` listed in the books of the reserve (by the model: `KpfResPutRowOption` is review T17's).
 fn listed(w: &World, s: Reserve, b: &Ledger, k: Key) -> (Reserve, Ledger) {
     let h = w.head(0);
     let free: Vec<usize> = (0..64).filter(|i| b.leaves[*i].is_none()).collect();
@@ -249,14 +249,14 @@ fn gate_of(s: &Reserve, row: &Row, e: i64) -> i64 {
     let (_, wg, asked) = s.dated_adds(row, e, false).expect("the row's sums");
     asked + rate_up(wg, kpf_protocol::reserve::gross_rate_up(&s.t))
 }
-/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfTEnterSD` would
+/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfBackedOpenLegOption` would
 /// write were the gate not there.
 fn as_if_entered(s: &Reserve, ledger: &Ledger, l: &XLeg, t0: i64) -> (Reserve, Ledger) {
     let (head, units, basis) = Reserve::book_of_option(l).expect("an option leg");
     let nb = ledger.moved(&head.key, units, l.size, basis).expect("the row takes the leg");
-    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, expiry: t0 + s.t.late_daa + 2 * s.dispute_daa, ..*s }, nb)
+    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, cooldown: t0 + s.t.late_daa + 2 * s.dispute_period, ..*s }, nb)
 }
-/// The entry `b` (built by `c_enter_state_d_as` of the statement `st`) saying the leg `leg` in place of its own:
+/// The entry `b` (built by `open_leg_option_state_as` of the statement `st`) saying the leg `leg` in place of its own:
 /// what is said, the hash of what is said, and the marked position the statement stands on, all with that leg. So
 /// a refusal is of the leg, and of nothing the test left out.
 fn restated(w: &World, b: &OBuilt, st: &Statement, said: &CEnterSaid, marked: &Marked, leg: &XLeg) -> OBuilt {
@@ -274,10 +274,10 @@ fn restated(w: &World, b: &OBuilt, st: &Statement, said: &CEnterSaid, marked: &M
 }
 
 // ================================================================================================================
-// U1: KpfTLeftVoid spends every note that has an option leg.
+// U1: KpfResVoidLeft spends every note that has an option leg.
 
-/// A call held enters by `KpfTEnterSD` (at the engine). Its note asks its reserve 3 KAS (the leg gained): the rule
-/// (`left_d`) pays its user and takes the leg out of its row. `KpfTLeftVoid` spends the same note, by anyone: the
+/// A call held enters by `KpfBackedOpenLegOption` (at the engine). Its note asks its reserve 3 KAS (the leg gained): the rule
+/// (`left_d`) pays its user and takes the leg out of its row. `KpfResVoidLeft` spends the same note, by anyone: the
 /// reserve goes on as it is, the leg in its row, and nothing is paid. The same of the note that the leg did not enter,
 /// and of a note of a futures leg and an option leg (the futures leg stays in its row too).
 #[test]
@@ -291,10 +291,10 @@ fn t18_u1_a_note_with_an_option_leg_is_spent_by_anyone_and_its_legs_stay_in_the_
     let reserve = live(&base, s1);
     let f = [fund(xk(&w.w), 33)];
     let ff = [fund(xk(&w.f), 36)];
-    let (enter, void, left_d, all_d) = (w.script("KpfTEnterSD"), w.script("KpfTLeftVoid"), w.script("KpfTLeftD"), w.script("KpfTLeftAllD"));
+    let (enter, void, left_d, all_d) = (w.script("KpfBackedOpenLegOption"), w.script("KpfResVoidLeft"), w.script("KpfResApplyLeftOption"), w.script("KpfResApplyLeftManyOption"));
     let pos = cov(&w, &reserve, &[], 20 * KAS1);
     let held = oleg(&w, 0, 3, 10, P10 / 10 * 11, P10, DAY, KAS1 / 2);
-    let (b, _, _, marked, _, next, b2) = c_enter_state_d(&w.lib, &pos, &reserve, &b1, &enter, SEED, committee, held, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, _, _, marked, _, next, b2) = open_leg_option_state(&w.lib, &pos, &reserve, &b1, &enter, SEED, committee, held, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
     signed("a held call enters", &b, &w.keys);
     let with = live(&base, next);
     let leg = leg_entered(&held, T0);
@@ -303,46 +303,46 @@ fn t18_u1_a_note_with_an_option_leg_is_spent_by_anyone_and_its_legs_stay_in_the_
     // The note that the leg left, asking 3 KAS for its user.
     let n = Left { sid: next.sid, legs: vec![leg], key: xk(&w.w), asked: 3 * KAS1 };
     let note = left_note(&with, &n, 1);
-    let (ok, after, ledger, _) = left_apply_d(&w.lib, &with, &b2, &note, &left_d, w.payer(&w.f, &ff)).unwrap();
+    let (ok, after, ledger, _) = apply_left_option(&w.lib, &with, &b2, &note, &left_d, w.payer(&w.f, &ff)).unwrap();
     let paid = signed("the rule: the note applied", &ok, &w.keys);
     assert!(pays(&paid, &xk(&w.w), 3 * KAS1) && ledger.row(&k11).unwrap().gross == 0 && after.held == next.held - 3 * KAS1, "the rule pays the user 3 KAS and takes the leg out");
     assert_eq!(with.s.gone_at(&n), None, "U1 (closed), the model: an option leg is a leg of the dated rows, and `gone_at` names none");
-    let v = left_void(&w.lib, &with, &note, 0, &void, w.payer(&w.f, &ff)).unwrap();
-    assert!(!accepted(&v, &w.keys), "U1 (closed): the note of an option leg is spent by KpfTLeftVoid");
+    let v = void_left(&w.lib, &with, &note, 0, &void, w.payer(&w.f, &ff)).unwrap();
+    assert!(!accepted(&v, &w.keys), "U1 (closed): the note of an option leg is spent by KpfResVoidLeft");
     // (And with the reserve written as holding what it held, or as the rule would write it: by neither.)
     for wrong in [with.s, after] {
         let mut t = v.clone();
         t.tx.outputs[0].script_public_key = hash_spk(&w.lib, &wrong.hash());
-        assert!(!accepted(&t, &w.keys), "U1 (closed): the note of an option leg is spent by KpfTLeftVoid, whatever reserve is written");
+        assert!(!accepted(&t, &w.keys), "U1 (closed): the note of an option leg is spent by KpfResVoidLeft, whatever reserve is written");
     }
 
-    // The note that the leg did not enter (its entry ended, undone by KpfTEnterOff).
+    // The note that the leg did not enter (its entry ended, undone by KpfBackedCancelLeg).
     let m = OLive { s: marked.clone(), value: marked.0.a_margin as u64, id: pos.id, op: op(90), daa: 6_700 };
-    let (bo, _, un) = enter_off(&w.lib, &m, &w.script("KpfTEnterOff"), w.payer(&w.f, &ff)).unwrap();
+    let (bo, _, un) = cancel_leg(&w.lib, &m, &w.script("KpfBackedCancelLeg"), w.payer(&w.f, &ff)).unwrap();
     let so = signed("the entry undone", &bo, &w.keys);
     let unote = nth(&so, 2, un, 6_710);
-    assert!(unentered_apply_d(&w.lib, &with, &b2, &unote, &left_d, w.payer(&w.f, &ff)).is_ok_and(|(x, _, _)| accepted(&x, &w.keys)), "the rule: the leg is taken out");
-    let v = unentered_void(&w.lib, &with, &unote, &void, w.payer(&w.f, &ff)).unwrap();
-    assert!(!accepted(&v, &w.keys), "U1 (closed): the note that an option did not enter is spent by KpfTLeftVoid");
+    assert!(apply_unentered_option(&w.lib, &with, &b2, &unote, &left_d, w.payer(&w.f, &ff)).is_ok_and(|(x, _, _)| accepted(&x, &w.keys)), "the rule: the leg is taken out");
+    let v = void_unentered(&w.lib, &with, &unote, &void, w.payer(&w.f, &ff)).unwrap();
+    assert!(!accepted(&v, &w.keys), "U1 (closed): the note that an option did not enter is spent by KpfResVoidLeft");
 
     // A note of a long and the call (a position taken whole), asking 7 KAS: voided by naming the option leg.
     let long = leg_entered(&fleg(&w, 0, 10, LONG, P10), T0);
-    let sf = Reserve { expiry: 0, ..next }.entered(&long, 0, T0).unwrap();
+    let sf = Reserve { cooldown: 0, ..next }.entered(&long, 0, T0).unwrap();
     let both_in = live(&base, sf);
     let n2 = Left { sid: sf.sid, legs: vec![long, leg], key: xk(&w.w), asked: 7 * KAS1 };
     let note2 = left_note(&both_in, &n2, 2);
-    let (ok, after, _, _) = left_apply_d(&w.lib, &both_in, &b2, &note2, &all_d, w.payer(&w.f, &ff)).unwrap();
+    let (ok, after, _, _) = apply_left_option(&w.lib, &both_in, &b2, &note2, &all_d, w.payer(&w.f, &ff)).unwrap();
     let paid = signed("the rule: a note of two applied", &ok, &w.keys);
     assert!(pays(&paid, &xk(&w.w), 7 * KAS1) && after.rows[0].gross == 0 && after.dgross == 0);
     // (Named by its futures leg it is void as well: the units of the note's legs "of the named leg's row" count the
     // option leg's ten, which are of its market and scale and in no futures row, against the row's ten.)
     assert_eq!(both_in.s.gone_at(&n2), None, "U1 (closed), the model: no leg of a note of a long and a call that are in the books is `gone`");
     for k in 0..2 {
-        assert!(left_void(&w.lib, &both_in, &note2, k, &void, w.payer(&w.f, &ff)).is_ok_and(|x| !accepted(&x, &w.keys)), "U1 (closed): a note of a futures leg and an option leg, both in the books, is void by its leg {k}");
+        assert!(void_left(&w.lib, &both_in, &note2, k, &void, w.payer(&w.f, &ff)).is_ok_and(|x| !accepted(&x, &w.keys)), "U1 (closed): a note of a futures leg and an option leg, both in the books, is void by its leg {k}");
     }
 }
 
-/// What `KpfTLeftVoid` still spends, and what it spends no more (the second round's attack of U1's closing). A
+/// What `KpfResVoidLeft` still spends, and what it spends no more (the second round's attack of U1's closing). A
 /// futures leg that is in no row, alone and beside an option leg, is named and the note spent; a leg of a way that
 /// is neither (0, 7, 9) is no leg; a futures leg of another scale or limit than its market's row is in no row. An
 /// option leg is named by nothing, whatever it says; a futures leg whose row is short only if the option legs of
@@ -355,7 +355,7 @@ fn t18_held_what_is_void_of_a_note_with_option_legs_and_what_is_not() {
     let scale = h.scale;
     let base = w.bare();
     let ff = [fund(xk(&w.f), 36)];
-    let void = w.script("KpfTLeftVoid");
+    let void = w.script("KpfResVoidLeft");
     let (k1, k2) = (key_of(&w, true, P10 / 10 * 11, DAY), key_of(&w, false, P10 / 10 * 9, DAY));
     let (s0, b0) = listed(&w, base.s, &Ledger::opened(), k1);
     let (s0, b0) = listed(&w, s0, &b0, k2);
@@ -366,7 +366,7 @@ fn t18_held_what_is_void_of_a_note_with_option_legs_and_what_is_not() {
     let mut s = s0.entered(&long0, 0, T0).unwrap();
     let mut b = b0.clone();
     for l in [&c4, &c6, &p5] {
-        (s, b) = Reserve { expiry: 0, ..s }.entered_d(&b, l, T0).unwrap();
+        (s, b) = Reserve { cooldown: 0, ..s }.entered_d(&b, l, T0).unwrap();
     }
     let reserve = live(&base, s);
     let (mut voided, mut kept) = (0, 0);
@@ -379,7 +379,7 @@ fn t18_held_what_is_void_of_a_note_with_option_legs_and_what_is_not() {
         let first = reserve.s.gone_at(&n);
         assert_eq!(first, want.iter().position(|x| *x), "{what}: the model's first leg that is gone");
         for (k, gone) in want.iter().enumerate() {
-            let t = left_void(&w.lib, &reserve, &note, k, &void, w.payer(&w.f, &ff)).unwrap();
+            let t = void_left(&w.lib, &reserve, &note, k, &void, w.payer(&w.f, &ff)).unwrap();
             assert_eq!(accepted(&t, &w.keys), *gone, "{what}: named by its leg {k}, the engine (the rule: {gone})");
             if *gone {
                 voided += 1;
@@ -437,12 +437,12 @@ fn t18_held_what_is_void_of_a_note_with_option_legs_and_what_is_not() {
     for way in 3..=6 {
         judged(&format!("an option leg of the way {way}"), vec![XLeg { dir: way, ..c4 }], KAS1, vec![false]);
     }
-    println!("KpfTLeftVoid after U1's closing: {voided} namings spend the note (a futures leg in no row, a leg of no way), {kept} do not (each with two other reserves written: refused)");
+    println!("KpfResVoidLeft after U1's closing: {voided} namings spend the note (a futures leg in no row, a leg of no way), {kept} do not (each with two other reserves written: refused)");
     assert!(voided >= 12 && kept >= 40, "{voided} {kept}");
 }
 
 // ================================================================================================================
-// U2 (closed in the second round): KpfTEnterOff named the output that returns the premium freely, and two of them
+// U2 (closed in the second round): KpfBackedCancelLeg named the output that returns the premium freely, and two of them
 // were met by one output. It pays at the place of its own position's input now.
 
 /// Two entries of a written call (20 and 30 KAS of premium), into two positions under two reserves of one owner,
@@ -452,7 +452,7 @@ fn t18_held_what_is_void_of_a_note_with_option_legs_and_what_is_not() {
 #[test]
 fn t18_u2_two_entries_undone_in_one_transaction_return_one_premium() {
     let w = world_of(2, 20 * KAS1 as u64);
-    let offs: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfTEnterOff").cloned().collect();
+    let offs: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfBackedCancelLeg").cloned().collect();
     assert_eq!(offs.len(), 2, "two copies of the script");
     let base = w.bare();
     let written = leg_entered(&oleg(&w, 0, 4, 10, P10 / 10 * 9, P10, DAY, 2 * KAS1), T0);
@@ -463,8 +463,8 @@ fn t18_u2_two_entries_undone_in_one_transaction_return_one_premium() {
     let l1 = OLive { s: m1.clone(), value: m1.0.a_margin as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(90), daa: 6_700 };
     let l2 = OLive { s: m2.clone(), value: m2.0.a_margin as u64, id: Some(Hash::from_bytes([0x74; 32])), op: op(91), daa: 6_700 };
     let ff = [fund(xk(&w.f), 36)];
-    let (a, _, _) = enter_off(&w.lib, &l1, &offs[0], w.payer(&w.f, &ff)).unwrap();
-    let (b, _, _) = enter_off(&w.lib, &l2, &offs[1], w.payer(&w.f, &ff)).unwrap();
+    let (a, _, _) = cancel_leg(&w.lib, &l1, &offs[0], w.payer(&w.f, &ff)).unwrap();
+    let (b, _, _) = cancel_leg(&w.lib, &l2, &offs[1], w.payer(&w.f, &ff)).unwrap();
     let (sa, sb) = (signed("the first undone alone", &a, &w.keys), signed("the second undone alone", &b, &w.keys));
     assert_eq!((paid_to(&sa, &xk(&w.c)), paid_to(&sb, &xk(&w.c))), (20 * KAS1 as u64, 30 * KAS1 as u64), "alone, each returns its premium");
     assert_eq!((m1.undone_back().unwrap().3, m2.undone_back().unwrap().3), (20 * KAS1, 30 * KAS1), "the model: 50 KAS return");
@@ -605,8 +605,8 @@ fn merged(a: &OBuilt, b: &OBuilt) -> (OBuilt, usize, usize) {
 
 /// The collisions round one only read. An undone entry (a written call's 20 KAS return to the owner) in one
 /// transaction with another script of the family that pays the same owner's key at ITS place: the settlement of a
-/// withdraw of 20 KAS of another reserve of that owner (`KpfTChangeSettle`), and a note applied that pays that key 20
-/// KAS (`KpfTLeftD`; the owner is the user of a position under another reserve). Either first. Each holds its own
+/// withdraw of 20 KAS of another reserve of that owner (`KpfStmtApply`), and a note applied that pays that key 20
+/// KAS (`KpfResApplyLeftOption`; the owner is the user of a position under another reserve). Either first. Each holds its own
 /// output: the owner has all of both, and with either output the builder's, or one output of both amounts at
 /// either place, the engine refuses.
 #[test]
@@ -619,14 +619,14 @@ fn t18_held_an_undone_entry_beside_another_script_that_pays_the_owner_each_has_i
     let written = leg_entered(&oleg(&w, 0, 4, 10, P10 / 10 * 9, P10, DAY, 2 * KAS1), T0);
     let m1 = cov(&w, &base, &[], 40 * KAS1).s.c_marked(&written, 20 * KAS1, T0).unwrap();
     let l1 = OLive { s: m1.clone(), value: m1.0.a_margin as u64, id: Some(Hash::from_bytes([0x74; 32])), op: op(90), daa: 6_700 };
-    let (off, _, _) = enter_off(&w.lib, &l1, &w.script("KpfTEnterOff"), w.payer(&w.f, &ff)).unwrap();
+    let (off, _, _) = cancel_leg(&w.lib, &l1, &w.script("KpfBackedCancelLeg"), w.payer(&w.f, &ff)).unwrap();
     assert_eq!(paid_to(&signed("the entry undone alone", &off, &w.keys), &owner), 20 * KAS1 as u64);
     // The withdrawal of another reserve of the owner, stated and applied.
     let (st, d) = base.s.draw(20 * KAS1, [0i64; 4], T0, base.value as i64).expect("a withdrawal of 20 KAS");
     let said = base.s.traced(&d, false).expect("a trace").said();
-    let tx = state_raw(&w.lib, &base, &base.s.fixed_hash(), &base.s.moving(), &st, &said, base.s.form(), &w.script("KpfTChange"), w.payer(&w.c, &fc)).unwrap();
+    let tx = state_raw(&w.lib, &base, &base.s.fixed_hash(), &base.s.moving(), &st, &said, base.s.form(), &w.script("KpfStmtState"), w.payer(&w.c, &fc)).unwrap();
     let live_st = nth(&signed("a withdrawal stated", &tx, &w.keys), 0, st, 6_510);
-    let settle = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap();
+    let settle = stated_apply(&w.lib, &live_st, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap();
     let drawn = paid_to(&signed("the withdrawal applied alone", &settle, &w.keys), &owner);
     assert_eq!(drawn as i64, 20 * KAS1 + st.bond, "the owner has what it drew and its bond");
     // The note that pays the owner's key 20 KAS: a held call of a position of the owner's, under this reserve.
@@ -636,7 +636,7 @@ fn t18_held_an_undone_entry_beside_another_script_that_pays_the_owner_each_has_i
     let (s2, b2) = s1.entered_d(&b1, &c4, T0).unwrap();
     let sh2 = live(&base, s2);
     let note = left_note(&sh2, &Left { sid: s2.sid, legs: vec![c4], key: owner, asked: 20 * KAS1 }, 1);
-    let (left, _, _, _) = left_apply_d(&w.lib, &sh2, &b2, &note, &w.script("KpfTLeftD"), w.payer(&w.f, &ff)).unwrap();
+    let (left, _, _, _) = apply_left_option(&w.lib, &sh2, &b2, &note, &w.script("KpfResApplyLeftOption"), w.payer(&w.f, &ff)).unwrap();
     assert_eq!(paid_to(&signed("the note applied alone", &left, &w.keys), &owner), 20 * KAS1 as u64);
     let spare = TransactionOutput { value: 40 * KAS1 as u64, script_public_key: p2pk_spk(&xk(&w.f)), covenant: None };
     let mut n = 0;
@@ -669,7 +669,7 @@ fn t18_held_an_undone_entry_beside_another_script_that_pays_the_owner_each_has_i
 // W1 (second round): the place a key is paid at is by the input's index times four in the scripts of positions and
 // reserves, and times two in the scripts of positions (the first family). The two meet.
 
-/// `KpfTEnterOff` pays the premium at `outputs.length - 1 - 4 * j`; `KpfTSettle` (a position's claim settled) pays
+/// `KpfBackedCancelLeg` pays the premium at `outputs.length - 1 - 4 * j`; `KpfTSettle` (a position's claim settled) pays
 /// side B at `outputs.length - 1 - 2 * j`. With the position at input 1 and the claim at input 2 the two places are
 /// one. A position between a user and the reserve's holder (side B), its claim settled in the transaction that undoes
 /// an entry of that owner's reserve: one output pays the owner what the claim gives side B, and the premium is the
@@ -685,7 +685,7 @@ fn t18_w1_a_positions_payment_and_an_undone_entrys_premium_meet_at_one_place() {
     let written = leg_entered(&oleg(&w, 0, 4, 10, P10 / 10 * 9, P10, DAY, 2 * KAS1), T0);
     let m1 = cov(&w, &base, &[], 40 * KAS1).s.c_marked(&written, 20 * KAS1, T0).unwrap();
     let l1 = OLive { s: m1.clone(), value: m1.0.a_margin as u64, id: Some(Hash::from_bytes([0x74; 32])), op: op(90), daa: 6_700 };
-    let (off, _, _) = enter_off(&w.lib, &l1, &w.script("KpfTEnterOff"), w.payer(&w.f, &ff)).unwrap();
+    let (off, _, _) = enter_off(&w.lib, &l1, &w.script("KpfBackedCancelLeg"), w.payer(&w.f, &ff)).unwrap();
     let off_alone = signed("the entry undone alone", &off, &w.keys);
     // A position of the first family: the user is side A, the reserve's holder side B. A's claim, at the entries.
     let mut x = samples::position().x;
@@ -740,7 +740,7 @@ fn t18_w1_a_positions_payment_and_an_undone_entrys_premium_meet_at_one_place() {
         plain(&xk(&w.f), 40 * KAS1),
         plain(&xk(&w.f), 40 * KAS1),
     ];
-    m.output_labels = ["script", "account", "party a", "script", "note", "party b, and the premium", "change", "filler", "filler", "filler"].iter().map(|s| s.to_string()).collect();
+    m.output_labels = ["script", "position", "party a", "script", "note", "party b, and the premium", "change", "filler", "filler", "filler"].iter().map(|s| s.to_string()).collect();
     m.created = vec![];
     m.change = Some(6);
     m.tx.lock_time = off.tx.lock_time.max(st.tx.lock_time);
@@ -756,13 +756,13 @@ fn t18_w1_a_positions_payment_and_an_undone_entrys_premium_meet_at_one_place() {
 }
 
 // ================================================================================================================
-// W2 (second round): with U1 closed and no `KpfTLeftVoidD`, a note of an option leg that is in no row is spent by
+// W2 (second round): with U1 closed and no `KpfResVoidLeftOption`, a note of an option leg that is in no row is spent by
 // nothing, and it ends every withdrawal.
 
 /// A note to the reserve of an option leg of a series that is not listed (a wrong statement that nobody disputed
-/// writes any note: review 53, F86; of a futures leg such a note is cleared by `KpfTLeftVoid` at nobody's cost).
+/// writes any note: review 53, F86; of a futures leg such a note is cleared by `KpfResVoidLeft` at nobody's cost).
 /// It is applied by nothing (no leaf has its key) and, since U1's closing, spent by nothing. Shown under the
-/// reserve it ends the owner's withdrawal (`KpfTDrawNote`), and goes on as it is to end the next.
+/// reserve it ends the owner's withdrawal (`KpfResVoidWithdrawByNote`), and goes on as it is to end the next.
 #[test]
 fn t18_w2_a_note_of_an_option_leg_that_is_in_no_row_is_spent_by_nothing_and_ends_every_draw() {
     let w = world();
@@ -773,23 +773,23 @@ fn t18_w2_a_note_of_an_option_leg_that_is_in_no_row_is_spent_by_nothing_and_ends
     let n = Left { sid: base.s.sid, legs: vec![stray], key: xk(&w.w), asked: 0 };
     let note = OLive { s: n.clone(), value: NOTE_MIN as u64, id: base.id, op: op(70), daa: 6_400 };
     // Applied by nothing, void by nothing.
-    assert!(base.s.left_d(&Ledger::opened(), &n, NOTE_MIN).is_err() && left_apply_d(&w.lib, &base, &Ledger::opened(), &note, &w.script("KpfTLeftD"), w.payer(&w.f, &ff)).is_err(), "the note is applied by nothing: no leaf has its key");
+    assert!(base.s.left_d(&Ledger::opened(), &n, NOTE_MIN).is_err() && apply_left_option(&w.lib, &base, &Ledger::opened(), &note, &w.script("KpfResApplyLeftOption"), w.payer(&w.f, &ff)).is_err(), "the note is applied by nothing: no leaf has its key");
     assert_eq!(base.s.gone_at(&n), None);
-    let v = left_void(&w.lib, &base, &note, 0, &w.script("KpfTLeftVoid"), w.payer(&w.f, &ff)).unwrap();
-    assert!(engine_refuses("the stray note, void", &v, &w.keys), "W2 is closed: KpfTLeftVoid spends a note of an option leg that is in no row");
+    let v = void_left(&w.lib, &base, &note, 0, &w.script("KpfResVoidLeft"), w.payer(&w.f, &ff)).unwrap();
+    assert!(engine_refuses("the stray note, void", &v, &w.keys), "W2 is closed: KpfResVoidLeft spends a note of an option leg that is in no row");
     // It ends a withdrawal, and stands to end the next.
     let (st, d) = base.s.draw(20 * KAS1, [0i64; 4], T0, base.value as i64).expect("a withdrawal of 20 KAS");
     let said = base.s.traced(&d, false).expect("a trace").said();
-    let tx = state_raw(&w.lib, &base, &base.s.fixed_hash(), &base.s.moving(), &st, &said, base.s.form(), &w.script("KpfTChange"), w.payer(&w.c, &fc)).unwrap();
+    let tx = state_raw(&w.lib, &base, &base.s.fixed_hash(), &base.s.moving(), &st, &said, base.s.form(), &w.script("KpfStmtState"), w.payer(&w.c, &fc)).unwrap();
     let live_st = nth(&signed("a withdrawal stated", &tx, &w.keys), 0, st, 6_510);
-    let b = draw_note_left(&w.lib, &live_st, &st, None, &base.s, &note, &w.script("KpfTDrawNote"), xk(&w.w), w.payer(&w.w, &[fund(xk(&w.w), 39)])).unwrap();
+    let b = void_withdraw_by_note_left(&w.lib, &live_st, &st, None, &base.s, &note, &w.script("KpfResVoidWithdrawByNote"), xk(&w.w), w.payer(&w.w, &[fund(xk(&w.w), 39)])).unwrap();
     let sg = signed("W2: a withdrawal ended by a note of an option leg that is in no row", &b, &w.keys);
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (base.value, &hash_spk(&w.lib, &base.s.hash())), "W2 is open: the withdrawal is ended, the reserve again");
     assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&w.lib, &n.hash()) && o.covenant.is_some_and(|c| Some(c.covenant_id) == base.id)), "W2 is open: the note goes on as it is, to end the next withdraw");
 }
 
 // ================================================================================================================
-// B1: KpfTEnterSD against the model.
+// B1: KpfBackedOpenLegOption against the model.
 
 /// On random rows, reserves and legs (the four ways; strikes in, at and out of the money; rows with units of both
 /// signs; reserves that hold nothing, a sompi either side of what the row is asked, and much): the gate written
@@ -802,7 +802,7 @@ fn t18_held_an_options_entry_is_the_models_on_random_rows_and_the_gate_is_to_the
     let (scale, limit) = (h.scale, h.price_max);
     let base = w.bare();
     let committee = w.markets[0].committee_id;
-    let enter = w.script("KpfTEnterSD");
+    let enter = w.script("KpfBackedOpenLegOption");
     let f = [fund(xk(&w.w), 33), fund(xk(&w.w), 34)];
     let mut r = Rng(0x243f6a8885a308d3);
     let (mut taken, mut refused, mut lowered, mut edge, mut lies) = (0, 0, 0, 0, 0);
@@ -859,7 +859,7 @@ fn t18_held_an_options_entry_is_the_models_on_random_rows_and_the_gate_is_to_the
         let pos = cov(&w, &reserve, &[], 5_000 * KAS1);
         let add = if way % 2 == 0 { Marked::premium_added(&entered).unwrap() } else { r.range(0, 5) * KAS1 };
         let (st, said, _, _) = pos.s.c_enter(leg, add, 0, &[], T0, pos.value as i64).unwrap_or_else(|x| panic!("case {case}: the position's statement: {x}"));
-        let b = c_enter_state_d_as(&w.lib, &pos, &reserve, &b2, &enter, SEED, committee, &st, &said, &as_if, w.payer(&w.w, &f)).unwrap();
+        let b = open_leg_option_state_as(&w.lib, &pos, &reserve, &b2, &enter, SEED, committee, &st, &said, &as_if, w.payer(&w.w, &f)).unwrap();
         assert_eq!(accepted(&b, &w.keys), expect, "case {case}: the engine and the model part (way {way}, size {size}, strike {strike}, entry {e}, row {} over {}, need {need}, before {before}, free {free})", row.net, row.gross);
         if !expect {
             refused += 1;
@@ -894,8 +894,8 @@ fn t18_held_an_options_entry_is_the_models_on_random_rows_and_the_gate_is_to_the
             Reserve { root: other_row(Row { gross: ra.gross - 1, ..ra }), ..as_if },
             Reserve { root: other_row(Row { entered: ra.entered + 1, ..ra }), ..as_if },
             Reserve { root: other_row(Row { entered: ra.entered - 1, ..ra }), ..as_if },
-            Reserve { expiry: as_if.expiry - 1, ..as_if },
-            Reserve { expiry: as_if.expiry + 1, ..as_if },
+            Reserve { cooldown: as_if.cooldown - 1, ..as_if },
+            Reserve { cooldown: as_if.cooldown + 1, ..as_if },
             Reserve { held: as_if.held + 1, ..as_if },
             Reserve { owed: as_if.owed + 1, ..as_if },
             Reserve { rows, ..as_if },
@@ -920,7 +920,7 @@ fn t18_held_the_rows_gate_a_sompi_either_side_for_each_way() {
     let h = w.head(0);
     let base = w.bare();
     let committee = w.markets[0].committee_id;
-    let enter = w.script("KpfTEnterSD");
+    let enter = w.script("KpfBackedOpenLegOption");
     let f = [fund(xk(&w.w), 33)];
     for (way, strike, e) in [(3, P10 / 100 * 99, P10), (3, P10 / 100 * 130, P10), (4, P10 / 100 * 99, P10), (4, P10 / 100 * 104, P10), (5, P10 / 100 * 101, P10), (6, P10 / 100 * 101, P10), (6, P10 / 100 * 96, P10), (5, P10, P10), (4, P10, P10)] {
         let key = key_of(&w, way <= 4, strike, DAY);
@@ -939,7 +939,7 @@ fn t18_held_the_rows_gate_a_sompi_either_side_for_each_way() {
             let pos = cov(&w, &reserve, &[], 5_000 * KAS1);
             let add = if way % 2 == 0 { Marked::premium_added(&entered).unwrap() } else { 0 };
             let (st, said, _, _) = pos.s.c_enter(leg, add, 0, &[], T0, pos.value as i64).unwrap();
-            let b = c_enter_state_d_as(&w.lib, &pos, &reserve, &b1, &enter, SEED, committee, &st, &said, &as_if, w.payer(&w.w, &f)).unwrap();
+            let b = open_leg_option_state_as(&w.lib, &pos, &reserve, &b1, &enter, SEED, committee, &st, &said, &as_if, w.payer(&w.w, &f)).unwrap();
             assert_eq!(accepted(&b, &w.keys), want, "way {way} strike {strike}: the engine, holding {free} above what it owes, asked {need}");
         }
         println!("way {way}, strike {strike}, entered at {e}, 100 units: the row is asked {need} sompi ({} KAS)", need / KAS1);
@@ -950,14 +950,14 @@ fn t18_held_the_rows_gate_a_sompi_either_side_for_each_way() {
 /// from those of a valid entry (`tpl`), with the marked position of this leg; the reserve after as it is given.
 fn forced_entry(w: &World, pos: &OLive<Position>, reserve: &OLive<Reserve>, bk: &Ledger, tpl: (&Statement, &CEnterSaid), leg: &XLeg, add: i64, next: &Reserve, f: &[KeyUtxo]) -> Option<OBuilt> {
     let said = CEnterSaid { add, leg: *leg, ..tpl.1.clone() };
-    let marked = Marked(Position { legs: pos.s.legs.iter().copied().chain([*leg]).collect(), a_margin: pos.s.a_margin + add, a_min_counter: pos.s.a_min_counter + 1, ..pos.s.clone() });
+    let marked = Marked(Position { legs: pos.s.legs.iter().copied().chain([*leg]).collect(), a_margin: pos.s.a_margin + add, a_counter_margin: pos.s.a_counter_margin + 1, ..pos.s.clone() });
     let st = Statement { position: marked.hash(), arg: said.arg(), bond: marked.0.c_bond(), held: pos.value as i64 + add, ..*tpl.0 };
-    c_enter_state_d_as(&w.lib, pos, reserve, bk, &w.script("KpfTEnterSD"), SEED, w.markets[0].committee_id, &st, &said, next, w.payer(&w.w, f)).ok()
+    open_leg_option_state_as(&w.lib, pos, reserve, bk, &w.script("KpfBackedOpenLegOption"), SEED, w.markets[0].committee_id, &st, &said, next, w.payer(&w.w, f)).ok()
 }
 
-/// A valid entry with one thing changed is refused by `KpfTEnterSD`: the leg's way (a futures leg, a token, 0, 8,
+/// A valid entry with one thing changed is refused by `KpfBackedOpenLegOption`: the leg's way (a futures leg, a token, 0, 8,
 /// 9), its time, its premium below nothing or above the limit, its scale or limit; a signature; the input that
-/// shows the time; the leaf, its place, its path; a called reserve; a reserve's time too near. And `KpfTEnterS`, the
+/// shows the time; the leaf, its place, its path; a called reserve; a reserve's time too near. And `KpfBackedOpenLeg`, the
 /// futures twin, takes no option leg. Each change is made so that everything else agrees with it (what is said,
 /// its hash, the marked position), and the unchanged transaction made the same way is taken.
 #[test]
@@ -966,7 +966,7 @@ fn t18_held_an_options_entry_with_one_thing_changed_is_refused() {
     let h = w.head(0);
     let base = w.bare();
     let committee = w.markets[0].committee_id;
-    let enter = w.script("KpfTEnterSD");
+    let enter = w.script("KpfBackedOpenLegOption");
     let f = [fund(xk(&w.w), 33), fund(xk(&w.w), 34)];
     let (kc, kq) = (key_of(&w, true, P10 / 100 * 99, DAY), key_of(&w, false, P10 / 100 * 101, DAY));
     let (s1, b1) = listed(&w, base.s, &Ledger::opened(), kc);
@@ -977,7 +977,7 @@ fn t18_held_an_options_entry_with_one_thing_changed_is_refused() {
     let entry = |way: i64| {
         let leg = oleg(&w, 0, way, 10, if way <= 4 { kc.strike } else { kq.strike }, P10, DAY, KAS1 / 2);
         let add = if way % 2 == 0 { 5 * KAS1 } else { 0 };
-        c_enter_state_d(&w.lib, &pos, &reserve, &bk, &enter, SEED, committee, leg, add, &[], T0, w.payer(&w.w, &f)).unwrap()
+        open_leg_option_state(&w.lib, &pos, &reserve, &bk, &enter, SEED, committee, leg, add, &[], T0, w.payer(&w.w, &f)).unwrap()
     };
     let n = std::cell::Cell::new(0);
     let no = |what: &str, t: &OBuilt| {
@@ -1058,8 +1058,8 @@ fn t18_held_an_options_entry_with_one_thing_changed_is_refused() {
         let (as_if, _) = as_if_entered(&called.s, &bk, &leg_in, T0);
         assert!(called.s.entered_d(&bk, &leg_in, T0).is_err());
         no("a called reserve", &forced_entry(&w, &pos, &called, &bk, (&st, &said), &leg_in, add, &as_if, &f).expect("built"));
-        for (time, want) in [(T0 + 2 * reserve.s.dispute_daa, true), (T0 + 2 * reserve.s.dispute_daa + 1, false)] {
-            let timed = live(&base, Reserve { expiry: time, ..reserve.s });
+        for (time, want) in [(T0 + 2 * reserve.s.dispute_period, true), (T0 + 2 * reserve.s.dispute_period + 1, false)] {
+            let timed = live(&base, Reserve { cooldown: time, ..reserve.s });
             let (as_if, _) = as_if_entered(&timed.s, &bk, &leg_in, T0);
             assert_eq!(timed.s.entered_d(&bk, &leg_in, T0).is_ok(), want, "the model, a reserve's time {time}");
             let t = forced_entry(&w, &pos, &timed, &bk, (&st, &said), &leg_in, add, &as_if, &f).expect("built");
@@ -1072,7 +1072,7 @@ fn t18_held_an_options_entry_with_one_thing_changed_is_refused() {
     // after it, T less a block and T exactly: refused. T and a block: taken, and nothing else of the entry changed
     // (the reserve after is the one the rule writes). For each way.
     let t_of = pos.s.c_head().t;
-    assert_eq!(t_of, 2 * (pos.s.t.late_daa + pos.s.dispute_daa), "T is twice a max delay and a dispute period");
+    assert_eq!(t_of, 2 * (pos.s.t.late_daa + pos.s.dispute_period), "T is twice a max delay and a dispute period");
     for way in 3..=6i64 {
         let (_, st, said, _, _, _, _) = entry(way);
         for (day, want) in [(T0 - 1, false), (T0, false), (T0 + 1, false), (T0 + t_of - 1, false), (T0 + t_of, false), (T0 + t_of + 1, true), (T0 + t_of + 2, true)] {
@@ -1095,14 +1095,14 @@ fn t18_held_an_options_entry_with_one_thing_changed_is_refused() {
     }
     // The futures twin takes no option leg.
     let long = fleg(&w, 0, 10, LONG, P10);
-    let (b, st, said, marked, _, _) = c_enter_state(&w.lib, &pos, &reserve, &w.script("KpfTEnterS"), SEED, long, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
-    signed("a futures leg enters by KpfTEnterS", &b, &w.keys);
+    let (b, st, said, marked, _, _) = open_leg_state(&w.lib, &pos, &reserve, &w.script("KpfBackedOpenLeg"), SEED, long, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    signed("a futures leg enters by KpfBackedOpenLeg", &b, &w.keys);
     assert!(accepted(&restated(&w, &b, &st, &said, &marked, &said.leg), &w.keys));
     for way in 3..=6 {
-        no(&format!("KpfTEnterS: the way {way}"), &restated(&w, &b, &st, &said, &marked, &XLeg { dir: way, ..said.leg }));
-        no(&format!("KpfTEnterS: an option leg whole, way {way}"), &restated(&w, &b, &st, &said, &marked, &XLeg { dir: way, committee: leg_more(T0, DAY, kc.strike, KAS1 / 2), ..said.leg }));
+        no(&format!("KpfBackedOpenLeg: the way {way}"), &restated(&w, &b, &st, &said, &marked, &XLeg { dir: way, ..said.leg }));
+        no(&format!("KpfBackedOpenLeg: an option leg whole, way {way}"), &restated(&w, &b, &st, &said, &marked, &XLeg { dir: way, committee: leg_more(T0, DAY, kc.strike, KAS1 / 2), ..said.leg }));
     }
-    no("KpfTEnterS: a long with a day", &restated(&w, &b, &st, &said, &marked, &XLeg { committee: leg_more(T0, DAY, 0, 0), ..said.leg }));
+    no("KpfBackedOpenLeg: a long with a day", &restated(&w, &b, &st, &said, &marked, &XLeg { committee: leg_more(T0, DAY, 0, 0), ..said.leg }));
     println!("an option's entry with one thing changed: {} refused or as the model has them", n.get());
 }
 
@@ -1119,7 +1119,7 @@ fn t18_held_the_largest_sizes_are_the_models() {
     let (s1, bk) = listed(&w, base.s, &Ledger::opened(), kc);
     let rich = live(&base, Reserve { held: max, ..s1 });
     let pos = cov(&w, &rich, &[], 5_000 * KAS1);
-    let (_, st, said, _, _, _, _) = c_enter_state_d(&w.lib, &pos, &rich, &bk, &w.script("KpfTEnterSD"), SEED, w.markets[0].committee_id, oleg(&w, 0, 3, 10, P10, P10, DAY, 0), 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (_, st, said, _, _, _, _) = open_leg_option_state(&w.lib, &pos, &rich, &bk, &w.script("KpfBackedOpenLegOption"), SEED, w.markets[0].committee_id, oleg(&w, 0, 3, 10, P10, P10, DAY, 0), 0, &[], T0, w.payer(&w.w, &f)).unwrap();
     let largest = (max / h.price_max - 1) * h.scale + h.scale - 1;
     let mut seen = vec![];
     for way in [3i64, 4] {
@@ -1154,7 +1154,7 @@ fn t18_held_the_largest_sizes_are_the_models() {
 }
 
 // ================================================================================================================
-// B2: KpfTEnterOff.
+// B2: KpfBackedCancelLeg.
 
 /// For a futures leg and each way of an option: what an undone entry pays and to whom, the model's, at the engine;
 /// a sompi less to the owner or in the position, the user's key, or another output named, refused. A premium of a
@@ -1165,7 +1165,7 @@ fn t18_held_what_an_undone_entry_pays_and_to_whom() {
     let w = world();
     let base = w.bare();
     let ff = [fund(xk(&w.f), 36)];
-    let off = w.script("KpfTEnterOff");
+    let off = w.script("KpfBackedCancelLeg");
     let keeper = w.terms().keeper_fee_min;
     let mut seen = vec![];
     for (way, units, prem, coins0) in [
@@ -1195,7 +1195,7 @@ fn t18_held_what_an_undone_entry_pays_and_to_whom() {
         let (after, fee_m, _, back_m) = marked.undone_back().expect("undone");
         assert_eq!((back_m, fee_m, after.a_margin), (back, fee, coins - back - fee), "way {way}: the model");
         let m = OLive { s: marked.clone(), value: coins as u64, id: pos.id, op: op(90), daa: 6_700 };
-        let (b, _, note) = enter_off(&w.lib, &m, &off, w.payer(&w.f, &ff)).unwrap();
+        let (b, _, note) = cancel_leg(&w.lib, &m, &off, w.payer(&w.f, &ff)).unwrap();
         let sg = signed(&format!("way {way}, premium {worth}: undone"), &b, &w.keys);
         assert_eq!((paid_to(&sg, &xk(&w.c)), sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key, sg.tx.outputs[2].value), (back as u64, (coins - back - fee) as u64, &hash_spk(&w.lib, &after.hash()), NOTE_MIN as u64), "way {way}: the engine");
         assert_eq!(paid_to(&sg, &xk(&w.w)), 0, "nothing to the user's key");
@@ -1253,7 +1253,7 @@ fn t18_held_what_an_undone_entry_pays_and_to_whom() {
 }
 
 // ================================================================================================================
-// B3: KpfTLeftD and KpfTLeftAllD against the model.
+// B3: KpfResApplyLeftOption and KpfResApplyLeftManyOption against the model.
 
 /// On random books (three series and two futures rows, with legs of other positions in them) a note of one to six
 /// legs, futures and options mixed in any order, several of one row, asking above and below nothing of a reserve
@@ -1266,7 +1266,7 @@ fn t18_held_notes_of_option_legs_are_the_models_on_random_books() {
     let scale = h.scale;
     let base = w.bare();
     let ff = [fund(xk(&w.f), 36)];
-    let (left_d, all_d) = (w.script("KpfTLeftD"), w.script("KpfTLeftAllD"));
+    let (left_d, all_d) = (w.script("KpfResApplyLeftOption"), w.script("KpfResApplyLeftManyOption"));
     let keys = [key_of(&w, true, P10 / 100 * 104, DAY), key_of(&w, true, P10 / 100 * 96, DAY), key_of(&w, false, P10 / 100 * 101, DAY + 500)];
     let (mut s0, mut b0) = (Reserve { held: 1_000_000 * KAS1, ..base.s }, Ledger::opened());
     for k in keys {
@@ -1295,7 +1295,7 @@ fn t18_held_notes_of_option_legs_are_the_models_on_random_books() {
         // Every leg entered, by the model (the engine's entry is the tests' above).
         let (mut s, mut b) = (s0, b0.clone());
         for l in legs.iter().chain(&others) {
-            s = Reserve { expiry: 0, ..s };
+            s = Reserve { cooldown: 0, ..s };
             if kpf_protocol::backed_row::option_of(l).is_some() {
                 (s, b) = s.entered_d(&b, l, T0).unwrap_or_else(|x| panic!("case {case}: {x}"));
             } else {
@@ -1318,12 +1318,12 @@ fn t18_held_notes_of_option_legs_are_the_models_on_random_books() {
         let holds = if asked < 0 { NOTE_MIN - if r.below(4) == 0 { asked / 2 } else { asked } } else { NOTE_MIN };
         let note = OLive { value: holds as u64, ..left_note(&reserve, &n, 1) };
         let script = if n_legs == 1 { &left_d } else { &all_d };
-        let (tx, next, nb, rest) = left_apply_d(&w.lib, &reserve, &b, &note, script, w.payer(&w.f, &ff)).unwrap_or_else(|x| panic!("case {case}: the model applies no such note: {x}"));
+        let (tx, next, nb, rest) = apply_left_option(&w.lib, &reserve, &b, &note, script, w.payer(&w.f, &ff)).unwrap_or_else(|x| panic!("case {case}: the model applies no such note: {x}"));
         let sg = b_signed(&tx, &w.keys).unwrap_or_else(|x| panic!("case {case}: the engine refuses the model's reserve: {x} ({n_legs} legs, asked {asked}, held {held})"));
         // The books without the note's legs: the others alone, entered in their order.
         let (mut sx, mut bx) = (s0, b0.clone());
         for l in &others {
-            sx = Reserve { expiry: 0, ..sx };
+            sx = Reserve { cooldown: 0, ..sx };
             if kpf_protocol::backed_row::option_of(l).is_some() {
                 (sx, bx) = sx.entered_d(&bx, l, T0).unwrap();
             } else {
@@ -1390,7 +1390,7 @@ fn b_signed(b: &OBuilt, keys: &KeySet) -> Result<OSigned, String> {
 }
 
 /// What the scripts of a note refuse: an option leg's note through the futures scripts, a futures leg's through
-/// `KpfTLeftD`; the second leg of a row shown the row as it was; a leg shown the slot of another; slots too short;
+/// `KpfResApplyLeftOption`; the second leg of a row shown the row as it was; a leg shown the slot of another; slots too short;
 /// more units than the row has; a futures leg's row misnamed; a called reserve by each.
 #[test]
 fn t18_held_a_note_of_option_legs_with_one_thing_changed_is_refused() {
@@ -1399,7 +1399,7 @@ fn t18_held_a_note_of_option_legs_with_one_thing_changed_is_refused() {
     let scale = h.scale;
     let base = w.bare();
     let ff = [fund(xk(&w.f), 36)];
-    let (left_d, all_d) = (w.script("KpfTLeftD"), w.script("KpfTLeftAllD"));
+    let (left_d, all_d) = (w.script("KpfResApplyLeftOption"), w.script("KpfResApplyLeftManyOption"));
     let (k1, k2) = (key_of(&w, true, P10 / 10 * 11, DAY), key_of(&w, false, P10 / 10 * 9, DAY));
     let (s0, b0) = listed(&w, base.s, &Ledger::opened(), k1);
     let (s0, b0) = listed(&w, s0, &b0, k2);
@@ -1408,7 +1408,7 @@ fn t18_held_a_note_of_option_legs_with_one_thing_changed_is_refused() {
     let mut s = s0.entered(&long, 0, T0).unwrap();
     let mut b = b0.clone();
     for l in [&c4, &c6, &p5] {
-        (s, b) = Reserve { expiry: 0, ..s }.entered_d(&b, l, T0).unwrap();
+        (s, b) = Reserve { cooldown: 0, ..s }.entered_d(&b, l, T0).unwrap();
     }
     let reserve = live(&base, s);
     let mut n = 0;
@@ -1417,39 +1417,39 @@ fn t18_held_a_note_of_option_legs_with_one_thing_changed_is_refused() {
         n += 1;
     };
     let note_of = |legs: Vec<XLeg>, k: u8| left_note(&reserve, &Left { sid: s.sid, legs, key: xk(&w.w), asked: 0 }, k);
-    // One option leg: by KpfTLeftD; by KpfTLeft, the futures script, with the reserve the rule writes: refused.
+    // One option leg: by KpfResApplyLeftOption; by KpfResApplyLeft, the futures script, with the reserve the rule writes: refused.
     let one = note_of(vec![c4], 1);
-    let (tx, next, _, _) = left_apply_d(&w.lib, &reserve, &b, &one, &left_d, w.payer(&w.f, &ff)).unwrap();
+    let (tx, next, _, _) = apply_left_option(&w.lib, &reserve, &b, &one, &left_d, w.payer(&w.f, &ff)).unwrap();
     signed("a note of one option leg", &tx, &w.keys);
     for r in 0..4 {
-        if let Ok((t, _, _)) = left_apply_as(&w.lib, &reserve, &one, &[r], next, 0, None, &w.script("KpfTLeft"), w.payer(&w.f, &ff)) {
-            no("an option leg's note by KpfTLeft", &t);
+        if let Ok((t, _, _)) = apply_left_as(&w.lib, &reserve, &one, &[r], next, 0, None, &w.script("KpfResApplyLeft"), w.payer(&w.f, &ff)) {
+            no("an option leg's note by KpfResApplyLeft", &t);
         }
-        if let Ok((t, _, _)) = left_apply_as(&w.lib, &reserve, &one, &[r], reserve.s, 0, None, &w.script("KpfTLeft"), w.payer(&w.f, &ff)) {
-            no("an option leg's note by KpfTLeft, the reserve as it is", &t);
+        if let Ok((t, _, _)) = apply_left_as(&w.lib, &reserve, &one, &[r], reserve.s, 0, None, &w.script("KpfResApplyLeft"), w.payer(&w.f, &ff)) {
+            no("an option leg's note by KpfResApplyLeft, the reserve as it is", &t);
         }
     }
-    // (A futures leg's note through KpfTLeftD: the leg and the note changed in the transaction above.)
+    // (A futures leg's note through KpfResApplyLeftOption: the leg and the note changed in the transaction above.)
     let fnote = Left { sid: s.sid, legs: vec![long], key: xk(&w.w), asked: 0 };
     let mut t = tx.clone();
     let leg_at = args_of(&mut t, 1).iter().position(|a| matches!(a, Arg::V(ArtifactValue::Bytes(x)) if *x == kpf_protocol::thin::leg_bytes(&c4))).expect("the leg, among the arguments");
     args_of(&mut t, 1)[leg_at] = bytes_arg(&kpf_protocol::thin::leg_bytes(&long));
     object_made(&mut t, &w.lib, 2, &fnote.hash());
-    no("a futures leg's note by KpfTLeftD", &t);
+    no("a futures leg's note by KpfResApplyLeftOption", &t);
     let (fs, _, _, _) = reserve.s.left(&fnote).unwrap();
     t.tx.outputs[0].script_public_key = hash_spk(&w.lib, &fs.hash());
-    no("a futures leg's note by KpfTLeftD, the reserve as the rule writes it", &t);
+    no("a futures leg's note by KpfResApplyLeftOption, the reserve as the rule writes it", &t);
     // (More units than the row has; a leg of the row's key and another scale.)
     let big = Left { sid: s.sid, legs: vec![leg_entered(&oleg(&w, 0, 3, 11, k1.strike, P10, DAY, KAS1 / 2), T0)], key: xk(&w.w), asked: 0 };
     assert!(reserve.s.left_d(&b, &big, NOTE_MIN).is_err());
     let nb = b.moved(&k1, 10 * scale, -10 * scale, 0).unwrap();
     let as_if = Reserve { root: nb.root(), dgross: s.dgross - 11 * scale, ..s };
-    if let Ok(t) = left_apply_d_of(&w.lib, &reserve, &b, &left_note(&reserve, &big, 2), &big, big.hash(), NOTE_LEFT, as_if, 0, None, &left_d, w.payer(&w.f, &ff)) {
+    if let Ok(t) = apply_left_option_of(&w.lib, &reserve, &b, &left_note(&reserve, &big, 2), &big, big.hash(), NOTE_LEFT, as_if, 0, None, &left_d, w.payer(&w.f, &ff)) {
         no("more units than the row has", &t);
     }
     // Several legs.
     let both = note_of(vec![c4, long, p5, c6], 3);
-    let (tx, next, nb, _) = left_apply_d(&w.lib, &reserve, &b, &both, &all_d, w.payer(&w.f, &ff)).unwrap();
+    let (tx, next, nb, _) = apply_left_option(&w.lib, &reserve, &b, &both, &all_d, w.payer(&w.f, &ff)).unwrap();
     signed("a note of four legs, three of them options", &tx, &w.keys);
     assert_eq!((nb.root(), next.dgross, next.rows[0].gross), (b0.root(), 0, 0), "every leg out: the tree as it was listed");
     let last = args_of(&mut tx.clone(), 1).len();
@@ -1503,31 +1503,31 @@ fn t18_held_a_note_of_option_legs_with_one_thing_changed_is_refused() {
         args_of(&mut t, 1)[rows_at] = bytes_arg(&at);
         no("the futures leg's row misnamed", &t);
     }
-    // (The same note by KpfTLeftAll, the futures script; a note of futures legs alone by KpfTLeftAllD is the twin's.)
-    if let Ok((t, _, _)) = left_apply_as(&w.lib, &reserve, &both, &[0, 0, 0, 0], next, 0, None, &w.script("KpfTLeftAll"), w.payer(&w.f, &ff)) {
-        no("a note with option legs by KpfTLeftAll", &t);
+    // (The same note by KpfResApplyLeftMany, the futures script; a note of futures legs alone by KpfResApplyLeftManyOption is the twin's.)
+    if let Ok((t, _, _)) = apply_left_as(&w.lib, &reserve, &both, &[0, 0, 0, 0], next, 0, None, &w.script("KpfResApplyLeftMany"), w.payer(&w.f, &ff)) {
+        no("a note with option legs by KpfResApplyLeftMany", &t);
     }
     // A called reserve, by each.
     let called = live(&base, Reserve { called: 6_000, ..s });
-    // (And by the futures scripts of a called reserve, KpfTLeftC and KpfTLeftAllC, with the reserve as the rule of a
+    // (And by the futures scripts of a called reserve, KpfResApplyLeftCalled and KpfResApplyLeftManyCalled, with the reserve as the rule of a
     // reserve that is not called would write it, called; and as it is.)
     for r in 0..4 {
         let (n1, _, _, _, _) = reserve.s.left_d(&b, &one.s, NOTE_MIN).unwrap();
         for after in [Reserve { called: 6_000, ..n1 }, called.s] {
-            if let Ok((t, _, _)) = left_apply_as_c(&w.lib, &called, &left_note(&called, &one.s, 6), NOTE_LEFT, 0, &[r], after, 0, None, &w.script("KpfTLeftC"), w.payer(&w.f, &ff)) {
-                no("an option leg's note by KpfTLeftC", &t);
+            if let Ok((t, _, _)) = apply_left_as_called(&w.lib, &called, &left_note(&called, &one.s, 6), NOTE_LEFT, 0, &[r], after, 0, None, &w.script("KpfResApplyLeftCalled"), w.payer(&w.f, &ff)) {
+                no("an option leg's note by KpfResApplyLeftCalled", &t);
             }
         }
     }
-    if let Ok((t, _, _)) = left_apply_as_c(&w.lib, &called, &left_note(&called, &both.s, 7), NOTE_LEFT, 0, &[0, 0, 0, 0], Reserve { called: 6_000, ..next }, 0, None, &w.script("KpfTLeftAllC"), w.payer(&w.f, &ff)) {
-        no("a note with option legs by KpfTLeftAllC", &t);
+    if let Ok((t, _, _)) = apply_left_as_called(&w.lib, &called, &left_note(&called, &both.s, 7), NOTE_LEFT, 0, &[0, 0, 0, 0], Reserve { called: 6_000, ..next }, 0, None, &w.script("KpfResApplyLeftManyCalled"), w.payer(&w.f, &ff)) {
+        no("a note with option legs by KpfResApplyLeftManyCalled", &t);
     }
     let (n1, _, _, _, _) = reserve.s.left_d(&b, &one.s, NOTE_MIN).unwrap();
-    if let Ok(t) = left_apply_d_of(&w.lib, &called, &b, &left_note(&called, &one.s, 4), &one.s, one.s.hash(), NOTE_LEFT, Reserve { called: 6_000, ..n1 }, 0, None, &left_d, w.payer(&w.f, &ff)) {
+    if let Ok(t) = apply_left_option_of(&w.lib, &called, &b, &left_note(&called, &one.s, 4), &one.s, one.s.hash(), NOTE_LEFT, Reserve { called: 6_000, ..n1 }, 0, None, &left_d, w.payer(&w.f, &ff)) {
         no("a called reserve, a note of one option leg", &t);
     }
     let (n4, _, at, _, _) = reserve.s.left_d(&b, &both.s, NOTE_MIN).unwrap();
-    if let Ok(t) = left_apply_all_d_of(&w.lib, &called, &b, &left_note(&called, &both.s, 5), &at, Reserve { called: 6_000, ..n4 }, 0, None, &all_d, w.payer(&w.f, &ff)) {
+    if let Ok(t) = apply_left_many_option_of(&w.lib, &called, &b, &left_note(&called, &both.s, 5), &at, Reserve { called: 6_000, ..n4 }, 0, None, &all_d, w.payer(&w.f, &ff)) {
         no("a called reserve, a note of several legs", &t);
     }
     println!("a note of option legs with one thing changed: {n} refused");
@@ -1552,7 +1552,7 @@ fn t18_u3_an_option_that_entered_stops_its_position_and_its_reserve_at_its_day_a
     let (s0, b0) = listed(&w, base.s, &Ledger::opened(), k1);
     let c1 = leg_entered(&oleg(&w, 0, 3, 1, k1.strike, P10, DAY, KAS1 / 2), T0);
     let long = leg_entered(&fleg(&w, 1, 10, LONG, P10), T0);
-    let (s, b) = Reserve { expiry: 0, ..s0.entered(&long, 1, T0).unwrap() }.entered_d(&b0, &c1, T0).unwrap();
+    let (s, b) = Reserve { cooldown: 0, ..s0.entered(&long, 1, T0).unwrap() }.entered_d(&b0, &c1, T0).unwrap();
     let reserve = live(&base, s);
     let pos = cov(&w, &reserve, &[long, c1], 50 * KAS1);
     let states = |t: i64| -> usize {
@@ -1571,7 +1571,7 @@ fn t18_u3_an_option_that_entered_stops_its_position_and_its_reserve_at_its_day_a
     // Under a call.
     let (cs, call) = reserve.s.called_at(&[P10, P10, 0, 0], T0 + 1_000, 0);
     assert!(cs.called != 0 && cs.dgross == c1.size);
-    assert!(pos.s.call_close(&call, 50 * KAS1).is_none(), "U3 is open: the call's step takes no position that has an option leg (KpfTCStep asks a way of 1 or 2)");
+    assert!(pos.s.call_close(&call, 50 * KAS1).is_none(), "U3 is open: the call's step takes no position that has an option leg (KpfResCallClose asks a way of 1 or 2)");
     let n = Left { sid: s.sid, legs: vec![c1], key: xk(&w.w), asked: KAS1 };
     assert!(cs.left_d(&b, &n, NOTE_MIN).is_err() && cs.left_class(&n, NOTE_LEFT, 0, NOTE_MIN).is_err(), "U3 is open: a note of an option leg is applied to a called reserve by nothing");
     assert_eq!(cs.gone_at(&n), None, "and, U1 closed, it is spent by nothing either: U3's rest is open (the twins of step C)");
@@ -1614,20 +1614,20 @@ fn t18_u4_the_gate_holds_each_row_to_all_the_reserve_holds() {
         // (Calls far out of the money, held by users: the row is asked the rate on its gross alone, at its upper level,
         // 3.13 % by docs 17.8f where it was 2.25 %: 319 units where it was 444.)
         let leg = leg_entered(&oleg(&w, 0, 3, 319, k.strike, P10, DAY, KAS1 / 100), T0);
-        (s, b) = Reserve { expiry: 0, ..s }.entered_d(&b, &leg, T0).unwrap_or_else(|e| panic!("row {i}: {e}"));
+        (s, b) = Reserve { cooldown: 0, ..s }.entered_d(&b, &leg, T0).unwrap_or_else(|e| panic!("row {i}: {e}"));
         asked += gate_of(&s, &b.row(&k).unwrap(), P10);
     }
     println!("U4: a reserve that holds {} KAS has eight rows asked {} KAS together, each within the gate", s.held / KAS1, asked / KAS1);
     assert!(s.held == 100 * KAS1 && asked > 7 * s.held, "U4 is open: the rows are asked {asked} together of a reserve that holds {}", s.held);
     let one_more = leg_entered(&oleg(&w, 0, 3, 2, P10 / 100 * 130, P10, DAY, 0), T0);
-    assert!(Reserve { expiry: 0, ..s }.entered_d(&b, &one_more, T0).is_err(), "and a row at what the reserve holds takes no unit more");
+    assert!(Reserve { cooldown: 0, ..s }.entered_d(&b, &one_more, T0).is_err(), "and a row at what the reserve holds takes no unit more");
 }
 
 // ================================================================================================================
 // U5: the model's `c_marked` takes what the script refuses.
 
-/// `c_marked` says what `KpfTEnterS` (and its twin) make of a position, `None` where the script refuses. Of a
-/// written option whose entry adds another amount than its premium it says a marked position; `KpfTEnterSD`
+/// `c_marked` says what `KpfBackedOpenLeg` (and its twin) make of a position, `None` where the script refuses. Of a
+/// written option whose entry adds another amount than its premium it says a marked position; `KpfBackedOpenLegOption`
 /// refuses (run in `t18_held_an_options_entry_with_one_thing_changed_is_refused`); only `c_enter` has the rule.
 #[test]
 fn t18_u5_the_models_marked_position_of_a_written_option_that_adds_another_amount() {
@@ -1660,7 +1660,7 @@ fn t18_held_the_positions_side_of_an_options_entry() {
     let h = w.head(0);
     let base = w.bare();
     let committee = w.markets[0].committee_id;
-    let enter = w.script("KpfTEnterSD");
+    let enter = w.script("KpfBackedOpenLegOption");
     let f = [fund(xk(&w.w), 33), fund(xk(&w.w), 34)];
     let ff = [fund(xk(&w.f), 36)];
     let (kc, kq) = (key_of(&w, true, P10 / 100 * 104, DAY), key_of(&w, false, P10 / 100 * 97, DAY));
@@ -1692,30 +1692,30 @@ fn t18_held_the_positions_side_of_an_options_entry() {
             }
             let least = hi;
             let pos = cov(&w, &reserve, &legs, least);
-            let (b, st, said, marked, after, _, _) = c_enter_state_d(&w.lib, &pos, &reserve, &bk, &enter, SEED, committee, leg, add, &prices, T0, w.payer(&w.w, &f)).unwrap_or_else(|x| panic!("{what}, way {way}: {x}"));
+            let (b, st, said, marked, after, _, _) = open_leg_option_state(&w.lib, &pos, &reserve, &bk, &enter, SEED, committee, leg, add, &prices, T0, w.payer(&w.w, &f)).unwrap_or_else(|x| panic!("{what}, way {way}: {x}"));
             let sg = signed(&format!("{what}, way {way}: stated"), &b, &w.keys);
             let all: Vec<i64> = prices.iter().copied().chain([P10]).collect();
             assert_eq!(Position::c_enter_wrong_point(&marked, &said, &xk(&w.w), &st.outs, st.held, T0, &all), None, "{what}, way {way}: the model finds a wrong point");
             if !(legs.len() == 2 && way != 3) {
                 let live_st = nth(&sg, 0, st, 6_510);
                 let q = w.pointed(&live_st, 0);
-                let (bb, right) = c_enter_end(&w.lib, &q, &marked, &said, &w.script("KpfTCEnter"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+                let (bb, right) = answer_open_leg(&w.lib, &q, &marked, &said, &w.script("KpfBackedAnswerOpenLeg"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
                 assert!(right && accepted(&bb, &w.keys), "{what}, way {way}: the end, right");
-                let (bb, _) = c_enter_end(&w.lib, &q, &marked, &said, &w.script("KpfTCEnter"), xk(&w.f), w.payer(&w.f, &ff), Some(false)).unwrap();
+                let (bb, _) = answer_open_leg(&w.lib, &q, &marked, &said, &w.script("KpfBackedAnswerOpenLeg"), xk(&w.f), w.payer(&w.f, &ff), Some(false)).unwrap();
                 assert!(!accepted(&bb, &w.keys), "{what}, way {way}: the end answered wrong is taken");
                 points += 1;
                 for i in 1..=marked.0.legs.len() {
                     let q = w.pointed(&live_st, 2 * i as i64 - 1);
                     let prev = if i >= 2 { said.rows[i - 2].g } else { [0; 32] };
                     let before = (i >= 2).then(|| &marked.0.legs[i - 2]);
-                    let (bb, right) = c_enter_row(&w.lib, &q, &said, 2 * i as i64 - 1, &prev, before, &marked.0.legs[i - 1], &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+                    let (bb, right) = open_leg_answer_row(&w.lib, &q, &said, 2 * i as i64 - 1, &prev, before, &marked.0.legs[i - 1], &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
                     assert!(right && accepted(&bb, &w.keys), "{what}, way {way}: the row {i}, right");
-                    let (bb, _) = c_enter_row(&w.lib, &q, &said, 2 * i as i64 - 1, &prev, before, &marked.0.legs[i - 1], &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.f, &ff), Some(false)).unwrap();
+                    let (bb, _) = open_leg_answer_row(&w.lib, &q, &said, 2 * i as i64 - 1, &prev, before, &marked.0.legs[i - 1], &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), Some(false)).unwrap();
                     assert!(!accepted(&bb, &w.keys), "{what}, way {way}: the row {i} answered wrong is taken");
                     points += 1;
                 }
                 // Applied: the position with the leg.
-                let bb = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.w, &f)).unwrap();
+                let bb = stated_apply(&w.lib, &live_st, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).unwrap();
                 let ap = signed(&format!("{what}, way {way}: applied"), &bb, &w.keys);
                 assert_eq!((&ap.tx.outputs[0].script_public_key, ap.tx.outputs[0].value as i64, after.legs.last().copied(), after.a_margin), (&hash_spk(&w.lib, &after.hash()), least + add, Some(leg_entered(&leg, T0)), least + add), "{what}, way {way}: the position with the leg and the coins added");
             }
@@ -1730,9 +1730,9 @@ fn t18_held_the_positions_side_of_an_options_entry() {
                 let said2 = CEnterSaid { add, leg: leg_entered(&leg, T0), ..said.clone() };
                 let st2 = Statement { position: m2.hash(), arg: said2.arg(), bond: m2.0.c_bond(), held: short.value as i64 + add, ..st };
                 let q = w.pointed(&nth(&sg, 0, st2, 6_510), 0);
-                let (bb, right) = c_enter_end(&w.lib, &q, &m2, &said2, &w.script("KpfTCEnter"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+                let (bb, right) = answer_open_leg(&w.lib, &q, &m2, &said2, &w.script("KpfBackedAnswerOpenLeg"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
                 assert!(!right && accepted(&bb, &w.keys), "{what}, way {way}: a sompi short, the end is wrong");
-                let (bb, _) = c_enter_end(&w.lib, &q, &m2, &said2, &w.script("KpfTCEnter"), xk(&w.f), w.payer(&w.f, &ff), Some(true)).unwrap();
+                let (bb, _) = answer_open_leg(&w.lib, &q, &m2, &said2, &w.script("KpfBackedAnswerOpenLeg"), xk(&w.f), w.payer(&w.f, &ff), Some(true)).unwrap();
                 assert!(!accepted(&bb, &w.keys), "{what}, way {way}: a sompi short, the end answered right is taken");
                 shorts += 1;
             }
@@ -1744,16 +1744,16 @@ fn t18_held_the_positions_side_of_an_options_entry() {
     println!("the position's side: {points} points answered right and not wrong; {shorts} entries a sompi short answered wrong at their end");
     // The price of the leg that enters: the committee's, within the tolerance.
     let pos = cov(&w, &reserve, &[], 100 * KAS1);
-    let (b, st, said, marked, _, _, _) = c_enter_state_d(&w.lib, &pos, &reserve, &bk, &enter, SEED, committee, oleg(&w, 0, 3, 10, kc.strike, P10, DAY, KAS1 / 2), 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (b, st, said, marked, _, _, _) = open_leg_option_state(&w.lib, &pos, &reserve, &bk, &enter, SEED, committee, oleg(&w, 0, 3, 10, kc.strike, P10, DAY, KAS1 / 2), 0, &[], T0, w.payer(&w.w, &f)).unwrap();
     let live_st = nth(&signed("an entry for its price", &b, &w.keys), 0, st, 6_510);
     let q = w.pointed(&live_st, 2);
-    let cite1 = w.script("KpfTCite");
+    let cite1 = w.script("KpfPriceCite");
     for (price, want) in [(P10 * 1_004 / 1_000, true), (P10 * 996 / 1_000, true), (P10 * 102 / 100, false), (P10 * 98 / 100, false)] {
         let c = w.cited(0, price);
-        let (bb, right) = c_enter_price(&w.lib, &q, &marked, &said, &w.script("KpfTStepPrice"), (&cite1, &c), SEED, xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+        let (bb, right) = open_leg_answer_price(&w.lib, &q, &marked, &said, &w.script("KpfStmtAnswerPrice"), (&cite1, &c), SEED, xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         assert_eq!(right, want, "the price of an option's entry against the committee's {price}");
         assert!(accepted(&bb, &w.keys), "the price's answer, {price}");
-        let other = c_enter_price(&w.lib, &q, &marked, &said, &w.script("KpfTStepPrice"), (&cite1, &c), SEED, xk(&w.f), w.payer(&w.f, &ff), Some(!want));
+        let other = open_leg_answer_price(&w.lib, &q, &marked, &said, &w.script("KpfStmtAnswerPrice"), (&cite1, &c), SEED, xk(&w.f), w.payer(&w.f, &ff), Some(!want));
         assert!(other.is_err() || !accepted(&other.unwrap().0, &w.keys), "the other verdict of the price, {price}");
     }
     // The last row of an option exactly T after the statement's time is wrong whatever it sums; a block more, right.
@@ -1772,14 +1772,14 @@ fn t18_held_the_positions_side_of_an_options_entry() {
         // (Second round: the script that states holds the day too, so an entry within T is stated by nothing. The
         // row's own rule is run all the same, on the statement as an object made by hand.)
         assert_eq!((accepted(&tx, &w.keys), pos.s.c_marked(&leg, 0, T0).is_some()), (want, want), "an option of the day {day} is stated, by the engine and by the model");
-        let m9 = Marked(Position { legs: vec![leg], a_min_counter: 1, ..pos.s.clone() });
+        let m9 = Marked(Position { legs: vec![leg], a_counter_margin: 1, ..pos.s.clone() });
         let st9 = Statement { position: m9.hash(), arg: said9.arg(), bond: m9.0.c_bond(), held: pos.value as i64, ..st };
         let stated9 = if want { nth(&signed(&format!("an option of the day {day} stated"), &tx, &w.keys), 0, st9, 6_510) } else { OLive { s: st9, value: (pos.value as i64 + st9.bond) as u64, id: pos.id, op: op(95), daa: 6_510 } };
         let q = w.pointed(&stated9, 1);
-        let (bb, right) = c_enter_row(&w.lib, &q, &said9, 1, &[0; 32], None, &leg, &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+        let (bb, right) = open_leg_answer_row(&w.lib, &q, &said9, 1, &[0; 32], None, &leg, &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
         assert_eq!(right, want, "the builder, a day {day}");
         assert!(accepted(&bb, &w.keys), "the row of an option of the day {day}, answered {want}");
-        let (bb, _) = c_enter_row(&w.lib, &q, &said9, 1, &[0; 32], None, &leg, &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.f, &ff), Some(!want)).unwrap();
+        let (bb, _) = open_leg_answer_row(&w.lib, &q, &said9, 1, &[0; 32], None, &leg, &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), Some(!want)).unwrap();
         assert!(!accepted(&bb, &w.keys), "the row of an option of the day {day}, the other verdict");
     }
 }
@@ -1787,9 +1787,9 @@ fn t18_held_the_positions_side_of_an_options_entry() {
 // ================================================================================================================
 // A whole life at the engine.
 
-/// A series is listed (`KpfTRowIn`); one user holds it and another writes it (`KpfTEnterSD`, a max delay apart); the
-/// two legs leave by their notes (`KpfTLeftD`); the row has no unit and nothing entered; the owner takes it out and
-/// its day's leaf (`KpfTRowOut`). The reserve is as it was opened, but for its time and the coins the notes moved.
+/// A series is listed (`KpfResPutRowOption`); one user holds it and another writes it (`KpfBackedOpenLegOption`, a max delay apart); the
+/// two legs leave by their notes (`KpfResApplyLeftOption`); the row has no unit and nothing entered; the owner takes it out and
+/// its day's leaf (`KpfResRemoveRowOption`). The reserve is as it was opened, but for its time and the coins the notes moved.
 #[test]
 fn t18_held_a_series_whole_life_leaves_the_reserve_as_it_was_opened() {
     let w = world();
@@ -1800,7 +1800,7 @@ fn t18_held_a_series_whole_life_leaves_the_reserve_as_it_was_opened() {
     let ff = [fund(xk(&w.f), 36)];
     let at = |sg: &OSigned, s: &Reserve| sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &s.hash())).expect("the reserve's output");
     let k = key_of(&w, true, P10 / 100 * 97, DAY);
-    let (tx, s1, b1) = row_in(&w.lib, &base, &Ledger::opened(), &w.script("KpfTRowIn"), k, h.scale, h.price_max, 0, 1, Some(2), w.payer(&w.c, &fc)).unwrap();
+    let (tx, s1, b1) = put_row_option(&w.lib, &base, &Ledger::opened(), &w.script("KpfResPutRowOption"), k, h.scale, h.price_max, 0, 1, Some(2), w.payer(&w.c, &fc)).unwrap();
     let sg = signed("the series listed", &tx, &w.keys);
     let sh1 = nth(&sg, at(&sg, &s1), s1, 6_400);
     // (Sizes that are no whole unit, in the money at the entry: what was entered is rounded, the same both ways.)
@@ -1809,38 +1809,38 @@ fn t18_held_a_series_whole_life_leaves_the_reserve_as_it_was_opened() {
     let (held, written) = (XLeg { size, ..oleg(&w, 0, 3, 1, k.strike, e, DAY, KAS1 / 2) }, XLeg { size, ..oleg(&w, 0, 4, 1, k.strike, e, DAY, KAS1 / 2) });
     let pos_a = cov(&w, &sh1, &[], 200 * KAS1);
     let f1 = [fund(xk(&w.w), 33)];
-    let (tx, _, _, _, _, s2, b2) = c_enter_state_d(&w.lib, &pos_a, &sh1, &b1, &w.script("KpfTEnterSD"), SEED, committee, held, 0, &[], T0, w.payer(&w.w, &f1)).unwrap();
+    let (tx, _, _, _, _, s2, b2) = open_leg_option_state(&w.lib, &pos_a, &sh1, &b1, &w.script("KpfBackedOpenLegOption"), SEED, committee, held, 0, &[], T0, w.payer(&w.w, &f1)).unwrap();
     let sg = signed("the first user holds it", &tx, &w.keys);
     let sh2 = nth(&sg, at(&sg, &s2), s2, T0 as u64);
     let t1 = T0 + s2.t.late_daa;
     let f2 = [KeyUtxo { outpoint: op(38), amount: 1_000 * KAS1 as u64, daa: t1 as u64, key: xk(&w.w) }];
     let pos_b = OLive { op: op(81), ..cov(&w, &sh2, &[], 200 * KAS1) };
     let add = Marked::premium_added(&leg_entered(&written, t1)).unwrap();
-    assert!(c_enter_state_d(&w.lib, &pos_b, &sh2, &b2, &w.script("KpfTEnterSD"), SEED, committee, written, add, &[], t1 - 1, w.payer(&w.w, &f2)).is_err(), "a second entry a block less than a max delay after the first");
-    let (tx, _, _, _, _, s3, b3) = c_enter_state_d(&w.lib, &pos_b, &sh2, &b2, &w.script("KpfTEnterSD"), SEED, committee, written, add, &[], t1, w.payer(&w.w, &f2)).unwrap();
+    assert!(open_leg_option_state(&w.lib, &pos_b, &sh2, &b2, &w.script("KpfBackedOpenLegOption"), SEED, committee, written, add, &[], t1 - 1, w.payer(&w.w, &f2)).is_err(), "a second entry a block less than a max delay after the first");
+    let (tx, _, _, _, _, s3, b3) = open_leg_option_state(&w.lib, &pos_b, &sh2, &b2, &w.script("KpfBackedOpenLegOption"), SEED, committee, written, add, &[], t1, w.payer(&w.w, &f2)).unwrap();
     let sg = signed("the second user writes it", &tx, &w.keys);
     let sh3 = nth(&sg, at(&sg, &s3), s3, t1 as u64);
     let row = b3.row(&k).unwrap();
     assert_eq!((row.net, row.gross, row.entered, s3.basis, s3.dgross), (0, 2 * size, 0, 0, 2 * size), "one holds and one writes: no net unit, nothing entered on balance");
     // The two leave by their notes: the first paid its premium, the second is paid 2 KAS.
     let na = Left { sid: s3.sid, legs: vec![leg_entered(&held, T0)], key: xk(&w.w), asked: -3 * KAS1 };
-    let (tx, s4, b4, _) = left_apply_d(&w.lib, &sh3, &b3, &OLive { value: (NOTE_MIN + 3 * KAS1) as u64, ..left_note(&sh3, &na, 1) }, &w.script("KpfTLeftD"), w.payer(&w.f, &ff)).unwrap();
+    let (tx, s4, b4, _) = apply_left_option(&w.lib, &sh3, &b3, &OLive { value: (NOTE_MIN + 3 * KAS1) as u64, ..left_note(&sh3, &na, 1) }, &w.script("KpfResApplyLeftOption"), w.payer(&w.f, &ff)).unwrap();
     let sg = signed("the first leg leaves", &tx, &w.keys);
     let sh4 = nth(&sg, at(&sg, &s4), s4, t1 as u64 + 10);
     let nb = Left { sid: s3.sid, legs: vec![leg_entered(&written, t1)], key: xk(&w.w), asked: 2 * KAS1 };
-    let (tx, s5, b5, rest) = left_apply_d(&w.lib, &sh4, &b4, &left_note(&sh4, &nb, 2), &w.script("KpfTLeftD"), w.payer(&w.f, &ff)).unwrap();
+    let (tx, s5, b5, rest) = apply_left_option(&w.lib, &sh4, &b4, &left_note(&sh4, &nb, 2), &w.script("KpfResApplyLeftOption"), w.payer(&w.f, &ff)).unwrap();
     let sg = signed("the second leg leaves", &tx, &w.keys);
     assert!(rest.is_none() && pays(&sg, &xk(&w.w), 2 * KAS1));
     let sh5 = nth(&sg, at(&sg, &s5), s5, t1 as u64 + 20);
     let row = b5.row(&k).unwrap();
     assert_eq!((row.net, row.gross, row.entered, s5.basis, s5.dgross, b5.root()), (0, 0, 0, 0, 0, b1.root()), "the row has no unit and nothing entered: the tree as it was listed");
     // The owner takes the row out, and the day's leaf.
-    let (tx, s6, b6) = row_out(&w.lib, &sh5, &b5, &w.script("KpfTRowOut"), &k, RowOutBy::Owner, w.payer(&w.c, &fc)).unwrap();
+    let (tx, s6, b6) = remove_row_option(&w.lib, &sh5, &b5, &w.script("KpfResRemoveRowOption"), &k, RowOutBy::Owner, w.payer(&w.c, &fc)).unwrap();
     let sg = signed("the row taken out", &tx, &w.keys);
     let sh6 = nth(&sg, at(&sg, &s6), s6, t1 as u64 + 30);
-    let (tx, s7, b7) = row_out(&w.lib, &sh6, &b6, &w.script("KpfTRowOut"), &Key::day_of(k.market, k.day), RowOutBy::Owner, w.payer(&w.c, &fc)).unwrap();
+    let (tx, s7, b7) = remove_row_option(&w.lib, &sh6, &b6, &w.script("KpfResRemoveRowOption"), &Key::day_of(k.market, k.day), RowOutBy::Owner, w.payer(&w.c, &fc)).unwrap();
     let sg = signed("the day's leaf taken out", &tx, &w.keys);
-    assert_eq!((Reserve { held: base.s.held, expiry: base.s.expiry, ..s7 }, b7.root(), s7.held, sg.tx.outputs[at(&sg, &s7)].value), (base.s, Ledger::opened().root(), base.s.held + KAS1, base.value + KAS1 as u64), "the reserve as it was opened, with the 3 KAS it was paid less the 2 it paid");
+    assert_eq!((Reserve { held: base.s.held, cooldown: base.s.cooldown, ..s7 }, b7.root(), s7.held, sg.tx.outputs[at(&sg, &s7)].value), (base.s, Ledger::opened().root(), base.s.held + KAS1, base.value + KAS1 as u64), "the reserve as it was opened, with the 3 KAS it was paid less the 2 it paid");
 }
 
 // ================================================================================================================
@@ -1874,9 +1874,9 @@ fn t18_held_the_models_words_and_the_sizes_printed() {
     // A hand-over, a join and a split of a position with an option leg (the model).
     let t = T0 + 5_000;
     println!("passed: {:?}", pos.s.passed(xk(&w.f), t).map(|a| a.legs.len()).map_err(|e| e.to_string()));
-    let other = Position { legs: vec![leg_entered(&fleg(&w, 1, 3, LONG, P10), T0)], a_min_counter: 1, ..pos.s.clone() };
+    let other = Position { legs: vec![leg_entered(&fleg(&w, 1, 3, LONG, P10), T0)], a_counter_margin: 1, ..pos.s.clone() };
     println!("joined: {:?}", pos.s.joined(&other, &reserve.s).map(|a| a.legs.len()).map_err(|e| e.to_string()));
-    let two = Position { legs: vec![leg_entered(&fleg(&w, 1, 3, LONG, P10), T0), c4], a_min_counter: 2, ..pos.s.clone() };
+    let two = Position { legs: vec![leg_entered(&fleg(&w, 1, 3, LONG, P10), T0), c4], a_counter_margin: 2, ..pos.s.clone() };
     for skip in [1i64, 2] {
         println!("split of the leg {skip}: {:?}", two.c_state(kpf_protocol::backed::KIND_C_SPLIT, 10 * KAS1, skip, &[P10, P10], t, two.a_margin, xk(&w.w)).map(|_| "stated").map_err(|e| e.to_string()));
     }
@@ -1885,22 +1885,22 @@ fn t18_held_the_models_words_and_the_sizes_printed() {
     let f = [fund(xk(&w.w), 33)];
     let empty = cov(&w, &live(&base, s0), &[], 50 * KAS1);
     let held = oleg(&w, 0, 3, 4, k1.strike, P10, DAY, KAS1 / 2);
-    let (tx, _, _, _, _, s1, b1) = c_enter_state_d(&w.lib, &empty, &live(&base, s0), &b0, &w.script("KpfTEnterSD"), SEED, w.markets[0].committee_id, held, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let (tx, _, _, _, _, s1, b1) = open_leg_option_state(&w.lib, &empty, &live(&base, s0), &b0, &w.script("KpfBackedOpenLegOption"), SEED, w.markets[0].committee_id, held, 0, &[], T0, w.payer(&w.w, &f)).unwrap();
     println!("size, an option's entry stated: {}", signed("stated", &tx, &w.keys).mass.size);
     let wr = empty.s.c_marked(&leg_entered(&oleg(&w, 0, 4, 10, k1.strike, P10, DAY, 2 * KAS1), T0), 20 * KAS1, T0).unwrap();
-    let (tx, _, _) = enter_off(&w.lib, &OLive { s: wr.clone(), value: wr.0.a_margin as u64, id: empty.id, op: op(90), daa: 6_700 }, &w.script("KpfTEnterOff"), w.payer(&w.f, &ff)).unwrap();
+    let (tx, _, _) = cancel_leg(&w.lib, &OLive { s: wr.clone(), value: wr.0.a_margin as u64, id: empty.id, op: op(90), daa: 6_700 }, &w.script("KpfBackedCancelLeg"), w.payer(&w.f, &ff)).unwrap();
     println!("size, an entry undone with its premium returned: {}", signed("undone", &tx, &w.keys).mass.size);
     let sh1 = live(&base, s1);
     let n1 = Left { sid: s1.sid, legs: vec![leg_entered(&held, T0)], key: xk(&w.w), asked: 0 };
-    let (tx, _, _, _) = left_apply_d(&w.lib, &sh1, &b1, &left_note(&sh1, &n1, 1), &w.script("KpfTLeftD"), w.payer(&w.f, &ff)).unwrap();
+    let (tx, _, _, _) = apply_left_option(&w.lib, &sh1, &b1, &left_note(&sh1, &n1, 1), &w.script("KpfResApplyLeftOption"), w.payer(&w.f, &ff)).unwrap();
     println!("size, a note of an option leg applied: {}", signed("left", &tx, &w.keys).mass.size);
     let long = leg_entered(&fleg(&w, 0, 10, LONG, P10), T0);
-    let s2 = Reserve { expiry: 0, ..s1 }.entered(&long, 0, T0).unwrap();
+    let s2 = Reserve { cooldown: 0, ..s1 }.entered(&long, 0, T0).unwrap();
     let sh2 = live(&base, s2);
     let n2 = Left { sid: s1.sid, legs: vec![long, leg_entered(&held, T0)], key: xk(&w.w), asked: 0 };
-    let (tx, _, _, _) = left_apply_d(&w.lib, &sh2, &b1, &left_note(&sh2, &n2, 2), &w.script("KpfTLeftAllD"), w.payer(&w.f, &ff)).unwrap();
+    let (tx, _, _, _) = apply_left_option(&w.lib, &sh2, &b1, &left_note(&sh2, &n2, 2), &w.script("KpfResApplyLeftManyOption"), w.payer(&w.f, &ff)).unwrap();
     println!("size, a note of a futures leg and an option leg applied: {}", signed("left all", &tx, &w.keys).mass.size);
-    // (Round one measured the note of an option leg spent by KpfTLeftVoid, 4,091 bytes: it is spent so no more.)
-    let v = left_void(&w.lib, &sh1, &left_note(&sh1, &n1, 1), 0, &w.script("KpfTLeftVoid"), w.payer(&w.f, &ff)).unwrap();
-    assert!(!accepted(&v, &w.keys), "U1 (closed): a note of an option leg is spent by KpfTLeftVoid");
+    // (Round one measured the note of an option leg spent by KpfResVoidLeft, 4,091 bytes: it is spent so no more.)
+    let v = void_left(&w.lib, &sh1, &left_note(&sh1, &n1, 1), 0, &w.script("KpfResVoidLeft"), w.payer(&w.f, &ff)).unwrap();
+    assert!(!accepted(&v, &w.keys), "U1 (closed): a note of an option leg is spent by KpfResVoidLeft");
 }

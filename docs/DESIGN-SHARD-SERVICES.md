@@ -41,14 +41,14 @@ users."
 | | As built or decided | Where |
 |---|---|---|
 | A bilateral position | 183 bytes, one futures leg, two margins, two counter margins, two prices promised, a cooldown for each side; no free place | `DESIGN-BILATERAL-STEP1.md` 1.1 |
-| Its ten scripts | `KpfTPlace2`, `KpfTMatch2`, `KpfTOff2`, `KpfTAdd2`, `KpfTBoth2`, `KpfTChange2`, `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2`, `KpfTPass2`; the generic `KpfTPoint`, `KpfTStepRow`, `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTCite` serve them | `-STEP2.md` 0, 11 |
+| Its ten scripts | `KpfOrderPlace`, `KpfOrderMatch`, `KpfOrderCancel`, `KpfBiDeposit`, `KpfBiCloseBoth`, `KpfBiState`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiAnswerPrice`, `KpfBiHandOver`; the generic `KpfStmtDisputePoint`, `KpfStmtAnswerRow`, `KpfStmtApply`, `KpfStmtVoid`, `KpfPriceCite` serve them | `-STEP2.md` 0, 11 |
 | Who states | a withdrawal or a close alone: the side's key. A liquidation (kind 3): **the other side's key alone**; no stranger liquidates | `-STEP2.md` 10 (U2 iii) |
-| Who disputes | **anyone**, posting the stater's bond | `KpfTPoint.sil` header (`dispute`) |
+| Who disputes | **anyone**, posting the stater's bond | `KpfStmtDisputePoint.sil` header (`dispute`) |
 | The bond | twice the greater of the lesser margin and the lesser counter margin, at the template's bond rate; 0.2 KAS at the least | `-STEP2.md` 13 (T29-1), 14 (T29-7) |
 | What a dispute pays | a statement answered wrong: half the stater's bond to whoever answered, and the disputer's bond back. At the least bond this nets 0.081 KAS (fees 0.015, copies 0.004) | `-STEP2.md` 2.5, 14 |
 | A side that does not watch | loses all its margin to a false statement that nobody disputes | `-STEP2.md` 14 (T29-9) |
-| A hand-over | only the key changes; the leaver and the newcomer sign, the side that stays does not; it waits for the side cooldown; 1,921 bytes. Additions against it are still open (T29-8) | `KpfTPass2.sil`; `-STEP2.md` 3, 13, 14 |
-| An addition | anyone adds to either margin | `KpfTAdd2.sil` header |
+| A hand-over | only the key changes; the leaver and the newcomer sign, the side that stays does not; it waits for the side cooldown; 1,921 bytes. Additions against it are still open (T29-8) | `KpfBiHandOver.sil`; `-STEP2.md` 3, 13, 14 |
+| An addition | anyone adds to either margin | `KpfBiDeposit.sil` header |
 | Decided | no cover for now (5); a reserve's side goes to a user where both sign (6); a liquidation that ends the line stays beside one that hands the side on (3) | `DESIGN-BILATERAL.md` 13 |
 | A reserve-backed position and a reserve | the user's margin and up to six legs; the reserve's ledger, with four futures rows written whole; the gate; the call; an entry the owner signs first and the user lands | `ARCHITECTURE-CLEARING.md` 13, 14.2, 14.3, 14.6, 17.8e |
 | One entry a max delay | each entry writes the reserve's time; a withdrawal waits for it | 15.10; F103; W3 |
@@ -66,7 +66,7 @@ The paper's own order (`RESEARCH-COVER.md` 4) followed what was ready to build, 
 | | |
 |---|---|
 | What the bilateral position calls, and when | Nothing needs calling. Positions are published in their transactions' payloads (15.16, `posobj::publish`), so a watcher finds every bilateral position on the chain. A side that sleeps may tell a watcher which position is its own |
-| What is done on chain | The watcher reads each statement's price at the statement's own grid time (T29-10, to be corrected in `executor run`). Beyond the tolerance and a safety (two readers of one grid time: 7.27 bp at the 99th of a hundred, 15.54 at the most: 15.23) it disputes (`KpfTPoint`, 3,658 bytes) and answers its own point (`KpfTStepEnd2` 3,582, `KpfTStepLiq2` 4,016, `KpfTStepPrice2` with `KpfTCite` 7,989) |
+| What is done on chain | The watcher reads each statement's price at the statement's own grid time (T29-10, to be corrected in `executor run`). Beyond the tolerance and a safety (two readers of one grid time: 7.27 bp at the 99th of a hundred, 15.54 at the most: 15.23) it disputes (`KpfStmtDisputePoint`, 3,658 bytes) and answers its own point (`KpfBiAnswerWithdraw` 3,582, `KpfBiAnswerClose` 4,016, `KpfBiAnswerPrice` with `KpfPriceCite` 7,989) |
 | Who signs | the watcher alone. No key of the bilateral position is needed to dispute |
 | Paid, and by whom | half the liar's bond: 0.081 KAS net at the least bond. At the tests' bond rate (4 KAS on 20 KAS a side: `-STEP2.md` 13) it is about 1.98 KAS. A watcher is paid nothing while nobody lies |
 | What it holds | the stater's bond for each dispute it has open, for a statement's life (the max delay and two dispute periods) |
@@ -93,7 +93,7 @@ this row only says what a reserve adds to it.
 ### 1.2 The liquidator, and the taker of a side
 
 Two acts. (i) **The taker**: a side wants out and nobody is on the book, so the reserve's holder is the newcomer of a
-hand-over (`KpfTPass2`; D's hand-over in two steps for T29-8, and D's side offered on the book). (ii) **The
+hand-over (`KpfBiHandOver`; D's hand-over in two steps for T29-8, and D's side offered on the book). (ii) **The
 liquidator**: a side is below its maintenance and its counterparty sleeps, so the owner liquidates it and takes the
 loser's side with D's liquidation that hands the side on, which D also opens to a third party.
 
@@ -101,11 +101,11 @@ loser's side with D's liquidation that hands the side on, which D also opens to 
 |---|---|
 | What the bilateral position calls, and when | (i) The leaver, at any time out of a statement, by offering its side: D's offer, or a partly signed `position hand-over --partial`. (ii) Nobody calls: the liquidator acts on any bilateral position whose side stands below its maintenance at the grid time |
 | What is done on chain | (i) a hand-over; the owner pays the leaver the price the two agree, in plain coins in the same transaction. (ii) D's liquidation: the loser's side passes to the liquidator's key at the price stated, the loser is paid its due less the fee, and the liquidator brings the side up to its maintenance |
-| Who signs | (i) the leaver and the owner's key (`KpfTPass2`: the side's key and the newcomer); the side that stays does not. (ii) the liquidator alone, as D gives it |
+| Who signs | (i) the leaver and the owner's key (`KpfBiHandOver`: the side's key and the newcomer); the side that stays does not. (ii) the liquidator alone, as D gives it |
 | Paid, and by whom | (i) the price agreed, of which the spread is the owner's. (ii) the liquidation fee (0.25 % of the worth at a hundred times: 15.23) and the band of the stated price, paid by the loser (`DESIGN-BILATERAL.md` 11.2; D6) |
 | What it holds | (i) the price paid, about the side's due. (ii) the rate of the worth, free at the moment of the jump, when liquidators are shortest of it; then the side for its dispute period. A liquidation that hands on waits a max delay and a dispute period, and at 70 s 1.25 to 1.62 % of liquidations leave the winner short (V8, the reviewer's) |
 | False call, collusion | (i) A bilateral position of one owner sells the owner a side and then states a false withdrawal against it. The owner watches what it holds (1.1), and a hand-over is refused under a statement (`-STEP2.md` 3). The owner's tool reads the pot, the counter margins, the times and the price before it signs (as 15.1 asks of a taker, N2). (ii) A false price of the liquidation is disputable. Past nothing, nobody takes the side, so a bust loser sold to the reserve is refused by the liquidator's own reading |
-| Scripts | (i) existing: `KpfTPass2` and D's hand-over. (ii) D's liquidation. Nothing more for the form chosen below |
+| Scripts | (i) existing: `KpfBiHandOver` and D's hand-over. (ii) D's liquidation. Nothing more for the form chosen below |
 | Open | T29-8 (D); whether D's third-party liquidation is held to the liquidated side's cooldown; capital in a jump |
 
 **What the owner then holds.**
@@ -113,13 +113,13 @@ loser's side with D's liquidation that hands the side on, which D also opens to 
 | | Form | Requirement | Costs |
 |---|---|---|---|
 | (a) | **outside its ledger**: the side is held by the owner's key, as any user's, with its own coins | none of the reserve's: the reserve does not know of it | the owner's capital is split between the reserve and each side. Nothing nets them |
-| (b) | inside its ledger: a new script makes the position reserve-backed. The owner's margin goes into the reserve's coins, the leg into its rows, and the other user's side becomes a reserve-backed position (171) | the reserve's requirement on its net and gross, netted with the rest | the other user must sign, since its terms change (the band, 14.9; a holding fee, 15.19; a call, 14.6). A transaction of two ids (`-STEP2.md` 1.4). A twin of `KpfTEnterS`, whose stack has no place to spare (17.8e) |
+| (b) | inside its ledger: a new script makes the position reserve-backed. The owner's margin goes into the reserve's coins, the leg into its rows, and the other user's side becomes a reserve-backed position (171) | the reserve's requirement on its net and gross, netted with the rest | the other user must sign, since its terms change (the band, 14.9; a holding fee, 15.19; a call, 14.6). A transaction of two ids (`-STEP2.md` 1.4). A twin of `KpfBackedOpenLeg`, whose stack has no place to spare (17.8e) |
 | (c) | the reserve reads the owner's sides in bilateral positions as a hedge | | refused: no script reads an output without spending it (15.22) |
 
 **CHOSEN HERE: (a), with no conversion script for now.** The reasons. No script is needed. The reserve's users bear
 nothing of the side. And B4 does not arise: a reserve's side handed to a user is "a draw by another name"
 (`DESIGN-BILATERAL.md` 11.3), but here the side is the owner's own and never was the reserve's, so the owner hands
-it on to whoever comes (`KpfTPass2`), or goes out of the middle where it holds two sides of one market (D,
+it on to whoever comes (`KpfBiHandOver`), or goes out of the middle where it holds two sides of one market (D,
 step 4). This is how a reserve stays "one part in ten": it holds a side until somebody comes (`DESIGN-BILATERAL.md`
 3). (b) is kept on paper, for the user of a bilateral position who asks to be moved into the ledger, with that user's signature.
 
@@ -144,7 +144,7 @@ loser and the winner are the position's sides at its end.
 - **R3, paid.** An end (a liquidation, a close alone, or D's liquidation that ends the line) of a 216-byte position, at a price
   `P` of a time between `T0` and the season's end, **writes the cover's note**: its first entry, under the
   bilateral registry, holding the serial, the winner's key, `P` and `P0`. Both prices are price points of the end's
-  statement, each answered by `KpfTStepPrice2` with `KpfTCite` at its time. The cover pays, out of the reserve of
+  statement, each answered by `KpfBiAnswerPrice` with `KpfPriceCite` at its time. The cover pays, out of the reserve of
   covers, to the winner's key:
   `min(cap, what the winner is short - tol x worth(P) - d, n x |P - P0| its way - what the loser held at P0)`,
   where the loser's holding at `P0` is its margin written at `L` with its gain or loss from its entry to `P0`,
@@ -153,7 +153,7 @@ loser and the winner are the position's sides at its end.
   X13, assumed).
 - **R4, liquidations.** As built, the other side liquidates a loser below its maintenance; with D, a third party may liquidate it
   and take the side. **The seller's key may also state a liquidation, of a side that is below nothing at the price
-  stated** (a change to `KpfTChange2`, for 216 bytes alone). A seller that liquidates nobody pays for the walk: left
+  stated** (a change to `KpfBiState`, for 216 bytes alone). A seller that liquidates nobody pays for the walk: left
   alone, 9.3 KAS on a path of 1,000 KAS of worth, on 179 paths of 300 (`b2_...`, the model).
 - **R5, carried and freed.** Every hand-over carries the cover: the 216-byte tail is copied as the key changes,
   and the cover pays whoever then wins. An end where nobody is short, an end before `T0`, and a close by both
@@ -164,13 +164,13 @@ loser and the winner are the position's sides at its end.
 
 | | Form | Costs | Gains |
 |---|---|---|---|
-| (a) | **a fourth length, 216 bytes**: the 183 and `push(serial)`, written only by a take | seven scripts take 216 beside 183 (`KpfTAdd2`, `KpfTBoth2`, `KpfTChange2`, `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2`, `KpfTPass2`), by a list of lengths or by twins; 33 bytes more in every transaction of a covered bilateral position; a new library | the position knows its cover. Every end writes the note and every hand-over carries the tail, by construction (V6). The form is told apart by its length alone (`-STEP1.md` 1.2) |
+| (a) | **a fourth length, 216 bytes**: the 183 and `push(serial)`, written only by a take | seven scripts take 216 beside 183 (`KpfBiDeposit`, `KpfBiCloseBoth`, `KpfBiState`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiAnswerPrice`, `KpfBiHandOver`), by a list of lengths or by twins; 33 bytes more in every transaction of a covered bilateral position; a new library | the position knows its cover. Every end writes the note and every hand-over carries the tail, by construction (V6). The form is told apart by its length alone (`-STEP1.md` 1.2) |
 | (b) | the serial inside the fixed part | every script that computes `fixed` changes; a take re-strikes the root, so the fixed part moves | none over (a) |
 | (c) | the cover beside the position, naming its keys | no script of the bilateral form changes | a hand-over by one side strips the side that stays of its protection, without that side signing. An end applied without the cover leaves it unpaid unless a past transaction is cited (5 kB: 15.22) |
 
 **CHOSEN HERE: (a), the 216-byte length, with the cover's note at the end.** It is the only form in which an
 end or a hand-over cannot leave the cover behind, and V6 asks exactly that. The serial is the hash of the
-writing's input outpoint and its place (`RESEARCH-COVER.md` 3.3; `KpfTAddSpot` line 159), so one free cover is
+writing's input outpoint and its place (`RESEARCH-COVER.md` 3.3; `KpfBackedDepositToken` line 159), so one free cover is
 spent into one position, and no two positions carry one serial (B12). An undisputed false withdrawal writes "this
 position and nothing else" (`-STEP2.md` 13, T29-6), so it cannot copy a serial into another position.
 
@@ -183,7 +183,7 @@ season and the next), what it owes by claims, a bucket (15.29), and a time writt
 | Transaction | Inputs | Outputs | Signs |
 |---|---|---|---|
 | **written** | the reserve of covers | the reserve with the season's sum raised by the caps; the covers, free, held by the owner | the owner |
-| sold | a free cover | the cover with the buyer as holder; the premium to the owner's key | the buyer (an offer, in `KpfTOffer`'s pattern) |
+| sold | a free cover | the cover with the buyer as holder; the premium to the owner's key | the buyer (an offer, in `KpfOfferPlace`'s pattern) |
 | **taken** (R2) | the position (183, at will, under no statement); the free cover | the position at 216 with 0.2 KAS over its pot; the cover attached (side, `L`, both margins) | the holder, a side's key; nobody else, since a cover of the position only adds to what the other side is paid |
 | **paid** (R3) | the cover's note (written by the end); the attached cover; the reserve of covers | the payment to the winner's key, as far as the bucket lets it out (the rest becomes a claim); the reserve with the sum less the cap and the claims; or the cover freed to the attaching side's current key | nobody |
 | written back; season | a free cover the owner holds, or the reserve after the season's end, a statement's life and a claim period | the reserve with the sum less the cap, or with the season's sum dropped | the owner; anyone |
@@ -227,7 +227,7 @@ was about 63 % of what winners were short at this cap (V4), and the user is told
 
 | Scripts | Exist | Change | New |
 |---|---|---|---|
-| the cover | `KpfTPass2` (carries the tail), `KpfTPoint`, `KpfTCite`, `KpfTChangeSettle` (applies the end, the note first) | the seven of form (a); `KpfTChange2` also for R4 and for the note of kinds 3 and 4 on 216 bytes | the reserve of covers (open, write, write back, season), the sale, the take, the pay (and the freeing) |
+| the cover | `KpfBiHandOver` (carries the tail), `KpfStmtDisputePoint`, `KpfPriceCite`, `KpfStmtApply` (applies the end, the note first) | the seven of form (a); `KpfBiState` also for R4 and for the note of kinds 3 and 4 on 216 bytes | the reserve of covers (open, write, write back, season), the sale, the take, the pay (and the freeing) |
 
 **Open.** Its sizes are not estimated. A pay spends a note under the bilateral registry and a cover under the
 covers' registry: a transaction of two ids, which D is to establish. The length of the claim period at the
@@ -242,13 +242,13 @@ reserve (step 3; two ids in one transaction: `-STEP2.md` 1.4). This section says
 
 | | |
 |---|---|
-| What the bilateral position calls, and when | A user's bilateral order (`KpfTPlace2`) that says it accepts a reserve's fill (D), with the most holding fee it accepts a day (15.19, at most 50 bp a day), rests unmatched |
+| What the bilateral position calls, and when | A user's bilateral order (`KpfOrderPlace`) that says it accepts a reserve's fill (D), with the most holding fee it accepts a day (15.19, at most 50 bp a day), rests unmatched |
 | What is done on chain | the order is filled into a reserve-backed position: the leg at **the order's own limit**, its margin from the order's coins, and the leg into the reserve's ledger, as an entry (14.3) |
 | Who signs | below |
 | Paid, and by whom | the spread (the distance from the limit to the feed reading), the holding fee a day, and the band on a gain (14.9), all paid by the user. Before X12 is answered, the band is no income (W1) |
 | What it holds | the reserve's requirement on its net and gross with the leg (17.8f), and its gate (17.8c) |
 | False call, collusion | A maker that places an order to be filled at a stale price and closes in time: by signature, the owner fills only beyond its spread from its own feed reading; by rule, Part 2's conditions refuse it. A user that chooses its close's price and moment is X12, priced below |
-| Scripts | D's fill (new); `KpfTEnterS` as it is for a signed fill; a twin `KpfTEnterR` (Part 2) for a fill by rule |
+| Scripts | D's fill (new); `KpfBackedOpenLeg` as it is for a signed fill; a twin `KpfTEnterR` (Part 2) for a fill by rule |
 
 **At what spread.** On the calm log, whoever quotes within 10 to 20 s of the price holds 5 to 10 bp for a
 fraction of a basis point a quote (15.23, "What an order that rests costs"). Before X12 is answered, a user that
@@ -269,11 +269,11 @@ and at any time wants them counted together: one margin, asked on the net (17.4)
 
 | | Step | Script | Signs |
 |---|---|---|---|
-| 1 | U offers each side (D's intent, or a partly signed hand-over) | `KpfTPass2` / D | U |
-| 2 | The reserve's holder O takes each side, paying U the agreed price (about U's due at the grid time, less O's spread) | `KpfTPass2` | U and O's key |
-| 3 | In the same transaction, where D lets two ids be one: U takes from O's stock a reserve-backed position of the same leg (15: "in, with nobody leaving"), paying its price | `KpfTOffer.take` (or `KpfTPass`) | U |
-| 3' | Otherwise: before step 2, U states an entry with O's reserve for the same leg, and hands its side over once the entry is applied | `KpfTEnterS` (5,599 bytes: 17.8e) | O first, then U |
-| 4 | U merges its reserve-backed positions into one (six legs at the most), and nets legs of one market | `KpfTJoinC`, `KpfTLegMerge` | U |
+| 1 | U offers each side (D's intent, or a partly signed hand-over) | `KpfBiHandOver` / D | U |
+| 2 | The reserve's holder O takes each side, paying U the agreed price (about U's due at the grid time, less O's spread) | `KpfBiHandOver` | U and O's key |
+| 3 | In the same transaction, where D lets two ids be one: U takes from O's stock a reserve-backed position of the same leg (15: "in, with nobody leaving"), paying its price | `KpfOfferTake.take` (or `KpfBackedHandOver`) | U |
+| 3' | Otherwise: before step 2, U states an entry with O's reserve for the same leg, and hands its side over once the entry is applied | `KpfBackedOpenLeg` (5,599 bytes: 17.8e) | O first, then U |
+| 4 | U merges its reserve-backed positions into one (six legs at the most), and nets legs of one market | `KpfBackedMerge`, `KpfBackedNet` | U |
 
 - **What the counterparties see**: a new key on the other side. Their pot, entry, counter margins, prices promised and
   times are as they were, and they are asked nothing (`-STEP2.md` 3: "the one that stays is no worse at any
@@ -297,7 +297,7 @@ reserve-backed position, then D's side offered on the book.
 
 ### 1.6 Anything else, each in five lines
 
-- **Margin lent under a floor (a lien).** Anyone may already give margin to a side (`KpfTAdd2`, 0.2 KAS at the
+- **Margin lent under a floor (a lien).** Anyone may already give margin to a side (`KpfBiDeposit`, 0.2 KAS at the
   least). A loan senior to the side would need a place in the position (there is none) and a repayment that every
   end reads. A loan to a side that is near its liquidation is a bet on its recovery, which a shallower stop already
   sells without a lender. Its pay would have to be a fee off chain or a lien no script holds. **Not to be done.**
@@ -322,7 +322,7 @@ not-goal if one reserve held a whole market (2.5).
 
 | | Built in the tool alone (no script) | Needs scripts | Cannot be had |
 |---|---|---|---|
-| Entry | the owner's loop signs by a rule; W5 asks for entries partly signed, an output of the owner's spent again within two seconds (not built), and a channel for quotes. A spread and a lean inside a price checked on both sides add up to no more than the tolerance less the safety (9 bp at a hundred times) | a request object and its fill at the next grid time; `KpfTEnterR`, a twin of `KpfTEnterS` without the owner's signature (whether it fits in 244 places is to be read at the engine); the rule in `KpfTShardOpen` | an entry with no grid time that anyone may choose, short of the next grid time |
+| Entry | the owner's loop signs by a rule; W5 asks for entries partly signed, an output of the owner's spent again within two seconds (not built), and a channel for quotes. A spread and a lean inside a price checked on both sides add up to no more than the tolerance less the safety (9 bp at a hundred times) | a request object and its fill at the next grid time; `KpfTEnterR`, a twin of `KpfBackedOpenLeg` without the owner's signature (whether it fits in 244 places is to be read at the engine); the rule in `KpfResOpen` | an entry with no grid time that anyone may choose, short of the next grid time |
 | Close | `--fee-bps` (15.19) priced against X12 | X12's answer (A); the lean charged on a close that raises the net (W4) | |
 | Withdrawals and shares | one funder withdrawing as built | quiet dispute periods (2.3); shares (2.5) | a withdrawal while entries come closer than a max delay and two dispute periods (W3) |
 | Housekeeping | `executor run --jobs void,apply,lapse,notes,liquidate` | the bucket renewed by anyone (15.29, not built) | |
@@ -334,7 +334,7 @@ An entry is priced at `e = p (1 + d s + k n)`: `d` is +1 for a long and -1 for a
 the users' net worth after the leg, over what the reserve holds. **CHOSEN HERE (W4): a close that raises the net
 pays the lean too**, at `p (1 - d k max(0, |n after| - |n before|))`. Without it, a key that takes the side that
 lessens the net whenever the lean pays two basis points over the spread, and closes five minutes later, turns
-+0.108 into -0.927 % a day (W4, the reviewer's). The close's `n` is counted when its ledger note is applied (`KpfTLeft`
++0.108 into -0.927 % a day (W4, the reviewer's). The close's `n` is counted when its ledger note is applied (`KpfResApplyLeft`
 reads the row), so the closing side can choose that moment within the ledger note's life. The owner's loop applies ledger notes as
 they come (`--jobs notes`), which bounds that choice; a reviewer is to say whether that is enough (question 6). The
 lean in the price halves the net under every assumption the reviewer changed, from 0.36-1.54 down to 0.07-0.46 of
@@ -526,7 +526,7 @@ step 4), this is what a user of bilateral positions gets of each row of `GOAL.md
 | Row | As the row says | Within a position | By calling a reserve (1.5) | Not at all |
 |---|---|---|---|---|
 | 1. One position, one risk number | | the legs it has with one counterparty (D, 2b); a market at a time across its positions, by going out of the middle (D, 4) | legs of several markets and counterparties, in one reserve-backed position (up to four markets, six legs) | across counterparties and markets with no reserve |
-| 2. Any counterparty | **yes**: in by any match (`KpfTMatch2`) or a reserve's fill (1.4); out by a hand-over without the side that stays (`KpfTPass2`, D), a close alone, or a reserve as the taker (1.2) | | | |
+| 2. Any counterparty | **yes**: in by any match (`KpfOrderMatch`) or a reserve's fill (1.4); out by a hand-over without the side that stays (`KpfBiHandOver`, D), a close alone, or a reserve as the taker (1.2) | | | |
 | 3. One price | as amended (each statement says its own price within the tolerance, and the committee signs where it is disputed), in both forms | | | as first written ("every application reads the same signed price"), **in either form**: a reserve's statements are said prices too (`price_right_at`; 14.3). The amendment's "what a shard gives" does not hold for this row |
 | 4. Gains are usable | | by a withdrawal, which the other side does not sign, after a statement's life (`-STEP2.md` 2.1) | a gain of one leg is margin for another (13: standing is of the net) | a gain in one bilateral position as margin in another |
 | 5. Default in steps | | a liquidation takes a side: the line ends, or the side is handed on (D, 5). With several legs, a leg at a time (`-STEP2.md` 4; D, 2b) | as built (14.2, 14.6) | across positions: each position is liquidated alone |
@@ -545,7 +545,7 @@ no change of counterparty removes their risk. So bilateral positions net within 
 ## Open for the reviewer
 
 1. The cover's place: is a 216-byte length (seven scripts by lists of lengths or twins) better than the cover
-   beside the position? Can an end of a 216-byte position write the cover's note within `KpfTStepLiq2`'s places?
+   beside the position? Can an end of a 216-byte position write the cover's note within `KpfBiAnswerClose`'s places?
 2. Is `P0`, at the first grid time at or after a take's landing and a max delay, free of any choice by the holder? The
    holder still chooses when to send, and the tolerance at `P0`.
 3. The season's end: how long is the claim period for the notes of ends stated within a season, and what is a

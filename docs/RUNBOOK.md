@@ -65,8 +65,8 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    --offer FILE`; until you cancel it, it is taken at its price however stale: BO1), or `kpf position hand-over --position
    FILE --to KEY` (both sign), or `kpf leg close --position FILE --leg N --feed-log FEED` (a statement: anyone
    disputes it within its period; then `statement apply --statement FILE`). Every statement is of a time of the members'
-   grid (a multiple of 100 DAA): a `--t0` off it is refused, and the script refuses it too (`KpfTChange`,
-   `KpfTChange2`); `--feed-log` takes the feed's last reading on it where it is no older than the max delay less 60 DAA
+   grid (a multiple of 100 DAA): a `--t0` off it is refused, and the script refuses it too (`KpfStmtState`,
+   `KpfBiState`); `--feed-log` takes the feed's last reading on it where it is no older than the max delay less 60 DAA
    (with no `--node`, by when the feed read it), else waits twelve seconds at the most for the next, or refuses.
    An entry with no `--t0` is of the last time of the grid no later than its funder's coin: with `--submit` and
    a node the coin is sent just after a time of the grid.
@@ -81,7 +81,7 @@ waits); move the position to another reserve (no script does: `DESIGN-SHARD-SERV
 
 **Opening.**
 1. `kpf reserve open --market1 M.json --held KAS --lib GENESIS-tx.json --registry REGISTRY-tx.json [--anchor
-   FILE] --dispute-period 600 [--bond-bps 1000]`. Below 600 DAA the tool and `KpfTShardOpen` refuse it (step 1;
+   FILE] --dispute-period 600 [--bond-bps 1000]`. Below 600 DAA the tool and `KpfResOpen` refuse it (step 1;
    T30 H1). `reserve open` refuses terms the rules do not mean (T23 L4).
 2. Hold little (X15). `kpf reserve deposit --reserve FILE --amount KAS` adds.
 3. Price X12 yourself until a close is checked on one side: the `--fee-bps` you sign on entries and the spread
@@ -120,7 +120,7 @@ only positions whose user or reserve's holder the funder is, at a time of the me
   (`statement apply --statement FILE --reserve FILE`).
 
 **Withdraws.** `kpf reserve withdraw --reserve FILE --amount KAS [--leave KAS] --prices FILE --t0 DAA`: a statement, posting
-the bond at the rate (1 KAS at least: `KpfTChange.sil` 206-208), applied after the reserve's period by
+the bond at the rate (1 KAS at least: `KpfStmtState.sil` 206-208), applied after the reserve's period by
 `statement apply`. Anyone may dispute it; an unanswered price point costs you the bond (CS8); answer as in 6.2.
 A withdraw waits for the reserve's time: entries one a max delay apart lock it out (W3, F103).
 
@@ -184,9 +184,9 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve onl
 - **Reserve-backed positions**: `executor run` on a folder of the reserve watched, with `--jobs dispute,apply,lapse,dismiss
   --bond-max KAS --price-file FEED` (section 2's limits apply: one reserve, futures of one market, by price). For
   the rest, by hand: `kpf statement dispute --statement FILE --point N | --prices FILE`; then `kpf statement answer
-  --statement FILE --at N` for a wrong end or row (half the stater's bond, a race: `KpfTCEnd` 123-133), or `kpf
+  --statement FILE --at N` for a wrong end or row (half the stater's bond, a race: `KpfBackedAnswerWithdrawClose` 123-133), or `kpf
   statement lapse --statement FILE` after a period where nobody cited (your bond back and half the stater's, less
-  the 5 KAS of a ledger note it carries: `KpfTPoint` 178-200).
+  the 5 KAS of a ledger note it carries: `KpfStmtDisputePoint` 178-200).
 - **Bilateral positions**: no key of the position is needed to dispute; the bond is the stater's (section 3, the watch).
 - **What it pays**: only catches. Where lies lose, none is stated and a watcher is paid nothing
   (`DESIGN-STATEMENT-HARDENING.md` 5). A watcher's pay is arranged outside the scripts.
@@ -200,7 +200,7 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve onl
 2. Signing on a grid: `kpf member run --market M.json --key MEMBER --price-file FEED --node URL [--grid DAA]`
    (signs the time at each whole multiple of the grid; nothing when the source fails).
 3. **When asked for a citation.** A disputed price point is answered only by a price note of the statement's own `t0`
-   (K2; `KpfTStepPrice.sil` 232-275). No command delivers the request: by hand, whoever needs the price note asks the
+   (K2; `KpfStmtAnswerPrice.sil` 232-275). No command delivers the request: by hand, whoever needs the price note asks the
    members off chain (`DESIGN-COMMITTEE.md` 7: "seats publish ticks off chain"). Read the feed at that `t0`, then
    `kpf price sign --market M.json --price P --t0 T0 --key MEMBER --out SIGNED-PRICE.json` and hand SIGNED-PRICE.json over. The
    journal beside the key refuses a second price for a time it signed: keep it, or a restart is proof against you
@@ -228,7 +228,7 @@ Each: how it is noticed, the clock, the act, what is lost if late.
 
 - **Noticed**: reserve-backed, `kpf registry sync ... --only YOURKEY` then `kpf show --object STATEMENT.json --prices
   FILE`; the loop's line "not applied by this loop" on its own reserve's positions. Bilateral: section 3, the watch.
-- **Clock**: the dispute must land by `t0` + max delay + period (`KpfTPoint.sil` 132-138): at 100 and 600 DAA,
+- **Clock**: the dispute must land by `t0` + max delay + period (`KpfStmtDisputePoint.sil` 132-138): at 100 and 600 DAA,
   70 s after `t0`. A dispute takes about 4 s to land; keep 100 DAA in hand (T22 B2). **X15 (i): a position with a
   period of nothing gives no clock at all.**
 - **Act**: dispute its first wrong point (`statement dispute --statement FILE --point N` or `--prices FILE`). A wrong end or row: answer it wrong at once
@@ -241,7 +241,7 @@ Each: how it is noticed, the clock, the act, what is lost if late.
 
 - **Noticed**: `kpf show --object STATEMENT.json` or `kpf executor run --statement FILE` ("disputed at its point
   N"); the loop does not tell you and does not answer (K1).
-- **Clock**: one dispute period from the dispute's landing; then the point is anyone's to lapse (`KpfTPoint.sil`
+- **Clock**: one dispute period from the dispute's landing; then the point is anyone's to lapse (`KpfStmtDisputePoint.sil`
   161-162). A citation took about 40 s on a node (LIVE-26): below a period of 60 s there is no time.
 - **Act**: a point that is computed (the end, a row): `kpf statement answer --statement FILE` (or `--jobs answer` of
   `executor run`). A price point: members sign the `t0` (section 5, step 3); `kpf

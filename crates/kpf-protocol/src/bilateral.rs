@@ -1,15 +1,15 @@
 //! Bilateral positions, steps 1 and 2 (docs/DESIGN-BILATERAL-STEP1.md and -STEP2.md; the section 10 of each holds
 //! over the sections above it; the mandate is docs/DESIGN-BILATERAL.md 13): the model of a bilateral order, of the match
-//! that makes two crossing orders a bilateral position of one futures leg (`KpfTMatch2`), of margin added by anyone
-//! (`KpfTAdd2`), of an order taken off or ended (`KpfTOff2`); and, in step 2, of the statements on a bilateral position
-//! (`KpfTChange2`: a withdrawal, a step by the other side, a close alone) and their ends (`KpfTStepEnd2`, `KpfTStepLiq2`),
-//! the time a side, and a side handed to a newcomer (`KpfTPass2`); and, of several legs (docs/DESIGN-STEP2-LEGS.md, its
-//! last section holding), two positions of the same two keys merged (`KpfTGather2`), two legs of one market set off or
-//! merged (`KpfTNet2`), the orders' marks, a stater's time written odd, and the ends of n legs. Every amount a script
+//! that makes two crossing orders a bilateral position of one futures leg (`KpfOrderMatch`), of margin added by anyone
+//! (`KpfBiDeposit`), of an order cancelled or refunded (`KpfOrderCancel`); and, in step 2, of the statements on a bilateral position
+//! (`KpfBiState`: a withdrawal, a liquidation by the other side, a close) and their ends (`KpfBiAnswerWithdraw`, `KpfBiAnswerClose`),
+//! a side's cooldown, and a side handed to a newcomer (`KpfBiHandOver`); and, of several legs (docs/DESIGN-STEP2-LEGS.md, its
+//! last section holding), two positions of the same two keys merged (`KpfBiMerge`), two legs of one market offset or
+//! combined (`KpfBiNet`), the orders' marks, a stater's time written odd, and the ends of n legs. Every amount a script
 //! checks is computed here with the scripts' integer arithmetic, so that a test can hold the two to each other.
 //!
-//! Nothing here touches the 138-byte position, the reserve-backed position (171) or their readers (`thin`, `covered`,
-//! `aobj`): a bilateral position is a form of its own, 183 bytes of moving part, told apart by its length alone. The
+//! Nothing here touches the 138-byte position, the reserve-backed position (171) or their readers (`thin`, `backed`,
+//! `posobj`): a bilateral position is a form of its own, 183 bytes of moving part, told apart by its length alone. The
 //! statements reuse `thin`'s `Statement`, `Pointed`, `PosWithdraw`, `Row` and `Outs` (the same kinds 2 to 4 and the same
 //! words, told apart by the length of the moving part the position hashes). The whole module is of the cargo
 //! feature `bilateral` (review S1: in no library of the default build).
@@ -24,11 +24,11 @@ pub use crate::reserve::NOTE_MIN;
 
 /// The moving part of a bilateral position: the 138 form's 138 bytes (84..93 the position cooldown) and 45 more.
 pub const BILATERAL_MOVING_LEN: usize = 183;
-/// The template two orders share: the terms, the leg's head, the three periods.
+/// What two orders share: the terms, the leg's head, the three periods.
 pub const BILATERAL_TEMPLATE_LEN: usize = 201;
 /// The first tag of a bilateral order's state.
 pub const ORDER_TAG: i64 = 26;
-/// An order of no end that stood unchanged this long (90 days at ten blocks a second) is ended by anyone.
+/// An order of no expiry that stood unchanged this long (90 days at ten blocks a second) is refunded by anyone.
 pub const IDLE_DAA: i64 = 77_760_000;
 /// The least a used-up order pays back to its owner at its own index; below, the sender's.
 pub const PAY_MIN: i64 = 10_000_000;
@@ -39,9 +39,9 @@ pub const RATE_MAX: i64 = BPS;
 pub const MARK: i64 = 1_000;
 /// The most legs a bilateral position has (2.3: the carried loops are of six).
 pub const BILATERAL_LEGS_MAX: usize = 6;
-/// The least dispute period of a template (`KpfTMatch2`; the design's decision 3, HARDENING A.1's constant for pairs).
+/// The least dispute period of the terms (`KpfOrderMatch`; the design's decision 3, HARDENING A.1's constant for pairs).
 pub const BILATERAL_DISPUTE_MIN: i64 = 600;
-/// An order's way with the mark: a long (11) or a short (12) whose position may be merged across markets (the
+/// An order's direction with the mark: a long (11) or a short (12) whose position may be merged across markets (the
 /// review's L8: 3 and 4 are a leg's option codes elsewhere).
 pub const WAY_LONG_MARKED: i64 = 11;
 pub const WAY_SHORT_MARKED: i64 = 12;
@@ -93,17 +93,17 @@ pub fn terms_read(b: &[u8]) -> Option<XTerms> {
     Some(XTerms { term: v(0), mmr_bps: v(1), g_bps: v(2), liq_fee_bps: v(3), keeper_fee_min: v(4), carrier: v(5), idle_daa: v(6), grace_daa: v(7), late_daa: v(8), quiet_daa: v(9) })
 }
 
-/// `floor(n x / scale)`, as `KpfTMeet` and `KpfTMatch2` compute it (no product exceeds 64 bits within a leg's bound).
+/// `floor(n x / scale)`, as `KpfBidMatch` and `KpfOrderMatch` compute it (no product exceeds 64 bits within a leg's bound).
 pub fn worth(n: i64, x: i64, scale: i64) -> i64 {
     (n / scale) * x + (n % scale) * (x / scale) + ((n % scale) * (x % scale)) / scale
 }
 
-/// `ceil(w rate / BPS)` (`KpfTStepEnd`'s `rate_up`).
+/// `ceil(w rate / BPS)` (`KpfStmtAnswerWithdraw`'s `rate_up`).
 pub fn rate_up(w: i64, rate: i64) -> i64 {
     (w / BPS) * rate + ((w % BPS) * rate + BPS - 1) / BPS
 }
 
-/// The counter margin an order's `ask` asks of the worth `w`: the ask, or the maintenance rate where that is more, rounded up.
+/// The counter margin an order's `ask` asks of the notional `w`: the ask, or the maintenance rate where that is more, rounded up.
 pub fn counter_margin(w: i64, ask: i64, mmr: i64) -> i64 {
     rate_up(w, ask.max(mmr))
 }
@@ -124,9 +124,9 @@ pub fn share(v: i64, n: i64, left: i64) -> i64 {
     (v / left) * n + ((v % left) * n) / left
 }
 
-// ---------------------------------------------------------------- the template
+// ---------------------------------------------------------------- the terms
 
-/// What two orders must share to meet: the terms, the leg's market, committee, scale and price limit, and the
+/// What two orders must share to match: the terms, the leg's market, committee, scale and price limit, and the
 /// position's max delay (the terms'), dispute period and bond rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BilateralTerms {
@@ -135,7 +135,7 @@ pub struct BilateralTerms {
     pub committee: [u8; 32],
     pub scale: i64,
     pub price_max: i64,
-    pub dispute_daa: i64,
+    pub dispute_period: i64,
     pub bond_bps: i64,
 }
 
@@ -143,16 +143,16 @@ impl BilateralTerms {
     /// The 201 bytes: terms (0..90), `push(market) push(committee)` and the scale (at 157) and the price limit (at
     /// 166), then the max delay (at 175), the dispute period (184) and the bond rate (193).
     pub fn bytes(&self) -> Vec<u8> {
-        [terms_bytes(&self.t), p33(&self.market), p33(&self.committee), i9(self.scale), i9(self.price_max), i9(self.t.late_daa), i9(self.dispute_daa), i9(self.bond_bps)].concat()
+        [terms_bytes(&self.t), p33(&self.market), p33(&self.committee), i9(self.scale), i9(self.price_max), i9(self.t.late_daa), i9(self.dispute_period), i9(self.bond_bps)].concat()
     }
 
     pub fn hash(&self) -> [u8; 32] {
         blake2b(&self.bytes())
     }
 
-    /// Reads `bytes` back, refusing anything that is not exactly a template (a max delay not the terms' among it).
+    /// Reads `bytes` back, refusing anything that is not exactly the terms (a max delay not the terms' among it).
     pub fn from_bytes(b: &[u8]) -> Result<BilateralTerms> {
-        let bad = |why: &str| Error::Decode(format!("not a template of a bilateral order: {why}"));
+        let bad = |why: &str| Error::Decode(format!("not the terms of a bilateral order: {why}"));
         if b.len() != BILATERAL_TEMPLATE_LEN {
             return Err(bad("it is 201 bytes"));
         }
@@ -161,7 +161,7 @@ impl BilateralTerms {
             return Err(bad("a push"));
         }
         let v = |i: usize| int8(&b[i..i + 8]);
-        let tpl = BilateralTerms { t, market: b[91..123].try_into().expect("32"), committee: b[124..156].try_into().expect("32"), scale: v(157), price_max: v(166), dispute_daa: v(184), bond_bps: v(193) };
+        let tpl = BilateralTerms { t, market: b[91..123].try_into().expect("32"), committee: b[124..156].try_into().expect("32"), scale: v(157), price_max: v(166), dispute_period: v(184), bond_bps: v(193) };
         if v(175) != t.late_daa {
             return Err(bad("its max delay is not the terms'"));
         }
@@ -176,20 +176,20 @@ impl BilateralTerms {
         XLeg { market: self.market, committee: self.committee, scale: self.scale, price_max: self.price_max, size: n, dir: LONG, entry: x }
     }
 
-    /// What `KpfTMatch2` asks of the template (3.2 rows 7 and 8, and the maintenance rate of review S8): the
+    /// What `KpfOrderMatch` asks of the terms (3.2 rows 7 and 8, and the maintenance rate of review S8): the
     /// scale and the price limit, the periods, the max delay. The leg's bound for `n` units is `leg_ok`.
     pub fn script_check(&self) -> Result<()> {
         if !(self.scale > 0 && self.scale <= SCALE_MAX && self.price_max > 0) {
-            return no("the template's scale is 1 to 10^9 and its price limit above zero");
+            return no("the terms' scale is 1 to 10^9 and its price limit above zero");
         }
         if !(1..=RATE_MAX).contains(&self.t.mmr_bps) {
-            return no("the template's maintenance rate is above zero and at most 10,000 basis points");
+            return no("the terms' maintenance rate is above zero and at most 10,000 basis points");
         }
         if !(0..LATE_AGAIN).contains(&self.t.late_daa) {
-            return no("the template's max delay is not below zero and below 499,999,999,999");
+            return no("the terms' max delay is not below zero and below 499,999,999,999");
         }
-        if !(BILATERAL_DISPUTE_MIN..=DISPUTE_PERIOD_MAX).contains(&self.dispute_daa) || !(1..=BPS).contains(&self.bond_bps) {
-            return no("the template's dispute period is 600 to 864,000 DAA and its bond rate 1 to 10,000 basis points");
+        if !(BILATERAL_DISPUTE_MIN..=DISPUTE_PERIOD_MAX).contains(&self.dispute_period) || !(1..=BPS).contains(&self.bond_bps) {
+            return no("the terms' dispute period is 600 to 864,000 DAA and its bond rate 1 to 10,000 basis points");
         }
         Ok(())
     }
@@ -214,28 +214,28 @@ impl BilateralTerms {
 /// review S4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BilateralOrder {
-    /// The hash of its template.
+    /// The hash of its terms.
     pub tpl: [u8; 32],
     pub owner: [u8; 32],
     /// `LONG` (1) or `SHORT` (2), or with the mark `WAY_LONG_MARKED` (11) or `WAY_SHORT_MARKED` (12).
-    pub way: i64,
+    pub direction: i64,
     /// The units it still takes.
     pub left: i64,
     /// A long fills at it or below, a short at it or above.
-    pub limit: i64,
+    pub price: i64,
     /// What it brings for what is left, in all.
     pub margin: i64,
     /// For whoever moves it, for what is left.
     pub tip: i64,
-    /// The counter margin asked of the other side, in basis points of the worth at the match's price (0: the maintenance).
-    pub ask: i64,
-    /// The most counter margin its owner accepts to be held to, in basis points of the worth (0, or anything below the
+    /// The counter margin asked of the other side, in basis points of the notional at the match's price (0: the maintenance).
+    pub counter_margin: i64,
+    /// The most counter margin its owner accepts to be held to, in basis points of the notional (0, or anything below the
     /// maintenance: the maintenance).
-    pub keep: i64,
-    /// The least a match takes of it, unless it takes all that is left.
-    pub least: i64,
-    /// The DAA from which anyone ends it; 0: none.
-    pub end: i64,
+    pub margin_cap: i64,
+    /// The min fill: the least a match takes of it, unless it takes all that is left.
+    pub min_fill: i64,
+    /// The DAA from which anyone refunds it; 0: none.
+    pub expiry: i64,
 }
 
 /// What a match leaves of an order.
@@ -253,7 +253,7 @@ impl BilateralOrder {
     /// The state: `blake2b(i9(26) + push(tpl) + push(owner) + way, left, limit, margin, tip, ask, keep, least, end)`.
     /// CHOSEN BY THE BUILDER: `keep` stands right after `ask` (review S4 names the field, not its place).
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[i9(ORDER_TAG), p33(&self.tpl), p33(&self.owner), i9(self.way), i9(self.left), i9(self.limit), i9(self.margin), i9(self.tip), i9(self.ask), i9(self.keep), i9(self.least), i9(self.end)].concat())
+        blake2b(&[i9(ORDER_TAG), p33(&self.tpl), p33(&self.owner), i9(self.direction), i9(self.left), i9(self.price), i9(self.margin), i9(self.tip), i9(self.counter_margin), i9(self.margin_cap), i9(self.min_fill), i9(self.expiry)].concat())
     }
 
     /// What a new order holds at the least: its margin and its tip, and a note's least.
@@ -261,10 +261,10 @@ impl BilateralOrder {
         (self.margin + self.tip).max(NOTE_MIN)
     }
 
-    /// The ranges a placement asks (2.2; margin and tip at most `MARGIN_MAX`: review S8). `KpfTMatch2` asks every
-    /// one again of both orders (review S2), all but the way, which it reads from the order's state.
+    /// The ranges a placement asks (2.2; margin and tip at most `MARGIN_MAX`: review S8). `KpfOrderMatch` asks every
+    /// one again of both orders (review S2), all but the direction, which it reads from the order's state.
     pub fn check(&self) -> Result<()> {
-        if ![LONG, SHORT, WAY_LONG_MARKED, WAY_SHORT_MARKED].contains(&self.way) {
+        if ![LONG, SHORT, WAY_LONG_MARKED, WAY_SHORT_MARKED].contains(&self.direction) {
             return no("an order is long (1) or short (2), or with the mark long (11) or short (12)");
         }
         self.ranges()
@@ -272,32 +272,32 @@ impl BilateralOrder {
 
     /// The side the order takes: `LONG` or `SHORT`, its mark aside.
     pub fn side_way(&self) -> i64 {
-        self.way % 10
+        self.direction % 10
     }
 
     /// Whether the order carries the mark: its position may be merged across markets (docs/DESIGN-STEP2-LEGS.md 3.1).
     pub fn marked(&self) -> bool {
-        self.way > 10
+        self.direction > 10
     }
 
-    /// The way of `side_way` (1 or 2) with the mark or without.
+    /// The direction of `side_way` (1 or 2) with the mark or without.
     pub fn way_of(side_way: i64, marked: bool) -> i64 {
         side_way + if marked { 10 } else { 0 }
     }
 
     fn ranges(&self) -> Result<()> {
         let ok = (1..=ORDER_SIZE_MAX).contains(&self.left)
-            && self.limit > 0
+            && self.price > 0
             && (1..=MARGIN_MAX).contains(&self.margin)
             && (0..=MARGIN_MAX).contains(&self.tip)
-            && (0..=RATE_MAX).contains(&self.ask)
-            && (0..=RATE_MAX).contains(&self.keep)
-            && (0..=ORDER_SIZE_MAX).contains(&self.least)
-            && (0..LOCK_TIME_THRESHOLD).contains(&self.end);
+            && (0..=RATE_MAX).contains(&self.counter_margin)
+            && (0..=RATE_MAX).contains(&self.margin_cap)
+            && (0..=ORDER_SIZE_MAX).contains(&self.min_fill)
+            && (0..LOCK_TIME_THRESHOLD).contains(&self.expiry);
         if ok {
             Ok(())
         } else {
-            no("a bilateral order has 1 to 2,000,000,000 units left, a limit and a margin above zero, a margin and a tip of at most MARGIN_MAX, an ask and a keep of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000 and an end below 500,000,000,000")
+            no("a bilateral order has 1 to 2,000,000,000 units left, a limit and a margin above zero, a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000 and an expiry below 500,000,000,000")
         }
     }
 
@@ -328,20 +328,20 @@ impl BilateralOrder {
 
     /// The units of one min fill: one at the least, all that is left at the most.
     pub fn least_fill(&self) -> i64 {
-        self.least.max(1).min(self.left)
+        self.min_fill.max(1).min(self.left)
     }
 
-    /// `KpfTOff2.end`: this order holding `value` is ended by anyone; `landed` is the DAA of the input the
-    /// transaction shows (an order with an end), `age` the age its input is held to (an order of no end).
+    /// `KpfOrderCancel.refund`: this order holding `value` is refunded by anyone; `landed` is the DAA of the input the
+    /// transaction shows (an order with an expiry), `age` the age its input is held to (an order of no expiry).
     /// Returns (what its owner is paid at its index, what the sender keeps): one min fill's share of the tip
     /// (review S7), at most the value less a note's least.
     pub fn ended(&self, value: i64, landed: i64, age: i64) -> Result<(i64, i64)> {
-        if self.end > 0 {
-            if self.end >= LOCK_TIME_THRESHOLD || landed < self.end {
-                return no(format!("the order ends at DAA {}: no input shown landed at or after it", self.end));
+        if self.expiry > 0 {
+            if self.expiry >= LOCK_TIME_THRESHOLD || landed < self.expiry {
+                return no(format!("the order expires at DAA {}: no input shown landed at or after it", self.expiry));
             }
-        } else if self.end < 0 || age < IDLE_DAA {
-            return no("an order of no end is ended by anyone once it stood unchanged 77,760,000 DAA (90 days)");
+        } else if self.expiry < 0 || age < IDLE_DAA {
+            return no("an order of no expiry is refunded by anyone once it stood unchanged 77,760,000 DAA (90 days)");
         }
         if self.tip < 0 || !(1..=ORDER_SIZE_MAX).contains(&self.left) {
             return no("the order's tip is below zero or its units are out of range");
@@ -354,16 +354,16 @@ impl BilateralOrder {
     }
 }
 
-/// The tool's reading of an order's end (2.3; the frozen family's F7): from its end on, an order is its owner's to
+/// The tool's reading of an order's expiry (2.3; the frozen family's F7): from its expiry on, an order is its owner's to
 /// have back, and the tool sends no match of it unless told (`order match --past-expiry`). No script can show that a
-/// time has not come, so a match of an order past its end is taken until somebody ends it (soft, as KOB's).
-pub fn past_end(o: &BilateralOrder, now: i64) -> bool {
-    o.end > 0 && now >= o.end
+/// time has not come, so a match of an order past its expiry is taken until somebody refunds it (soft, as KOB's).
+pub fn past_expiry(o: &BilateralOrder, now: i64) -> bool {
+    o.expiry > 0 && now >= o.expiry
 }
 
 // ---------------------------------------------------------------- a bilateral position
 
-/// A bilateral position users (1.1): the terms and its legs (the fixed part), and a moving part of 183 bytes.
+/// A bilateral position of two users (1.1): the terms and its legs (the fixed part), and a moving part of 183 bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bilateral {
     pub t: XTerms,
@@ -372,9 +372,9 @@ pub struct Bilateral {
     pub b_key: [u8; 32],
     pub a_margin: i64,
     pub b_margin: i64,
-    /// The time before which nothing is done on the position at will (84..93; a reserve-backed position's meaning).
-    pub at_will: i64,
-    pub dispute_daa: i64,
+    /// The position cooldown: before it nothing is done on the position (84..93; a reserve-backed position's meaning).
+    pub cooldown: i64,
+    pub dispute_period: i64,
     pub bond_bps: i64,
     /// A's ask: the counter margin B keeps in a withdrawal (at 121).
     pub a_counter_margin: i64,
@@ -387,8 +387,8 @@ pub struct Bilateral {
     /// The count of legs as the moving part has it: the number of legs, and `MARK` more where the position may be
     /// merged across markets (`legs_n`, `marked`).
     pub count: i64,
-    pub a_time: i64,
-    pub b_time: i64,
+    pub a_cooldown: i64,
+    pub b_cooldown: i64,
 }
 
 impl Bilateral {
@@ -421,7 +421,7 @@ impl Bilateral {
     /// Whether nobody's signature may merge or net it: both sides' times are nothing or even (the review's L1: a
     /// statement writes its stater's time odd, a hand-over keeps the parity it finds).
     pub fn never_stated(&self) -> bool {
-        self.a_time % 2 == 0 && self.b_time % 2 == 0
+        self.a_cooldown % 2 == 0 && self.b_cooldown % 2 == 0
     }
 
     pub fn terms(&self) -> Vec<u8> {
@@ -435,17 +435,17 @@ impl Bilateral {
             p33(&self.b_key),
             i9(self.a_margin),
             i9(self.b_margin),
-            i9(self.at_will),
+            i9(self.cooldown),
             i9(self.t.late_daa),
-            i9(self.dispute_daa),
+            i9(self.dispute_period),
             i9(self.bond_bps),
             i9(self.a_counter_margin),
             i9(self.b_counter_margin),
             i9(self.a_price),
             i9(self.b_price),
             i9(self.count),
-            i9(self.a_time),
-            i9(self.b_time),
+            i9(self.a_cooldown),
+            i9(self.b_cooldown),
         ]
         .concat();
         debug_assert_eq!(v.len(), BILATERAL_MOVING_LEN);
@@ -500,7 +500,7 @@ impl Bilateral {
         if !(0..=MARGIN_MAX).contains(&self.a_margin) || !(0..=MARGIN_MAX).contains(&self.b_margin) || self.pot_bond() <= 0 {
             return bad("a margin is out of range, or the pot is too small for a bond");
         }
-        if !(1..=DISPUTE_PERIOD_MAX).contains(&self.dispute_daa) || !(1..=BPS).contains(&self.bond_bps) || !(0..LATE_AGAIN).contains(&self.t.late_daa) {
+        if !(1..=DISPUTE_PERIOD_MAX).contains(&self.dispute_period) || !(1..=BPS).contains(&self.bond_bps) || !(0..LATE_AGAIN).contains(&self.t.late_daa) {
             return bad("the max delay, the dispute period or the bond rate is out of range");
         }
         if self.count < 1 || (!count_free && self.legs_n() != self.legs.len() as i64) || !(0..=1).contains(&(self.count / MARK)) {
@@ -510,7 +510,7 @@ impl Bilateral {
             return bad("its two keys are one: a position of one owner is no bilateral position");
         }
         let nonneg = [self.a_counter_margin, self.b_counter_margin, self.a_price, self.b_price];
-        if nonneg.iter().any(|v| *v < 0) || [self.at_will, self.a_time, self.b_time].iter().any(|v| !(0..LOCK_TIME_THRESHOLD).contains(v)) {
+        if nonneg.iter().any(|v| *v < 0) || [self.cooldown, self.a_cooldown, self.b_cooldown].iter().any(|v| !(0..LOCK_TIME_THRESHOLD).contains(v)) {
             return bad("a counter margin or a price is below zero, or a time is out of range");
         }
         Ok(())
@@ -542,16 +542,16 @@ impl Bilateral {
             b_key: moving[34..66].try_into().expect("32"),
             a_margin: v(at::A_MARGIN),
             b_margin: v(at::B_MARGIN),
-            at_will: v(at::AT_WILL),
-            dispute_daa: v(at::DISPUTE),
+            cooldown: v(at::AT_WILL),
+            dispute_period: v(at::DISPUTE),
             bond_bps: v(at::BOND),
             a_counter_margin: v(at::A_COUNTER_MARGIN),
             b_counter_margin: v(at::B_COUNTER_MARGIN),
             a_price: v(at::A_PRICE),
             b_price: v(at::B_PRICE),
             count: v(at::COUNT),
-            a_time: v(at::A_TIME),
-            b_time: v(at::B_TIME),
+            a_cooldown: v(at::A_TIME),
+            b_cooldown: v(at::B_TIME),
         };
         if a.moving() != moving {
             return Err(bad("its bytes"));
@@ -560,7 +560,7 @@ impl Bilateral {
         Ok(a)
     }
 
-    /// `KpfTAdd2`: `delta` added to `side`'s margin by anyone. `landed` is the DAA the position's input landed at,
+    /// `KpfBiDeposit`: `delta` added to `side`'s margin by anyone. `landed` is the DAA the position's input landed at,
     /// `f_landed` the DAA of the input the transaction shows (at or after the position cooldown). The time written is
     /// the later of the position cooldown and `landed` plus the max delay; nothing else changes.
     pub fn added(&self, side: i64, delta: i64, landed: i64, f_landed: i64) -> Result<Bilateral> {
@@ -574,15 +574,15 @@ impl Bilateral {
             _ => return no("a margin is added to side a (1) or b (2)"),
         };
         *m = m.checked_add(delta).filter(|v| *v <= MARGIN_MAX).ok_or_else(|| Error::Invalid("the margin would be above MARGIN_MAX".into()))?;
-        if f_landed < self.at_will {
-            return no(format!("nothing is done on the position at will before DAA {}: show an input that landed at or after it", self.at_will));
+        if f_landed < self.cooldown {
+            return no(format!("the position cooldown is DAA {}: show an input that landed at or after it", self.cooldown));
         }
-        next.at_will = self.at_will.max(landed.checked_add(self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+        next.cooldown = self.cooldown.max(landed.checked_add(self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         Ok(next)
     }
 
     /// What A is due at the price `x` of its one futures leg (`clamp(am + gain, 0, pot)`), for a model of the
-    /// harm an addition could do: the gain is the leg's worth at `x` less at its entry (the other way for a short).
+    /// harm an addition could do: the gain is the leg's notional at `x` less at its entry (the other way for a short).
     pub fn due_a(&self, x: i64) -> i64 {
         let gain: i64 = self.legs.iter().map(|l| l.gain(x)).sum();
         (self.a_margin + gain).clamp(0, self.pot())
@@ -590,7 +590,7 @@ impl Bilateral {
 }
 
 /// What a close by both pays (review T28-6): the two parts are all the position holds (`held`, what its output
-/// holds), so that nothing of it is left to whoever funds the close. `KpfTBoth2` holds no part to anything (the
+/// holds), so that nothing of it is left to whoever funds the close. `KpfBiCloseBoth` holds no part to anything (the
 /// two sign whatever outputs there are): this is the tool's rule, of `bilateral_build::bilateral_close_both` and `position close --both`.
 pub fn both_paid(held: i64, to_a: i64, to_b: i64) -> Result<()> {
     if to_a < 0 || to_b < 0 || to_a.checked_add(to_b) != Some(held) {
@@ -611,13 +611,13 @@ pub struct BilateralMatched {
     pub short: BilateralRest,
 }
 
-/// `KpfTMatch2`: a long order holding `long_value` and a short one holding `short_value`, of the template `tpl`,
+/// `KpfOrderMatch`: a long order holding `long_value` and a short one holding `short_value`, of the template `tpl`,
 /// matched for `n` units at `x`. Refuses what the script refuses (3.2, row by row, with review S2, S4 and S8).
 pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
     // Row 2: one template, the long of way 1 (11 with the mark), the short of way 2 (12).
     let h = tpl.hash();
     if long.tpl != h || short.tpl != h {
-        return no("the two orders are not of this template: they do not mean the same position");
+        return no("the two orders are not of the same terms: they do not mean the same position");
     }
     if long.check().is_err() || short.check().is_err() || long.side_way() != LONG || short.side_way() != SHORT {
         return no("a match takes a long order and a short one");
@@ -634,13 +634,13 @@ pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: 
         return no("the units matched are above zero and within what both orders have left");
     }
     for o in [long, short] {
-        if n < o.least && n != o.left {
-            return no(format!("an order takes at least {} units a match, or all {} it has left", o.least, o.left));
+        if n < o.min_fill && n != o.left {
+            return no(format!("an order takes at least {} units a match, or all {} it has left", o.min_fill, o.left));
         }
     }
     // Row 6.
-    if x <= 0 || x > long.limit || x < short.limit || x > tpl.price_max {
-        return no(format!("the price is above zero, not above the long's limit ({}), not below the short's ({}) and within the market's", long.limit, short.limit));
+    if x <= 0 || x > long.price || x < short.price || x > tpl.price_max {
+        return no(format!("the price is above zero, not above the long's limit ({}), not below the short's ({}) and within the market's", long.price, short.price));
     }
     // Rows 7 and 8, S8.
     tpl.script_check()?;
@@ -660,13 +660,13 @@ pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: 
     }
     // Row 11: the counter margins at max(ask, mmr), rounded up.
     let w = worth(n, x, tpl.scale);
-    let (ca, cb) = (counter_margin(w, long.ask, mmr), counter_margin(w, short.ask, mmr));
+    let (ca, cb) = (counter_margin(w, long.counter_margin, mmr), counter_margin(w, short.counter_margin, mmr));
     if bm < ca || am < cb {
         return no(format!("a side brings less than the counter margin the other asks (the long asks {ca} and is offered {bm}; the short asks {cb} and is offered {am})"));
     }
     // S4: no side is held to more than it keeps.
-    if short.ask.max(mmr) > long.keep.max(mmr) || long.ask.max(mmr) > short.keep.max(mmr) {
-        return no("an order would be held to more counter margin than its owner accepts (its keep)");
+    if short.counter_margin.max(mmr) > long.margin_cap.max(mmr) || long.counter_margin.max(mmr) > short.margin_cap.max(mmr) {
+        return no("an order would be held to more counter margin than its owner accepts (its margin cap)");
     }
     let position = Bilateral {
         t: tpl.t,
@@ -675,29 +675,29 @@ pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: 
         b_key: short.owner,
         a_margin: am,
         b_margin: bm,
-        at_will: 0,
-        dispute_daa: tpl.dispute_daa,
+        cooldown: 0,
+        dispute_period: tpl.dispute_period,
         bond_bps: tpl.bond_bps,
         a_counter_margin: ca,
         b_counter_margin: cb,
         a_price: promised(true, x, ca, n, tpl.scale, tpl.price_max),
         b_price: promised(false, x, cb, n, tpl.scale, tpl.price_max),
         count: 1 + if long.marked() && short.marked() { MARK } else { 0 },
-        a_time: 0,
-        b_time: 0,
+        a_cooldown: 0,
+        b_cooldown: 0,
     };
     position.check()?;
     Ok(BilateralMatched { position, tips: lf + sf, long: lrest, short: srest })
 }
 
-/// `KpfTMatch2`'s `g`: 1 where the long order carries the mark, 2 where the short does, 3 where both do.
+/// `KpfOrderMatch`'s `g`: 1 where the long order carries the mark, 2 where the short does, 3 where both do.
 pub fn marks_of(long: &BilateralOrder, short: &BilateralOrder) -> i64 {
     long.marked() as i64 + 2 * short.marked() as i64
 }
 
 // ---------------------------------------------------------------- the objects, as a tool keeps them
 
-/// An object of two, as a file holds its state (the chain holds its hash).
+/// A bilateral object, as a file holds its state (the chain holds its hash).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BilateralObj {
     Order(BilateralOrder),
@@ -707,7 +707,7 @@ pub enum BilateralObj {
     /// A statement on a bilateral position (step 2): the position as the statement binds it (the stater's time
     /// written), the statement, and what it says.
     Statement { on: Bilateral, st: Statement, said: Vec<u8> },
-    /// Such a statement, one point of it disputed (`KpfTPoint`).
+    /// Such a statement, one point of it disputed (`KpfStmtDisputePoint`).
     Pointed { on: Bilateral, q: Pointed, said: Vec<u8> },
 }
 
@@ -722,7 +722,7 @@ fn position_read(rest: &[u8]) -> Result<(Bilateral, usize)> {
 }
 
 fn position_read_with(rest: &[u8], count_free: bool) -> Result<(Bilateral, usize)> {
-    let bad = |why: &str| Error::Decode(format!("not the state of an object of two: {why}"));
+    let bad = |why: &str| Error::Decode(format!("not the state of a bilateral object: {why}"));
     if rest.len() < 91 {
         return Err(bad("a position's length"));
     }
@@ -748,21 +748,21 @@ impl BilateralObj {
 
     pub fn kind(&self) -> &'static str {
         match self {
-            BilateralObj::Order(_) => "order of two",
-            BilateralObj::Position(_) => "account of two",
-            BilateralObj::Anchor => "anchor of two",
-            BilateralObj::Statement { .. } => "statement of two",
-            BilateralObj::Pointed { .. } => "disputed statement of two",
+            BilateralObj::Order(_) => "bilateral order",
+            BilateralObj::Position(_) => "bilateral position",
+            BilateralObj::Anchor => "bilateral anchor",
+            BilateralObj::Statement { .. } => "bilateral statement",
+            BilateralObj::Pointed { .. } => "disputed bilateral statement",
         }
     }
 
-    /// Kind 26 an order (its template's hash, the owner's key, nine pushed numbers); kind 27 a position (its 90
+    /// Kind 26 an order (its terms' hash, the owner's key, nine pushed numbers); kind 27 a position (its 90
     /// bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes); kind 28 a bilateral anchor (nothing more);
     /// kind 29 a statement (the position as it binds it, the statement, what it says); kind 30 a statement disputed
     /// at a point (the same, with the disputer's key and the point before what it says).
     pub fn encode(&self) -> Vec<u8> {
         match self {
-            BilateralObj::Order(o) => [vec![26], o.tpl.to_vec(), o.owner.to_vec(), [o.way, o.left, o.limit, o.margin, o.tip, o.ask, o.keep, o.least, o.end].iter().flat_map(|v| i9(*v)).collect()].concat(),
+            BilateralObj::Order(o) => [vec![26], o.tpl.to_vec(), o.owner.to_vec(), [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
             BilateralObj::Position(a) => [vec![27], position_bytes(a)].concat(),
             BilateralObj::Anchor => vec![ANCHOR_BILATERAL_TAG as u8],
             BilateralObj::Statement { on, st, said } => [vec![29], position_bytes(on), stated_bytes(st), said.clone()].concat(),
@@ -771,7 +771,7 @@ impl BilateralObj {
     }
 
     pub fn decode(b: &[u8]) -> Result<BilateralObj> {
-        let bad = |why: &str| Error::Decode(format!("not the state of an object of two: {why}"));
+        let bad = |why: &str| Error::Decode(format!("not the state of a bilateral object: {why}"));
         let (kind, rest) = b.split_first().ok_or_else(|| bad("empty"))?;
         match kind {
             26 => {
@@ -779,7 +779,7 @@ impl BilateralObj {
                     return Err(bad("an order's length"));
                 }
                 let v = |i: usize| int8(&rest[64 + 9 * i + 1..64 + 9 * i + 9]);
-                let o = BilateralOrder { tpl: rest[..32].try_into().expect("32"), owner: rest[32..64].try_into().expect("32"), way: v(0), left: v(1), limit: v(2), margin: v(3), tip: v(4), ask: v(5), keep: v(6), least: v(7), end: v(8) };
+                let o = BilateralOrder { tpl: rest[..32].try_into().expect("32"), owner: rest[32..64].try_into().expect("32"), direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8) };
                 o.check()?;
                 Ok(BilateralObj::Order(o))
             }
@@ -839,17 +839,17 @@ impl BilateralObj {
 
 // ================================================================ step 2: statements, a hand-over, a registry of its own
 //
-// docs/DESIGN-BILATERAL-STEP2.md; its section 10 (U1 to U6) holds over the sections above it: no step over a
+// docs/DESIGN-BILATERAL-STEP2.md; its section 10 (U1 to U6) holds over the sections above it: no liquidation over a
 // statement (no `KpfTOver2`); a withdrawal below the least payment is refused; a side's time is written when it states,
-// into the position the statement binds, and every end restores that position; a step (kind 3) is stated by the OTHER
+// into the position the statement binds, and every end restores that position; a liquidation (kind 3) is stated by the OTHER
 // side's key alone and is held to that side's time; kinds 3 and 4 take a first flag of 1 and the entries sum to no
 // more than the position holds; a side's due below the least is added to the other side's entry. Its section 13 (review
 // T29's findings corrected): the bond is of twice the lesser margin, not of the pot; a withdrawal's outputs are held when
-// stated to those its end holds it to; a hand-over waits for the side's own time, not the position cooldown.
+// stated to those its end holds it to; a hand-over waits for the side cooldown, not the position cooldown.
 
 pub use crate::thin::{PosWithdraw, Out, Outs, Pointed, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
 
-/// The tag of an anchor of a bilateral registry (1.1): its state is `blake2b(i9(28))`, which only `KpfTPlace2` spends.
+/// The tag of an anchor of a bilateral registry (1.1): its state is `blake2b(i9(28))`, which only `KpfOrderPlace` spends.
 pub const ANCHOR_BILATERAL_TAG: i64 = 28;
 /// The least bond of a statement on a bilateral position (2.5): a note's least, so that half of it is a payment.
 pub const BILATERAL_BOND_MIN: i64 = NOTE_MIN;
@@ -861,10 +861,10 @@ pub fn anchor_bilateral_hash() -> [u8; 32] {
 
 /// The bond of a statement on a bilateral position (reviews T29-1, T29-7 and T29-12): twice the lesser margin, and no
 /// less than twice the counter margin the other side asked of the stater (`stater_counter_margin`), at the bond rate, rounded down,
-/// and a note's least at the least (`KpfTChange2`). A dispute posts the same (`KpfTPoint`). What a side adds to its
+/// and a note's least at the least (`KpfBiState`). A dispute posts the same (`KpfStmtDisputePoint`). What a side adds to its
 /// own margin moves no bond, so that neither side is asked more than twice the rate of its own margin, the least
 /// aside; a stater posts twice the rate of what it agreed to bring at least, and a disputer twice the rate of its own
-/// ask at the most. A set-off scales the counter margins down (docs/DESIGN-STEP2-LEGS.md 3.3, the review's L2). `None` where
+/// ask at the most. A net scales the counter margins down (docs/DESIGN-STEP2-LEGS.md 3.3, the review's L2). `None` where
 /// the script's arithmetic overflows (a state no script writes).
 pub fn bilateral_bond_of(a_margin: i64, b_margin: i64, stater_counter_margin: i64, bond_bps: i64) -> Option<i64> {
     let l = a_margin.min(b_margin).max(stater_counter_margin).checked_mul(2)?;
@@ -878,11 +878,11 @@ pub fn two_bond(a_margin: i64, b_margin: i64, stater_counter_margin: i64, bond_b
     bilateral_bond_of(a_margin, b_margin, stater_counter_margin, bond_bps).unwrap_or(i64::MAX)
 }
 
-/// The outputs `KpfTChange2` holds a withdrawal (kind 2) to when it is stated (review T29-6), as its end holds them
-/// (`KpfTStepEnd2`): the position `a` as a statement of `t0` by `side` binds it, its leg at the price of the last row of
+/// The outputs `KpfBiState` holds a withdrawal (kind 2) to when it is stated (review T29-6), as its end holds them
+/// (`KpfBiAnswerWithdraw`): the position `a` as a statement of `t0` by `side` binds it, its leg at the price of the last row of
 /// `said`, A's gain there moved to A's margin, the amount said out of the side's margin, holding `held` less the
-/// amount; then the amount to `claimer`. `None` where `said` has no row, a margin would fall below zero, or the
-/// arithmetic overflows: each refused when stated. A take nobody disputes so lies of its amount and its last row (the
+/// amount; then the amount to `stater_key`. `None` where `said` has no row, a margin would fall below zero, or the
+/// arithmetic overflows: each refused when stated. A withdrawal nobody disputes so lies of its amount and its last row (the
 /// price, the gain, the legs re-struck) alone, and writes no state under the registry but this position's.
 pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: &[u8; 32], held: i64) -> Option<Vec<u8>> {
     if said.len() < 116 + 112 {
@@ -906,8 +906,8 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?).to_vec(), vec![1u8], stater_key.to_vec(), sm8(amount).to_vec()].concat())
 }
 
-/// The side that states a statement of `kind` on `side`: the side itself for a withdrawal (2) and a close alone (4), the
-/// other side for a step (3: review U2, iii).
+/// The side that states a statement of `kind` on `side`: the side itself for a withdrawal (2) and a close (4), the
+/// other side for a liquidation (3: review U2, iii).
 pub fn stater_of(kind: i64, side: i64) -> i64 {
     if kind == KIND_POSITION_LIQUIDATE {
         3 - side
@@ -928,7 +928,7 @@ pub struct BilateralEnd {
     pub to_applier: i64,
 }
 
-/// Why `KpfTChange2` refuses a statement (`None`: it takes it, its stater's signature aside).
+/// Why `KpfBiState` refuses a statement (`None`: it takes it, its stater's signature aside).
 pub fn change_refusal(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8], stater_key: &[u8; 32], held: i64) -> Option<&'static str> {
     if !(KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&kind) {
         return Some("a statement on a bilateral position is of kind 2, 3 or 4");
@@ -951,7 +951,7 @@ pub fn change_refusal(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8
     }
     let st = stater_of(kind, side);
     if a.key_of(st) != Some(*stater_key) {
-        return Some("the stater is not the stater's key (the side's own for a withdrawal or a close alone, the other side's for a step)");
+        return Some("the stater is not the stater's key (the side's own for a withdrawal or a close, the other side's for a liquidation)");
     }
     if t0 < a.time_of(st).unwrap_or(i64::MAX) {
         return Some("the stater's time has not come");
@@ -966,7 +966,7 @@ pub fn change_refusal(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8
         return Some("the outputs are not one to four entries of 41 bytes");
     }
     if kind != KIND_POSITION_WITHDRAW && outs[0] != 1 {
-        return Some("the first entry of a step or a close is not a payment (flag 1)");
+        return Some("the first entry of a liquidation or a close is not a payment (flag 1)");
     }
     let mut sum: i128 = 0;
     for (i, e) in outs.chunks(41).enumerate() {
@@ -1003,19 +1003,19 @@ impl Bilateral {
     /// The time before which `side` states nothing (at 166 or 175).
     pub fn time_of(&self, side: i64) -> Option<i64> {
         match side {
-            SIDE_A => Some(self.a_time),
-            SIDE_B => Some(self.b_time),
+            SIDE_A => Some(self.a_cooldown),
+            SIDE_B => Some(self.b_cooldown),
             _ => None,
         }
     }
 
     /// The time a statement of `t0` writes at its stater's place: `t0` and twice the longest a statement lives, its
-    /// max delay and two dispute periods (`KpfTCEnd`'s rule, 2.3), and one DAA more (the review's L1 of
+    /// max delay and two dispute periods (`KpfBackedAnswerWithdrawClose`'s rule, 2.3), and one DAA more (the review's L1 of
     /// docs/DESIGN-STEP2-LEGS.md): `t0` is of the grid of 100, so the time is odd, which tells a stater's time from one
     /// a hand-over writes. It is a bound one DAA later than the rule's; the next statement's time, of the grid and no
     /// earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it is on it.
     pub fn next_time(&self, t0: i64) -> Option<i64> {
-        self.dispute_daa.checked_mul(2)?.checked_add(self.t.late_daa)?.checked_mul(2)?.checked_add(t0)?.checked_add(1)
+        self.dispute_period.checked_mul(2)?.checked_add(self.t.late_daa)?.checked_mul(2)?.checked_add(t0)?.checked_add(1)
     }
 
     /// The position a statement of `kind` on `side` of the time `t0` binds (review U2, i): this one with the
@@ -1024,13 +1024,13 @@ impl Bilateral {
         let mut b = self.clone();
         let t = self.next_time(t0).unwrap_or(i64::MAX);
         match stater_of(kind, side) {
-            SIDE_A => b.a_time = t,
-            _ => b.b_time = t,
+            SIDE_A => b.a_cooldown = t,
+            _ => b.b_cooldown = t,
         }
         b
     }
 
-    /// The form a statement shows (`KpfTChange2`'s `form`): the terms and the root of the legs, 122 bytes.
+    /// The form a statement shows (`KpfBiState`'s `form`): the terms and the root of the legs, 122 bytes.
     pub fn form(&self) -> Vec<u8> {
         [self.terms(), self.legs_root().to_vec()].concat()
     }
@@ -1059,16 +1059,16 @@ impl Bilateral {
             b_key: self.b_key,
             a_margin: self.a_margin,
             b_margin: self.b_margin,
-            expiry: self.at_will,
-            dispute_daa: self.dispute_daa,
+            cooldown: self.cooldown,
+            dispute_period: self.dispute_period,
             bond_bps: self.bond_bps,
-            a_min_counter: self.a_counter_margin,
-            b_min_counter: self.b_counter_margin,
+            a_counter_margin: self.a_counter_margin,
+            b_counter_margin: self.b_counter_margin,
             reserve: None,
         }
     }
 
-    /// A withdrawal's floor of `side` by the last row (`KpfTStepEnd2`): the maintenance of the worth it is asked it of at
+    /// A withdrawal's floor of `side` by the last row (`KpfBiAnswerWithdraw`): the maintenance of the notional it is asked it of at
     /// the maintenance rate and the tolerance, rounded up, and what the options it holds were counted at; or the
     /// counter margin the other side asked of it where that is more (B's ask at 130 for A, A's at 121 for B).
     pub fn floor(&self, side: i64, last: &Row) -> i64 {
@@ -1086,14 +1086,14 @@ impl Bilateral {
         }
     }
 
-    /// The most `side` takes out at the prices `a`: its due less its floor (no less than nothing).
+    /// The most `side` withdraws at the prices `a`: its due less its floor (no less than nothing).
     pub fn take_max(&self, side: i64, a: &[i64]) -> i64 {
         let rows = self.trace(a);
         let Some(last) = rows.last() else { return 0 };
         (self.due_by(side, last) - self.floor(side, last).min(self.due_by(side, last))).max(0)
     }
 
-    /// The position once a withdrawal of `amount` by `side` with these rows is applied (`KpfTStepEnd2`'s arithmetic): the
+    /// The position once a withdrawal of `amount` by `side` with these rows is applied (`KpfBiAnswerWithdraw`'s arithmetic): the
     /// gain moved to A's margin, the amount out of the side's, the legs' entries at the rows' prices, the rest as it
     /// is (the stater's time written where `self` is the bound position). `None` where a margin falls below zero.
     pub fn took(&self, side: i64, amount: i64, rows: &[Row]) -> Option<Bilateral> {
@@ -1111,7 +1111,7 @@ impl Bilateral {
         Some(Bilateral { legs, a_margin: am, b_margin: bm, ..self.clone() })
     }
 
-    /// `KpfTStepEnd2`: whether the end of a withdrawal is right on this position as the statement binds it (`self`, the
+    /// `KpfBiAnswerWithdraw`: whether the end of a withdrawal is right on this position as the statement binds it (`self`, the
     /// stater's time written), holding `held` when it was stated.
     pub fn take_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         let Some(last) = tk.rows.last() else { return false };
@@ -1122,8 +1122,8 @@ impl Bilateral {
         if tk.skip != 0 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || key != *stater_key || tk.amount < PAY_MIN || due - tk.amount < floor {
             return false;
         }
-        // The other side not left to be liquidated (`KpfTStepEnd2`; STEP2 16): its due, the pot less the taker's, at or
-        // above its maintenance less the tolerance with what it keeps whole, as a step counts it.
+        // The other side not left to be liquidated (`KpfBiAnswerWithdraw`; STEP2 16): its due, the pot less the withdrawer's, at or
+        // above its maintenance less the tolerance with what it keeps whole, as a liquidation counts it.
         if self.leaves_liquidated(tk.side, last) {
             return false;
         }
@@ -1143,7 +1143,7 @@ impl Bilateral {
     }
 
     /// Whether a withdrawal by `side` with this last row leaves the other side below its maintenance less the tolerance
-    /// (`KpfTStepEnd2`, as `KpfTStepLiq2` counts a step): the other side's due is the pot less the taker's, and what it
+    /// (`KpfBiAnswerWithdraw`, as `KpfBiAnswerClose` counts a liquidation): the other side's due is the pot less the withdrawer's, and what it
     /// keeps whole is less what the pot (where it is A) or A's margin (where it is B) could not pay it.
     pub fn leaves_liquidated(&self, side: i64, last: &Row) -> bool {
         let pot = self.pot();
@@ -1166,8 +1166,8 @@ impl Bilateral {
         }
     }
 
-    /// The largest leg's worth in a trace: what its row added to either side's worth, the greater of the two, over the
-    /// first six rows (`KpfTStepLiq2`'s loop).
+    /// The largest leg's notional in a trace: what its row added to either side's notional, the greater of the two, over the
+    /// first six rows (`KpfBiAnswerClose`'s loop).
     pub fn largest_leg(rows: &[Row]) -> i64 {
         let (mut wl, mut xa, mut xb) = (0i64, 0i64, 0i64);
         for r in rows.iter().take(BILATERAL_LEGS_MAX) {
@@ -1177,10 +1177,10 @@ impl Bilateral {
         wl
     }
 
-    /// `KpfTStepLiq2`'s arithmetic of an end (kind 3, a step on `side` stated by the other side's key `claimer`; kind
-    /// 4, a close alone by `side`'s own): what each is paid, or `None` where the rule does not let the position end so.
+    /// `KpfBiAnswerClose`'s arithmetic of an end (kind 3, a liquidation on `side` stated by the other side's key `stater_key`; kind
+    /// 4, a close by `side`'s own): what each is paid, or `None` where the rule does not let the position end so.
     /// `self` is the position as the statement binds it. Every leg leaves: the leg named is the one leg where there is
-    /// one, and 0 where there are more. A step's fee is the liquidation rate of the greater of the two sides' worth in
+    /// one, and 0 where there are more. A liquidation's fee is the liquidation rate of the greater of the two sides' notional in
     /// the last row, or, where the side would stand at its maintenance less the tolerance had the largest leg alone
     /// left for its own fee, that leg's (docs/DESIGN-STEP2-LEGS.md 3.5 b), each the side's margin at the most.
     pub fn ended(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32]) -> Option<BilateralEnd> {
@@ -1258,7 +1258,7 @@ impl Bilateral {
         Outs::of(&v)
     }
 
-    /// `KpfTStepLiq2`: whether the end of a step or a close alone is right on this position as the statement binds it.
+    /// `KpfBiAnswerClose`: whether the end of a liquidation or a close is right on this position as the statement binds it.
     pub fn liq_end_right(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         if held < self.pot() {
             return false;
@@ -1277,8 +1277,8 @@ impl Bilateral {
     }
 
     /// The first point of a statement on this position (as it binds it) that is wrong at the committee's prices `c`
-    /// (one a leg): 0 the end, 2i - 1 row i, 2i the price of row i; the rows by `KpfTStepRow`'s and
-    /// `KpfTStepPrice2`'s rules (`thin::Position::rows_wrong_point` on a shell of no reserve). `None`: the rule's.
+    /// (one a leg): 0 the end, 2i - 1 row i, 2i the price of row i; the rows by `KpfStmtAnswerRow`'s and
+    /// `KpfBiAnswerPrice`'s rules (`thin::Position::rows_wrong_point` on a shell of no reserve). `None`: the rule's.
     pub fn wrong_point(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64]) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
@@ -1286,22 +1286,22 @@ impl Bilateral {
         self.shell().rows_wrong_point(kind, tk, c)
     }
 
-    /// The statement a stater's tool makes: refused where `KpfTChange2` refuses it (`change_refusal`) or where its
+    /// The statement a stater's tool makes: refused where `KpfBiState` refuses it (`change_refusal`) or where its
     /// end would be answered wrong at the prices it states.
     fn statement(&self, kind: i64, tk: &PosWithdraw, outs: &Outs, t0: i64, held: i64) -> Result<Statement> {
         self.check()?;
         let stater_key = self.key_of(stater_of(kind, tk.side)).ok_or_else(|| Error::Invalid("a statement is of side a (1) or b (2)".into()))?;
         if let Some(why) = change_refusal(self, kind, t0, &tk.said(), &outs.bytes(), &stater_key, held) {
-            return no(format!("KpfTChange2 refuses it: {why}"));
+            return no(format!("KpfBiState refuses it: {why}"));
         }
         let b = self.bound(kind, tk.side, t0);
         if !b.end_right(kind, tk, &stater_key, outs, held) {
             return no("its end would be answered wrong at the prices it states");
         }
-        Ok(Statement { position: b.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: self.bond_of(stater_of(kind, tk.side)), stater_key, held })
+        Ok(Statement { position: b.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind, t0, arg: tk.arg(), outs: *outs, bond: self.bond_of(stater_of(kind, tk.side)), stater_key, held })
     }
 
-    /// The statement (kind 2) that `side` takes `amount` out at the prices `a` (one a leg) of the time `t0`, of this
+    /// The statement (kind 2) that `side` withdraws `amount` at the prices `a` (one a leg) of the time `t0`, of this
     /// position holding `held`: its first entry the position as it goes on (as bound, the stater's time written), the
     /// second the amount to the side's key. Refused below the least payment, above the side's floor, before its time.
     pub fn take(&self, side: i64, amount: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
@@ -1317,7 +1317,7 @@ impl Bilateral {
     }
 
     /// The statement that every leg leaves at the prices `a` of `t0` and the position ends: by `side`'s own key (kind 4,
-    /// a close alone) or, `side` below its maintenance, by the other side's (kind 3, a step). The leg named is the one
+    /// a close) or, `side` below its maintenance, by the other side's (kind 3, a liquidation). The leg named is the one
     /// leg (1) or, of several, none (0: the whole).
     fn ends_by(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
         if a.len() != self.legs.len() || self.legs.is_empty() {
@@ -1328,7 +1328,7 @@ impl Bilateral {
         let rows = self.trace_without(a, named);
         let b = self.bound(kind, side, t0);
         let e = b.ended(kind, side, named, &rows, &stater_key).ok_or_else(|| {
-            Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "the side is not below its maintenance less the tolerance at the prices stated: no step".into() } else { "the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close alone".into() })
+            Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "the side is not below its maintenance less the tolerance at the prices stated: no liquidation".into() } else { "the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close".into() })
         })?;
         let outs = b.end_outs(&e, &stater_key).ok_or_else(|| Error::Invalid("no entry of the end would pay 0.1 KAS or more: the two close by both".into()))?;
         let l = &self.legs[0];
@@ -1337,20 +1337,20 @@ impl Bilateral {
         Ok((self.statement(kind, &tk, &outs, t0, held)?, tk, e))
     }
 
-    /// A close alone (kind 4) by `side`.
+    /// A close (kind 4) by `side`.
     pub fn leave(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
         self.ends_by(KIND_POSITION_CLOSE, side, a, t0, held)
     }
 
-    /// A step (kind 3) on `side`, stated by the other side's key.
+    /// A liquidation (kind 3) on `side`, stated by the other side's key.
     pub fn liq(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
         self.ends_by(KIND_POSITION_LIQUIDATE, side, a, t0, held)
     }
 
-    /// `KpfTPass2`: `side` handed to the key `to` (3, with review T29-2). `landed` is the DAA the position's input landed
+    /// `KpfBiHandOver`: `side` handed to the key `to` (3, with review T29-2). `landed` is the DAA the position's input landed
     /// at, `f_landed` that of the input the transaction shows, `held` what the position holds. The key alone changes,
     /// and the side's own time is written: the later of it and `landed` plus the max delay. A hand-over waits for the
-    /// side's time, which only the side moves (its statements and its hand-overs): no addition holds it off, and a
+    /// side cooldown, which only the side moves (its statements and its hand-overs): no addition holds it off, and a
     /// side is handed on twice in a row at the most, then a max delay between two. The time written keeps the parity
     /// of the side's (one DAA more where it would not). The position cooldown is the additions'.
     pub fn passed(&self, side: i64, to: [u8; 32], landed: i64, f_landed: i64, held: i64) -> Result<Bilateral> {
@@ -1362,7 +1362,7 @@ impl Bilateral {
         }
         let t = self.time_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
         if f_landed < t {
-            return no(format!("the side is handed on no earlier than its time, DAA {t}: show an input that landed at or after it"));
+            return no(format!("the side is handed on no earlier than its side cooldown, DAA {t}: show an input that landed at or after it"));
         }
         let mut w = t.max(landed.checked_add(self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         // It keeps the parity of the side's time (the review's L1): odd where the side has stated.
@@ -1371,9 +1371,9 @@ impl Bilateral {
         }
         let mut next = self.clone();
         if side == SIDE_A {
-            (next.a_key, next.a_time) = (to, w);
+            (next.a_key, next.a_cooldown) = (to, w);
         } else {
-            (next.b_key, next.b_time) = (to, w);
+            (next.b_key, next.b_cooldown) = (to, w);
         }
         Ok(next)
     }
@@ -1383,7 +1383,7 @@ impl Bilateral {
 /// count and bytes of the outputs, the bond, the stater, the dispute period, the max delay and what was held.
 fn stated_bytes(s: &Statement) -> Vec<u8> {
     let o = s.outs.bytes();
-    [s.position.to_vec(), sm8(s.kind).to_vec(), sm8(s.t0).to_vec(), s.arg.to_vec(), vec![(o.len() / 41) as u8], o, sm8(s.bond).to_vec(), s.stater_key.to_vec(), sm8(s.window).to_vec(), sm8(s.late).to_vec(), sm8(s.held).to_vec()].concat()
+    [s.position.to_vec(), sm8(s.kind).to_vec(), sm8(s.t0).to_vec(), s.arg.to_vec(), vec![(o.len() / 41) as u8], o, sm8(s.bond).to_vec(), s.stater_key.to_vec(), sm8(s.dispute_period).to_vec(), sm8(s.max_delay).to_vec(), sm8(s.held).to_vec()].concat()
 }
 
 fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
@@ -1405,8 +1405,8 @@ fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
         outs,
         bond: int8(&b[at..at + 8]),
         stater_key: b[at + 8..at + 40].try_into().ok()?,
-        window: int8(&b[at + 40..at + 48]),
-        late: int8(&b[at + 48..at + 56]),
+        dispute_period: int8(&b[at + 40..at + 48]),
+        max_delay: int8(&b[at + 48..at + 56]),
         held: int8(&b[at + 56..at + 64]),
     };
     Some((s, end))
@@ -1414,14 +1414,14 @@ fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
 
 // ================================================================ several legs (docs/DESIGN-STEP2-LEGS.md; its last section holds)
 //
-// Two positions of the same two keys made one (`KpfTGather2`) and two legs of one market in one position set off or
-// merged (`KpfTNet2`), each by nobody's signature where every side's time is nothing or even (never stated on: a
+// Two positions of the same two keys made one (`KpfBiMerge`) and two legs of one market in one position offset or
+// combined (`KpfBiNet`), each by nobody's signature where every side's time is nothing or even (never stated on: a
 // statement writes its stater's time odd, a hand-over keeps the parity it finds), by one side's key alone where its
 // own time is nothing or even (review T32-2: the other side's odd time is its own doing), and by both keys' for any
 // times (the review's L1); each moves the position cooldown two max delays on (L3), and unless both sign it is sent two
 // max delays after each position landed (T32-3). The first position of a merge is shown by its last leg and the chain
 // before it (the review's "Sizes"); the legs of one market, or both positions marked, the marks equal (L9). A net
-// scales the counter margins by the share of worth at entries that cancels (R7) and writes the prices promised again where
+// scales the counter margins by the share of notional at entries that cancels (R7) and writes the prices promised again where
 // it leaves one leg (L5), or the sentinel where that would pass 64 bits (T32-4).
 
 /// The chain of `legs` from `g` (`g_i = blake2b(g_(i-1) + leg_i)`).
@@ -1429,7 +1429,7 @@ pub fn chain_of(g: [u8; 32], legs: &[XLeg]) -> [u8; 32] {
     legs.iter().fold(g, |g, l| blake2b(&[&g[..], &leg_bytes(l)].concat()))
 }
 
-/// The later of a side's two times, made odd where either was (`KpfTGather2`'s `later`): a time a statement wrote
+/// The later of a side's two times, made odd where either was (`KpfBiMerge`'s `later`): a time a statement wrote
 /// stays a stater's.
 pub fn later_time(x: i64, y: i64) -> i64 {
     let t = x.max(y);
@@ -1440,7 +1440,7 @@ pub fn later_time(x: i64, y: i64) -> i64 {
     }
 }
 
-/// Who signs a merge or a net (`KpfTGather2`, `KpfTNet2`): nobody, one side alone (A or B of the first position), or
+/// Who signs a merge or a net (`KpfBiMerge`, `KpfBiNet`): nobody, one side alone (A or B of the first position), or
 /// both. A side's time may be odd (it stated) only where the other side signs (review T32-2): a position a side stated
 /// on is merged and netted by the other side's key alone, or by both; never by nobody's, nor by its stater's alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1501,8 +1501,8 @@ pub struct Shown<'a> {
 }
 
 impl Bilateral {
-    /// The position read the other way round (`KpfTGather2`'s turn): its keys, margins, counter margins, prices and sides'
-    /// times swapped, and each leg's way turned (3 - way).
+    /// The position read the other way round (`KpfBiMerge`'s turn): its keys, margins, counter margins, prices and sides'
+    /// times swapped, and each leg's direction turned (3 - way).
     pub fn turned(&self) -> Bilateral {
         Bilateral {
             legs: self.legs.iter().map(|l| XLeg { dir: 3 - l.dir, ..*l }).collect(),
@@ -1514,8 +1514,8 @@ impl Bilateral {
             b_counter_margin: self.a_counter_margin,
             a_price: self.b_price,
             b_price: self.a_price,
-            a_time: self.b_time,
-            b_time: self.a_time,
+            a_cooldown: self.b_cooldown,
+            b_cooldown: self.a_cooldown,
             ..self.clone()
         }
     }
@@ -1526,7 +1526,7 @@ impl Bilateral {
     }
 }
 
-/// Why `KpfTGather2` refuses to make one position of `x1` and `x2` (`None`: it takes it, the signatures aside), with
+/// Why `KpfBiMerge` refuses to make one position of `x1` and `x2` (`None`: it takes it, the signatures aside), with
 /// an input that landed at `f_landed`, signed `by` (`true` both, `false` nobody, or one side's key alone: `By`): a
 /// side's time odd where the other side does not sign, and unless both sign an input landed less than two max delays
 /// after a position did (review T32-3). Its rows, in the script's order. The position read is the first as its last
@@ -1535,7 +1535,7 @@ pub fn merge_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -
     let by = by.into();
     let (a, b) = (x1.x, x2.x);
     if a.terms() != b.terms() {
-        return Some("the two positions are not of one terms");
+        return Some("the two positions are not of the same terms");
     }
     let turned = if (b.a_key, b.b_key) == (a.a_key, a.b_key) {
         false
@@ -1544,7 +1544,7 @@ pub fn merge_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -
     } else {
         return Some("the two positions are not of the same two keys");
     };
-    if (a.t.late_daa, a.dispute_daa, a.bond_bps) != (b.t.late_daa, b.dispute_daa, b.bond_bps) {
+    if (a.t.late_daa, a.dispute_period, a.bond_bps) != (b.t.late_daa, b.dispute_period, b.bond_bps) {
         return Some("the max delay, the dispute period or the bond rate differs");
     }
     let (n1, n2) = (a.legs_n(), b.legs_n());
@@ -1569,55 +1569,55 @@ pub fn merge_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -
     if a.a_margin.checked_add(o.a_margin).is_none_or(|v| v > MARGIN_MAX) || a.b_margin.checked_add(o.b_margin).is_none_or(|v| v > MARGIN_MAX) {
         return Some("a summed margin is above MARGIN_MAX");
     }
-    if let Some(why) = parity_refusal(a.a_time % 2 != 0 || o.a_time % 2 != 0, a.b_time % 2 != 0 || o.b_time % 2 != 0, by, "gather") {
+    if let Some(why) = parity_refusal(a.a_cooldown % 2 != 0 || o.a_cooldown % 2 != 0, a.b_cooldown % 2 != 0 || o.b_cooldown % 2 != 0, by, "gather") {
         return Some(why);
     }
-    if [a.at_will, b.at_will, a.a_time, a.b_time, b.a_time, b.b_time].iter().any(|t| f_landed < *t) {
-        return Some("no input shown landed at or after both times at will and the four sides' times");
+    if [a.cooldown, b.cooldown, a.a_cooldown, a.b_cooldown, b.a_cooldown, b.b_cooldown].iter().any(|t| f_landed < *t) {
+        return Some("no input shown landed at or after both position cooldowns and the four side cooldowns");
     }
     let late2 = a.t.late_daa.saturating_mul(2);
-    // (Review T32-9: a position that carries no position cooldown was touched by no merge, net or addition: it joins at
-    // once, so that a hedge is one position with what it hedges before a step of either lands.)
-    if by != By::Both && [(a.at_will, x1.landed), (b.at_will, x2.landed)].iter().any(|(w, l)| *w != 0 && f_landed < l.saturating_add(late2)) {
+    // (Review T32-9: a position that carries no position cooldown was touched by no merge, net or addition: it merges at
+    // once, so that a hedge is one position with what it hedges before a liquidation of either lands.)
+    if by != By::Both && [(a.cooldown, x1.landed), (b.cooldown, x2.landed)].iter().any(|(w, l)| *w != 0 && f_landed < l.saturating_add(late2)) {
         return Some("no input shown landed two max delays after each position that carries a position cooldown did: only both signatures respend such a position sooner");
     }
     None
 }
 
 impl Bilateral {
-    /// `KpfTGather2`: `x1` and `x2` made one (docs/DESIGN-STEP2-LEGS.md 3.2 as its review leaves it). The position is
+    /// `KpfBiMerge`: `x1` and `x2` made one (docs/DESIGN-STEP2-LEGS.md 3.2 as its review leaves it). The position is
     /// at the first's slot: the first's keys and periods, the first's legs and then the second's (turned where its keys
     /// stand the other way round), each margin and each counter margin summed, nothing promised (`PROMISED_NONE`), the counts
     /// summed and the mark, each side's later time (odd where either was), and the position cooldown the later of both and
     /// of each landing and two max delays. `by`: who signs (`merge_refusal`).
     pub fn merge(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -> Result<Bilateral> {
         if let Some(why) = merge_refusal(x1, x2, f_landed, by) {
-            return no(format!("KpfTGather2 refuses it: {why}"));
+            return no(format!("KpfBiMerge refuses it: {why}"));
         }
         let (a, b) = (x1.x, x2.x);
         let o = if (b.a_key, b.b_key) == (a.a_key, a.b_key) { b.clone() } else { b.turned() };
         let late2 = a.t.late_daa.checked_mul(2).ok_or_else(|| Error::Invalid("the time overflows".into()))?;
-        let will = a.at_will.max(b.at_will).max(x1.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?).max(x2.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+        let will = a.cooldown.max(b.cooldown).max(x1.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?).max(x2.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         let mut legs = a.legs.clone();
         legs.extend(o.legs.iter().copied());
         Ok(Bilateral {
             legs,
             a_margin: a.a_margin + o.a_margin,
             b_margin: a.b_margin + o.b_margin,
-            at_will: will,
+            cooldown: will,
             a_counter_margin: a.a_counter_margin.checked_add(o.a_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
             b_counter_margin: a.b_counter_margin.checked_add(o.b_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
             a_price: PROMISED_NONE.0,
             b_price: PROMISED_NONE.1,
             count: a.legs_n() + o.legs_n() + MARK * (a.count / MARK),
-            a_time: later_time(a.a_time, o.a_time),
-            b_time: later_time(a.b_time, o.b_time),
+            a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
+            b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
             ..a.clone()
         })
     }
 }
 
-/// What a net leaves (`KpfTNet2`).
+/// What a net leaves (`KpfBiNet`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BilateralNet {
     /// The position goes on.
@@ -1627,9 +1627,9 @@ pub enum BilateralNet {
     Ends { pay_a: i64, pay_b: i64 },
 }
 
-/// The merged leg's entry of two legs of one way, sizes `sa`, `sb` at the entries `ea`, `eb`: the greatest price `ep`
+/// The combined leg's entry of two legs of one direction, sizes `sa`, `sb` at the entries `ea`, `eb`: the greatest price `ep`
 /// at which the summed size is worth no more than the two at their entries, and `r`, what the two are worth beyond it
-/// (`KpfTNet2`; `None` where no price of the limit `lim` is such, or the arithmetic overflows).
+/// (`KpfBiNet`; `None` where no price of the limit `lim` is such, or the arithmetic overflows).
 pub fn merge_entry(sa: i64, ea: i64, sb: i64, eb: i64, scale: i64, lim: i64) -> Option<(i64, i64)> {
     let s = sa.checked_add(sb)?;
     if scale <= 0 || s <= 0 {
@@ -1673,15 +1673,15 @@ pub fn due_at(a: &Bilateral, side: i64, p: &[i64]) -> i64 {
 }
 
 impl Bilateral {
-    /// `KpfTNet2`: the legs at `ia < ib` (of one market, each of way 1 or 2) set off or merged in this position
-    /// holding `held`, landed at `landed`, with an input that landed at `f_landed`; `ep` the merged leg's entry (0 for
-    /// a set-off); `by`: who signs (`true` both, any times; `false` nobody, both sides' times nothing or even; one side
+    /// `KpfBiNet`: the legs at `ia < ib` (of one market, each of direction 1 or 2) offset or combined in this position
+    /// holding `held`, landed at `landed`, with an input that landed at `f_landed`; `ep` the combined leg's entry (0 for
+    /// an offset); `by`: who signs (`true` both, any times; `false` nobody, both sides' times nothing or even; one side
     /// alone, its own time nothing or even), and unless both sign the input landed two max delays after the position
     /// (review T32-3). Refuses what the script refuses, a margin below nothing among it.
     #[allow(clippy::too_many_arguments)]
     pub fn net(&self, held: i64, ia: usize, ib: usize, ep: i64, landed: i64, f_landed: i64, by: impl Into<By>) -> Result<BilateralNet> {
         let by = by.into();
-        let bad = |why: &str| no(format!("KpfTNet2 refuses it: {why}"));
+        let bad = |why: &str| no(format!("KpfBiNet refuses it: {why}"));
         let n = self.legs_n();
         if !(2..=6).contains(&n) || self.legs.len() as i64 != n {
             return bad("the position has two to six legs, all shown");
@@ -1702,7 +1702,7 @@ impl Bilateral {
         if la.dir == lb.dir {
             let size = la.size.checked_add(lb.size).ok_or_else(|| Error::Invalid("the size overflows".into()))?;
             if sc <= 0 || lim <= 0 || size / sc > MARGIN_MAX / lim - 1 {
-                return bad("the merged size is beyond the bound a leg is held to");
+                return bad("the combined size is beyond the bound a leg is held to");
             }
             let w = worth(la.size, la.entry, sc) + worth(lb.size, lb.entry, sc);
             let we = worth(size, ep, sc);
@@ -1714,7 +1714,7 @@ impl Bilateral {
             cancel = 0;
         } else {
             if ep != 0 {
-                return bad("a set-off states no entry (0)");
+                return bad("an offset states no entry (0)");
             }
             let u = la.size.min(lb.size);
             let (el, es) = if la.dir == LONG { (la.entry, lb.entry) } else { (lb.entry, la.entry) };
@@ -1731,7 +1731,7 @@ impl Bilateral {
         let mut after = vec![];
         let mut wt: i64 = 0;
         for (i, l) in self.legs.iter().enumerate() {
-            wt = wt.checked_add(worth(l.size, l.entry, l.scale)).ok_or_else(|| Error::Invalid("the worth overflows".into()))?;
+            wt = wt.checked_add(worth(l.size, l.entry, l.scale)).ok_or_else(|| Error::Invalid("the notional overflows".into()))?;
             if i == ia {
                 after.extend(na);
             } else if i == ib {
@@ -1747,16 +1747,16 @@ impl Bilateral {
         if am < 0 || bm < 0 {
             return bad("a margin would fall below nothing: a debt the other legs' gains might pay is not forgiven");
         }
-        if let Some(why) = parity_refusal(self.a_time % 2 != 0, self.b_time % 2 != 0, by, "net") {
+        if let Some(why) = parity_refusal(self.a_cooldown % 2 != 0, self.b_cooldown % 2 != 0, by, "net") {
             return bad(why);
         }
-        if f_landed < self.at_will {
+        if f_landed < self.cooldown {
             return bad("no input shown landed at or after the position cooldown");
         }
-        if by != By::Both && self.at_will != 0 && f_landed < landed.saturating_add(self.t.late_daa.saturating_mul(2)) {
+        if by != By::Both && self.cooldown != 0 && f_landed < landed.saturating_add(self.t.late_daa.saturating_mul(2)) {
             return bad("no input shown landed two max delays after the position did: only both signatures respend a position that carries a position cooldown sooner");
         }
-        let will = self.at_will.max(landed.checked_add(2 * self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+        let will = self.cooldown.max(landed.checked_add(2 * self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         if after.is_empty() {
             if am < PAY_MIN {
                 bm += am;
@@ -1775,7 +1775,7 @@ impl Bilateral {
             // cover's remainder times the scale would pass 64 bits, nothing is promised, the sentinel of several legs.
             // What else would pass 64 bits does so only of a leg out of its bound: the script fails, and so this.)
             let l = after[0];
-            let over = || Error::Invalid("KpfTNet2 refuses it: the prices promised overflow (a leg out of its bound)".into());
+            let over = || Error::Invalid("KpfBiNet refuses it: the prices promised overflow (a leg out of its bound)".into());
             if l.scale <= 0 || l.size <= 0 {
                 return bad("a leg left of no size or scale");
             }
@@ -1802,11 +1802,11 @@ impl Bilateral {
                 (pa, pb) = PROMISED_NONE;
             }
         }
-        Ok(BilateralNet::Goes(Bilateral { count: after.len() as i64 + MARK * (self.count / MARK), legs: after, a_margin: am, b_margin: bm, at_will: will, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, ..self.clone() }))
+        Ok(BilateralNet::Goes(Bilateral { count: after.len() as i64 + MARK * (self.count / MARK), legs: after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, ..self.clone() }))
     }
 
-    /// The pairs a tool nets in this position, in its order (the paper's 3.3: opposite ways first, then the same way,
-    /// until one leg a market): the first pair of one market of opposite ways, else of the same way.
+    /// The pairs a tool nets in this position, in its order (the paper's 3.3: opposite directions first, then the same direction,
+    /// until one leg a market): the first pair of one market of opposite directions, else of the same direction.
     pub fn net_pair(&self) -> Option<(usize, usize)> {
         let n = self.legs.len();
         let pairs = || (0..n).flat_map(move |i| (i + 1..n).map(move |j| (i, j)));
@@ -1814,7 +1814,7 @@ impl Bilateral {
         pairs().find(|(i, j)| same_head(*i, *j) && self.legs[*i].dir != self.legs[*j].dir).or_else(|| pairs().find(|(i, j)| same_head(*i, *j)))
     }
 
-    /// The entry a net of the pair `(ia, ib)` states: the merged leg's (`merge_entry`) for one way, 0 for a set-off.
+    /// The entry a net of the pair `(ia, ib)` states: the combined leg's (`merge_entry`) for one direction, 0 for an offset.
     pub fn net_entry(&self, ia: usize, ib: usize) -> Option<i64> {
         let (la, lb) = (self.legs.get(ia)?, self.legs.get(ib)?);
         if la.dir != lb.dir {

@@ -89,7 +89,7 @@ impl World {
     fn stated(&self, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
         let who = self.who(&st.stater_key);
         let f = [fund(xk(who), 34)];
-        let b = position_state(&self.lib, pos, &self.script("KpfTChange"), st, said, self.payer(who, &f)).unwrap();
+        let b = position_state(&self.lib, pos, &self.script("KpfStmtState"), st, said, self.payer(who, &f)).unwrap();
         let sg = b.sign(&self.keys).expect("stated");
         let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
         assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
@@ -97,7 +97,7 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         nth(&s, 0, q, 6_520)
@@ -154,7 +154,7 @@ fn cov(w: &World, legs: &[XLeg], coins: i64) -> OLive<Position> {
     cov_owing(w, legs, coins, 0)
 }
 fn cov_owing(w: &World, legs: &[XLeg], coins: i64, owes: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(SID) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(SID) };
     OLive { s, value: coins as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(80), daa: 6_100 }
 }
 /// The position as a statement's outcome leaves it, as an output.
@@ -165,7 +165,7 @@ fn live_of(w: &World, s: &Position) -> OLive<Position> {
 /// A statement on a reserve-backed position written by hand, whatever the rule says of it: its outputs, the position as it is.
 fn by_hand(x: &OLive<Position>, kind: i64, s: &CSaid, stater_key: [u8; 32]) -> Statement {
     let held = x.value as i64;
-    Statement { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs: Outs::of(&[Out { key: false, to: x.s.hash(), value: held }]).unwrap(), bond: x.s.c_bond_for(kind, s.amount), stater_key, held }
+    Statement { position: x.s.hash(), dispute_period: x.s.dispute_period, max_delay: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs: Outs::of(&[Out { key: false, to: x.s.hash(), value: held }]).unwrap(), bond: x.s.c_bond_for(kind, s.amount), stater_key, held }
 }
 
 fn verdicts(model: Option<bool>) -> (bool, bool) {
@@ -180,17 +180,17 @@ fn verdicts(model: Option<bool>) -> (bool, bool) {
 fn row_taken(w: &World, q: &OLive<Pointed>, s: &CSaid, at: i64, prev: &[u8; 32], lb: Option<&XLeg>, leg: &XLeg) -> (bool, bool) {
     let take = |v: bool| {
         let f = [fund(xk(&w.w), 36)];
-        c_row(&w.lib, q, s, at, prev, lb, leg, &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+        backed_answer_row(&w.lib, q, s, at, prev, lb, leg, &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
     };
     (take(true), take(false))
 }
 
 fn end_script(kind: i64) -> &'static str {
     match kind {
-        12 => "KpfTCSplit",
-        13 => "KpfTCMark",
-        14 | 15 => "KpfTCTok",
-        _ => "KpfTCEnd",
+        12 => "KpfBackedAnswerSplit",
+        13 => "KpfBackedAnswerMark",
+        14 | 15 => "KpfBackedAnswerTokenOut",
+        _ => "KpfBackedAnswerWithdrawClose",
     }
 }
 
@@ -199,7 +199,7 @@ fn end_taken(w: &World, pos: &OLive<Position>, live: &OLive<Statement>, s: &CSai
     let q = w.pointed(live, 0);
     let take = |v: bool| {
         let f = [fund(xk(&w.w), 35)];
-        c_end(&w.lib, &q, &pos.s, s, &w.script(end_script(live.s.kind)), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+        backed_answer_withdraw_close(&w.lib, &q, &pos.s, s, &w.script(end_script(live.s.kind)), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
     };
     (take(true), take(false))
 }
@@ -296,7 +296,7 @@ fn t15_y1_beside_a_token_leg_a_withdrawal_reaches_the_premium_and_a_liquidation_
         assert_eq!(e9, (true, false), "{what}: the end of the step at the engine");
         assert_eq!((end.legs.clone(), end.a_margin, end.b_margin, note.asked, s9.amount, s9.rows[1].po), (vec![tok], NOTE_MIN, premium, 0, 0, premium), "Y1 (closed): {what}: the premium the coins do not pay is owed");
         // And the tokens do not leave while it is owed.
-        assert!(end.c_state(KIND_C_TOK_OUT, 0, 1, &[P10], end.b_min_counter.max(T0), end.a_margin, xk(&w.w)).is_err(), "{what}: the tokens stay while the premium is owed");
+        assert!(end.c_state(KIND_C_TOK_OUT, 0, 1, &[P10], end.b_counter_margin.max(T0), end.a_margin, xk(&w.w)).is_err(), "{what}: the tokens stay while the premium is owed");
         said.push(format!("{what}: no withdrawal reaches the premium of {premium}; the option liquidated out, the reserve paid {} of it and owed {}", -note.asked, end.b_margin));
     }
     println!("T15 Y1 (closed): {said:?}");
@@ -457,7 +457,7 @@ fn stmt(x: &Position, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, hel
     if kind == KIND_C_LIQUIDATE && (mine.is_some() != o.is_some() || o.as_ref().is_some_and(|o| Some((o.after.is_none(), o.fee)) != mine)) {
         return Err(format!("a step of leg {skip} at {a:?}: the rule as written here says {mine:?}, the model's end {:?}", o.map(|o| (o.after.is_none(), o.fee))));
     }
-    Ok(o.map(|o| (Statement { position: x.hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: s.arg(), outs: o.outs, bond: x.c_bond_for(kind, s.amount), stater_key, held }, s, o)))
+    Ok(o.map(|o| (Statement { position: x.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind, t0, arg: s.arg(), outs: o.outs, bond: x.c_bond_for(kind, s.amount), stater_key, held }, s, o)))
 }
 
 /// `stmt`, stated; and what the engine takes of its end.
@@ -535,7 +535,7 @@ fn t15_y2_a_held_option_that_lost_beside_a_leg_that_has_not_and_a_token_leg_take
             let s = CSaid { amount: fee, skip: 1, lc: chain_of_one(&whole.s.legs[0]), head: whole.s.c_head(), rows: rows.clone() };
             assert_eq!(handed(&w, &whole, KIND_C_LIQUIDATE, &s, &w.c), (Some(false), (false, true)), "the end of a step of the long at {price}");
         }
-        assert!(whole.s.c_state(KIND_C_LIQUIDATE, 0, 2, &a, T0, coins, xk(&w.c)).is_ok(), "Y2 (closed): `c_state` states the step of the put at {price}");
+        assert!(whole.s.c_state(KIND_C_LIQUIDATE, 0, 2, &a, T0, coins, xk(&w.c)).is_ok(), "Y2 (closed): `backed_state` states the step of the put at {price}");
         let (s, o, e) = ruled2(&w, &whole, KIND_C_LIQUIDATE, 0, 2, &a, None).expect("Y2 (closed): the put named takes a step");
         let end = o.after.clone().expect("the put leaves alone");
         let asked = o.note.clone().unwrap().asked;
@@ -597,13 +597,13 @@ fn t15_y3_an_option_named_alone_pays_of_its_premium_what_the_coins_hold_beside_a
 // ================================================================================================================
 // Y6. How the model states (no script): a step's prices, the lines of a split, a token leg named.
 
-/// Y6 (low to medium; the model's `c_state`, no script). (a) `c_step_prices` reads an option leg as a short
+/// Y6 (low to medium; the model's `backed_state`, no script). (a) `c_step_prices` reads an option leg as a short
 /// futures leg and tries the two ends of the lower rate only: a step that is due by a price (a strike between, or
 /// the other end) is not stated. Two held calls, one in the money: due by the lower end with coins under 8 KAS
-/// above a note's least; `c_state` states it only under 2.42. (In the walk: 1,920 of 5,783 right steps.)
+/// above a note's least; `backed_state` states it only under 2.42. (In the walk: 1,920 of 5,783 right steps.)
 /// (b) `c_head_least` takes the lines that ask least of all the legs as they stay; of a split the least is of
-/// what stays and of what moves: a put held against a long, the long split off: by the lines `c_state` takes the
-/// put that stays is asked 5.5 KAS that its other line does not ask. (c) `c_state` states a leaving, a split and
+/// what stays and of what moves: a put held against a long, the long split off: by the lines `backed_state` takes the
+/// put that stays is asked 5.5 KAS that its other line does not ask. (c) `backed_state` states a leaving, a split and
 /// a step that name a token leg, with a trace in which the token leg stays: the row is wrong (`c_wrong_point`
 /// says so), and the end is taken by the model as right.
 #[test]
@@ -619,7 +619,7 @@ fn t15_y6_how_the_model_states_a_liquidation_a_split_and_a_token_leg_named() {
         let due = stmt(&x, KIND_C_LIQUIDATE, 0, 1, &at, T0, NOTE_MIN + m, None, xk(&w.c)).unwrap().is_some();
         let stated = x.c_state(KIND_C_LIQUIDATE, 0, 1, &at, T0, NOTE_MIN + m, xk(&w.c)).is_ok();
         assert!(due, "due with coins {m}");
-        assert!(stated, "Y6 (closed): (a) `c_state` states the step that is due with coins {m}");
+        assert!(stated, "Y6 (closed): (a) `backed_state` states the step that is due with coins {m}");
         missed += usize::from(!stated);
     }
     assert_eq!(missed, 0);
@@ -630,7 +630,7 @@ fn t15_y6_how_the_model_states_a_liquidation_a_split_and_a_token_leg_named() {
     let x = cov(&w, &hedge, amount + NOTE_MIN + k(100)).s;
     let by_state = x.c_state(KIND_C_SPLIT, amount, 1, &[P10; 2], T0, x.a_margin, xk(&w.w));
     let by_line = stmt(&x, KIND_C_SPLIT, amount, 1, &[P10; 2], T0, x.a_margin, Some(0), xk(&w.w)).unwrap();
-    assert!(by_state.is_ok() && by_line.is_some(), "Y6 (closed): (b) `c_state` states the split by the line that asks least of what stays");
+    assert!(by_state.is_ok() && by_line.is_some(), "Y6 (closed): (b) `backed_state` states the split by the line that asks least of what stays");
     assert!(cov(&w, &hedge, amount + NOTE_MIN + k(100) - 1).s.c_state(KIND_C_SPLIT, amount, 1, &[P10; 2], T0, amount + NOTE_MIN + k(100) - 1, xk(&w.w)).is_err(), "and with a sompi less no split");
     // (c)
     let with_tok = cov(&w, &[fleg(&w, 0, 10, LONG, P10), tleg_c(&w, 1, 100)], 100 * KAS1);
@@ -639,12 +639,12 @@ fn t15_y6_how_the_model_states_a_liquidation_a_split_and_a_token_leg_named() {
         let got = with_tok.s.c_state(kind, amount, 2, &[P10; 2], T0, with_tok.value as i64, xk(&w.w)).ok().map(|(st, s, _)| with_tok.s.c_wrong_point(kind, &s, &st.stater_key, &st.outs, st.held, T0, &[P10; 2]));
         named.push(got);
     }
-    assert_eq!(named, vec![None, None], "Y6 (closed): (c) `c_state` states no leaving and no split that names a token leg");
+    assert_eq!(named, vec![None, None], "Y6 (closed): (c) `backed_state` states no leaving and no split that names a token leg");
     // (A step: a call written far out of the money whose premium the coins do not hold, and a tenth of a token:
     // due. The token leg is named by no step.)
     let due_tok = cov(&w, &[oleg(&w, 0, CALL_WRITTEN, 10, P10 * 13 / 10, P10, FAR, KAS1 / 5), tleg_c(&w, 1, 10)], NOTE_MIN);
-    assert!(due_tok.s.c_state(KIND_C_LIQUIDATE, 0, 2, &[P10; 2], T0, due_tok.value as i64, xk(&w.c)).is_err(), "Y6 (closed): (c) `c_state` states no step that names a token leg");
-    println!("T15 Y6 (closed): (a) every due step is stated by `c_state`; (b) a split is stated by the lines that ask least of it; (c) no leaving, split or step that names a token leg is stated");
+    assert!(due_tok.s.c_state(KIND_C_LIQUIDATE, 0, 2, &[P10; 2], T0, due_tok.value as i64, xk(&w.c)).is_err(), "Y6 (closed): (c) `backed_state` states no step that names a token leg");
+    println!("T15 Y6 (closed): (a) every due step is stated by `backed_state`; (b) a split is stated by the lines that ask least of it; (c) no leaving, split or step that names a token leg is stated");
 }
 
 /// The ends of the lower rate `c_step_prices` takes for the first group, and the one a step of it is due by.
@@ -892,7 +892,7 @@ fn t15_held_the_ends_with_premiums_at_their_edges_a_sompi_either_side() {
             let q = w.pointed(&live, 0);
             let take = |v: bool| {
                 let f = [fund(xk(&w.w), 35)];
-                c_enter_end(&w.lib, &q, marked, &s, &w.script("KpfTCEnter"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+                answer_open_leg(&w.lib, &q, marked, &s, &w.script("KpfBackedAnswerOpenLeg"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
             };
             (take(true), take(false))
         };
@@ -1131,7 +1131,7 @@ fn option_walk(w: &World, seed: u64, positions: usize, tokens: bool, moves: i64,
                         let last = *x.c_trace_at(KIND_C_WITHDRAW, t, &head, &a, &a, |_, _| Part::Stays).unwrap().last().unwrap();
                         let mm = x.a_margin - NOTE_MIN;
                         let most = mm.min(mm + last.tk - last.closed().unwrap().0 - last.pa - last.ls).min(mm - last.pa);
-                        if most > 0 && t >= x.b_min_counter && x.b_margin == 0 {
+                        if most > 0 && t >= x.b_counter_margin && x.b_margin == 0 {
                             let (_, _, o) = stmt(&x, KIND_C_WITHDRAW, most, 0, &a, t, x.a_margin, None, xk(&w.w)).unwrap().expect("the most a withdrawal gives is the rule's");
                             assert!(stmt(&x, KIND_C_WITHDRAW, most + 1, 0, &a, t, x.a_margin, None, xk(&w.w)).unwrap().is_none());
                             out.takes += 1;
@@ -1207,7 +1207,7 @@ fn t15_held_on_the_model_with_options_the_reserve_is_unpaid_nothing_at_the_marke
     let w = world();
     let said = |o: &OWalked| {
         format!(
-            "{} positions ({} with options), {} takes, {} leavings, {} splits; steps: {} of a leg, {} of every leg, {} with nothing but the time changed (fees {}); {} lives ended at a leg's day; stuck {} (the legs then lost {} beyond the coins); due after its user's own statement {}; a loss unpaid: {} on {}; a premium short, net of what the legs that left gained: {} on {} (the most {}), of it beside coins, tokens or a gain the user keeps {} on {}; right steps `c_state` does not state: {} of {}; the rule as written here parts from the model's end on {}; the first short: {:?}",
+            "{} positions ({} with options), {} takes, {} leavings, {} splits; steps: {} of a leg, {} of every leg, {} with nothing but the time changed (fees {}); {} lives ended at a leg's day; stuck {} (the legs then lost {} beyond the coins); due after its user's own statement {}; a loss unpaid: {} on {}; a premium short, net of what the legs that left gained: {} on {} (the most {}), of it beside coins, tokens or a gain the user keeps {} on {}; right steps `backed_state` does not state: {} of {}; the rule as written here parts from the model's end on {}; the first short: {:?}",
             o.positions, o.with_options, o.takes, o.leavings, o.splits, o.steps_alone, o.steps_all, o.steps_by_time, o.fees_by_time, o.reached_day, o.stuck, o.stuck_lost, o.due_after_own, o.unpaid_loss, o.unpaid_loss_on, o.unpaid_prem, o.unpaid_prem_on, o.unpaid_prem_most, o.unpaid_prem_kept, o.unpaid_prem_kept_on, o.not_stated, o.due_seen, o.parts.len(), o.notes.first().map(|s| s.chars().take(400).collect::<String>())
         )
     };
@@ -1239,7 +1239,7 @@ fn t15_y1_y2_on_the_model_with_a_token_leg_in_every_position() {
 }
 
 // ================================================================================================================
-// 1. `KpfTCRow` against `backed_row.rs` for option legs: a walk at the engine.
+// 1. `KpfBackedAnswerRow` against `backed_row.rs` for option legs: a walk at the engine.
 
 const NAMES: [&str; 24] = ["a", "gain", "w", "ws", "ls", "gl", "tk", "q", "m", "ba", "bl", "dda", "dua", "ra", "dds", "dus", "rs", "rl", "pa", "ps", "po", "ddb", "dub", "ns"];
 
@@ -1649,11 +1649,11 @@ fn t15_held_rows_of_an_entry_beside_options_the_engine_takes_the_models_verdict(
             let before = if i == 1 { CRow::ZERO } else { t.rows[i - 2] };
             let lb = i.checked_sub(2).map(|k| &legs[k]);
             let model = c_enter_row_judged_at(T0, &before.g, lb, &legs[i - 1], &before, &t.rows[i - 1], i as i64, t);
-            let st = Statement { position: marked.hash(), window: pos.s.dispute_daa, late: pos.s.t.late_daa, kind: KIND_C_ENTER, t0: T0, arg: t.arg(), outs: Outs::of(&[Out { key: false, to: pos.s.hash(), value: held }]).unwrap(), bond: marked.0.c_bond(), stater_key: xk(&w.w), held };
+            let st = Statement { position: marked.hash(), dispute_period: pos.s.dispute_period, max_delay: pos.s.t.late_daa, kind: KIND_C_ENTER, t0: T0, arg: t.arg(), outs: Outs::of(&[Out { key: false, to: pos.s.hash(), value: held }]).unwrap(), bond: marked.0.c_bond(), stater_key: xk(&w.w), held };
             let q = OLive { s: Pointed { st, disputer: xk(&w.w), point: 2 * i as i64 - 1 }, value: (held + 2 * st.bond) as u64, id: pos.id, op: op(82), daa: 6_520 };
             let take = |v: bool| {
                 let f = [fund(xk(&w.w), 36)];
-                c_enter_row(&w.lib, &q, t, 2 * i as i64 - 1, &before.g, lb, &legs[i - 1], &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+                open_leg_answer_row(&w.lib, &q, t, 2 * i as i64 - 1, &before.g, lb, &legs[i - 1], &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.w, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
             };
             (model, (take(true), take(false)))
         };
@@ -1696,7 +1696,7 @@ fn t15_held_rows_of_an_entry_beside_options_the_engine_takes_the_models_verdict(
 
 // ---------------------------------------------------------------------------------------------- Y4, Y5
 
-/// Y4 (low; a position not of the form). `KpfTCRow` counts a leg's worth at the two ends, and at its entry, as a
+/// Y4 (low; a position not of the form). `KpfBackedAnswerRow` counts a leg's worth at the two ends, and at its entry, as a
 /// futures leg's before it reads what the leg is; the model counts for an option leg only what its rule reads.
 /// (a) A call held on its line of nothing, whose worth fits at its row's price and not at the upper end (900,000
 /// units at 100,000 KAS: 9 * 10^18 sompi, 5.5 % more above): right by the model, answered by neither verdict at
@@ -1727,7 +1727,7 @@ fn t15_y4_an_option_legs_row_where_a_worth_the_rule_does_not_read_does_not_fit()
 
 /// Y5 (low; a token leg; not of this stage). A token leg whose discount is out of its range (above the whole, or
 /// below nothing), named by the kinds of its own (14, 15): the model's row is right (`crow_after` reads the
-/// discount only where the leg stays) and the engine answers it wrong (`KpfTCRow` reads it before it knows that
+/// discount only where the leg stays) and the engine answers it wrong (`KpfBackedAnswerRow` reads it before it knows that
 /// the leg leaves). No position of the form has such a leg (`c_check`, `spot_added`).
 #[test]
 fn t15_y5_a_token_leg_named_whose_discount_is_out_of_range_is_right_by_the_model_and_wrong_at_the_engine() {

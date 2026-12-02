@@ -95,7 +95,7 @@ impl World {
     }
     /// A reserve of 100 KAS with no leg and no dated row, whose id is what an entry holds it to.
     fn bare(&self) -> OLive<Reserve> {
-        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
+        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
         OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -103,7 +103,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -115,7 +115,7 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok(), "the point {point} is disputed");
         nth(&s, 0, q, 6_520)
@@ -211,7 +211,7 @@ fn oleg(w: &World, i: usize, way: i64, units: i64, strike: i64, entry: i64, day:
     XLeg { dir: way, committee: leg_more(6_000, day, strike, premium), ..fleg(w, i, units, LONG, entry) }
 }
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
@@ -220,7 +220,7 @@ fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
 fn key_of(w: &World, calls: bool, strike: i64, day: i64) -> Key {
     Key { market: w.head(0).key.market, day, of: if calls { OF_CALLS } else { OF_PUTS }, strike }
 }
-/// The series `k` listed in the books of the reserve (by the model: `KpfTRowIn` is review T17's).
+/// The series `k` listed in the books of the reserve (by the model: `KpfResPutRowOption` is review T17's).
 fn listed(w: &World, s: Reserve, b: &Ledger, k: Key) -> (Reserve, Ledger) {
     let h = w.head(0);
     let free: Vec<usize> = (0..64).filter(|i| b.leaves[*i].is_none()).collect();
@@ -246,14 +246,14 @@ fn gate_of(s: &Reserve, row: &Row, e: i64) -> i64 {
     let (_, wg, asked) = s.dated_adds(row, e, false).expect("the row's sums");
     asked + rate_up(wg, kpf_protocol::reserve::gross_rate_up(&s.t))
 }
-/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfTEnterSD` would
+/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfBackedOpenLegOption` would
 /// write were the gate not there.
 fn as_if_entered(s: &Reserve, ledger: &Ledger, l: &XLeg, t0: i64) -> (Reserve, Ledger) {
     let (head, units, basis) = Reserve::book_of_option(l).expect("an option leg");
     let nb = ledger.moved(&head.key, units, l.size, basis).expect("the row takes the leg");
-    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, expiry: t0 + s.t.late_daa + 2 * s.dispute_daa, ..*s }, nb)
+    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, cooldown: t0 + s.t.late_daa + 2 * s.dispute_period, ..*s }, nb)
 }
-/// The entry `b` (built by `c_enter_state_d_as` of the statement `st`) saying the leg `leg` in place of its own:
+/// The entry `b` (built by `open_leg_option_state_as` of the statement `st`) saying the leg `leg` in place of its own:
 /// what is said, the hash of what is said, and the marked position the statement stands on, all with that leg. So
 /// a refusal is of the leg, and of nothing the test left out.
 fn restated(w: &World, b: &OBuilt, st: &Statement, said: &CEnterSaid, marked: &Marked, leg: &XLeg) -> OBuilt {
@@ -290,7 +290,7 @@ fn up_paper(w: i128, r: i128) -> i128 {
     (w / B) * r + ((w % B) * r + B - 1) / B
 }
 
-/// The script's arithmetic for the rates of `KpfTEnterS` and `KpfTShardEnd`, step by step in 64 bits as the engine
+/// The script's arithmetic for the rates of `KpfBackedOpenLeg` and `KpfResAnswerWithdraw`, step by step in 64 bits as the engine
 /// does it: `None` where a step does not fit (the script fails). Returns (the rate on the net, upper; the rate on
 /// the gross, upper).
 fn rates_as_the_scripts(mmr: i64, g: i64) -> Option<(i64, i64)> {
@@ -328,7 +328,7 @@ fn with_terms(base: &OLive<Reserve>, w: &World, t: XTerms) -> OLive<Reserve> {
 }
 
 fn cov_t(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: reserve.s.t, legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: reserve.s.t, legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 
@@ -400,7 +400,7 @@ fn t23_a_the_models_rate_at_the_ends_of_64_bits_where_the_scripts_fail() {
     println!("T23 A: gross_rate_up at mmr i64::MAX-5, g 10: {}", if r2.is_err() { "PANICS" } else { "returns" });
 }
 
-/// B. `KpfTEnterS`'s gate on terms of every sort: a reserve holding what the paper asks of the row with the leg, to
+/// B. `KpfBackedOpenLeg`'s gate on terms of every sort: a reserve holding what the paper asks of the row with the leg, to
 /// the sompi, takes it; a sompi less, it does not (the second arm, that the row is asked no more, being the other
 /// way in). The paper is written here in wide numbers and, where a step of the script's 64 bits does not fit, the
 /// engine refuses whatever is held.
@@ -410,7 +410,7 @@ fn t23_b_the_entry_gate_at_other_terms_is_the_papers_and_the_models() {
     let base = w.bare();
     let committee = w.markets[0].committee_id;
     let scale = w.markets[0].p.scale;
-    let enter = w.script("KpfTEnterS");
+    let enter = w.script("KpfBackedOpenLeg");
     let f = [KeyUtxo { amount: 100_000 * KAS1 as u64, ..fund(xk(&w.w), 33) }];
     let mut r = Rng(0x23_0002);
     let pm = [0i64, 1, 99, 100, 149, 150, 151, 249, 250, 500, 501, 1_000, 4_999, 9_999, 10_000, 20_000, -1, -249, -250, -251, -500, -10_000, 1 << 40];
@@ -475,7 +475,7 @@ fn t23_b_the_entry_gate_at_other_terms_is_the_papers_and_the_models() {
         };
         let next = Reserve { held, ..rich };
         let model = std::panic::catch_unwind(|| reserve.s.entered(&leg, 0, T0)).map(|x| x.is_ok());
-        let b = c_enter_state_as(&w.lib, &pos, &reserve, &enter, SEED, committee, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
+        let b = open_leg_state_as(&w.lib, &pos, &reserve, &enter, SEED, committee, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
         let engine = accepted(&b, &w.keys);
         assert_eq!(engine, hand, "case {case} ({kind}): mmr {mmr} g {g}, the leg {} of {size} at {entry}, row {net}/{gross}, held {held} owed {owed}: asked {with} with the leg, {without} without; the script's steps fit: {fits}", if leg.dir == LONG { "long" } else { "short" });
         match model {
@@ -510,10 +510,10 @@ fn forced_draw(reserve: &OLive<Reserve>, amount: i64, prices: [i64; 4], stater_k
     let s = &reserve.s;
     let d = Draw { amount, prices: prices.into() };
     let held = reserve.value as i64;
-    let after = Reserve { held: s.held.checked_sub(amount)?, expiry: s.draw_time(T0).unwrap_or(s.expiry), ..*s };
+    let after = Reserve { held: s.held.checked_sub(amount)?, cooldown: s.draw_time(T0).unwrap_or(s.cooldown), ..*s };
     let outs = Outs::of(&[Out { key: false, to: after.hash(), value: held.checked_sub(amount)? }, Out { key: true, to: stater_key, value: amount }])?;
     let t = s.traced(&d, false)?;
-    Some((Statement { position: s.hash(), window: s.dispute_daa, late: s.t.late_daa, kind: kpf_protocol::thin::KIND_RESERVE_WITHDRAW, t0: T0, arg: blake2b(&t.said()), outs, bond: s.bond(), stater_key, held }, d))
+    Some((Statement { position: s.hash(), dispute_period: s.dispute_period, max_delay: s.t.late_daa, kind: kpf_protocol::thin::KIND_RESERVE_WITHDRAW, t0: T0, arg: blake2b(&t.said()), outs, bond: s.bond(), stater_key, held }, d))
 }
 
 /// The end of a withdrawal (point 0) answered right and answered wrong at the engine: (right is taken, wrong is taken).
@@ -522,7 +522,7 @@ fn end_taken(w: &World, reserve: &OLive<Reserve>, st: &Statement, d: &Draw) -> O
     let t = s.traced(d, false)?;
     let who = if st.stater_key == xk(&w.c) { &w.c } else { &w.w };
     let f = [fund(xk(who), 71)];
-    let b = state_raw(&w.lib, reserve, &s.fixed_hash(), &s.moving(), st, &t.said(), s.form(), &w.script("KpfTChange"), w.payer(who, &f)).ok()?;
+    let b = state_raw(&w.lib, reserve, &s.fixed_hash(), &s.moving(), st, &t.said(), s.form(), &w.script("KpfStmtState"), w.payer(who, &f)).ok()?;
     let sg = b.sign(&w.keys).ok()?;
     if !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok() {
         return None;
@@ -531,12 +531,12 @@ fn end_taken(w: &World, reserve: &OLive<Reserve>, st: &Statement, d: &Draw) -> O
     let q = OLive { daa: live_st.daa + 10, ..w.pointed(&live_st, 0) };
     let take = |v: bool| {
         let f = [fund(xk(&w.f), 72)];
-        reserve_end_t(&w.lib, &q, s, &t, &w.script("KpfTShardEnd"), xk(&w.f), w.payer(&w.f, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
+        reserve_answer_withdraw_t(&w.lib, &q, s, &t, &w.script("KpfResAnswerWithdraw"), xk(&w.f), w.payer(&w.f, &f), Some(v)).is_ok_and(|b| accepted(&b.0, &w.keys))
     };
     Some((take(true), take(false)))
 }
 
-/// C. `KpfTShardEnd` on terms of every sort, at the engine: the end of a withdrawal is right where the paper says (the
+/// C. `KpfResAnswerWithdraw` on terms of every sort, at the engine: the end of a withdrawal is right where the paper says (the
 /// equity after the withdrawal at least the requirement with the rate on the gross at its upper level), to the sompi, and
 /// the engine and the model's `draw_end_judged` agree; where a step of the script's 64 bits does not fit it takes
 /// neither verdict.
@@ -586,7 +586,7 @@ fn t23_c_the_end_of_a_withdrawal_at_other_terms_is_the_papers_to_the_sompi() {
             continue;
         }
         let held = want_held as i64;
-        let s = Reserve { t, rows: [ReserveRow::of(h, net, gross), ReserveRow::EMPTY, ReserveRow::EMPTY, ReserveRow::EMPTY].into(), owner, held, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
+        let s = Reserve { t, rows: [ReserveRow::of(h, net, gross), ReserveRow::EMPTY, ReserveRow::EMPTY, ReserveRow::EMPTY].into(), owner, held, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
         let reserve = OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 };
         let Some((st, d)) = forced_draw(&reserve, amount0, p, owner) else {
             unstated += 1;
@@ -633,7 +633,7 @@ fn t23_c_the_end_of_a_withdrawal_at_other_terms_is_the_papers_to_the_sompi() {
 }
 
 // ================================================================================================================
-// D. KpfTEnterSD's gate at other terms.
+// D. KpfBackedOpenLegOption's gate at other terms.
 
 /// What a dated row is asked alone at the price `e`, at the upper rate, with the paper's rate on its gross (and not
 /// `reserve::gross_rate_up`, which the other tests read it by).
@@ -650,7 +650,7 @@ fn t23_d_the_dated_rows_gate_at_other_terms_is_the_papers_and_the_models() {
     let (scale, limit) = (h.scale, h.price_max);
     let base = w.bare();
     let committee = w.markets[0].committee_id;
-    let enter = w.script("KpfTEnterSD");
+    let enter = w.script("KpfBackedOpenLegOption");
     let f = [KeyUtxo { amount: 100_000 * KAS1 as u64, ..fund(xk(&w.w), 33) }, KeyUtxo { amount: 100_000 * KAS1 as u64, ..fund(xk(&w.w), 34) }];
     let mut r = Rng(0x23_0004);
     let pm = [500i64, 100, 149, 150, 151, 249, 250, 1_000, 4_999, 0, -250];
@@ -699,7 +699,7 @@ fn t23_d_the_dated_rows_gate_at_other_terms_is_the_papers_and_the_models() {
             skipped += 1;
             continue;
         };
-        let b = c_enter_state_d_as(&w.lib, &pos, &reserve, &b2, &enter, SEED, committee, &st, &said, &as_if, w.payer(&w.w, &f)).unwrap();
+        let b = open_leg_option_state_as(&w.lib, &pos, &reserve, &b2, &enter, SEED, committee, &st, &said, &as_if, w.payer(&w.w, &f)).unwrap();
         let engine = accepted(&b, &w.keys);
         assert_eq!(engine, expect, "case {case} ({kind}) mmr {mmr} g {g}: the engine and the paper (way {way}, size {size}, strike {strike}, entry {e}, row {} over {}, need {need}, before {before}, free {free})", row.net, row.gross);
         let e0 = kinds.entry(kind).or_default();
@@ -719,7 +719,7 @@ fn t23_d_the_dated_rows_gate_at_other_terms_is_the_papers_and_the_models() {
 }
 
 // ================================================================================================================
-// F. KpfTEnterS at its deepest path.
+// F. KpfBackedOpenLeg at its deepest path.
 
 /// The entry of `leg` (a futures leg with the fee a unit a day `unit`, `add` coins more) into row `r` of `shard`, at
 /// the engine; whether the engine takes it, and whether the model does.
@@ -730,7 +730,7 @@ fn entry_at_engine(w: &World, reserve: &OLive<Reserve>, leg: XLeg, unit: i64, ad
     let rich = Reserve { held: i64::MAX / 4, ..reserve.s }.entered(&said.leg, r, T0).ok()?;
     let next = Reserve { held: reserve.s.held, ..rich };
     let model = reserve.s.entered(&said.leg, r, T0);
-    let b = c_enter_state_as(&w.lib, &pos, reserve, &w.script("KpfTEnterS"), SEED, w.markets[0].committee_id, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
+    let b = open_leg_state_as(&w.lib, &pos, reserve, &w.script("KpfBackedOpenLeg"), SEED, w.markets[0].committee_id, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
     Some((accepted(&b, &w.keys), model.is_ok()))
 }
 
@@ -809,16 +809,16 @@ fn own_pos(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64, n: u8
 fn leave_leg(w: &World, reserve: &OLive<Reserve>, leg: XLeg, price: i64, n: u8) -> OLive<Reserve> {
     let pos = own_pos(w, reserve, &entered_legs(&[leg], T0 - 400), 800 * KAS1, n);
     let fc = [fund(xk(&w.c), 33)];
-    let (b, st, _, o) = c_state(&w.lib, &pos, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, ALL, &[price], T0, xk(&w.c), w.payer(&w.c, &fc)).expect("the statement of the leaving");
+    let (b, st, _, o) = backed_state(&w.lib, &pos, &w.script("KpfStmtState"), KIND_C_LEG_CLOSE, 0, ALL, &[price], T0, xk(&w.c), w.payer(&w.c, &fc)).expect("the statement of the leaving");
     let sg = signed("a leaving stated", &b, &w.keys);
     let live_st = nth(&sg, 0, st, 6_510);
-    let b = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.c, &fc)).expect("settled");
+    let b = stated_apply(&w.lib, &live_st, &w.script("KpfStmtApply"), w.payer(&w.c, &fc)).expect("settled");
     let sg = signed("a leaving settled", &b, &w.keys);
     let note = o.note.clone().expect("the note that the leg left");
     let k = out_of(&sg, &hash_spk(&w.lib, &note.hash())).0;
     let nl = nth(&sg, k, note, 6_600);
     let ff = [fund(xk(&w.f), 36)];
-    let (b, next, claim) = left_apply_c(&w.lib, reserve, &nl, NOTE_LEFT, 0, &w.script(left_script_on(&reserve.s, nl.s.legs.len())), w.payer(&w.f, &ff)).expect("the note applied");
+    let (b, next, claim) = apply_left_called(&w.lib, reserve, &nl, NOTE_LEFT, 0, &w.script(left_script_on(&reserve.s, nl.s.legs.len())), w.payer(&w.f, &ff)).expect("the note applied");
     signed("the note applied", &b, &w.keys);
     assert!(claim.is_none(), "an uncalled reserve pays what it holds or owes it: the claim is of the first class and the reserve pays");
     OLive { s: next, value: (next.held + RESERVE_CARRIER) as u64, ..reserve.clone() }
@@ -855,7 +855,7 @@ fn t23_e1_one_side_of_a_pair_leaving_at_the_draws_price_and_at_others() {
     let (lo, hi) = (p13 / 1_000 * 995, p13 / 1_000 * 1_005);
     let (user, own_long, own_short) = (fleg(&w, 0, 5, LONG, P10), fleg(&w, 0, 1_000, LONG, lo), fleg(&w, 0, 1_000, SHORT, hi));
     let ledger = base.s.booked(&user).unwrap().booked(&own_long).unwrap().booked(&own_short).unwrap();
-    let hedged = Reserve { held: 3_000 * KAS1, expiry: 0, ..ledger };
+    let hedged = Reserve { held: 3_000 * KAS1, cooldown: 0, ..ledger };
     let p = p_for(&w, &hedged, &[(0, p13)]);
     let can = hedged.draw_max(&p);
     let drawn = Reserve { held: hedged.held - can, ..hedged };
@@ -902,7 +902,7 @@ fn t23_e2_several_rows_legs_leaving_in_any_order_at_the_draws_prices() {
     for (_, l) in &legs {
         ledger = ledger.booked(l).unwrap();
     }
-    let hedged = Reserve { held: 6_000 * KAS1, expiry: 0, ..ledger };
+    let hedged = Reserve { held: 6_000 * KAS1, cooldown: 0, ..ledger };
     let by = [(0usize, p13), (1usize, p13)];
     let p = p_for(&w, &hedged, &by);
     let drawn = Reserve { held: hedged.held - hedged.draw_max(&p), ..hedged };
@@ -947,7 +947,7 @@ fn t23_e3_a_dated_row_beside_the_pair() {
         let (s1, b1) = listed(&w, base.s, &Ledger::opened(), key);
         let (s2, b2) = if net_units == 0 { (s1, b1) } else { row_set(s1, &b1, &key, net_units * scale, net_units.abs() * scale, 20 * KAS1) };
         let ledger = s2.booked(&user).unwrap().booked(&own_long).unwrap().booked(&own_short).unwrap();
-        let hedged = Reserve { held: 3_000 * KAS1, expiry: 0, ..ledger };
+        let hedged = Reserve { held: 3_000 * KAS1, cooldown: 0, ..ledger };
         let p = [p13, 0, 0, 0];
         // The most the owner withdraws: the largest amount whose trace is right.
         let right = |s: &Reserve, b: &Ledger, a: i64| -> bool {
@@ -1010,7 +1010,7 @@ fn t23_e1b_a_pair_entered_at_the_draws_price_and_one_side_leaving_at_a_price_wit
     let p13 = P10 * 13 / 10;
     let (own_long, own_short) = (fleg(&w, 0, 1_000, LONG, p13), fleg(&w, 0, 1_000, SHORT, p13));
     let ledger = base.s.booked(&own_long).unwrap().booked(&own_short).unwrap();
-    let hedged = Reserve { held: 3_000 * KAS1, expiry: 0, ..ledger };
+    let hedged = Reserve { held: 3_000 * KAS1, cooldown: 0, ..ledger };
     let p = p_for(&w, &hedged, &[(0, p13)]);
     let drawn = Reserve { held: hedged.held - hedged.draw_max(&p), ..hedged };
     assert_eq!(drawn.equity(&p).unwrap(), drawn.requirement(&p).unwrap());

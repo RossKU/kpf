@@ -1,0 +1,128 @@
+pragma silverscript ^0.1.0;
+
+// KpfFeeSweep moves what gathered in a copy of a script of the library to the
+// library's fee pool. Every operation leaves ORACLE_FEE in the copy it used,
+// and nothing else takes value out of a copy.
+//
+// Entries:
+//   sweep(who, ageb, slotLen, rid, floor)
+//       Anyone sends it. The fee pool (KpfFeePool, for the committee `rid`) is
+//       at who[0] and a copy of a script at who[1]. That copy runs its
+//       `release`, naming this script. The copy goes on holding `floor`
+//       exactly. What it held above that, at least SWEEP_MIN, goes to the fee
+//       pool, less one part in CUT that is the sender's fee.
+//
+// Reads: the fee pool (KpfFeePool) and the copy. The fee pool's state is
+// blake2b(push8(8) + push(rid) + push8(floor)). `floor` is what the library's
+// genesis gave each copy.
+contract KpfFeeSweep(int init_version) {
+    int version = init_version;
+
+    int constant STATE_AT = 2;
+    int constant KIND_FEE_POOL = 8;
+    int constant SWEEP_MIN = 20000000;
+    int constant CUT = 20;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // This script's own copy goes on. It takes no oracle fees, because it is
+    // what collects them.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // Input j is the library's fee pool. It is under the library's id, and its
+    // state names the committee `rid` that the oracle fees are for and `floor`.
+    // A copy of a script and the fee pool itself go on holding `floor`, what
+    // the genesis gave each.
+    function feePool(int j, int slotLen, byte[32] rid, int floor) {
+        byte[] rs = slotOf(j, slotLen);
+        require(OpInputCovenantId(j) == OpInputCovenantId(this.activeInputIndex));
+        require(floor > 0);
+        require(blake2b(i9(KIND_FEE_POOL) + p33(rid) + i9(floor)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+    }
+
+    entry sweep(byte[24] who, byte[8] ageb, int slotLen, byte[32] rid, int floor) {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first place names the fee pool and the second names
+        // the copy. The third place names the copy too. What is named at a
+        // place nobody reads would be spent under no rule.
+        int j = int(byte[8](who.slice(0, 8)));
+        int c = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+
+        // The fee pool. It is the library's, for the committee `rid`.
+        feePool(j, slotLen, rid, floor);
+
+        // Alone. The fee pool, this script and the copy are all that is under
+        // the library's id here. Each sweep holds the fee pool to a growth by
+        // what its own copy gave, so two sweeps in one transaction would be
+        // answered by one growth. The second copy's oracle fees would be the
+        // sender's whole.
+        require(OpCovInputCount(lib) == 3);
+
+        // The copy. It is an input under the library's id, other than this
+        // script and the fee pool. It is written again with its script and the
+        // library's id.
+        require(c >= 0);
+        require(c < tx.inputs.length);
+        require(c != self);
+        require(c != j);
+        require(OpInputCovenantId(c) == lib);
+        require(tx.outputs[c].scriptPubKey == tx.inputs[c].scriptPubKey);
+        require(OpOutputCovenantId(c) == lib);
+
+        // The floor. The copy goes on at its floor and no more, so that a sweep
+        // takes all that gathered. A copy left above its floor would be swept
+        // again and again, each time for the sender's part and a block of the
+        // copy's.
+        require(tx.outputs[c].value == floor);
+        int moved = tx.inputs[c].value - floor;
+
+        // The least. A copy is one output that every use of its script spends,
+        // and a sweep takes it for a block. So a sweep moves at least
+        // SWEEP_MIN, and keeping a copy busy by sweeps costs SWEEP_MIN given to
+        // the fee pool each time.
+        require(moved >= SWEEP_MIN);
+
+        // The fee pool grows. It keeps its script and the library's id. It
+        // holds at least what it held and what the copy gave, less one part in
+        // CUT that is the sender's. That part is its fee, and the reason it
+        // sweeps.
+        require(tx.outputs[j].scriptPubKey == tx.inputs[j].scriptPubKey);
+        require(OpOutputCovenantId(j) == lib);
+        require(tx.outputs[j].value >= tx.inputs[j].value + moved - moved / CUT);
+        goesOn();
+    }
+}

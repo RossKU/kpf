@@ -21,7 +21,7 @@ fn a_bilateral_position_at_the_command_line() {
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let order = |end: &str| -> Vec<String> { ["--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--tip", "0.1", "--daa", "30000", "--expiry", end].iter().map(|s| s.to_string()).collect() };
     // S9: no end in the past.
-    let place0 = script(&h, "KpfTPlace2");
+    let place0 = script(&h, "KpfOrderPlace");
     let mut args = vec!["order", "place", "--direction", "long", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place0];
     let past = order("100");
     args.extend(past.iter().map(|s| s.as_str()));
@@ -37,26 +37,26 @@ fn a_bilateral_position_at_the_command_line() {
     args.extend(long_args.iter().map(|s| s.as_str()));
     let (d, out) = h.build(&a, &args);
     assert!(out.contains("no cover"), "{out}");
-    let long = h.obj(&d, "order-of-two", 30_100);
-    let place = h.obj(&d, "script-KpfTPlace2", 30_100);
+    let long = h.obj(&d, "bilateral-order", 30_100);
+    let place = h.obj(&d, "script-KpfOrderPlace", 30_100);
     let mut args = vec!["order", "place", "--direction", "short", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place];
     let short_args = order("90000");
     args.extend(short_args.iter().map(|s| s.as_str()));
     let (d, _) = h.build(&b, &args);
-    let short = h.obj(&d, "order-of-two", 30_200);
+    let short = h.obj(&d, "bilateral-order", 30_200);
     // Past the long's end: refused without --past-expiry, made with it, at the limit of the long (it landed first).
-    let m = script(&h, "KpfTMatch2");
+    let m = script(&h, "KpfOrderMatch");
     let err = h.refused(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "45000"]);
     assert!(err.contains("REFUSED: the long order ended at DAA 40000"), "{err}");
     let (d, out) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--past-expiry"]);
     assert!(out.contains("the long order's limit, 10 KAS (it landed first, at DAA 30100)") && out.contains("the prices promised 10.5 and 9.5"), "{out}");
-    let position = h.obj(&d, "account-of-two", 45_100);
+    let position = h.obj(&d, "bilateral-position", 45_100);
     // C adds 1 KAS to B's side.
-    let (d, out) = h.build(&c, &["position", "deposit", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfTAdd2")]);
-    assert!(out.contains("nothing is done on the position at will before DAA 45"), "{out}");
-    let position = h.obj(&d, "account-of-two", 45_300);
+    let (d, out) = h.build(&c, &["position", "deposit", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);
+    assert!(out.contains("the position cooldown is DAA 45"), "{out}");
+    let position = h.obj(&d, "bilateral-position", 45_300);
     // Review T28-6: the two parts are all the position holds (41 KAS); a part left over would be the funder's.
-    let both = script(&h, "KpfTBoth2");
+    let both = script(&h, "KpfBiCloseBoth");
     let close = |to_a: &'static str, to_b: &'static str| -> Vec<String> { ["position", "close", "--both", "--position", &position, "--to-a", to_a, "--to-b", to_b, "--key", &a, "--key", &b, "--script", &both].iter().map(|s| s.to_string()).collect() };
     for (to_a, to_b) in [("20", "20"), ("20", "22")] {
         let args = close(to_a, to_b);
@@ -78,7 +78,7 @@ fn ends_folders_and_networks() {
     let market = h.market();
     let lib = h.lib(&funder, 6);
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
-    let place = script(&h, "KpfTPlace2");
+    let place = script(&h, "KpfOrderPlace");
     // (An order of the funder's: 10 units at 10 KAS, 20 KAS of margin and a tip of 1 KAS, a min fill of 2.)
     let order = |way: &'static str, anchor: usize, end: &'static str| -> Vec<String> {
         let mut v: Vec<String> = ["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--tip", "1", "--min-fill", "2", "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &place].iter().map(|s| s.to_string()).collect();
@@ -114,8 +114,8 @@ fn ends_folders_and_networks() {
     // A's long with an end at 40,000, ended by C after it: the owner is paid all but one min fill's share of the
     // tip (2 of 10 units: 0.2 KAS), which C keeps.
     let (d, _) = h.build(&a, &strs(&order("long", 0, "40000")));
-    let ended = h.obj(&d, "order-of-two", 30_100);
-    let end = script(&h, "KpfTOff2");
+    let ended = h.obj(&d, "bilateral-order", 30_100);
+    let end = script(&h, "KpfOrderCancel");
     let err = h.refused_at(&c, &["order", "refund", "--order", &ended, "--script", &end], 39_999);
     assert!(err.contains("fund with a coin that landed at or after it"), "{err}");
     let (d, out) = h.build_at(&c, &["order", "refund", "--order", &ended, "--script", &end], 40_000);
@@ -123,7 +123,7 @@ fn ends_folders_and_networks() {
     assert_eq!(paid(&d, &a), 2_080_000_000);
     // B's short, taken off by B (C pays the fee): all of it back. Without B's key, nothing is built.
     let (d, _) = h.build(&b, &strs(&order("short", 1, "")));
-    let off = h.obj(&d, "order-of-two", 30_200);
+    let off = h.obj(&d, "bilateral-order", 30_200);
     let err = h.refused(&c, &["order", "cancel", "--order", &off, "--script", &end]);
     assert!(err.contains("no such key was given"), "taken off without its owner's key: {err}");
     let (d, out) = h.build(&c, &["order", "cancel", "--order", &off, "--script", &end, "--key", &b]);
@@ -135,14 +135,14 @@ fn ends_folders_and_networks() {
     std::fs::create_dir_all(&folder).unwrap();
     for (who, way, anchor, daa) in [(&a, "long", 2, 30_300), (&b, "short", 3, 30_400)] {
         let (d, _) = h.build(who, &strs(&order(way, anchor, "")));
-        let f = h.obj(&d, "order-of-two", daa);
+        let f = h.obj(&d, "bilateral-order", daa);
         std::fs::copy(&f, format!("{folder}/{way}.json")).unwrap();
     }
-    let m = script(&h, "KpfTMatch2");
+    let m = script(&h, "KpfOrderMatch");
     let (_, out) = h.build(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
     assert!(out.contains("the long order's limit, 10 KAS (it landed first, at DAA 30300)") && out.contains("a bilateral position: A long 10 units at 10 KAS"), "{out}");
     let (d, _) = h.build(&a, &strs(&order("long", 4, "")));
-    std::fs::copy(h.obj(&d, "order-of-two", 30_500), format!("{folder}/long2.json")).unwrap();
+    std::fs::copy(h.obj(&d, "bilateral-order", 30_500), format!("{folder}/long2.json")).unwrap();
     let err = h.refused(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
     assert!(err.contains("holds 2 long bilateral orders: the tool picks none of them"), "{err}");
     // Two that landed at one DAA: no price of the tool's own.
@@ -218,7 +218,7 @@ impl H {
         assert!(out.contains("87 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
-        let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
+        let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);
         Lib { dir, registry: txs[1].clone(), anchors: anchors_files }
     }

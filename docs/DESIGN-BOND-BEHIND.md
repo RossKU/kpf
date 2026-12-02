@@ -16,7 +16,7 @@ an hour), not that model's 10 %.
 - **Restitution as such is not the efficient form.** A lie that takes everything leaves nothing to take back (a
   stranger's bond of 0.2 KAS, X13, X15), and the evidence that a price was false PERISHES: a price of a time can be
   attested only while its epoch table stands, two epochs at the most (`contracts/committee/KpfEpochTable.sil` 18,
-  74, 112-117), and a citation reads a block for about twelve hours (`KpfTCite.sil` 3-8; `RESEARCH-UNIFIED-MARGIN.md`
+  74, 112-117), and a citation reads a block for about twelve hours (`KpfPriceCite.sil` 3-8; `RESEARCH-UNIFIED-MARGIN.md`
   40-42). So "a long window in which a watch that sleeps for hours disputes at leisure" does not hold as the idea was
   put (1.3): a dispute period helps only if the claim's own price is KEPT on chain.
 - **In this shape it is**: every coin a reserve pays is first a CLAIM (an IOU with two fields more) that
@@ -63,13 +63,13 @@ reserve's coins are what is behind and what a lie reaches through a payer (15.29
 a user's own margin is its own and holding it a day would make every exit wait for nothing the reserve fronted.
 
 **How, in the scripts' terms.** Today a payer applies the ledger note to the ledger and pays at once, writing an IOU for the
-rest only where the reserve is short (`KpfTLeft.sil` 198-235; `KpfTRest.sil` 109-135). Under the dispute period every payer
+rest only where the reserve is short (`KpfResApplyLeft.sil` 198-235; `KpfResPayIou.sil` 109-135). Under the dispute period every payer
 applies the ledger note at once (the leg leaves its row, so the requirement never counts a leg that left) and writes the
-WHOLE ask as an IOU; only `KpfTRest` (and `KpfTCallPay` under a call) pays, once the IOU matured. The
-IOU (`i9(7) + key + amount + three numbers`, `KpfTRest.sil` 101) takes two fields more: **`matures`**
+WHOLE ask as an IOU; only `KpfResPayIou` (and `KpfResCallPay` under a call) pays, once the IOU matured. The
+IOU (`i9(7) + key + amount + three numbers`, `KpfResPayIou.sil` 101) takes two fields more: **`matures`**
 (a DAA) and **`priced`** (the hash of the committee, market, time t0, price and legs it was paid on). The payer
 checks maturity as scripts already check age: an input that landed at or after it (`OpTxInputDaaScore(f) >= ...`,
-`KpfTAdd2.sil` 102), some 25 bytes. So the maturity is one field checked by ONE script; the eleven payers of 1.2 to
+`KpfBiDeposit.sil` 102), some 25 bytes. So the maturity is one field checked by ONE script; the eleven payers of 1.2 to
 12.6 kB lose their payment output and gain the two fields: about nothing.
 
 ### 1.2 From when, and how long
@@ -94,7 +94,7 @@ is the same day as Q of "no price since S" (decision 6), one number for the foun
 A price lie is found only by the committee's price note of the statement's own t0 (K2): the price note is written while the
 epoch table that serves t0 stands (`attest`: `from <= t0 < until`; `retire`, anyone's, a dispute period after `until`), so
 within two epochs; a citation of it reads its block within the finality depth, about twelve hours; past that only an
-object written from it stays (`KpfTDay.sil` 3-19; `ARCHITECTURE-CLEARING.md` 5959-5960). W lengthens neither.
+object written from it stays (`KpfPriceWriteExpiry.sil` 3-19; `ARCHITECTURE-CLEARING.md` 5959-5960). W lengthens neither.
 
 | A liar that probes a watch down once a day (reserve 2,132 KAS; net a day, KAS) | 5 min | 10 min | 19 min | 30 min | 1 h | 6 h |
 |---|---|---|---|---|---|---|
@@ -112,20 +112,20 @@ watch unnecessary.
 | | Option | For | Against |
 |---|---|---|---|
 | (o) | optimistic: paid at maturity unless voided by a citation of its t0 | no signature where nobody doubts | a watch must have a price note written within two epochs (1.3) |
-| (k) | **kept**: paid only once the committee's price of its t0 is kept (a 32-byte object written from a citation, as `KpfTDay`) and within the tolerance of its price | no watch for any price lie; the holder does it, who wants to be paid | the committee signs at every payment (it signs when asked, not as a feed: `ARCHITECTURE-CLEARING.md` 5961; and a citation answers a dispute, never rides in a statement: the founder's word of 25 November); a price note and a citation, some 11 kB and 0.02 KAS a claim time, shared by claims of one time |
+| (k) | **kept**: paid only once the committee's price of its t0 is kept (a 32-byte object written from a citation, as `KpfPriceWriteExpiry`) and within the tolerance of its price | no watch for any price lie; the holder does it, who wants to be paid | the committee signs at every payment (it signs when asked, not as a feed: `ARCHITECTURE-CLEARING.md` 5961; and a citation answers a dispute, never rides in a statement: the founder's word of 25 November); a price note and a citation, some 11 kB and 0.02 KAS a claim time, shared by claims of one time |
 | (o)+(k) | optimistic, with a flagged claim paid only once kept | signatures only where flagged | the holder must then answer a flag within twelve hours: a watch of its own |
 
 CHOSEN HERE: **(k)**, because it is the only form in which a lie of a price takes nothing with nobody watching,
 which is what "safe to fund by somebody who does not watch every second" asked (HARDENING 2), and because its cost
 falls on the payment that needs it. The holder's tool asks for the price note when it states (it is online then) and keeps
 the price at any time within twelve hours; a fronter that buys does it in its stead. **The payer also caps** a claim
-at what its futures legs gained at the kept price (`KpfTMarkNote`'s arithmetic, some 150 bytes), so a sum stated
+at what its futures legs gained at the kept price (`KpfResApplyMark`'s arithmetic, some 150 bytes), so a sum stated
 wrong pays no more than the price allows.
 
 **Undo.** A claim whose kept price shows its price beyond the tolerance is VOIDED by anyone (`KpfTClaimVoid`):
 nothing is paid, `owed` falls by its amount, the least bond it holds goes half to whoever voids and half to the
 reserve. **The position is not undone**: it stays as the false statement left it (the leg left the ledger at its entry,
-`KpfTLeft.sil` 145-157). The liar loses its whole claim, the true part with the false, and its bond; the reserve keeps
+`KpfResApplyLeft.sil` 145-157). The liar loses its whole claim, the true part with the false, and its bond; the reserve keeps
 coins it owed the liar honestly, which is the restitution. An honest user never meets this: its tool states within
 the tolerance of the feed.
 
@@ -149,7 +149,7 @@ false price (by the owner alone, decision 5): their margins stay in the reserve 
 ## 2. The claim as an object that is sold
 
 **The sale.** `KpfTClaimPass`: one transaction both sign (the holder and the buyer), spending the claim and writing
-it again with the buyer's key, the price paid to the holder in the same transaction (`KpfTPass`'s pattern, 614
+it again with the buyer's key, the price paid to the holder in the same transaction (`KpfBackedHandOver`'s pattern, 614
 bytes; atomic: neither signs a transaction that does not pay it). A part may be sold: the sale writes two claims of
 one `priced` and `matures`, the parts summing to the whole. The offered side's pattern (an offer the holder signs
 once, taken by one signature: `DESIGN-BILATERAL-REST.md` 2) is for a standing offer to any fronter: later.
@@ -292,7 +292,7 @@ reserve's holder carries today, and what of it an ordinary party behind must:
 
 | Duty of a party behind | Today (the owner) | Behind, light |
 |---|---|---|
-| signs every entry (`KpfTEnterS`, 14.3) | yes | stays, and is no burden: each entry is its own trade, carried by its order |
+| signs every entry (`KpfBackedOpenLeg`, 14.3) | yes | stays, and is no burden: each entry is its own trade, carried by its order |
 | keeps a ledger (rows, `owed`) | scripts, by ledger notes anyone applies | the loop applies its ledger notes (a keeper's fee) |
 | held to the requirement | a withdrawal no higher, a call below the lower level, by anyone | the script; the loop warns and adds coins |
 | watches its positions' statements; answers disputes (K1) | its loop | its loop, as any side of a bilateral position (600 DAA); **no watch for payments** (1.4) |
@@ -326,7 +326,7 @@ on both sides**, and the book must show each reserve's other counterparties' siz
 
 | | Active: it chooses each leg and its time | Passive: it takes what comes, by a rule set once |
 |---|---|---|
-| **In the box** | a trader in a bilateral position. Runs its loop; signs orders, withdraws, closes. Risks its pot to an undisputed lie (T29-9); its counterparty pays 65 % of a 10 % jump on the counter margin alone (P1). Promised: the margin in the box. Dispute period: not needed (a withdrawal in a statement's life). **Built** (steps 1, 2 of the bilateral form); with strangers after step 3 | a resting order (`KpfTPlace2`), filled by anyone's match or a taker's fill (step 3). Passive only until filled: after that a box asks a watch, or a delegate (step 7). Earns its limit's spread |
+| **In the box** | a trader in a bilateral position. Runs its loop; signs orders, withdraws, closes. Risks its pot to an undisputed lie (T29-9); its counterparty pays 65 % of a 10 % jump on the counter margin alone (P1). Promised: the margin in the box. Dispute period: not needed (a withdrawal in a statement's life). **Built** (steps 1, 2 of the bilateral form); with strangers after step 3 | a resting order (`KpfOrderPlace`), filled by anyone's match or a taker's fill (step 3). Passive only until filled: after that a box asks a watch, or a delegate (step 7). Earns its limit's spread |
 | **Behind** | **the founder's wish**: a trader with one reserve, legs with several. Runs its loop and tops up; signs its own entries. Earns its trades and the netting within a market (6.26 % for a hedged pair). Risks a call closing all its legs; its counterparties share its default. **Served most by this paper**: its counterparties' gains paid at once by fronters while its coins stay behind. Built as the reserve-backed form; safe after step 1 and the claim; the narrower requirement and (behind, behind) wait | a liquidity provider: a reserve by rule. **Not yet a form** (W's verdict): a chooser closes at the tolerance's best price (W1, +23.8 bp a leg; step 4's one-sided check closes it, at 7 to 15.5 bp to honest users, W6); fills of its own requests (W2); one entry a max delay locks withdrawals (W3, quiet dispute periods); a lean paid only at entry (W4); next-grid-time fills checked on one side (N5); at a hundred times no spread above 9 bp (N6). Earns +0.06 to +0.30 % a day where requests are filled; an owner that does nothing against a crowd 80 % one way and jumps of 10 % loses 0.59 % a day, 37.5 % at the worst (W7; a lean of 25 bp: 15.2 %). The claim serves it (no watch for payments); it waits `KpfTEnterR` and a decision |
 
 **The trade-offs, one by one** (each the founder's):
@@ -375,7 +375,7 @@ whether that is the item it meant.
 
 **The order of building.** Step 1 is needed either way, confirmed, and its grid line (Z2) matters more: a claim's t0
 must be a time members sign. Steps 2 and 3 (bilateral positions) do not change. Step 4 (the twin) is still needed (H3), lighter:
-no bond of a fifth; it writes t0 and the price into the ledger note. **Step 5 becomes the claim**: `KpfTKeep`, `KpfTRest`
+no bond of a fifth; it writes t0 and the price into the ledger note. **Step 5 becomes the claim**: `KpfTKeep`, `KpfResPayIou`
 changed, the payers writing claims, `KpfTClaimPass`, `KpfTClaimVoid`. "Nothing of worth in a shard before step 5"
 reads "before the claim". The narrower requirement and both sides behind come after, each by a decision.
 
@@ -404,18 +404,18 @@ reads "before the claim". The narrower requirement and both sides behind come af
 
 ## Open for the reviewer
 
-1. Does every coin a reserve pays pass a payer that can be made to write a claim (withdrawals through `KpfTChangeSettle`'s
-   payment entries; `KpfTDrawNote`; `KpfTVaultPay`; a call close paying a fee)? Which pays a key directly?
+1. Does every coin a reserve pays pass a payer that can be made to write a claim (withdrawals through `KpfStmtApply`'s
+   payment entries; `KpfResVoidWithdrawByNote`; `KpfBackedPayVaultNote`; a call close paying a fee)? Which pays a key directly?
 2. Can a verdict be read by a script and tied to a kept price's (committee, market, t0)? `judge.rs` 579-580 delivers
    it to the object the charge names: is that object a kept price, or a price note?
-3. The narrower requirement: does anything beyond S1 (a call close, the band, `KpfTEnterS`'s gate) rest on the
+3. The narrower requirement: does anything beyond S1 (a call close, the band, `KpfBackedOpenLeg`'s gate) rest on the
    gross's rate being asked of a one-way book?
 4. The kept price's `t0` within one epoch after a claim's own: is the edge (0.71 % at the 99th) worth it against
    "after Q at the last strike" alone?
-5. Does the cap (the legs' gain at the kept price) fit `KpfTRest` for six legs with options, or only futures?
+5. Does the cap (the legs' gain at the kept price) fit `KpfResPayIou` for six legs with options, or only futures?
 6. The rate at maturity lets coins received fill its level (H6): does a false liquidation's coin then leave at once after
    W, as 2.10 (3) feared at payment?
-7. Is `KpfTDay` itself the kept price (its `t0` any time, `KpfTDay.sil` 21-24), so that no new script is needed?
+7. Is `KpfPriceWriteExpiry` itself the kept price (its `t0` any time, `KpfPriceWriteExpiry.sil` 21-24), so that no new script is needed?
 8. A fronter that checks the feed refuses a quorum's lie; does a lie within the fronter's band but beyond the
    charge's (D11) leave fronters holding voided claims?
 9. Both behind: is the cascade of 4b bounded by anything a script holds, or only by what the book shows?
@@ -426,24 +426,24 @@ reads "before the claim". The narrower requirement and both sides behind come af
 
 | Script | Change | Size (estimates; nothing compiled) |
 |---|---|---|
-| `KpfTRest` | pays a claim only after `matures`, with a kept price of `priced` within the tolerance, capped at the legs' gain, through the rate | 1,070 to about 1,800 bytes |
-| `KpfTCallPay` | the same under a call | 2,461, about 400 more |
-| `KpfTLeft`, `C`, `D`, `DC`; `KpfTLeftAll`, `C`, `D`, `DC`; `KpfTMarkNote`, `C`; `KpfTDayLeg` | no payment: the whole ask a claim with `matures` and `priced` | the payment output out, two fields in: about nothing |
-| `KpfTChange` (2,014 in the working tree) | a withdrawal's payment entry a claim | some 40 more |
+| `KpfResPayIou` | pays a claim only after `matures`, with a kept price of `priced` within the tolerance, capped at the legs' gain, through the rate | 1,070 to about 1,800 bytes |
+| `KpfResCallPay` | the same under a call | 2,461, about 400 more |
+| `KpfResApplyLeft`, `C`, `D`, `DC`; `KpfResApplyLeftMany`, `C`, `D`, `DC`; `KpfResApplyMark`, `C`; `KpfBackedExpireLeg` | no payment: the whole ask a claim with `matures` and `priced` | the payment output out, two fields in: about nothing |
+| `KpfStmtState` (2,014 in the working tree) | a withdrawal's payment entry a claim | some 40 more |
 | `KpfTChangeC` (step 4, new) | t0 and the price in the ledger note of a close or mark; no bond of a fifth | as step 4 said, less the fifth |
-| `KpfTShardOpen` | W at its least, with 600 DAA | some 40 more |
+| `KpfResOpen` | W at its least, with 600 DAA | some 40 more |
 | the ledger, 21 scripts | the rate's two numbers (27 to 45 bytes), as step 5 planned; or an object of its own (H9) | a constant each |
-| **`KpfTKeep`** (new; or `KpfTDay` as it is) | a price kept: written from a citation while it holds, copied | about 800 (`KpfTDay` 761) |
-| **`KpfTClaimPass`** (new) | a claim, whole or in part, to a buyer that pays in the transaction | about 700 (`KpfTPass` 614) |
+| **`KpfTKeep`** (new; or `KpfPriceWriteExpiry` as it is) | a price kept: written from a citation while it holds, copied | about 800 (`KpfPriceWriteExpiry` 761) |
+| **`KpfTClaimPass`** (new) | a claim, whole or in part, to a buyer that pays in the transaction | about 700 (`KpfBackedHandOver` 614) |
 | **`KpfTClaimVoid`** (new) | a claim voided by a kept price beyond its tolerance, or by a verdict | about 1,200, the verdict's reading not designed |
 | later: an order's "box only"; the narrower requirement; the 216-byte length for both behind | 4b | to be listed by a reviewer |
 
-The library: 78 as decided, three new: 81 (80 if `KpfTDay` serves). Step 5 as decided changed thirteen payers by
+The library: 78 as decided, three new: 81 (80 if `KpfPriceWriteExpiry` serves). Step 5 as decided changed thirteen payers by
 some 80 bytes each and ten more by a constant; this changes two payers by some 500 bytes, eleven by about nothing.
 
 ## Not established
 
-The verdict's reading by a script; `KpfTDay` as the kept price; the cap for option legs; any size here (nothing is
+The verdict's reading by a script; `KpfPriceWriteExpiry` as the kept price; the cap for option legs; any size here (nothing is
 compiled); the narrower requirement against everything that reads the gross's rate; a day of news (the feed's 56.7
 hours have none); how many fronters come, and at what rate; whether members will sign a note for every payment.
 

@@ -21,7 +21,7 @@ They apply to new and changed scripts. A change that only applies them is a comm
    blank line. Each paragraph that holds an invariant has a short comment above it that names
    the invariant: a label of one to three words and a period, then one or two sentences.
    Example: `// Stray guard. No other object of this id is spent.`
-   Say only what the `require`s below it enforce. `KpfTAcctEnd.sil` is the example to follow.
+   Say only what the `require`s below it enforce. `KpfBackedCloseEmpty.sil` is the example to follow.
 7. **Comment-only edits.** Change full-line comments and blank lines only. Never touch a code
    line, its indentation or its trailing comment. The artifacts must not change.
 

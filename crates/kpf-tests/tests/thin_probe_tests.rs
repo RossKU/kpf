@@ -715,7 +715,7 @@ fn thin(name: &str) -> SilAbiArtifact {
     compile(&format!("{name}.sil"), &[ArtifactValue::Int(1)])
 }
 fn tslot(h: [u8; 32]) -> SilAbiArtifact {
-    compile("KpfSlot.sil", &[ArtifactValue::Bytes(LIB.as_bytes().to_vec()), ArtifactValue::Bytes(h.to_vec())])
+    compile("KpfObject.sil", &[ArtifactValue::Bytes(LIB.as_bytes().to_vec()), ArtifactValue::Bytes(h.to_vec())])
 }
 fn hash_of(c: &Cross) -> [u8; 32] {
     position_hash4(c, &moving4(c, DISPUTE_DAA, BOND_BPS))
@@ -852,7 +852,7 @@ fn the_models_hashes_and_scripts_are_the_ones_the_engine_tests_use() {
     // (So is the merge, compiled with what its sender keeps.)
     // (So are the note's writer and the citation, compiled with the note's script, and what reads a citation, with
     // the citation's address.)
-    for n in pinned::SCRIPTS.iter().filter(|n| !n.ends_with("Prove") && !n.ends_with("Refute") && !["KpfTMerge", "KpfTNovate", "KpfTJoin", "KpfTFold", "KpfTLeave", "KpfTPay", "KpfTNote", "KpfTDay", "KpfTDayIn", "KpfTCite", "KpfTTake", "KpfTShardPrice", "KpfTStepPrice"].contains(*n)) {
+    for n in pinned::SCRIPTS.iter().filter(|n| !n.ends_with("Prove") && !n.ends_with("Refute") && !["KpfTMerge", "KpfTNovate", "KpfTJoin", "KpfTFold", "KpfTLeave", "KpfFeePay", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfResWriteExpiry", "KpfPriceCite", "KpfStmtAnswerWithdrawTwoLegs", "KpfResAnswerPrice", "KpfStmtAnswerPrice"].contains(*n)) {
         assert_eq!(pinned::kit().script(n).unwrap(), &bytecode(&thin(n))[..], "{n}");
     }
     // What the model says a claim pays is what the scripts accepted above (the sums of T4 and T5).

@@ -14,8 +14,8 @@ Status: a design on paper and models (`crates/kpf-protocol/tests/research_bilate
 Since 25 and 26 November every position is a **reserve-backed** position: its user's coins and legs on one side, a
 reserve's ledger on the other (`ARCHITECTURE-CLEARING.md` 11 to 15). The form of two users (a **bilateral**
 position: two keys, two margins, a moving part of 138 bytes) is in the model and in the statements of kinds 1 to
-4, and nothing opens one: "an account that no shard covers has no opening" (6b). The book (`KpfTOffer*`,
-`KpfTBid*`, `KpfTMeet`, `KpfTHit`, `KpfTMeetPart`) takes a reserve-backed position of one leg only. What the founder
+4, and nothing opens one: "an account that no shard covers has no opening" (6b). The book (`KpfOffer*`,
+`KpfBid*`) takes a reserve-backed position of one leg only. What the founder
 describes is the thin position family's shape (orders matched between two users; a clearing party takes a side where
 nobody does), which left the library on 29 November and is frozen.
 
@@ -50,11 +50,11 @@ option, answers of 9 to 13 kB, F41 open, the other family's places).
 | An order | the thin position family's `KpfTPlace` (a pattern) | an order object: a way, units, a price, the margin it brings, the least margin it asks of the other side, an end (GTD, KOB's soft end), a min fill | its user |
 | Two orders that cross become a position | `KpfTMatch` (a pattern: nobody signs, one transaction) | the match into a bilateral position; a part of an order stays | nobody; whoever sends is paid a tip |
 | An order matched by nobody | `legacy exec-run --do take` (a pattern) | a reserve's holder takes it into a reserve-backed position (section 5), or a maker's order does | the taker |
-| Margin added | `KpfTAddC` (reserve-backed) | the same for 138 bytes; it also cures a liquidation that is stated | whoever adds |
+| Margin added | `KpfBackedDeposit` (reserve-backed) | the same for 138 bytes; it also cures a liquidation that is stated | whoever adds |
 | A gain withdrawn | kind 2 and its answers (in the library; engine only) | a run on a node | the side |
 | Closed by both | `KpfTBoth` (a pattern) | the same for a position of several legs | both |
 | Closed alone | kind 4, a leg at a time | the end of a position whose last leg closed | the side |
-| **A side replaced** | `KpfTNovate`, `KpfTReplace`, `KpfTLeave` (patterns); `KpfTPass` (reserve-backed) | section 3 | the one that leaves, or nobody |
+| **A side replaced** | `KpfTNovate`, `KpfTReplace`, `KpfTLeave` (patterns); `KpfBackedHandOver` (reserve-backed) | section 3 | the one that leaves, or nobody |
 | Liquidated | kind 3 (in the library; engine only) | the cure above | anyone |
 | Tidied | `merged`, `folded`, `novated` (patterns) | section 6 | nobody |
 
@@ -439,7 +439,7 @@ kept. This is `DESIGN-COMMITTEE.md` 7's "a third of the weight can stop every ma
 
 To be had for it, none of which exists: the signed price that answered kept in the statement's state; a
 script that holds what it moved; a slash that leaves a word of what it judged (or is cited as a transaction
-the chain accepted, as `KpfTCite` cites). And the cost: a winner whose true statement was disputed waits
+the chain accepted, as `KpfPriceCite` cites). And the cost: a winner whose true statement was disputed waits
 thirteen hours for what the price moved, with the disputer's bond for the wait. A judge's round of an hour
 would make it two.
 

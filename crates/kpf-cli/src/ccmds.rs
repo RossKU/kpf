@@ -1,4 +1,4 @@
-//! The commands of committee markets (docs/DESIGN-COMMITTEE.md): the committee (`committee-*`, `committee retire-table`,
+//! The commands of committee markets (docs/DESIGN-COMMITTEE.md): the committee (`committee *`, `committee retire-table`,
 //! `member withdraw`), signed prices (`price sign`, `price check`), and markets priced by a committee's epoch tables (`c-*`). Offline
 //! unless `--node` is given, nothing submitted without `--submit`, every transaction verified locally first, as every
 //! other command. A command with `--node` makes one query per object file it is given, one for the funder's UTXOs and
@@ -280,7 +280,7 @@ pub fn committee_show_cmd(a: &Args) -> R<()> {
 /// backing.
 fn checked_committee(a: &Args, r: &OLive<Committee>) -> R<()> {
     if !r.s.backed(r.value as i64) {
-        return Err(format!("REFUSED: the committee holds {} KAS and its members claim {} KAS: it did not begin empty, and stake put into it would pay a forged member's exit", fmt_kas(r.value as i128), fmt_kas(r.s.total() as i128)));
+        return Err(format!("REFUSED: the committee holds {} KAS and its members claim {} KAS: it did not begin empty, and stake put into it would pay a forged member's unbonding stake", fmt_kas(r.value as i128), fmt_kas(r.s.total() as i128)));
     }
     match a.get("genesis") {
         Some(g) => {
@@ -324,7 +324,7 @@ pub fn committee_join_cmd(a: &Args) -> R<()> {
     }
     let (b, _, exit) = join(&r, i, key, amount, &fu, &fk, rate(a)?).map_err(e)?;
     if let Some(x) = exit {
-        println!("member {i} is outbid: its holder's {} KAS leave as an exit released at DAA {}", fmt_kas(x.amount as i128), x.release);
+        println!("member {i} is outbid: its holder's {} KAS become an unbonding stake released at DAA {}", fmt_kas(x.amount as i128), x.release);
     }
     println!("the member signs from the next `committee roll` (the epoch tables of the current epoch keep the old table); its key is {}", to_hex(&key));
     finish(a, "member join", &b, &keys, net, &mut node)
@@ -342,7 +342,7 @@ pub fn committee_topup_cmd(a: &Args) -> R<()> {
     finish(a, "member top-up", &b, &keys, net, &mut node)
 }
 
-/// `member leave`: the member's key (`--key`) leaves; its stake becomes an exit.
+/// `member leave`: the member's key (`--key`) leaves; its stake becomes an unbonding stake.
 pub fn committee_leave_cmd(a: &Args) -> R<()> {
     only(a, &["committee", "member"])?;
     let net = network(a)?;
@@ -413,7 +413,7 @@ pub fn epoch_table_retire_cmd(a: &Args) -> R<()> {
     finish(a, "committee retire-table", &retire(&t, &fu, &fk, rate(a)?).map_err(e)?, &keys, net, &mut node)
 }
 
-/// `member withdraw`: pay a released exit to its key (anyone may).
+/// `member withdraw`: pay a released unbonding stake to its key (anyone may).
 pub fn exit_withdraw_cmd(a: &Args) -> R<()> {
     only(a, &["exit"])?;
     let net = network(a)?;
@@ -483,7 +483,7 @@ pub fn member_forfeit_cmd(a: &Args) -> R<()> {
     }
     let i = match a.get("member") {
         Some(_) => int(a, "member")? as usize,
-        None => r.s.members.iter().position(|s| s.taken() && s.key == ta.key).ok_or("no member of the committee holds the key that signed (if it left, slash its exit: `member forfeit`)")?,
+        None => r.s.members.iter().position(|s| s.taken() && s.key == ta.key).ok_or("no member of the committee holds the key that signed (if it left, slash its unbonding stake: `member forfeit`)")?,
     };
     let (b, _) = forfeit_member(&r, i, &market, &ta, &tb, &fu, &fk, rate(a)?).map_err(e)?;
     if r.s.holds[i] == NO_HOLD {
@@ -508,8 +508,8 @@ pub fn exit_forfeit_cmd(a: &Args) -> R<()> {
     }
     let b = forfeit_exit(&x, &market, &ta, &tb, &fu, &fk, rate(a)?).map_err(e)?;
     match x.s.forfeit_rest().map_err(|y| y.to_string())? {
-        None => println!("the exit's key signed {} and {} KAS for the time {}: its {} KAS are forfeited", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas(x.s.amount as i128)),
-        Some(k) => println!("the exit's key signed {} and {} KAS for the time {}. It is HELD for a charge: {} KAS of its {} KAS are burned, {} KAS stay under its holds for its charges, and the sender of this proof is paid nothing", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas((x.s.amount - k.amount) as i128), fmt_kas(x.s.amount as i128), fmt_kas(k.amount as i128)),
+        None => println!("the unbonding stake's key signed {} and {} KAS for the time {}: its {} KAS are forfeited", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas(x.s.amount as i128)),
+        Some(k) => println!("the unbonding stake's key signed {} and {} KAS for the time {}. It is HELD for a charge: {} KAS of its {} KAS are burned, {} KAS stay under its holds for its charges, and the sender of this proof is paid nothing", fmt_kas(ta.price as i128), fmt_kas(tb.price as i128), ta.t0, fmt_kas((x.s.amount - k.amount) as i128), fmt_kas(x.s.amount as i128), fmt_kas(k.amount as i128)),
     }
     finish(a, "member forfeit: a stake whose key signed two prices for one time", &b, &keys, net, &mut node)
 }
@@ -537,7 +537,7 @@ fn charge_warnings(p: &CommitteeParams) -> Vec<String> {
 fn member_of(a: &Args, r: &Committee, key: &[u8; 32]) -> R<usize> {
     match a.get("member") {
         Some(_) => Ok(int(a, "member")? as usize),
-        None => r.members.iter().position(|s| s.taken() && s.key == *key).ok_or("no member of the committee holds that key (if it left, give its exit: --exit)".into()),
+        None => r.members.iter().position(|s| s.taken() && s.key == *key).ok_or("no member of the committee holds that key (if it left, give its unbonding stake: --exit)".into()),
     }
 }
 
@@ -892,7 +892,7 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
                     println!("NOT SIGNED for DAA {t0}: {x}");
                 }
             }
-            // Old signed prices of this key leave the directory (a claim uses a signed price within the market's lateDaa).
+            // Old signed prices of this key leave the directory (a statement uses a signed price within the market's lateDaa).
             if let Ok(rd) = std::fs::read_dir(&dir) {
                 for f in rd.flatten() {
                     let name = f.file_name().to_string_lossy().into_owned();
@@ -930,7 +930,7 @@ pub fn price_sign_cmd(a: &Args) -> R<()> {
     let kp = secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &k.secret).map_err(e)?;
     let present = if a.has("daa") || node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
     let t0 = if a.has("t0") { int(a, "t0")? } else { present.ok_or("give --t0 DAA, or --node / --daa for the present")? };
-    // A member signs no signed price of the future: the epoch table refuses one, and a signed future price is a claim waiting to be made.
+    // A member signs no signed price of the future: the epoch table refuses one, and a signed future price is a statement waiting to be made.
     if present.is_some_and(|n| t0 > n) {
         return Err(format!("REFUSED: the time {t0} lies after the present DAA {}: a member signs what the feed was, not what it will be", present.unwrap_or(0)));
     }
@@ -968,7 +968,7 @@ fn attestation(a: &Args, m: &CMarket, epoch_table: &OLive<EpochTable>) -> R<Atte
         let signed: i64 = epoch_table.s.members.iter().filter(|s| signed_prices.iter().any(|t| t.key == s.key && t.t0 == t0)).map(|s| s.weight).sum();
         format!("no price: {x} (the epoch table serves signed prices [{}, {}); members holding {} KAS signed the time {t0}, and a price needs {} KAS within {} % of it)", epoch_table.s.from, epoch_table.s.until, fmt_kas(signed as i128), fmt_kas(epoch_table.s.quorum() as i128), epoch_table.s.spread_bps as f64 / 100.0)
     })?;
-    println!("attested: {} KAS at DAA {t0}: {} members signed within {} % of it; a claim with it must land by DAA {} ({} after the signed price)", fmt_kas(att.p as i128), att.bits.count_ones(), epoch_table.s.spread_bps as f64 / 100.0, t0 + m.p.late_daa, secs(m.p.late_daa));
+    println!("attested: {} KAS at DAA {t0}: {} members signed within {} % of it; a statement with it must land by DAA {} ({} after the signed price)", fmt_kas(att.p as i128), att.bits.count_ones(), epoch_table.s.spread_bps as f64 / 100.0, t0 + m.p.late_daa, secs(m.p.late_daa));
     Ok(att)
 }
 
@@ -1065,7 +1065,7 @@ fn market_words(m: &CMarket) -> String {
         "Prices come only from epoch tables of committee {}: no party states a price, and without the signatures of its quorum nothing settles.\n\
          A claim must land within {} DAA ({}) of the time it uses; the tolerance g is {} % (inside every liquidation trigger and against every closer).\n\
          Maintenance margin {} %; a liquidation can be cured for {} DAA ({}); its proposer is paid {} % of the notional (at least {} KAS).\n\
-         A pair's lease is {} DAA ({}); anyone renews it with any signed signed price; {} DAA ({}) after an unrenewed lease anyone settles the pair at its entry price.\n\
+         A pair's lease is {} DAA ({}); anyone renews it with any signed price; {} DAA ({}) after an unrenewed lease anyone settles the pair at its entry price.\n\
          A party entry needs the pair to be {} DAA ({}) old. What a lying quorum can take is every pair of the market: check the committee (`committee show`).\n",
         to_hex(&m.committee_id),
         p.late_daa,

@@ -1,8 +1,8 @@
-//! The pinned compiled artifacts of the thin family (`contracts/artifacts/`): `KpfSlot`, the one script of every
+//! The pinned compiled artifacts of the thin family (`contracts/artifacts/`): `KpfObject`, the one script of every
 //! object, and the scripts of the operations as a library holds them. The compiler is not a dependency of this crate;
 //! `kpf-artifacts` regenerates and checks these files.
 //!
-//! An object's script is `KpfSlot`'s with two values of 32 bytes in it: the covenant id of the library whose scripts
+//! An object's script is `KpfObject`'s with two values of 32 bytes in it: the covenant id of the library whose scripts
 //! may move it, and the hash of its state. A script of an operation has no value of its own: its bytes are the same
 //! in every library, so its address is too.
 
@@ -14,7 +14,7 @@ use silverscript_abi::SilAbiArtifact;
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/manifest.json");
 const TEXTS: [(&str, &str); 104] = [
-    ("KpfSlot", include_str!("../../../contracts/artifacts/KpfSlot.json")),
+    ("KpfObject", include_str!("../../../contracts/artifacts/KpfObject.json")),
     ("KpfTAdd", include_str!("../../../contracts/artifacts/KpfTAdd.json")),
     ("KpfTBoth", include_str!("../../../contracts/artifacts/KpfTBoth.json")),
     ("KpfTClose", include_str!("../../../contracts/artifacts/KpfTClose.json")),
@@ -41,99 +41,99 @@ const TEXTS: [(&str, &str); 104] = [
     ("KpfTFold", include_str!("../../../contracts/artifacts/KpfTFold.json")),
     ("KpfTLeave", include_str!("../../../contracts/artifacts/KpfTLeave.json")),
     ("KpfTReplace", include_str!("../../../contracts/artifacts/KpfTReplace.json")),
-    ("KpfTNote", include_str!("../../../contracts/artifacts/KpfTNote.json")),
-    ("KpfTDay", include_str!("../../../contracts/artifacts/KpfTDay.json")),
-    ("KpfTRowIn", include_str!("../../../contracts/artifacts/KpfTRowIn.json")),
-    ("KpfTRowOut", include_str!("../../../contracts/artifacts/KpfTRowOut.json")),
-    ("KpfTShardRowD", include_str!("../../../contracts/artifacts/KpfTShardRowD.json")),
-    ("KpfTEnterSD", include_str!("../../../contracts/artifacts/KpfTEnterSD.json")),
-    ("KpfTLeftD", include_str!("../../../contracts/artifacts/KpfTLeftD.json")),
-    ("KpfTLeftAllD", include_str!("../../../contracts/artifacts/KpfTLeftAllD.json")),
-    ("KpfTLeftDC", include_str!("../../../contracts/artifacts/KpfTLeftDC.json")),
-    ("KpfTLeftAllDC", include_str!("../../../contracts/artifacts/KpfTLeftAllDC.json")),
-    ("KpfTLeftVoidD", include_str!("../../../contracts/artifacts/KpfTLeftVoidD.json")),
-    ("KpfTDayIn", include_str!("../../../contracts/artifacts/KpfTDayIn.json")),
-    ("KpfTDayLeg", include_str!("../../../contracts/artifacts/KpfTDayLeg.json")),
-    ("KpfTOffer", include_str!("../../../contracts/artifacts/KpfTOffer.json")),
-    ("KpfTOfferTake", include_str!("../../../contracts/artifacts/KpfTOfferTake.json")),
-    ("KpfTOfferPart", include_str!("../../../contracts/artifacts/KpfTOfferPart.json")),
-    ("KpfTOfferOff", include_str!("../../../contracts/artifacts/KpfTOfferOff.json")),
-    ("KpfTBidOpen", include_str!("../../../contracts/artifacts/KpfTBidOpen.json")),
-    ("KpfTBidFill", include_str!("../../../contracts/artifacts/KpfTBidFill.json")),
-    ("KpfTBidPart", include_str!("../../../contracts/artifacts/KpfTBidPart.json")),
-    ("KpfTBidOff", include_str!("../../../contracts/artifacts/KpfTBidOff.json")),
-    ("KpfTLegMerge", include_str!("../../../contracts/artifacts/KpfTLegMerge.json")),
-    ("KpfTCopy", include_str!("../../../contracts/artifacts/KpfTCopy.json")),
-    ("KpfTCite", include_str!("../../../contracts/artifacts/KpfTCite.json")),
-    ("KpfTChange", include_str!("../../../contracts/artifacts/KpfTChange.json")),
-    ("KpfTChangeSettle", include_str!("../../../contracts/artifacts/KpfTChangeSettle.json")),
-    ("KpfTChangeDispute", include_str!("../../../contracts/artifacts/KpfTChangeDispute.json")),
-    ("KpfTChangeLate", include_str!("../../../contracts/artifacts/KpfTChangeLate.json")),
-    ("KpfTTake", include_str!("../../../contracts/artifacts/KpfTTake.json")),
-    ("KpfTPoint", include_str!("../../../contracts/artifacts/KpfTPoint.json")),
-    ("KpfTStepRow", include_str!("../../../contracts/artifacts/KpfTStepRow.json")),
-    ("KpfTStepPrice", include_str!("../../../contracts/artifacts/KpfTStepPrice.json")),
-    ("KpfTStepEnd", include_str!("../../../contracts/artifacts/KpfTStepEnd.json")),
-    ("KpfTStepLiq", include_str!("../../../contracts/artifacts/KpfTStepLiq.json")),
-    ("KpfTKind", include_str!("../../../contracts/artifacts/KpfTKind.json")),
-    ("KpfTShardOpen", include_str!("../../../contracts/artifacts/KpfTShardOpen.json")),
-    ("KpfTOpenC", include_str!("../../../contracts/artifacts/KpfTOpenC.json")),
-    ("KpfTAddC", include_str!("../../../contracts/artifacts/KpfTAddC.json")),
-    ("KpfTPass", include_str!("../../../contracts/artifacts/KpfTPass.json")),
-    ("KpfTJoinC", include_str!("../../../contracts/artifacts/KpfTJoinC.json")),
-    ("KpfTAcctEnd", include_str!("../../../contracts/artifacts/KpfTAcctEnd.json")),
-    ("KpfTShardEnd", include_str!("../../../contracts/artifacts/KpfTShardEnd.json")),
-    ("KpfTShardRow", include_str!("../../../contracts/artifacts/KpfTShardRow.json")),
-    ("KpfTCallEnd", include_str!("../../../contracts/artifacts/KpfTCallEnd.json")),
-    ("KpfTCStep", include_str!("../../../contracts/artifacts/KpfTCStep.json")),
-    ("KpfTCStep1", include_str!("../../../contracts/artifacts/KpfTCStep1.json")),
-    ("KpfTMeet", include_str!("../../../contracts/artifacts/KpfTMeet.json")),
-    ("KpfTHit", include_str!("../../../contracts/artifacts/KpfTHit.json")),
-    ("KpfTMeetPart", include_str!("../../../contracts/artifacts/KpfTMeetPart.json")),
-    ("KpfTCallPay", include_str!("../../../contracts/artifacts/KpfTCallPay.json")),
-    ("KpfTCallEnter", include_str!("../../../contracts/artifacts/KpfTCallEnter.json")),
-    ("KpfTShardPrice", include_str!("../../../contracts/artifacts/KpfTShardPrice.json")),
-    ("KpfTDrawNote", include_str!("../../../contracts/artifacts/KpfTDrawNote.json")),
-    ("KpfTLeft", include_str!("../../../contracts/artifacts/KpfTLeft.json")),
-    ("KpfTLeftC", include_str!("../../../contracts/artifacts/KpfTLeftC.json")),
-    ("KpfTRest", include_str!("../../../contracts/artifacts/KpfTRest.json")),
-    ("KpfTLeftAll", include_str!("../../../contracts/artifacts/KpfTLeftAll.json")),
-    ("KpfTLeftAllC", include_str!("../../../contracts/artifacts/KpfTLeftAllC.json")),
-    ("KpfTCRow", include_str!("../../../contracts/artifacts/KpfTCRow.json")),
-    ("KpfTCEnd", include_str!("../../../contracts/artifacts/KpfTCEnd.json")),
-    ("KpfTCSplit", include_str!("../../../contracts/artifacts/KpfTCSplit.json")),
-    ("KpfTCMark", include_str!("../../../contracts/artifacts/KpfTCMark.json")),
-    ("KpfTCTok", include_str!("../../../contracts/artifacts/KpfTCTok.json")),
-    ("KpfTOwed", include_str!("../../../contracts/artifacts/KpfTOwed.json")),
-    ("KpfTAddSpot", include_str!("../../../contracts/artifacts/KpfTAddSpot.json")),
-    ("KpfTVaultPay", include_str!("../../../contracts/artifacts/KpfTVaultPay.json")),
-    ("KpfTMarkNote", include_str!("../../../contracts/artifacts/KpfTMarkNote.json")),
-    ("KpfTMarkNoteC", include_str!("../../../contracts/artifacts/KpfTMarkNoteC.json")),
-    ("KpfTEnterS", include_str!("../../../contracts/artifacts/KpfTEnterS.json")),
-    ("KpfTCEnter", include_str!("../../../contracts/artifacts/KpfTCEnter.json")),
-    ("KpfTEnterOff", include_str!("../../../contracts/artifacts/KpfTEnterOff.json")),
-    ("KpfTDrawEntry", include_str!("../../../contracts/artifacts/KpfTDrawEntry.json")),
-    ("KpfTLeftVoid", include_str!("../../../contracts/artifacts/KpfTLeftVoid.json")),
-    ("KpfTSweep", include_str!("../../../contracts/artifacts/KpfTSweep.json")),
-    ("KpfTPay", include_str!("../../../contracts/artifacts/KpfTPay.json")),
-    ("KpfNote", include_str!("../../../contracts/artifacts/KpfNote.json")),
+    ("KpfPriceWrite", include_str!("../../../contracts/artifacts/KpfPriceWrite.json")),
+    ("KpfPriceWriteExpiry", include_str!("../../../contracts/artifacts/KpfPriceWriteExpiry.json")),
+    ("KpfResPutRowOption", include_str!("../../../contracts/artifacts/KpfResPutRowOption.json")),
+    ("KpfResRemoveRowOption", include_str!("../../../contracts/artifacts/KpfResRemoveRowOption.json")),
+    ("KpfResAnswerRowOption", include_str!("../../../contracts/artifacts/KpfResAnswerRowOption.json")),
+    ("KpfBackedOpenLegOption", include_str!("../../../contracts/artifacts/KpfBackedOpenLegOption.json")),
+    ("KpfResApplyLeftOption", include_str!("../../../contracts/artifacts/KpfResApplyLeftOption.json")),
+    ("KpfResApplyLeftManyOption", include_str!("../../../contracts/artifacts/KpfResApplyLeftManyOption.json")),
+    ("KpfResApplyLeftOptionCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftOptionCalled.json")),
+    ("KpfResApplyLeftManyOptionCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftManyOptionCalled.json")),
+    ("KpfResVoidLeftOption", include_str!("../../../contracts/artifacts/KpfResVoidLeftOption.json")),
+    ("KpfResWriteExpiry", include_str!("../../../contracts/artifacts/KpfResWriteExpiry.json")),
+    ("KpfBackedExpireLeg", include_str!("../../../contracts/artifacts/KpfBackedExpireLeg.json")),
+    ("KpfOfferPlace", include_str!("../../../contracts/artifacts/KpfOfferPlace.json")),
+    ("KpfOfferTake", include_str!("../../../contracts/artifacts/KpfOfferTake.json")),
+    ("KpfOfferTakePart", include_str!("../../../contracts/artifacts/KpfOfferTakePart.json")),
+    ("KpfOfferCancel", include_str!("../../../contracts/artifacts/KpfOfferCancel.json")),
+    ("KpfBidPlace", include_str!("../../../contracts/artifacts/KpfBidPlace.json")),
+    ("KpfBidHit", include_str!("../../../contracts/artifacts/KpfBidHit.json")),
+    ("KpfBidHitPart", include_str!("../../../contracts/artifacts/KpfBidHitPart.json")),
+    ("KpfBidCancel", include_str!("../../../contracts/artifacts/KpfBidCancel.json")),
+    ("KpfBackedNet", include_str!("../../../contracts/artifacts/KpfBackedNet.json")),
+    ("KpfLibCopy", include_str!("../../../contracts/artifacts/KpfLibCopy.json")),
+    ("KpfPriceCite", include_str!("../../../contracts/artifacts/KpfPriceCite.json")),
+    ("KpfStmtState", include_str!("../../../contracts/artifacts/KpfStmtState.json")),
+    ("KpfStmtApply", include_str!("../../../contracts/artifacts/KpfStmtApply.json")),
+    ("KpfStmtDispute", include_str!("../../../contracts/artifacts/KpfStmtDispute.json")),
+    ("KpfStmtVoid", include_str!("../../../contracts/artifacts/KpfStmtVoid.json")),
+    ("KpfStmtAnswerWithdrawTwoLegs", include_str!("../../../contracts/artifacts/KpfStmtAnswerWithdrawTwoLegs.json")),
+    ("KpfStmtDisputePoint", include_str!("../../../contracts/artifacts/KpfStmtDisputePoint.json")),
+    ("KpfStmtAnswerRow", include_str!("../../../contracts/artifacts/KpfStmtAnswerRow.json")),
+    ("KpfStmtAnswerPrice", include_str!("../../../contracts/artifacts/KpfStmtAnswerPrice.json")),
+    ("KpfStmtAnswerWithdraw", include_str!("../../../contracts/artifacts/KpfStmtAnswerWithdraw.json")),
+    ("KpfStmtAnswerClose", include_str!("../../../contracts/artifacts/KpfStmtAnswerClose.json")),
+    ("KpfStmtVoidWrongKind", include_str!("../../../contracts/artifacts/KpfStmtVoidWrongKind.json")),
+    ("KpfResOpen", include_str!("../../../contracts/artifacts/KpfResOpen.json")),
+    ("KpfBackedOpen", include_str!("../../../contracts/artifacts/KpfBackedOpen.json")),
+    ("KpfBackedDeposit", include_str!("../../../contracts/artifacts/KpfBackedDeposit.json")),
+    ("KpfBackedHandOver", include_str!("../../../contracts/artifacts/KpfBackedHandOver.json")),
+    ("KpfBackedMerge", include_str!("../../../contracts/artifacts/KpfBackedMerge.json")),
+    ("KpfBackedCloseEmpty", include_str!("../../../contracts/artifacts/KpfBackedCloseEmpty.json")),
+    ("KpfResAnswerWithdraw", include_str!("../../../contracts/artifacts/KpfResAnswerWithdraw.json")),
+    ("KpfResAnswerRow", include_str!("../../../contracts/artifacts/KpfResAnswerRow.json")),
+    ("KpfResAnswerCall", include_str!("../../../contracts/artifacts/KpfResAnswerCall.json")),
+    ("KpfResCallClose", include_str!("../../../contracts/artifacts/KpfResCallClose.json")),
+    ("KpfResCallCloseOneLeg", include_str!("../../../contracts/artifacts/KpfResCallCloseOneLeg.json")),
+    ("KpfBidMatch", include_str!("../../../contracts/artifacts/KpfBidMatch.json")),
+    ("KpfBidHitOffered", include_str!("../../../contracts/artifacts/KpfBidHitOffered.json")),
+    ("KpfBidMatchPart", include_str!("../../../contracts/artifacts/KpfBidMatchPart.json")),
+    ("KpfResCallPay", include_str!("../../../contracts/artifacts/KpfResCallPay.json")),
+    ("KpfResCallVoidOpenLeg", include_str!("../../../contracts/artifacts/KpfResCallVoidOpenLeg.json")),
+    ("KpfResAnswerPrice", include_str!("../../../contracts/artifacts/KpfResAnswerPrice.json")),
+    ("KpfResVoidWithdrawByNote", include_str!("../../../contracts/artifacts/KpfResVoidWithdrawByNote.json")),
+    ("KpfResApplyLeft", include_str!("../../../contracts/artifacts/KpfResApplyLeft.json")),
+    ("KpfResApplyLeftCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftCalled.json")),
+    ("KpfResPayIou", include_str!("../../../contracts/artifacts/KpfResPayIou.json")),
+    ("KpfResApplyLeftMany", include_str!("../../../contracts/artifacts/KpfResApplyLeftMany.json")),
+    ("KpfResApplyLeftManyCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftManyCalled.json")),
+    ("KpfBackedAnswerRow", include_str!("../../../contracts/artifacts/KpfBackedAnswerRow.json")),
+    ("KpfBackedAnswerWithdrawClose", include_str!("../../../contracts/artifacts/KpfBackedAnswerWithdrawClose.json")),
+    ("KpfBackedAnswerSplit", include_str!("../../../contracts/artifacts/KpfBackedAnswerSplit.json")),
+    ("KpfBackedAnswerMark", include_str!("../../../contracts/artifacts/KpfBackedAnswerMark.json")),
+    ("KpfBackedAnswerTokenOut", include_str!("../../../contracts/artifacts/KpfBackedAnswerTokenOut.json")),
+    ("KpfBackedPayOwed", include_str!("../../../contracts/artifacts/KpfBackedPayOwed.json")),
+    ("KpfBackedDepositToken", include_str!("../../../contracts/artifacts/KpfBackedDepositToken.json")),
+    ("KpfBackedPayVaultNote", include_str!("../../../contracts/artifacts/KpfBackedPayVaultNote.json")),
+    ("KpfResApplyMark", include_str!("../../../contracts/artifacts/KpfResApplyMark.json")),
+    ("KpfResApplyMarkCalled", include_str!("../../../contracts/artifacts/KpfResApplyMarkCalled.json")),
+    ("KpfBackedOpenLeg", include_str!("../../../contracts/artifacts/KpfBackedOpenLeg.json")),
+    ("KpfBackedAnswerOpenLeg", include_str!("../../../contracts/artifacts/KpfBackedAnswerOpenLeg.json")),
+    ("KpfBackedCancelLeg", include_str!("../../../contracts/artifacts/KpfBackedCancelLeg.json")),
+    ("KpfResVoidWithdrawByOpenLeg", include_str!("../../../contracts/artifacts/KpfResVoidWithdrawByOpenLeg.json")),
+    ("KpfResVoidLeft", include_str!("../../../contracts/artifacts/KpfResVoidLeft.json")),
+    ("KpfFeeSweep", include_str!("../../../contracts/artifacts/KpfFeeSweep.json")),
+    ("KpfFeePay", include_str!("../../../contracts/artifacts/KpfFeePay.json")),
+    ("KpfPriceNote", include_str!("../../../contracts/artifacts/KpfPriceNote.json")),
     ("KpfFeePool", include_str!("../../../contracts/artifacts/KpfFeePool.json")),
 ];
 
 /// The object's script.
-pub const SLOT: &str = "KpfSlot";
+pub const SLOT: &str = "KpfObject";
 /// Where a library's oracle fees merge: an object under the library's own id, written at its genesis.
 pub const FEE_POOL: &str = "KpfFeePool";
-/// A price the committee signed, written once under the library's id by `KpfTNote` and cited by `KpfTCite`.
-pub const NOTE: &str = "KpfNote";
+/// A price the committee signed, written once under the library's id by `KpfPriceWrite` and cited by `KpfPriceCite`.
+pub const NOTE: &str = "KpfPriceNote";
 /// The scripts that take no oracle fees of their own use: they collect them.
-pub const COLLECTORS: [&str; 2] = ["KpfTSweep", "KpfTPay"];
+pub const COLLECTORS: [&str; 2] = ["KpfFeeSweep", "KpfFeePay"];
 /// The thin position family's scripts: the form before the position (two legs at most, orders matched in pairs,
 /// docs/ARCHITECTURE-CLEARING.md, 11). They are not in a library (review T18, W1; 29 November 2026): a build with
 /// the feature `legacy` writes them in its genesis as before, for that family's tests.
 pub const POSITIONS: [&str; 26] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace"];
 /// Where the source of a script is, under `contracts/`: the thin position family's are in `legacy/positions/`, the
-/// committee's four (`committee_artifacts::COMMITTEE`) in `committee/`, the others beside `KpfSlot.sil`. (The
+/// committee's four (`committee_artifacts::COMMITTEE`) in `committee/`, the others beside `KpfObject.sil`. (The
 /// artifacts are all in `contracts/artifacts/`, the committee's in its `committee/`.)
 pub fn source_path(name: &str) -> String {
     if POSITIONS.contains(&name) {
@@ -146,10 +146,10 @@ pub fn source_path(name: &str) -> String {
 }
 /// The scripts of a library, in the order its genesis writes them.
 #[cfg(not(feature = "legacy"))]
-pub const SCRIPTS: [&str; 75] = ["KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
+pub const SCRIPTS: [&str; 75] = ["KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfResOpen", "KpfBackedOpen", "KpfBackedDeposit", "KpfBackedHandOver", "KpfBackedMerge", "KpfBackedCloseEmpty", "KpfResAnswerWithdraw", "KpfResAnswerRow", "KpfResAnswerCall", "KpfResCallClose", "KpfResCallPay", "KpfResCallVoidOpenLeg", "KpfResAnswerPrice", "KpfResVoidWithdrawByNote", "KpfResApplyLeft", "KpfResApplyLeftCalled", "KpfResPayIou", "KpfResApplyLeftMany", "KpfResApplyLeftManyCalled", "KpfResVoidLeft", "KpfBackedAnswerRow", "KpfBackedAnswerWithdrawClose", "KpfBackedAnswerSplit", "KpfBackedAnswerMark", "KpfBackedAnswerTokenOut", "KpfBackedPayOwed", "KpfBackedDepositToken", "KpfBackedPayVaultNote", "KpfResApplyMark", "KpfResApplyMarkCalled", "KpfBackedOpenLeg", "KpfBackedAnswerOpenLeg", "KpfBackedCancelLeg", "KpfResVoidWithdrawByOpenLeg", "KpfResPutRowOption", "KpfResRemoveRowOption", "KpfResAnswerRowOption", "KpfBackedOpenLegOption", "KpfResApplyLeftOption", "KpfResApplyLeftManyOption", "KpfResApplyLeftOptionCalled", "KpfResApplyLeftManyOptionCalled", "KpfResVoidLeftOption", "KpfResWriteExpiry", "KpfBackedExpireLeg", "KpfOfferPlace", "KpfBidPlace", "KpfBackedNet", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfResCallCloseOneLeg", "KpfBidMatch", "KpfBidMatchPart", "KpfOfferTake", "KpfOfferTakePart", "KpfOfferCancel", "KpfBidHit", "KpfBidHitPart", "KpfBidCancel", "KpfBidHitOffered"];
 /// The scripts of a library, in the order its genesis writes them (with the thin position family's: the feature `legacy`).
 #[cfg(feature = "legacy")]
-pub const SCRIPTS: [&str; 101] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
+pub const SCRIPTS: [&str; 101] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfResOpen", "KpfBackedOpen", "KpfBackedDeposit", "KpfBackedHandOver", "KpfBackedMerge", "KpfBackedCloseEmpty", "KpfResAnswerWithdraw", "KpfResAnswerRow", "KpfResAnswerCall", "KpfResCallClose", "KpfResCallPay", "KpfResCallVoidOpenLeg", "KpfResAnswerPrice", "KpfResVoidWithdrawByNote", "KpfResApplyLeft", "KpfResApplyLeftCalled", "KpfResPayIou", "KpfResApplyLeftMany", "KpfResApplyLeftManyCalled", "KpfResVoidLeft", "KpfBackedAnswerRow", "KpfBackedAnswerWithdrawClose", "KpfBackedAnswerSplit", "KpfBackedAnswerMark", "KpfBackedAnswerTokenOut", "KpfBackedPayOwed", "KpfBackedDepositToken", "KpfBackedPayVaultNote", "KpfResApplyMark", "KpfResApplyMarkCalled", "KpfBackedOpenLeg", "KpfBackedAnswerOpenLeg", "KpfBackedCancelLeg", "KpfResVoidWithdrawByOpenLeg", "KpfResPutRowOption", "KpfResRemoveRowOption", "KpfResAnswerRowOption", "KpfBackedOpenLegOption", "KpfResApplyLeftOption", "KpfResApplyLeftManyOption", "KpfResApplyLeftOptionCalled", "KpfResApplyLeftManyOptionCalled", "KpfResVoidLeftOption", "KpfResWriteExpiry", "KpfBackedExpireLeg", "KpfOfferPlace", "KpfBidPlace", "KpfBackedNet", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfResCallCloseOneLeg", "KpfBidMatch", "KpfBidMatchPart", "KpfOfferTake", "KpfOfferTakePart", "KpfOfferCancel", "KpfBidHit", "KpfBidHitPart", "KpfBidCancel", "KpfBidHitOffered"];
 
 /// (name, the artifact's text) of the pinned artifacts.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
@@ -220,14 +220,14 @@ fn code(a: &SilAbiArtifact) -> Vec<u8> {
 /// The scripts of the family as bytes.
 #[derive(Clone, Debug)]
 pub struct TKit {
-    /// `KpfSlot` with the manifest's sample values.
+    /// `KpfObject` with the manifest's sample values.
     slot: Vec<u8>,
     lib_at: usize,
     state_at: usize,
     scripts: BTreeMap<&'static str, Vec<u8>>,
     /// `KpfFeePool` with the manifest's sample state.
     fee_pool: Vec<u8>,
-    /// `KpfNote` with the manifest's sample state and writer.
+    /// `KpfPriceNote` with the manifest's sample state and writer.
     note: Vec<u8>,
     owner_at: usize,
 }

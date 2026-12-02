@@ -38,7 +38,7 @@ fn leg(m: u8, size: i64, dir: i64, entry: i64, unit: i64, t: i64) -> XLeg {
 
 fn position(legs: &[XLeg]) -> Position {
     let t = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
-    Position { t, legs: legs.to_vec(), a_key: [1; 32], b_key: [2; 32], a_margin: 40 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some([0x5d; 32]) }
+    Position { t, legs: legs.to_vec(), a_key: [1; 32], b_key: [2; 32], a_margin: 40 * KAS1, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some([0x5d; 32]) }
 }
 
 #[test]

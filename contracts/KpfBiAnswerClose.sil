@@ -1,0 +1,396 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiAnswerClose answers the point 0 of a statement that ends a bilateral
+// position: a liquidation (kind 3), stated by the other side's key on a side
+// below its maintenance, for the liquidation fee, or a close (kind 4), stated
+// by the side's own key. Every leg leaves at the price stated, and the position
+// ends: each side is paid its due and the liquidator its fee.
+//
+// Entries:
+//   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
+//          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
+//          verdict)
+//       Anyone, and nobody signs. `at` is the point answered, and it is 0.
+//       The verdict is 1 where the end is right and 0 where it is wrong. The
+//       dispute ends as `ends` says.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// State: a change with a point disputed (KpfStmtDisputePoint). The position it
+// binds has the stater's time written (KpfBiState).
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10.
+// Rationale: docs/spec/scripts/KpfBiAnswerClose.md.
+contract KpfBiAnswerClose(int init_version) {
+    int version = init_version;
+
+    int constant SIDE_A = 1;
+    int constant SIDE_B = 2;
+    int constant BPS = 10000;
+    // Where the terms hold the maintenance rate.
+    int constant MMR_AT = 10;
+    // Where the terms hold the tolerance g.
+    int constant G_AT = 19;
+    // Where the terms hold the liquidation rate.
+    int constant LIQFEE_AT = 28;
+    // The mark in the count of legs.
+    int constant MARK = 1000;
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    int constant POINT_TAG = 11;
+    // The least a payment of a statement pays. What is less is paid to no
+    // output.
+    int constant PAY_MIN = 10000000;
+    // A max delay of this or more marks a statement that stands again after a
+    // point of it was answered right. It was held to its time when it was
+    // disputed, and it is not held to it again. The max delay itself is what is
+    // above the mark.
+    int constant LATE_AGAIN = 499999999999;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The end of an answer. A right point (verdict 1) leaves the statement
+    // standing again as c0 and loses the disputer's bond. A wrong point
+    // (verdict 0) leaves the position again and gives the disputer's bond back.
+    // How the bonds are shared is in docs/spec/scripts/KpfStmtDisputePoint.md.
+    function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] stater, byte[32] dkey, byte[32] rkey) {
+        // The bonds. The object holds the stater's bond and the disputer's.
+        // Half of one is paid out, and the rest stays in the copy.
+        require(verdict == 0 || verdict == 1);
+        require(bond > 0);
+        int v = tx.inputs[j].value;
+        require(v >= bond + bond);
+        int half = bond / 2;
+        int kept = bond - half;
+
+        // One object of this id. The id has one input and one output.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        int m = tx.outputs.length - 1 - 4 * j;
+        if (verdict == 1) {
+            // Right. The object is the statement again as c0, and it holds the
+            // stater's bond. The disputer's bond is lost. A quarter goes to the
+            // stater at the last output, and a quarter to whoever answered at
+            // the one before. Half stays in the copy.
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= v - bond);
+            require(m >= tx.inputs.length);
+
+            // A quarter below 0.1 KAS is no payable amount. Then the stater has
+            // half, in one output, and nobody is paid for the answer.
+            if (bond / 4 >= 10000000) {
+                require(m - 1 >= tx.inputs.length);
+                half = bond / 4;
+                kept = bond - half - half;
+                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+                require(tx.outputs[m - 1].value >= half);
+            }
+            rkey = stater;
+        } else {
+            // Wrong. The object is the position again, holding both bonds less.
+            // The disputer's bond goes back at the one before the last output,
+            // and half of the stater's goes to whoever answered at the last.
+            // The rest stays in the copy.
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= v - bond - bond);
+            require(m - 1 >= tx.inputs.length);
+            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
+            require(tx.outputs[m - 1].value >= bond);
+        }
+
+        // The last output. It pays `half` to whoever answered, or to the stater
+        // where the point is right.
+        if (half > 0) {
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+            require(tx.outputs[m].value >= half);
+        }
+
+        // The copy keeps the rest. The copy goes on, and it gains the fee and
+        // the part of the bonds that is not paid out.
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + kept);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+        // The position. It is a bilateral position, 183 bytes by its type. The
+        // position is hashed from the terms, the root of the legs and the
+        // moving part.
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[32] position = blake2b(p33(blake2b(tb + p33(root))) + mv);
+
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // The object. The first place of `who` names the input that holds it.
+        int j = int(byte[8](who.slice(0, 8)));
+        byte[] rs = slotOf(j, slotLen);
+
+        // What is stated. `said` is shown as it was stated: the side, the
+        // amount and the leg left out, 8 bytes each. Then come that leg's
+        // market and side B's units in it, 92 bytes. Then comes the trace.
+        require(said.length >= 116);
+        int side = int(byte[8](said.slice(0, 8)));
+        int amount = int(byte[8](said.slice(8, 16)));
+        int skip = int(byte[8](said.slice(16, 24)));
+        byte[] rows = said.slice(116, said.length);
+
+        // The change. `pre` is the change without its max delay. c0 is the
+        // change as it stands. c1 is the change as it stands again, with the
+        // mark beside its max delay.
+        byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
+        byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
+        int again = maxDelay;
+        if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
+        byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The point. The object holds the change with a point disputed by dkey.
+        // The point answered is the one disputed, or any other where the answer
+        // is that it is wrong.
+        require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        require(at == point || verdict == 0);
+
+        // The trace. It is n rows of 112 bytes, and the point is 0, the end of
+        // the trace.
+        int n = rows.length / 112;
+        require(rows.length == 112 * n);
+        require(at == 0);
+
+        // One object. The three places name the same input.
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The kind. It is 3, a liquidation, or 4, a close.
+        require(kind == 3 || kind == 4);
+
+        // The last row. It is row n of the trace, or zeros where the trace has
+        // no row. Its gain is A's gain over all the legs at the prices stated.
+        byte[] row = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        if (n >= 1) {
+            row = rows.slice(112 * (n - 1), 112 * n);
+        }
+        // The notional the side is asked the maintenance of and what it keeps
+        // whole beside it, and the other side's.
+        int worth = int(byte[8](row.slice(16, 24)));
+        int extra = int(byte[8](row.slice(32, 40)));
+        int worth2 = int(byte[8](row.slice(24, 32)));
+        int extra2 = int(byte[8](row.slice(40, 48)));
+
+        // The legs. The trace has a row, the last row's chain is the position's
+        // legs', and neither side's notional is below zero. The position's
+        // count, less its mark, is the number of rows. The leg named is the one
+        // leg where there is one, and 0, every leg, where there are more.
+        int ok = 1;
+        if (n < 1) { ok = 0; }
+        if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
+        if (worth < 0) { ok = 0; }
+        if (worth2 < 0) { ok = 0; }
+        if (int(byte[8](mv.slice(157, 165))) % MARK != n) { ok = 0; }
+        int named = 0;
+        if (n == 1) { named = 1; }
+        if (skip != named) { ok = 0; }
+
+        // The side. The first notional and what it keeps whole are the side's,
+        // and the second are the other side's. A side that is neither A nor B
+        // is wrong.
+        if (side != SIDE_A) {
+            if (side != SIDE_B) { ok = 0; }
+            worth = worth2;
+            extra = extra2;
+            worth2 = int(byte[8](row.slice(16, 24)));
+            extra2 = int(byte[8](row.slice(32, 40)));
+        }
+
+        // The notional that leaves. It is the greater of the two sides'
+        // notional in the last row. A futures leg adds its notional to both
+        // sides.
+        int wk = worth;
+        if (worth2 > wk) { wk = worth2; }
+
+        // The largest leg. A leg's notional is what its row added to either
+        // side's notional, the greater of the two. `wl` is the largest of them.
+        int wl = 0;
+        int xa = 0;
+        int xb = 0;
+        for (i, 0, 6, 6) {
+            if (i < n) {
+                int ya = int(byte[8](rows.slice(112 * i + 16, 112 * i + 24)));
+                int yb = int(byte[8](rows.slice(112 * i + 24, 112 * i + 32)));
+                if (ya - xa > wl) { wl = ya - xa; }
+                if (yb - xb > wl) { wl = yb - xb; }
+                xa = ya;
+                xb = yb;
+            }
+        }
+
+        // The margins. The pot is the two margins, and the position holds it.
+        // A's gain at the prices stated has moved to A's margin.
+        int pot = int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84)));
+        if (held < pot) { ok = 0; }
+        int am = int(byte[8](mv.slice(67, 75))) + int(byte[8](row.slice(8, 16)));
+        // `owed` is what the pot cannot pay A, the entries standing at the
+        // prices stated. Nobody pays it.
+        int owed = 0;
+        if (am > pot) {
+            owed = am - pot;
+            am = pot;
+        }
+        // `lack` is what A's margin cannot pay B.
+        int lack = 0;
+        if (am < 0) {
+            lack = 0 - am;
+            am = 0;
+        }
+        int bm = pot - am;
+        int mine = am;
+
+        // What a side keeps whole is what the options it holds were counted at,
+        // less what of it the pot could not pay. A side is not below its
+        // maintenance for what it was not paid.
+        if (side == SIDE_A) {
+            extra = extra - owed;
+            extra2 = extra2 - lack;
+        } else {
+            mine = bm;
+            extra = extra - lack;
+            extra2 = extra2 - owed;
+        }
+        if (extra < 0) { extra = 0; }
+        if (extra2 < 0) { extra2 = 0; }
+
+        // The maintenance of the legs' notional. `lo` and `lo2` count it the
+        // tolerance less, because the prices are only near the committee's.
+        int rate = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) - int(byte[8](tb.slice(G_AT, G_AT + 8)));
+        if (rate < 0) { rate = 0; }
+        int lo = (worth / BPS) * rate + ((worth % BPS) * rate + BPS - 1) / BPS + extra;
+        int lo2 = (worth2 / BPS) * rate + ((worth2 % BPS) * rate + BPS - 1) / BPS + extra2;
+
+        // The stater. A close is the side's own key, and a liquidation is the
+        // other side's key.
+        byte[] key = mv.slice(1, 33);
+        byte[] other = mv.slice(34, 66);
+        if (side != SIDE_A) {
+            key = mv.slice(34, 66);
+            other = mv.slice(1, 33);
+        }
+        if (kind == 3) { key = other; }
+        if (key != byte[](stater)) { ok = 0; }
+
+        // The rule of the kind. A liquidation has a fee, and a close has none.
+        int fee = 0;
+        if (kind == 3) {
+            // A liquidation. The side is below its maintenance at any price
+            // within the tolerance. The fee is the liquidation rate of the
+            // notional that leaves, or all the side's margin where that is
+            // less. Where the side would stand at its maintenance less the
+            // tolerance had the largest leg alone left for its own fee, the fee
+            // is that one.
+            if (mine >= lo) { ok = 0; }
+            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+            fee = (wk / BPS) * liq + ((wk % BPS) * liq) / BPS;
+            if (fee > mine) { fee = mine; }
+            int f1 = (wl / BPS) * liq + ((wl % BPS) * liq) / BPS;
+            if (f1 > mine) { f1 = mine; }
+            int w1 = worth - wl;
+            if (w1 < 0) { w1 = 0; }
+            if (mine - f1 >= (w1 / BPS) * rate + ((w1 % BPS) * rate + BPS - 1) / BPS + extra) { fee = f1; }
+        } else {
+            // A close. The side stands at its maintenance counted the tolerance
+            // more, or the other side is below its own counted the tolerance
+            // less.
+            rate = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + int(byte[8](tb.slice(G_AT, G_AT + 8)));
+            if (mine < (worth / BPS) * rate + ((worth % BPS) * rate + BPS - 1) / BPS + extra) {
+                if (pot - mine >= lo2) { ok = 0; }
+            }
+        }
+
+        // The amount. The amount stated is the fee, and the fee is taken from
+        // the side's margin.
+        if (amount != fee) { ok = 0; }
+        if (side == SIDE_A) {
+            am = am - fee;
+        } else {
+            bm = bm - fee;
+        }
+
+        // Small amounts due. A side's due below PAY_MIN is added to the other
+        // side's. What is still below it is paid to no output.
+        if (am < PAY_MIN) {
+            bm = bm + am;
+            am = 0;
+        }
+        if (bm < PAY_MIN) {
+            am = am + bm;
+            bm = 0;
+        }
+
+        // The outputs. `outs` is exactly the payments of the end, in this
+        // order: A's due, B's due and the fee to the stater, each where it is
+        // PAY_MIN or more. The position ends. What it holds beyond them is
+        // whoever applies the statement's.
+        if (ok == 1) {
+            byte[] due2 = mv.slice(0, 0);
+            if (am >= PAY_MIN) {
+                due2 = due2 + byte[](0x01) + mv.slice(1, 33) + byte[](am as byte[8]);
+            }
+            if (bm >= PAY_MIN) {
+                due2 = due2 + byte[](0x01) + mv.slice(34, 66) + byte[](bm as byte[8]);
+            }
+            if (fee >= PAY_MIN) {
+                due2 = due2 + byte[](0x01) + byte[](stater) + byte[](fee as byte[8]);
+            }
+            if (blake2b(due2) != outs) { ok = 0; }
+        }
+
+        // The answer. The verdict stated is the one found above, and the
+        // dispute ends with it.
+        require(ok == verdict);
+        ends(j, rs, slotLen, verdict, c1, position, bond, stater, dkey, rkey);
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

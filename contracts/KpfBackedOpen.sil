@@ -1,0 +1,170 @@
+pragma silverscript ^0.1.0;
+
+// KpfBackedOpen opens a reserve-backed position through an anchor of the
+// registry. Its two parties open it, with its user's coins and no leg.
+//
+// Entries:
+//   open(who, ageb, slotLen, terms, moving, seed, committee, sa, sb)
+//       Both parties sign (sa, sb). The anchor goes on as it is, and the
+//       position stands under its id. A leg is opened later, by a statement
+//       with the reserve (KpfBackedOpenLeg).
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// State: a reserve-backed position, written under the id of an anchor. Nothing
+// is asked of the reserve the position names. A leg is counted there only if
+// the reserve's holder is the position's B.
+// Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a.
+contract KpfBackedOpen(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The least a ledger note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a reserve's output holds beside what it holds for its users. A
+    // reserve that paid everything out is still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    // The anchor takes the position. An anchor is an object whose state is the
+    // hash of the number 7. It goes on as it is, and one object more stands
+    // under its id. That object holds at least v.
+    function enters(int j, byte[] rs, int slotLen, byte[32] h, int v) {
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(7)));
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 2);
+        int o0 = OpCovOutputIdx(id, 0);
+        int o1 = OpCovOutputIdx(id, 1);
+        require(tx.outputs[o0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen))));
+        require(v > 0);
+        require(tx.outputs[o0].value >= v);
+        require(tx.outputs[o1].scriptPubKey == tx.inputs[j].scriptPubKey);
+        require(tx.outputs[o1].value >= tx.inputs[j].value);
+    }
+
+    entry open(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[171] moving, byte[32] seed, byte[32] committee, sig sa, sig sb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The anchor. Its object is the input j. `enters` holds it to be an
+        // anchor.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+
+        // Who signs. The user (A) and the clearing party (B) both sign.
+        signedBy(sa, mv.slice(1, 33));
+        signedBy(sb, mv.slice(34, 66));
+
+        // The reserve. The position's sid is a push of 32 bytes. The reserve it
+        // names is one whose terms and periods the position has. The reserve's
+        // id is the hash of its opening (seed), its committee, and the ten
+        // terms, max delay, dispute period and bond rate of every position
+        // under it. A position with a dispute period of its own would settle
+        // what nobody had the time to dispute. A position with terms of its own
+        // would be answered within them.
+        require(mv.slice(138, 139) == byte[](0x20));
+        require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + byte[](committee) + byte[](terms) + mv.slice(93, 120))));
+
+        // The coins. The user's margin is not below zero and at most
+        // MARGIN_MAX.
+        int am = int(byte[8](mv.slice(67, 75)));
+        int bm = int(byte[8](mv.slice(76, 84)));
+        require(am >= 0);
+        require(am <= MARGIN_MAX);
+
+        // Nothing owed. A reserve-backed position has nothing of a second
+        // party's, so B's margin is the bytes of zero
+        // (docs/ARCHITECTURE-CLEARING.md, 14.2).
+        require(mv.slice(76, 84) == byte[](0 as byte[8]));
+
+        // No wait. The time before which nothing is done on the position at
+        // will is zero. A position has its lease in these bytes.
+        require(mv.slice(85, 93) == byte[](0 as byte[8]));
+
+        // Counter margins at zero. Where a position has its counter margins, a
+        // reserve-backed position counts its legs and keeps the time before
+        // which its user states nothing again. Both are zero at its opening. A
+        // count below zero would let the position take legs without end.
+        require(mv.slice(121, 129) == byte[](0 as byte[8]));
+        require(mv.slice(130, 138) == byte[](0 as byte[8]));
+
+        // The position. It is written with no leg, so its chain of legs is 32
+        // zero bytes. The output holds the user's coins, and they are more than
+        // zero.
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + byte[](0x20) + z32)) + mv), am + bm);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

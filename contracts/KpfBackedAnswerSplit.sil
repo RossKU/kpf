@@ -1,0 +1,315 @@
+pragma silverscript ^0.1.0;
+
+// KpfBackedAnswerSplit answers the point 0 of a split, one reserve-backed
+// position made two. The user states (kind 12 of KpfStmtState) that the leg
+// `skip` leaves the position for a position of its own, with `amount` of the
+// coins, at prices stated one a leg.
+//
+// Entries:
+//   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
+//          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
+//          verdict)
+//       Anyone answers, and nobody signs. The statement says the amount, the
+//       leg, the chain of that leg alone, and the trace, a row a leg. The rows
+//       and the prices are answered as a leaving's are (KpfBackedAnswerRow,
+//       KpfStmtAnswerPrice). `outs` is the hash of the two positions it writes.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// The end is right where each of the two positions stands by itself, every leg
+// counted as badly as it can be.
+//   The one that stays: its coins less the amount, less a ledger note's least,
+//   are at least the maintenance and the tolerance of WS, and LS.
+//   The new one: the amount, less a note's least, is at least the maintenance
+//   and the tolerance of the leg's notional, and what it lost.
+// Applied, it writes two positions under the one id. The one that stays has the
+// legs without the leg, the coins less the amount, a leg fewer counted and the
+// time a statement of the user's writes. The new one has the leg at its entry,
+// the amount, one leg counted, and the same keys, terms, periods, reserve and
+// times. No note is written. The reserve's ledger is as they were, and the
+// reserve is not shown.
+//
+// Reads: a statement of a reserve-backed position, disputed at the point 0.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 16.2.
+contract KpfBackedAnswerSplit(int init_version) {
+    int version = init_version;
+
+    int constant SIDE_A = 1;
+    int constant SIDE_B = 2;
+    // One whole, for a rate in basis points.
+    int constant BPS = 10000;
+    // Where the terms hold the maintenance rate.
+    int constant MMR_AT = 10;
+    // Where the terms hold the tolerance.
+    int constant G_AT = 19;
+    // Where the terms hold the liquidation fee's rate.
+    int constant LIQFEE_AT = 28;
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    // What starts the state of a statement.
+    int constant CHANGE_TAG = 10;
+    // What starts the state of a statement that is disputed.
+    int constant POINT_TAG = 11;
+    int constant NOTE_TAG = 12;
+    // The least a ledger note holds.
+    int constant NOTE_MIN = 20000000;
+    // The max delay of a statement that stands again after a point of it was
+    // answered right. It was held to its time when it was disputed, and it is
+    // not held to it again.
+    int constant LATE_AGAIN = 499999999999;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The outputs of an answer. The verdict is 1 where the point is right and 0
+    // where it is wrong. Right. The statement stands again, and the disputer's
+    // bond is lost. A quarter goes to the stater, as the last output, and a
+    // quarter to whoever answered, as the one before. Half stays in this
+    // script's copy, so a stater that answers the dispute of its own other key
+    // loses half a bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1). Wrong.
+    // The position is as it was before the statement. The disputer's bond goes
+    // back, as the output before the last. Half of the stater's goes to whoever
+    // answered, as the last. The other half stays in the copy.
+    // Rationale: docs/spec/scripts/KpfBackedAnswerRow.md.
+    function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] stater, byte[32] dkey, byte[32] rkey) {
+        require(verdict == 0 || verdict == 1);
+        require(bond > 0);
+        int v = tx.inputs[j].value;
+        require(v >= bond + bond);
+        int half = bond / 2;
+        int kept = bond - half;
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        int m = tx.outputs.length - 1 - 4 * j;
+        if (verdict == 1) {
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= v - bond);
+            require(m >= tx.inputs.length);
+            // Two outputs of less than 0.1 KAS fit in no transaction. Where a
+            // quarter of the bond is less than that, the stater has half, in
+            // one output, and nobody is paid for the answer
+            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            if (bond / 4 >= 10000000) {
+                require(m - 1 >= tx.inputs.length);
+                half = bond / 4;
+                kept = bond - half - half;
+                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+                require(tx.outputs[m - 1].value >= half);
+            }
+            rkey = stater;
+        } else {
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= v - bond - bond);
+            require(m - 1 >= tx.inputs.length);
+            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
+            require(tx.outputs[m - 1].value >= bond);
+        }
+        if (half > 0) {
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+            require(tx.outputs[m].value >= half);
+        }
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + kept);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[171] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+        // The position. Its position is the hash of its terms, its root, which
+        // is the chain of its legs, and its moving part.
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[32] position = blake2b(p33(blake2b(tb + p33(root))) + mv);
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        int j = int(byte[8](who.slice(0, 8)));
+        byte[] rs = slotOf(j, slotLen);
+
+        // The statement's layout. It says the amount, the leg that leaves and
+        // the chain of that leg alone, then its head, then its rows.
+        require(said.length >= 80);
+        int amount = int(byte[8](said.slice(0, 8)));
+        int skip = int(byte[8](said.slice(8, 16)));
+        byte[] rows = said.slice(80, said.length);
+
+        // The statement's state. It is a split, kind 12. `c0` is its state as
+        // it stands, and `c1` is its state where it stands again.
+        byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(12) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
+        byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
+        // A statement that stands again keeps its max delay, beside the mark
+        // that it does. The last time to dispute it is counted from its time by
+        // it.
+        int again = maxDelay;
+        if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
+        byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The dispute. The object holds the statement as it stands, disputed at
+        // `point`.
+        require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The point. The one answered is the one disputed. Any other is
+        // answered only with the verdict that it is wrong.
+        require(at == point || verdict == 0);
+
+        // The rows. The trace is whole rows of 256 bytes.
+        int n = rows.length / 256;
+        require(rows.length == 256 * n);
+
+        // The end. The point answered is 0, the end of the statement.
+        require(at == 0);
+
+        // One object. The three places name the same input.
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        int ok = 1;
+
+        // The last row. A split is of a position of two legs or more, because
+        // the last leg of a position does not leave it for another. Its sums
+        // are W, WS, LS and GL.
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        byte[] row = z32 + z32 + z32 + z32 + z32 + z32 + z32 + z32;
+        if (n >= 2) {
+            row = rows.slice(256 * (n - 1), 256 * n);
+        } else {
+            ok = 0;
+        }
+
+        // The row's chain and sums. Its chain is the position's legs'. W, WS
+        // and LS are not below nothing, and WS is no more than W.
+        int w = int(byte[8](row.slice(16, 24)));
+        int ws = int(byte[8](row.slice(24, 32)));
+        int ls = int(byte[8](row.slice(32, 40)));
+        int gl = int(byte[8](row.slice(40, 48)));
+        if (byte[32](row.slice(192, 224)) != root) { ok = 0; }
+        if (w < 0) { ok = 0; }
+        if (ws < 0) { ok = 0; }
+        if (ws > w) { ok = 0; }
+        if (ls < 0) { ok = 0; }
+
+        // The tokens. What the token legs that stay count, as coins, is not
+        // below nothing (docs/ARCHITECTURE-CLEARING.md, 16.12).
+        int tk = int(byte[8](row.slice(48, 56)));
+        if (tk < 0) { ok = 0; }
+
+        // The coins. They are the user's coins. A position that owes does not
+        // split, because its second margin is not zero.
+        int coins = int(byte[8](mv.slice(67, 75)));
+        if (int(byte[8](mv.slice(76, 84))) != 0) { ok = 0; }
+
+        // The terms. The tolerance is `g`, and `up` is the maintenance rate and
+        // the tolerance.
+        int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
+        int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
+
+        // The head of the statement (docs/ARCHITECTURE-CLEARING.md, 17.8h). The
+        // rate, the tolerance and T that its rows computed with are the terms'
+        // and the position's, or the end is wrong.
+        if (int(byte[8](said.slice(48, 56))) != up) { ok = 0; }
+        if (int(byte[8](said.slice(56, 64))) != g) { ok = 0; }
+        if (int(byte[8](said.slice(64, 72))) != 2 * (int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))))) { ok = 0; }
+
+        // What is asked. It is R of the groups that are closed, and of the last
+        // what the larger of its two sums lost.
+        int rst = int(byte[8](row.slice(128, 136)));
+        if (0 - int(byte[8](row.slice(112, 120))) > 0 - int(byte[8](row.slice(120, 128)))) {
+            if (int(byte[8](row.slice(112, 120))) < 0) { rst = rst - int(byte[8](row.slice(112, 120))); }
+        } else {
+            if (int(byte[8](row.slice(120, 128))) < 0) { rst = rst - int(byte[8](row.slice(120, 128))); }
+        }
+
+        // The times. Where a position has its counter margins, the position has
+        // the legs counted and the time before which the user states nothing
+        // again. A statement of the user's writes its own time and twice the
+        // longest a statement lives, the max delay and two dispute periods.
+        int count = int(byte[8](mv.slice(121, 129)));
+        int quiet = int(byte[8](mv.slice(130, 138)));
+        int when = t0 + 2 * (int(byte[8](mv.slice(94, 102))) + 2 * int(byte[8](mv.slice(103, 111))));
+
+        // The statement. It is the user's, at or after the position's time. It
+        // names one leg of the trace, with coins of the position's.
+        if (byte[](stater) != mv.slice(1, 33)) { ok = 0; }
+        if (t0 < quiet) { ok = 0; }
+        if (skip < 1) { ok = 0; }
+        if (skip > n) { ok = 0; }
+        if (amount <= 0) { ok = 0; }
+        if (amount > coins) { ok = 0; }
+        if (ok == 1) {
+            int wl = w - ws;
+
+            // The position that stays. Its coins less the amount, less a ledger
+            // note's least, are not below nothing. With what its token legs
+            // count, they are at least R of what stays, its premiums and LS.
+            // What a token leg counts leaves no coin that is not there.
+            if (coins - amount - NOTE_MIN < 0) { ok = 0; }
+            if (coins - amount - NOTE_MIN + tk < rst + int(byte[8](row.slice(152, 160))) + ls) { ok = 0; }
+
+            // Tokens stand for no premium. The coins hold the premiums.
+            if (coins - amount - NOTE_MIN < int(byte[8](row.slice(152, 160)))) { ok = 0; }
+
+            // The new one. The amount, less a ledger note's least, is at least
+            // what the leg that moves can lose alone at either end of a move of
+            // the rate, its premium, and what it lost
+            // (docs/ARCHITECTURE-CLEARING.md, 17.4, 17.8i). An option moves
+            // with its premium.
+            int lost = 0;
+            if (gl < 0) { lost = 0 - gl; }
+            if (amount - NOTE_MIN < int(byte[8](row.slice(136, 144))) + int(byte[8](row.slice(144, 152))) - int(byte[8](row.slice(152, 160))) + lost) { ok = 0; }
+        }
+
+        // What is written. The one that stays is the position without the leg,
+        // with the coins less the amount, a leg fewer counted and the time a
+        // statement of the user's writes. The new one is the leg at its entry,
+        // with the amount and one leg counted. Both have the same keys, terms,
+        // periods, reserve and other times. `outs` is the hash of the two.
+        if (ok == 1) {
+            byte[] due = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(224, 256))) + mv.slice(0, 67) + byte[]((coins - amount) as byte[8]) + mv.slice(75, 121) + byte[]((count - 1) as byte[8]) + mv.slice(129, 130) + byte[](when as byte[8]) + mv.slice(138, 171))) + byte[]((held - amount) as byte[8]);
+            due = due + byte[](0x02) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + said.slice(16, 48))) + mv.slice(0, 67) + byte[](amount as byte[8]) + mv.slice(75, 121) + byte[](1 as byte[8]) + mv.slice(129, 130) + byte[](when as byte[8]) + mv.slice(138, 171))) + byte[](amount as byte[8]);
+            if (blake2b(due) != outs) { ok = 0; }
+        }
+        require(ok == verdict);
+        ends(j, rs, slotLen, verdict, c1, position, bond, stater, dkey, rkey);
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

@@ -455,7 +455,7 @@ fn hours(x: Option<f64>) -> String {
 
 // ================= 5. A bilateral position =================
 
-/// The bond of a statement on a bilateral position (`KpfTChange2`; T29-7, T29-12): twice the greater of the lesser
+/// The bond of a statement on a bilateral position (`KpfBiState`; T29-7, T29-12): twice the greater of the lesser
 /// margin and the counter margin asked of the stater, at the template's rate.
 fn two_bond(mine: f64, theirs: f64, counter_margin: f64, rate: f64) -> f64 {
     (2.0 * mine.min(theirs).max(counter_margin) * rate).max(BOND_MIN)

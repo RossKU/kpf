@@ -608,3 +608,281 @@ hold over sections 2 and 8 where those differ; the rest of this page stands as w
    not a party. The founder's summary: "with the reserve or without, with a fee or without, are the only switches
    in code; active and passive are ways of running, not things in code; so the parties are three: participants,
    Executors, the committee."
+
+## 10. Batch 2: the scripts' names and entries, as done
+
+Done with the next library (section 5.3). Every current script has its final name, file and contract, by the pattern `Kpf<Scope><Verb>[Qualifier]`, with one change from 5.3: the scope of the reserve-backed position is `Backed` (not `Cl`: "cleared" is not used, section 9, 3; the Rust module is `backed.rs`). The scopes: `Bi` (bilateral position), `Backed` (reserve-backed position), `Res` (reserve), `Order`, `Offer`, `Bid`, `Stmt` (statements of any form, and the position of 138 bytes that no reserve backs), `Price`, `Lib`, `Fee`. Qualifiers are words: `Part`, `Called`, `Option` (a leg or row with an expiry: the old `D`), `OneLeg`, `Many` (two to six legs: the old `All`), `Empty`, `Both`, `Token`, `Offered`. A name is judged by whether a newcomer who knows the glossary would guess what the script does. The committee's four scripts (`KpfCommittee`, `KpfEpochTable`, `KpfExit`, `KpfCharge`) keep their names, and so does everything under `contracts/legacy/` and behind the feature `legacy` (the thin position family's 26 among them: `KpfTAdd`, `KpfTSettle`, ...).
+
+An answerer of a statement is named by the point it answers where one script answers that point for every kind (`AnswerRow`, `AnswerPrice`), and by the statement's kind where point 0 has a script a kind (`AnswerWithdraw`, `AnswerClose`, `AnswerSplit`, ...). A script that ends a statement as not within the rule, its stater's bond lost, voids it (`Void`), as `KpfTKind`'s `wrong` became `void` in 5.3.
+
+### 10.1 The scripts, old and new
+
+**The objects' scripts** (3)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfSlot` | `KpfObject` |  | The one script of every object (an object is any state output) |
+| `KpfNote` | `KpfPriceNote` |  | A price note: a signed price written once, cited by anyone |
+| `KpfFeePool` | `KpfFeePool` |  | Where a library's oracle fees gather (kept: already scope and noun) |
+
+**Price notes, fees and the library (`Price`, `Fee`, `Lib`)** (6)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfTNote` | `KpfPriceWrite` | `note` → `write` | Writes a price note from the committee's epoch table |
+| `KpfTDay` | `KpfPriceWriteExpiry` |  | Writes the price note of an option's expiry, which stays |
+| `KpfTCite` | `KpfPriceCite` |  | Holds that a chain block accepted a price note |
+| `KpfTSweep` | `KpfFeeSweep` |  | Moves what a script copy gathered to the fee pool |
+| `KpfTPay` | `KpfFeePay` |  | Pays the fee pool to the committee's members by weight |
+| `KpfTCopy` | `KpfLibCopy` |  | Writes more script copies of the library |
+
+**Statements, and the position of 138 bytes that no reserve backs (`Stmt`)** (11)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfTChange` | `KpfStmtState` |  | States a change of a position or a reserve, with a bond |
+| `KpfTChangeSettle` | `KpfStmtApply` | `settle` → `apply` | Applies a statement nobody disputed within the dispute period |
+| `KpfTChangeDispute` | `KpfStmtDispute` |  | Disputes a statement whole, and lets an unanswered dispute lapse |
+| `KpfTChangeLate` | `KpfStmtVoid` | `late` → `void` | Voids a statement that landed outside its time |
+| `KpfTPoint` | `KpfStmtDisputePoint` |  | Disputes one point of a statement; lapses or dismisses it |
+| `KpfTKind` | `KpfStmtVoidWrongKind` | `wrong` → `void` | Voids a withdrawal of kind 1 stated on a position it is not of |
+| `KpfTTake` | `KpfStmtAnswerWithdrawTwoLegs` |  | Answers a withdrawal (kind 1) on a position of two legs, by the committee's prices |
+| `KpfTStepRow` | `KpfStmtAnswerRow` |  | Answers a point 2i - 1: row i of a statement's trace |
+| `KpfTStepPrice` | `KpfStmtAnswerPrice` |  | Answers a point 2i: the price of row i, by a citation |
+| `KpfTStepEnd` | `KpfStmtAnswerWithdraw` |  | Answers point 0 of a withdrawal (kind 2) on a position of 138 bytes |
+| `KpfTStepLiq` | `KpfStmtAnswerClose` |  | Answers point 0 of a partial liquidation (kind 3) or a leg's close (kind 4) |
+
+**The reserve (`Res`)** (28)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfTShardOpen` | `KpfResOpen` |  | Opens a reserve through an anchor of the registry |
+| `KpfTShardEnd` | `KpfResAnswerWithdraw` |  | Answers point 0 of a reserve's withdrawal (kind 5) |
+| `KpfTCallEnd` | `KpfResAnswerCall` |  | Answers point 0 of a call (kind 11) |
+| `KpfTShardRow` | `KpfResAnswerRow` |  | Answers a point 1 to 4 of a withdrawal's or a call's trace: a row of the ledger |
+| `KpfTShardPrice` | `KpfResAnswerPrice` |  | Answers a point 5 to 100 of such a trace: a price, by a citation |
+| `KpfTShardRowD` | `KpfResAnswerRowOption` |  | Answers the point of an option row (a dated row) of such a trace |
+| `KpfTCStep` | `KpfResCallClose` | `step` → `close` | Call close: closes one reserve-backed position of a called reserve |
+| `KpfTCStep1` | `KpfResCallCloseOneLeg` | `step` → `close` | The call close of a position of one leg |
+| `KpfTCallPay` | `KpfResCallPay` | `claim` → `pay`, `off` → `end` | Pays what a called reserve owes, and ends its call |
+| `KpfTCallEnter` | `KpfResCallVoidOpenLeg` | `end` → `void` | Voids the opening of a leg that landed at or after a call's time |
+| `KpfTDrawNote` | `KpfResVoidWithdrawByNote` | `end` → `void` | Voids a reserve's withdrawal by a ledger note that landed before it |
+| `KpfTDrawEntry` | `KpfResVoidWithdrawByOpenLeg` | `end` → `void` | Voids a reserve's withdrawal by an opening of a leg that ended and is not undone |
+| `KpfTRest` | `KpfResPayIou` | `rest` → `pay` | Pays an IOU as far as the reserve holds |
+| `KpfTLeft` | `KpfResApplyLeft` |  | Applies the ledger note that one leg left a position |
+| `KpfTLeftC` | `KpfResApplyLeftCalled` |  | The same, to a called reserve |
+| `KpfTLeftD` | `KpfResApplyLeftOption` |  | The same, of one option leg |
+| `KpfTLeftDC` | `KpfResApplyLeftOptionCalled` |  | The same, of one option leg, to a called reserve |
+| `KpfTLeftAll` | `KpfResApplyLeftMany` |  | Applies the ledger note that two to six legs left a position |
+| `KpfTLeftAllC` | `KpfResApplyLeftManyCalled` |  | The same, to a called reserve |
+| `KpfTLeftAllD` | `KpfResApplyLeftManyOption` |  | The same, some of them option legs |
+| `KpfTLeftAllDC` | `KpfResApplyLeftManyOptionCalled` |  | The same, some of them option legs, to a called reserve |
+| `KpfTLeftVoid` | `KpfResVoidLeft` |  | Spends a ledger note of legs that no script applies |
+| `KpfTLeftVoidD` | `KpfResVoidLeftOption` |  | The same, of an option leg |
+| `KpfTMarkNote` | `KpfResApplyMark` |  | Applies the ledger note that a leg was marked |
+| `KpfTMarkNoteC` | `KpfResApplyMarkCalled` |  | The same, to a called reserve |
+| `KpfTRowIn` | `KpfResPutRowOption` |  | Puts an option row (a dated row) into the reserve's ledger |
+| `KpfTRowOut` | `KpfResRemoveRowOption` |  | Removes an option row, or an expiry's leaf, from the ledger |
+| `KpfTDayIn` | `KpfResWriteExpiry` | `none` → `fallback` | Writes the price of an expiry into the reserve's ledger, once |
+
+**The reserve-backed position (`Backed`)** (19)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfTOpenC` | `KpfBackedOpen` |  | Opens a reserve-backed position through an anchor, with no leg |
+| `KpfTAddC` | `KpfBackedDeposit` | `add` → `deposit` | Deposits to a reserve-backed position's margin, or to a reserve |
+| `KpfTAddSpot` | `KpfBackedDepositToken` | `add` → `deposit` | Deposits tokens as margin: a token leg |
+| `KpfTPass` | `KpfBackedHandOver` | `pass` → `handOver` | Hands the user's side over to another key |
+| `KpfTJoinC` | `KpfBackedMerge` | `join` → `merge` | Merges two positions of one user under one reserve |
+| `KpfTAcctEnd` | `KpfBackedCloseEmpty` | `end` → `close` | Closes a position that has no leg |
+| `KpfTEnterS` | `KpfBackedOpenLeg` |  | States the opening of a futures leg (kind 10) |
+| `KpfTEnterSD` | `KpfBackedOpenLegOption` |  | States the opening of an option leg |
+| `KpfTEnterOff` | `KpfBackedCancelLeg` | `off` → `cancel` | Undoes the opening of a leg that ended |
+| `KpfTCEnter` | `KpfBackedAnswerOpenLeg` |  | Answers point 0 of the opening of a leg |
+| `KpfTCEnd` | `KpfBackedAnswerWithdrawClose` |  | Answers point 0 of a withdrawal, a close or a liquidation (kinds 7 to 9) |
+| `KpfTCRow` | `KpfBackedAnswerRow` |  | Answers a point 2i - 1 of such a statement: a row |
+| `KpfTCSplit` | `KpfBackedAnswerSplit` |  | Answers point 0 of a split (kind 12) |
+| `KpfTCMark` | `KpfBackedAnswerMark` |  | Answers point 0 of a mark (kind 13) |
+| `KpfTCTok` | `KpfBackedAnswerTokenOut` |  | Answers point 0 of a token leg's leaving or sale (kinds 14, 15); lapses a sale |
+| `KpfTOwed` | `KpfBackedPayOwed` |  | Pays what a position owes its reserve, and applies the payment |
+| `KpfTLegMerge` | `KpfBackedNet` | `merge` → `net` | Nets two futures legs of one market into one |
+| `KpfTVaultPay` | `KpfBackedPayVaultNote` |  | Pays a vault note: the vault's tokens to the note's key |
+| `KpfTDayLeg` | `KpfBackedExpireLeg` | `end` → `expire` | Expires an option leg at its expiry's price |
+
+**Offers and bids (`Offer`, `Bid`)** (11)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfTOffer` | `KpfOfferPlace` | `offer` → `place` | Offers the user's side of a position for a price |
+| `KpfTOfferTake` | `KpfOfferTake` |  | Takes a position that stands offered |
+| `KpfTOfferPart` | `KpfOfferTakePart` | `part` → `take` | Takes whole units of an offered position of one futures leg |
+| `KpfTOfferOff` | `KpfOfferCancel` | `off` → `cancel` | Cancels an offer |
+| `KpfTBidOpen` | `KpfBidPlace` | `open` → `place` | Places a bid: coins that wait to take a side at a price |
+| `KpfTBidFill` | `KpfBidHit` | `fill` → `hit` | Hits a bid with a whole position of one futures leg |
+| `KpfTBidPart` | `KpfBidHitPart` | `part` → `hit` | Hits a bid with part of such a position |
+| `KpfTBidOff` | `KpfBidCancel` | `off` → `cancel` | Cancels a bid |
+| `KpfTHit` | `KpfBidHitOffered` |  | Hits a bid with an offered position, as its user signs |
+| `KpfTMeet` | `KpfBidMatch` | `meet` → `match` | Matches a bid and an offer: nobody signs |
+| `KpfTMeetPart` | `KpfBidMatchPart` | `part` → `match` | Matches what a bid still takes with part of an offered position |
+
+**The bilateral position and its orders (`Order`, `Bi`; the feature `bilateral`)** (12)
+
+| Old | New | Entries renamed | What it does |
+|---|---|---|---|
+| `KpfTPlace2` | `KpfOrderPlace` |  | Places an order for a bilateral position |
+| `KpfTMatch2` | `KpfOrderMatch` |  | Matches two crossing orders into a bilateral position |
+| `KpfTOff2` | `KpfOrderCancel` | `off` → `cancel`, `end` → `refund` | Cancels an order (its owner), or refunds it after its expiry (anyone) |
+| `KpfTAdd2` | `KpfBiDeposit` | `add` → `deposit` | Deposits to either side's margin |
+| `KpfTBoth2` | `KpfBiCloseBoth` | `both` → `close` | Close by both: both sides sign |
+| `KpfTChange2` | `KpfBiState` |  | States a withdrawal, a liquidation or a close, with a bond |
+| `KpfTStepEnd2` | `KpfBiAnswerWithdraw` |  | Answers point 0 of a withdrawal (kind 2) |
+| `KpfTStepLiq2` | `KpfBiAnswerClose` |  | Answers point 0 of a liquidation (kind 3) or a close (kind 4) |
+| `KpfTStepPrice2` | `KpfBiAnswerPrice` |  | Answers a point 2i: a row's price, by a citation |
+| `KpfTPass2` | `KpfBiHandOver` | `pass` → `handOver` | Hands a side over to a newcomer |
+| `KpfTGather2` | `KpfBiMerge` | `gather` → `merge` | Merges two bilateral positions of the same two keys |
+| `KpfTNet2` | `KpfBiNet` |  | Nets two legs of one market |
+
+90 scripts: 78 of the default build (75 operations and 3 objects' scripts) and 12 of the feature `bilateral`; 89 renamed (`KpfFeePool` stays). 36 entries renamed in 34 scripts.
+
+### 10.2 The entries
+
+5.3's table, and where the vocabulary asked for more (the entries that stay: `release`, `answer`, `state`, `dispute`, `lapse`, `dismiss`, `go`, `apply`, `void`, `cite`, `write`, `copy`, `more`, `sweep`, `pay`, `put`, `out`, `price`, `open`, `take`, `hit`, `match`, `place`, `net`, `reclaim`):
+
+| Old | New | Scripts | Why |
+|---|---|---|---|
+| `note` | `write` | `KpfPriceWrite` | a note is always qualified; the act is the command's (`price write`) |
+| `settle` | `apply` | `KpfStmtApply` | 5.3 |
+| `late` | `void` | `KpfStmtVoid` | 5.3 |
+| `wrong` | `void` | `KpfStmtVoidWrongKind` | 5.3 |
+| `step` | `close` | `KpfResCallClose`, `KpfResCallCloseOneLeg` | 5.3 (call close) |
+| `claim` | `pay` | `KpfResCallPay` | 5.3 |
+| `off` | `end` | `KpfResCallPay` | "off" is retired; the call ends (2.5: "until the call is paid or the call ends"), `reserve call-end` |
+| `end` | `void` | `KpfResCallVoidOpenLeg`, `KpfResVoidWithdrawByNote`, `KpfResVoidWithdrawByOpenLeg` | it voids a statement (a stater's bond lost), as `wrong` does |
+| `rest` | `pay` | `KpfResPayIou` | it pays an IOU ("note of the rest" is retired) |
+| `none` | `fallback` | `KpfResWriteExpiry` | 5.3 |
+| `add` | `deposit` | `KpfBackedDeposit`, `KpfBackedDepositToken`, `KpfBiDeposit` | deposit replaces add (2.3) |
+| `pass` | `handOver` | `KpfBackedHandOver`, `KpfBiHandOver` | 5.3 |
+| `join` | `merge` | `KpfBackedMerge` | 5.3 |
+| `end` | `close` | `KpfBackedCloseEmpty` | the act is a close (`position close`); "end" as a verb is retired |
+| `off` | `cancel` | `KpfBackedCancelLeg`, `KpfOfferCancel`, `KpfBidCancel`, `KpfOrderCancel` | 5.3 |
+| `merge` | `net` | `KpfBackedNet` | 5.3 |
+| `end` | `expire` | `KpfBackedExpireLeg` | the act is `leg expire` |
+| `offer` | `place` | `KpfOfferPlace` | the act is `offer place` (2.2) |
+| `part` | `take` | `KpfOfferTakePart` | "part" is retired (partial fill); the act is a take, the script says Part |
+| `open` | `place` | `KpfBidPlace` | place replaces `bid-open` (2.2) |
+| `fill` | `hit` | `KpfBidHit` | 5.3 |
+| `part` | `hit` | `KpfBidHitPart` | the same: a hit, the script says Part |
+| `meet` | `match` | `KpfBidMatch` | 5.3 |
+| `part` | `match` | `KpfBidMatchPart` | the same: a match, the script says Part |
+| `end` | `refund` | `KpfOrderCancel` | 5.3 |
+| `both` | `close` | `KpfBiCloseBoth` | the act is close by both (2.3); the script says Both |
+| `gather` | `merge` | `KpfBiMerge` | 5.3 |
+
+An entry's name is in its dispatch tag (5.1), so these scripts' bytes change by their tags; no size changes (10.6).
+
+### 10.3 The scripts' parameters
+
+A parameter's name is in no byte (5.1); these were renamed where a retired word named a field of a state, so that a script's field, its Rust field and its flag are one word. The header of each script lists them so.
+
+| Old | New | Scripts |
+|---|---|---|
+| `claimer` | `stater` | 34 scripts of statements |
+| `window` | `disputePeriod` | 33 scripts of statements |
+| `late` | `maxDelay` | 33 scripts of statements |
+| `way` | `direction` | `KpfBidPlace`, `KpfOrderPlace`, `KpfOrderCancel` |
+| `limit` | `price` | `KpfOrderPlace`, `KpfOrderCancel` |
+| `ask` | `counterMargin` | `KpfOrderPlace`, `KpfOrderCancel` |
+| `keep` | `marginCap` | `KpfOrderPlace`, `KpfOrderCancel` |
+| `least` | `minFill` | `KpfOrderPlace`, `KpfOrderCancel` |
+| `endAt` | `expiry` | `KpfOrderPlace`, `KpfOrderCancel` |
+
+Kept: `slotLen` and the function `slotOf` (an object's script length; a function's name is not a parameter, and the two are renamed together or not at all), `who`, `ageb`, the per-side abbreviations of `KpfOrderMatch` (`la`, `lkeep`, `ln`, `le`, ...), and `floor`, `cmax`, `fmax`, `upto` of a bid.
+
+### 10.4 The files' kinds and keys
+
+An object file says its kind, and the tool finds files by it. No old kind or key is read: objects on the earlier libraries are worthless, and every library is made anew after this batch.
+
+| Old kind or label | New |
+|---|---|
+| covered account | reserve-backed position |
+| account | position |
+| shard | reserve |
+| note that legs left | ledger note that legs left |
+| note of the rest | IOU |
+| note that a leg was marked | ledger note that a leg was marked |
+| ticket of a token leg | vault note of a token leg |
+| note of a payment of what an account owed | ledger note of a payment of what a position owed |
+| marked account | marked position |
+| note that a leg did not enter | ledger note that a leg did not open |
+| steps note | ledger note of a call close |
+| stated draw | stated withdrawal |
+| disputed draw | disputed withdrawal |
+| order of two | bilateral order |
+| account of two | bilateral position |
+| anchor of two | bilateral anchor |
+| statement of two | bilateral statement |
+| disputed statement of two | disputed bilateral statement |
+| stated change | statement |
+| stated entry | stated leg opening |
+| day's note | expiry's price note |
+
+The labels of a transaction's inputs and outputs (shown by `--dry-run`) took the same words ("account" is "position", "shard" is "reserve"). Kept: "claim" (what a called reserve owes a key: the ordinary sense), the kinds of the thin position family's objects (`thin.rs`, legacy), and the committee's and the earlier families'.
+
+| Old key | New key | What it holds |
+|---|---|---|
+| `two` | `bilateral` | a bilateral object's state; the form is read from it (`kpf show`, the verbs of both forms) |
+| `clearing` | `backed` | the state of an object of the reserve-backed family (a position, a reserve, a note, an offer, a bid, a statement) |
+| `books` | `ledger` | the leaves of a reserve's tree of option rows |
+
+### 10.5 The state fields (Rust)
+
+Renamed at their definitions and at every use the compiler found, in both builds:
+
+| Struct | Old | New |
+|---|---|---|
+| `BilateralOrder` (`bilateral.rs`) | `way`, `limit`, `ask`, `keep`, `least`, `end` | `direction`, `price`, `counter_margin`, `margin_cap`, `min_fill`, `expiry` |
+| `Bilateral` (`bilateral.rs`) | `at_will`, `a_time`, `b_time`, `dispute_daa` | `cooldown`, `a_cooldown`, `b_cooldown`, `dispute_period` |
+| `BilateralTerms` (`bilateral.rs`) | `dispute_daa` | `dispute_period` |
+| `Position` (`thin.rs`) | `dispute_daa`, `expiry`, `a_min_counter`, `b_min_counter` | `dispute_period`, `cooldown`, `a_counter_margin`, `b_counter_margin` |
+| `Reserve` (`reserve.rs`) | `dispute_daa`, `expiry` | `dispute_period`, `cooldown` |
+| `Statement` (`thin.rs`) | `window`, `late` | `dispute_period`, `max_delay` |
+| `Bid` (`backed.rs`) | `way` | `direction` |
+
+`Position.cooldown` and `Reserve.cooldown` were `expiry`: the time before which nothing at will happens (forms.md, 84..93), not an expiry. `past_end` (an order's check) is `past_expiry`. Kept: `XTerms.late_daa` (the terms are the frozen cross family's struct, `cross.rs`, shared with it) and the fields of the legacy structs (`ThinPosition`, `Template`, `Market`, `Cross`).
+
+### 10.6 The builders named after scripts
+
+104 functions of `thin_build.rs` and `bilateral_build.rs` take the new scripts' names or the vocabulary's words, for example: `step_end` → `answer_withdraw`, `step_row` → `answer_row`, `meet_as` → `bid_match_as`, `bid_fill` → `bid_hit`, `change_settle` → `stmt_apply`, `change_late` → `stmt_void`, `kind_wrong` → `void_wrong_kind`, `c_end` → `backed_answer_withdraw_close`, `c_enter_state` → `open_leg_state`, `enter_off` → `cancel_leg`, `claim_pay` → `call_pay_iou`, `call_off` → `end_call`, `call_end` → `answer_call`, `draw_note_left` → `void_withdraw_by_note_left`, `day_in` → `write_expiry`, `day_end` → `expire_leg`, `left_apply_dc` → `apply_left_option_called`, `vault_pay` → `backed_pay_vault_note`, `two_merge` → `bilateral_merge`, `bilateral_answer_end` → `bilateral_answer_withdraw`. The whole map is kept with the change, outside the repository, as batch 1's was. The builders of the frozen thin position family keep theirs.
+
+### 10.7 What the bytes show
+
+The renamed files and contracts alone changed no compiled byte: all 90 scripts compiled to the bytecode and the template hashes of `932d288` (the artifacts' JSON changes only by the contract's name). With the entries renamed, each old artifact (`git show 932d288`) was compared with the new one byte for byte: 34 scripts differ, in 144 bytes, every one of them inside a 4-byte dispatch tag of a renamed entry, at its place (36 tags, all four bytes of each). No script's size moved, so no pinned size changed. The parameters' and comments' changes moved nothing further. Every code line of every script is its line at `932d288` with only the contract's, the entries' and the listed parameters' names changed. The legacy and the committee's artifacts are as they were.
+
+At this point the default build passed 966 tests and the build with `bilateral` 1,118, none failed (966 and 1,118 at `932d288`); `kpf-artifacts check` passes in both; `python tools/check-sil-comments.py` finds no error.
+
+### 10.8 Chosen here, and left
+
+Chosen where 5.3 or the vocabulary did not decide:
+
+- `Backed` for the reserve-backed position's scope, as asked (5.3 said `Cl`).
+- `KpfPriceWrite` for `KpfTNote`, not 5.3's `KpfPriceNoteWrite`: the verb follows the scope, as in every other name, and the command is `price write`; its expiry's twin is `KpfPriceWriteExpiry` (`price write-expiry`).
+- `KpfSlot` is `KpfObject` ("slot" as a noun is retired, 2.9) and `KpfNote` is `KpfPriceNote` (a note is always qualified). `KpfFeePool` is already scope and noun, and stays.
+- The scripts of the position of 138 bytes that no reserve backs (`KpfTStepEnd`, `KpfTStepLiq`, `KpfTTake`, `KpfTKind`) and the answerers every form shares (`KpfTStepRow`, `KpfTStepPrice`) are `Stmt`: that position is neither form of 9, 3.
+- Statement-ending scripts whose stater loses its bond void it (`KpfStmtVoidWrongKind`, `KpfResVoidWithdrawByNote`, `KpfResVoidWithdrawByOpenLeg`), as 5.3 made `wrong` into `void`; `KpfResCallVoidOpenLeg` voids an opening that landed in a call.
+- `KpfTCEnd`, which answers point 0 of a withdrawal, a close and a liquidation, is `KpfBackedAnswerWithdrawClose` (the bilateral form has a script for each: `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`).
+- `KpfTAddC` deposits to a reserve-backed position or to a reserve (both 171 bytes) and is `KpfBackedDeposit`.
+- Qualifiers: `Many` for the old `All` (two to six legs), `Option` for `D`, `Called` for `C`, `OneLeg` for `1`, `Empty` for a position with no leg, `Both` for a close by both, `Token`, `Offered`.
+- Entries beyond 5.3 (10.2): `note` is `write`, `add` is `deposit`, `end` is `close`, `void` or `expire` by what it does, `KpfResCallPay`'s `off` is `end` (the call ends; `reserve call-end`), `rest` is `pay`, `offer` and `open` are `place`, `part` is `take`, `hit` or `match`, `both` is `close`.
+- Step 3's two new scripts (`DESIGN-STEP3-OFFERED.md`) are `KpfOfferPlaceBilateral` and `KpfOfferTakeBilateral`: `KpfOfferPlace` and `KpfOfferTake` are the reserve-backed position's.
+- File keys: `clearing` is `backed` (the family of the reserve-backed position and the reserve; "cleared" is not used, 9, 3). The partial transaction's format is `kpf-position-partial/1`; an expiry's price note's file is `*-expiry-price-note.json` with its key `expiry`.
+- The builder of `KpfBackedPayVaultNote` is `backed_pay_vault_note`: a test's own helper is `pay_vault_note`.
+
+Left, and why:
+
+- The scripts' `slotLen` and their function `slotOf` (a function's name is not a parameter; the two go together), and their locals (`lateness`, `shard`): 5.1's rule changes only what the batch names.
+- `XTerms.late_daa`: the terms are the frozen cross family's struct (`cross.rs`), shared with it. The legacy structs' fields, and code behind `legacy`, which no build compiled here (the legacy build is frozen).
+- The names of scripts never built that papers plan or recall (`KpfTFill2`, `KpfTOut2`, `KpfTAgree2`, `KpfTLegAdd`, `KpfTBid`, ...): they are named by this pattern when they are built. Review sections and records keep their names.
+- The kind "claim" (what a called reserve owes a key: the ordinary sense) and the kinds of the thin position family's objects.
+- `ARCHITECTURE-CLEARING.md` 15.13, 15.14 and 15.24 describe the offer's and the bid's entries as they were before each became a script of its own (`off`, `fill`, `meet`); their scripts' names were renamed, their entries' prose left as the journal of its day.
+- The Rust comments of the tests (about 190 files) were renamed by rule in batch 1 and read by nobody; the reading pass read the sources' comments, messages and help.
+

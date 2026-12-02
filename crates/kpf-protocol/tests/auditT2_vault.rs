@@ -87,7 +87,7 @@ impl World {
     fn reserve(&self) -> OLive<Reserve> {
         let scale = self.markets[0].p.scale;
         let rows = [ReserveRow::of(self.head(0), -60 * scale, 140 * scale), ReserveRow::of(self.head(1), 10 * scale, 30 * scale), ReserveRow::EMPTY, ReserveRow::EMPTY];
-        let s = Reserve { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
+        let s = Reserve { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
         OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     #[allow(dead_code)]
@@ -96,7 +96,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -108,7 +108,7 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         nth(&s, 0, q, 6_520)
@@ -157,14 +157,14 @@ fn seeded(w: &World) -> OLive<Reserve> {
 }
 
 fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
-    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: legs.len() as i64, b_counter_margin: 0, reserve: Some(reserve.s.sid) };
     OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
 
 fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
     let who = if st.stater_key == xk(&w.c) { &w.c } else if st.stater_key == xk(&w.f) { &w.f } else { &w.w };
     let f = [fund(xk(who), 34)];
-    let b = position_state(&w.lib, pos, &w.script("KpfTChange"), st, said, w.payer(who, &f)).unwrap();
+    let b = position_state(&w.lib, pos, &w.script("KpfStmtState"), st, said, w.payer(who, &f)).unwrap();
     let sg = b.sign(&w.keys).expect("stated");
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
@@ -174,21 +174,21 @@ fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> 
 fn end_answered(w: &World, what: &str, pos: &OLive<Position>, live: &OLive<Statement>, s: &CSaid, want: bool) {
     let f = [fund(xk(&w.w), 35)];
     let q = w.pointed(live, 0);
-    let (b, right) = c_end(&w.lib, &q, &pos.s, s, &w.script(match live.s.kind { 12 => "KpfTCSplit", 13 => "KpfTCMark", 14 | 15 => "KpfTCTok", _ => "KpfTCEnd" }), xk(&w.f), w.payer(&w.w, &f), None).unwrap();
+    let (b, right) = backed_answer_withdraw_close(&w.lib, &q, &pos.s, s, &w.script(match live.s.kind { 12 => "KpfBackedAnswerSplit", 13 => "KpfBackedAnswerMark", 14 | 15 => "KpfBackedAnswerTokenOut", _ => "KpfBackedAnswerWithdrawClose" }), xk(&w.f), w.payer(&w.w, &f), None).unwrap();
     assert_eq!(right, want, "{what}");
     signed(&format!("{what}: the end answered {}", if right { "right" } else { "wrong" }), &b, &w.keys);
-    let (b, _) = c_end(&w.lib, &q, &pos.s, s, &w.script(match live.s.kind { 12 => "KpfTCSplit", 13 => "KpfTCMark", 14 | 15 => "KpfTCTok", _ => "KpfTCEnd" }), xk(&w.f), w.payer(&w.w, &f), Some(!want)).unwrap();
+    let (b, _) = backed_answer_withdraw_close(&w.lib, &q, &pos.s, s, &w.script(match live.s.kind { 12 => "KpfBackedAnswerSplit", 13 => "KpfBackedAnswerMark", 14 | 15 => "KpfBackedAnswerTokenOut", _ => "KpfBackedAnswerWithdrawClose" }), xk(&w.f), w.payer(&w.w, &f), Some(!want)).unwrap();
     assert!(!accepted(&b, &w.keys), "{what}: the other verdict is taken");
 }
 
 #[allow(clippy::too_many_arguments)]
 fn c_applied(w: &World, what: &str, pos: &OLive<Position>, kind: i64, amount: i64, skip: i64, a: &[i64], stater_key: &Keypair) -> (OLive<Statement>, CSaid, kpf_protocol::backed::COutcome, OSigned) {
     let f = [fund(xk(stater_key), 33)];
-    let (b, st, s, o) = c_state(&w.lib, pos, &w.script("KpfTChange"), kind, amount, skip, a, T0, xk(stater_key), w.payer(stater_key, &f)).unwrap();
+    let (b, st, s, o) = backed_state(&w.lib, pos, &w.script("KpfStmtState"), kind, amount, skip, a, T0, xk(stater_key), w.payer(stater_key, &f)).unwrap();
     let sg = signed(&format!("{what}: stated"), &b, &w.keys);
     assert_eq!(pos.s.c_wrong_point(kind, &s, &st.stater_key, &st.outs, pos.value as i64, T0, a), None, "{what}");
     let live = nth(&sg, 0, st, 6_510);
-    let b = stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(stater_key, &f)).unwrap();
+    let b = stated_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(stater_key, &f)).unwrap();
     let sg2 = signed(&format!("{what}: applied"), &b, &w.keys);
     (live, s, o, sg2)
 }
@@ -227,9 +227,9 @@ fn deposit(
     // (The vault's id is derived from the funder's first coin's outpoint: distinct coins per deposit, distinct
     // vaults. We key it off `n`.)
     let fw = [fund(xk(&w.w), n.wrapping_add(100))];
-    let add = w.script("KpfTAddSpot");
+    let add = w.script("KpfBackedDepositToken");
     let mine = tokens_of(xk(&w.w), held_tokens, n);
-    let (b, next, vault, leg, custody) = spot_add(&w.lib, pos, &add, &mine, amount, 2_000, scale, pmax, w.payer(&w.w, &fw)).unwrap();
+    let (b, next, vault, leg, custody) = deposit_token(&w.lib, pos, &add, &mine, amount, 2_000, scale, pmax, w.payer(&w.w, &fw)).unwrap();
     let sg = run("a deposit", &b, &w.keys);
     let held = OLive { s: next, value: pos.value, id: pos.id, op: op(n.wrapping_add(40)), daa };
     let vault_live = nth(&sg, 2, vault, daa);
@@ -276,8 +276,8 @@ fn t2_a_deposit_and_a_vault_note_paid_by_its_vault() {
     assert_eq!((vault_note.key, vault_note.chain), (xk(&w.w), chain_of_one(&leg)));
     let (k, _) = out_of(&sg2, &hash_spk(&w.lib, &vault_note.hash()));
     let vault_note_live = nth(&sg2, k, vault_note, 6_800);
-    let pay = w.script("KpfTVaultPay");
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &leg, &pay, w.payer(&w.w, &fw)).unwrap();
+    let pay = w.script("KpfBackedPayVaultNote");
+    let (b, paid) = backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &leg, &pay, w.payer(&w.w, &fw)).unwrap();
     let sg3 = run("a ticket paid by its vault", &b, &w.keys);
     assert_eq!((paid.amount, paid.owner), (100 * scale, xk(&w.w)));
     assert!(sg3.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "nothing goes on under the vault's id");
@@ -296,11 +296,11 @@ fn pay_vault_note(
     who: &Keypair,
 ) -> OSigned {
     // (The ticket as it stands under the position's registry id, paid straight: we fabricate it as a live object
-    // under the vault's `rid`, exactly as KpfTCTok's settlement would have written it.)
+    // under the vault's `rid`, exactly as KpfBackedAnswerTokenOut's settlement would have written it.)
     let vault_note = VaultNote { chain, key: stater_key };
     let vault_note_live = OLive { s: vault_note, value: NOTE_MIN as u64, id: Some(Hash::from_bytes(vault.s.rid)), op: op(70), daa: 6_800 };
     let fw = [fund(xk(who), 60)];
-    let (b, _) = vault_pay(&w.lib, vault, &vault_note_live, custody, leg, &w.script("KpfTVaultPay"), w.payer(who, &fw)).unwrap();
+    let (b, _) = backed_pay_vault_note(&w.lib, vault, &vault_note_live, custody, leg, &w.script("KpfBackedPayVaultNote"), w.payer(who, &fw)).unwrap();
     run(what, &b, &w.keys)
 }
 
@@ -329,7 +329,7 @@ fn t2_a2_split_then_tokens_leave_the_staying_position() {
 
     // A split naming the TOKEN leg (skip = 2): its row is wrong where 12 names it (N28). NOTE (finding V-split):
     // the END (point 0) of such a split is NOT refused by the model -- c_end returns a valid outcome that moves
-    // the token leg into a new position. The refusal is enforced only at the ROW point (KpfTCRow). We confirm the
+    // the token leg into a new position. The refusal is enforced only at the ROW point (KpfBackedAnswerRow). We confirm the
     // row is wrong and run the row dispute at the engine, where it is answered false and the statement dies.
     let s_tok = CSaid { amount: 10 * KAS1, skip: 2, lc: chain_of_one(&tleg), head: held.s.c_head(), rows: held.s.c_trace(&a, 2).unwrap() };
     assert_eq!(c_row_judged_of(KIND_C_SPLIT, &s_tok.rows[0].g, Some(&long), &tleg, &s_tok.rows[0], &s_tok.rows[1], 2, &s_tok), Some(false), "the token leg's row under a split is wrong");
@@ -337,11 +337,11 @@ fn t2_a2_split_then_tokens_leave_the_staying_position() {
     assert!(matches!(held.s.c_end(KIND_C_SPLIT, &s_tok, &xk(&w.w), held.value as i64, T0), Some(Some(_))), "the end of a token-leg split is accepted; the row is the guard");
     {
         let judged = held.s.c_end(KIND_C_SPLIT, &s_tok, &xk(&w.w), held.value as i64, T0).unwrap().unwrap();
-        let st = Statement { position: held.s.hash(), window: held.s.dispute_daa, late: held.s.t.late_daa, kind: KIND_C_SPLIT, t0: T0, arg: s_tok.arg(), outs: judged.outs, bond: held.s.c_bond(), stater_key: xk(&w.w), held: held.value as i64 };
+        let st = Statement { position: held.s.hash(), dispute_period: held.s.dispute_period, max_delay: held.s.t.late_daa, kind: KIND_C_SPLIT, t0: T0, arg: s_tok.arg(), outs: judged.outs, bond: held.s.c_bond(), stater_key: xk(&w.w), held: held.value as i64 };
         let live = pos_stated(&w, &held, &st, &s_tok.said());
         // (Point numbering: row i is point 2i-1, its price 2i; the token leg is the 2nd row, point 3.)
         let q = w.pointed(&live, 3);
-        let (b, right) = c_row(&w.lib, &q, &s_tok, 3, &s_tok.rows[0].g, Some(&long), &tleg, &w.script("KpfTCRow"), xk(&w.f), w.payer(&w.w, &fw), None).unwrap();
+        let (b, right) = backed_answer_row(&w.lib, &q, &s_tok, 3, &s_tok.rows[0].g, Some(&long), &tleg, &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.w, &fw), None).unwrap();
         assert!(!right, "the token leg's row under a split is answered wrong at the engine");
         signed("a split that names the token leg: its row refused", &b, &w.keys);
     }
@@ -355,8 +355,8 @@ fn t2_a2_split_then_tokens_leave_the_staying_position() {
     end_answered(&w, "the split off the token position", &held, &live, &said, true);
     // (The split writes a future "quiet" time: the user must wait before stating again. We advance past it; the
     // leg -- hence its chain and its binding to the vault -- is unchanged by the split, which is the point.)
-    assert!(stays.b_min_counter > T0, "the split makes the user wait");
-    let stays_live = OLive { s: Position { b_min_counter: 0, ..stays.clone() }, ..nth(&sg2, 0, stays.clone(), 6_900) };
+    assert!(stays.b_counter_margin > T0, "the split makes the user wait");
+    let stays_live = OLive { s: Position { b_counter_margin: 0, ..stays.clone() }, ..nth(&sg2, 0, stays.clone(), 6_900) };
 
     // Tokens leave the staying position (which now holds the token leg alone, skip = 1): a ticket is the user's.
     let (_, _, o2, sg3) = c_applied(&w, "tokens leave the position that stayed", &stays_live, KIND_C_TOK_OUT, 0, 1, &[P10], &w.w);
@@ -366,13 +366,13 @@ fn t2_a2_split_then_tokens_leave_the_staying_position() {
     let vault_note_live = nth(&sg3, k, vault_note, 7_000);
     let custody_live = OLive { daa: 7_000, ..custody_live };
     let vault_live = OLive { daa: 7_000, ..vault_live };
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.w, &fw)).unwrap();
+    let (b, paid) = backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfBackedPayVaultNote"), w.payer(&w.w, &fw)).unwrap();
     let sg4 = run("the vault pays after a split", &b, &w.keys);
     assert_eq!((paid.amount, paid.owner), (100 * scale, xk(&w.w)), "the tokens go to the user whole");
     assert!(sg4.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "the vault ends");
 }
 
-/// A2 (iii): a handed-over position (KpfTPass): the taker states the leaving, the ticket is the taker's, and the
+/// A2 (iii): a handed-over position (KpfBackedHandOver): the taker states the leaving, the ticket is the taker's, and the
 /// vault pays the taker. The old user can get nothing.
 #[test]
 fn t2_a2_handover_then_the_taker_takes_the_tokens() {
@@ -389,7 +389,7 @@ fn t2_a2_handover_then_the_taker_takes_the_tokens() {
 
     // The position (with its token leg) is handed from w.w to w.f.
     let fpass = [KeyUtxo { daa: 8_000, ..fund(xk(&w.f), 61) }];
-    let (b, mine) = position_hand_over(&w.lib, &held, &w.script("KpfTPass"), xk(&w.f), 0, w.payer(&w.f, &fpass)).unwrap();
+    let (b, mine) = position_hand_over(&w.lib, &held, &w.script("KpfBackedHandOver"), xk(&w.f), 0, w.payer(&w.f, &fpass)).unwrap();
     let sgp = signed("the position with its token leg handed over", &b, &w.keys);
     assert_eq!((mine.a_key, mine.legs.clone()), (xk(&w.f), vec![long, tleg]));
     let mine_live = nth(&sgp, 0, mine.clone(), 8_100);
@@ -406,14 +406,14 @@ fn t2_a2_handover_then_the_taker_takes_the_tokens() {
     let vault_live = OLive { daa: 8_300, ..vault_live };
     let custody_live = OLive { daa: 8_300, ..custody_live };
     let ff = [fund(xk(&w.f), 62)];
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.f, &ff)).unwrap();
+    let (b, paid) = backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfBackedPayVaultNote"), w.payer(&w.f, &ff)).unwrap();
     let sg3 = run("the vault pays the taker", &b, &w.keys);
     assert_eq!((paid.amount, paid.owner), (100 * scale, xk(&w.f)), "the tokens go to the taker, not the old user");
     assert!(sg3.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "the vault ends");
 }
 
 /// A2 (iv): a position that owes its reserve is sold from (kind 15): the ticket is the stater's and the vault pays
-/// the stater; the note of what was paid applies to the reserve. And, via KpfTOwed.pay, the debt is paid and then
+/// the stater; the note of what was paid applies to the reserve. And, via KpfBackedPayOwed.pay, the debt is paid and then
 /// the tokens leave to the user.
 #[test]
 fn t2_a2_an_owing_position_is_sold_from_or_paid_for() {
@@ -451,7 +451,7 @@ fn t2_a2_an_owing_position_is_sold_from_or_paid_for() {
     let custody_live = OLive { daa: 6_900, ..custody_live };
     let vault_live = OLive { daa: 6_900, ..vault_live };
     let ff = [fund(xk(&w.c), 62)];
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.c, &ff)).unwrap();
+    let (b, paid) = backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfBackedPayVaultNote"), w.payer(&w.c, &ff)).unwrap();
     let sg3 = run("the vault pays the sale's stater", &b, &w.keys);
     assert_eq!(paid.owner, xk(&w.c), "the tokens go to the stater");
     assert!(sg3.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "the vault ends");
@@ -460,13 +460,13 @@ fn t2_a2_an_owing_position_is_sold_from_or_paid_for() {
     let (ko, _) = out_of(&sg2, &hash_spk(&w.lib, &owed.hash()));
     let note = nth(&sg2, ko, owed, 6_900);
     let fw = [fund(xk(&w.w), 44)];
-    let (b, next) = owed_apply(&w.lib, &reserve, &note, &w.script("KpfTOwed"), w.payer(&w.w, &fw)).unwrap();
+    let (b, next) = owed_apply(&w.lib, &reserve, &note, &w.script("KpfBackedPayOwed"), w.payer(&w.w, &fw)).unwrap();
     signed("the note of what was paid, applied to the reserve", &b, &w.keys);
     assert_eq!(next.held, reserve.s.held + owes);
 
-    // The other path: KpfTOwed.pay clears the debt, and then the tokens leave to the user.
+    // The other path: KpfBackedPayOwed.pay clears the debt, and then the tokens leave to the user.
     let ff2 = [fund(xk(&w.f), 63)];
-    let (b, paid_up, _n) = owed_pay(&w.lib, &ower, &w.script("KpfTOwed"), owes, w.payer(&w.f, &ff2)).unwrap();
+    let (b, paid_up, _n) = owed_pay(&w.lib, &ower, &w.script("KpfBackedPayOwed"), owes, w.payer(&w.f, &ff2)).unwrap();
     signed("the position's debt paid", &b, &w.keys);
     assert!(paid_up.owes_nothing().is_ok() && paid_up.c_state(KIND_C_TOK_OUT, 0, 1, &a, T0, ower.value as i64, xk(&w.w)).is_ok(), "then its tokens leave by its user's statement");
 }
@@ -500,13 +500,13 @@ fn t2_a2_two_vaults_each_vault_note_pays_its_own() {
     let vaultNoteA = VaultNote { chain: chain_of_one(&legA), key: xk(&w.w) };
     let ticketA_under_B = OLive { s: vaultNoteA, value: NOTE_MIN as u64, id: Some(Hash::from_bytes(vaultB.s.rid)), op: op(71), daa: 6_800 };
     assert!(
-        vault_pay(&w.lib, &vaultB, &ticketA_under_B, &custodyB, &legA, &w.script("KpfTVaultPay"), w.payer(&w.w, &fw)).is_err(),
+        backed_pay_vault_note(&w.lib, &vaultB, &ticketA_under_B, &custodyB, &legA, &w.script("KpfBackedPayVaultNote"), w.payer(&w.w, &fw)).is_err(),
         "a ticket of leg A cannot pay vault B"
     );
     // Nor with leg B shown but A's chain: the ticket's chain would not hash from leg B.
     let ticketA_chain_under_B = OLive { s: VaultNote { chain: chain_of_one(&legA), key: xk(&w.w) }, value: NOTE_MIN as u64, id: Some(Hash::from_bytes(vaultB.s.rid)), op: op(72), daa: 6_800 };
     assert!(
-        vault_pay(&w.lib, &vaultB, &ticketA_chain_under_B, &custodyB, &legB, &w.script("KpfTVaultPay"), w.payer(&w.w, &fw)).is_err(),
+        backed_pay_vault_note(&w.lib, &vaultB, &ticketA_chain_under_B, &custodyB, &legB, &w.script("KpfBackedPayVaultNote"), w.payer(&w.w, &fw)).is_err(),
         "leg B shown but A's chain in the ticket: refused"
     );
 }
@@ -517,7 +517,7 @@ fn called_objs(reserve: &OLive<Reserve>, prices: [i64; 4], daa: u64) -> (OLive<R
     (OLive { s: next, value: reserve.value - fee as u64 - CALL_HOLD as u64, id: reserve.id, op: op(90), daa }, OLive { s: call, value: CALL_HOLD as u64, id: reserve.id, op: op(91), daa })
 }
 
-/// A2 (v): under a call's step (KpfTCStep) a position that holds a token leg goes on with its token leg, owing the
+/// A2 (v): under a call's step (KpfResCallClose) a position that holds a token leg goes on with its token leg, owing the
 /// rest. It then owes, so it is sold from and the vault pays the stater.
 #[test]
 fn t2_a2_under_a_call_the_position_goes_on_with_its_token_leg_then_is_sold_from() {
@@ -536,7 +536,7 @@ fn t2_a2_under_a_call_the_position_goes_on_with_its_token_leg_then_is_sold_from(
     // with the token leg, owing the rest.
     let (called, call) = called_objs(&reserve, [P10 * 8 / 10, 0, 0, 0], 6_600);
     let ff = [fund(xk(&w.f), 36)];
-    let (b, st) = call_close(&w.lib, &held, &held.s, None, &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap();
+    let (b, st) = call_close(&w.lib, &held, &held.s, None, &call, &w.script("KpfResCallClose"), w.payer(&w.f, &ff)).unwrap();
     let sgs = signed("the call's step on a position that holds a token leg", &b, &w.keys);
     let after = st.after.clone().unwrap();
     assert_eq!(after.legs.clone(), vec![tleg], "the position goes on with only the token leg");
@@ -546,7 +546,7 @@ fn t2_a2_under_a_call_the_position_goes_on_with_its_token_leg_then_is_sold_from(
 
     // It owes, so it is sold from (kind 15); the ticket is the stater's and the vault pays the stater. (The step
     // writes a future quiet time; we advance past it -- the token leg and its vault binding are unchanged.)
-    let owing = OLive { s: Position { b_min_counter: 0, ..after.clone() }, ..nth(&sgs, 0, after.clone(), 6_700) };
+    let owing = OLive { s: Position { b_counter_margin: 0, ..after.clone() }, ..nth(&sgs, 0, after.clone(), 6_700) };
     let a = [P10];
     let (live, said, o, sg2) = c_applied(&w, "a token leg of the owing position sold after a call's step", &owing, KIND_C_TOK_SOLD, 0, 1, &a, &w.c);
     let vault_note = o.vault_note.unwrap();
@@ -557,7 +557,7 @@ fn t2_a2_under_a_call_the_position_goes_on_with_its_token_leg_then_is_sold_from(
     let custody_live = OLive { daa: 6_900, ..custody_live };
     let vault_live = OLive { daa: 6_900, ..vault_live };
     let ff2 = [fund(xk(&w.c), 62)];
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.c, &ff2)).unwrap();
+    let (b, paid) = backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &tleg, &w.script("KpfBackedPayVaultNote"), w.payer(&w.c, &ff2)).unwrap();
     let sg3 = run("the vault pays the sale's stater, after a call's step", &b, &w.keys);
     assert_eq!(paid.owner, xk(&w.c));
     assert!(sg3.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "the vault ends");
@@ -574,28 +574,28 @@ fn t2_a3_the_time_of_a_deposit() {
     let reserve = base.clone();
     let scale = w.markets[0].p.scale;
     let pmax = w.markets[0].p.price_max;
-    let add = w.script("KpfTAddSpot");
+    let add = w.script("KpfBackedDepositToken");
     let mine = tokens_of(xk(&w.w), 150 * scale, 50);
     let late = w.terms().late_daa;
 
     // (b) The W a normal deposit writes: max(position.expiry, position.daa + max delay).
     let pos = cov(&w, &reserve, &[], 10 * KAS1); // position.daa = 6100, expiry 0.
     let f_ok = [fund(xk(&w.w), 44)]; // the funder's coin landed at T0 = 6500 >= 6200.
-    let (b, next, _v, _l, _c) = spot_add(&w.lib, &pos, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &f_ok)).unwrap();
-    assert_eq!(next.expiry, (pos.daa as i64 + late).max(0), "W = position.daa + max delay");
+    let (b, next, _v, _l, _c) = deposit_token(&w.lib, &pos, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &f_ok)).unwrap();
+    assert_eq!(next.cooldown, (pos.daa as i64 + late).max(0), "W = position.daa + max delay");
     let sg = run("a deposit at will", &b, &w.keys);
     // (NOTE: the deposit holds f to the position's CURRENT at-will time, not the new W; a fresh position's is 0, so
     // the bound bites only when the position already carries a future time -- the cases below.)
 
     // (a) A deposit by a fabricated position with W in the future, funded by a coin that landed before W, is refused
     // by the builder (no input lands at or after W).
-    let future = OLive { s: Position { expiry: 9_000, ..pos.s.clone() }, daa: 6_100, ..pos.clone() };
+    let future = OLive { s: Position { cooldown: 9_000, ..pos.s.clone() }, daa: 6_100, ..pos.clone() };
     let early = [KeyUtxo { daa: 8_000, ..fund(xk(&w.w), 45) }];
-    assert!(spot_add(&w.lib, &future, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &early)).is_err(), "no input lands at or after W: refused");
+    assert!(deposit_token(&w.lib, &future, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &early)).is_err(), "no input lands at or after W: refused");
     // Funded by a coin that landed at W: accepted, and the W it writes is the position's own future time.
     let at_w = [KeyUtxo { daa: 9_000, ..fund(xk(&w.w), 46) }];
-    let (b, next2, _, _, _) = spot_add(&w.lib, &future, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &at_w)).unwrap();
-    assert_eq!(next2.expiry, 9_000, "W is the later of the position's own time and position.daa + max delay");
+    let (b, next2, _, _, _) = deposit_token(&w.lib, &future, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &at_w)).unwrap();
+    assert_eq!(next2.cooldown, 9_000, "W is the later of the position's own time and position.daa + max delay");
     let sgf = run("a deposit whose position's W is in the future, funded at W", &b, &w.keys);
     // The engine refuses the same with the funder's coin a block before W (input 3).
     let mut t = b.clone();
@@ -606,9 +606,9 @@ fn t2_a3_the_time_of_a_deposit() {
     // deposit on the account-after, with both the position and the funder landing before that W, is refused.
     let after1 = OLive { s: next.clone(), value: pos.value, id: pos.id, op: op(84), daa: 6_150 };
     let early2 = [KeyUtxo { daa: 6_199, ..fund(xk(&w.w), 47) }];
-    assert!(spot_add(&w.lib, &OLive { daa: 6_199, ..after1.clone() }, &add, &tokens_of(xk(&w.w), 50 * scale, 51), 25 * scale, 2_000, scale, pmax, w.payer(&w.w, &early2)).is_err(), "the second deposit must wait for the first's W");
-    let late_enough = [KeyUtxo { daa: next.expiry as u64, ..fund(xk(&w.w), 48) }];
-    let (b, _n, _, _, _) = spot_add(&w.lib, &after1, &add, &tokens_of(xk(&w.w), 50 * scale, 52), 25 * scale, 2_000, scale, pmax, w.payer(&w.w, &late_enough)).unwrap();
+    assert!(deposit_token(&w.lib, &OLive { daa: 6_199, ..after1.clone() }, &add, &tokens_of(xk(&w.w), 50 * scale, 51), 25 * scale, 2_000, scale, pmax, w.payer(&w.w, &early2)).is_err(), "the second deposit must wait for the first's W");
+    let late_enough = [KeyUtxo { daa: next.cooldown as u64, ..fund(xk(&w.w), 48) }];
+    let (b, _n, _, _, _) = deposit_token(&w.lib, &after1, &add, &tokens_of(xk(&w.w), 50 * scale, 52), 25 * scale, 2_000, scale, pmax, w.payer(&w.w, &late_enough)).unwrap();
     run("a second deposit, a coin landing at the first's W", &b, &w.keys);
     let _ = sg;
     let _ = sgf;
@@ -629,13 +629,13 @@ fn t2_a4_a_lookalike_token_program_and_edges() {
     let pos = cov(&w, &reserve, &[long], 30 * KAS1);
     let scale = w.markets[0].p.scale;
     let pmax = w.markets[0].p.price_max;
-    let add = w.script("KpfTAddSpot");
+    let add = w.script("KpfBackedDepositToken");
     let mine = tokens_of(xk(&w.w), 150 * scale, 50);
     let fw = [fund(xk(&w.w), 44)];
 
     // A good deposit, then mutate one body byte of the token input's redeem (input 2), keeping its length, and fix
     // its P2SH scriptPubKey to match: the token program hashes to another template, so our check refuses.
-    let (b, _n, _v, _l, _c) = spot_add(&w.lib, &pos, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &fw)).unwrap();
+    let (b, _n, _v, _l, _c) = deposit_token(&w.lib, &pos, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &fw)).unwrap();
     run("a good deposit", &b, &w.keys);
     let mut t = b.clone();
     let mutated: Vec<u8> = if let OPlan::Contract { redeem, .. } = &mut t.plans[2] {
@@ -655,16 +655,16 @@ fn t2_a4_a_lookalike_token_program_and_edges() {
 
     // Integer edges: an amount of 2^63-1 overflows the worth; a discount under the floor or over the whole; an
     // amount of 0. (Model/builder refusals.)
-    assert!(spot_add(&w.lib, &pos, &add, &mine, i64::MAX, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "an amount of 2^63-1 is refused (worth overflow / more than held)");
+    assert!(deposit_token(&w.lib, &pos, &add, &mine, i64::MAX, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "an amount of 2^63-1 is refused (worth overflow / more than held)");
     let t = w.terms();
-    assert!(spot_add(&w.lib, &pos, &add, &mine, 100 * scale, t.liq_fee_bps + 2 * t.g_bps - 1, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a discount under the floor is refused");
-    assert!(spot_add(&w.lib, &pos, &add, &mine, 100 * scale, 10_001, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a discount over the whole is refused");
-    assert!(spot_add(&w.lib, &pos, &add, &mine, 0, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "an amount of 0 is refused");
+    assert!(deposit_token(&w.lib, &pos, &add, &mine, 100 * scale, t.liq_fee_bps + 2 * t.g_bps - 1, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a discount under the floor is refused");
+    assert!(deposit_token(&w.lib, &pos, &add, &mine, 100 * scale, 10_001, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a discount over the whole is refused");
+    assert!(deposit_token(&w.lib, &pos, &add, &mine, 0, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "an amount of 0 is refused");
 
     // The ill-formed/forbidden position: one that owes, one of six legs. (Builder refusals.)
-    assert!(spot_add(&w.lib, &OLive { s: Position { b_margin: KAS1, ..pos.s.clone() }, ..pos.clone() }, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a position that owes takes no deposit");
+    assert!(deposit_token(&w.lib, &OLive { s: Position { b_margin: KAS1, ..pos.s.clone() }, ..pos.clone() }, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a position that owes takes no deposit");
     let six = cov(&w, &reserve, &[long, long, long, long, long, long], 30 * KAS1);
-    assert!(spot_add(&w.lib, &six, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a position of six legs takes no deposit");
+    assert!(deposit_token(&w.lib, &six, &add, &mine, 100 * scale, 2_000, scale, pmax, w.payer(&w.w, &fw)).is_err(), "a position of six legs takes no deposit");
 }
 
 /// A4(a): the vault's payment held to the ticket and the amounts. A vault of an amount different from the leg or
@@ -686,21 +686,21 @@ fn t2_a4_the_payment_held_to_the_vault_note_and_the_amounts() {
     let vault_note = o.vault_note.unwrap();
     let (k, _) = out_of(&sg2, &hash_spk(&w.lib, &vault_note.hash()));
     let vault_note_live = nth(&sg2, k, vault_note, 6_800);
-    let pay = w.script("KpfTVaultPay");
+    let pay = w.script("KpfBackedPayVaultNote");
 
     // A vault whose amount differs from the leg's and the custody's: the builder refuses (and the state hash of
     // such a vault would not match the custody the engine is shown).
     let wrong_vault = OLive { s: Vault { amount: 99 * scale, ..vault_live.s }, ..vault_live.clone() };
-    assert!(vault_pay(&w.lib, &wrong_vault, &vault_note_live, &custody_live, &leg, &pay, w.payer(&w.w, &fw)).is_err(), "a vault of an amount the leg does not name is refused");
+    assert!(backed_pay_vault_note(&w.lib, &wrong_vault, &vault_note_live, &custody_live, &leg, &pay, w.payer(&w.w, &fw)).is_err(), "a vault of an amount the leg does not name is refused");
     // A leg of an amount other than the vault's.
     let wrong_leg = XLeg { size: 99 * scale, ..leg };
-    assert!(vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &wrong_leg, &pay, w.payer(&w.w, &fw)).is_err(), "a leg of a different amount is refused");
+    assert!(backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &wrong_leg, &pay, w.payer(&w.w, &fw)).is_err(), "a leg of a different amount is refused");
     // The custody of an amount other than the vault's.
     let wrong_custody = OLive { s: TokenState::covid(99 * scale, Hash::from_bytes(vault_live.s.rid), custody_live.s.ext), ..custody_live.clone() };
-    assert!(vault_pay(&w.lib, &vault_live, &vault_note_live, &wrong_custody, &leg, &pay, w.payer(&w.w, &fw)).is_err(), "custody of a different amount is refused");
+    assert!(backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &wrong_custody, &leg, &pay, w.payer(&w.w, &fw)).is_err(), "custody of a different amount is refused");
 
     // The honest payment, then the tokens' output (index 0) written to another key or fewer: refused at the engine.
-    let (b, _paid) = vault_pay(&w.lib, &vault_live, &vault_note_live, &custody_live, &leg, &pay, w.payer(&w.w, &fw)).unwrap();
+    let (b, _paid) = backed_pay_vault_note(&w.lib, &vault_live, &vault_note_live, &custody_live, &leg, &pay, w.payer(&w.w, &fw)).unwrap();
     run("the honest payment", &b, &w.keys);
     for (what, spk) in [
         ("to another key", TokenState::p2pk(100 * scale, xk(&w.f), custody_live.s.ext).spk()),

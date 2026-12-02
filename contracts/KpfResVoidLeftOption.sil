@@ -1,0 +1,291 @@
+pragma silverscript ^0.1.0;
+
+// KpfResVoidLeftOption spends a ledger note of legs that no script applies,
+// because one of its option legs is no leg of the reserve's tree of option
+// rows. It is KpfResVoidLeft for an option leg. Such a note would end every
+// withdrawal.
+//
+// Entries:
+//   void(who, ageb, slotLen, terms, rows, gbook, moving, legs, k, key, asked,
+//        tag, young, leaf, pl, beside, knext)
+//       Anyone spends it. `k` is the option leg that is not in the tree. `leaf`
+//       is a leaf shown at its place `pl` by its path `beside`. `knext` is the
+//       key that leaf names, shown plain. The reserve goes on as it is, but it
+//       holds what the ledger note held for it. The note's least is the
+//       spender's.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a reserve and a ledger note of legs. Layouts: docs/spec/forms.md.
+// Rationale: docs/spec/scripts/KpfResApplyLeft.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a, 13, 14.2, 14.6, 17.8e, 17.8j.
+contract KpfResVoidLeftOption(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    // The tree of option rows (docs/ARCHITECTURE-CLEARING.md, 17.6). A leaf is
+    // the hash of a row under one tag, and a node is the hash of its halves
+    // under another.
+    int constant LEAF_TAG = 20;
+    int constant NODE_TAG = 21;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The tags of the ledger note that legs left and of the IOU.
+    int constant LEFT = 6;
+    int constant REST = 7;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    // The least a ledger note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a reserve's output holds beside what it holds for its users. A
+    // reserve that paid everything out is still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // The root of the reserve's tree of option rows with the leaf `a` at a
+    // place, as 32 bytes. It is `both` for one leaf.
+    function up(byte[] a, int place, byte[] beside) : byte[] {
+        require(place >= 0);
+        require(place <= 63);
+        require(beside.length == 192);
+        byte[] un0 = byte[](0x08) + byte[](NODE_TAG as byte[8]);
+        byte[] ux0 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        if (a.length != 0) {
+            require(a.length == 138);
+            ux0 = byte[](blake2b(byte[](0x08) + byte[](LEAF_TAG as byte[8]) + a));
+        }
+        int up0 = place;
+        for (ud0, 0, 6, 6) {
+            ux0 = byte[](blake2b(un0 + (ux0 + beside.slice(32 * ud0, 32 * ud0 + 32) + ux0).slice(32 * (up0 % 2), 32 * (up0 % 2) + 64)));
+            up0 = up0 / 2;
+        }
+        return ux0;
+    }
+
+    // Whether a key is below another in the order of the ledger. The key of
+    // nothing is below every other key by rule. The others are ordered by their
+    // seven numbers. These are the market's 32 bytes as four numbers, the
+    // expiry, the kind and the strike.
+    function below(byte[] a, byte[] b) : int {
+        byte[] wz8 = byte[](0 as byte[8]);
+        byte[] wh = byte[](0x20) + wz8 + wz8 + wz8 + wz8 + byte[](0x08) + wz8 + byte[](0x08) + wz8 + byte[](0x08) + wz8;
+        int wlt = 0;
+        if (a == wh) {
+            if (b != wh) { wlt = 1; }
+        } else {
+            if (b != wh) {
+                int wsame = 1;
+                for (wk, 0, 7, 7) {
+                    int wo = 1 + 8 * wk;
+                    if (wk >= 4) { wo = 34 + 9 * (wk - 4); }
+                    int wx = int(byte[8](a.slice(wo, wo + 8)));
+                    int wy = int(byte[8](b.slice(wo, wo + 8)));
+                    if (wsame == 1) {
+                        if (wx < wy) {
+                            wlt = 1;
+                            wsame = 0;
+                        }
+                        if (wx > wy) { wsame = 0; }
+                    }
+                }
+            }
+        }
+        return wlt;
+    }
+
+    entry void(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, byte[] legs, int k, byte[32] key, int asked, int tag, int young, byte[138] leaf, int pl, byte[192] beside, byte[60] knext) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first place of `who` names the reserve and the
+        // second names the ledger note. The third place repeats the second, and
+        // the two are different inputs.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+
+        // The reserve. Its state is the one the object carries. Its second key
+        // is 32 zero bytes.
+        byte[] mv = byte[](moving);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        require(blake2b(p33(blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        require(mv.slice(34, 66) == z32);
+
+        // The tag. The ledger note says that legs left (6), that a leg was not
+        // opened (8) or what a call close asks (9), which says two amounts. Any
+        // other note says nothing of the young's.
+        require(tag == LEFT || tag == 8 || tag == 9);
+        if (tag != 9) { require(young == 0); }
+        byte[] said = i9(asked);
+        if (tag == 9) { said = i9(asked) + i9(young); }
+
+        // The named leg. The ledger note has one to six legs of 111 bytes, and
+        // `k` names one of them.
+        require(legs.length >= 111);
+        require(legs.length <= 666);
+        require(legs.length % 111 == 0);
+        require(k >= 0);
+        require(k * 111 < legs.length);
+        byte[] lk = legs.slice(k * 111, k * 111 + 111);
+        byte[] head = lk.slice(0, 33) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]);
+
+        // An option leg. The named leg is a call or a put, held or written. A
+        // futures leg is KpfResVoidLeft's.
+        int dk = int(byte[8](lk.slice(94, 102)));
+        require(dk >= 3);
+        require(dk <= 6);
+        int kk = 1;
+        if (dk >= 5) { kk = 2; }
+
+        // The chain and the units. The legs are folded into the chain of the
+        // ledger note. The units are the sizes of the note's option legs of the
+        // named leg's series together. The series is the market, the expiry,
+        // the strike, calls or puts, the scale and the limit.
+        byte[32] lh = byte[32](z32);
+        int units = 0;
+        for (i, 0, 6, 6) {
+            if (i * 111 < legs.length) {
+                byte[] lg = legs.slice(i * 111, i * 111 + 111);
+                lh = blake2b(byte[](lh) + lg);
+                int dz = int(byte[8](lg.slice(94, 102)));
+                int kz = 0;
+                if (dz == 3 || dz == 4) { kz = 1; }
+                if (dz == 5 || dz == 6) { kz = 2; }
+                if (lg.slice(0, 33) == lk.slice(0, 33) && lg.slice(42, 58) == lk.slice(42, 58) && lg.slice(66, 84) == lk.slice(66, 84) && kz == kk) {
+                    int sz = int(byte[8](lg.slice(85, 93)));
+                    if (sz > 0) { units = units + sz; }
+                }
+            }
+        }
+
+        // The ledger note. Its state is the one the object carries, with the
+        // chain of its legs.
+        require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(tag) + p33(lh) + p33(key) + said) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // No leg of the tree. The named leg is spent by anyone when one of
+        // these holds.
+        // - It is no leg at all, for its scale, size, entry, expiry or strike
+        //   is nothing.
+        // - No leaf is of its key.
+        // - The leaf of its key has another scale or limit, or fewer gross
+        //   units than the ledger note's legs of its series.
+        int gone = 0;
+        if (int(byte[8](lk.slice(67, 75))) <= 0) { gone = 1; }
+        if (int(byte[8](lk.slice(85, 93))) <= 0) { gone = 1; }
+        if (int(byte[8](lk.slice(103, 111))) <= 0) { gone = 1; }
+        if (int(byte[8](lk.slice(42, 50))) <= 0) { gone = 1; }
+        if (int(byte[8](lk.slice(50, 58))) <= 0) { gone = 1; }
+        if (gone == 0) {
+            // The leaf. The leaf shown opens the reserve's tree at its place.
+            byte[] lf = byte[](leaf);
+            require(up(lf, pl, byte[](beside)) == gb.slice(37, 69));
+            byte[] skey = lk.slice(0, 33) + byte[](0x08) + lk.slice(42, 50) + byte[](0x08) + byte[](kk as byte[8]) + byte[](0x08) + lk.slice(50, 58);
+            if (lf.slice(0, 60) == skey) {
+                // A leaf of the leg's key. The leg is no leg of the tree if the
+                // leaf has another scale or limit, or fewer gross units than
+                // the ledger note's legs of the series.
+                if (lf.slice(60, 78) != lk.slice(66, 84)) { gone = 1; }
+                if (int(byte[8](lf.slice(88, 96))) < units) { gone = 1; }
+            } else {
+                // No leaf of the key. The leaf shown is the one before it, so
+                // its key is below the leg's key. The key it names is shown
+                // plain, and it is above the leg's key or it names none.
+                byte[] kn = byte[](knext);
+                require(below(lf.slice(0, 60), skey) == 1);
+                require(blake2b(kn) == byte[32](lf.slice(106, 138)));
+                if (kn != byte[](0x20) + z32 + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8])) {
+                    require(below(skey, kn) == 1);
+                }
+                gone = 1;
+            }
+        }
+
+        // Void only. The ledger note is spent only where the named leg is no
+        // leg of the tree.
+        require(gone == 1);
+
+        // Stray guard. The ledger note is of the reserve's id, and no other
+        // object of this id is spent.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+
+        // What the note holds. Asked below zero is what a position paid. What
+        // the note's input holds above a ledger note's least counts, and no
+        // more than the note says, for a note is not taken at its word.
+        int more = 0;
+        if (asked < 0) {
+            more = tx.inputs[n].value - NOTE_MIN;
+            if (more < 0) { more = 0; }
+            if (asked > 0 - more) { more = 0 - asked; }
+        }
+
+        // The reserve goes on. It is the reserve as it is, but it holds what
+        // the ledger note held for it.
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((int(byte[8](mv.slice(67, 75))) + more) as byte[8]) + mv.slice(75, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value + more);
+
+        // The copy. It goes on with the fee.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

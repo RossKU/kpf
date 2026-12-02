@@ -51,10 +51,10 @@ leg closes in a position of several legs only at a stated price or by both signa
 
 The layout has a count of legs (at 157: `docs/spec/forms.md`), the fixed part is the terms and the root of a
 chain of legs, and the model takes one to sixty-four (`bilateral.rs` `Bilateral::check`, line 430). A statement's trace
-is n rows, each row the sums over the legs up to it (`thin.rs` `row_after`, line 1256); `KpfTStepRow` answers
-row i of any trace of kinds 2 to 4 (lines 195-196) and `KpfTStepPrice2` the price of row i against the
-committee and market of leg i (lines 186-200, 225). Two lines hold the count to 1: `KpfTStepEnd2` 215 and
-`KpfTStepLiq2` 215-216. `KpfTMatch2` writes one leg, A long (line 265). So a position of several legs is
+is n rows, each row the sums over the legs up to it (`thin.rs` `row_after`, line 1256); `KpfStmtAnswerRow` answers
+row i of any trace of kinds 2 to 4 (lines 195-196) and `KpfBiAnswerPrice` the price of row i against the
+committee and market of leg i (lines 186-200, 225). Two lines hold the count to 1: `KpfBiAnswerWithdraw` 215 and
+`KpfBiAnswerClose` 215-216. `KpfOrderMatch` writes one leg, A long (line 265). So a position of several legs is
 already a state every statement script can hash; what is missing is how one comes to be, and three branches.
 
 The frozen thin position family did all of this once and was reviewed for it (`DESIGN-COMMITTEE.md` 8a): two
@@ -79,7 +79,7 @@ would else be a script each, and it is the way out of every "the two must agree"
 **`KpfTAgree2.agree(who, ageb, slotLen, terms, legs, moving, next, legs2, sa, sb)`**: A and B sign the whole.
 One input and one output under the id; the output is a bilateral position whose moving part is `next`.
 Refuses, and why:
-- either signature missing, of another key or not of the whole (`KpfTBoth2`); a state not the slot's; a
+- either signature missing, of another key or not of the whole (`KpfBiCloseBoth`); a state not the slot's; a
   position under a statement (by its state: step 2, 1.2: its bonds may be a third key's).
 - `next` with another key in either place (a key changes by section 2's rule and time: T29-2; N11), another
   max delay, dispute period or bond rate (93..120), or any of the three cooldowns lower than it was (U2, i: a
@@ -88,7 +88,7 @@ Refuses, and why:
   (`leg_size_ok`: F56), a way not 1 or 2 (no option: 1.6), an entry not above zero or above its limit.
 - margins below zero or above `MARGIN_MAX`; the output holding less than the two margins (step 2, 2.7).
 - a counter margin below the maintenance of the legs' worth at their entries, or a margin below the counter margin asked
-  of it (`KpfTMatch2` 226-229: what a match holds a position to at its birth; T29-7's bond rests on it).
+  of it (`KpfOrderMatch` 226-229: what a match holds a position to at its birth; T29-7's bond rests on it).
 - the prices not written as 1.5 says them (the match's formula where one leg is left, none where several).
 Tests: `agree_adds_a_leg` (a second market's leg, coins added by either, the count 2); `agree_refused` (one
 signature, a third key in a place, a time lowered, seven legs, a counter margin a sompi under the maintenance, a
@@ -107,7 +107,7 @@ turned (its sides swapped, each leg's way turned: `KpfTTurn`).
 | legs | X1's, then X2's, each with its own size, way and entry | no price is needed while every entry stays (`KpfTJoin`: "each party is owed, before the caps, what the two accounts owed it, to the sompi") |
 | each margin | the sum | only adds to a pot |
 | each counter margin | the sum | the floor of a withdrawal (below) |
-| the position cooldown | the later of the two, and of each position's landing and a max delay | it is done at will: N1, F104; `KpfTAdd2` 99-104 |
+| the position cooldown | the later of the two, and of each position's landing and a max delay | it is done at will: N1, F104; `KpfBiDeposit` 99-104 |
 | each side's cooldown | the later of the two | the earlier would let a side state twice in two lives (U2, i) |
 | max delay, dispute period, bond rate | equal, or refused | N8 |
 | the prices promised | none while it has several legs (1.5) | a price is one leg's notion (step 2, 4) |
@@ -157,21 +157,21 @@ loss into L's other positions with K. A side that did not dispute has lost that 
 merge it has lost what it holds with that key. That is the same sentence as "an account of two is watched",
 over one position more.
 
-**`KpfTGather2.gather(who, ageb, slotLen, terms, legs1, moving1, legs2, moving2, f)`**: nobody signs.
+**`KpfBiMerge.merge(who, ageb, slotLen, terms, legs1, moving1, legs2, moving2, f)`**: nobody signs.
 Refuses, and why:
 - the two not two different inputs of one id, a third input under it, or any output under it but the one
   position (the book; T29-3: two positions of one id are read only here and in `KpfTOut2`).
 - either moving part not 183 bytes (by type), either state not its slot's with the chain of the legs shown
-  (`KpfTJoinC` `join`: the chains).
+  (`KpfBackedMerge` `merge`: the chains).
 - keys that are not the same two (`KpfTMerge`: F9); terms or bytes 93..120 that differ (N8).
 - either input holding less than its two margins (step 2, 2.7).
-- more than six legs together (`KpfTJoinC` 142); a sum above `MARGIN_MAX` (172).
+- more than six legs together (`KpfBackedMerge` 142); a sum above `MARGIN_MAX` (172).
 - an input `f` that landed before either position's position cooldown; a time written other than the rule's
-  (N1; F104; `KpfTAdd2`).
+  (N1; F104; `KpfBiDeposit`).
 - an output that is not exactly the table above, or that holds less than both inputs held.
 - a position under a statement, by its state (`KpfTMerge`: "a declared claim ... is not an account").
 No tip: the sides' own tools send it (it is in each side's interest once in a while), and a position has no
-field to pay one from. Estimate 2,500 bytes (`KpfTJoinC` without the reserve, with the turn); a merge of two
+field to pay one from. Estimate 2,500 bytes (`KpfBackedMerge` without the reserve, with the turn); a merge of two
 positions of one leg about 4.4 kB.
 Tests: `merge_two` (the table, to the sompi, both orientations); `gather_due` (2,000 random pairs of
 positions and prices: before the caps each side is due the sum, and after them nobody is left unpaid more
@@ -184,12 +184,12 @@ withdrawal is merged and takes the other margin: asserted as the limit it is).
 
 ### 1.4 (c) Legs of one market set off, or merged
 
-`KpfTNet2.net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f)`: nobody signs; one position; two of
+`KpfBiNet.net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f)`: nobody signs; one position; two of
 its legs of the same market, committee, scale and limit (bytes 0..84 of a leg).
 
 | The two legs | Become | Coins |
 |---|---|---|
-| the same way | one leg of the summed size at `ep`, the greatest price at which the sum is worth no more than the two at their entries (`KpfTLegMerge` 162-177) | the few sompi that rounding takes from the leg's cost move from the margin it favours to the other (`KpfTMerge`, lines 853-855): nobody's worth changes |
+| the same way | one leg of the summed size at `ep`, the greatest price at which the sum is worth no more than the two at their entries (`KpfBackedNet` 162-177) | the few sompi that rounding takes from the leg's cost move from the margin it favours to the other (`KpfTMerge`, lines 853-855): nobody's worth changes |
 | opposite ways, sizes that differ | the larger leg less the smaller's size, at its own entry (`KpfTFold`: "what is left keeping its own entry") | A's gain on what cancels (the worth at its sale's entry less at its purchase's) moves from B's margin to A's, or the other way where it is a loss |
 | opposite ways, the same size, other legs stay | no leg; the count two less | the same |
 | opposite ways, the same size, the position's only two legs | **the position ends**: each side is paid its margin after the move, a due below 0.1 KAS added to the other's (U4) | no price: with no leg a margin is a sum of coins |
@@ -205,7 +205,7 @@ its legs of the same market, committee, scale and limit (bytes 0..84 of a leg).
   entry and the two counter margins (step 1, 3.3), each on the side of the entry where its side gains.
 - At will, as a merge: the position cooldown read and written. One leg a market is what the tool keeps, so the
   legs of a position are at most the markets its two keys trade.
-Refuses: what `KpfTLegMerge` refuses of the two legs and of `ep` (lines 126-177, without its fee and its
+Refuses: what `KpfBackedNet` refuses of the two legs and of `ep` (lines 126-177, without its fee and its
 user's signature); legs not all the position's; a margin below zero after the move; an ending that pays
 other keys or amounts than the two margins; `f` before the position cooldown. Estimate 2,400 bytes; about 3.8 kB.
 Tests: `net_merge` (4,000 random pairs: `ep` and the sompi moved, each side's worth the same at 40 prices);
@@ -219,14 +219,14 @@ than its price and its counter margin promise).
 
 | Script | Of n legs | Per leg or of the whole | Change |
 |---|---|---|---|
-| `KpfTPlace2`, `KpfTOff2` | nothing | | none |
-| `KpfTMatch2` | writes one leg | | two constants (3.4) |
-| `KpfTAdd2`, `KpfTBoth2`, `KpfTPass2` | nothing: the fixed part is a hash (step 1, 5) | the whole side, the whole position | none |
-| `KpfTChange2` | the trace's length (159-160); a withdrawal's outputs from the LAST row (236-249): the gain over all legs, the chain of all legs struck again | the whole. The bond is of the summed margins and counter margins (215-222) | a leg that closes while others stay (1.6): its first entry held when stated |
-| `KpfTStepEnd2` (a withdrawal's end) | the last row: the gain, the worth each side is asked the maintenance of, what it keeps whole (196-204) | the floor is of the whole: the maintenance and the tolerance of the summed worth, or the summed counter margin where that is more (233-254) | line 215: the count is the number of rows, not 1 |
-| `KpfTStepLiq2` (a liquidation's and a close's end) | the last row for both sides; the worth of the leg that closes (229-238) | a liquidation's threshold is of the whole (`mine < lo`, 299); the fee is of the leg that closes, or of all | 215-216: any leg, or all; the branch where legs stay (1.6) |
-| `KpfTStepPrice2` | row i and leg i, the leg's committee and market | per leg | none |
-| `KpfTStepRow`, `KpfTPoint`, `KpfTChangeSettle`, `KpfTChangeLate` (generic) | row i from row i - 1 and leg i; nothing | per leg | none |
+| `KpfOrderPlace`, `KpfOrderCancel` | nothing | | none |
+| `KpfOrderMatch` | writes one leg | | two constants (3.4) |
+| `KpfBiDeposit`, `KpfBiCloseBoth`, `KpfBiHandOver` | nothing: the fixed part is a hash (step 1, 5) | the whole side, the whole position | none |
+| `KpfBiState` | the trace's length (159-160); a withdrawal's outputs from the LAST row (236-249): the gain over all legs, the chain of all legs struck again | the whole. The bond is of the summed margins and counter margins (215-222) | a leg that closes while others stay (1.6): its first entry held when stated |
+| `KpfBiAnswerWithdraw` (a withdrawal's end) | the last row: the gain, the worth each side is asked the maintenance of, what it keeps whole (196-204) | the floor is of the whole: the maintenance and the tolerance of the summed worth, or the summed counter margin where that is more (233-254) | line 215: the count is the number of rows, not 1 |
+| `KpfBiAnswerClose` (a liquidation's and a close's end) | the last row for both sides; the worth of the leg that closes (229-238) | a liquidation's threshold is of the whole (`mine < lo`, 299); the fee is of the leg that closes, or of all | 215-216: any leg, or all; the branch where legs stay (1.6) |
+| `KpfBiAnswerPrice` | row i and leg i, the leg's committee and market | per leg | none |
+| `KpfStmtAnswerRow`, `KpfStmtDisputePoint`, `KpfStmtApply`, `KpfStmtVoid` (generic) | row i from row i - 1 and leg i; nothing | per leg | none |
 
 - **A liquidation or a close of the whole** is `said` with no leg named (0): every leg closes, the position ends,
   the payments and U4's fold as built; a liquidation's fee is the liquidation rate of the summed worth, the side's
@@ -239,8 +239,8 @@ than its price and its counter margin promise).
   maintenance a leg is not in this form. The rates are matter H.
 
 **The most legs.** Not the stack: a trace is one string of bytes whatever n (the twins asked 106 to 118 of
-244 places: step 2, 11), and the loops over legs in `KpfTGather2`, `KpfTNet2` and `KpfTAgree2` are
-`KpfTJoinC`'s and `KpfTLegMerge`'s, which compile at six. Size: 112 bytes a leg in a statement and in each
+244 places: step 2, 11), and the loops over legs in `KpfBiMerge`, `KpfBiNet` and `KpfTAgree2` are
+`KpfBackedMerge`'s and `KpfBackedNet`'s, which compile at six. Size: 112 bytes a leg in a statement and in each
 answer (about 4.0 kB stated at six legs where one is 3.4; a price answered about 8.5 kB). The rows: 2n + 1
 points, one transaction an answer. What binds is F58 (seventeen of the largest legs sum beyond 64 bits, and
 no script counts a sum: `ARCHITECTURE-CLEARING.md`, line 239) and the loops. **CHOSEN HERE: six, the reserve-backed form's** (`backed.rs` line
@@ -249,7 +249,7 @@ no script counts a sum: `ARCHITECTURE-CLEARING.md`, line 239) and the loops. **C
 ### 1.6 (e) A leg leaves alone; options as legs
 
 **A leg closes at a stated price while the position goes on**: kinds 3 and 4 as the 138 form has them
-(`KpfTStepLiq` lines 226-242; `thin.rs` `stepped`): the statement names leg k of n > 1; every leg is struck
+(`KpfStmtAnswerClose` lines 226-242; `thin.rs` `stepped`): the statement names leg k of n > 1; every leg is struck
 at its stated price, A's gain moves to A's margin, leg k is gone, the count is one less, a liquidation's fee (the
 liquidation rate of leg k's worth) is paid out of the liquidated side. A close of one leg (kind 4) is the
 side's own, by the built rule (it stands at its maintenance and the tolerance on the whole, or the other
@@ -261,12 +261,12 @@ written at each (U2, i), so one leg is liquidated in two lives, and where that i
 because** U3 gave kinds 3 and 4 a first flag of 1 so that an undisputed false one writes no state; held to
 exactly what its end computes from its own rows, it writes this position and nothing else, and lies of its
 prices alone. U3 stays as written for a statement that ends the position.
-- `KpfTChange2` (1,952 bytes, about 2,450 after): for kinds 3 and 4 naming a leg of several, `outs` is the
+- `KpfBiState` (1,952 bytes, about 2,450 after): for kinds 3 and 4 naming a leg of several, `outs` is the
   position with the chain of the last row, the margins after the gain and the fee, the count one less, the
   stater's side cooldown, holding the fee less; then the fee to the stater where it is 0.1 KAS or more.
-- `KpfTStepLiq2` (2,412, about 3,000): answers wrong a leg named beyond the count; `outs` other than those;
+- `KpfBiAnswerClose` (2,412, about 3,000): answers wrong a leg named beyond the count; `outs` other than those;
   for an end of the whole, as built.
-- `KpfTStepEnd2` (1,979, unchanged in size): the count against the rows.
+- `KpfBiAnswerWithdraw` (1,979, unchanged in size): the count against the rows.
 Tests: `legs_take` (a withdrawal over three legs of two markets: the floor of the whole, model and engine);
 `legs_leave_one` (side A closes leg 2 of 3: applied, the position goes on with two); `legs_step_one` and
 `legs_step_all`; `legs_held_when_stated` (a first entry a byte off, a flag 1 where legs stay, each
@@ -275,11 +275,11 @@ refused); `legs_points` (each of the 2n + 1 points answered, right and wrong, at
 one to six legs: each statement with one number off has a wrong point its script finds).
 
 **Options as legs: later, in a paper of their own.** What is there: a row carries what each side keeps
-whole beside its maintenance, and the twins read it (`KpfTStepEnd2` 200-204; `KpfTStepLiq2` 261-273).
-What is not: an option's order and its premium at a match (`KpfTMatch2` has no place of the stack left:
-step 1, 11); what a writer's counter margin is; the day's end, where `KpfTDayLeg` settles against a reserve's ledger
-that `KpfTDayIn` wrote, and a bilateral position has no ledger: its twin would read the committee's price note of the
-day (`KpfTDay`) and move the leg's worth between two margins, and where a margin does not cover it the
+whole beside its maintenance, and the twins read it (`KpfBiAnswerWithdraw` 200-204; `KpfBiAnswerClose` 261-273).
+What is not: an option's order and its premium at a match (`KpfOrderMatch` has no place of the stack left:
+step 1, 11); what a writer's counter margin is; the day's end, where `KpfBackedExpireLeg` settles against a reserve's ledger
+that `KpfResWriteExpiry` wrote, and a bilateral position has no ledger: its twin would read the committee's price note of the
+day (`KpfPriceWriteExpiry`) and move the leg's worth between two margins, and where a margin does not cover it the
 other legs must be priced too, which only a statement does. Until then `KpfTAgree2` refuses an option leg.
 
 ### 1.7 (f) What a user sees, and what this is of the goal's first row
@@ -307,38 +307,38 @@ over each (step 2, 14).
 |---|---|---|
 | 1 | a state of the position ("this side is leaving") that only the newcomer's completion or a lapse spends | every statement of the one that stays is refused while it stands: a new way to hold it, to be bounded as a statement is; every script of the family meets a new state |
 | 2 | additions capped or barred for a dispute period | does not help: the holder's own hand-overs fall between them (T29-8) |
-| 3 | **the side offered: a note the one that leaves signs once; whoever pays its price takes the side by its own signature alone** (`KpfTOffer`'s pattern, 15.13) | two scripts; the note must outlive an addition |
+| 3 | **the side offered: a note the one that leaves signs once; whoever pays its price takes the side by its own signature alone** (`KpfOfferPlace`'s pattern, 15.13) | two scripts; the note must outlive an addition |
 
 **CHOSEN HERE: 3, because** it holds the one that stays to nothing (15.13: "the account stays the account"),
 a taking of one signature is signed again in a moment (T29-8: "statements, of one signature, still land"),
 the price is held by a script and not by the leaver's tool (T29-5), and the same note is how a side is sold
-to a stranger on the book (3). `KpfTPass2` stays for a hand-over two parties sign together.
+to a stranger on the book (3). `KpfBiHandOver` stays for a hand-over two parties sign together.
 
 **The note** stands under the bilateral registry, placed through an anchor of tag 28 by the leaver's signature,
-as an order is (`KpfTPlace2`); **it does not spend the position**. Its state: `blake2b(i9(31) + push(h) +
+as an order is (`KpfOrderPlace`); **it does not spend the position**. Its state: `blake2b(i9(31) + push(h) +
 push(key) + i9(side) + i9(mine) + i9(theirs) + i9(price) + i9(gift) + push(to) + i9(end))`. Tag 31 begins no
 state of `contracts/` today.
 
 | Field | What | Why |
 |---|---|---|
-| `h` | the hash of the position's fixed part and its moving part with the two margins and the position cooldown written as zeros | **an addition changes exactly those three numbers** (`KpfTAdd2` 113), so the note outlives every addition; a withdrawal, a merge, a net, a hand-over change something else and the note is of no position (15.13) |
+| `h` | the hash of the position's fixed part and its moving part with the two margins and the position cooldown written as zeros | **an addition changes exactly those three numbers** (`KpfBiDeposit` 113), so the note outlives every addition; a withdrawal, a merge, a net, a hand-over change something else and the note is of no position (15.13) |
 | `key`, `side` | the leaver's key and its place | the taking pays this key; `off` asks its signature |
 | `mine`, `theirs` | the least the side's margin and the other's are when it is taken | an addition only raises them; the taker is handed no less than it read |
 | `price`, `gift` | what the taker pays the leaver; what the taker keeps of the note's coins (a side that lost, given away with coins) | "a price below nothing" of step 2, 3, without a leaver's signature at the taking |
 | `to` | a key, or zeros for anyone | a hand-over agreed with one newcomer |
-| `end` | the DAA from which anyone ends it for 0.1 KAS of its coins; 0: none | `KpfTOff2.end`; soft, as an order's |
+| `end` | the DAA from which anyone ends it for 0.1 KAS of its coins; 0: none | `KpfOrderCancel.refund`; soft, as an order's |
 
-**`KpfTOffer2`**: `offer(...)` (the leaver signs; the anchor again and the note, holding `gift` and a note's
+**`KpfOfferPlaceBilateral`**: `offer(...)` (the leaver signs; the anchor again and the note, holding `gift` and a note's
 least or more), `off(...)` (the key signs; all back at its index), `end(...)` (anyone after `end`). Refuses:
-what `KpfTPlace2` and `KpfTOff2` refuse of an anchor, a signature and an end; a side not 1 or 2; numbers
+what `KpfOrderPlace` and `KpfOrderCancel` refuse of an anchor, a signature and an end; a side not 1 or 2; numbers
 below zero; a note holding less than `gift` and 0.2 KAS (the script's floor; the tool puts 5 KAS in a note, the founder's word of 30 November: `DESIGN-STEP3-OFFERED.md`). It reads no position. Estimate 1,300 bytes; an offer
 about 2.3 kB.
 
-**`KpfTOfferTake2.take(who, ageb, slotLen, fixed, moving, mine, theirs, price, gift, to, end, n, f, t)`**:
+**`KpfOfferTakeBilateral.take(who, ageb, slotLen, fixed, moving, mine, theirs, price, gift, to, end, n, f, t)`**:
 the newcomer `n` signs the whole; the position at `who[0]`, the note at `who[1]`. Refuses, and why:
 - a note not of this position by `h`, of this side's key, or whose `to` is a key other than `n` (15.13).
 - the side's margin below `mine` or the other's below `theirs`.
-- `n` either key of the position; a position holding less than its pot (`KpfTPass2` 105-109).
+- `n` either key of the position; a position holding less than its pot (`KpfBiHandOver` 105-109).
 - an input `f` that landed before the SIDE's own cooldown; a time written other than the later of it and the
   position's landing and the max delay (T29-2: a side is handed on twice in a row at the most).
 - any byte of the position changed but the key and that time; the output holding less than the input.
@@ -365,9 +365,9 @@ max delay refused); `offer_stayer` (at 2,000 prices the stayer's due, counter ma
 
 | Rests | Form | Taken by | The taker has | When |
 |---|---|---|---|---|
-| a bilateral order (tag 26) | bilateral | a crossing order (`KpfTMatch2`, anyone); **a taker's signature (`KpfTFill2`, new)** | a NEW bilateral position, its margin its own | at once |
-| a side offered (tag 31, section 2) | bilateral | whoever pays its price (`KpfTOfferTake2`) | a STANDING side: its entry, margin, counter margins, price and side cooldown as they are | at once, from the side cooldown |
-| an offered reserve-backed position, a bid (15.13, 15.14) | a reserve | as today (`KpfTOfferTake`, `KpfTBidFill`, `KpfTMeet`, `KpfTHit`) | a reserve-backed position | at once |
+| a bilateral order (tag 26) | bilateral | a crossing order (`KpfOrderMatch`, anyone); **a taker's signature (`KpfTFill2`, new)** | a NEW bilateral position, its margin its own | at once |
+| a side offered (tag 31, section 2) | bilateral | whoever pays its price (`KpfOfferTakeBilateral`) | a STANDING side: its entry, margin, counter margins, price and side cooldown as they are | at once, from the side cooldown |
+| an offered reserve-backed position, a bid (15.13, 15.14) | a reserve | as today (`KpfOfferTake`, `KpfBidHit`, `KpfBidMatch`, `KpfBidHitOffered`) | a reserve-backed position | at once |
 
 `book --form any` prints the three as one book, a price a unit each: an order's limit; an offered side's
 entry moved by what is paid above its margin, a unit (15.14's table); a reserve-backed row as today. Each row says
@@ -387,7 +387,7 @@ and what the taker stands behind (a counterparty's margin and its counter margin
 **CHOSEN HERE: one resting object, the bilateral order, because** anyone matches it, a reserve's holder among them
 (below), so "either way" needs no second object and no second deposit. What it does not do: an order that
 rests is never turned into a RESERVE-BACKED position. That needs the user's leave for a named reserve in the order's
-state (a field `KpfTMatch2` cannot be shown: its 24 arguments are at the stack's 244 places) and a
+state (a field `KpfOrderMatch` cannot be shown: its 24 arguments are at the stack's 244 places) and a
 transaction of two ids; it is E's to decide, and an order would then say the reserve it accepts.
 
 **A reserve's holder taking an order nobody matched.** **CHOSEN HERE: the result is a bilateral position whose one
@@ -412,7 +412,7 @@ asks at its limit, the order's share below the counter margin `ta` asks; `max(ta
 two margins; one input and one or two outputs under the id, no other; no signature of the taker.
 The order's tip share is the taker's. Estimate 2,300 bytes, about 3.6 kB, one transaction where there were
 two. Tests: `fill_whole`, `fill_part` (down to the last unit: margins and tips to the sompi); `fill_is_a_
-match` (500 random fills: the position is the one `KpfTMatch2` writes of the same order and an order of the
+match` (500 random fills: the position is the one `KpfOrderMatch` writes of the same order and an order of the
 taker's at the limit); `fill_refused` (each row a sompi or a unit off, the owner's own key, unsigned, a
 `keep` exceeded); `fill_beside` (a match or an `off` of the same order in one transaction: refused).
 
@@ -432,11 +432,11 @@ refuses a limit beyond the last feed reading by more than the tolerance on the s
 (`--marketable` forces it, and says "anyone may fill this at your limit"); (iii) the loop matches two
 resting orders at the limit of the one that landed first, as `order match` does today.
 
-**A template's leasts.** `KpfTMatch2` takes a dispute period of 1 DAA and a bond rate of 1 basis point
+**A template's leasts.** `KpfOrderMatch` takes a dispute period of 1 DAA and a bond rate of 1 basis point
 (lines 201-204). Both owners hashed the template, so only a user whose tool built such a template is hurt;
 a tool can be handed a market's file.
 
-| | The script (`KpfTMatch2`, `KpfTFill2`, `KpfTAgree2`) | The tool refuses unless forced |
+| | The script (`KpfOrderMatch`, `KpfTFill2`, `KpfTAgree2`) | The tool refuses unless forced |
 |---|---|---|
 | dispute period | **600 DAA** or more (a watch's round was 17 to 35 s on a node: live run 27; a period of 20 s does not hold) | below 600, and below six max delays |
 | bond rate | **100 basis points** or more | below 500 (its default is 1,000) |
@@ -459,16 +459,16 @@ and what is new is how it is APPLIED: whoever completes it takes the loser's sid
 new is stated by anybody, and the three holds U2 found cannot arise from it.
 
 Once a liquidation (kind 3, of the whole position) has stood its dispute period, two transactions can spend it:
-`KpfTChangeSettle`, as today (the line ends; the liquidator's fee is the stater's), or
+`KpfStmtApply`, as today (the line ends; the liquidator's fee is the stater's), or
 `KpfTStepOn2.on(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond, claimer, window, late, held,
 n, d, t)`: the newcomer `n` signs.
 
 | | Rule | From |
 |---|---|---|
-| the statement | of kind 3, of the whole, in its time and undisputed for its period or standing again, as `KpfTChangeSettle` asks (lines 105, 116) | 14.1 |
-| it is right by its own rows | the end's arithmetic of `KpfTStepLiq2` gives exactly its `outs` | so a statement that says other payments than its rows give is ended by an application, not handed on |
+| the statement | of kind 3, of the whole, in its time and undisputed for its period or standing again, as `KpfStmtApply` asks (lines 105, 116) | 14.1 |
+| it is right by its own rows | the end's arithmetic of `KpfBiAnswerClose` gives exactly its `outs` | so a statement that says other payments than its rows give is ended by an application, not handed on |
 | the loser is paid | its entry of `outs` (its due at the price stated, less the fee), by the newcomer, at the position's place from the end; **0.1 KAS or more, or no hand-over** | 10.2: "past the loser's margin nobody takes the side for nothing" |
-| the newcomer brings `d` | so that the side's due at the price stated, with `d`, is its withdrawal's floor: the maintenance and the tolerance of the worth, or the counter margin the winner asked, where more (`KpfTStepEnd2` 233-254) | 10.2: "the margin that leaves the side at the rate at that price" |
+| the newcomer brings `d` | so that the side's due at the price stated, with `d`, is its withdrawal's floor: the maintenance and the tolerance of the worth, or the counter margin the winner asked, where more (`KpfBiAnswerWithdraw` 233-254) | 10.2: "the margin that leaves the side at the rate at that price" |
 | what changes | the key at the loser's place, its margin by `d`, its side cooldown (the later of it and the landing and the max delay: T29-2). **Nothing else**: every entry, the winner's margin, both counter margins, both prices | 10.2: "at the entry it had"; 9.2: the winner faces a larger pot and is due no less at any price |
 | the fee | the newcomer's: it pays the loser's due less the fee for a side worth the due | 10.2 |
 | the bond | back to the stater, as an application pays it | |
@@ -505,7 +505,7 @@ statement, the winner's key, a liquidation of one leg, past the loser's margin, 
 
 ### 4.2 A side's delegate: `KpfTDelegate2`, `KpfTChangeBy2`
 
-A winner that is away is liquidated for by nobody (U2, iii). To dispute needs no leave (`KpfTPoint` takes any
+A winner that is away is liquidated for by nobody (U2, iii). To dispute needs no leave (`KpfStmtDisputePoint` takes any
 key's bond), so what a watchtower lacks is the one statement that needs the side's key: the liquidation.
 
 | | A key left with a service | **A delegate that may liquidate, and nothing else** |
@@ -523,7 +523,7 @@ its statements post as bonds (tag 32, as 31, is the first tag of no script in `c
 held against every state when built). It is of a KEY, not of a position: it serves every position that key is a
 side of, through merges.
 - `KpfTDelegate2`: `open` (the side signs), `off` (the side signs; the coins back). Estimate 1,000 bytes.
-- `KpfTChangeBy2.state(...)`: what `KpfTChange2` asks of a kind 3, with the delegate's signature where the
+- `KpfTChangeBy2.state(...)`: what `KpfBiState` asks of a kind 3, with the delegate's signature where the
   stater's was; the stater written is the SIDE's key (so every end twin answers as built, and the bond and
   the quarters go to the side's key); the bond is taken from the delegation, which goes on holding the bond
   and `pay` less, a note's least or more; `pay` is left to whoever sends (no key is an argument: 15.24).
@@ -582,7 +582,7 @@ several legs (below)**.
   maker's choice, and then its counterparties have one margin a market with it); or (ii) after the stayer
   agreed to part it (`KpfTAgree2` cannot write two positions: the two close the leg and K enters anew); or
   (iii) K closes the leg alone at a stated price (1.6) and both lines of that market end. A split by a
-  statement (the reserve-backed form's kind 12, `KpfTCSplit`) would be (ii) without a signature: later. **One
+  statement (the reserve-backed form's kind 12, `KpfBackedAnswerSplit`) would be (ii) without a signature: later. **One
   position has one of the two at a time: netted across markets with one counterparty, or made few across
   counterparties in one market.** R itself is merged into whatever X and Y hold together (1.3).
 Refuses: the rows above not met; P and Q not two inputs of one id with K's key in one place of each, on
@@ -638,7 +638,7 @@ of 1.7, the application of its own statements, the answer of disputes of them, a
 | | Option | Gives | Costs |
 |---|---|---|---|
 | 1 | one period, the template's (today), with 3.4's least | a rule a user holds in its head | a large statement waits no longer than a small one |
-| 2 | four periods where a statement moves more than a quarter of the other side's margin (the gain of its last row and its amount; for an end, what the other side is not paid of its margin) | a sleeper loses a quarter a short period | the stated size is the liar's: it states small false takes, one in two lives, and has all but 2 % in fourteen rounds (an hour at a period of 600 DAA); an honest close after a move of 2.5 % at ten times waits four periods; `KpfTChange2` grows, and a side cooldown must follow the longer life |
+| 2 | four periods where a statement moves more than a quarter of the other side's margin (the gain of its last row and its amount; for an end, what the other side is not paid of its margin) | a sleeper loses a quarter a short period | the stated size is the liar's: it states small false takes, one in two lives, and has all but 2 % in fourteen rounds (an hour at a period of 600 DAA); an honest close after a move of 2.5 % at ten times waits four periods; `KpfBiState` grows, and a side cooldown must follow the longer life |
 | 3 | by kind (an end waits longer than a withdrawal) | nothing: a false withdrawal that moves the margins is as final as a false end once applied | |
 
 **CHOSEN HERE: 1, because** no size a liar states itself bounds what it takes, and what protects a sleeper
@@ -653,29 +653,29 @@ every transaction is an estimate from the built ones (a script's bytes and about
 
 | Script | | Its one operation | Who signs | Script, bytes | Transaction |
 |---|---|---|---|---|---|
-| `KpfTPlace2` | as built | an order enters the registry | its owner | 842 | 1.9 kB |
-| `KpfTMatch2` | two constants (3.4) | two crossing orders become a position | nobody | 2,996 | 4.4 kB |
-| `KpfTOff2` | as built | an order taken off, or ended after its time | its owner; nobody | 1,370 | about 2.4 kB (no paper has its measure) |
-| `KpfTAdd2` | as built | coins added to a side | nobody | 549 | 1.6 kB |
-| `KpfTBoth2` | as built | the position ended as both sign | both | 420 | 1.6 kB |
-| `KpfTPass2` | as built | a side handed on, both parties at once | the leaver, the newcomer | 678 | 1.9 kB |
-| `KpfTChange2` | changed (1.6) | a withdrawal, a liquidation, a close stated; of the whole or of a leg | the side (a liquidation: the other side) | 1,952 to about 2,450 | 3.4 kB and 112 bytes a leg |
-| `KpfTStepEnd2` | one line (1.5) | a withdrawal's end answered | nobody | 1,979 | 3.6 kB |
-| `KpfTStepLiq2` | changed (1.5, 1.6) | a liquidation's or a close's end answered | nobody | 2,412 to about 3,000 | 4.0 to 4.6 kB |
-| `KpfTStepPrice2` | as built | a price answered by a citation | nobody | 1,599 | 8.0 kB |
+| `KpfOrderPlace` | as built | an order enters the registry | its owner | 842 | 1.9 kB |
+| `KpfOrderMatch` | two constants (3.4) | two crossing orders become a position | nobody | 2,996 | 4.4 kB |
+| `KpfOrderCancel` | as built | an order taken off, or ended after its time | its owner; nobody | 1,370 | about 2.4 kB (no paper has its measure) |
+| `KpfBiDeposit` | as built | coins added to a side | nobody | 549 | 1.6 kB |
+| `KpfBiCloseBoth` | as built | the position ended as both sign | both | 420 | 1.6 kB |
+| `KpfBiHandOver` | as built | a side handed on, both parties at once | the leaver, the newcomer | 678 | 1.9 kB |
+| `KpfBiState` | changed (1.6) | a withdrawal, a liquidation, a close stated; of the whole or of a leg | the side (a liquidation: the other side) | 1,952 to about 2,450 | 3.4 kB and 112 bytes a leg |
+| `KpfBiAnswerWithdraw` | one line (1.5) | a withdrawal's end answered | nobody | 1,979 | 3.6 kB |
+| `KpfBiAnswerClose` | changed (1.5, 1.6) | a liquidation's or a close's end answered | nobody | 2,412 to about 3,000 | 4.0 to 4.6 kB |
+| `KpfBiAnswerPrice` | as built | a price answered by a citation | nobody | 1,599 | 8.0 kB |
 | `KpfTAgree2` | new (1.2) | the position written again as both sign | both | 1,500 | 3.0 kB |
-| `KpfTGather2` | new (1.3) | two positions of the same two keys made one | nobody | 2,500 | 4.4 kB |
-| `KpfTNet2` | new (1.4) | two legs of one market set off or merged | nobody | 2,400 | 3.8 kB |
-| `KpfTOffer2` | new (2) | a side offered; the offer taken off or ended | the leaver; nobody (an end) | 1,300 | 2.3 kB |
-| `KpfTOfferTake2` | new (2) | an offered side taken | the newcomer | 1,400 | 3.1 kB |
+| `KpfBiMerge` | new (1.3) | two positions of the same two keys made one | nobody | 2,500 | 4.4 kB |
+| `KpfBiNet` | new (1.4) | two legs of one market set off or merged | nobody | 2,400 | 3.8 kB |
+| `KpfOfferPlaceBilateral` | new (2) | a side offered; the offer taken off or ended | the leaver; nobody (an end) | 1,300 | 2.3 kB |
+| `KpfOfferTakeBilateral` | new (2) | an offered side taken | the newcomer | 1,400 | 3.1 kB |
 | `KpfTFill2` | new (3.3) | a resting order taken at its limit | the taker | 2,300 | 3.6 kB |
 | `KpfTOut2` | new (4.3) | the one between leaves; the two that stay face each other | the one between | 3,000 | 4.6 kB |
 | `KpfTStepOn2` | new (4.1) | a liquidation that stood its period applied by handing the side on | the newcomer | 2,900 | 4.5 kB |
 | `KpfTDelegate2` | new (4.2) | a delegation opened or ended | the side | 1,000 | 2.0 kB |
 | `KpfTChangeBy2` | new (4.2) | a liquidation stated by a side's delegate | the delegate | 3,100 | 4.6 kB |
 
-Ten as built or changed, ten new: twenty. Served as they are: `KpfTPoint`, `KpfTStepRow`,
-`KpfTChangeSettle`, `KpfTChangeLate`, `KpfTChangeDispute`, `KpfTCite` (step 2, 2.2). **No operation here is
+Ten as built or changed, ten new: twenty. Served as they are: `KpfStmtDisputePoint`, `KpfStmtAnswerRow`,
+`KpfStmtApply`, `KpfStmtVoid`, `KpfStmtDispute`, `KpfPriceCite` (step 2, 2.2). **No operation here is
 near the measure of 1 kB, and most are above 3 kB**: that is matter H, and this paper adds to it.
 
 ### 6.2 The library's genesis
@@ -687,12 +687,12 @@ A genesis is one transaction and an output under an id weighs 4 x 10^12 over its
 | | A library of | A copy holds | Locked |
 |---|---|---|---|
 | 1 | the 75 and the twenty (95) | 8 KAS | 760 KAS |
-| 2 | **the twenty and the generic scripts they use alone** (step 2, 1.4's option 2: the generic five, `KpfTCite`, `KpfTSweep`, `KpfTPay`, `KpfTCopy`, and whatever writes the price note a citation reads: about thirty) | 3 KAS | about 90 KAS |
+| 2 | **the twenty and the generic scripts they use alone** (step 2, 1.4's option 2: the generic five, `KpfPriceCite`, `KpfFeeSweep`, `KpfFeePay`, `KpfLibCopy`, and whatever writes the price note a citation reads: about thirty) | 3 KAS | about 90 KAS |
 
 **CHOSEN HERE: 2, a library of its own for the family, because** step 2 kept one library only for a
 transaction of two ids that 3.2 no longer asks, the cost falls with the square of the count, and no reserve-backed
 script then stands beside a bilateral position at all. "A genesis in two transactions" (`LIVE-34.md`, line 34)
-is not a way this paper found: an id is the hash of its genesis, and `KpfTCopy` copies only a script that
+is not a way this paper found: an id is the hash of its genesis, and `KpfLibCopy` copies only a script that
 is under the id already (15.20).
 
 ### 6.3 The order of building, and what each step makes usable
@@ -702,9 +702,9 @@ Each step on paper as here, read by a reviewer; then at the engine, read; then o
 | | Built | Usable after it |
 |---|---|---|
 | 0 | the tool alone: `executor run` at the statement's feed reading and as a loop (5.1); T29-11's test; a reviewer's reading of T29-7 | step 2 by a user against a counterparty it does not control, while its process runs |
-| 1 | `KpfTOffer2`, `KpfTOfferTake2` | a side leaves at once whatever the other does (T29-8 closed); a side sold to a stranger |
-| 2 | `KpfTFill2`; `KpfTMatch2`'s two constants; the library of its own; `book`, `buy`, `sell` over both forms; `executor run` (the loop over a registry; a reserve's holder filling what nobody matched) | the book: an order taken in one transaction at the maker's limit, both forms on one book |
-| 3 | the changes of 1.5 and 1.6; `KpfTGather2`, `KpfTNet2`, `KpfTAgree2` | **one margin a counterparty**; a leg added or closed; a close by an opposite order with the same key |
+| 1 | `KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral` | a side leaves at once whatever the other does (T29-8 closed); a side sold to a stranger |
+| 2 | `KpfTFill2`; `KpfOrderMatch`'s two constants; the library of its own; `book`, `buy`, `sell` over both forms; `executor run` (the loop over a registry; a reserve's holder filling what nobody matched) | the book: an order taken in one transaction at the maker's limit, both forms on one book |
+| 3 | the changes of 1.5 and 1.6; `KpfBiMerge`, `KpfBiNet`, `KpfTAgree2` | **one margin a counterparty**; a leg added or closed; a close by an opposite order with the same key |
 | 4 | `KpfTOut2` | positions made few a market at a time; closing by any opposite order |
 | 5 | `KpfTStepOn2`; `KpfTDelegate2`, `KpfTChangeBy2` | a winner's line that goes on past a loser's liquidation; a winner that is away is liquidated for |
 | 6 | a node, each step | |
@@ -717,7 +717,7 @@ step 3 because both read what 1.4 writes (the prices of a position of one leg).
 | | Where |
 |---|---|
 | What a quorum that lies or is silent does to each statement and exit above | C (`DESIGN-COMMITTEE-LIMITS.md`) |
-| Statements nobody disputes: here only as T29-9 says it, with 1.3's F11 and 1.6's and 4.2's held outputs. Whether every end's `outs` are held when stated in `KpfTChange2` too | A's idea, for a reviewer here (question 7) |
+| Statements nobody disputes: here only as T29-9 says it, with 1.3's F11 and 1.6's and 4.2's held outputs. Whether every end's `outs` are held when stated in `KpfBiState` too | A's idea, for a reviewer here (question 7) |
 | A reserve that watches, liquidates, takes a side, or turns an order into a reserve-backed position; a reserve as a side by a rule | E, F |
 | Options as legs; a part of an offered side; a split by a statement; a market's own maintenance rate in a position of several | later papers; H |
 | A reserve's side to a user without both signatures (decision 6; B4) | unanswered since 11.3 |
@@ -741,7 +741,7 @@ step 3 because both read what 1.4 writes (the prices of a position of one leg).
    stayer, sound for a position of one leg, with its rounding?
 7. Kinds 3 and 4 with legs staying take a first flag of 0, held when stated. Does that keep U3's purpose
    in full? Should an end's payments be held when stated for every stater, as 4.2 holds a delegate's?
-8. `KpfTStepOn2` applies a statement by another path than `KpfTChangeSettle`. Is "right by its own rows" the
+8. `KpfTStepOn2` applies a statement by another path than `KpfStmtApply`. Is "right by its own rows" the
    right bar, and is the race with an application harmless to the loser and the winner in every order?
 9. The loser's own key may complete its liquidation (a cure). Is a cure by this path a hold of any kind?
 10. A delegation is of a key and pays bonds from the side's coins. Can a delegate and the other side

@@ -56,7 +56,7 @@ made is marked **DECIDED HERE** with its reason. The threat model is written bes
 | T29-9 | low, as designed | A false withdrawal nobody disputes takes all the other side's margin and may strike any leg | No | not closed: a bilateral position is watched (Part 7) |
 | T29-10, T29-4 | low to medium | `executor run` judges at the last feed reading, not the statement's own | No | the tool at once |
 | T29-12; of T29-7 | low | The lesser counter margin floors the bond for both sides; a withdrawal that leaves the other side to be liquidated only bars the withdrawer | No | step 2 |
-| A template's leasts | medium | `KpfTMatch2` takes a dispute period of 1 DAA and a bond rate of 1 basis point (`DESIGN-BILATERAL-REST.md` 3.4). Live run 34 ran at 50 DAA | Yes, at 50 DAA, by the founder's keys alone | the tool at once; step 2 (two constants) |
+| A template's leasts | medium | `KpfOrderMatch` takes a dispute period of 1 DAA and a bond rate of 1 basis point (`DESIGN-BILATERAL-REST.md` 3.4). Live run 34 ran at 50 DAA | Yes, at 50 DAA, by the founder's keys alone | the tool at once; step 2 (two constants) |
 | X4, X5 | narrower; low | A position with an ended option leg states nothing until the leg is ended; nothing reads the reserve's price note of a day | No | the last phase |
 | Sizes (H) | | A match 4.4 kB, a statement 3.4 to 3.9 kB, a price answered 8.0 kB; twenty of the 75 scripts are above 3 kB; a genesis of 85 at 98 % of a block | Yes (measured) | the last phase; Part 4 says what each step adds |
 | Honesty (I) | | No threat model of the position family, of the bilateral position, of the committee; no runbook; reviews T23 and later have no file under `docs/audit/` | | beside this paper |
@@ -65,7 +65,7 @@ made is marked **DECIDED HERE** with its reason. The threat model is written bes
 
 | Paper | In three lines |
 |---|---|
-| **A** `DESIGN-STATEMENT-HARDENING.md`, review T30 (H1 to H12) | What is built is critical (X15). The design stands with H1 to H8: `KpfTChange` refuses a period below 600 DAA; the object's own key states; a twin holds every output when stated; a bond of a fifth of what is withdrawn with the answer's half to the disputer; a payout limit of 10 % at once and 2 % an hour on payouts. The bound is of payouts alone (H4), and honest winners wait on bad days (H8) |
+| **A** `DESIGN-STATEMENT-HARDENING.md`, review T30 (H1 to H12) | What is built is critical (X15). The design stands with H1 to H8: `KpfStmtState` refuses a period below 600 DAA; the object's own key states; a twin holds every output when stated; a bond of a fifth of what is withdrawn with the answer's half to the disputer; a payout limit of 10 % at once and 2 % an hour on payouts. The bound is of payouts alone (H4), and honest winners wait on bad days (H8) |
 | **C** `DESIGN-COMMITTEE-LIMITS.md` (K1 to K10) | The facts stand and are worse than said: a silence, a slow committee or five members of fifteen refusing chosen times pay whoever disputes right statements (K1, K2). A lapse on a user's own kinds gives both bonds back and writes the user's side cooldown (b4 as K3 narrowed it); "no price since S" is built again, the owner may state it too, and it lets a third of the weight move value (K6). A lie lasts thirteen hours at the least and has no upper bound |
 | **D** `DESIGN-BILATERAL-REST.md` (R1 to R12) | Not yet as written. Part 1 alone is sound in a narrower form: anyone merges only positions never stated on (R2, R3); across markets is the founder's (R4). The offer of a side stands and answers T29-8. A liquidation handed on must not write the winner's side cooldown two lives out (R1); going out of the middle can leave the stayer facing a side with nothing (R5) |
 | **E, F, G** `DESIGN-SHARD-SERVICES.md` (N1 to N10) | Not yet as written. A cover's seller must liquidate at the ordinary threshold and the cover is priced at its bound: 0.24 to 0.61 % a side a week, not 0.163 % (N1); both sides sign its withdrawal (N2). A fill checked on both sides gives its filler the tolerance (N5). One reserve for forty users stands as worked; the goal's third row is given by neither form |
@@ -80,14 +80,14 @@ made is marked **DECIDED HERE** with its reason. The threat model is written bes
 |---|---|---|---|---|
 | 1 | Who loses a bond where no citation comes | A 2.3, 5: the stater; "T/20 to the watcher when a lie lapses" | C 3b: b4, by the kind | **b4 as K3 narrowed it** (2.2). A silence must not pay disputers (K1); A's larger bond would else be what an honest user loses (the model: 20 KAS a try for a gain of 100) |
 | 2 | What a watcher's "p" is | A: a dispute lands in time | K4: a watcher is paid only where an answer comes in time | **Two numbers**: a dispute in time, and an answer in time. A lie of sums is answered by a script; a lie of a price by a citation alone. The model carries both |
-| 3 | `KpfTPoint` | A 6: not changed | C b4, K1: its lapse changes | **Changed** (line 182's kinds; the copy's half never to the pool) |
-| 4 | Who is paid for catching a lie | A 5, as built: whoever answers, a race (`KpfTCEnd` 119-133; `KpfTStepEnd2` 107, 126) | H2, N4: the disputer | **The disputer, half the bond**, in both forms: a liar else has half back by answering its own lie. The other half: to the other side's key on a bilateral position; burned (left to the miners) on a reserve-backed position, where no reserve is spent at an answer (**DECIDED HERE**); never to the fee pool (K1) |
+| 3 | `KpfStmtDisputePoint` | A 6: not changed | C b4, K1: its lapse changes | **Changed** (line 182's kinds; the copy's half never to the pool) |
+| 4 | Who is paid for catching a lie | A 5, as built: whoever answers, a race (`KpfBackedAnswerWithdrawClose` 119-133; `KpfBiAnswerWithdraw` 107, 126) | H2, N4: the disputer | **The disputer, half the bond**, in both forms: a liar else has half back by answering its own lie. The other half: to the other side's key on a bilateral position; burned (left to the miners) on a reserve-backed position, where no reserve is spent at an answer (**DECIDED HERE**); never to the fee pool (K1) |
 | 5 | The bond's share | A 2.3: a tenth of what is withdrawn | H2: a fifth | **A fifth**, so that the half that may come back to a liar that is its own disputer still leaves a tenth. A call's bond no less than a hundredth of what the reserve holds (H4). 2.4 for a bilateral position |
 | 6 | The payout limit | A 2.5: 10 % at once and 2 % an hour of what the reserve holds, filled by time and by what is paid in; withdraws outside | C 4.3: 5 % a period of 4 h 20 min, sized to a stake of a fifth of the gross; withdraws inside. N 2.6: renewed each season | **A's size and base, filled by time and by coins received (H6), withdraws inside (H6), no season** (2.3). C's size makes honest payouts wait in 51 to 91 % of epochs (H's last section); the stake is recomputed on this base (2.7) |
 | 7 | What the payout limit bounds | A: "with nobody disputing a shard loses no more than 10 % at once and 2 % an hour" | H4, K8: withdrawals, tokens out and understated losses leave by no payer | **Payouts alone**, and it is said so. What leaves by no payer is bounded by the bond's base (a withdrawal's amount and a token's worth are in T) and by the liar's own coins |
-| 8 | The least dispute period | A 2.4: in `KpfTShardOpen` | H1: in `KpfTChange`, for every object. R 3.4: two constants for bilateral terms. P: ran at 50 DAA. N: "nobody owns a template's" | **600 DAA everywhere** (2.4). A reserve's opening never reaches a position its attacker opens (H1). At 50 DAA nothing is disputed and nothing cited (the model) |
+| 8 | The least dispute period | A 2.4: in `KpfResOpen` | H1: in `KpfStmtState`, for every object. R 3.4: two constants for bilateral terms. P: ran at 50 DAA. N: "nobody owns a template's" | **600 DAA everywhere** (2.4). A reserve's opening never reaches a position its attacker opens (H1). At 50 DAA nothing is disputed and nothing cited (the model) |
 | 9 | "No price since S" | C 3a: the user's alone on a reserve-backed position; refuted by a citation | K6, K7: the owner must have it too; members sign for refutations; a third of the weight moves value by it. H: a kind of the twin | **Built in both forms, either party states it, as K6 and K7 correct it** (2.5), if the founder says so (Part 6, 5) |
-| 10 | A hand-over that additions do not hold | N (assumed of D): two steps, an intent that only a completion or a lapse spends | R 2: a side offered by a note; the taking is one signature | **The side offered** (R's review: nothing but an addition leaves its hash; it holds nobody). `KpfTPass2` stays |
+| 10 | A hand-over that additions do not hold | N (assumed of D): two steps, an intent that only a completion or a lapse spends | R 2: a side offered by a note; the taking is one signature | **The side offered** (R's review: nothing but an addition leaves its hash; it holds nobody). `KpfBiHandOver` stays |
 | 11 | The 216 bytes | N 1.3: the 183 and a cover's serial | P 8: the 183 and a reserve's id, "to be made one with it" | **Neither is built now.** The length is kept for one name of what stands behind a position. Seven built scripts and the ten new ones of D would have to take it (R8) |
 | 12 | A third party's liquidation on a bilateral position | N 1.2: "nobody calls: the stepper acts on any account" | R 4.1, U2: only the other side states a liquidation | **No stranger states a liquidation.** A key liquidates where it is the other side, or the other side named it (a delegation, R 4.2), or it completes a liquidation that stood (`KpfTStepOn2`, with R1). A cover's seller, if a cover is built, is named by the withdrawal both sign (N1, N2) |
 | 13 | An order nobody matched, filled into which form | N 1.4: into a reserve-backed position, a transaction of two ids | R 3.2: a bilateral order becomes a bilateral position; a reserve's holder fills as a user | **A bilateral position, always.** No transaction of two ids exists or is asked. The reserve then does nothing in that service: its owner is a rich user (N8) |
@@ -103,15 +103,15 @@ made is marked **DECIDED HERE** with its reason. The threat model is written bes
 ### 2.2 Who loses a bond where no citation comes, by kind
 
 A price point is answered by a citation of the statement's own time and by nothing else
-(`DESIGN-COMMITTEE-LIMITS.md` 0). The disputed object a period old with no answer lapses (`KpfTPoint` 161-162).
+(`DESIGN-COMMITTEE-LIMITS.md` 0). The disputed object a period old with no answer lapses (`KpfStmtDisputePoint` 161-162).
 
 | The form, the kinds | As built | Resolved | What it leaves |
 |---|---|---|---|
-| A reserve-backed position's own kinds: a withdrawal (7), a close (8), made two (12), a mark (13), tokens out (14) | the stater's whole bond: half to the disputer, half to the pool (`KpfTPoint` 178-200) | **both bonds back; the statement ended; the user's side cooldown written when it stated** (b4; X11's rule) | under a silence a lie of a price costs its maker fees alone (2.7) |
+| A reserve-backed position's own kinds: a withdrawal (7), a close (8), made two (12), a mark (13), tokens out (14) | the stater's whole bond: half to the disputer, half to the pool (`KpfStmtDisputePoint` 178-200) | **both bonds back; the statement ended; the user's side cooldown written when it stated** (b4; X11's rule) | under a silence a lie of a price costs its maker fees alone (2.7) |
 | A liquidation (9) and a sale (15), anyone's | the same | **the stater's whole bond: half to the disputer, half burned** (K3), since no time holds a stranger's statement | a loser disputes its liquidations under a silence and is paid half: it is liquidated by a call close or by the statement of no price of 2.5 |
 | A reserve's: a withdrawal (5), a call (11) | the same | **the same as today but the pool's half burned** (the reasons of reviews 38 and 45 stand) | under a silence nothing is called and nothing withdrawn (K6) |
 | An entry (10) | both back; the marked position undone | as built | |
-| A bilateral position: a withdrawal (2), a liquidation (3), a close alone (4) | both back; the stater's side cooldown written (`KpfTChange2` 224-228) | as built | a liar states for fees; a disputer holds for fees: one life in two |
+| A bilateral position: a withdrawal (2), a liquidation (3), a close alone (4) | both back; the stater's side cooldown written (`KpfBiState` 224-228) | as built | a liar states for fees; a disputer holds for fees: one life in two |
 
 Where an answer comes and says WRONG, the stater loses its bond in every row: half to the disputer, half as 2.1,
 row 4. Where it says RIGHT, as built (a quarter of the disputer's bond to the stater).
@@ -134,9 +134,9 @@ row 4. Where it says RIGHT, as built (a quarter of the disputer's bond to the st
 
 | | Dispute period | Bond | Held where |
 |---|---|---|---|
-| A reserve (a withdrawal, a call) | 600 DAA | a withdrawal: what it holds at the rate, 1 KAS at the least (as built); a call: no less than a hundredth of what it holds (H4) | `KpfTChange` refuses an object below 600 DAA (H1); `KpfTShardOpen` the same, so that no reserve is born that cannot be stated on (**DECIDED HERE**) |
-| A reserve-backed position | 600 DAA | the larger of the pot at the position's rate (0.2 KAS at the least) and **a fifth of T**: what its ledger note asks above nothing, what it lowers the debt by, a withdrawal's amount, a token's worth | `KpfTChange` now (one line), the twin `KpfTChangeC` after |
-| Bilateral terms | 600 DAA | as built: twice the greater of the lesser margin and the counter margin asked OF THE STATER (T29-7, T29-12), at the template's rate; **the rate 1,000 basis points at the least** | two constants in `KpfTMatch2`, `KpfTFill2`, `KpfTAgree2` (R 3.4) |
+| A reserve (a withdrawal, a call) | 600 DAA | a withdrawal: what it holds at the rate, 1 KAS at the least (as built); a call: no less than a hundredth of what it holds (H4) | `KpfStmtState` refuses an object below 600 DAA (H1); `KpfResOpen` the same, so that no reserve is born that cannot be stated on (**DECIDED HERE**) |
+| A reserve-backed position | 600 DAA | the larger of the pot at the position's rate (0.2 KAS at the least) and **a fifth of T**: what its ledger note asks above nothing, what it lowers the debt by, a withdrawal's amount, a token's worth | `KpfStmtState` now (one line), the twin `KpfTChangeC` after |
+| Bilateral terms | 600 DAA | as built: twice the greater of the lesser margin and the counter margin asked OF THE STATER (T29-7, T29-12), at the template's rate; **the rate 1,000 basis points at the least** | two constants in `KpfOrderMatch`, `KpfTFill2`, `KpfTAgree2` (R 3.4) |
 
 **DECIDED HERE: the template's least rate is 1,000 basis points, not R 3.4's 100**, because at 1,000 a balanced
 bilateral position stakes exactly a fifth of what a false close takes (4 KAS on 20 a side; 1.2 on 6 in live run 34),
@@ -154,7 +154,7 @@ measures its own round and refuses to rely on a period it does not beat by a thi
 | | Resolved |
 |---|---|
 | Who states it | either side of a bilateral position; on a reserve-backed position the user, and the owner on its own positions (K6) |
-| How | a kind of the stating twin (`KpfTChangeC`, `KpfTChange2`) that `KpfTPoint` does not take; a bond; the stater's side cooldown written |
+| How | a kind of the stating twin (`KpfTChangeC`, `KpfBiState`) that `KpfStmtDisputePoint` does not take; a bond; the stater's side cooldown written |
 | Ended by | anyone, with a citation of the position's committee and market for ANY time at or after S (members sign for these too: K7); a statement of no price that lands before its own S is ended. Half the bond to whoever ends it |
 | Unended for Q | Q is a term, a day (864,000 DAA) at the least, held by the scripts (the reviewer's answer 4) |
 | Settles at | the last strike. A bilateral position: each side its margin as it stands. A reserve-backed position: every leg closes at its entry, an option's premium as the day's "none" |
@@ -171,7 +171,7 @@ measures its own round and refuses to rely on a period it does not beat by a thi
 | Apply, lapse, void | `--jobs apply,lapse,void` | the same | 15.17 |
 | Apply ledger notes, those that pay in and those that pay out in turn | `--jobs notes` | none | 2.7 (the order after a jump) |
 | Keep: add to a losing position, withdraw from a winning one, liquidate before a withdrawal | none (the reserve's one pot) | `two-keep` | P 2 |
-| Merge, net, sell a gain by a hand-over | `KpfTJoinC`, `KpfTLegMerge` by the user | `KpfTGather2`, `KpfTNet2`; an offer in place of a withdrawal that is disputed (P6) | R 1.7; P6 |
+| Merge, net, sell a gain by a hand-over | `KpfBackedMerge`, `KpfBackedNet` by the user | `KpfBiMerge`, `KpfBiNet`; an offer in place of a withdrawal that is disputed (P6) | R 1.7; P6 |
 | Liquidate | anyone's (kind 9); `--jobs liquidate` | the other side, or its delegate | U2; R 4.2 |
 | Paid | half the liar's bond a catch; nothing for being there | the same | 2.1, row 4 |
 
@@ -286,11 +286,11 @@ is in a losing one 690 to 770 DAA after it was seen, and the next withdrawal of 
 | The service (N, Part 1) | E assumed of D | As resolved | Scripts |
 |---|---|---|---|
 | The watch (N 1.1) | nothing | the one loop, with another's keys in its scope; it disputes and answers, and is paid half a liar's bond or off chain | none |
-| The taker of a side (N 1.2 i) | a hand-over in two steps | the leaver offers once; the owner's key takes by its signature alone, as any newcomer; it holds the side outside its ledger (N8) | `KpfTOffer2`, `KpfTOfferTake2` |
+| The taker of a side (N 1.2 i) | a hand-over in two steps | the leaver offers once; the owner's key takes by its signature alone, as any newcomer; it holds the side outside its ledger (N8) | `KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral` |
 | The liquidator (N 1.2 ii) | a liquidation stated by a key that is neither side, "nobody calls" | the side that sleeps names the owner's key its delegate beforehand; the delegate states the liquidation on the side's cooldown; whoever completes it takes the loser's side | `KpfTDelegate2`, `KpfTChangeBy2`, `KpfTStepOn2` |
 | A cover of the position (N 1.3) | a transaction of two ids; a citation at a named time | not now (Part 6, 6); its premium is priced at its bound (N1) and both sides sign its withdrawal (N2) | none now |
 | An order nobody matched (N 1.4) | a fill into a reserve-backed position | the owner's loop fills the bilateral order at its limit as a user, with `--take-max`; the price is checked on one side against whoever did not sign (N5) | `KpfTFill2` |
-| Everything netted (N 1.5) | stock and hand-over in one transaction of two ids | the entry first, then each side offered and taken; the leg is held twice for 45 to 90 s and a second leg waits 260 s (N7); it saves by one pot alone where the markets differ | `KpfTEnterS`, `KpfTOffer2`, `KpfTOfferTake2`, `KpfTJoinC` |
+| Everything netted (N 1.5) | stock and hand-over in one transaction of two ids | the entry first, then each side offered and taken; the leg is held twice for 45 to 90 s and a second leg waits 260 s (N7); it saves by one pot alone where the markets differ | `KpfBackedOpenLeg`, `KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`, `KpfBackedMerge` |
 | A reserve by rule; shares behind it (N, Part 2) | X12 answered on one side | later: a fill at the next feed reading checked on one side (N5), quiet dispute periods, a lean a close pays too (W4); shares only behind a rule reserve | later, by a decision |
 
 ### 2.9 What replaces the papers' three sets
@@ -364,7 +364,7 @@ P4's corrections for rows 3, 7 and 8. What a lie and a lying quorum take in rows
 ### 3.1 The founder's words, each answered in three sentences
 
 **"One to one, each with several legs: can the margin behind be one?"** Yes: every position between the same two
-keys becomes one position with one margin a side (form 2), by `KpfTGather2`, `KpfTNet2` and `KpfTAgree2`, and it
+keys becomes one position with one margin a side (form 2), by `KpfBiMerge`, `KpfBiNet` and `KpfTAgree2`, and it
 asks 6.0 % where separate margins ask 11.4 % (1.9 % against 7.4 % at a hundred times). It is had by anyone's hand
 within a market and, across markets, by your word (Part 6, 1). It gives up the choice to default in one position
 while being paid in the other (F13), and one false statement you let pass then reaches all you hold with that key.
@@ -394,8 +394,8 @@ period, the fifth, who is paid, the lapse), one loop, one book.
 **"The base is that both put up margin; a shard is brought in when there is no counterparty. About nine to one."
 "Replacing the counterparty is a must, shard or not."** The base is form 1 with form 2; a reserve's holder takes the
 order nobody matched as a user of a bilateral position and hands the side on (N 1.2, R 3.2). Replacing is one signature
-of the newcomer against a side offered once (`KpfTOffer2`, `KpfTOfferTake2`), which additions cannot hold off; on
-a reserve-backed position it is built (`KpfTPass`, the offers and bids).
+of the newcomer against a side offered once (`KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`), which additions cannot hold off; on
+a reserve-backed position it is built (`KpfBackedHandOver`, the offers and bids).
 
 ### 3.2 The arrangement recommended
 
@@ -432,31 +432,31 @@ is measured for any of them.
 
 | Script | | Its one operation | Who signs | Script, bytes | Transaction | Its refusals come from |
 |---|---|---|---|---|---|---|
-| `KpfTPlace2` | B | an order enters the bilateral registry | its owner | 842 | 1.9 kB | S2, S3 (step 1, 10) |
-| `KpfTOff2` | B | an order cancelled, or refunded after its expiry | its owner; nobody | 1,370 | 2.3 kB | S7 |
-| `KpfTAdd2` | B | coins added to a side | nobody | 549 | 1.6 kB | S5; T29-2 |
-| `KpfTBoth2` | B | the position ended as both sign | both | 420 | 1.6 kB | step 1 |
-| `KpfTPass2` | B | a side handed on, both parties at once | the leaver, the newcomer | 678 | 1.9 kB | T29-2; N11 |
-| `KpfTMatch2` | C | two crossing orders become a position | nobody | 2,996 | 4.4 kB | two constants: a period below 600 DAA, a bond rate below 1,000 (2.4) |
-| `KpfTChange2` | C | a withdrawal, a liquidation, a close stated, of the whole or of a leg; the statement of no price | the side (a liquidation: the other side) | 1,952 to about 2,600 | 3.4 kB and 112 bytes a leg | a leg that closes held when stated (R 1.6, U3); the bond of the counter margin asked of the stater (T29-12); the whole liquidated only where the largest leg does not restore (R6); whether the liquidation may be handed on (R1) |
-| `KpfTStepEnd2` | C | a withdrawal's end answered | nobody | 1,979 | 3.6 kB | the count against the rows (R 1.5); a withdrawal that leaves the other side to be liquidated is wrong (R9); the half to the disputer (2.1) |
-| `KpfTStepLiq2` | C | a liquidation's or a close's end answered | nobody | 2,412 to about 3,000 | 4.0 to 4.6 kB | any leg or all (R 1.5, 1.6); the half to the disputer |
-| `KpfTStepPrice2` | C | a price answered by a citation | nobody | 1,599 | 8.0 kB | the half to the disputer |
+| `KpfOrderPlace` | B | an order enters the bilateral registry | its owner | 842 | 1.9 kB | S2, S3 (step 1, 10) |
+| `KpfOrderCancel` | B | an order cancelled, or refunded after its expiry | its owner; nobody | 1,370 | 2.3 kB | S7 |
+| `KpfBiDeposit` | B | coins added to a side | nobody | 549 | 1.6 kB | S5; T29-2 |
+| `KpfBiCloseBoth` | B | the position ended as both sign | both | 420 | 1.6 kB | step 1 |
+| `KpfBiHandOver` | B | a side handed on, both parties at once | the leaver, the newcomer | 678 | 1.9 kB | T29-2; N11 |
+| `KpfOrderMatch` | C | two crossing orders become a position | nobody | 2,996 | 4.4 kB | two constants: a period below 600 DAA, a bond rate below 1,000 (2.4) |
+| `KpfBiState` | C | a withdrawal, a liquidation, a close stated, of the whole or of a leg; the statement of no price | the side (a liquidation: the other side) | 1,952 to about 2,600 | 3.4 kB and 112 bytes a leg | a leg that closes held when stated (R 1.6, U3); the bond of the counter margin asked of the stater (T29-12); the whole liquidated only where the largest leg does not restore (R6); whether the liquidation may be handed on (R1) |
+| `KpfBiAnswerWithdraw` | C | a withdrawal's end answered | nobody | 1,979 | 3.6 kB | the count against the rows (R 1.5); a withdrawal that leaves the other side to be liquidated is wrong (R9); the half to the disputer (2.1) |
+| `KpfBiAnswerClose` | C | a liquidation's or a close's end answered | nobody | 2,412 to about 3,000 | 4.0 to 4.6 kB | any leg or all (R 1.5, 1.6); the half to the disputer |
+| `KpfBiAnswerPrice` | C | a price answered by a citation | nobody | 1,599 | 8.0 kB | the half to the disputer |
 | `KpfTAgree2` | N | the position written again as both sign (a leg added or taken off, a mark, counter margins agreed) | both | 1,500 | 3.0 kB | the form alone: keys, times never lower, six legs, counter margins at the maintenance or more (R 1.2); no option leg |
-| `KpfTGather2` | N | two positions of the same two keys made one | nobody | 2,500 | 4.4 kB | either position ever stated on (R2); the funding coin older than a time (R3); a leg beyond its bound (R2); another market, unless the terms say so (R4; Part 6, 1); F9, N8 |
-| `KpfTNet2` | N | two legs of one market netted | nobody | 2,400 | 3.8 kB | a margin below nothing after the move; the counter margins scaled by what cancels (R7) |
-| `KpfTOffer2` | N | a side offered; the offer cancelled or refunded | the leaver; nobody | 1,300 | 2.3 kB | as an order's (R 2) |
-| `KpfTOfferTake2` | N | an offered side taken | the newcomer | 1,400 | 3.1 kB | another position by its hash; margins below what the note read; the side cooldown (T29-2, T29-8) |
+| `KpfBiMerge` | N | two positions of the same two keys made one | nobody | 2,500 | 4.4 kB | either position ever stated on (R2); the funding coin older than a time (R3); a leg beyond its bound (R2); another market, unless the terms say so (R4; Part 6, 1); F9, N8 |
+| `KpfBiNet` | N | two legs of one market netted | nobody | 2,400 | 3.8 kB | a margin below nothing after the move; the counter margins scaled by what cancels (R7) |
+| `KpfOfferPlaceBilateral` | N | a side offered; the offer cancelled or refunded | the leaver; nobody | 1,300 | 2.3 kB | as an order's (R 2) |
+| `KpfOfferTakeBilateral` | N | an offered side taken | the newcomer | 1,400 | 3.1 kB | another position by its hash; margins below what the note read; the side cooldown (T29-2, T29-8) |
 | `KpfTFill2` | N | a resting order taken at its limit | the taker | 2,300 | 3.6 kB | every row of a match for one order; `keep` (S4); the two constants |
 | `KpfTOut2` | N | the one between leaves; the two that stay face each other | the one between | 3,000 | 4.6 kB | each stayer's counter margin and price against the margins there (11.1); the pot's clause (R5); one leg each (F16) |
 | `KpfTStepOn2` | N | a liquidation that stood applied by handing the side on, or cured by the loser's own key | the newcomer | 2,900 | 4.5 kB | a liquidation that did not say it may be handed on; the winner's side cooldown written as its landing and a max delay (R1); past the loser's margin |
 | `KpfTDelegate2` | N | a delegation of a key opened or ended | the side | 1,000 | 2.0 kB | R 4.2 |
 | `KpfTChangeBy2` | N | a liquidation stated by a side's delegate | the delegate | 3,100 | 4.6 kB | any kind but a liquidation; outputs other than the end's (R 4.2) |
 | `KpfTQuietPay2` | N | a statement of no price that stood Q paid: each side its margin | nobody | about 900 | about 2.5 kB | Q not passed; a statement of no price ended (2.5) |
-| Generic, in both libraries: `KpfTPoint` | C | a point disputed; a point nobody answers ended | the disputer; nobody | 2,667 | 3.7 kB | the lapse by kind (2.2); the pool never paid (K1) |
-| `KpfTStepRow` | C | a row answered | nobody | 2,694 | | the half to the disputer |
+| Generic, in both libraries: `KpfStmtDisputePoint` | C | a point disputed; a point nobody answers ended | the disputer; nobody | 2,667 | 3.7 kB | the lapse by kind (2.2); the pool never paid (K1) |
+| `KpfStmtAnswerRow` | C | a row answered | nobody | 2,694 | | the half to the disputer |
 | `KpfTQuietEnd` | N | a statement of no price ended by a citation of a time at or after S | nobody | about 1,800 | about 8 kB | a citation before S; a statement of no price that landed before its S (K7) |
-| `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTCite`, `KpfTNote`, `KpfTCopy`, `KpfTSweep`, `KpfTPay` | B | applied; voided; a price note cited; a price note written; copies; the pool | nobody | 1,579; 795; 3,391; 726; 1,035; 386; 2,075 | | as built |
+| `KpfStmtApply`, `KpfStmtVoid`, `KpfPriceCite`, `KpfPriceWrite`, `KpfLibCopy`, `KpfFeeSweep`, `KpfFeePay` | B | applied; voided; a price note cited; a price note written; copies; the pool | nobody | 1,579; 795; 3,391; 726; 1,035; 386; 2,075 | | as built |
 
 Five kept, five changed, eleven new of its own; with the generic ten (two changed, one new, seven kept):
 **thirty-one scripts**.
@@ -465,18 +465,18 @@ Five kept, five changed, eleven new of its own; with the generic ten (two change
 
 | Script | | Its one operation | Who signs | Script, bytes | Its change, and the finding |
 |---|---|---|---|---|---|
-| `KpfTChange` | C | a withdrawal, a call and the frozen kinds stated | the reserve's holder (a withdrawal); anyone (a call) | 1,907; less some 300, more some 170 | **step 1**: an object's period below 600 DAA refused (H1); kind 5 by the owner, kinds 7, 8, 12, 13, 14 by the position's user (A 2.1). **Step 4**: no ledger note for kinds 1 to 5, a call's two objects held, a call's bond a hundredth of what the reserve holds (H4); the reserve-backed kinds leave to the twin |
+| `KpfStmtState` | C | a withdrawal, a call and the frozen kinds stated | the reserve's holder (a withdrawal); anyone (a call) | 1,907; less some 300, more some 170 | **step 1**: an object's period below 600 DAA refused (H1); kind 5 by the owner, kinds 7, 8, 12, 13, 14 by the position's user (A 2.1). **Step 4**: no ledger note for kinds 1 to 5, a call's two objects held, a call's bond a hundredth of what the reserve holds (H4); the reserve-backed kinds leave to the twin |
 | **`KpfTChangeC`** | N | a reserve-backed position's kinds stated: 7 to 9, 12 to 15, and the statement of no price | the user; anyone for 9 and 15; the owner for a statement of no price | about 2.4 to 2.6 kB; a statement 4.5 to 5 kB | the position folded from its legs shown, the ledger note rebuilt with what it asks in clear (A 2.2); a mark that asks nothing refused (H3); each kind's objects listed, a sale's price in clear (H5); a bond of a fifth of T (H2); the user's side cooldown written (X11) |
-| `KpfTPoint` | C | a point disputed, or ended unanswered | the disputer; nobody | 2,667 | **step 1**: the copy's half burned, never to the pool (K1). **Step 4**: the lapse by kind (2.2; K3) |
-| `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit`, `KpfTCTok` | C | the end of a statement, of a mark, of a split, of tokens answered | nobody | 5,871; 2,573; 2,716; 3,847 | the time no longer checked at the end (X11); the half to the disputer (H2) |
-| `KpfTStepPrice` | C | a price answered by a citation | nobody | 1,838; some 60 more | a losing leg of a close checked on one side (X12); the half to the disputer |
-| `KpfTCRow`, `KpfTCEnter`, `KpfTStepRow`, `KpfTStepEnd`, `KpfTStepLiq`, `KpfTCallEnd` | C | a row, an entry's end, the 138-byte forms' ends, a call's end answered | nobody | 8,061; 2,069; 2,694; 1,955; 2,488; 1,963 | the half to the disputer (one output's key; to be confirmed by reading each) |
-| `KpfTShardEnd` | C | a withdrawal's end answered | nobody | 1,891 | a withdrawal counted in the payout limit (H6); the half to the disputer |
-| `KpfTShardOpen` | C | a reserve opened through an anchor | its owner | 789; some 100 more | a period below 600 DAA refused; the payout limit written full (A 2.5) |
-| The thirteen payers: `KpfTLeft`, `C`, `D`, `DC`; `KpfTLeftAll`, `C`, `D`, `DC`; `KpfTMarkNote`, `C`; `KpfTRest`; `KpfTCallPay`; `KpfTDayLeg` | C | a ledger note applied to its reserve, or a gain paid out of it | nobody | 1,740; 2,033; 2,761; 3,055; 4,511; 5,218; 11,922; 12,629; 1,216; 1,467; 1,070; 2,461; 5,177; some 80 more each | the payout limit: no more than the level filled again by time and by coins received; the rest an IOU (A 2.5, H6) |
-| Seven more that open the ledger: `KpfTEnterS`, `KpfTEnterSD`, `KpfTRowIn`, `KpfTRowOut`, `KpfTLeftVoid`, `D`, `KpfTDayIn`; and three answerers that open them: `KpfTShardRow`, `D`, `KpfTShardPrice` | C | an entry stated; a dated row in or out; a void ledger note spent; a day written; a withdrawal's or a call's rows and prices answered | the owner and the user (an entry); the owner (a row); nobody | 3,152; 4,421; 6,577; 3,131; 2,244; 4,169; 3,838; 2,169; 6,974; 2,367 | the claims' bytes 27 to 45, a constant (A 6); the three answerers also the half to the disputer |
+| `KpfStmtDisputePoint` | C | a point disputed, or ended unanswered | the disputer; nobody | 2,667 | **step 1**: the copy's half burned, never to the pool (K1). **Step 4**: the lapse by kind (2.2; K3) |
+| `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerMark`, `KpfBackedAnswerSplit`, `KpfBackedAnswerTokenOut` | C | the end of a statement, of a mark, of a split, of tokens answered | nobody | 5,871; 2,573; 2,716; 3,847 | the time no longer checked at the end (X11); the half to the disputer (H2) |
+| `KpfStmtAnswerPrice` | C | a price answered by a citation | nobody | 1,838; some 60 more | a losing leg of a close checked on one side (X12); the half to the disputer |
+| `KpfBackedAnswerRow`, `KpfBackedAnswerOpenLeg`, `KpfStmtAnswerRow`, `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfResAnswerCall` | C | a row, an entry's end, the 138-byte forms' ends, a call's end answered | nobody | 8,061; 2,069; 2,694; 1,955; 2,488; 1,963 | the half to the disputer (one output's key; to be confirmed by reading each) |
+| `KpfResAnswerWithdraw` | C | a withdrawal's end answered | nobody | 1,891 | a withdrawal counted in the payout limit (H6); the half to the disputer |
+| `KpfResOpen` | C | a reserve opened through an anchor | its owner | 789; some 100 more | a period below 600 DAA refused; the payout limit written full (A 2.5) |
+| The thirteen payers: `KpfResApplyLeft`, `C`, `D`, `DC`; `KpfResApplyLeftMany`, `C`, `D`, `DC`; `KpfResApplyMark`, `C`; `KpfResPayIou`; `KpfResCallPay`; `KpfBackedExpireLeg` | C | a ledger note applied to its reserve, or a gain paid out of it | nobody | 1,740; 2,033; 2,761; 3,055; 4,511; 5,218; 11,922; 12,629; 1,216; 1,467; 1,070; 2,461; 5,177; some 80 more each | the payout limit: no more than the level filled again by time and by coins received; the rest an IOU (A 2.5, H6) |
+| Seven more that open the ledger: `KpfBackedOpenLeg`, `KpfBackedOpenLegOption`, `KpfResPutRowOption`, `KpfResRemoveRowOption`, `KpfResVoidLeft`, `D`, `KpfResWriteExpiry`; and three answerers that open them: `KpfResAnswerRow`, `D`, `KpfResAnswerPrice` | C | an entry stated; a dated row in or out; a void ledger note spent; a day written; a withdrawal's or a call's rows and prices answered | the owner and the user (an entry); the owner (a row); nobody | 3,152; 4,421; 6,577; 3,131; 2,244; 4,169; 3,838; 2,169; 6,974; 2,367 | the claims' bytes 27 to 45, a constant (A 6); the three answerers also the half to the disputer |
 | `KpfTQuietEnd`, `KpfTQuietPayC` | N | a statement of no price ended by a citation; paid after Q: every leg closes at its entry | nobody | about 1,800; about 2,500 | 2.5; K6, K7 |
-| Kept, thirty-seven: the committee's `KpfTNote`, `KpfTDay`, `KpfTCite`; `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTChangeDispute`, `KpfTTake`, `KpfTKind`; the position's `KpfTOpenC`, `KpfTAddC`, `KpfTPass`, `KpfTJoinC`, `KpfTAcctEnd`, `KpfTLegMerge`, `KpfTOwed`, `KpfTAddSpot`, `KpfTVaultPay`; the call's `KpfTCStep`, `KpfTCStep1`, `KpfTCallEnter`; `KpfTDrawNote`, `KpfTDrawEntry`, `KpfTEnterOff`; the book's `KpfTOffer`, `KpfTOfferTake`, `KpfTOfferPart`, `KpfTOfferOff`, `KpfTBidOpen`, `KpfTBidFill`, `KpfTBidPart`, `KpfTBidOff`, `KpfTMeet`, `KpfTMeetPart`, `KpfTHit`; `KpfTCopy`, `KpfTSweep`, `KpfTPay` | B | as built | as built | 386 to 7,413 | none. `KpfTOpenC` takes the constant of 600 DAA with step 4 if a place is free; else the tool refuses |
+| Kept, thirty-seven: the committee's `KpfPriceWrite`, `KpfPriceWriteExpiry`, `KpfPriceCite`; `KpfStmtApply`, `KpfStmtVoid`, `KpfStmtDispute`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`; the position's `KpfBackedOpen`, `KpfBackedDeposit`, `KpfBackedHandOver`, `KpfBackedMerge`, `KpfBackedCloseEmpty`, `KpfBackedNet`, `KpfBackedPayOwed`, `KpfBackedDepositToken`, `KpfBackedPayVaultNote`; the call's `KpfResCallClose`, `KpfResCallCloseOneLeg`, `KpfResCallVoidOpenLeg`; `KpfResVoidWithdrawByNote`, `KpfResVoidWithdrawByOpenLeg`, `KpfBackedCancelLeg`; the book's `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`, `KpfOfferCancel`, `KpfBidPlace`, `KpfBidHit`, `KpfBidHitPart`, `KpfBidCancel`, `KpfBidMatch`, `KpfBidMatchPart`, `KpfBidHitOffered`; `KpfLibCopy`, `KpfFeeSweep`, `KpfFeePay` | B | as built | as built | 386 to 7,413 | none. `KpfBackedOpen` takes the constant of 600 DAA with step 4 if a place is free; else the tool refuses |
 
 Thirty-eight changed, three new, thirty-seven kept: **seventy-eight scripts**. Of the thirty-eight, ten change a
 constant, ten one output's key, thirteen some eighty bytes, five more.
@@ -504,7 +504,7 @@ good, 3 kB large, `kpf-size-budget`) is broken as follows, and no step of Part 5
 | an addition, a close by both, a hand-over, an order, a delegation | an offer, an order cancelled, a statement of no price paid, an agreement | a match 4.4; a fill 3.6; a taking of a side 3.1; every statement 3.4 to 5; every end answered 3.6 to 4.6; a price answered 8.0; a merge 4.4; a net 3.8; going out 4.6; a liquidation handed on 4.5; a delegate's liquidation 4.6; every close of several legs with an option (the payers of 11.9 and 12.6 kB) |
 
 The twin adds 1 to 1.5 kB to a statement on a reserve-backed position (A 6), and the payout limit 80 bytes to each payer. If the two
-largest payers or `KpfTEnterS` do not fit, the payout limit is an object of its own (H9).
+largest payers or `KpfBackedOpenLeg` do not fit, the payout limit is an object of its own (H9).
 
 ### 4.5 What is deliberately not in the list
 
@@ -512,8 +512,8 @@ largest payers or `KpfTEnterS` do not fit, the payout limit is an object of its 
 |---|---|---|
 | The reserve as an object (`KpfTReserve2`, `KpfTTop2`, `KpfTCure2`) | its cure loses the race with the application; at a hundred times it reaches the target at no reserve (P2) | the cure through `KpfTStepOn2` by the loser's own key, and the delegation, are what it wanted (R's review, last paragraph) |
 | The 216 bytes: a cover's serial or a reserve's id | seventeen scripts take a new length; a cover at 1.5 to 3.7 times the price read (N1); the dial's waits (P4) | Part 6, 3 and 6 |
-| A fill of a bilateral order into a reserve-backed position; any transaction of two ids | the order's leave for a named reserve has no place in `KpfTMatch2`'s stack (R 3.2); nothing needs it | a decision to let a resting order name a reserve |
-| A side held by an owner converted into its ledger | the side that stays would have to sign; a twin of `KpfTEnterS` with no place to spare (N 1.2 b, N8) | |
+| A fill of a bilateral order into a reserve-backed position; any transaction of two ids | the order's leave for a named reserve has no place in `KpfOrderMatch`'s stack (R 3.2); nothing needs it | a decision to let a resting order name a reserve |
+| A side held by an owner converted into its ledger | the side that stays would have to sign; a twin of `KpfBackedOpenLeg` with no place to spare (N 1.2 b, N8) | |
 | A reserve by rule: a request object, `KpfTEnterR`, quiet dispute periods, shares | not yet a form (W1 to W3); a fill checked on both sides gives the filler the tolerance (N5) | after step 4 (X12 answered on one side) |
 | Options as legs of a bilateral position | an order's premium, a writer's counter margin and the day's end have no script (R 1.6) | a paper of its own |
 | A second committee; a member suspended by a charge | a market is then as safe as the weaker (C 3c); a suspension buys a silence (C 3d, K5) | a miners' price, once what it needs is established |
@@ -557,9 +557,9 @@ user. **What the tool cannot do**: stop a position whose dispute period is nothi
 
 | | Built | Usable after it | At the engine | A node must still show | Leaves open |
 |---|---|---|---|---|---|
-| **1** | **The library of 75 with two scripts changed.** `KpfTChange`: an object's dispute period below 600 DAA refused (H1's line); a withdrawal by the owner's key, kinds 7, 8, 12, 13, 14 by the user's (some 20 bytes: A 2.1). `KpfTPoint`: the copy's half of a lapsed bond burned | **No reserve is emptied without a watch having had 600 DAA to stop it.** X15 (i) and (ii) are closed; the committee's members are no longer paid for a silence | `auditT30_statements` turned round: (i) and (ii) refused when stated; (iii), (iv) and the mark disputed within the period and answered wrong; `KpfTChange`'s stack measured for the first time | a genesis of 75; one statement refused, one disputed and answered by the loop | X13 itself: a reserve is as safe as a watch of its whole registry with no gap (2.7 b). Nothing of worth enters a reserve |
-| **2** | **Several legs between the same two** (the founder's word 2): `KpfTAgree2`, `KpfTGather2` and `KpfTNet2` as R2, R3, R6, R7 narrowed them; the changes to `KpfTChange2`, `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2` (legs; T29-12; R9; the disputer's half); `KpfTMatch2`'s two constants; the bilateral library of its own | one margin a counterparty; a leg added, closed or liquidated alone; a close by an opposite order with the same key; a mark by both | R's tests of 1.2 to 1.6 (`gather_due` over random pairs; `gather_false_leg` as the limit; `legs_random`); T29's twenty again | a merge after two fills; a leg closed by a statement | across markets, until the founder's word (Part 6, 1); options as legs |
-| **3** | **A counterparty replaced, and the book**: `KpfTOffer2`, `KpfTOfferTake2`, `KpfTFill2`; `book`, `buy`, `sell` over both forms; `exec-two` | a side leaves at once whatever the other does (T29-8); an order taken in one transaction at the maker's limit; a reserve's holder fills what nobody matched | `offer_survives_additions`; `fill_is_a_match` | T29-8's run turned round | a part of an offered side |
+| **1** | **The library of 75 with two scripts changed.** `KpfStmtState`: an object's dispute period below 600 DAA refused (H1's line); a withdrawal by the owner's key, kinds 7, 8, 12, 13, 14 by the user's (some 20 bytes: A 2.1). `KpfStmtDisputePoint`: the copy's half of a lapsed bond burned | **No reserve is emptied without a watch having had 600 DAA to stop it.** X15 (i) and (ii) are closed; the committee's members are no longer paid for a silence | `auditT30_statements` turned round: (i) and (ii) refused when stated; (iii), (iv) and the mark disputed within the period and answered wrong; `KpfStmtState`'s stack measured for the first time | a genesis of 75; one statement refused, one disputed and answered by the loop | X13 itself: a reserve is as safe as a watch of its whole registry with no gap (2.7 b). Nothing of worth enters a reserve |
+| **2** | **Several legs between the same two** (the founder's word 2): `KpfTAgree2`, `KpfBiMerge` and `KpfBiNet` as R2, R3, R6, R7 narrowed them; the changes to `KpfBiState`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiAnswerPrice` (legs; T29-12; R9; the disputer's half); `KpfOrderMatch`'s two constants; the bilateral library of its own | one margin a counterparty; a leg added, closed or liquidated alone; a close by an opposite order with the same key; a mark by both | R's tests of 1.2 to 1.6 (`gather_due` over random pairs; `gather_false_leg` as the limit; `legs_random`); T29's twenty again | a merge after two fills; a leg closed by a statement | across markets, until the founder's word (Part 6, 1); options as legs |
+| **3** | **A counterparty replaced, and the book**: `KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`, `KpfTFill2`; `book`, `buy`, `sell` over both forms; `exec-two` | a side leaves at once whatever the other does (T29-8); an order taken in one transaction at the maker's limit; a reserve's holder fills what nobody matched | `offer_survives_additions`; `fill_is_a_match` | T29-8's run turned round | a part of an offered side |
 | **4** | **The reserve-backed form hardened**: the twin `KpfTChangeC` first, compiled and its stack measured; the fifth; the disputer's half in every answerer; the lapse by kind; X11; X12; a call's bond | a reserve whose own watch is enough; no lie made blind pays above ten in eleven; a silence costs a user fees, not bonds | T30's five tests refused when stated; the model's `price_right_at` one-sided; each of H5's kinds with its objects | one library, so the testnet's objects end once (A 7); a close, disputed, cited | where nobody watches: everything, still |
 | **5** | **The payout limit**: the thirteen payers, the ledger of ten more, withdraws inside | a reserve that loses 11.6 % in an hour and not all, with nobody watching; a lying quorum bounded as 2.7 (c) says | the payers one by one; the honest path of 2.7 (d) replayed against the scripts' arithmetic | ledger notes in turn after a made jump | the users' margins under a lying quorum; waits |
 | **6** | **"No price since S"** in both forms, if decided (Part 6, 5) | an exit that no silence holds beyond a day | the first form's tests (T1b) again | a statement of no price ended by a citation | K6's transfer |
@@ -580,7 +580,7 @@ its name.** X15's ways, one by one:
 So after step 1 every lie stands at least 600 DAA before a watch, and a watch of the WHOLE registry that rebuilds
 every statement stops each of them; a liar risks 0.2 KAS a try, so one gap is enough (2.7 b). "Not emptied by
 anyone at no risk whatever its owner watches" is closed; "safe to fund by somebody who does not watch every
-second" is steps 4 and 5. `KpfTPoint`'s line is in step 1 because it is one output's value (to be confirmed at
+second" is steps 4 and 5. `KpfStmtDisputePoint`'s line is in step 1 because it is one output's value (to be confirmed at
 the engine) and ends the pay that makes a silence worth a member's while (K2).
 
 Steps 2 and 3 are of the bilateral library and steps 4 and 5 of the reserve-backed one: the two lines can be built side by
@@ -599,7 +599,7 @@ user is promised:
 - By both signatures only: nothing new is risked; no order ends as one position "without either doing anything".
 - **By a mark on the order** (in the terms both orders hash), the tool's default being "may be gathered" and
   `--apart` the other: consent once, at the order.
-- Recommended: **the mark**; within one market anyone merges either way. Waits on it: step 2's `KpfTGather2`.
+- Recommended: **the mark**; within one market anyone merges either way. Waits on it: step 2's `KpfBiMerge`.
 
 **2. Is the auto top-up (`two-keep`) what the tool does by default (P1)?**
 - By default: every user holds 9.5 % for 13.7 %, and every market pays jumps as far as the maintenance and no
@@ -686,11 +686,11 @@ when it fails at a jump its winners are paid at a share.
 
 ## Not known
 
-1. No stack is measured for `KpfTChange`, for the twin or for any new script; `KpfTMatch2` is at the stack's end.
+1. No stack is measured for `KpfStmtState`, for the twin or for any new script; `KpfOrderMatch` is at the stack's end.
    Every size of a new script is an estimate.
 2. Whether "the half to the disputer" is one output's key in each answerer (fifteen of the 75, three of the
    bilateral ones): read in none of them.
-3. Whether the terms have a place for the mark of Part 6, 1; whether `KpfTOpenC` has a place for a constant.
+3. Whether the terms have a place for the mark of Part 6, 1; whether `KpfBackedOpen` has a place for a constant.
 4. A day of news: the feed's 56.7 hours have none; every wait and every auto top-up number is of that log.
 5. What users do: the honest flow is the worst one; the liar is rational; a watch's uptime is assumed, not
    measured; nothing says how often a real loop has a gap of ten minutes.
@@ -705,8 +705,8 @@ when it fails at a jump its winners are paid at a share.
 
 ## For the last reader: the ten places to attack first
 
-1. **Step 1's claim**: with `KpfTChange`'s two changes, is there still a way to take from a reserve that no watch
-   has 600 DAA to stop (a kind `KpfTChange` does not see; an object written by a script that reads no period)?
+1. **Step 1's claim**: with `KpfStmtState`'s two changes, is there still a way to take from a reserve that no watch
+   has 600 DAA to stop (a kind `KpfStmtState` does not see; an object written by a script that reads no period)?
 2. **The pass-through** (2.7 c): coins received fill the payout limit, so a false liquidation's coins leave at once. Should
    a liquidation's or a call's coins not fill it, at the cost of honest winners' waits after a jump?
 3. **The lapse rule under a silence** (2.2, row 1): both bonds back makes a lie of a price free to try. Is a small
@@ -738,8 +738,8 @@ N10.
 
 | | | What is wrong | Corrected |
 |---|---|---|---|
-| **Z1** | high | Step 1 does not close X15 (ii): only a withdrawal (kind 5) becomes the owner's. A stranger's CALL (kind 11, anyone's) carries any outputs as a withdrawal did (`KpfTChange` 241-270 checks neither the stater nor the outputs; `KpfTChangeSettle` applies what is stated), for a bond of 10 KAS at the most | (ii) is narrowed, not closed. H4's floor on a call's bond moves into step 1 (the same script, one line) |
-| **Z2** | high | Under the bonds-back rule (b4) any liar makes its own price point unanswerable: a point is answered only by a citation of its exact time (K2), members sign on a grid of 100 DAA alone, and no script holds a statement's time to that grid. So the model's "a committee that speaks" is not the testnet's state, and its silence column (a reserve of 600 KAS loses 259 a day at a watch of 0.99) is true of ANY liar, not of a silent third alone | A statement's time held to the grid (a line each in `KpfTChange` and `KpfTChange2`), or the stater's loss kept where a point lapses off the grid; b4 built only with that; Part 7 says what a silence lets out |
+| **Z1** | high | Step 1 does not close X15 (ii): only a withdrawal (kind 5) becomes the owner's. A stranger's CALL (kind 11, anyone's) carries any outputs as a withdrawal did (`KpfStmtState` 241-270 checks neither the stater nor the outputs; `KpfStmtApply` applies what is stated), for a bond of 10 KAS at the most | (ii) is narrowed, not closed. H4's floor on a call's bond moves into step 1 (the same script, one line) |
+| **Z2** | high | Under the bonds-back rule (b4) any liar makes its own price point unanswerable: a point is answered only by a citation of its exact time (K2), members sign on a grid of 100 DAA alone, and no script holds a statement's time to that grid. So the model's "a committee that speaks" is not the testnet's state, and its silence column (a reserve of 600 KAS loses 259 a day at a watch of 0.99) is true of ANY liar, not of a silent third alone | A statement's time held to the grid (a line each in `KpfStmtState` and `KpfBiState`), or the stater's loss kept where a point lapses off the grid; b4 built only with that; Part 7 says what a silence lets out |
 | **Z3** | high | "Nothing of worth before step 4" is too early: step 4 brings b4 without the payout limit (under a silence and a watch of 0.99 a reserve of 600 KAS is lost in a day). And pairs with strangers wait for T29-8 and T29-10, which the sections above never say | **Nothing of worth in a reserve before step 5 (the payout limit); pairs with strangers after step 3** |
 | **Z4** | high | "Twice the requirement is about what cushions in forty pairs cost": for a book 70 % one way it is 4,264 KAS against 3,080: at the advised multiple the capital saved by a reserve is gone. And twice the reserve doubles what one gap of the watch gives a prober (+365 KAS a day for ten minutes; a daily gap of 200 s already pays) | Both said with decision 4 |
 | **Z5** | high | Decision 8 rewrites the amendment's clauses alone. `GOAL.md` still makes "one bond behind many accounts" the hard part and the first item of work, and the arrangement quietly declines it; and its new first row ("everything netted is a shard's service") contradicts N7 and N8 | **The founder is asked, in so many words, to drop or to defer that item**; the row corrected |
@@ -819,5 +819,5 @@ the code):
 
 | Part 4 says | Built | Why, and when it changes |
 |---|---|---|
-| 2.4 and 4.2: `KpfTMatch2` refuses a bond rate below 1,000 basis points | `KpfTMatch2` takes a rate of 1 to 10,000 | The last reading (Z11) left the floor open and the step of the legs did not build it. It goes with step 4's bond (a share of what a statement pays its stater beyond its margin), which replaces the rate's work |
+| 2.4 and 4.2: `KpfOrderMatch` refuses a bond rate below 1,000 basis points | `KpfOrderMatch` takes a rate of 1 to 10,000 | The last reading (Z11) left the floor open and the step of the legs did not build it. It goes with step 4's bond (a share of what a statement pays its stater beyond its margin), which replaces the rate's work |
 | 4.3: two libraries (a bilateral one of 31 at 3 KAS) | One library of both families: 87 scripts at 8 KAS a copy | The testnet's expedient of the legs step's review (L4): one registry to read. With step 3 it is 89 scripts and 90 copies, at 9 KAS a copy by the tool's rule (810 KAS locked), 8 KAS where forced (450,023 of a block's 500,000 of storage mass) |

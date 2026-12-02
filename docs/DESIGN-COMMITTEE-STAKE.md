@@ -41,7 +41,7 @@ nothing, not to pay.
 | The verdict lives in the charge (`decide` writes its status and NO), and the charge ends with the slash (`settle`: no output of its id) | `KpfCharge.sil` 208-263; `judge.rs` 579-601; `DESIGN-BOND-BEHIND.md` B2 |
 | A judge stake that wins comes back a new free stake: its age starts again, so it serves once in seven days | `judge.rs` 632-638; `DESIGN-COMMITTEE.md` 5a (403-405) |
 | A contest nobody answers is a verdict; whoever contests first sets what it takes; eight later ids in a stake's holds | `DESIGN-COMMITTEE.md` 5a (381-386, 399-433); C5-F1, C6-F3 |
-| The fee pool is paid by weight, every member or none; a member is paid for its weight, not for signing | `KpfTPay.sil` 150-167; `DESIGN-COMMITTEE.md` 1209-1210 |
+| The fee pool is paid by weight, every member or none; a member is paid for its weight, not for signing | `KpfFeePay.sil` 150-167; `DESIGN-COMMITTEE.md` 1209-1210 |
 | No script sums what stands under a committee; the tool shows it (`market risk`, `--max-exposure`) | `ARCHITECTURE-CLEARING.md` 15.27 (3675-3687); `DESIGN-COMMITTEE.md` 1266-1273 |
 | A lie lasts 13 h at the least and has no upper bound | `DESIGN-COMMITTEE-LIMITS.md` 2.3; 15.29's correction (3822-3834) |
 | A liquidation and a sale on a reserve-backed position are the user's or the owner's alone (built); a lapsed price point of kinds 5 and up but 10: half the stater's bond to the disputer, half burned | `DESIGN-STEP1-HARDENING.md` A.2, B; `DESIGN-WHOLE.md` "Decided" 5 |
@@ -54,7 +54,7 @@ nothing, not to pay.
 
 A member keeps its stake (what it deposited, what a slash takes, what ranks it against a bidder); its **weight** in the
 quorum is min(stake, cap). The committee's table keeps stakes; `roll` writes the capped weights and their total into
-the epoch tables, which `attest` and `KpfTPay` already read as weights. Against fourteen honest members of 2,000
+the epoch tables, which `attest` and `KpfFeePay` already read as weights. Against fourteen honest members of 2,000
 (`a_cap_and_who_holds_the_quorum`):
 
 | The cap | One key's single member holds the quorum | A key with eight members | One member of 10 KAS joins an empty place | Verdict |
@@ -100,7 +100,7 @@ running 1 KAS a day, 2,000 operations a day):
 
 | | Each KAS above the cap | The rent on allotments that pays every member its capital and running | Of a reserve's reserve |
 |---|---|---|---|
-| by weight (as built, `KpfTPay` 159-163) | earns nothing: 30,000 earns 1.9 % a year, 2,000 earns 28.2 % | 35.6 % a year of what is allotted | 10.0 % a year |
+| by weight (as built, `KpfFeePay` 159-163) | earns nothing: 30,000 earns 1.9 % a year, 2,000 earns 28.2 % | 35.6 % a year of what is allotted | 10.0 % a year |
 | by stake | earns as any: 18.3 % each | 53.5 % | 15.0 % |
 
 By stake the users pay rent on coins that secure nothing (1.3, 1.5): **rent for idle coins**. By weight every member
@@ -132,7 +132,7 @@ stake it raises the rent by half for coins that secure nothing.
 
 - *Scripts*: `KpfCommittee` (the cap, 8 bytes of state; `roll` writes the capped table and its total into the epoch
   tables, a loop of fifteen as `sumOf`; a new entry `raise`): 17,417 bytes to about 18,100. `KpfEpochTable`,
-  `KpfTPay`, `KpfTNote`, `KpfTDay`: unchanged (they read weights; the weights are now capped). A new committee, by a
+  `KpfFeePay`, `KpfPriceWrite`, `KpfPriceWriteExpiry`: unchanged (they read weights; the weights are now capped). A new committee, by a
   genesis: the present one stays as it is.
 - *An honest member*: deposits the cap and is paid as now; what it puts above earns nothing until the next raise.
   *A user*: nothing. *A reserve's holder*: nothing.
@@ -153,7 +153,7 @@ touches). What can be summed is what a party asks **once**, as 15.29's cap objec
 
 **The allotment, designed.** `KpfAllot`, one object under the committee's id (written once by a new committee entry):
 the season's start and end, its capacity and the sum allotted. `measure`: anyone, with an epoch table of the season's
-first epoch spent by its `attest` (read as `KpfTPay` reads one), sets the capacity to that table's quorum weight and
+first epoch spent by its `attest` (read as `KpfFeePay` reads one), sets the capacity to that table's quorum weight and
 the sum to nothing. `allot`: the reserve's holder signs; amount within what is left; writes a `KpfAllotTicket` under the
 committee's id (the reserve it is for, the amount, the season's end). The library's `KpfTShardAllot` spends the ticket
 (which goes on, for part 3's pots) and the reserve, and writes the reserve it covers (amount over the 14-hour share,
@@ -174,8 +174,8 @@ large lot can use and is cheaper by the unit**; a market then gathers on few lar
 because only (a) is a sum a script holds with no user's transaction in it, its arithmetic rides on the payers the
 payout limit already changes, and on a bilateral position the loss is the pot whatever a committee holds.
 
-- *Scripts*: new `KpfAllot` (about 1,600 bytes: an epoch table read as `KpfTPay` reads one, 2,075), `KpfAllotTicket`
-  (about 600), `KpfTShardAllot` in the library (about 900, as `KpfTShardOpen`'s 801); the thirteen payers a min and
+- *Scripts*: new `KpfAllot` (about 1,600 bytes: an epoch table read as `KpfFeePay` reads one, 2,075), `KpfAllotTicket`
+  (about 600), `KpfTShardAllot` in the library (about 900, as `KpfResOpen`'s 801); the thirteen payers a min and
   two fields (16 bytes of ledger beside step 5's 45; about 30 bytes a payer); `KpfCommittee` one entry that writes the
   allotment object (about 300). The library: 80 with step 5's.
 - *An honest member*: nothing; the committee's loop runs `measure` each season. *A user*: on a reserve, a rent through
@@ -354,7 +354,7 @@ honest members are down at once at 2.8e-7 of grid times at 99 %.
 
 **CHOSEN HERE: no forfeit; instead a lapse pays nobody**: where a price point lapses on kinds 5, 9, 11 and 15 (the
 kinds whose stater pays, `DESIGN-WHOLE.md` 2.2), the disputer has its own bond back and the stater's whole bond is
-burned (`KpfTPoint.lapse`, the half that goes to the disputer today moved to the burn output: about nothing), because
+burned (`KpfStmtDisputePoint.lapse`, the half that goes to the disputer today moved to the burn output: about nothing), because
 it takes the profit out of a refusal at no cost to an honest member, where a forfeit large enough to matter costs an
 honest member more than its member earns. What remains: a refusal still hurts (a right stater's bond burned, its act
 held) and still pays a party that wants an act held (the owner against a call, the loser against a liquidation), and K6.
@@ -381,7 +381,7 @@ custodian.
 | When | What | Whose |
 |---|---|---|
 | **now** | `market risk` and the order commands show, before a user signs: members, stakes and capped weights under the cap rule, the least stake of a quorum (the 2^15 search is cheap off chain), the judge block's aged stake against it, the committee's measured answer time, shared keys; for a bilateral position, the user's margins under that committee against its quorum weight (2b) | the tool |
-| **step 4** (the twin, decided) | a lapse pays nobody on kinds 5, 9, 11, 15 (6.1), in `KpfTPoint.lapse`, which step 4 changes anyway (b4, K3) | the library |
+| **step 4** (the twin, decided) | a lapse pays nobody on kinds 5, 9, 11, 15 (6.1), in `KpfStmtDisputePoint.lapse`, which step 4 changes anyway (b4, K3) | the library |
 | **beside steps 2 and 3** | a new committee: the cap and its ratchet, a verdict that empties the member, an unbonding time of a day, the slash to a pot (`KpfCommittee`, `KpfExit`, `KpfRestPot`) | the committee family |
 | **step 5** (the payout limit, decided) | allotments: `KpfAllot`, `KpfAllotTicket`, `KpfTShardAllot`, the payers' min; `KpfTShardRestore`. "Nothing of worth in a shard before the allowance" reads "before the allowance and its allotment" | both families |
 | **three committees or more** | `KpfStakeH` and the bar; the split pool if the founder wants the judge paid | the judge |
@@ -408,8 +408,8 @@ None of it is needed before step 1 (built); none of it changes the order of step
 
 1. Is any of the six cap rules missing that holds against a whale, against eight members and against one small joiner,
    and does the ratchet open a way to raise the cap that a member can use against the others?
-2. Does `roll` writing capped weights into the epoch tables change anything a reader of the epoch table (`KpfTPay`,
-   `KpfTNote`, `KpfTDay`, the proofs of the legacy families) takes for a stake?
+2. Does `roll` writing capped weights into the epoch tables change anything a reader of the epoch table (`KpfFeePay`,
+   `KpfPriceWrite`, `KpfPriceWriteExpiry`, the proofs of the legacy families) takes for a stake?
 3. "A refuted charge empties the seat": is it a cheaper silence than d2 (`DESIGN-COMMITTEE-LIMITS.md` 3d, K5) where
    the judge's majority is hostile?
 4. Can an allotment that lapses unrenewed be ended by anyone without the reserve's holder, and does a reserve whose
@@ -429,12 +429,12 @@ None of it is needed before step 1 (built); none of it changes the order of step
 |---|---|---|---|
 | `KpfCommittee` | the cap and `raise`; `roll` writes capped weights; `slash` empties the member, writes an unbonding stake and a pot; an entry that writes `KpfAllot` | 17,417 to about 19,100 | a new committee |
 | `KpfExit` | `slash` writes a pot in place of the burn | 4,639 to about 4,800 | a new committee |
-| `KpfEpochTable`, `KpfCharge`, `KpfTPay`, `KpfTNote`, `KpfTDay`, `KpfTCite` | none | | |
+| `KpfEpochTable`, `KpfCharge`, `KpfFeePay`, `KpfPriceWrite`, `KpfPriceWriteExpiry`, `KpfPriceCite` | none | | |
 | `KpfRestPot` (new, committee family) | the slash's nine tenths, paid by allotment ticket of its season, the rest burned after seven days | about 1,300 | a new committee |
 | `KpfAllot`, `KpfAllotTicket` (new, committee family) | a season's capacity from an epoch table; allotments to reserves | about 1,600; 600 | step 5 |
 | `KpfTShardAllot`, `KpfTShardRestore` (new, library) | a reserve's covered reserve from a ticket; a pot's payment into a reserve | about 900; 800 | step 5 |
 | the thirteen payers of the payout limit | min(held, covered reserve); two fields in the ledger | about 30 bytes each; ledger 45 to 61 | step 5 |
-| `KpfTPoint` | a lapse on kinds 5, 9, 11, 15: the stater's whole bond to the burn output | 2,763, about nothing | step 4 |
+| `KpfStmtDisputePoint` | a lapse on kinds 5, 9, 11, 15: the stater's whole bond to the burn output | 2,763, about nothing | step 4 |
 | `KpfStakeH` (new), `KpfCharge` | a judge stake with a home committee, refused on its charges | about 10,200; 200 more | three committees |
 | the tool | `market risk` and the order commands (part 7); the committee's loop runs `measure` and claims pots | | now |
 

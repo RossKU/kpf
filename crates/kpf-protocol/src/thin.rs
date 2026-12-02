@@ -1,4 +1,4 @@
-//! The thin family (docs/DESIGN-COMMITTEE.md 8a): the model of its objects. An object on the chain is `KpfSlot` with
+//! The thin family (docs/DESIGN-COMMITTEE.md 8a): the model of its objects. An object on the chain is `KpfObject` with
 //! the hash of its state; the state itself is held by whoever acts on it and shown to the script of the operation.
 //! This module says what the states are, how they hash, and what each operation pays, with the scripts' integer
 //! arithmetic.
@@ -518,7 +518,7 @@ pub enum TObj {
     Disputed(Disputed),
     Liq(LiqObj),
     ExitClaim(ExitClaim),
-    /// A statement of a position (`KpfTChange`), disputed or not.
+    /// A statement of a position (`KpfStmtState`), disputed or not.
     Change(Change),
     Order(Order),
     /// An anchor of the library's registry: the way in (`KpfTPlace`). Its state is nothing but its kind.
@@ -709,14 +709,14 @@ impl TObj {
 
 // ---------------------------------------------------------------- a statement
 
-/// The kinds a change is stated of (`KINDS` of `KpfTChange`): each has a script that answers its dispute.
+/// The kinds of statement (`KINDS` of `KpfStmtState`): each has a script that answers its dispute.
 pub const KINDS: i64 = 5;
-/// A take (`KpfTTake`).
+/// A withdrawal (`KpfStmtAnswerWithdrawTwoLegs`).
 pub const KIND_WITHDRAW: i64 = 1;
-/// The most outputs a change states.
+/// The most outputs a statement states.
 pub const OUTS_MAX: usize = 4;
 
-/// An output a change states: the position as it goes on with the state of the hash `to` (the first only), or a
+/// An output a statement states: the position as it goes on with the state of the hash `to` (the first only), or a
 /// payment to the key `to`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Out {
@@ -725,12 +725,12 @@ pub struct Out {
     pub value: i64,
 }
 
-/// The outputs a change states, one to four.
+/// The outputs a statement states, one to four.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outs {
     n: usize,
     e: [Out; OUTS_MAX],
-    /// Which of them are notes to a reserve: objects under the object's own id, of the state hash `to`.
+    /// Which of them are ledger notes to a reserve: objects under the object's own id, of the state hash `to`.
     note: [bool; OUTS_MAX],
 }
 
@@ -786,7 +786,7 @@ impl Outs {
     }
 }
 
-/// A change of a position as it was stated (`KpfTChange`): what the position becomes (`outs`), why (`kind`, and
+/// A change of a position as it was stated (`KpfStmtState`): what the position becomes (`outs`), why (`kind`, and
 /// `arg`, the hash of what that kind states), the time the statement prices at, the bond and who stated it. Nothing
 /// of it is checked when it is stated: it is disputed (`disputer`) and answered by the kind's script, applied after
 /// the position's dispute period, or ended as late.
@@ -884,7 +884,7 @@ pub fn take_outs(after: &ThinPosition, stater_key: &[u8; 32], held: i64, amount:
 }
 
 impl ThinPosition {
-    /// The position once a withdrawal is applied, with `KpfTTake`'s arithmetic: every used leg's entry is the price stated,
+    /// The position once a withdrawal is applied, with `KpfStmtAnswerWithdrawTwoLegs`'s arithmetic: every used leg's entry is the price stated,
     /// A's gain there has moved to A's margin, and the taker's margin is the amount less. `None` when a margin would
     /// fall below zero.
     pub fn taken(&self, tk: &Take) -> Option<ThinPosition> {
@@ -909,7 +909,7 @@ impl ThinPosition {
         Some(ThinPosition { x: c, ..*self })
     }
 
-    /// `KpfTTake`'s rule: whether a withdrawal stated by `claimer` with the outputs `outs`, on this position holding
+    /// `KpfStmtAnswerWithdrawTwoLegs`'s rule: whether a withdrawal stated by `claimer` with the outputs `outs`, on this position holding
     /// `held`, is within the rule at the committee's prices `c`.
     pub fn take_within(&self, tk: &Take, stater_key: &[u8; 32], outs: &Outs, held: i64, c: [i64; 2]) -> bool {
         let (legs, g) = (self.x.legs, self.x.t.g_bps);
@@ -972,7 +972,7 @@ impl ThinPosition {
         self.x.a_margin + (0..2).map(|i| { let l = &legs[i]; let d = l.worth(p[i]) - l.worth(l.entry); if l.dir == crate::state::LONG { d } else { -d } }).sum::<i64>()
     }
 
-    /// The statement of a withdrawal on this position holding `held`, by the owner of `side`: what `KpfTChange` is told.
+    /// The statement of a withdrawal on this position holding `held`, by the owner of `side`: what `KpfStmtState` is told.
     /// Refused when the withdrawal could not be applied at its own prices (a margin below zero, a side that is none).
     pub fn take(&self, tk: Take, t0: i64, held: i64) -> Result<Change> {
         let stater_key = self.key_of(tk.side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
@@ -988,35 +988,35 @@ impl ThinPosition {
 
 // ---------------------------------------------------------------- positions of any number of legs
 
-/// A take on a position (`KpfTPoint` and the three answers of a point).
+/// A withdrawal on a position (`KpfStmtDisputePoint` and the three answers of a point).
 pub const KIND_POSITION_WITHDRAW: i64 = 2;
-/// A step of a liquidation of a position: one leg leaves it, for a fee (`KpfTStepLiq`).
+/// A partial liquidation of a position: one leg leaves it, for a fee (`KpfStmtAnswerClose`).
 pub const KIND_POSITION_LIQUIDATE: i64 = 3;
-/// A leg that leaves a position by its party's own statement (`KpfTStepLiq`).
+/// A leg closed by its party's own statement (`KpfStmtAnswerClose`).
 pub const KIND_POSITION_CLOSE: i64 = 4;
-/// A withdraw from a reserve by its owner (`KpfTShardEnd`, `KpfTShardPrice`, `KpfTDrawNote`; `crate::reserve`).
+/// A withdrawal from a reserve by its owner (`KpfResAnswerWithdraw`, `KpfResAnswerPrice`, `KpfResVoidWithdrawByNote`; `crate::reserve`).
 pub const KIND_RESERVE_WITHDRAW: i64 = 5;
 
-/// The least dispute period of an object `KpfTChange` takes a statement on, and of a reserve `KpfTShardOpen` opens
+/// The least dispute period of an object `KpfStmtState` takes a statement on, and of a reserve `KpfResOpen` opens
 /// (step 1; review T30, H1): a watch of the whole registry has at least this long to dispute a statement that is not
 /// the rule's.
 pub const DISPUTE_MIN: i64 = 600;
 
-/// The members' grid (`KpfTChange`, `KpfTChange2`; review T31, the stop of step 1 settled): a statement's time is a
+/// The members' grid (`KpfStmtState`, `KpfBiState`; review T31, the stop of step 1 settled): a statement's time is a
 /// multiple of it. Members sign the price of every such time (`member run --grid`, a divisor of it), so a disputed
 /// price is answered by a citation of the statement's own time, and a silence cannot be aimed at a time chosen off it.
 pub const GRID: i64 = 100;
 
-/// Whether a statement of the time `t0` is taken (`KpfTChange`, `KpfTChange2`): not below zero, below the lock time's
+/// Whether a statement of the time `t0` is taken (`KpfStmtState`, `KpfBiState`): not below zero, below the lock time's
 /// threshold, and a time of the members' grid ([`GRID`]).
 pub fn statable_time(t0: i64) -> bool {
     (0..LOCK_TIME_THRESHOLD).contains(&t0) && t0 % GRID == 0
 }
 
-/// Whether `claimer` may state `kind` on an object whose first key is `first` (a reserve's holder; a reserve-backed position's
-/// user) and whose second is `second` (a reserve-backed position's clearing party, which `KpfTEnterS` holds to be its
-/// reserve's holder at every entry; nothing for a reserve): `KpfTChange`'s "who states" (step 1; T30 H1, the founder's
-/// decision 5). A withdrawal and a reserve-backed position's own kinds by the first key; a step and a sale by the first or the
+/// Whether `stater_key` may state `kind` on an object whose first key is `first` (a reserve's holder; a reserve-backed position's
+/// user) and whose second is `second` (a reserve-backed position's clearing party, which `KpfBackedOpenLeg` holds to be its
+/// reserve's holder at every opening of a leg; nothing for a reserve): `KpfStmtState`'s "who states" (step 1; T30 H1, the founder's
+/// decision 5). A withdrawal and a reserve-backed position's own kinds by the first key; a liquidation and a sale by the first or the
 /// second; a call, and the kinds below a withdrawal, by anyone.
 pub fn may_state(kind: i64, first: &[u8; 32], second: &[u8; 32], stater_key: &[u8; 32]) -> bool {
     if kind < KIND_RESERVE_WITHDRAW || kind == crate::reserve::KIND_CALL || stater_key == first {
@@ -1027,12 +1027,12 @@ pub fn may_state(kind: i64, first: &[u8; 32], second: &[u8; 32], stater_key: &[u
 /// The most legs the tools give a position (no script counts them: an answer is of one leg).
 pub const LEGS_MAX: usize = 64;
 
-/// A statement on an object that is shown as its hash (a position or a position): what `KpfTChange` wrote.
+/// A statement on an object that is shown as its hash (a position or a reserve): what `KpfStmtState` wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Statement {
     pub position: [u8; 32],
-    pub window: i64,
-    pub late: i64,
+    pub dispute_period: i64,
+    pub max_delay: i64,
     pub kind: i64,
     pub t0: i64,
     pub arg: [u8; 32],
@@ -1055,41 +1055,41 @@ impl Statement {
 
     /// The statement's hash with the hash of its outputs given (outputs as bytes that are not the model's).
     pub fn hash_with_outs(&self, outs: &[u8; 32]) -> [u8; 32] {
-        blake2b(&[i9(10), p33(&self.position), i9(self.kind), i9(self.t0), p33(&self.arg), p33(outs), i9(self.bond), p33(&self.stater_key), i9(self.window), i9(self.late), i9(self.held)].concat())
+        blake2b(&[i9(10), p33(&self.position), i9(self.kind), i9(self.t0), p33(&self.arg), p33(outs), i9(self.bond), p33(&self.stater_key), i9(self.dispute_period), i9(self.max_delay), i9(self.held)].concat())
     }
 
     /// The statement as it stands again after a point of it was answered right.
     pub fn again(&self) -> Statement {
-        Statement { late: if self.late < LATE_AGAIN { LATE_AGAIN + self.late } else { self.late }, ..*self }
+        Statement { max_delay: if self.max_delay < LATE_AGAIN { LATE_AGAIN + self.max_delay } else { self.max_delay }, ..*self }
     }
 
     /// The statement's max delay, standing again or not.
-    /// How old a sale (kind 15) that stands is before anyone ends it as not applied: a max delay and a dispute
-    /// period (`KpfTCTok.lapse`; reviews 62 and 63: F110, F111).
+    /// How old a sale (kind 15) that stands is before anyone lapses it: a max delay and a dispute
+    /// period (`KpfBackedAnswerTokenOut.lapse`; reviews 62 and 63: F110, F111).
     pub fn sale_life(&self) -> i64 {
-        self.lateness() + self.window
+        self.lateness() + self.dispute_period
     }
 
     pub fn lateness(&self) -> i64 {
-        if self.late >= LATE_AGAIN {
-            self.late - LATE_AGAIN
+        if self.max_delay >= LATE_AGAIN {
+            self.max_delay - LATE_AGAIN
         } else {
-            self.late
+            self.max_delay
         }
     }
 
     /// The last time to dispute a point of it: its time, its max delay and a dispute period. A dispute that landed
     /// later is dismissed by anyone; a statement written at or after it is applied at once (`docs` 14.1).
     pub fn last_dispute(&self) -> i64 {
-        self.t0 + self.lateness() + self.window
+        self.t0 + self.lateness() + self.dispute_period
     }
 
     pub fn in_time(&self, landed: u64) -> bool {
-        (0..=self.late).contains(&(landed as i64 - self.t0))
+        (0..=self.max_delay).contains(&(landed as i64 - self.t0))
     }
 }
 
-/// A statement one point of which is disputed (`KpfTPoint`).
+/// A statement one point of which is disputed (`KpfStmtDisputePoint`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pointed {
     pub st: Statement,
@@ -1107,11 +1107,11 @@ impl Change {
     /// The statement as the scripts that are not shown the position read it.
     pub fn as_stated(&self) -> Statement {
         let a = &self.position;
-        Statement { position: a.hash(), window: a.dispute_daa, late: a.x.t.late_daa, kind: self.kind, t0: self.t0, arg: self.arg(), outs: self.outs, bond: self.bond, stater_key: self.stater_key, held: self.held }
+        Statement { position: a.hash(), dispute_period: a.dispute_daa, max_delay: a.x.t.late_daa, kind: self.kind, t0: self.t0, arg: self.arg(), outs: self.outs, bond: self.bond, stater_key: self.stater_key, held: self.held }
     }
 }
 
-/// A position: a position of any number of legs. Its state is a position's with another fixed part, the hash of the
+/// A position of any number of legs. Its state is a thin position's with another fixed part, the hash of the
 /// terms and of the root of its legs' chain, so that every script that is shown a position's fixed part as its hash
 /// serves it as it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1122,18 +1122,18 @@ pub struct Position {
     pub b_key: [u8; 32],
     pub a_margin: i64,
     pub b_margin: i64,
-    pub expiry: i64,
-    pub dispute_daa: i64,
+    pub cooldown: i64,
+    pub dispute_period: i64,
     pub bond_bps: i64,
-    pub a_min_counter: i64,
-    pub b_min_counter: i64,
-    /// The reserve that covers it (`docs/ARCHITECTURE-CLEARING.md` 6a): its moving part then ends with the push of the
+    pub a_counter_margin: i64,
+    pub b_counter_margin: i64,
+    /// The reserve that backs it (`docs/ARCHITECTURE-CLEARING.md` 6a): its moving part then ends with the push of the
     /// reserve's id, 171 bytes in all, and side B is the clearing party.
     pub reserve: Option<[u8; 32]>,
 }
 
 /// A row of a withdrawal's trace, 112 bytes: the price stated for a leg; over the legs up to it at the prices stated, A's
-/// gain, the worth each side is asked the maintenance of (`wa`, `wb`: the futures legs', and the underlyings' of the
+/// gain, the notional each side is asked the maintenance of (`wa`, `wb`: the futures legs', and the underlyings' of the
 /// options the side wrote) and what each side keeps whole beside its maintenance (`ea`, `eb`: what the options it
 /// holds were counted at); the chain of the legs up to it, and the same chain with every entry at its price.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1144,8 +1144,8 @@ pub struct Row {
     pub wb: i64,
     pub ea: i64,
     pub eb: i64,
-    /// Of a reserve-backed position's row: what the token legs that stay count (docs 16.12). Nothing in a row of an
-    /// position no reserve covers, whose bytes do not have it.
+    /// Of a reserve-backed position's row: what the token legs that stay count (docs 16.12). Nothing in a row of a
+    /// position no reserve backs, whose bytes do not have it.
     pub tk: i64,
     pub g: [u8; 32],
     pub h: [u8; 32],
@@ -1175,7 +1175,7 @@ impl Row {
         [&sm8(self.a)[..], &sm8(self.gain), &sm8(self.wa), &sm8(self.wb), &sm8(self.ea), &sm8(self.eb), &self.g, &self.h].concat()
     }
 
-    /// (The worth `side` is asked the maintenance of, what it keeps whole beside it.)
+    /// (The notional `side` is asked the maintenance of, what it keeps whole beside it.)
     pub fn asked(&self, side: i64) -> (i64, i64) {
         if side == SIDE_A {
             (self.wa, self.ea)
@@ -1233,13 +1233,13 @@ pub fn holder_of(l: &crate::cross::XLeg) -> Option<i64> {
 }
 
 /// Whether the direction's place of a leg says what a leg is: a direction, or an option whose strike is within its
-/// market's limit (what `KpfTEnterS` asks).
+/// market's limit (what `KpfBackedOpenLeg` asks).
 pub fn leg_kind_ok(l: &crate::cross::XLeg) -> bool {
     l.dir == crate::state::LONG || l.dir == crate::state::SHORT || option_of(l).is_some_and(|(_, k)| k >= 1 && k <= l.price_max)
 }
 
 /// Whether what a leg is worth at any price within its market's limit is computed without overflow: the bound a
-/// position's leg is held to (`KpfTEnterS` asks it of a leg that enters a reserve-backed position).
+/// position's leg is held to (`KpfBackedOpenLeg` asks it of a leg opened in a reserve-backed position).
 pub fn leg_size_ok(l: &crate::cross::XLeg) -> bool {
     l.scale > 0 && l.scale <= crate::state::SCALE_MAX && l.price_max > 0 && l.size > 0 && l.size <= MARGIN_MAX && l.size / l.scale <= MARGIN_MAX / l.price_max - 1
 }
@@ -1257,10 +1257,10 @@ pub fn leg_gain_at(l: &crate::cross::XLeg, x: i64) -> i64 {
     leg_adds(l, x)[0]
 }
 
-/// What a leg's row adds at the price `a`: to A's gain, to the worth of side A and of side B, and to what A and B
-/// keep whole. A futures leg: its worth at the price less at its entry to the gain (the other way where A is
-/// short), and its worth to both sides'. An option: to the gain what it is worth if exercised at the price less
-/// what it was at its entry (the other way where A wrote it); its underlying's worth to the worth of whoever wrote
+/// What a leg's row adds at the price `a`: to A's gain, to the notional of side A and of side B, and to what A and B
+/// keep whole. A futures leg: its notional at the price less at its entry to the gain (the other way where A is
+/// short), and its notional to both sides'. An option: to the gain what it is worth if exercised at the price less
+/// what it was at its entry (the other way where A wrote it); its underlying's notional to the notional of whoever wrote
 /// it; and what it is worth exercised at the price to what its holder keeps whole.
 fn leg_adds(l: &crate::cross::XLeg, a: i64) -> [i64; 5] {
     let w = l.worth(a);
@@ -1287,21 +1287,21 @@ pub fn row_after(before: &Row, l: &crate::cross::XLeg, a: i64, left_out: bool) -
     Row { a, gain: before.gain + d, wa: before.wa + ua, wb: before.wb + ub, ea: before.ea + xa, eb: before.eb + xb, tk: 0, g: blake2b(&[&before.g[..], &leg_bytes(l)].concat()), h }
 }
 
-/// `KpfTStepRow`: a row is opened by a chain `prev` and a leg that hash to the row's chain (`None` where they do
+/// `KpfStmtAnswerRow`: a row is opened by a chain `prev` and a leg that hash to the row's chain (`None` where they do
 /// not: the script then takes neither verdict). The row is wrong where `prev` is not the chain of the row before
 /// it, and else right exactly when it follows from that row and the leg.
 pub fn row_judged(prev: &[u8; 32], l: &crate::cross::XLeg, before: &Row, row: &Row, left_out: bool) -> Option<bool> {
     row_judged_of(prev, l, before, row, left_out.then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l))), holder_of(l).unwrap_or(SIDE_A))
 }
 
-/// As `row_judged_in`, for a withdrawal, a step of a liquidation or a leg that leaves (kinds 2 to 4).
+/// As `row_judged_in`, for a withdrawal, a partial liquidation or a leg that leaves (kinds 2 to 4).
 pub fn row_judged_of(prev: &[u8; 32], l: &crate::cross::XLeg, before: &Row, row: &Row, leave: Option<(crate::reserve::Head, i64)>, side: i64) -> Option<bool> {
     row_judged_in(KIND_POSITION_CLOSE, prev, l, before, row, leave, side)
 }
 
 /// As `row_judged`, for a statement of the kind given; `leave`: the row is of the leg the statement names, and this
 /// is what it says of that leg (the name of its row in the reserve and side B's units), which the row holds to the
-/// leg. In kinds 2 to 4 that leg leaves; in an entry (kind 6) it enters, and its row is right only where it is a
+/// leg. In kinds 2 to 4 that leg leaves; in an opening of a leg (kind 6) it opens, and its row is right only where it is a
 /// leg (a size within what is computed at its market's limit, a direction or an option's kind and strike) whose
 /// entry is the row's price: it gains nothing as it enters.
 /// (`leave` below: the row is of the leg that leaves, and this is what the statement says of that leg (its
@@ -1326,7 +1326,7 @@ pub fn row_right(l: &crate::cross::XLeg, before: &Row, row: &Row, left_out: bool
     row_judged(&before.g, l, before, row, left_out)
 }
 
-/// `KpfTStepPrice`: whether the price of a row is within the tolerance `g_bps` of the committee's `c`.
+/// `KpfStmtAnswerPrice`: whether the price of a row is within the tolerance `g_bps` of the committee's `c`.
 pub fn price_right(l: &crate::cross::XLeg, row: &Row, c: i64, g_bps: i64) -> bool {
     price_right_at(l, row.a, c, g_bps)
 }
@@ -1338,7 +1338,7 @@ pub fn price_right_at(l: &crate::cross::XLeg, a: i64, c: i64, g_bps: i64) -> boo
 }
 
 /// What a leg's leaving leaves: the position, the stater's fee, and what the reserve is asked to pay A: what the pot
-/// could not, less twice the tolerance of the legs' worth.
+/// could not, less twice the tolerance of the legs' notional.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Liquidated {
     pub after: Position,
@@ -1355,7 +1355,7 @@ pub fn leg_read(b: &[u8]) -> Option<crate::cross::XLeg> {
     Some(crate::cross::XLeg { market: b[1..33].try_into().ok()?, committee: b[34..66].try_into().ok()?, scale: int(67), price_max: int(76), size: int(85), dir: int(94), entry: int(103) })
 }
 
-/// What a withdrawal on a position states, or a step of its liquidation, or a leg that leaves: the side, the amount (the
+/// What a withdrawal on a position states, or a partial liquidation, or a leg that leaves: the side, the amount (the
 /// liquidator's fee), the trace of the prices stated, the leg that leaves the position (0: none, a withdrawal), and of that
 /// leg its market and side B's units in it (what the note of its leaving is made of; `None`: no market, no units).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1407,7 +1407,7 @@ impl Position {
     /// A position with this position's terms and moving part, and no leg: what the bytes are taken from.
     fn shell(&self) -> ThinPosition {
         let none = crate::cross::XLeg::none();
-        ThinPosition { x: Cross { t: self.t, legs: [none, none], a_key: self.a_key, b_key: self.b_key, a_margin: self.a_margin, b_margin: self.b_margin, expiry: self.expiry }, dispute_daa: self.dispute_daa, bond_bps: self.bond_bps, a_min_counter: self.a_min_counter, b_min_counter: self.b_min_counter }
+        ThinPosition { x: Cross { t: self.t, legs: [none, none], a_key: self.a_key, b_key: self.b_key, a_margin: self.a_margin, b_margin: self.b_margin, expiry: self.cooldown }, dispute_daa: self.dispute_period, bond_bps: self.bond_bps, a_min_counter: self.a_counter_margin, b_min_counter: self.b_counter_margin }
     }
 
     /// The ten terms, 90 bytes.
@@ -1459,7 +1459,7 @@ impl Position {
         if self.a_margin < 0 || self.b_margin < 0 || self.a_margin > MARGIN_MAX || self.b_margin > MARGIN_MAX || self.bond() <= 0 {
             return no("a margin is out of range, or the pot is too small for a bond");
         }
-        if !(1..=DISPUTE_PERIOD_MAX).contains(&self.dispute_daa) || !(1..=BPS).contains(&self.bond_bps) {
+        if !(1..=DISPUTE_PERIOD_MAX).contains(&self.dispute_period) || !(1..=BPS).contains(&self.bond_bps) {
             return no("the dispute period or the bond rate is out of range");
         }
         Ok(())
@@ -1484,15 +1484,15 @@ impl Position {
         [self.terms(), self.legs_root().to_vec()].concat()
     }
 
-    /// What is asked of the side that takes, by the last row of the trace: the maintenance of the worth it is asked
+    /// What is asked of the side that withdraws, by the last row of the trace: the maintenance of the notional it is asked
     /// it of and the tolerance of it (the prices stated are only near the committee's), and what the options it
     /// holds were counted at; or what the other party asked of its margin.
     fn floor(&self, side: i64, last: &Row) -> i64 {
         let (w, e) = last.asked(side);
-        (rate_up(w, self.t.mmr_bps + self.t.g_bps) + e).max(if side == SIDE_A { self.b_min_counter } else { self.a_min_counter })
+        (rate_up(w, self.t.mmr_bps + self.t.g_bps) + e).max(if side == SIDE_A { self.b_counter_margin } else { self.a_counter_margin })
     }
 
-    /// The position once a withdrawal with this last row is applied (`KpfTStepEnd`'s arithmetic): `None` when a margin
+    /// The position once a withdrawal with this last row is applied (`KpfStmtAnswerWithdraw`'s arithmetic): `None` when a margin
     /// would fall below zero.
     pub fn taken(&self, side: i64, amount: i64, rows: &[Row]) -> Option<Position> {
         let last = rows.last()?;
@@ -1509,7 +1509,7 @@ impl Position {
         Some(Position { legs, a_margin: am, b_margin: bm, ..self.clone() })
     }
 
-    /// The most `side` takes out at the prices `a` it states.
+    /// The most `side` withdraws at the prices `a` it states.
     pub fn take_max(&self, side: i64, a: &[i64]) -> i64 {
         let rows = self.trace(a);
         let Some(last) = rows.last() else { return 0 };
@@ -1518,7 +1518,7 @@ impl Position {
         (due - self.floor(side, last)).max(0)
     }
 
-    /// `KpfTStepEnd`: whether the end of a withdrawal's trace is right for this position holding `held`.
+    /// `KpfStmtAnswerWithdraw`: whether the end of a withdrawal's trace is right for this position holding `held`.
     pub fn end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         let Some(last) = tk.rows.last() else { return false };
         if tk.skip != 0 {
@@ -1533,7 +1533,7 @@ impl Position {
         let due_a = (self.a_margin + last.gain).clamp(0, pot);
         let due = if tk.side == SIDE_A { due_a } else { pot - due_a };
         let floor = self.floor(tk.side, last).min(due);
-        // (Of a position no reserve covers: a reserve-backed position has kinds of its own, 7 to 9.)
+        // (Of a position no reserve backs: a reserve-backed position has kinds of its own, 7 to 9.)
         if self.reserve.is_some() || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || key != *stater_key || tk.amount < 0 || due - tk.amount < floor {
             return false;
         }
@@ -1562,7 +1562,7 @@ impl Position {
         self.wrong_point_of(KIND_POSITION_WITHDRAW, tk, stater_key, outs, held, c)
     }
 
-    /// As `wrong_point`, for a statement of the kind given (a withdrawal, or a step of a liquidation).
+    /// As `wrong_point`, for a statement of the kind given (a withdrawal, or a partial liquidation).
     pub fn wrong_point_of(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64]) -> Option<i64> {
         let end = if kind == KIND_POSITION_WITHDRAW { self.end_right(tk, stater_key, outs, held) } else { self.step_end_right(kind, tk, stater_key, outs, held) };
         if !end {
@@ -1613,9 +1613,9 @@ impl Position {
         None
     }
 
-    /// A leg leaves the position, with `KpfTStepLiq`'s arithmetic: by a step of a liquidation (`kind` 3: `side` stands
+    /// A leg leaves the position, with `KpfStmtAnswerClose`'s arithmetic: by a partial liquidation (`kind` 3: `side` stands
     /// below its maintenance once the entries stand at the trace's prices; the stater has the liquidation fee of
-    /// the leg's worth) or by its party's own statement (`kind` 4: the stater is the side's key, no fee, and the
+    /// the leg's notional) or by its party's own statement (`kind` 4: the stater is the side's key, no fee, and the
     /// side stands at its maintenance, or the other party below its own). `None` where the rule does not allow it.
     pub fn liquidated(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32]) -> Option<Liquidated> {
         let last = rows.last()?;
@@ -1623,7 +1623,7 @@ impl Position {
             return None;
         }
         let k = skip as usize;
-        // The worth of the leg that leaves: what its row added to either side's worth (a futures leg adds it to
+        // The notional of the leg that leaves: what its row added to either side's notional (a futures leg adds it to
         // both, an option to whoever wrote it).
         let before = if k > 1 { rows[k - 2] } else { Row::ZERO };
         let (wka, wkb) = (rows[k - 1].wa - before.wa, rows[k - 1].wb - before.wb);
@@ -1644,8 +1644,8 @@ impl Position {
         // The maintenance counted the tolerance less, and the tolerance more: the prices are only near the committee's.
         // And what the options a side holds were counted at is kept whole beside it.
         // What the reserve is asked to pay: what is owed at any price within the tolerance (twice the tolerance of
-        // the legs' worth could be owed to prices alone, where a leg entered and here; a futures leg is in both
-        // sides' worth and is counted twice).
+        // the legs' notional could be owed to prices alone, where a leg entered and here; a futures leg is in both
+        // sides' notional and is counted twice).
         let asked = (owed - rate_up(last.wa + last.wb, 2 * self.t.g_bps)).max(0);
         // less what of it the pot could not pay: a side is not below its maintenance for what it was not paid.
         let (es, eo) = if side == SIDE_A { ((es - owed).max(0), (eo - lack).max(0)) } else { ((es - lack).max(0), (eo - owed).max(0)) };
@@ -1672,7 +1672,7 @@ impl Position {
         Some(Liquidated { after: Position { legs, a_margin: am, b_margin: bm, ..self.clone() }, fee, owed: asked })
     }
 
-    /// A step of a liquidation (`stepped` of kind 3, by anyone): the position that is left and the liquidator's fee.
+    /// A partial liquidation (`liquidated_by_statement` of kind 3, by anyone): the position that is left and the liquidator's fee.
     pub fn liquidated_by_statement(&self, side: i64, skip: i64, rows: &[Row]) -> Option<(Position, i64)> {
         self.liquidated(KIND_POSITION_LIQUIDATE, side, skip, rows, &[0; 32]).map(|s| (s.after, s.fee))
     }
@@ -1687,19 +1687,19 @@ impl Position {
         if st.fee > 0 {
             v.push((Out { key: true, to: *stater_key, value: st.fee }, false));
         }
-        // (Of a position no reserve covers: a reserve-backed position has kinds of its own, 7 to 9.)
+        // (Of a position no reserve backs: a reserve-backed position has kinds of its own, 7 to 9.)
         if self.reserve.is_some() {
             return None;
         }
         Outs::with_notes(&v)
     }
 
-    /// `KpfTStepLiq`: whether the end of a liquidation step's trace is right for this position holding `held`.
+    /// `KpfStmtAnswerClose`: whether the end of a partial liquidation's trace is right for this position holding `held`.
     pub fn liq_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         self.step_end_right(KIND_POSITION_LIQUIDATE, tk, stater_key, outs, held)
     }
 
-    /// `KpfTStepLiq`: whether the end of the trace of a leg that leaves (by a step of a liquidation, `kind` 3, or by
+    /// `KpfStmtAnswerClose`: whether the end of the trace of a leg that leaves (by a partial liquidation, `kind` 3, or by
     /// its party's own statement, 4) is right for this position holding `held`.
     pub fn step_end_right(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         let Some(last) = tk.rows.last() else { return false };
@@ -1710,13 +1710,13 @@ impl Position {
         tk.amount == st.fee && self.step_outs(&st, tk, stater_key, held).is_some_and(|o| o == *outs)
     }
 
-    /// The statement that the leg `skip` leaves this position holding `held`, at the prices `a`: by a step of a
-    /// liquidation of `side` (`kind` 3, `claimer` anyone) or by the statement of `side`'s own key (`kind` 4).
+    /// The statement that the leg `skip` leaves this position holding `held`, at the prices `a`: by a partial
+    /// liquidation of `side` (`kind` 3, `stater_key` anyone) or by the statement of `side`'s own key (`kind` 4).
     #[allow(clippy::too_many_arguments)]
     pub fn step(&self, kind: i64, side: i64, skip: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, PosWithdraw, Liquidated)> {
         // (An option leaves by its holder's side alone: the end's arithmetic does not see the leg, its row does.)
         if skip >= 1 && self.legs.get(skip as usize - 1).and_then(holder_of).is_some_and(|h| h != side) {
-            return Err(Error::Invalid("an option leaves by its holder's side alone: by the holder's statement, or by a step of the liquidation of the holder".into()));
+            return Err(Error::Invalid("an option leaves by its holder's side alone: by the holder's statement, or by a liquidation of the holder".into()));
         }
         self.step_any(kind, side, skip, a, t0, held, stater_key)
     }
@@ -1730,11 +1730,11 @@ impl Position {
             return Err(Error::Invalid("a leg leaves by a statement of one price a leg, and a time of the members' grid".into()));
         }
         let rows = self.trace_without(a, skip);
-        let st = self.liquidated(kind, side, skip, &rows, &stater_key).ok_or_else(|| Error::Invalid("the rule does not let this leg leave at the prices stated: the side is not below its maintenance (a step of a liquidation), or the stater is not the side's key, or it stands below its maintenance while the other party does not (its own statement); or the leg is none of the position's".into()))?;
+        let st = self.liquidated(kind, side, skip, &rows, &stater_key).ok_or_else(|| Error::Invalid("the rule does not let this leg leave at the prices stated: the side is not below its maintenance (a partial liquidation), or the stater is not the side's key, or it stands below its maintenance while the other party does not (its own statement); or the leg is none of the position's".into()))?;
         let l = &self.legs[skip as usize - 1];
         let tk = PosWithdraw { side, amount: st.fee, rows, skip, leave: Some((crate::reserve::Head::of(l), crate::reserve::units_of(l))) };
-        let outs = self.step_outs(&st, &tk, &stater_key, held).ok_or_else(|| Error::Invalid("the step's outputs".into()))?;
-        Ok((Statement { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: self.bond(), stater_key, held }, tk, st))
+        let outs = self.step_outs(&st, &tk, &stater_key, held).ok_or_else(|| Error::Invalid("the liquidation's outputs".into()))?;
+        Ok((Statement { position: self.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: self.bond(), stater_key, held }, tk, st))
     }
 
     /// The position's max delay, dispute period and bond rate as its moving part has them (27 bytes): with its ten
@@ -1743,7 +1743,7 @@ impl Position {
         self.moving()[93..120].to_vec()
     }
 
-    /// The statement of a liquidation step on this position holding `held`: `liquidator` states that `side` stands
+    /// The statement of a partial liquidation on this position holding `held`: `liquidator` states that `side` stands
     /// below its maintenance at the prices `a` and that the leg `skip` leaves.
     pub fn liq_step(&self, side: i64, skip: i64, a: &[i64], t0: i64, held: i64, liquidator: [u8; 32]) -> Result<(Statement, PosWithdraw)> {
         self.step(KIND_POSITION_LIQUIDATE, side, skip, a, t0, held, liquidator).map(|(st, tk, _)| (st, tk))
@@ -1759,7 +1759,7 @@ impl Position {
         self.take_by(side, amount, a, t0, held, stater_key)
     }
 
-    /// As `take`, stated by `claimer`: the side's key; or anyone, for side B of a reserve-backed position, whose amount is
+    /// As `take`, stated by `stater_key`: the side's key; or anyone, for side B of a reserve-backed position, whose amount is
     /// then a deposit to the position's reserve.
     pub fn take_by(&self, side: i64, amount: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, PosWithdraw)> {
         self.check()?;
@@ -1776,7 +1776,7 @@ impl Position {
             v.push((Out { key: true, to: stater_key, value: amount }, false));
         }
         let outs = Outs::with_notes(&v).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
-        Ok((Statement { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: self.bond(), stater_key, held }, tk))
+        Ok((Statement { position: self.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: self.bond(), stater_key, held }, tk))
     }
 }
 
@@ -1990,20 +1990,20 @@ pub fn match_orders(tpl: &Template, long: &Order, long_value: i64, short: &Order
 /// What every operation leaves in the copy of the script it used (`ORACLE_FEE` of every script of a library but the two
 /// that collect): the committee's, about a third of what the operation pays its miner.
 pub const ORACLE_FEE: i64 = 200_000;
-/// The least a sweep moves out of a copy (`KpfTSweep.SWEEP_MIN`).
+/// The least a sweep moves out of a copy (`KpfFeeSweep.SWEEP_MIN`).
 pub const SWEEP_MIN: i64 = 20_000_000;
 /// Whoever sweeps a copy or pays the fee pool keeps one part in this of what it moves (`CUT`).
 pub const ORACLE_FEE_CUT: i64 = 20;
-/// Shares are counted in units of 0.01 KAS (`KpfTPay.UNIT`).
+/// Shares are counted in units of 0.01 KAS (`KpfFeePay.UNIT`).
 pub const ORACLE_FEE_UNIT: i64 = 1_000_000;
-/// The most one payment shares (`KpfTPay.POT_MAX`).
+/// The most one payment shares (`KpfFeePay.POT_MAX`).
 pub const ORACLE_FEE_POT_MAX: i64 = 30_000_000_000_000;
 
-/// The least a price note holds (`NOTE_VALUE` of `KpfTNote`); its writer takes it back (`KpfNote.reclaim`).
+/// The least a price note holds (`NOTE_VALUE` of `KpfPriceWrite`); its writer takes it back (`KpfPriceNote.reclaim`).
 pub const NOTE_VALUE: i64 = 100_000_000;
 
-/// A price the committee signed, as a note under a library's id states it (`KpfNote`, written by `KpfTNote` beside
-/// the committee's attest and cited by `KpfTCite`): the committee, the market, the time, the price and the
+/// A price the committee signed, as a price note under a library's id states it (`KpfPriceNote`, written by `KpfPriceWrite` beside
+/// the committee's signed price and cited by `KpfPriceCite`): the committee, the market, the time, the price and the
 /// committee's spread. `owner` is the key what the note holds returns to; it is in the note's script, not in its state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Note {
@@ -2027,13 +2027,13 @@ impl Note {
     }
 }
 
-/// The least a day's note holds (`KpfTDay.DAY_MIN`): a note's least, below what a copy of a script keeps.
+/// The least the price note of an expiry holds (`KpfPriceWriteExpiry.DAY_MIN`): a note's least, below what a copy of a script keeps.
 pub const DAY_MIN: i64 = 20_000_000;
 
-/// The committee's price of a day, as a note that stays states it (docs 17.8g, A; written by `KpfTDay` beside the
-/// committee's attest): the committee, the market, the day (a time, as a statement's is), the price and the
-/// committee's spread. An object in the fee pool's form, with no owner. Two of one day may differ within the spread:
-/// it is the committee's word, and a reserve takes one into its books, once.
+/// The committee's price of an expiry, as a price note that stays states it (docs 17.8g, A; written by `KpfPriceWriteExpiry` beside the
+/// committee's signed price): the committee, the market, the expiry (a time, as a statement's is), the price and the
+/// committee's spread. An object in the fee pool's form, with no owner. Two of one expiry may differ within the spread:
+/// it is the committee's word, and a reserve takes one into its ledger, once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Day {
     pub committee: [u8; 32],
@@ -2055,7 +2055,7 @@ pub fn fee_pool_hash(committee: &[u8; 32], floor: i64) -> [u8; 32] {
     blake2b(&[i9(8), p33(committee), i9(floor)].concat())
 }
 
-/// What a sweep of a copy holding `value` moves, and of that what reaches the fee pool (`KpfTSweep.sweep`); `None` when
+/// What a sweep of a copy holding `value` moves, and of that what reaches the fee pool (`KpfFeeSweep.sweep`); `None` when
 /// the copy holds too little above its floor.
 pub fn swept(value: i64, floor: i64) -> Option<(i64, i64)> {
     let moved = value - floor;
@@ -2063,7 +2063,7 @@ pub fn swept(value: i64, floor: i64) -> Option<(i64, i64)> {
 }
 
 /// What a payment of a fee pool holding `value` takes out of it (the shares and the sender's twentieth of the pot) and
-/// gives each member of `table` that has a weight, in the table's order (`KpfTPay.pay`): the pot less the sender's
+/// gives each member of `table` that has a weight, in the table's order (`KpfFeePay.pay`): the pot less the sender's
 /// part, by weight, in units of 0.01 KAS. What the rounding leaves stays in the fee pool.
 pub fn oracle_fee_shares(value: i64, floor: i64, table: &crate::committee::Table, total: i64) -> Option<(i64, Vec<([u8; 32], i64)>)> {
     let pot = (value - floor).min(ORACLE_FEE_POT_MAX);

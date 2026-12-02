@@ -5,7 +5,7 @@ and only it. On paper; read by one reviewer against the code (review T33, the la
 rest where they differ; its corrections are made in the text); nothing built or run; feature `bilateral`,
 testnet-10 alone. REST is `DESIGN-BILATERAL-REST.md` (its review R1 to R12 holds over it), LEGS is
 `DESIGN-STEP2-LEGS.md` (its last sections hold), STEP2 is `DESIGN-BILATERAL-STEP2.md`. **CHOSEN HERE** marks a choice
-with its reason. Scripts are named by their files on disk today (`KpfTPass2.sil`); those names change with batch 2
+with its reason. Scripts are named by their files on disk today (`KpfBiHandOver.sil`); those names change with batch 2
 of `NAMING-AUDIT.md` (5.3). Numbers are marked (m) measured, (c) computed from the scripts or from measured
 numbers, (a) assumed.
 
@@ -38,14 +38,14 @@ measured latency, step 2's warnings. This lifts "no bilateral position with a st
 
 | Rule | Where | Used in |
 |---|---|---|
-| A hand-over waits for the side's own cooldown and writes it, the parity kept (T29-2; L1) | `KpfTPass2.sil` 111-123 | 2.3: the taking is held to exactly the same |
-| An addition changes the two margins and the position cooldown and nothing else | `KpfTAdd2.sil` 99-114 | 2.1: what the note's hash leaves out |
-| Every statement writes its stater's side cooldown, odd, into every end (U2 i) | `KpfTChange2.sil` 228-234 | 2.4, 2.5 |
-| Only the other side states a liquidation (U2 iii); its `t0` is held to the stater's cooldown alone | `KpfTChange2.sil` 173-184 | 2.3's `delta`; 3.4: no delegate liquidates |
-| A merge or net by nobody or one side: never stated on, held two max delays (R2, T32-2, T32-3, T32-9) | `KpfTGather2`, `KpfTNet2` | 2.4 |
+| A hand-over waits for the side's own cooldown and writes it, the parity kept (T29-2; L1) | `KpfBiHandOver.sil` 111-123 | 2.3: the taking is held to exactly the same |
+| An addition changes the two margins and the position cooldown and nothing else | `KpfBiDeposit.sil` 99-114 | 2.1: what the note's hash leaves out |
+| Every statement writes its stater's side cooldown, odd, into every end (U2 i) | `KpfBiState.sil` 228-234 | 2.4, 2.5 |
+| Only the other side states a liquidation (U2 iii); its `t0` is held to the stater's cooldown alone | `KpfBiState.sil` 173-184 | 2.3's `delta`; 3.4: no delegate liquidates |
+| A merge or net by nobody or one side: never stated on, held two max delays (R2, T32-2, T32-3, T32-9) | `KpfBiMerge`, `KpfBiNet` | 2.4 |
 | The committee signs a grid time where a statement of it is disputed; nothing is published in ordinary running | the decision of 22 November | 3.3 |
-| A dispute until `t0 + max delay + period`; an answer a full period after the dispute lands | `KpfTPoint.sil` 142, 166, 248 | 3.2, 4.2 |
-| A dispute period of 600 DAA at the least, held by `KpfTMatch2` | `KpfTMatch2.sil` 52, 212 | 4.2 |
+| A dispute until `t0 + max delay + period`; an answer a full period after the dispute lands | `KpfStmtDisputePoint.sil` 142, 166, 248 | 3.2, 4.2 |
+| A dispute period of 600 DAA at the least, held by `KpfOrderMatch` | `KpfOrderMatch.sil` 52, 212 | 4.2 |
 | An output under an id holds about 5 KAS where it can (the founder, 30 November) | `ARCHITECTURE-CLEARING.md` 15.21 | 2.2 |
 | One library of the 75 and the bilateral scripts, the testnet's expedient (L4) | `bilateral_build.rs` 49-53 | 2.6 |
 
@@ -63,12 +63,12 @@ where `i9` is `0x08` and 8 bytes. No `.sil` begins a state with `i9(31)`.
 
 | Field | What | Why |
 |---|---|---|
-| `h` | `blake2b(push(fixed) + m)`, `m` the 183 bytes with A's margin (67), B's margin (76), the position cooldown (85) and **the other side's cooldown** (175 where the side is A, 166 where B) written as zeros, push bytes kept | an addition changes only the first three (`KpfTAdd2` 113), so the note outlives every addition; the other side's cooldown is left out so that the stayer's statements that end wrong, lapse or are voided leave the note standing (**CHOSEN HERE**: nothing of the leaver's side depends on it, and the taker reads it when it signs) |
+| `h` | `blake2b(push(fixed) + m)`, `m` the 183 bytes with A's margin (67), B's margin (76), the position cooldown (85) and **the other side's cooldown** (175 where the side is A, 166 where B) written as zeros, push bytes kept | an addition changes only the first three (`KpfBiDeposit` 113), so the note outlives every addition; the other side's cooldown is left out so that the stayer's statements that end wrong, lapse or are voided leave the note standing (**CHOSEN HERE**: nothing of the leaver's side depends on it, and the taker reads it when it signs) |
 | `key`, `side` | the leaver's key, 1 (A) or 2 (B) | the taking pays `key`; `cancel` asks its signature; the taking reads the key at the side's place, so a note of a key that is not that side's is of no position |
 | `base` | the side's margin when offered | a floor (the taking is refused below it) and the base of the payment |
 | `price`, `gift` | what the taker pays the leaver; what the taker keeps of the note's coins | a losing side given away with coins (REST 2), with no signature of the leaver at the taking |
 | `to` | a key, or 32 zero bytes for anyone | a hand-over agreed with one newcomer |
-| `expiry` | the DAA from which anyone refunds it; 0: none, and 90 days unchanged | as an order (`KpfTOff2`): soft, the taking is not refused after it; the tool writes one hour by default |
+| `expiry` | the DAA from which anyone refunds it; 0: none, and 90 days unchanged | as an order (`KpfOrderCancel`): soft, the taking is not refused after it; the tool writes one hour by default |
 
 **No floor on the other side's margin** (**CHOSEN HERE**, review T33's Q7): the taker's signature covers the
 position's input it read, and a withdrawal by the stayer at prices equal to every entry lowers the stayer's margin
@@ -78,7 +78,7 @@ and keeps `h`; a floor would leave such a note untakable until somebody paid int
 or its auto top-up adds after the offer goes back to it coin for coin). The note holds `gift + NOTE_MIN` at the
 least, so the payment is 0.2 KAS or more.
 
-### 2.2 `KpfTOffer2`: placed, cancelled, refunded
+### 2.2 `KpfOfferPlaceBilateral`: placed, cancelled, refunded
 
 Entries (named now as they stay; entry names enter the bytes): `place`, `cancel`, `refund`, `release`.
 
@@ -91,8 +91,8 @@ Entries (named now as they stay; entry names enter the bytes): `place`, `cancel`
 5. `base`, `price`, `gift` are each 0 to `MARGIN_MAX`.
 6. `expiry` is 0, or a time below `LOCK_TIME_THRESHOLD`.
 7. The anchor's id has one input and two outputs: the first (`OpCovOutputIdx(id, 0)`, as `enters` writes an
-   order: `KpfTPlace2.sil` 99-105) is the note, the slot's script with the note's state, holding at least the SUM
-   `gift + NOTE_MIN` (not `KpfTPlace2.sil` 154's greater of the two, which would let a gift pay the leaver dust);
+   order: `KpfOrderPlace.sil` 99-105) is the note, the slot's script with the note's state, holding at least the SUM
+   `gift + NOTE_MIN` (not `KpfOrderPlace.sil` 154's greater of the two, which would let a gift pay the leaver dust);
    the second is the anchor again, its own script, holding no less.
 8. The copy goes on (its script and id, its fee of 0.002 KAS more, as many outputs of the library as inputs).
 Not read: `h` (a note of no position is taken by nobody, at its maker's cost) and `to`.
@@ -109,15 +109,15 @@ note's index. 5. The copy goes on.
 4. No output under the id; `key` is paid at the note's index all it holds less `PAY_MIN` (0.1 KAS), the sender's.
 5. The copy goes on.
 
-**Estimate**: about 1,700 to 1,900 bytes (`KpfTPlace2`'s entry at 854 and `KpfTOff2`'s two at 1,370; each of the
+**Estimate**: about 1,700 to 1,900 bytes (`KpfOrderPlace`'s entry at 854 and `KpfOrderCancel`'s two at 1,370; each of the
 three entries builds the note's hash); a placement about 2.75 to 2.95 kB (1,904 less 854, and the script), a cancel
-or refund about 2.6 to 2.8 kB; the stack within `KpfTPlace2`'s 66 of 244. **The carrier** (**CHOSEN HERE**): the
-script's least is `NOTE_MIN`, as `KpfTOffer`'s; the tool puts 5 KAS (15.21), back to the leaver at the taking or a
-cancel. A note of 0.2 KAS weighs 200,000 of a block's storage mass (m, `KpfTOffer` in live run 28: 201,557); of 5
+or refund about 2.6 to 2.8 kB; the stack within `KpfOrderPlace`'s 66 of 244. **The carrier** (**CHOSEN HERE**): the
+script's least is `NOTE_MIN`, as `KpfOfferPlace`'s; the tool puts 5 KAS (15.21), back to the leaver at the taking or a
+cancel. A note of 0.2 KAS weighs 200,000 of a block's storage mass (m, `KpfOfferPlace` in live run 28: 201,557); of 5
 KAS, 8,000 (c), so a placement weighs about 46,000 with anchors of 1 KAS (as an order's 45,754, (m)) and about
 16,000 with anchors of 5 KAS (c).
 
-### 2.3 `KpfTOfferTake2`: the side taken
+### 2.3 `KpfOfferTakeBilateral`: the side taken
 
 `take(who, ageb, slotLen, fixed, moving, side, base, price, gift, to, expiry, delta, n, f, t)`, fifteen arguments:
 the newcomer `n` signs the whole; the position at `who[0]`, the note at `who[1]`, `who[2]` the same as `who[1]`.
@@ -129,7 +129,7 @@ the newcomer `n` signs the whole; the position at `who[0]`, the note at `who[1]`
 5. `side` is 1 or 2.
 6. `to` is 32 zero bytes or `n`.
 7. `n` is neither key of the position (the other side's would make a position of one owner, the leaver's own moves
-   only its time: `KpfTPass2` 102-106).
+   only its time: `KpfBiHandOver` 102-106).
 8. The side's margin is `base` or more. The other side's margin is not read.
 9. `delta`, what the newcomer adds to the side's margin, is 0 to `MARGIN_MAX`, and the side's margin with it is
    `MARGIN_MAX` at the most (**CHOSEN HERE**, review T33's Q8: the stayer may liquidate the newcomer at a grid
@@ -137,7 +137,7 @@ the newcomer `n` signs the whole; the position at `who[0]`, the note at `who[1]`
    newcomer cure a side near its maintenance in the taking itself, about 40 bytes).
 10. The position's input holds at least its two margins.
 11. Input `f` landed at or after the side's cooldown. The cooldown written is the later of it and the position's
-    input landing and the max delay, one DAA more where that would change its parity (`KpfTPass2` 117-123).
+    input landing and the max delay, one DAA more where that would change its parity (`KpfBiHandOver` 117-123).
 12. `n` signs the whole transaction (`signedBy`).
 13. The id has two inputs, the position and the note, and one output: the slot with the position's state in which
     `n` stands at the side's key, the side's margin is raised by `delta` and its cooldown is that of 11, nothing
@@ -149,10 +149,10 @@ the newcomer `n` signs the whole; the position at `who[0]`, the note at `who[1]`
 Not read: the legs (a chain that does not open: T32-7), any price, the meaning of the parity it keeps, the terms
 and periods (carried; 600 DAA or more from the match). The gift is wherever the taker's signed transaction puts it.
 
-**Estimate**: about 1,300 bytes (`KpfTPass2`'s 701; a second slot and the note's hash, about 250; `h` with four
+**Estimate**: about 1,300 bytes (`KpfBiHandOver`'s 701; a second slot and the note's hash, about 250; `h` with four
 places zeroed, about 120; the payment, the floor and `delta`, about 220); a taking about 3.2 kB (2,281 on a node for
 a hand-over (m, LIVE-34), less 701 and one signature, with the script, the note's slot and fields), above the
-measure's 3 kB. The stack about 70 of 244 (`KpfTPass2` asked 41 with ten arguments). Its storage mass is small: no
+measure's 3 kB. The stack about 70 of 244 (`KpfBiHandOver` asked 41 with ten arguments). Its storage mass is small: no
 output under the id holds less than the position's pot.
 
 ### 2.4 How it meets the legs step
@@ -173,9 +173,9 @@ output under the id holds less than the position's pot.
 |---|---|
 | An addition to either side | stands, takable at once after it (the taking is not held by the position cooldown) |
 | A statement of either side, while it stands | not takable: the position is then a statement's object |
-| A statement that stood its period and is left unapplied | not takable for as long as nobody applies it (only `KpfTChangeSettle` ends it); anyone may apply, and the loop applies every statement that stood on its positions (3.2, 5) |
+| A statement that stood its period and is left unapplied | not takable for as long as nobody applies it (only `KpfStmtApply` ends it); anyone may apply, and the loop applies every statement that stood on its positions (3.2, 5) |
 | The stayer's statement ended wrong, lapsed or void | stands (its cooldown is out of `h`) |
-| The stayer's withdrawal applied | dead where any leg's price at its `t0` is not its entry: the root is struck again (`KpfTChange2.sil` 256); where every price is its entry the root is the same and the note stands, the stayer's margin perhaps lower |
+| The stayer's withdrawal applied | dead where any leg's price at its `t0` is not its entry: the root is struck again (`KpfBiState.sil` 256); where every price is its entry the root is the same and the note stands, the stayer's margin perhaps lower |
 | The leaver's own statement, however it ends | dead: the leaver's cooldown is in `h` (its own choice) |
 | A close or liquidation applied | dead with the position |
 | A merge, a net, a hand-over, another taking | dead: the root, the count, a counter margin or a key changes |
@@ -199,12 +199,12 @@ the floor and the leaver's payment of margin added keep both whole.
 
 | | Scripts | Copies in the genesis | Storage mass at 8 KAS a copy (of 500,000) | The tool's least (`bilateral_lib_copy_least`) | Locked |
 |---|---|---|---|---|---|
-| Today | 75 + 12 = 87 | 88 (and the second `KpfTCite`) | 440,023 (m, LEGS) | 8 KAS | 704 KAS |
+| Today | 75 + 12 = 87 | 88 (and the second `KpfPriceCite`) | 440,023 (m, LEGS) | 8 KAS | 704 KAS |
 | After step 3 | 75 + 14 = **89** | 90 | 450,023 (c: 5,000 a copy) | **9 KAS** ((89 + 2) x 4 x 10^12 / 450,000 = 8.09) | 810 KAS at 9; 720 at 8 |
 
 It fits a block at 8 KAS with 10 % to spare (9 % with a fee pool beside it: 455,023); at 7 KAS it does not (90 x
 5,714 = 514,286 (c)). From 89 scripts the tool's least asks 9 KAS a copy; `--carrier 8` overrides it. With
-`KpfTOffer2` alone (88) the least is exactly 8.00. New script bytes: about 3,000 to 3,200. No built script changes.
+`KpfOfferPlaceBilateral` alone (88) the least is exactly 8.00. New script bytes: about 3,000 to 3,200. No built script changes.
 
 ## 3. The watch's loop and its delegate
 
@@ -212,7 +212,7 @@ It fits a block at 8 KAS with 10 % to spare (9 % with a fee pool beside it: 455,
 
 Two readers, in two workers of one process.
 - **The fast listing**, every `S` seconds (2 by default, (a)): one call for the outputs of the watched objects (its
-  positions, the statements on them, its own disputes) and one for the copies of `KpfTChange2` and `KpfTPoint`. A
+  positions, the statements on them, its own disputes) and one for the copies of `KpfBiState` and `KpfStmtDisputePoint`. A
   copy's new output names the transaction that spent it (a statement, a dispute), walked back to the last one seen;
   a transaction is fetched and kept only where it touches a watched object. A lie is a statement, so it is seen
   here; flooding these two copies costs bonds and positions, not fees alone. It does not walk the rest of the
@@ -221,7 +221,7 @@ Two readers, in two workers of one process.
   positions, merges, nets, takings, notes. **CHOSEN HERE: objects are rebuilt from the arguments of the operation
   that wrote them**, each held to its output's script hash (`hash_spk`), and not published in the payload as the
   reserve-backed form does ("KPFA1": 300 to 950 bytes more a transaction). **The price of that choice, said**: a
-  merge shows its first position by its last leg and the chain before it (`KpfTGather2.sil` 14-21), and a
+  merge shows its first position by its last leg and the chain before it (`KpfBiMerge.sil` 14-21), and a
   withdrawal applied strikes the old legs again at its rows' prices, which a statement shows as rows and not legs:
   a position is rebuilt only from its whole history, and the node keeps about a day and a half (`xcmds.rs`
   474-475). **So the folder is kept on disk from each position's birth**: the participant's tool writes it as it
@@ -241,9 +241,9 @@ citation's landing, measured on every price answered (members sign a disputed gr
 
 | | Duty | Rule | Never missed because |
 |---|---|---|---|
-| 1 | Dispute a wrong statement of the other side | judged as 3.3; each dispute its own transaction on its own coin (`--coins N`, each of `--bond-max` and fees), sent before anything else | a dispute lands by `t0 + max delay + period` (`KpfTPoint.sil` 248): 600 DAA from landing at the least |
+| 1 | Dispute a wrong statement of the other side | judged as 3.3; each dispute its own transaction on its own coin (`--coins N`, each of `--bond-max` and fees), sent before anything else | a dispute lands by `t0 + max delay + period` (`KpfStmtDisputePoint.sil` 248): 600 DAA from landing at the least |
 | 2 | Counter a shield | where the stater disputed its own statement at a right point, answer that point at once, then dispute the wrong one (Z7) | a shield answered at its deadline applies the lie at once; the model's watch that answers it wins 1.00 and 0.95 (WHOLE Z7) |
-| 3 | Answer the dispute it sent | chained on its unconfirmed dispute where the node takes it, else at the next listing: rows and ends by `KpfTStepRow`, `KpfTStepEnd2`, `KpfTStepLiq2` | as built half the liar's bond goes to whoever answers (`KpfTStepEnd2.sil` 114-130): a liar answers its own lie unless the watch is first |
+| 3 | Answer the dispute it sent | chained on its unconfirmed dispute where the node takes it, else at the next listing: rows and ends by `KpfStmtAnswerRow`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose` | as built half the liar's bond goes to whoever answers (`KpfBiAnswerWithdraw.sil` 114-130): a liar answers its own lie unless the watch is first |
 | 4 | Answer disputes of its own keys' statements | rows and ends at once; a price in the citation worker: the members' signatures of `t0` once they sign it, a price note, the citation | X14's shape: on kinds 2 to 4 a lapse gives both bonds back but ends the statement and writes the stater's cooldown |
 | 5 | Apply every statement on its positions that stood, its own and the other side's; void a late one; lapse a point nobody answered; dismiss a late dispute | anyone's acts | a statement that stood and is left unapplied freezes the position without end (2.5) |
 | 6 | Liquidate | the other side below its maintenance at the grid time, its own cooldown passed; `--keys` only (no key with `--watch-for`) | X11's shape: answer the loser's disputes of it at once, state again at the next time |
@@ -257,7 +257,7 @@ Citations and price notes run in a worker of their own, so no dispute waits for 
 **One reading of the feed a statement.** `tick_pick` (`reserve_cmds.rs` 2649-2670) and `grid_tick_pick`
 (2737-2774) keep their first answer in a `static OnceLock` for the life of the process, and `stated_t0`
 (2790-2796) states through them: under `--loop` the second liquidation or surplus withdrawal would be of the first
-round's `t0`, land past its max delay and be voided by anyone for half its bond (`KpfTChangeLate.sil` 110); a first
+round's `t0`, land past its max delay and be voided by anyone for half its bond (`KpfStmtVoid.sil` 110); a first
 refusal (a feed older than 8 s) would be kept too. Both take a cache their caller holds: a one-shot command holds
 one, the loop one a statement; `stated_t0` takes the pick it is given.
 
@@ -271,7 +271,7 @@ run` as built signs each grid time into a folder of its own, `ccmds.rs` 834-838,
 So the loop judges a stated price against **its own reading of the feed the market names** (the members' own
 definition), **one log a market** (`--feed-log MARKET=FILE`, repeated), at the line of the statement's `t0` (T29-10)
 or the two either side, the line held to the leg's limit as the script holds the committee's price
-(`KpfTStepPrice2.sil` 244). It disputes a price only beyond the position's tolerance `g` plus **a margin `m`**
+(`KpfBiAnswerPrice.sil` 244). It disputes a price only beyond the position's tolerance `g` plus **a margin `m`**
 (`--margin-bps`, default 16: the most two readers of one feed differed over the logs, 15.54 basis points (m);
 refused below it unless forced). Rows and ends are judged exactly.
 - After one dispute of a position answered right (a bond lost), the loop disputes nothing more on that position and
@@ -289,12 +289,12 @@ it to a stater that answers itself; since nothing is published, a stater must gu
 
 | | Given | Can | Cannot | Costs | Asleep |
 |---|---|---|---|---|---|
-| a | the side's key | everything: withdraw, close, hand the side to itself (a note at 0 to its own key, or `KpfTPass2`) | nothing is held back | trust in full | as b |
+| a | the side's key | everything: withdraw, close, hand the side to itself (a note at 0 to its own key, or `KpfBiHandOver`) | nothing is held back | trust in full | as b |
 | **b** | **no key**: the participant's public keys (`--watch-for`), **its folder** (3.1) and the feeds it judges by | 3.2's 1 to 5, 7 (merges and same-way nets alone) and 9; half a liar's bond where it answers first | state anything (withdraw, close, liquidate), hand over, offer, set off | its bonds are its own coins; it is paid off chain; nothing on chain | a lie stands after 600 DAA |
 | c | a delegation object (REST 4.2: `KpfTDelegate2`, `KpfTChangeBy2`) | b and a liquidation in the side's name, its outputs held to the end's payments, its bond from the delegation | anything else | two scripts, about 4,100 bytes; library 91 | as b; and nobody liquidates |
 
 **CHOSEN HERE: b in step 3, c in step 7 as WHOLE Part 5 orders it**, because the stranger's rule is lifted by
-the dispute, which needs no leave (`KpfTPoint` takes any key's bond), while a liquidation is how a winner is paid,
+the dispute, which needs no leave (`KpfStmtDisputePoint` takes any key's bond), while a liquidation is how a winner is paid,
 not how it is robbed; and c's stack is unmeasured. What b learns is which positions are the participant's and their
 legs (given with the folder): said. A delegated participant cannot take its surplus after anybody's set-off (a
 stranger's, the loser's): its pot stays at T32-5's break-even of 0.9955 for as long as it sleeps; b itself never
@@ -331,9 +331,9 @@ a stayer whose legs name a committee of their own could else bait the first row 
 
 ### 4.2 The least dispute period that the measured loop supports
 
-`KpfTMatch2` refuses a template below 600 DAA (and above 864,000); every bilateral position is written by a match
+`KpfOrderMatch` refuses a template below 600 DAA (and above 864,000); every bilateral position is written by a match
 or carries 93..120 from one, so every position of the registry has 600 or more. A loop needs `D` for a dispute and
-`C` for a price answered, each within a period from its own start (`KpfTPoint`: a dispute until `t0 + max delay +
+`C` for a price answered, each within a period from its own start (`KpfStmtDisputePoint`: a dispute until `t0 + max delay +
 period`, an answer a full period after the dispute lands). `D` is about 9 s with the fast listing at 2 s, a fetch
 of 1 s and landings of 3.3 to 5.2 s (m, live run 34), about 14 s with the shield's second landing (a: no fast loop
 has run); `C` about 40 s (m once, live run 26, before members signed on demand: (a) of it). By WHOLE 2.4's third
@@ -343,7 +343,7 @@ one transaction: `2R + S + 5.2` s, 75 s at a pass of 35 s) supports none, and 3.
 
 The tool refuses unless forced: a period below 600, below six max delays, or below one and a half of the larger of
 `D` and `C` as the loop last measured them (40 s where no `C` is measured); **a max delay below 50 DAA** (at 0 no
-statement lands in time, `KpfTChangeLate.sil` 110, and additions respend every block); `book` does not list such
+statement lands in time, `KpfStmtVoid.sil` 110, and additions respend every block); `book` does not list such
 terms. It shows the honest wait: a withdrawal's life of about two minutes, then 2,700 DAA before the side states
 again.
 
@@ -383,9 +383,9 @@ paid from one side to the other in every statement's rows.
 | What it needs | Bytes (estimates) |
 |---|---|
 | A place for the rate and a clock: the 183 bytes are full (a byte more is a new form, STEP1 1.2), and a bilateral leg's 33..66 hold its committee where the reserve-backed leg keeps its fee and its time | a leg of more than 111 bytes, in every script that shows legs (the merge, the net, a row's answer, a statement's chain), or a longer moving part in all fourteen; every fixture moves |
-| The fee in each row: `KpfTStepRow` is shared with the reserve-backed library, so a twin | `KpfTStepRow2`, about 3,000; a 90th script |
-| The clock written again at a withdrawal, a match | about 40 each in `KpfTChange2`, `KpfTStepEnd2`, `KpfTMatch2` (whose stack is at 119) |
-| Two clocks made one at a merge and a net (`KpfTLegMerge`'s rule) | about 200 each in `KpfTGather2` and `KpfTNet2` |
+| The fee in each row: `KpfStmtAnswerRow` is shared with the reserve-backed library, so a twin | `KpfTStepRow2`, about 3,000; a 90th script |
+| The clock written again at a withdrawal, a match | about 40 each in `KpfBiState`, `KpfBiAnswerWithdraw`, `KpfOrderMatch` (whose stack is at 119) |
+| Two clocks made one at a merge and a net (`KpfBackedNet`'s rule) | about 200 each in `KpfBiMerge` and `KpfBiNet` |
 
 **New ways to cheat.** A stater picks `t0` within its max delay (under one tick of 864 DAA: small). A merge by
 nobody rounds the merged clock, a sompi a merge, toward one side chosen by the script. A payer that never states
@@ -530,8 +530,9 @@ stake)`.
 
 ## 10. Open questions, each with a recommendation
 
-1. **Names.** Batch 2 goes with the next library and step 3 makes one: the two new scripts should be born
-   `KpfBiOffer` and `KpfBiOfferTake`, and the twelve renamed then. Their entries are named finally here either way.
+1. **Names.** Batch 2 is done (`NAMING-AUDIT.md` 10): the two new scripts are `KpfOfferPlaceBilateral` and
+   `KpfOfferTakeBilateral`, by the pattern `Kpf<Scope><Verb>[Qualifier]` (an offer's scope, its form spelled out:
+   `KpfOfferPlace` and `KpfOfferTake` are the reserve-backed position's). Their entries are named finally here.
 2. **The library's carrier.** 9 KAS a copy (the tool's least, 810 KAS) rather than `--carrier 8` (720): the
    tenth of margin is what change outputs and fillers take.
 3. **A note that outlives the stayer's re-strike** (2.5). Not designed: it would need the legs shown at the taking
@@ -543,10 +544,10 @@ stake)`.
 5. **The note's default expiry**: one hour, so that a stale note is an option of an hour at most.
 6. **A delegate that liquidates** (3.4 c): step 7, as ordered.
 7. **`KpfTFill2`** (WHOLE Part 5 put it in step 3; the decided order does not): a step of its own after this one.
-   It is convenience, not safety, and its 24 arguments sit at `KpfTMatch2`'s stack edge.
+   It is convenience, not safety, and its 24 arguments sit at `KpfOrderMatch`'s stack edge.
 8. **A part of an offered side**: later. It divides the stayer's position by nobody's signature (REST 3.4).
 9. **A hard expiry**: no; soft, as orders and KOB's (no script proves "before").
-10. **`KpfTChange2` refusing a period below 600**: not in step 3 (no position of the registry has less).
+10. **`KpfBiState` refusing a period below 600**: not in step 3 (no position of the registry has less).
 11. **The holding fee**: its own decision, with the rates (section 5).
 
 ## 11. The order of building, each piece leaving the tests green
@@ -556,8 +557,8 @@ stake)`.
 | 1 | `registry sync` for a bilateral registry, rebuilt from arguments, `--begin-from` | no script; test (l) |
 | 2 | The loop of 3.1 to 3.3: the fast listing, the order of duties, disputes on their own coins, the citation worker, `D` and `C`, the alarm that never exits; `tick_pick`, `grid_tick_pick`, `stated_t0` read once a statement | no script; tests (f) to (k), (m) |
 | 3 | The model: `BilateralOffer`, `offer_hash`, `taken` with `delta`, the refusals | model tests only |
-| 4 | `KpfTOffer2` compiled and pinned; `BILATERAL` 13, library 88 (the tool's least exactly 8 KAS) | in the same commit, every pin of the count: `bilateral_legs.rs` 1847 (and its messages 1849-1858), `bilateral_step1.rs` 1471, `bilateral_step2.rs` 1598, `bilateral_cli.rs` 218, `bilateral2_cli.rs` 228, `bilateral3_cli.rs` 260 (which asserts names too); the strings of `bilateral_cmds.rs` 55 (the help), 159, 170 and 346 (the count and the twelve's names) |
-| 5 | `KpfTOfferTake2`; `BILATERAL` 14, library 89 (9 KAS) | the same pins and strings again; the engine tests of section 7 |
+| 4 | `KpfOfferPlaceBilateral` compiled and pinned; `BILATERAL` 13, library 88 (the tool's least exactly 8 KAS) | in the same commit, every pin of the count: `bilateral_legs.rs` 1847 (and its messages 1849-1858), `bilateral_step1.rs` 1471, `bilateral_step2.rs` 1598, `bilateral_cli.rs` 218, `bilateral2_cli.rs` 228, `bilateral3_cli.rs` 260 (which asserts names too); the strings of `bilateral_cmds.rs` 55 (the help), 159, 170 and 346 (the count and the twelve's names) |
+| 5 | `KpfOfferTakeBilateral`; `BILATERAL` 14, library 89 (9 KAS) | the same pins and strings again; the engine tests of section 7 |
 | 6 | The commands of 6.3 and `book` | tests (a) to (e), the help test |
 | 7 | The showings of section 4 | |
 | 8 | A review at the engine, then testnet-10: an offer taken between a stayer's additions and after its re-strike; a delegate disputing a lie; a price answered by the loop's citation; a loop over one position while another key sends N library transactions a round, `D` measured against N | |
@@ -571,8 +572,8 @@ stake)`.
 
 | Where | Says | The code |
 |---|---|---|
-| `ACCEPTANCE-BREAK-EVEN.md` 26 | the bilateral bond is "of the lesser margin and the lesser counter margin" | the counter margin asked of the stater (`KpfTChange2.sil` 220-226; T29-12, built in step 2) |
-| `DESIGN-WHOLE.md` 440 and 139-141 | `KpfTMatch2` refuses a bond rate below 1,000 | 1 to `BPS` (`KpfTMatch2.sil` 214-215); Z11 took it to the founder, the table was not amended |
+| `ACCEPTANCE-BREAK-EVEN.md` 26 | the bilateral bond is "of the lesser margin and the lesser counter margin" | the counter margin asked of the stater (`KpfBiState.sil` 220-226; T29-12, built in step 2) |
+| `DESIGN-WHOLE.md` 440 and 139-141 | `KpfOrderMatch` refuses a bond rate below 1,000 | 1 to `BPS` (`KpfOrderMatch.sil` 214-215); Z11 took it to the founder, the table was not amended |
 | `DESIGN-WHOLE.md` 486-494 | "DECIDED HERE: two libraries", the bilateral one of 31 at 3 KAS | one library of 87 (`bilateral_build.rs` 49-53), LEGS L4's expedient |
 | `GLOSSARY.md` 111 | `--jobs keep` is apply, void, lapse, dismiss, notes, expire | for a bilateral position `keep` is apply alone and void, lapse, dismiss are refused (`bilateral_cmds.rs` 1232-1238) |
 | `DESIGN-BILATERAL-REST.md` 334 | an offer's note holds its gift and 0.2 KAS | the founder's 5 KAS of 30 November (`ARCHITECTURE-CLEARING.md` 2796) for outputs under an id |

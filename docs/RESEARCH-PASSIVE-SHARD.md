@@ -24,7 +24,7 @@ a party that must be trusted to stay.
 
 | Act | Where |
 |---|---|
-| Signs every entry first; the user signs last and lands it (`KpfTEnterS`, kind 10) | ARCHITECTURE-CLEARING 14.3 |
+| Signs every entry first; the user signs last and lands it (`KpfBackedOpenLeg`, kind 10) | ARCHITECTURE-CLEARING 14.3 |
 | Signs only prices well within the tolerance on either side, and spends an output of its own where the entry has not landed (else its signature is a leg the user may book at any time within the max delay) | 14.3, 14.7 |
 | Says each leg's holding fee a day, agreed by both signatures; "no rate of a shard, no rate of a market" | 15.19 |
 | Carries its net or hedges it at a venue, paying the venue's funding | 15.19 ("Why") |
@@ -236,7 +236,7 @@ the only place a market's users can net would be the not-goal, and is excluded.
 
 ## 8. What would change in scripts
 
-- **`KpfTEnterS`** stays the entry both sign. It has no place of its stack to spare (17.8e, the last table; 15.29),
+- **`KpfBackedOpenLeg`** stays the entry both sign. It has no place of its stack to spare (17.8e, the last table; 15.29),
   so a rule entry is **a twin**, as a called reserve's scripts are twins (17.8e, 2): `KpfTEnterR`, the same checks
   without the owner's signature, holding the leg's entry to the said price, the spread and the lean (the lean reads
   the row's net, which the row's gate already reads: 17.8c), the entry cap and the net cap of what the reserve holds.
@@ -244,11 +244,11 @@ the only place a market's users can net would be the not-goal, and is excluded.
 - **The next grid time**: a request object that holds the user's coins and its limit (a script of its own), and a fill
   by anyone that spends it with the reserve, stating the first grid time at or after the request landed (a script reads
   the DAA score of an output it spends: 14.6, F90). A market's definition is still to say its price grid (15.23).
-- **One-sided**: the dispute of a rule entry's price (`KpfTStepPrice`, `KpfTCRow`, `KpfTCEnter`: 14.3) holds it on
+- **One-sided**: the dispute of a rule entry's price (`KpfStmtAnswerPrice`, `KpfBackedAnswerRow`, `KpfBackedAnswerOpenLeg`: 14.3) holds it on
   the reserve's side of the committee's, beside `price_right_at`. Every script that judges a price of such a
   position is to be listed before this meaning is added. Closes may stay as built (two-sided, the band) at first.
-- **`KpfTShardOpen`**: the rule's numbers in the opening, which the reserve's id hashes (14.3, F80).
-- **The withdrawal** (`KpfTShardEnd`): unchanged for one funder; for shares, a deposit and a withdrawal by a share at the
+- **`KpfResOpen`**: the rule's numbers in the opening, which the reserve's id hashes (14.3, F80).
+- **The withdrawal** (`KpfResAnswerWithdraw`): unchanged for one funder; for shares, a deposit and a withdrawal by a share at the
   prices moved against the funder (new scripts).
 - **The bucket** (15.29, not built): renewed by anyone, its rent from the reserve's coins.
 
@@ -292,8 +292,8 @@ owner opens it and may withdraw; it signs nothing else.
 **Built in the tool alone, first**: the owner's loop signs by that rule and spends what it signed where an entry
 has not landed within two seconds; it leans the fee by `--fee-bps`; it keeps the reserve's housekeeping (`--jobs
 void,apply,lapse,notes,liquidate`). This is passive in what the owner decides, not in its presence.
-**Then in scripts**: the request and its fill at the next grid time; `KpfTEnterR`, a twin of `KpfTEnterS` without the
-owner's signature; the rule in `KpfTShardOpen`; the one-sided check of a rule entry's price; the bucket renewed by
+**Then in scripts**: the request and its fill at the next grid time; `KpfTEnterR`, a twin of `KpfBackedOpenLeg` without the
+owner's signature; the rule in `KpfResOpen`; the one-sided check of a rule entry's price; the bucket renewed by
 anyone. **Later**: closes one-sided without the band (cheaper for users); shares for several funders.
 **Not to be done**: a rule that reads the total open interest of a market; a pool that every trade of a market
 must use; anyone's hand that can change a reserve's rule after its opening.

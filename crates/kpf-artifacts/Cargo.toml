@@ -18,5 +18,5 @@ silverscript-lang.workspace = true
 
 [features]
 # Bilateral positions (docs/DESIGN-BILATERAL-STEP1.md and after): `write` and `check` also pin their scripts, under
-# contracts/artifacts/two/ (the folder keeps its name until the next library). Not in the default build (review S1).
+# contracts/artifacts/bilateral/. Not in the default build (review S1).
 bilateral = []

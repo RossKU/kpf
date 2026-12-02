@@ -8,7 +8,7 @@
 //!   of a move of the rate, L and U; a leg of another market than the one before closes the group: R grows by the
 //!   larger of nothing, what the sum down lost and what the sum up lost.
 //! - The sums are kept twice: of all the legs, and of those that stay.
-//! - A step is due by one price `q` a group, within the lower rate of `a`: M is what the legs gain from `a` to it.
+//! - A liquidation is due by one price `q` a group, within the lower rate of `a`: M is what the legs gain from `a` to it.
 //! - Stage 1 has futures legs and token legs: the options' numbers (PA, PS, PO) are nothing.
 
 use crate::committee::blake2b;
@@ -44,14 +44,14 @@ impl CHead {
         (b.len() == CHEAD_LEN).then(|| CHead { rate: int8(&b[..8]), tolerance: int8(&b[8..16]), t: int8(&b[16..24]), lines: int8(&b[24..32]) })
     }
 
-    /// The rate a step's price is within: the rate less twice the tolerance, or nothing.
+    /// The rate a liquidation's price is within: the rate less twice the tolerance, or nothing.
     pub fn lower(&self) -> i64 {
         (self.rate - 2 * self.tolerance).max(0)
     }
 }
 
-/// A row. `a`: the price stated for the leg's market; `q`: a step's price for it (the same as `a` in any other
-/// statement). Over the legs up to it: `gain`, what all gained or lost; `w`, what all are worth; `ws`, the worth
+/// A row. `a`: the price stated for the leg's market; `q`: a liquidation's price for it (the same as `a` in any other
+/// statement). Over the legs up to it: `gain`, what all gained or lost; `w`, the notional of all; `ws`, the notional
 /// of those that stay; `ls`, what those lost, each alone; `gl`, what those that leave gained or lost; `tk`, what
 /// the token legs that stay count; `m`, what all gain from `a` to `q`; `ba`, `bl`, the bands of all and of those
 /// that leave; (`dda`, `dua`, `ra`) the two sums of the group that is open and R of the groups closed, of all the
@@ -105,9 +105,9 @@ pub fn ends(a: i64, rate: i64) -> Option<(i64, i64)> {
     Some((sub(a, d)?.max(0), add(a, d)?))
 }
 
-/// What a reserve-backed position's option leg says (docs 17.2, 17.8i): where a futures leg says its way, 3 a call the
+/// What a reserve-backed position's option leg says (docs 17.2, 17.8i): where a futures leg says its direction, 3 a call the
 /// user holds, 4 a call it wrote, 5 a put it holds, 6 a put it wrote; and in its 32 bytes, after the time it
-/// entered, its day, its strike and its premium a unit. Its entry is the market's price where it entered.
+/// opened, its expiry, its strike and its premium a unit. Its entry is the market's price where it opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opt {
     pub call: bool,
@@ -123,7 +123,7 @@ pub fn option_of(l: &XLeg) -> Option<Opt> {
     (3..=6).contains(&l.dir).then(|| Opt { call: l.dir <= 4, held: l.dir % 2 == 1, day: n(1), strike: n(2), premium: n(3) })
 }
 
-/// What a leg does in a statement: it stays, it leaves, or it is the leg a mark names (it stays, entered from now
+/// What a leg does in a statement: it stays, it leaves, or it is the leg a mark names (it stays, its entry from now
 /// at the price said).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -173,13 +173,13 @@ impl CRow {
 }
 
 /// The row after `before` with the leg `l`, in a statement of `kind` whose head is `head`, at the price `a` and a
-/// step's price `q`. `leg_before` is the leg of the row before (none for the first row): a leg of another market
+/// liquidation's price `q`. `leg_before` is the leg of the row before (none for the first row): a leg of another market
 /// closes the group; a leg of the same market says the same two prices.
-/// `t0` is the statement's time and `i` the leg's place from 0 (an option leg reads them: its day, and the head's
+/// `t0` is the statement's time and `i` the leg's place from 0 (an option leg reads them: its expiry, and the head's
 /// bit of its line).
 /// `None`: a sum does not fit (the script takes neither verdict). `Some(None)`: no right row follows (a price out
 /// of its range, two prices in one group, a mark's entry out of range, a token's discount out of range, an option
-/// that is ended, or named by a leaving or a mark).
+/// that is ended, or named by a close or a mark).
 #[allow(clippy::too_many_arguments)]
 pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg_before: Option<&XLeg>, l: &XLeg, a: i64, q: i64, part: Part) -> Option<Option<CRow>> {
     if a <= 0 || a > l.price_max || (l.dir != LONG && l.dir != SHORT && l.dir != DIR_SPOT && option_of(l).is_none()) {
@@ -215,7 +215,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     r.g = blake2b(&[&before.g[..], &leg_bytes(l)].concat());
     let with = |x: &XLeg| blake2b(&[&before.h[..], &leg_bytes(x)].concat());
     if l.dir == DIR_SPOT {
-        // A token leg: nothing for the legs' worth, for what they gained or for what is asked. One that stays
+        // A token leg: nothing for the legs' notional, for what they gained or for what is asked. One that stays
         // counts, as coins, its worth less its discount (where a futures leg has its entry), rounded down, and a
         // sompi; the one named (kinds 14, 15) leaves the chain, its worth whole the fifth sum.
         // (Its discount is held where it stays and where it is named: review T15, Y5.)
@@ -234,8 +234,8 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     }
     if let Some(o) = option_of(l) {
         // An option leg (docs 17.8i; review T14's list). Wrong before anything: a strike out of its market's
-        // range, a premium below nothing, a day at or before the statement's time (an ended leg leaves by the
-        // day's transaction), and where a leaving or a mark names it (nobody exercises before the day).
+        // range, a premium below nothing, an expiry at or before the statement's time (an ended leg leaves by the
+        // expiry's transaction), and where a close or a mark names it (nobody exercises before the expiry).
         if o.strike <= 0 || o.strike > l.price_max || o.premium < 0 || o.premium > l.price_max || o.day <= t0 || ((kind == crate::backed::KIND_C_LEG_CLOSE || kind == KIND_C_MARK) && part != Part::Stays) || matches!(part, Part::Marked(_)) {
             return Some(None);
         }
@@ -254,8 +254,8 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
         let va = v(a)?;
         let d = sub(va, v(l.entry)?)?;
         let (lo, up) = ends(a, head.rate)?;
-        // The two sums: exact; a held option whose strike is between the ends, along its line (in a step the
-        // line of nothing, whatever the head says); within T of its day, each no more than nothing.
+        // The two sums: exact; a held option whose strike is between the ends, along its line (in a liquidation the
+        // line of nothing, whatever the head says); within T of its expiry, each no more than nothing.
         let (mut dl, mut du) = if between(lo, up) {
             if kind != KIND_C_LIQUIDATE && (head.lines >> i) & 1 == 1 { (sub(ex(lo)?, va)?, sub(ex(up)?, va)?) } else { (sub(0, va)?, sub(0, va)?) }
         } else {
@@ -281,7 +281,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
         r.dua = add(r.dua, du)?;
         r.pa = add(r.pa, premium)?;
         // (What it pays of its premium where it leaves: a holder's, whole; a writer's, less what it lost. Of every
-        // option leg: a step that names one leg may take every leg.)
+        // option leg: a liquidation that names one leg may take every leg.)
         r.po = add(r.po, if o.held { premium } else { sub(premium, (-d).max(0))?.max(0) })?;
         match part {
             Part::Stays => {
@@ -304,7 +304,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
                 // (Its band where it leaves alone: its entry's part and what it loses by a move of the tolerance.)
                 r.bl = add(r.bl, add(e, 0.max(sub(va, v(lob)?)?).max(sub(va, v(upb)?)?))?)?;
                 // (A held option that leaves is counted in the same number, by 256: an end is not shown the leg
-                // named, and a step's rule reads whether it is a held option.)
+                // named, and a liquidation's rule reads whether it is a held option.)
                 if o.held {
                     r.ns = add(r.ns, NS_HELD_LEAVES)?;
                 }
@@ -320,8 +320,8 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     let dl = s(sub(worth(l.size, l.scale, lo)?, w)?)?;
     let du = s(sub(worth(l.size, l.scale, up)?, w)?)?;
     let mq = s(sub(worth(l.size, l.scale, q)?, w)?)?;
-    // (Its band where it leaves alone: twice the tolerance of its worth. Its entry's part: the tolerance of its
-    // worth. And what it gains to the two ends of a move of the tolerance.)
+    // (Its band where it leaves alone: twice the tolerance of its notional. Its entry's part: the tolerance of its
+    // notional. And what it gains to the two ends of a move of the tolerance.)
     let b = rate_up(w, 2 * head.tolerance)?;
     let (lob, upb) = ends(a, head.tolerance)?;
     r.w = add(r.w, w)?;
@@ -367,7 +367,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     Some(Some(r))
 }
 
-/// The trace of the legs at the prices `a` and a step's prices `q` (a leg's each), stated at the time `t0`, each
+/// The trace of the legs at the prices `a` and a liquidation's prices `q` (a leg's each), stated at the time `t0`, each
 /// leg doing what `part` says of it; `None` where no right trace is.
 pub fn ctrace(kind: i64, head: &CHead, t0: i64, legs: &[XLeg], a: &[i64], q: &[i64], part: impl Fn(usize) -> Part) -> Option<Vec<CRow>> {
     let mut rows: Vec<CRow> = vec![];

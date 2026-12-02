@@ -5,7 +5,7 @@
 //!
 //! The family being built is the thin one: [`thin`] (the model of its objects) and [`thin_artifacts`] (its pinned
 //! scripts, `contracts/artifacts/`). The modules below that are not `thin*` are the committee (live: the prices every script
-//! reads), the shared types of positions and positions (`state`, `cross`, `cmarket`, `kob`, ...) and the builders of the three
+//! reads), the shared types of the earlier families' positions (`state`, `cross`, `cmarket`, `kob`, ...) and the builders of the three
 //! earlier families, which the command line still drives. The one nobody uses is `sim`, in `legacy/` and built only with
 //! the feature `legacy`.
 //!

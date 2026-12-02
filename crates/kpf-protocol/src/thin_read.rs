@@ -112,7 +112,7 @@ pub fn call_of(sig_script: &[u8]) -> Option<Call> {
 }
 
 /// Of the object a signature script spends: the library's id, the state's hash, and the input of the script it
-/// names (`KpfSlot.go(l, k)`: a transaction may run two scripts of the library, each with its own objects).
+/// names (`KpfObject.go(l, k)`: a transaction may run two scripts of the library, each with its own objects).
 pub fn slot_call(sig_script: &[u8]) -> Option<([u8; 32], [u8; 32], Option<i64>)> {
     let p = pushes(sig_script)?;
     let (lib, state) = pinned::kit().read(p.last()?)?;
@@ -322,17 +322,17 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
         ("KpfTClose", "close", Some(TObj::ThinPosition(a))) => c.ints(["side", "t0", "a1", "a2", "amount"]).and_then(|[s, t0, a1, a2, v]| a.claim(s, t0, [a1, a2], v)).map(|k| vec![TObj::Claim(k)]).unwrap_or_default(),
         ("KpfTLate", "late", Some(TObj::Claim(k))) => position(k.position),
         // A statement: what it states and what the position becomes are in the statement's arguments.
-        ("KpfTChange", "state", Some(TObj::ThinPosition(a))) => match (c.ints(["kind", "t0"]), c.bytes("said").and_then(crate::thin::Take::read), c.bytes("outs").and_then(crate::thin::Outs::read), c.key("claimer")) {
+        ("KpfStmtState", "state", Some(TObj::ThinPosition(a))) => match (c.ints(["kind", "t0"]), c.bytes("said").and_then(crate::thin::Take::read), c.bytes("outs").and_then(crate::thin::Outs::read), c.key("stater")) {
             // (What the position held when it was stated is the statement's input: where that is not known, the
             // least such a position holds is tried, and a wrong guess rebuilds nothing.)
             (Some([kind, t0]), Some(take), Some(outs), Some(stater_key)) if kind == crate::thin::KIND_WITHDRAW => held(0).map(|v| vec![TObj::Change(crate::thin::Change { position: a, kind, t0, take, outs, bond: a.bond(), stater_key, held: v, disputer: None })]).unwrap_or_default(),
             _ => vec![],
         },
-        ("KpfTChangeSettle", "settle", Some(TObj::Change(k))) => k.position.taken(&k.take).filter(|p| k.becomes(p)).map(position).unwrap_or_default(),
-        ("KpfTChangeDispute", "dispute", Some(TObj::Change(k))) => c.key("dkey").map(|d| vec![TObj::Change(k.disputed(d))]).unwrap_or_default(),
-        ("KpfTChangeDispute", "lapse", Some(TObj::Change(k))) | ("KpfTChangeLate", "late", Some(TObj::Change(k))) => position(k.position),
+        ("KpfStmtApply", "apply", Some(TObj::Change(k))) => k.position.taken(&k.take).filter(|p| k.becomes(p)).map(position).unwrap_or_default(),
+        ("KpfStmtDispute", "dispute", Some(TObj::Change(k))) => c.key("dkey").map(|d| vec![TObj::Change(k.disputed(d))]).unwrap_or_default(),
+        ("KpfStmtDispute", "lapse", Some(TObj::Change(k))) | ("KpfStmtVoid", "void", Some(TObj::Change(k))) => position(k.position),
         // An answer with the verdict 1 applies the withdrawal; with the verdict 0 the position is again.
-        ("KpfTTake", "answer", Some(TObj::Change(k))) => if c.ints(["verdict"]) == Some([1]) { k.position.taken(&k.take).map(position).unwrap_or_default() } else { position(k.position) },
+        ("KpfStmtAnswerWithdrawTwoLegs", "answer", Some(TObj::Change(k))) => if c.ints(["verdict"]) == Some([1]) { k.position.taken(&k.take).map(position).unwrap_or_default() } else { position(k.position) },
         ("KpfTDispute", "dispute", Some(TObj::Claim(k))) => c.key("dkey").map(|d| vec![TObj::Disputed(k.disputed(d))]).unwrap_or_default(),
         ("KpfTDispute", "lapse", Some(TObj::Disputed(d))) => position(d.claim.position),
         // An answer with the verdict 0 refutes the claim (the position again); with the verdict 1 it settles it.

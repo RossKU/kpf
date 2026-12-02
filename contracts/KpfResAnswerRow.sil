@@ -1,0 +1,327 @@
+pragma silverscript ^0.1.0;
+
+// KpfResAnswerRow answers a point 1 to 4 of a withdrawal's or a call's trace.
+// Such a point is a row of the ledger (docs/ARCHITECTURE-CLEARING.md, 17.8b).
+//
+// Entries:
+//   answer(who, ageb, slotLen, terms, rows, gbook, moving, t0, said, outs,
+//          bond, stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
+//          verdict, kind)
+//       Anyone answers, and nobody signs. `kind` is 5 for a withdrawal and 11
+//       for a call. The trace's row `at` is held to the row of the ledger at
+//       that place, to the price the list has for its market, and to the three
+//       sums, which are the row before's and this row's notionals. A call's
+//       price is moved the tolerance in the reserve's favour.
+//
+// `gbook` is the ledger beside the rows: the sum of the gross units, the
+// claims' numbers and the root of the tree of option rows.
+//
+// Reads: a dispute of a withdrawal or a call and the reserve it is of.
+// Layouts: docs/spec/forms.md.
+// Rationale: docs/spec/scripts/KpfResAnswerRow.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 17.8b.
+contract KpfResAnswerRow(int init_version) {
+    int version = init_version;
+
+    int constant BPS = 10000;
+    int constant MMR_AT = 10;
+    int constant G_AT = 19;
+    int constant LIQFEE_AT = 28;
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    int constant POINT_TAG = 11;
+    int constant NOTE_TAG = 12;
+    // The least a ledger note holds.
+    int constant NOTE_MIN = 20000000;
+    // The mark in the max delay of a statement that stands again after a point
+    // of it is answered right. The statement has been held to its time and is
+    // not held to it again.
+    int constant LATE_AGAIN = 499999999999;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The outputs of an answer. The verdict says what the object of the dispute
+    // is written as, and who is paid from the bonds.
+    function ends(int j, byte[] rs, int slotLen, int verdict, byte[32] c0, byte[32] position, int bond, byte[32] stater, byte[32] dkey, byte[32] rkey) {
+        // The bonds. The object holds two bonds, the stater's and the
+        // disputer's. The verdict is right (1) or wrong (0).
+        require(verdict == 0 || verdict == 1);
+        require(bond > 0);
+        int v = tx.inputs[j].value;
+        require(v >= bond + bond);
+        int half = bond / 2;
+        int kept = bond - half;
+
+        // One object. The object is the only input of its id, and one output of
+        // that id is written in its place.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+
+        // The payments. Output m is the last payment. It is counted from the
+        // end of the outputs, four back for each unit of the input index j.
+        int m = tx.outputs.length - 1 - 4 * j;
+
+        if (verdict == 1) {
+            // The statement again. The point is right. The object is written
+            // again as the statement that stands again, and the disputer's bond
+            // leaves it.
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](c0) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= v - bond);
+
+            // The shares. The disputer's bond is lost. A quarter goes to
+            // whoever answered at m - 1, and a quarter to the stater at m. Half
+            // stays in the copy. A quarter of less than 0.1 KAS is no payable
+            // amount, and two outputs of less than that fit in no transaction.
+            // Then the stater has half at m, in one output, and nobody is paid
+            // for the answer (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            require(m >= tx.inputs.length);
+            if (bond / 4 >= 10000000) {
+                require(m - 1 >= tx.inputs.length);
+                half = bond / 4;
+                kept = bond - half - half;
+                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+                require(tx.outputs[m - 1].value >= half);
+            }
+            rkey = stater;
+        } else {
+            // The position again. The point is wrong. The object is written
+            // again as the position, and both bonds leave it.
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](position) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= v - bond - bond);
+
+            // The shares. The disputer has its bond back at m - 1. Whoever
+            // answered has half of the stater's bond at m. The other half stays
+            // in the copy.
+            require(m - 1 >= tx.inputs.length);
+            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
+            require(tx.outputs[m - 1].value >= bond);
+        }
+
+        // The last payment. The key `rkey` has `half` at m. It is whoever
+        // answered where the point is wrong, and the stater where it is right.
+        if (half > 0) {
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+            require(tx.outputs[m].value >= half);
+        }
+
+        // The copy goes on. It keeps its script and the library's id, it gains
+        // the fee and what is kept, and the library has as many outputs as
+        // inputs. What is kept is half of the bond lost. So a stater that
+        // answers the dispute of its own other key loses half a bond a round
+        // (docs/ARCHITECTURE-CLEARING.md, 14.1).
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + kept);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, int kind) {
+        require(version == 1);
+
+        // The kind. A withdrawal is kind 5 and a call is kind 11.
+        require(kind == 5 || kind == 11);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The statement. The object at input j holds a dispute. The position is
+        // the reserve's state, with its ledger's hash built from `rows` and
+        // `gbook`. The statement is the position with the kind of change, its
+        // time, what it says, its outputs, its bond, its stater and dispute
+        // period, its max delay and what the reserve's output holds.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        byte[] sd = byte[](said);
+        byte[32] position = blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv);
+        byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(sd)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
+        byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
+
+        // Standing again. A statement that stands again keeps its max delay,
+        // beside the mark that it does. The last time to dispute it is counted
+        // from its time by the max delay.
+        int again = maxDelay;
+        if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
+        byte[32] c1 = blake2b(pre + i9(again) + i9(held));
+
+        // The dispute. The object holds the dispute of the point `point` by
+        // `dkey` on this statement.
+        require(blake2b(i9(POINT_TAG) + p33(c0) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The point. The answer is of the point disputed, unless the verdict is
+        // wrong (0). The point is a row of the four, 1 to 4.
+        require(at == point || verdict == 0);
+        require(at >= 1);
+        require(at <= 4);
+
+        // The trace. What is said is a trace (docs/ARCHITECTURE-CLEARING.md,
+        // 17.8b). Its length is held where it is stated. The list of prices has
+        // at most four entries.
+        require(sd.length >= 184);
+        int ne = (sd.length - 184) / 56;
+        int odd = (sd.length - 184) % 2;
+        if (odd == 1) {
+            // With option rows after the four rows, the list's count is as it
+            // is written (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6).
+            ne = int(byte[8](sd.slice(8, 16)));
+            require(ne >= 0);
+        } else {
+            require((sd.length - 184) % 56 == 0);
+        }
+        require(ne <= 4);
+
+        // The trace's row. The row `at` follows the list and the rows before
+        // it, 40 bytes each. It holds its place, the place of its price in the
+        // list, and the three sums.
+        int ra = 24 + 56 * ne + 40 * (at - 1);
+        byte[] cur = sd.slice(ra, ra + 40);
+
+        // The sums. They are those of the row before, three of nothing before
+        // the first, and those of this row.
+        int pwn = 0;
+        int pwg = 0;
+        int psn = 0;
+        if (at >= 2) {
+            pwn = int(byte[8](sd.slice(ra - 24, ra - 16)));
+            pwg = int(byte[8](sd.slice(ra - 16, ra - 8)));
+            psn = int(byte[8](sd.slice(ra - 8, ra)));
+        }
+        int cwn = int(byte[8](cur.slice(16, 24)));
+        int cwg = int(byte[8](cur.slice(24, 32)));
+        int csn = int(byte[8](cur.slice(32, 40)));
+
+        // The place. The value `ok` stays 1 while the row is as it should be.
+        // The trace's row is of the row of the ledger at its place.
+        int ok = 1;
+        if (int(byte[8](cur.slice(0, 8))) != at - 1) { ok = 0; }
+        byte[] none = byte[](0x20) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        byte[] row = rw.slice(105 * (at - 1), 105 * at);
+        if (row.slice(0, 33) == none || row.slice(78, 96) == byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8])) {
+            // No market. A row with no market, and a market's head of no unit
+            // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6), add nothing. The place
+            // of its price is read by nothing.
+            if (cwn != pwn) { ok = 0; }
+            if (cwg != pwg) { ok = 0; }
+            if (csn != psn) { ok = 0; }
+        } else {
+            // The price's place. The trace's row names an entry of the list,
+            // and the entry is within the list.
+            int c = int(byte[8](cur.slice(8, 16)));
+            if (c < 0) { ok = 0; }
+            if (c >= ne) { ok = 0; }
+            if (ok == 1) {
+                // The list's entry. It is the entry the row names, of the row's
+                // market with its key plain, and of the row's limit.
+                byte[] en = sd.slice(16 + 56 * c, 72 + 56 * c);
+                int sc = int(byte[8](row.slice(61, 69)));
+                int pm = int(byte[8](row.slice(70, 78)));
+                int p = int(byte[8](en.slice(48, 56)));
+                if (en.slice(0, 32) != row.slice(1, 33)) { ok = 0; }
+                if (int(byte[8](en.slice(32, 40))) != pm) { ok = 0; }
+
+                // No expiry. The entry is of no expiry. Its expiry is eight
+                // bytes of nothing, as the call close holds them, because a
+                // number of nothing has two forms.
+                if (en.slice(40, 48) != byte[](0 as byte[8])) { ok = 0; }
+
+                // The price. It is above zero and within the limit, and the
+                // row's scale is above zero.
+                if (p <= 0) { ok = 0; }
+                if (p > pm) { ok = 0; }
+                if (sc <= 0) { ok = 0; }
+                if (ok == 1) {
+                    int net = int(byte[8](row.slice(79, 87)));
+                    int gross = int(byte[8](row.slice(88, 96)));
+                    int short = 0;
+                    if (net < 0) {
+                        net = 0 - net;
+                        short = 1;
+                    }
+                    if (gross < 0) { gross = 0 - gross; }
+
+                    // The call's price. A call's price is moved the tolerance
+                    // in the reserve's favour. It goes up where the reserve's
+                    // side is long in the row, within the limit, and down
+                    // otherwise.
+                    int q = p;
+                    if (kind == 11) {
+                        int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
+                        q = (p * (BPS - g)) / BPS;
+                        if (short == 0 && net > 0) {
+                            q = (p * (BPS + g) + BPS - 1) / BPS;
+                            if (q > pm) { q = pm; }
+                        }
+                    }
+
+                    // The sums. The row's notional of the net and of the gross
+                    // is its units at the price over the scale, split so that
+                    // no product overflows. The net sum grows by the net's
+                    // notional, and the gross sum by the gross's. The signed
+                    // sum grows by the net's notional, or falls by it where the
+                    // row is short.
+                    int w = (net / sc) * q + (net % sc) * (q / sc) + ((net % sc) * (q % sc)) / sc;
+                    int v = (gross / sc) * q + (gross % sc) * (q / sc) + ((gross % sc) * (q % sc)) / sc;
+                    int nsn = psn + w;
+                    if (short == 1) { nsn = psn - w; }
+                    if (cwn != pwn + w) { ok = 0; }
+                    if (cwg != pwg + v) { ok = 0; }
+                    if (csn != nsn) { ok = 0; }
+                }
+            }
+        }
+
+        // The verdict. It is what the checks gave. The object and the bonds
+        // follow it, in `ends`.
+        require(ok == verdict);
+        ends(j, rs, slotLen, verdict, c1, position, bond, stater, dkey, rkey);
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

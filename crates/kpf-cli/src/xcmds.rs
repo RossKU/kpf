@@ -1958,20 +1958,20 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                             let (bad, _, why) = refuting(&x, k.t0, &within);
                             if !k.in_time(u.daa) {
                                 if does("late") {
-                                    r.send(node, &format!("statement {id8} out of its time ended"), "KpfTChangeLate", &[op], true, &|s, p| tb::change_late(&lib, &l, s, fk, p).map(|(b, x)| (b, back(x))).map_err(e));
+                                    r.send(node, &format!("statement {id8} out of its time ended"), "KpfStmtVoid", &[op], true, &|s, p| tb::stmt_void(&lib, &l, s, fk, p).map(|(b, x)| (b, back(x))).map_err(e));
                                 }
                             } else if bad && age + guard < x.dispute_daa {
                                 if does("dispute") {
-                                    r.send(node, &format!("take {id8} disputed ({why})"), "KpfTChangeDispute", &[op], false, &|s, p| tb::change_dispute(&lib, &l, s, fk, p).map(|(b, d)| (b, vec![Made::Obj(0, TObj::Change(d))])).map_err(e));
+                                    r.send(node, &format!("take {id8} disputed ({why})"), "KpfStmtDispute", &[op], false, &|s, p| tb::stmt_dispute(&lib, &l, s, fk, p).map(|(b, d)| (b, vec![Made::Obj(0, TObj::Change(d))])).map_err(e));
                                 }
                             } else if !bad && age >= x.dispute_daa && does("settle") {
                                 let made = x.taken(&k.take).filter(|n| k.becomes(n)).map(back).unwrap_or_default();
-                                r.send(node, &format!("take {id8} applied"), "KpfTChangeSettle", &[op], false, &|s, p| tb::change_settle(&lib, &l, s, p).map(|b| (b, made.clone())).map_err(e));
+                                r.send(node, &format!("take {id8} applied"), "KpfStmtApply", &[op], false, &|s, p| tb::stmt_apply(&lib, &l, s, p).map(|b| (b, made.clone())).map_err(e));
                             }
                         }
                         Some(d) => {
                             if d == fk && age >= x.dispute_daa && does("lapse") {
-                                r.send(node, &format!("disputed take {id8} ended: nobody showed the committee's prices"), "KpfTChangeDispute", &[op], false, &|s, p| tb::change_lapse(&lib, &l, s, p).map(|(b, x)| (b, back(x))).map_err(e));
+                                r.send(node, &format!("disputed take {id8} ended: nobody showed the committee's prices"), "KpfStmtDispute", &[op], false, &|s, p| tb::stmt_lapse(&lib, &l, s, p).map(|(b, x)| (b, back(x))).map_err(e));
                             }
                         }
                     }
@@ -1989,7 +1989,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                 // less to sweep.)
                 for copy in &full {
                     let title = format!("{} KAS of oracle fees swept out of a copy of {}", fmt_kas((copy.value as i64 - fee_pool.s.floor) as i128), copy.s);
-                    if r.send(node, &title, "KpfTSweep", &[fee_pool.op, copy.op], true, &|s, p| tb::sweep(&lib, fee_pool, s, copy, p).map(|(b, _, _)| (b, vec![Made::Script(2, copy.s)])).map_err(e)) || r.left == 0 {
+                    if r.send(node, &title, "KpfFeeSweep", &[fee_pool.op, copy.op], true, &|s, p| tb::sweep(&lib, fee_pool, s, copy, p).map(|(b, _, _)| (b, vec![Made::Script(2, copy.s)])).map_err(e)) || r.left == 0 {
                         break;
                     }
                 }

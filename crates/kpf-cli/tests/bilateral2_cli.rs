@@ -29,24 +29,24 @@ fn the_story_of_two_bilateral_positions() {
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     // Two pairs of orders: A long 10 units at 10 KAS and B short, 20 KAS of margin each, a dispute period of 600 DAA
     // (50 before several legs: a match asks 600 at the least now, docs/DESIGN-STEP2-LEGS.md 3.1).
-    let mut place = script(&h, "KpfTPlace2");
+    let mut place = script(&h, "KpfOrderPlace");
     let mut orders = vec![];
     for (i, (who, way)) in [(&a, "long"), (&b, "short"), (&a, "long"), (&b, "short")].into_iter().enumerate() {
         let args = ["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
         let (d, _) = h.build(who, &args);
-        orders.push(h.obj(&d, "order-of-two", 30_100 + 100 * i as u64));
-        place = h.obj(&d, "script-KpfTPlace2", 30_100 + 100 * i as u64);
+        orders.push(h.obj(&d, "bilateral-order", 30_100 + 100 * i as u64));
+        place = h.obj(&d, "script-KpfOrderPlace", 30_100 + 100 * i as u64);
     }
-    let mut m = script(&h, "KpfTMatch2");
+    let mut m = script(&h, "KpfOrderMatch");
     let mut positions = vec![];
     for k in 0..2 {
         let (d, out) = h.build(&funder, &["order", "match", "--long", &orders[2 * k], "--short", &orders[2 * k + 1], "--script", &m, "--daa", "30500"]);
         assert!(out.contains("a bilateral position"), "{out}");
-        positions.push(h.obj(&d, "account-of-two", 30_600));
-        m = h.obj(&d, "script-KpfTMatch2", 30_600);
+        positions.push(h.obj(&d, "bilateral-position", 30_600));
+        m = h.obj(&d, "script-KpfOrderMatch", 30_600);
     }
-    let change2 = script(&h, "KpfTChange2");
-    let settle = script(&h, "KpfTChangeSettle");
+    let change2 = script(&h, "KpfBiState");
+    let settle = script(&h, "KpfStmtApply");
 
     // Testnet-10 alone.
     for net in ["mainnet", "testnet-11"] {
@@ -58,18 +58,18 @@ fn the_story_of_two_bilateral_positions() {
     // points), unless --force; with no tick to hold it to, it is refused unless --force.
     let t11 = h.tick(31_000, "11");
     let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.5", "--feed-log", &t11, "--script", &change2]);
-    assert!(err.contains("REFUSED: --price 11.5 KAS is 454 basis points from the feed's last tick (11 KAS)"), "{err}");
+    assert!(err.contains("REFUSED: --price 11.5 KAS is 454 basis points from the feed's last reading (11 KAS)"), "{err}");
     // (11.4 where it was 11.5: at 11.5 B would be left below its maintenance less the tolerance, and since several legs
     // such a withdrawal is answered wrong and refused by the tool: docs/DESIGN-STEP2-LEGS.md 3.4.)
     let t11 = h.tick(31_000, "11");
     let (_, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.4", "--feed-log", &t11, "--script", &change2, "--force"]);
-    assert!(out.contains("WARNING: --price 11.4 KAS is 363 basis points from the feed's last tick"), "{out}");
+    assert!(out.contains("WARNING: --price 11.4 KAS is 363 basis points from the feed's last reading"), "{out}");
     let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2]);
     assert!(err.contains("REFUSED: --price 11 KAS is held to nothing"), "{err}");
     let (_, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2, "--force"]);
     assert!(out.contains("WARNING: --price 11 KAS is held to nothing"), "{out}");
     // (Review T31-9: a bilateral statement is of a time of the members' grid, as the covered family's: a --t0 off it is
-    // refused (`KpfTChange2` refuses it too); and of the feed's log the last tick of the grid is taken, not a later
+    // refused (`KpfBiState` refuses it too); and of the feed's log the last tick of the grid is taken, not a later
     // tick off it.)
     let t11 = h.tick(31_000, "11");
     let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31050", "--price", "11", "--feed-log", &t11, "--script", &change2]);
@@ -78,14 +78,14 @@ fn the_story_of_two_bilateral_positions() {
     let mixed = h.p("ticks-mixed.jsonl");
     std::fs::write(&mixed, format!("{{\"tick\": 31000, \"t\": {}, \"p\": 11}}\n{{\"tick\": 31020, \"t\": {}, \"p\": 11.5}}\n", now - 1_000, now - 100)).unwrap();
     let (_, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--feed-log", &mixed, "--script", &change2]);
-    assert!(out.contains("the feed's tick 31000: the statement is of that time, at 11 KAS") && out.contains("at the price 11 KAS of DAA 31000"), "{out}");
+    assert!(out.contains("the feed's reading at 31000: the statement is of that time, at 11 KAS") && out.contains("at the price 11 KAS of DAA 31000"), "{out}");
 
     // A takes 10 KAS at 11 KAS (t0 31,000), the feed's tick saying 11: A's time is written into the position the
     // statement binds: 31,000 and twice 100 and two periods of 600, and one DAA more (odd since several legs).
     let t11 = h.tick(31_000, "11");
     let (d, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--feed-log", &t11, "--script", &change2]);
-    assert!(out.contains("side A takes 10 KAS (the most it takes at 11 KAS: 23.95 KAS)") && out.contains("it states nothing of a time before DAA 33601"), "{out}");
-    let stated = h.obj(&d, "statement-of-two", 31_010);
+    assert!(out.contains("side A withdraws 10 KAS (the most it withdraws at 11 KAS: 23.95 KAS)") && out.contains("it states nothing of a time before DAA 33601"), "{out}");
+    let stated = h.obj(&d, "bilateral-statement", 31_010);
     // B steps nothing, and nobody disputes: applied by a watch once it stood its dispute period.
     let (_, out) = h.run_ok(&a, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31030"]);
     assert!(out.contains("the rule's at this price; applied by anyone from DAA 31610"), "{out}");
@@ -95,9 +95,9 @@ fn the_story_of_two_bilateral_positions() {
     let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &stated, "--price", "13", "--daa", "31030", "--force"]);
     assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("dispute it: kpf statement dispute"), "{out}");
     // A dispute is sent by a watch at the feed's tick alone; a typed price to statement dispute is held as a watch's.
-    let point = script(&h, "KpfTPoint");
+    let point = script(&h, "KpfStmtDisputePoint");
     let err = h.refused(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31030", "--jobs", "dispute", "--script", &point]);
-    assert!(err.contains("REFUSED: --jobs dispute disputes at the feed's last tick alone"), "{err}");
+    assert!(err.contains("REFUSED: --jobs dispute disputes at the feed's last reading alone"), "{err}");
     let t13 = h.tick(31_000, "13");
     let (_, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--feed-log", &t13, "--daa", "31030", "--jobs", "dispute", "--script", &point]);
     assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("the point 2 is disputed"), "a watch disputes at the tick: {out}");
@@ -108,7 +108,7 @@ fn the_story_of_two_bilateral_positions() {
     let (d, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31700", "--jobs", "apply", "--script", &settle]);
     assert!(out.contains("applied as stated: the position goes on (A 20 KAS, B 10 KAS), 10 KAS to the stater; its bond of 4 KAS back"), "{out}");
     assert_eq!(paid(&d, &a), 14 * KAS, "the amount and the bond");
-    let after = h.obj(&d, "account-of-two", 31_200);
+    let after = h.obj(&d, "bilateral-position", 31_200);
     // A again, before its time: refused when stated. (Review T31-9: of 31,300, the last time of the members' grid
     // before A's time, where it was of 31,399, a DAA before it.)
     let t11 = h.tick(31_300, "11");
@@ -116,7 +116,7 @@ fn the_story_of_two_bilateral_positions() {
     assert!(err.contains("REFUSED: side A states nothing of a time before DAA 33601"), "{err}");
 
     // B's side to N for 2 KAS: N signs first (partly), B last and lands it; A is not asked.
-    let pass = script(&h, "KpfTPass2");
+    let pass = script(&h, "KpfBiHandOver");
     let partial = h.p("pass.json");
     let fund = h.funding_at(1_000, 31_200);
     let out_dir = h.p("pass-out");
@@ -135,13 +135,13 @@ fn the_story_of_two_bilateral_positions() {
     assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted") && out.contains("are paid 2 KAS net: the price agreed is 2 KAS"), "{out}");
     let landed = format!("{out_dir}/dry-run");
     assert_eq!(paid(&landed, &b), 2 * KAS, "the leaver paid in the same transaction");
-    let handed = h.obj(&landed, "account-of-two", 31_300);
+    let handed = h.obj(&landed, "bilateral-position", 31_300);
     // N closes alone at 11: A is paid its 20 KAS, N its 10 KAS and its bond, 2 KAS (twice the lesser margin, N's 10
     // KAS, at 1,000 basis points: review T29-1; the pot's rule asked 3).
     let t11 = h.tick(31_500, "11");
     let (d, out) = h.build(&n, &["position", "close", "--position", &handed, "--side", "b", "--t0", "31500", "--price", "11", "--feed-log", &t11, "--script", &change2]);
     assert!(out.contains("the position ends: A is paid 20 KAS, B 10 KAS, the fee 0 KAS"), "{out}");
-    let closed = h.obj(&d, "statement-of-two", 31_510);
+    let closed = h.obj(&d, "bilateral-statement", 31_510);
     let (d, out) = h.build(&c, &["statement", "apply", "--statement", &closed, "--script", &settle]);
     assert!(out.contains("applied as stated: the position ends"), "{out}");
     assert_eq!((paid(&d, &a), paid(&d, &n)), (20 * KAS, 12 * KAS));
@@ -153,15 +153,15 @@ fn the_story_of_two_bilateral_positions() {
     let t82 = h.tick(31_000, "8.2");
     let (d, out) = h.build(&b, &["position", "liquidate", "--position", &positions[1], "--side", "a", "--t0", "31000", "--feed-log", &t82, "--script", &change2]);
     assert!(out.contains("A is paid 1.59 KAS, B 38 KAS, the fee 0.41 KAS"), "{out}");
-    let step = h.obj(&d, "statement-of-two", 31_010);
-    let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfTPoint")]);
-    let disputed = h.obj(&d, "disputed-statement-of-two", 31_020);
+    let step = h.obj(&d, "bilateral-statement", 31_010);
+    let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
+    let disputed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &disputed, "--price", "8.2", "--daa", "31030"]);
     assert!(out.contains("its point 0 is answered RIGHT"), "{out}");
-    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfTStepLiq2")]);
+    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfBiAnswerClose")]);
     assert!(out.contains("the point 0 is RIGHT"), "{out}");
     assert!(outs_to(&d, &c).contains(&KAS), "a quarter of A's bond to who answered (the funder)");
-    let again = h.obj(&d, "statement-of-two", 31_030);
+    let again = h.obj(&d, "bilateral-statement", 31_030);
     let (d, _) = h.build(&c, &["statement", "apply", "--statement", &again, "--script", &settle]);
     assert_eq!((paid(&d, &a), paid(&d, &b)), (159_000_000, 38 * KAS + 41_000_000 + 4 * KAS), "A its rest, B its due, the fee and its bond");
 }
@@ -228,7 +228,7 @@ impl H {
         assert!(out.contains("87 scripts") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
-        let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
+        let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
     }

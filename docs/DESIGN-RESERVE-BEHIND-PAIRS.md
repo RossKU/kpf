@@ -22,7 +22,7 @@ a reserve."
 **The other reading, which this paper examines.** A bilateral position holds of each side only what the OTHER
 side was promised: decision 1 of `DESIGN-BILATERAL.md` 13 ("an order asks the maintenance of the other side
 unless it says more. What a side brings above it is its own choice of leverage"). A withdrawal's floor reads the
-counter margin (`KpfTStepEnd2` lines 233-254). What a side brings above its counter margin is promised to nobody. So a user
+counter margin (`KpfBiAnswerWithdraw` lines 233-254). What a side brings above its counter margin is promised to nobody. So a user
 may keep in each position little more than the counter margin and ONE reserve of its own behind all of them: a losing
 position is topped up from it, a winning position's gain is withdrawn into it. No counterparty is promised less
 than it agreed to, and the user sees one margin. What it buys is not netting of risk: it is **liquidity
@@ -49,13 +49,13 @@ dispute period of 50, a bond rate of 10 % (`LIVE-34.md`); "a hundred times" is 0
 
 | | As built | Where |
 |---|---|---|
-| a side is liquidated | where its due is below the maintenance less the tolerance of the worth (4.5 %; 0.5 %); by the other side's key alone; the position ends, the side has its due less the fee | `KpfTStepLiq2` 277-280, 299-301; step 2, section 10 (U2) |
-| the least a side holds after a withdrawal | the larger of the maintenance and the tolerance (5.5 %; 1.0 %) and the counter margin asked of it | `KpfTStepEnd2` 233-254, 263 |
+| a side is liquidated | where its due is below the maintenance less the tolerance of the worth (4.5 %; 0.5 %); by the other side's key alone; the position ends, the side has its due less the fee | `KpfBiAnswerClose` 277-280, 299-301; step 2, section 10 (U2) |
+| the least a side holds after a withdrawal | the larger of the maintenance and the tolerance (5.5 %; 1.0 %) and the counter margin asked of it | `KpfBiAnswerWithdraw` 233-254, 263 |
 | so a side at its withdrawal's floor is from its liquidation | two tolerances: 1.0 % of the worth; 0.5 % at a hundred times | |
-| an addition | anyone's, to either side, 0.2 KAS at the least; refused under a statement; held to the position cooldown: two in a row, then one a half max delay | `KpfTAdd2` 78, 82, 99-104 |
-| a withdrawal | the side's own; 0.1 KAS at the least; the side then states nothing for two lives; a bond of twice the greater of the lesser margin and the lesser counter margin at the bond rate; applied a dispute period after it lands | `KpfTChange2` 170-184, 215-228; `KpfTChangeSettle` 113-117 |
+| an addition | anyone's, to either side, 0.2 KAS at the least; refused under a statement; held to the position cooldown: two in a row, then one a half max delay | `KpfBiDeposit` 78, 82, 99-104 |
+| a withdrawal | the side's own; 0.1 KAS at the least; the side then states nothing for two lives; a bond of twice the greater of the lesser margin and the lesser counter margin at the bond rate; applied a dispute period after it lands | `KpfBiState` 170-184, 215-228; `KpfStmtApply` 113-117 |
 | no cure | nothing is added under a stated liquidation; no liquidation is stated over a statement | step 2, 2.3 and section 10 (U1) |
-| both sign | the position ENDS; nothing is written under its id | `KpfTBoth2` 84-86 |
+| both sign | the position ENDS; nothing is written under its id | `KpfBiCloseBoth` 84-86 |
 
 ## 2. Form 1: the reserve as a habit of the tool (nothing new on chain)
 
@@ -96,8 +96,8 @@ halves.** With the trigger at the counter margin (one tolerance from the liquida
 liquidation faster than an addition lands 1.4 to 2.4 times a week at a hundred times, whatever the reserve (section
 5); two tolerances out, once in the 1,120 days of the model's eight books.
 
-**2.3 What the counterparty's signature makes instant.** A close by both (`KpfTBoth2`): the position ends in
-one acceptance. A mark by both is NOT built: `KpfTBoth2` writes nothing under the id. With it (section 0's
+**2.3 What the counterparty's signature makes instant.** A close by both (`KpfBiCloseBoth`): the position ends in
+one acceptance. A mark by both is NOT built: `KpfBiCloseBoth` writes nothing under the id. With it (section 0's
 assumption) a gain is in the wallet in one acceptance and in the losing position in a second (60 to 100 DAA),
 with no bond and no time written. The loser of that position has no reason of its own to sign: it signs for a
 tip, or because it runs the same loop and asks the same of others.
@@ -120,12 +120,12 @@ bond is a user's own, and "default" is a stated liquidation on one of its sides.
   ways) and a twin or a length list in every script that takes 183.
 - **CHOSEN HERE: the position does not name the reserve; the reserve names a key, and serves any bilateral position
   whose side has that key**, because no layout changes; a side's key is there only by its owner's
-  signature (an order's placement, or the newcomer's signature of a hand-over: `KpfTPass2` line 126; a withdrawal
+  signature (an order's placement, or the newcomer's signature of a hand-over: `KpfBiHandOver` line 126; a withdrawal
   nobody disputed changes no key since T29-6); and a hand-over takes the side out of the leaver's reserve by
   itself. A user that wants a position outside its reserve gives it another key.
 - **CHOSEN HERE: a reserve is an object under an id of its own**, opened through an anchor as a reserve is
-  (`KpfTShardOpen`: "the shard's id is the hash of its opening"), not under the bilateral registry, because
-  `KpfTAdd2` (110-111), `KpfTChangeSettle` (127) and every twin ask that the position is the ONE input of its
+  (`KpfResOpen`: "the shard's id is the hash of its opening"), not under the bilateral registry, because
+  `KpfBiDeposit` (110-111), `KpfStmtApply` (127) and every twin ask that the position is the ONE input of its
   id; and nothing a statement writes under a registry is then a reserve.
 - Its state: `blake2b(i9(tag) + push(owner) + push(delegate) + i9(top) + i9(most))`: the key it serves; a key
   that may top up for it (the owner's own where none); the target of a top-up and of a cure, in basis points
@@ -144,7 +144,7 @@ No script reads a price. Three rules a top-up from a reserve could have:
 
 **CHOSEN HERE: not A and not B. A top-up before a liquidation is signed: by the owner's key or by the reserve's
 delegate** (`KpfTTop2`: from the reserve into a side of the owner's key, the margin no more than `top` of the
-worth at the entry after it, held to the position cooldown as `KpfTAdd2`), **and with the user asleep the rule is
+worth at the entry after it, held to the position cooldown as `KpfBiDeposit`), **and with the user asleep the rule is
 C**, because A turns one reserve into margins shared out by whoever comes first, B makes every top-up a
 statement, and a delegate is what U2 already asks of a user that sleeps ("leaves its key with one that does"),
 now with a leash: the delegate moves coins from the reserve to the owner's own sides and nowhere else. A
@@ -152,17 +152,17 @@ delegate that fails or lies misplaces coins up to the caps; the owner takes them
 
 ### 3.3 The cure, which is also the stronger form
 
-A liquidation of side X of key K is stated by the other side as built (`KpfTChange2`, kind 3): it says a price, posts
+A liquidation of side X of key K is stated by the other side as built (`KpfBiState`, kind 3): it says a price, posts
 a bond, stands its dispute period, and anyone disputes it. **Applied beside the reserve of K** (`KpfTCure2`,
-by anyone, where `KpfTChangeSettle` would apply it and under the same conditions of time):
+by anyone, where `KpfStmtApply` would apply it and under the same conditions of time):
 
-- from the statement's own last row (the worth and the gain at the price stated, as `KpfTStepLiq2` reads them,
+- from the statement's own last row (the worth and the gain at the price stated, as `KpfBiAnswerClose` reads them,
   202-258): `raw`, X's margin and gain there; `need = target - (raw - fee)`, the target `top` of the worth
   and no less than a withdrawal's floor;
 - **where the reserve holds `need` and `need` is within `most`**: the position goes on as the statement bound
   it, X's margin `need - fee` more; the liquidator is paid the fee the liquidation stated and its bond; the reserve goes
   on with `need` less. X is at its target at the stated price. **Where X was past its margin (`raw` below
-  nothing: the `owed` that "nobody pays", `KpfTStepLiq2` 245-251), the reserve has paid it**: the other
+  nothing: the `owed` that "nobody pays", `KpfBiAnswerClose` 245-251), the reserve has paid it**: the other
   side's gain stands whole in the position, behind a margin it may take against;
 - **where it does not**: the liquidation is applied as stated, and the reserve pays the other side what the pot did
   not, as far as it holds and within `most`.
@@ -193,7 +193,7 @@ user's own coins, never a gain somebody has yet to pay.
    the key, with no count of what stands against it (`RESEARCH-UNIFIED-MARGIN.md` 8: "'touched only at its
    default' and 'bounded' do not both hold"), given for no premium, against decision 5 (no cover for now).
 3. *A counterparty that asked less because it saw a reserve.* It cannot ask less than the maintenance
-   (`KpfTMatch2`, `max(ask, mmr)`: step 1, 3.2 row 11); what it can do is not ask more. That is a credit
+   (`KpfOrderMatch`, `max(ask, mmr)`: step 1, 3.2 row 11); what it can do is not ask more. That is a credit
    judgment on coins another may claim first. The tool shows a reserve as "not promised: may be gone".
 4. *Two counterparties racing.* A liquidation is right only where the side is below its line, so a race makes no
    false liquidation right; it does make a winner prefer a liquidation (the fee, the reserve first) to a withdrawal (its side cooldown
@@ -222,12 +222,12 @@ maintenance behind a gain asks a larger counter margin (an order's `ask`) or fac
 ## 4. Gains flowing back
 
 - **By a withdrawal, as built**: stated, stood, applied; the amount is an output of the stater's KEY
-  (`KpfTChangeSettle` pays entries of flag 1 to a key, 141-143 and 166-167; a ledger note, flag 2, is refused on 183:
-  `KpfTChange2` 196-199). The loop adds it to the losing position in its next transaction.
+  (`KpfStmtApply` pays entries of flag 1 to a key, 141-143 and 166-167; a ledger note, flag 2, is refused on 183:
+  `KpfBiState` 196-199). The loop adds it to the losing position in its next transaction.
 - **Straight into the losing position in ONE transaction: not possible as built.** Two positions of one
   registry in one transaction are refused by both scripts (each asks to be the one input of its id); with two
   registries the withdrawal's amount is still an output and the addition's coins an input, so the one transaction
-  moves nothing the two do not. It would take a twin of `KpfTChangeSettle` that writes the amount as an addition to a
+  moves nothing the two do not. It would take a twin of `KpfStmtApply` that writes the amount as an addition to a
   second position of the stater's key, held when stated as T29-6 holds a withdrawal's outputs.
   **CHOSEN HERE: not built**, because it saves one acceptance (30 to 50 DAA) of a wait whose length is the
   dispute period (50 to 600).
@@ -431,7 +431,7 @@ payout limit and writing an IOU; a withdrawal by anyone where a party's gain goe
 (8a, 3: "needs no signature"). **Not established**: the guard's size by a model of its own (the period, and
 honest waits WITH a guard: the hardening paper's table is of no guard); whether guards count toward the
 requirement on the gross; whether one 216 serves a cover's serial and a reserve's id; the call's replacement
-(`KpfTCStep` is the heaviest script and stays); what a clearing party's loop does at forty positions and more.
+(`KpfResCallClose` is the heaviest script and stays); what a clearing party's loop does at forty positions and more.
 
 ## 9. What the founder is told
 
@@ -481,14 +481,14 @@ requirement on the gross; whether one 216 serves a cover's serial and a reserve'
 
 | | Script | What | Size (estimate, from the pattern it carries over) |
 |---|---|---|---|
-| existing, unchanged | `KpfTAdd2`, `KpfTChange2`, `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2`, `KpfTPass2`, `KpfTBoth2`, `KpfTMatch2`, `KpfTChangeSettle`, `KpfTPoint`, `KpfTStepRow` | form 1 uses them as they are | 549; 1,952; 1,979; 2,412; 1,599; 678; 420 |
+| existing, unchanged | `KpfBiDeposit`, `KpfBiState`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiAnswerPrice`, `KpfBiHandOver`, `KpfBiCloseBoth`, `KpfOrderMatch`, `KpfStmtApply`, `KpfStmtDisputePoint`, `KpfStmtAnswerRow` | form 1 uses them as they are | 549; 1,952; 1,979; 2,412; 1,599; 678; 420 |
 | changed | none | | |
 | new, form 1 | none on chain. The tool: `two-keep` (the loop; `--trigger-bps`, `--target-bps`, `--purse`), in `bilateral_cmds.rs` | | |
 | assumed of REST | a mark by both (`KpfTLegAdd2` with no leg, or `KpfTMark2`): both sign; the position again with its entry at the price signed and an amount out; same keys, terms and counter margins | 2.3 | about 1,100 (`KpfTLegAdd`, 1,059); its transaction about 1.8 kB |
-| new, form 2 (not now) | `KpfTReserve2`: `open` through an anchor (the owner signs), `fill` (anyone, 0.2 KAS at the least), `out` (the owner signs; the reserve again or its end) | 3.1 | about 1,000 (`KpfTShardOpen` 789 and an addition); 6 to 9 arguments |
-| | `KpfTTop2`: the owner or the delegate signs; the reserve and one bilateral position; the side's key the owner's; the margin after it within `top` of the worth at the entry; the position cooldown as `KpfTAdd2` | 3.2 | about 1,100 (`KpfTAdd2` 549, a second slot, a signature, the leg's worth); about 14 arguments; its transaction about 2.2 kB |
-| | `KpfTCure2`: a stated liquidation (kind 3) applied beside the reserve of the liquidated side's key; the two outcomes of 3.3 | 3.3 | about 2,500 (`KpfTChangeSettle` 1,579 and the end's arithmetic of `KpfTStepLiq2`); the reserve's four fields shown as one argument so that the entry stays near `KpfTStepLiq2`'s 20 (118 of the stack's 244; `KpfTMatch2` went past at 24); its transaction about 4.5 kB (a liquidation's end answered is 4,016) |
-| asked by section 8's rows 3 and 4 (a direction; after the hardening paper's payout limit) | the position at 216 bytes, the 183 and `push(reserve id)`: the seven scripts that take 183, by a list of lengths or twins (as `DESIGN-SHARD-SERVICES.md` counts for its cover); the reserve: `KpfTShardOpen`'s object with the payout limit's two numbers in its ledger (the hardening paper: some 100 bytes more, 80 a payer); `KpfTRefill2` (anyone: the guard back to its level from the named reserve, once a period by the position cooldown, within the payout limit); `KpfTCure2` grown into the end and the withdrawal applied beside the named reserve (past the pot within the payout limit, an IOU); `KpfTChange2`: a withdrawal by anyone where the amount goes to the side's named reserve; the ledger's gate where a party's order is matched (REST's step 3) | 8 | `KpfTRefill2` about 1,300; the end beside the reserve about 2,800; the rest as their papers say |
+| new, form 2 (not now) | `KpfTReserve2`: `open` through an anchor (the owner signs), `fill` (anyone, 0.2 KAS at the least), `out` (the owner signs; the reserve again or its end) | 3.1 | about 1,000 (`KpfResOpen` 789 and an addition); 6 to 9 arguments |
+| | `KpfTTop2`: the owner or the delegate signs; the reserve and one bilateral position; the side's key the owner's; the margin after it within `top` of the worth at the entry; the position cooldown as `KpfBiDeposit` | 3.2 | about 1,100 (`KpfBiDeposit` 549, a second slot, a signature, the leg's worth); about 14 arguments; its transaction about 2.2 kB |
+| | `KpfTCure2`: a stated liquidation (kind 3) applied beside the reserve of the liquidated side's key; the two outcomes of 3.3 | 3.3 | about 2,500 (`KpfStmtApply` 1,579 and the end's arithmetic of `KpfBiAnswerClose`); the reserve's four fields shown as one argument so that the entry stays near `KpfBiAnswerClose`'s 20 (118 of the stack's 244; `KpfOrderMatch` went past at 24); its transaction about 4.5 kB (a liquidation's end answered is 4,016) |
+| asked by section 8's rows 3 and 4 (a direction; after the hardening paper's payout limit) | the position at 216 bytes, the 183 and `push(reserve id)`: the seven scripts that take 183, by a list of lengths or twins (as `DESIGN-SHARD-SERVICES.md` counts for its cover); the reserve: `KpfResOpen`'s object with the payout limit's two numbers in its ledger (the hardening paper: some 100 bytes more, 80 a payer); `KpfTRefill2` (anyone: the guard back to its level from the named reserve, once a period by the position cooldown, within the payout limit); `KpfTCure2` grown into the end and the withdrawal applied beside the named reserve (past the pot within the payout limit, an IOU); `KpfBiState`: a withdrawal by anyone where the amount goes to the side's named reserve; the ledger's gate where a party's order is matched (REST's step 3) | 8 | `KpfTRefill2` about 1,300; the end beside the reserve about 2,800; the rest as their papers say |
 | not built, and why | a withdrawal paid into another position in one transaction (section 4); a top-up by anyone with no signature (3.2, A); a top-up as a statement (B); a wait on withdrawals (3.4) | | |
 
 ## The review of this paper, and what it changes (2 December 2026; one reviewer, with the model run and changed; P1 to P12)

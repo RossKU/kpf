@@ -1,4 +1,4 @@
-//! Committee markets (`docs/DESIGN-COMMITTEE.md`): the staked committee that signs prices, its epoch tables and exits, signed prices and
+//! Committee markets (`docs/DESIGN-COMMITTEE.md`): the staked committee that signs prices, its epoch tables and unbonding stakes, signed prices and
 //! attestations, as states with their codecs and as a pure model of every entry of `KpfCommittee`, `KpfEpochTable` and
 //! `KpfExit` (what the contract accepts and what it writes).
 //!
@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | committee | `epochDaa, exitDaa, minMemberStake, quorumBps, spreadBps, minTotal, epoch tables, epochTableValue, from` (ints), the table, the holds, the judge block, `chargeBond, chargeDaa` | 1274 |
 //! | epoch table | the table, `total, from, until, quorumBps, spreadBps` | 648 |
-//! | exit | `ownerKey, amount, release`, the hold, the judge block, `chargeBond, chargeDaa` | 191 |
+//! | unbonding stake | `ownerKey, amount, release`, the hold, the judge block, `chargeBond, chargeDaa` | 191 |
 //! | charge | `status, clock, committeeId, stakeKey, payKey, market, t0, price, atStake`, the judge block, `chargeBond, chargeDaa` | 284 |
 //!
 //! The table is one 600-byte push (`0x4d 0x58 0x02` + 15 x (x-only key 32, weight as an 8-byte script number)).
@@ -422,7 +422,7 @@ impl CommitteeParams {
         self.charge.check()
     }
 
-    /// The testnet defaults (docs/DESIGN-COMMITTEE.md 6): epochs of 5 minutes, exits of 2 hours, a quorum of 67 %, four
+    /// The testnet defaults (docs/DESIGN-COMMITTEE.md 6): epochs of 5 minutes, unbonding of 2 hours, a quorum of 67 %, four
     /// epoch tables of 1 KAS (an output with a covenant id costs about 4 x 10^12 / value grams of storage mass, KIP-9: four
     /// epoch tables of 0.2 KAS are 800,000 grams, above the block limit of 500,000, and a roll that writes them is never mined).
     pub fn testnet() -> CommitteeParams {
@@ -503,7 +503,7 @@ impl Exit {
         let (s, reward) = ch.takes(self.amount, rest != NO_HOLD)?;
         Ok(((s < self.amount).then_some(Exit { amount: self.amount - s, hold: rest, ..*self }), s, reward))
     }
-    /// What `KpfExit.forfeit` leaves of a held exit (`None`: the exit has no hold and nothing is left).
+    /// What `KpfExit.forfeit` leaves of a held unbonding stake (`None`: it has no hold and nothing is left).
     pub fn forfeit_rest(&self) -> std::result::Result<Option<Exit>, Refusal> {
         if self.hold == NO_HOLD {
             return Ok(None);
@@ -515,7 +515,7 @@ impl Exit {
         Ok(Exit { hold: hold_without(&self.hold, cid, a, later)?, ..*self })
     }
     /// `KpfExit.forfeit`: what must be burned of this stake once its key is shown to have signed two prices for one
-    /// signed price (0: no burn output is required). An exit without a hold is gone (a tenth to the sender); a held one keeps
+    /// signed price (0: no burn output is required). An unbonding stake without a hold is gone (a tenth to the sender); a held one keeps
     /// a tenth under its holds ([`Exit::forfeit_rest`]) and the sender gets nothing.
     pub fn forfeit(&self) -> std::result::Result<i64, Refusal> {
         chk(self.amount > 0, "nothing to forfeit")?;
@@ -594,7 +594,7 @@ impl Committee {
         self.members.iter().all(|s| s.weight >= 0 && s.weight <= MEMBER_MAX) && self.total() <= value
     }
 
-    /// When a stake leaving in the current epoch is released: the end of the epoch plus the exit time.
+    /// When a stake leaving in the current epoch is released: the end of the epoch plus the unbonding time.
     pub fn release(&self) -> i64 {
         self.from + self.p.epoch + self.p.exit
     }
@@ -806,7 +806,7 @@ pub fn equivocation(a: &SignedPrice, b: &SignedPrice, committee_id: &[u8; 32], m
     a.key == b.key && a.t0 == b.t0 && a.price != b.price && price_verifies(a, committee_id, market) && price_verifies(b, committee_id, market)
 }
 
-/// What a member signs for a signed price: `blake2b("kpf-tick-1" || committee id || market id || t0 || price)`.
+/// What a member signs as a signed price: `blake2b("kpf-tick-1" || committee id || market id || t0 || price)`.
 pub fn price_digest(committee_id: &[u8; 32], market: &[u8; 32], t0: i64, price: i64) -> [u8; 32] {
     let mut m = PRICE_TAG.to_vec();
     m.extend_from_slice(committee_id);
@@ -816,7 +816,7 @@ pub fn price_digest(committee_id: &[u8; 32], market: &[u8; 32], t0: i64, price: 
     blake2b(&m)
 }
 
-/// One member's signed price for a signed price.
+/// One member's signed price: a price at a time and the key's signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignedPrice {
     pub key: [u8; 32],
@@ -839,7 +839,7 @@ pub fn price_verifies(t: &SignedPrice, committee_id: &[u8; 32], market: &[u8; 32
     Secp256k1::new().verify_schnorr(&sig, &Message::from_digest(price_digest(committee_id, market, t.t0, t.price)), &key).is_ok()
 }
 
-/// The arguments of `KpfEpochTable.attest`: a price for a signed price and the signed prices that make it a median.
+/// The arguments of `KpfEpochTable.attest`: a price for a grid time and the signed prices that make it a median.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attestation {
     pub market: [u8; 32],
@@ -851,12 +851,12 @@ pub struct Attestation {
 }
 
 impl Attestation {
-    /// The attestation of a signed price from signed prices. `p` is a price near which the most weight signed (the middle one
+    /// The attestation of a price at `t0` from signed prices. `p` is a price near which the most weight signed (the middle one
     /// of the candidates: each signed price and the two ends of the band it allows), and every member of the epoch table with a
     /// valid signed price for `t0` within the spread of `p` is included (the first one given per member). Refused when the epoch table does not cover `t0` or no price has a quorum of
     /// the weight within the spread of it.
     pub fn collect(epoch_table: &EpochTable, committee_id: &[u8; 32], market: &[u8; 32], t0: i64, signed_prices: &[SignedPrice]) -> std::result::Result<Attestation, Refusal> {
-        chk(epoch_table.covers(t0), "the epoch table does not cover this signed price")?;
+        chk(epoch_table.covers(t0), "the epoch table does not cover this grid time")?;
         let mut signed: Vec<(usize, &SignedPrice)> = vec![];
         for (i, member) in epoch_table.members.iter().enumerate() {
             if !member.taken() {
@@ -883,7 +883,7 @@ impl Attestation {
         }
         prices.sort();
         prices.dedup();
-        let most = prices.iter().map(|p| weight_near(*p)).max().ok_or("no member of the epoch table signed this signed price")?;
+        let most = prices.iter().map(|p| weight_near(*p)).max().ok_or("no member of the epoch table signed a price at this grid time")?;
         let at_most: Vec<i64> = prices.into_iter().filter(|p| weight_near(*p) == most).collect();
         let (p, w) = (at_most[at_most.len() / 2], most);
         chk(w >= epoch_table.quorum(), "the weight that signed prices within the spread of one price is below the quorum")?;

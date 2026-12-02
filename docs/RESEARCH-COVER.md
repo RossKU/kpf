@@ -155,14 +155,14 @@ stop protect both at 2c, so a side cover is half of that too, for a protection t
 what it owes by claims; a bucket (level and time: 15.29); a time before which its owner acts on it again (14.5).
 No rows and no legs, so no price is ever read. *A cover*: an output under the reserve of covers' own id, written
 only by its owner (no statement spends that reserve, so S2 forges none); its serial is the hash of the writing's
-input outpoint and its place (scripts read an input's outpoint: `KpfTAddSpot` line 159; 15.22 (c)); the fields
+input outpoint and its place (scripts read an input's outpoint: `KpfBackedDepositToken` line 159; 15.22 (c)); the fields
 of R1, a holder key, and after R2 the fields it writes. *A bilateral position with a cover's place*: a length of its
 own, as B17 asks (the layout of 183 has no free place: `DESIGN-BILATERAL-STEP1.md` 1.1).
 
 | Transaction | Inputs | Outputs | Signs |
 |---|---|---|---|
 | write | the reserve | the reserve (a season's sum plus the caps; it holds every sum and claim); the covers | the owner |
-| sell | a free cover | the cover with a new holder; the premium to the seller | the holder (an offer, as `KpfTOffer`) |
+| sell | a free cover | the cover with a new holder; the premium to the seller | the holder (an offer, as `KpfOfferPlace`) |
 | take (R2) | the position under a statement of the taking, applied; the free cover | the position with the serial; the cover with keys, `P0`, units, holdings | the holder; nobody else (the statement was disputable) |
 | hand-over, end (R5) | the position; the cover beside | the position; the cover with new keys, or free to its holder | as the hand-over or the end |
 | pay (R3) | the position under a statement of its end, applied; the cover; the reserve | the pot to the sides; the payment to the winner (what the bucket lets out; the rest a claim); the reserve | nobody |
@@ -250,7 +250,7 @@ Every service a bilateral position could call a reserve for, none of it a fund s
 | 2 | liquidator of last resort | takes the loser's side at a liquidation (10.2) where no user does; the owner signs | the fee and the band (D6) | the rate of the worth at the liquidation, then the side | 10.2 stands for one leg (D5 to D7) | past nothing (nobody takes it for nothing); free capital in a jump | the owner's key as a user: the tool, after step 5; into the reserve's ledger: a script that makes the position reserve-backed |
 | 3 | counterparty of last resort for a side that leaves | takes the leaver's side; the leaver and the owner sign | the price it takes at; a holding fee | as 2 | B5 (a hand-over, the key alone changing); B4 is the other direction | a stayer's promised price carried (11.1's conditions) | as 2: the tool after step 2's hand-over, or a script |
 | 4 | an order nobody matched | takes it into a reserve-backed position; the owner signs | spread, holding fee | its requirement (12; an entry stated with it, 14.3) | 13, step 3, planned; B11 (two fills on one book; not at once) | the entry's dispute period (B11) | a script spending a bilateral order into a reserve-backed position |
-| 5 | lending margin to a side due a liquidation | adds to its margin; anyone may (`KpfTAdd2`, at least 0.2 KAS: S5) | a fee only off chain, or a lien | what it lends, lost past the margin | none | a loan senior to its side needs a place and a script; a cure of a stated liquidation is not built (STEP1 4) | the tool for a gift; a script for a lien |
+| 5 | lending margin to a side due a liquidation | adds to its margin; anyone may (`KpfBiDeposit`, at least 0.2 KAS: S5) | a fee only off chain, or a lien | what it lends, lost past the margin | none | a loan senior to its side needs a place and a script; a cure of a stated liquidation is not built (STEP1 4) | the tool for a gift; a script for a lien |
 | 6 | the middle of two positions, so a user's legs are counted together | both positions become reserve-backed positions under it | holding fees; a set-off book asks 1.75 % of its gross (12) | its requirement on its net | 8 and 9 (a hub: 13.7 % in coins, nothing unpaid at 10 %); decision 2 | the owner's signature at every entry; reviews 37 to 41 (12 answers them) | the tool: closed by both, two reserve-backed entries; one transaction would ask the script of 2 twice |
 
 The services that move a side into a reserve's ledger (2, 3, 6) want one script, a bilateral position made reserve-backed;

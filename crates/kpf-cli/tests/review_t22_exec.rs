@@ -31,25 +31,25 @@ fn world(h: &mut H, tag: &str) -> World {
     let (bd, _) = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "3"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
-    let reserve0 = h.obj(&d, "shard", 33_100);
+    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
+    let reserve0 = h.obj(&d, "reserve", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
-    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
-    let position0 = h.obj(&d, "covered account", 33_110);
+    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
+    let position0 = h.obj(&d, "reserve-backed position", 33_110);
     let coin = |h: &H, name: &str, daa: u64| -> String {
         let p = h.p(&format!("funding-{tag}-{name}.json"));
         std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_c000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
         p
     };
     let outd = h.p("out-entry");
-    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(h, "entry", 33_155), "--out-dir", &outd]);
+    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfBackedOpenLeg"), "--key", &exec, "--funder", &me, "--funding", &coin(h, "entry", 33_155), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
-    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfTChangeSettle"), "--daa", "33300"]);
-    let position1 = h.obj(&d, "covered account", 33_310);
-    let (d, _) = h.build(&exec, &["bid", "place", "--reserve", &reserve1, "--market", &market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(h, "KpfTBidOpen")]);
+    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "reserve", 33_160));
+    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfStmtApply"), "--daa", "33300"]);
+    let position1 = h.obj(&d, "reserve-backed position", 33_310);
+    let (d, _) = h.build(&exec, &["bid", "place", "--reserve", &reserve1, "--market", &market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &script(h, "KpfBidPlace")]);
     let bid = h.obj(&d, "bid", 40_000);
-    for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTBidOpen"] {
+    for name in ["KpfStmtApply", "KpfStmtVoid", "KpfStmtState", "KpfBidPlace"] {
         script(h, name);
     }
     World { market, lib_dir, genesis, registry, funders: (me, exec, watch), entry, reserve1, position1, bid }
@@ -76,10 +76,10 @@ fn t22_a1_a_bid_spent_by_its_key_with_the_payload_of_a_fill_is_no_trade() {
     };
     // The real fill of 5 units: its payload says the bid again with 10 units and the position (5 units) in the bidder's hands.
     let outd = h.p("out-fill");
-    h.ok(&["bid", "hit", "--position", &w.position1, "--bid", &w.bid, "--units", "5", "--script", &script(&h, "KpfTBidPart"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
+    h.ok(&["bid", "hit", "--position", &w.position1, "--bid", &w.bid, "--units", "5", "--script", &script(&h, "KpfBidHitPart"), "--funder", &me, "--funding", &coin(&h, "fill", 70_000), "--out-dir", &outd]);
     let fill_tx = tx_file(&format!("{outd}/dry-run"));
     // The bid spent by its owner's key: a cancel, which hands no position over.
-    let (off_dir, _) = h.build(&exec, &["bid", "cancel", "--bid", &w.bid, "--script", &script(&h, "KpfTBidOff")]);
+    let (off_dir, _) = h.build(&exec, &["bid", "cancel", "--bid", &w.bid, "--script", &script(&h, "KpfBidCancel")]);
     let mut forged = read(&tx_file(&off_dir));
     let payload = read(&fill_tx)["transaction"]["payload"].clone();
     assert!(payload.as_str().is_some_and(|p| p.len() > 20), "the fill publishes its states: {payload}");
@@ -134,12 +134,12 @@ fn t22_b1_b2_a_price_that_is_no_number_and_a_reserve_under_a_statement_stop_no_r
     // ---- B1
     let folder = h.p("b1-folder");
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::copy(&w.position1, format!("{folder}/a-account.json")).unwrap();
-    std::fs::copy(&w.reserve1, format!("{folder}/m-shard.json")).unwrap();
+    std::fs::copy(&w.position1, format!("{folder}/a-position.json")).unwrap();
+    std::fs::copy(&w.reserve1, format!("{folder}/m-reserve.json")).unwrap();
     std::fs::copy(&late, format!("{folder}/z-late.json")).unwrap();
     let round = |h: &mut H, price_file: &str, tag: &str| -> String {
         let (fund, out) = (h.funding(100_000), h.p(&format!("b1-{tag}")));
-        h.ok(&["executor", "run", "--jobs", "void,liquidate", "--bond-max", "10", "--dir", &folder, "--reserve", &format!("{folder}/m-shard.json"), "--market", &w.market, "--price-file", price_file, "--rounds", "1", "--now", "41000", "--daa", "41000", "--scripts", &w.lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out])
+        h.ok(&["executor", "run", "--jobs", "void,liquidate", "--bond-max", "10", "--dir", &folder, "--reserve", &format!("{folder}/m-reserve.json"), "--market", &w.market, "--price-file", price_file, "--rounds", "1", "--now", "41000", "--daa", "41000", "--scripts", &w.lib_dir, "--funder", &watch, "--funding", &fund, "--out-dir", &out])
     };
     let (empty, good) = (h.p("price-empty.txt"), h.p("price-good.txt"));
     std::fs::write(&empty, "").unwrap();
@@ -149,7 +149,7 @@ fn t22_b1_b2_a_price_that_is_no_number_and_a_reserve_under_a_statement_stop_no_r
     let without = round(&mut h, &empty, "empty");
     assert!(without.contains("KEPT: statement void") && without.contains("no price this round") && !without.contains("keeps no house"), "an empty price file states no step and stops nothing else: {without}");
     // ---- B2
-    let (d, _) = h.build(&watch, &["reserve", "call", "--reserve", &w.reserve1, "--prices", "14.5,0,0,0", "--t0", "34000", "--script", &script(&h, "KpfTChange")]);
+    let (d, _) = h.build(&watch, &["reserve", "call", "--reserve", &w.reserve1, "--prices", "14.5,0,0,0", "--t0", "34000", "--script", &script(&h, "KpfStmtState")]);
     let stated = h.obj(&d, "stated call", 34_010);
     let folder = h.p("b2-folder");
     std::fs::create_dir_all(&format!("{folder}/spent")).unwrap();

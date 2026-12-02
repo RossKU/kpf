@@ -1,0 +1,150 @@
+pragma silverscript ^0.1.0;
+
+// KpfPriceWrite writes the committee's price once, for everyone to cite. It is
+// spent beside an epoch table of the committee spent by its attest for a market
+// and a time, and it writes one KpfPriceNote under the library's id. The note's
+// state says the committee, the market, the time, the price the committee
+// signed and its spread. Nothing else of the library writes a note, and a
+// note's own spend writes nothing. So a note in an accepted transaction is the
+// committee's word, which KpfPriceCite reads off the chain block's commitment
+// without spending it.
+//
+// Entries:
+//   write(u, n, rid, mkt, t0, owner)
+//       Anyone sends it. The epoch table is the input u and the note is the
+//       output n. The coins the note holds return to the key `owner`
+//       (KpfPriceNote.reclaim).
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: an epoch table of the committee, spent by its attest. It writes a
+// KpfPriceNote. The note's state is blake2b(push8(9) + push(rid) + push(mkt) +
+// push8(t0) + push8(price) + push8(spread)).
+// Design: docs/ARCHITECTURE-CLEARING.md, 3.
+contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_SUF, byte[4] ATTEST_TAG, byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    // The least a note holds. Its writer takes it back with
+    // KpfPriceNote.reclaim.
+    int constant NOTE_VALUE = 100000000;
+    int constant NOTE_TAG = 9;
+
+    // The epoch table (KpfEpochTable) and the signature script of its attest,
+    // as KpfCrossC reads them.
+    int constant EPOCH_TABLE_STATE_LEN = 648;
+    int constant ATTEST_T0_AT = 33;
+    int constant ATTEST_P_AT = 42;
+    int constant ATTEST_BITS_AT = 51;
+    int constant ATTEST_PRICES_AT = 60;
+    int constant ATTEST_SIGS_AT = 182;
+    int constant ATTEST_TAG_AT = 1145;
+    int constant ATTEST_HEAD = 1153;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // Holds that input u is an epoch table of the committee `rid`, spent by its
+    // `attest` for the market `mkt` and the time t0. The epoch table's script
+    // is the pinned template, and its signature script shows the entry's
+    // arguments. Its own script checks the members' signatures and that it goes
+    // on. The entry reads the price and the spread.
+    function attested(int u, int t0, byte[32] mkt, byte[32] rid) {
+        // The input. Input u is another input than this script. It is under the
+        // id `rid`, which is not zero.
+        require(u >= 0);
+        require(u < tx.inputs.length);
+        require(u != this.activeInputIndex);
+        byte[] z8 = byte[](0 as byte[8]);
+        require(rid != byte[32](z8 + z8 + z8 + z8));
+        require(OpInputCovenantId(u) == rid);
+
+        // The template. The signature script is the attest's head and then the
+        // epoch table's redeem script. The input pays to its hash, and the
+        // redeem script is the pinned template with its state left out.
+        int sz = EPOCH_TABLE_PRE + EPOCH_TABLE_STATE_LEN + EPOCH_TABLE_SUF;
+        require(OpTxInputScriptSigLen(u) == ATTEST_HEAD + sz);
+        byte[] trs = OpTxInputScriptSigSubstr(u, ATTEST_HEAD, ATTEST_HEAD + sz);
+        require(tx.inputs[u].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs)));
+        require(blake3(byte[](EPOCH_TABLE_PRE as byte[8]) + trs.slice(0, EPOCH_TABLE_PRE) + byte[](EPOCH_TABLE_SUF as byte[8])
+            + trs.slice(EPOCH_TABLE_PRE + EPOCH_TABLE_STATE_LEN, sz)) == EPOCH_TABLE_TPL);
+
+        // The attest. Its signature script starts with the market and the time.
+        // Then come the price and the bits, each a push of 8 bytes, the push of
+        // the prices (120 bytes) and the push of the signatures (960 bytes).
+        // The attest's tag follows.
+        require(OpTxInputScriptSigSubstr(u, 0, ATTEST_T0_AT) == p33(mkt));
+        require(OpTxInputScriptSigSubstr(u, ATTEST_T0_AT, ATTEST_P_AT) == i9(t0));
+        require(OpTxInputScriptSigSubstr(u, ATTEST_P_AT, ATTEST_P_AT + 1) == byte[](0x08));
+        require(OpTxInputScriptSigSubstr(u, ATTEST_BITS_AT, ATTEST_BITS_AT + 1) == byte[](0x08));
+        require(OpTxInputScriptSigSubstr(u, ATTEST_PRICES_AT, ATTEST_PRICES_AT + 2) == byte[](0x4c78));
+        require(OpTxInputScriptSigSubstr(u, ATTEST_SIGS_AT, ATTEST_SIGS_AT + 3) == byte[](0x4dc003));
+        require(OpTxInputScriptSigSubstr(u, ATTEST_TAG_AT, ATTEST_HEAD - 3) == byte[](0x04) + byte[](ATTEST_TAG));
+    }
+
+    entry write(int u, int n, byte[32] rid, byte[32] mkt, int t0, byte[32] owner) {
+        int self = this.activeInputIndex;
+        require(version == 1);
+
+        // The epoch table. Input u is an epoch table of the committee, spent by
+        // its attest for the market and the time.
+        attested(u, t0, mkt, rid);
+
+        // The price. It is what the committee signed, as the attest shows it,
+        // and it is not negative.
+        int price = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_P_AT + 1, ATTEST_BITS_AT)));
+        require(price >= 0);
+
+        // The spread. It is the last value of the epoch table's state, and it
+        // is not negative.
+        int sz = EPOCH_TABLE_PRE + EPOCH_TABLE_STATE_LEN;
+        int spread = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_HEAD + sz - 8, ATTEST_HEAD + sz)));
+        require(spread >= 0);
+
+        // The note. Output n is under the library's id and is not the copy's
+        // own output. Its script is the KpfPriceNote script with the state hash
+        // h and the key `owner`. It holds at least NOTE_VALUE.
+        byte[32] h = blake2b(i9(NOTE_TAG) + p33(rid) + p33(mkt) + i9(t0) + i9(price) + i9(spread));
+        byte[32] lib = OpInputCovenantId(self);
+        require(n >= 0);
+        require(n != self);
+        require(OpOutputCovenantId(n) == lib);
+        require(tx.outputs[n].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](NOTE_PRE) + byte[](h) + byte[](NOTE_MID) + byte[](owner) + byte[](NOTE_SUF))));
+        require(tx.outputs[n].value >= NOTE_VALUE);
+
+        // The copy goes on. It keeps its script and the library's id, and it
+        // gains the fee.
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+
+        // Alone. This copy and the note are all the library has in the
+        // transaction: one input and two outputs.
+        require(OpCovInputCount(lib) == 1);
+        require(OpCovOutputCount(lib) == 2);
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

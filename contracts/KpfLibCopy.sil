@@ -1,0 +1,144 @@
+pragma silverscript ^0.1.0;
+
+// KpfLibCopy writes more copies of a script of the library. Every operation
+// spends a copy of its script, and an output is spent once a block. So the
+// copies of a script are the operations of it that one block takes. The
+// library's genesis writes a few of each, and whoever needs more writes them
+// here, ahead of the need, and pays what they hold.
+//
+// Entries:
+//   copy(who, n, at, k)
+//       Nobody signs. The input at who[0] is a copy of a script, which runs
+//       its `release`. It goes on as it is. The k outputs from `at` are more
+//       copies of that script. The last n bytes of the copy's signature script
+//       are its script.
+//   more(at, k)
+//       Nobody signs. The k outputs from `at` are more copies of this script.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep, and is
+//       copied beside another copy of this script.
+//
+// Only a script is copied. The script of an operation begins with its version,
+// a number of 8 bytes that is 1. An object begins with the hash of its state,
+// 32 bytes. An object written twice would be a claim made twice. No other
+// entry of the library passes beside `copy`: each asks for other counts of
+// what is under the library's id, or for an object at its place.
+//
+// Reads: a copy of a script of the library. Layouts: docs/spec/forms.md.
+// Design: docs/ARCHITECTURE-CLEARING.md, 15.20.
+contract KpfLibCopy(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    // The most copies one transaction writes.
+    int constant COPIES_MAX = 8;
+
+    entry copy(byte[24] who, int n, int at, int k) {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(version == 1);
+
+        // One input. The three places name the same input, which is not this
+        // one. So nothing else is spent beside this script by its leave.
+        int c = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        require(c >= 0);
+        require(c < tx.inputs.length);
+        require(c != self);
+
+        // Alone. This script and the copy are all that is under the library's
+        // id here, and k outputs more are, 1 to 8.
+        require(k >= 1);
+        require(k <= COPIES_MAX);
+        require(OpInputCovenantId(c) == lib);
+        require(OpCovInputCount(lib) == 2);
+        require(OpCovOutputCount(lib) == 2 + k);
+
+        // A script. The last n bytes of the copy's signature script are what
+        // it pays to the hash of. They begin as the script of an operation
+        // begins: its version, a number of 8 bytes that is 1. An object's
+        // begin with a hash of 32 bytes.
+        int len = OpTxInputScriptSigLen(c);
+        require(n >= 10);
+        require(n <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(c, len - n, len);
+        require(tx.inputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        require(rs.slice(0, 10) == byte[](0x6b) + byte[](0x08) + byte[](1 as byte[8]));
+
+        // The copy goes on. It keeps its script and the library's id, and it
+        // holds at least what it held.
+        require(tx.outputs[c].scriptPubKey == tx.inputs[c].scriptPubKey);
+        require(OpOutputCovenantId(c) == lib);
+        require(tx.outputs[c].value >= tx.inputs[c].value);
+
+        // More. The k outputs from `at` are after the two that go on. Each
+        // pays to what the copy pays to, under the library's id. Each holds at
+        // least what the copy's input holds, which is no less than what a
+        // sweep leaves in a copy. So no copy keeps the oracle fees back.
+        require(at > c);
+        require(at > self);
+        require(at + k <= tx.outputs.length);
+        for (i, 0, 8, 8) {
+            if (i < k) {
+                require(tx.outputs[at + i].scriptPubKey == tx.inputs[c].scriptPubKey);
+                require(OpOutputCovenantId(at + i) == lib);
+                require(tx.outputs[at + i].value >= tx.inputs[c].value);
+            }
+        }
+
+        // This script's own copy goes on, with the fee.
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+    }
+
+    entry more(int at, int k) {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(version == 1);
+
+        // Alone. This script is all that is under the library's id here, and
+        // k outputs more are, 1 to 8. No object is named, so none is spent
+        // beside it.
+        require(k >= 1);
+        require(k <= COPIES_MAX);
+        require(OpCovInputCount(lib) == 1);
+        require(OpCovOutputCount(lib) == 1 + k);
+
+        // More. The k outputs from `at` are after the one that goes on. Each
+        // pays to what this copy pays to, under the library's id, and holds at
+        // least what this copy's input holds.
+        require(at > self);
+        require(at + k <= tx.outputs.length);
+        for (i, 0, 8, 8) {
+            if (i < k) {
+                require(tx.outputs[at + i].scriptPubKey == tx.inputs[self].scriptPubKey);
+                require(OpOutputCovenantId(at + i) == lib);
+                require(tx.outputs[at + i].value >= tx.inputs[self].value);
+            }
+        }
+
+        // This script's own copy goes on, with the fee.
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only the entries of KpfFeeSweep and of this script pass with a
+    // copy at a place they name: every other entry holds what it names to the
+    // hash of an object's state.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

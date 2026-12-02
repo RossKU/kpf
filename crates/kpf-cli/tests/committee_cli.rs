@@ -1249,7 +1249,7 @@ fn a_library_with_a_fee_pool_from_the_command_line() {
     assert!(h.fail(&["fees", "sweep", "--lib", &genesis, "--funder", &exec, "--funding", &f]).contains("read at the node"));
     assert!(h.fail(&["fees", "pay", "--lib", &genesis, "--funder", &exec, "--funding", &f]).contains("read at the node"));
     assert!(h.fail(&["fees", "sweep", "--lib", &genesis_in(&bare), "--funder", &exec, "--funding", &f]).contains("this library has no fee pool"));
-    assert!(h.fail(&["fees", "sweep", "--lib", &genesis, "--copy", "KpfTPay", "--funder", &exec, "--funding", &f]).contains("read at the node"));
+    assert!(h.fail(&["fees", "sweep", "--lib", &genesis, "--copy", "KpfFeePay", "--funder", &exec, "--funding", &f]).contains("read at the node"));
 }
 
 /// The watchtower of `legacy exec-run`: a committee that stops signing while a user is winning does not send the user out at the

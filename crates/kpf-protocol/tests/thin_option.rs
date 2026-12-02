@@ -109,7 +109,7 @@ impl World {
     }
     /// A position of A against B that no reserve covers.
     fn position(&self, legs: Vec<XLeg>, am: i64, bm: i64) -> OLive<Position> {
-        let s = Position { t: self.terms(), legs, a_key: xk(&self.a), b_key: xk(&self.b), a_margin: am, b_margin: bm, expiry: 6_000 + self.markets[0].p.term, dispute_daa: 600, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, reserve: None };
+        let s = Position { t: self.terms(), legs, a_key: xk(&self.a), b_key: xk(&self.b), a_margin: am, b_margin: bm, cooldown: 6_000 + self.markets[0].p.term, dispute_period: 600, bond_bps: 100, a_counter_margin: 0, b_counter_margin: 0, reserve: None };
         s.check().unwrap();
         OLive { value: (s.pot() + KAS1) as u64, s, id: Some(Hash::from_bytes([0x72; 32])), op: op(11), daa: 6_100 }
     }
@@ -119,7 +119,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -142,7 +142,7 @@ impl World {
     fn stated(&self, position: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
         let who = self.who(&st.stater_key);
         let f = [fund(xk(who), 30)];
-        let b = position_state(&self.lib, position, &self.script("KpfTChange"), st, said, self.payer(who, &f)).unwrap();
+        let b = position_state(&self.lib, position, &self.script("KpfStmtState"), st, said, self.payer(who, &f)).unwrap();
         let s = b.sign(&self.keys).expect("stated");
         let v = kpf_protocol::verify::verify(&s.tx, &s.entries);
         assert!(v.is_ok(), "stated: {:?}", v.errors());
@@ -150,34 +150,34 @@ impl World {
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
+        let (b, q) = point_dispute(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         nth(&s, 0, q, 6_520)
     }
-    /// The row `i` (from 1) of the stated trace answered by `KpfTStepRow` with the leg: the verdict the model
+    /// The row `i` (from 1) of the stated trace answered by `KpfStmtAnswerRow` with the leg: the verdict the model
     /// gives is taken by the script, and the other is refused.
     fn row_answered(&self, what: &str, position: &OLive<Position>, st: &Statement, tk: &PosWithdraw, i: usize, leg: &XLeg) -> bool {
         let q = self.pointed(&self.stated(position, st, &tk.said()), 2 * i as i64 - 1);
         let f = [fund(xk(&self.w), 33)];
-        let (b, right) = step_row(&self.lib, &q, tk, leg, &self.script("KpfTStepRow"), xk(&self.w), self.payer(&self.w, &f), None).unwrap();
+        let (b, right) = answer_row(&self.lib, &q, tk, leg, &self.script("KpfStmtAnswerRow"), xk(&self.w), self.payer(&self.w, &f), None).unwrap();
         let s = signed(&format!("{what}: row {i} answered {}", if right { "right" } else { "wrong" }), &b, &self.keys);
         if !right {
             assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key), (position.value, &hash_spk(&self.lib, &position.s.hash())), "{what}: the position again");
         }
-        let forced = step_row(&self.lib, &q, tk, leg, &self.script("KpfTStepRow"), xk(&self.w), self.payer(&self.w, &f), Some(!right));
+        let forced = answer_row(&self.lib, &q, tk, leg, &self.script("KpfStmtAnswerRow"), xk(&self.w), self.payer(&self.w, &f), Some(!right));
         assert!(forced.is_err() || !accepted(&forced.unwrap().0, &self.keys), "{what}: row {i} is answered the other way");
         right
     }
-    /// The end of the statement answered by its kind's script (`KpfTStepEnd` for a withdrawal, `KpfTStepLiq` for a leg
+    /// The end of the statement answered by its kind's script (`KpfStmtAnswerWithdraw` for a withdrawal, `KpfStmtAnswerClose` for a leg
     /// that leaves): the verdict the model gives is taken, and the other is refused.
     fn end_answered(&self, what: &str, position: &OLive<Position>, st: &Statement, tk: &PosWithdraw) -> bool {
         let q = self.pointed(&self.stated(position, st, &tk.said()), 0);
         let f = [fund(xk(&self.w), 33)];
-        let script = self.script(if st.kind == KIND_POSITION_WITHDRAW { "KpfTStepEnd" } else { "KpfTStepLiq" });
-        let (b, right) = step_end(&self.lib, &q, &position.s, tk, &script, xk(&self.w), self.payer(&self.w, &f), None).unwrap();
+        let script = self.script(if st.kind == KIND_POSITION_WITHDRAW { "KpfStmtAnswerWithdraw" } else { "KpfStmtAnswerClose" });
+        let (b, right) = answer_withdraw(&self.lib, &q, &position.s, tk, &script, xk(&self.w), self.payer(&self.w, &f), None).unwrap();
         signed(&format!("{what}: end answered {}", if right { "right" } else { "wrong" }), &b, &self.keys);
-        let forced = step_end(&self.lib, &q, &position.s, tk, &script, xk(&self.w), self.payer(&self.w, &f), Some(!right));
+        let forced = answer_withdraw(&self.lib, &q, &position.s, tk, &script, xk(&self.w), self.payer(&self.w, &f), Some(!right));
         assert!(forced.is_err() || !accepted(&forced.unwrap().0, &self.keys), "{what}: the end is answered the other way");
         right
     }
@@ -185,7 +185,7 @@ impl World {
     fn settled(&self, what: &str, position: &OLive<Position>, st: &Statement, tk: &PosWithdraw) -> OSigned {
         let live = self.stated(position, st, &tk.said());
         let f = [fund(xk(&self.w), 45)];
-        let b = stated_settle(&self.lib, &live, &self.script("KpfTChangeSettle"), self.payer(&self.w, &f)).unwrap();
+        let b = stated_apply(&self.lib, &live, &self.script("KpfStmtApply"), self.payer(&self.w, &f)).unwrap();
         signed(&format!("{what}: applied"), &b, &self.keys)
     }
 }
@@ -246,7 +246,7 @@ fn random_position(w: &World, r: &mut Rng, margins: (i64, i64)) -> (Position, Ve
         legs.push(l);
         p.push(tenth(r) + r.range(0, 999));
     }
-    let x = Position { t: w.terms(), legs, a_key: xk(&w.a), b_key: xk(&w.b), a_margin: r.range(margins.0, margins.1) * KAS1, b_margin: r.range(margins.0, margins.1) * KAS1, expiry: 9_000_000, dispute_daa: 600, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, reserve: None };
+    let x = Position { t: w.terms(), legs, a_key: xk(&w.a), b_key: xk(&w.b), a_margin: r.range(margins.0, margins.1) * KAS1, b_margin: r.range(margins.0, margins.1) * KAS1, cooldown: 9_000_000, dispute_period: 600, bond_bps: 100, a_counter_margin: 0, b_counter_margin: 0, reserve: None };
     (x, p)
 }
 
@@ -364,7 +364,7 @@ fn a_withdrawal_moves_an_option_s_gain_once_and_its_row_is_answered_with_its_leg
     let max = x.take_max(SIDE_A, &a);
     assert_eq!(max, 125 * KAS1 - rate_up(195 * KAS1, x.t.mmr_bps + x.t.g_bps) - 30 * KAS1);
     let f = [fund(xk(&w.a), 30)];
-    let (b, st, tk) = position_withdraw(&w.lib, &position, &w.script("KpfTChange"), SIDE_A, max, &a, T0, w.payer(&w.a, &f)).unwrap();
+    let (b, st, tk) = position_withdraw(&w.lib, &position, &w.script("KpfStmtState"), SIDE_A, max, &a, T0, w.payer(&w.a, &f)).unwrap();
     signed("take stated on a position with options", &b, &w.keys);
     assert_eq!(x.wrong_point(&tk, &st.stater_key, &st.outs, held, &a), None, "the statement is the rule's");
     assert!(w.end_answered("the most A takes", &position, &st, &tk));
@@ -411,7 +411,7 @@ fn an_option_leaves_by_its_holder_s_side_alone() {
     // A holds the call: it leaves by A's statement, for what it is worth exercised (the 30 are in A's margin with
     // the other legs' gain, and the leg is no more).
     let f = [fund(xk(&w.a), 30)];
-    let (b, st, tk, liquidated) = position_leg_close(&w.lib, &position, &w.script("KpfTChange"), SIDE_A, 2, &a, T0, w.payer(&w.a, &f)).unwrap();
+    let (b, st, tk, liquidated) = position_leg_close(&w.lib, &position, &w.script("KpfStmtState"), SIDE_A, 2, &a, T0, w.payer(&w.a, &f)).unwrap();
     signed("an option leaves by its holder: stated", &b, &w.keys);
     assert_eq!((liquidated.fee, liquidated.owed, liquidated.after.a_margin, liquidated.after.b_margin), (0, 0, 125 * KAS1, 75 * KAS1));
     assert_eq!(liquidated.after.legs.iter().map(|l| (l.dir, l.entry)).collect::<Vec<_>>(), vec![(LONG, a[0]), (option_dir(PUT_WRITTEN, P10), a[2])]);
@@ -423,7 +423,7 @@ fn an_option_leaves_by_its_holder_s_side_alone() {
     // B wrote it: B does not end it (far from its strike it is worth nothing exercised, and something to its
     // holder). The tool refuses; stated all the same, its end follows from its rows and the row of the leg is wrong.
     let fb = [fund(xk(&w.b), 30)];
-    assert!(position_leg_close(&w.lib, &position, &w.script("KpfTChange"), SIDE_B, 2, &a, T0, w.payer(&w.b, &fb)).is_err());
+    assert!(position_leg_close(&w.lib, &position, &w.script("KpfStmtState"), SIDE_B, 2, &a, T0, w.payer(&w.b, &fb)).is_err());
     let (lie, lie_tk, _) = x.step_any(KIND_POSITION_CLOSE, SIDE_B, 2, &a, T0, held, xk(&w.b)).unwrap();
     assert!(x.step_end_right(KIND_POSITION_CLOSE, &lie_tk, &lie.stater_key, &lie.outs, held));
     assert_eq!(x.wrong_point_of(KIND_POSITION_CLOSE, &lie_tk, &lie.stater_key, &lie.outs, held, &a), Some(3));
@@ -443,11 +443,11 @@ fn an_option_leaves_by_its_holder_s_side_alone() {
     let held = thin.value as i64;
     let low = [P10 * 9 / 10, P10, P10];
     let fw = [fund(xk(&w.w), 30)];
-    assert!(position_liquidate(&w.lib, &thin, &w.script("KpfTChange"), SIDE_A, 3, &low, T0, xk(&w.w), w.payer(&w.w, &fw)).is_err());
+    assert!(position_liquidate(&w.lib, &thin, &w.script("KpfStmtState"), SIDE_A, 3, &low, T0, xk(&w.w), w.payer(&w.w, &fw)).is_err());
     let (lie, lie_tk, _) = y.step_any(KIND_POSITION_LIQUIDATE, SIDE_A, 3, &low, T0, held, xk(&w.w)).unwrap();
     assert_eq!(y.wrong_point_of(KIND_POSITION_LIQUIDATE, &lie_tk, &lie.stater_key, &lie.outs, held, &low), Some(5));
     assert!(!w.row_answered("a liquidation that ends an option the side wrote", &thin, &lie, &lie_tk, 3, &y.legs[2]));
-    let (b, st, tk) = position_liquidate(&w.lib, &thin, &w.script("KpfTChange"), SIDE_A, 2, &low, T0, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+    let (b, st, tk) = position_liquidate(&w.lib, &thin, &w.script("KpfStmtState"), SIDE_A, 2, &low, T0, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
     signed("a liquidation takes an option the side holds: stated", &b, &w.keys);
     assert_eq!(y.wrong_point_of(KIND_POSITION_LIQUIDATE, &tk, &st.stater_key, &st.outs, held, &low), None);
     assert_eq!(tk.amount, rate_up(100 * KAS1, y.t.liq_fee_bps).min(2 * KAS1), "the fee of the leg's underlying, of the 2 A has");
@@ -525,11 +525,11 @@ fn the_price_of_a_row_of_options_is_answered_with_its_underlying_s() {
     // (A row of calls on market 1: its key has the market plain, a day and a strike. Docs 17.8d.)
     let ohead = RowHead { key: kpf_protocol::ledger::Key { market: m.id(), day: 9_000, of: kpf_protocol::ledger::OF_CALLS, strike: 1 }, scale, price_max: m.p.price_max };
     // A reserve that counts options on 20 units of market 1, and holds 50 KAS.
-    let s = Reserve { t: w.terms(), rows: [ReserveRow::of(ohead, 20 * scale, 20 * scale), ReserveRow::EMPTY, ReserveRow::EMPTY, ReserveRow::EMPTY].into(), owner: xk(&w.b), held: 50 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 200 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &m.committee_id);
+    let s = Reserve { t: w.terms(), rows: [ReserveRow::of(ohead, 20 * scale, 20 * scale), ReserveRow::EMPTY, ReserveRow::EMPTY, ReserveRow::EMPTY].into(), owner: xk(&w.b), held: 50 * KAS1, cooldown: 0, dispute_period: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 200 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &m.committee_id);
     let reserve = OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 };
     let stated = |st: &Statement, said: &[u8]| -> OLive<Statement> {
         let f = [fund(xk(&w.b), 30)];
-        let b = state_raw(&w.lib, &reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &w.script("KpfTChange"), w.payer(&w.b, &f)).unwrap();
+        let b = state_raw(&w.lib, &reserve, &s.fixed_hash(), &s.moving(), st, said, s.form(), &w.script("KpfStmtState"), w.payer(&w.b, &f)).unwrap();
         let sg = b.sign(&w.keys).expect("stated");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the withdrawal is stated");
         nth(&sg, 0, *st, 6_510)
@@ -544,26 +544,26 @@ fn the_price_of_a_row_of_options_is_answered_with_its_underlying_s() {
     let (st, d) = s.draw(max, low, T0, held).unwrap();
     assert_eq!(s.draw_wrong_point(&d, &st.stater_key, &st.outs, held, T0, &honest), Some(5), "the one price of the list: the point 5");
     let f = [fund(xk(&w.w), 32)];
-    let cite1 = w.script("KpfTCite");
+    let cite1 = w.script("KpfPriceCite");
     let q = w.pointed(&stated(&st, &s.traced(&d, false).unwrap().said()), 5);
     let c = w.cited(1, P10);
-    let (b, right) = reserve_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfTShardPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+    let (b, right) = reserve_answer_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfResAnswerPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), None).unwrap();
     assert!(!right);
     let sg = signed("the price of a row of options answered wrong, with its underlying's citation", &b, &w.keys);
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (reserve.value, &hash_spk(&w.lib, &s.hash())), "the reserve again");
-    let forced = reserve_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfTShardPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), Some(true));
+    let forced = reserve_answer_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfResAnswerPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), Some(true));
     assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys));
     // The citation of another market is not the row's.
     let other = w.cited(0, P10 / 2);
-    assert!(reserve_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfTShardPrice"), Some((&cite1, &other)), xk(&w.w), w.payer(&w.w, &f), None).is_err());
+    assert!(reserve_answer_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfResAnswerPrice"), Some((&cite1, &other)), xk(&w.w), w.payer(&w.w, &f), None).is_err());
     // A withdraw at the committee's price is answered right.
     let (st, d) = s.draw(s.draw_max(&honest), honest, T0, held).unwrap();
     let q = w.pointed(&stated(&st, &s.traced(&d, false).unwrap().said()), 5);
     let c = w.cited(1, P10 + P10 / 400);
-    let (b, right) = reserve_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfTShardPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), None).unwrap();
+    let (b, right) = reserve_answer_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfResAnswerPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), None).unwrap();
     assert!(right);
     signed("the price of a row of options answered right", &b, &w.keys);
-    let forced = reserve_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfTShardPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), Some(false));
+    let forced = reserve_answer_price(&w.lib, &q, &s, SEED, &d, 5, &w.script("KpfResAnswerPrice"), Some((&cite1, &c)), xk(&w.w), w.payer(&w.w, &f), Some(false));
     assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys));
 }
 

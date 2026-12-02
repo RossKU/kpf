@@ -37,18 +37,18 @@ fn world(h: &mut H) -> W {
     let (bd, _) = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "4"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
-    let reserve0 = h.obj(&d, "shard", 33_100);
+    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
+    let reserve0 = h.obj(&d, "reserve", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
-    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
-    let position0 = h.obj(&d, "covered account", 33_110);
+    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
+    let position0 = h.obj(&d, "reserve-backed position", 33_110);
     let fund = coins(h, "entry", &[33_155]);
     let outd = h.p("out-entry");
-    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
+    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfBackedOpenLeg"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
-    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfTChangeSettle"), "--daa", "33300"]);
-    let position1 = h.obj(&d, "covered account", 33_310);
+    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "reserve", 33_160));
+    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfStmtApply"), "--daa", "33300"]);
+    let position1 = h.obj(&d, "reserve-backed position", 33_310);
     W { market, lib_dir, genesis, registry, anchors, me, exec, watch, reserve1, position1 }
 }
 
@@ -74,8 +74,8 @@ fn script_of(h: &H, w: &W, name: &str) -> String {
 fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_for_one() {
     let mut h = H::new("t26coin");
     let w = world(&mut h);
-    let (os, bs) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBidOpen"));
-    let (take_s, part_s, fill_s, bpart_s) = (script_of(&h, &w, "KpfTOfferTake"), script_of(&h, &w, "KpfTOfferPart"), script_of(&h, &w, "KpfTBidFill"), script_of(&h, &w, "KpfTBidPart"));
+    let (os, bs) = (script_of(&h, &w, "KpfOfferPlace"), script_of(&h, &w, "KpfBidPlace"));
+    let (take_s, part_s, fill_s, bpart_s) = (script_of(&h, &w, "KpfOfferTake"), script_of(&h, &w, "KpfOfferTakePart"), script_of(&h, &w, "KpfBidHit"), script_of(&h, &w, "KpfBidHitPart"));
     let (d, _) = h.build(&w.exec, &["bid", "place", "--reserve", &w.reserve1, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let bid = h.obj(&d, "bid", 40_000);
     // offer place (input 2 + 1: the position, the copy, the old coin, the late one).
@@ -83,7 +83,7 @@ fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_
     let out = h.ok(&["offer", "place", "--position", &w.position1, "--unit-price", "13", "--script", &os, "--funder", &w.me, "--funding", &coins(&h, "offer", &[1, 50_000]), "--out-dir", &outd]);
     assert!(out.contains("offered for 55 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
-    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
     // offer take, whole and a part (the note is input 2: the late coin is input 4).
     h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &take_s, "--funder", &w.watch, "--funding", &coins(&h, "take", &[1, 60_000]), "--out-dir", &h.p("out-take")]);
     h.ok(&["offer", "take", "--position", &offered, "--offer", &note, "--units", "3", "--reserve", &w.reserve1, "--registry", &w.registry, "--script", &part_s, "--funder", &w.watch, "--funding", &coins(&h, "takepart", &[1, 60_000]), "--out-dir", &h.p("out-takepart")]);
@@ -91,8 +91,8 @@ fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_
     h.ok(&["bid", "hit", "--position", &w.position1, "--bid", &bid, "--script", &fill_s, "--funder", &w.me, "--funding", &coins(&h, "fill", &[1, 70_000]), "--out-dir", &h.p("out-fill")]);
     h.ok(&["bid", "hit", "--position", &w.position1, "--bid", &bid, "--units", "5", "--script", &bpart_s, "--funder", &w.me, "--funding", &coins(&h, "fillpart", &[1, 70_000]), "--out-dir", &h.p("out-fillpart")]);
     // position hand-over (both sign) and position deposit (the input after the copy).
-    h.ok(&["position", "hand-over", "--position", &w.position1, "--to", &w.watch, "--script", &script_of(&h, &w, "KpfTPass"), "--key", &w.watch, "--funder", &w.me, "--funding", &coins(&h, "pass", &[1, 80_000]), "--out-dir", &h.p("out-pass")]);
-    h.ok(&["position", "deposit", "--position", &w.position1, "--script", &script_of(&h, &w, "KpfTAddC"), "--amount", "3", "--funder", &w.me, "--funding", &coins(&h, "add", &[1, 80_000]), "--out-dir", &h.p("out-add")]);
+    h.ok(&["position", "hand-over", "--position", &w.position1, "--to", &w.watch, "--script", &script_of(&h, &w, "KpfBackedHandOver"), "--key", &w.watch, "--funder", &w.me, "--funding", &coins(&h, "pass", &[1, 80_000]), "--out-dir", &h.p("out-pass")]);
+    h.ok(&["position", "deposit", "--position", &w.position1, "--script", &script_of(&h, &w, "KpfBackedDeposit"), "--amount", "3", "--funder", &w.me, "--funding", &coins(&h, "add", &[1, 80_000]), "--out-dir", &h.p("out-add")]);
 }
 
 /// A meeting's trade is at the offer's price a unit (`bid match`: the user is paid what it asked, 40 KAS for 10 units of
@@ -101,14 +101,14 @@ fn t26_the_late_coin_is_the_input_the_script_is_told_in_every_builder_that_asks_
 fn t26_a_meeting_is_traded_at_the_offers_price() {
     let mut h = H::new("t26meet");
     let w = world(&mut h);
-    let (os, bs, ms) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBidOpen"), script_of(&h, &w, "KpfTMeet"));
+    let (os, bs, ms) = (script_of(&h, &w, "KpfOfferPlace"), script_of(&h, &w, "KpfBidPlace"), script_of(&h, &w, "KpfBidMatch"));
     let (d, _) = h.build(&w.exec, &["bid", "place", "--reserve", &w.reserve1, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let bid = h.obj(&d, "bid", 40_000);
     let outd = h.p("out-offer");
     let out = h.ok(&["offer", "place", "--position", &w.position1, "--unit-price", "11.5", "--script", &os, "--funder", &w.me, "--funding", &coins(&h, "offer", &[50_000]), "--out-dir", &outd]);
     assert!(out.contains("offered for 40 KAS"), "{out}");
     let d = format!("{outd}/dry-run");
-    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
     let read = |h: &H, who: &str, command: &str, funder: &str| -> String {
         let outd = h.p(&format!("out-{who}"));
         h.ok(&[&command.split(' ').collect::<Vec<_>>()[..], &["--position", &offered, "--offer", &note, "--bid", &bid, "--script", &ms, "--funder", funder, "--funding", &coins(h, who, &[60_000]), "--out-dir", &outd]].concat());
@@ -130,13 +130,13 @@ fn t26_a_meeting_is_traded_at_the_offers_price() {
 fn t26_1_a_hit_is_traded_at_the_bids_price() {
     let mut h = H::new("t26hit");
     let w = world(&mut h);
-    let (os, bs, ms) = (script_of(&h, &w, "KpfTOffer"), script_of(&h, &w, "KpfTBidOpen"), script_of(&h, &w, "KpfTHit"));
+    let (os, bs, ms) = (script_of(&h, &w, "KpfOfferPlace"), script_of(&h, &w, "KpfBidPlace"), script_of(&h, &w, "KpfBidHitOffered"));
     let (d, _) = h.build(&w.exec, &["bid", "place", "--reserve", &w.reserve1, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let bid = h.obj(&d, "bid", 40_000);
     let outd = h.p("out-offer");
     h.ok(&["offer", "place", "--position", &w.position1, "--unit-price", "11.5", "--script", &os, "--funder", &w.me, "--funding", &coins(&h, "offer", &[50_000]), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
+    let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
     let outd = h.p("out-hit");
     let out = h.ok(&["bid", "hit", "--position", &offered, "--offer", &note, "--bid", &bid, "--script", &ms, "--funder", &w.me, "--funding", &coins(&h, "hit", &[60_000]), "--out-dir", &outd]);
     assert!(out.contains("45"), "the user is paid what the bid pays, 45 KAS: {out}");
@@ -159,8 +159,8 @@ fn t26_1_a_hit_is_traded_at_the_bids_price() {
 fn t26_2_a_closing_order_at_the_market_is_held_to_its_slippage() {
     let mut h = H::new("t26slip");
     let w = world(&mut h);
-    let bs = script_of(&h, &w, "KpfTBidOpen");
-    let fs = script_of(&h, &w, "KpfTBidFill");
+    let bs = script_of(&h, &w, "KpfBidPlace");
+    let fs = script_of(&h, &w, "KpfBidHit");
     let (d, _) = h.build(&w.exec, &["bid", "place", "--reserve", &w.reserve1, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "1", "--anchor", &w.anchors[2], "--registry", &w.registry, "--script", &bs]);
     let best = h.obj(&d, "bid", 40_000);
     let (d, _) = h.build(&w.watch, &["bid", "place", "--reserve", &w.reserve1, "--market", &w.market, "--direction", "long", "--price", "9", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &w.anchors[3], "--registry", &w.registry, "--script", &bs]);

@@ -27,28 +27,28 @@ fn t20_y5_exec_offers_takes_a_position_that_is_not_under_its_reserves_covenant_i
     let (bd, _) = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "2"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
-    let reserve0 = h.obj(&d, "shard", 33_100);
+    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(&h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
+    let reserve0 = h.obj(&d, "reserve", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
-    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(&h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
-    let position0 = h.obj(&d, "covered account", 33_110);
+    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(&h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
+    let position0 = h.obj(&d, "reserve-backed position", 33_110);
     let coin = |h: &H, name: &str, daa: u64| -> String {
         let p = h.p(&format!("funding-{name}.json"));
         std::fs::write(&p, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_a000u64 + daa), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": daa }])).unwrap()).unwrap();
         p
     };
     let outd = h.p("out-entry");
-    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
+    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(&h, "KpfBackedOpenLeg"), "--key", &exec, "--funder", &me, "--funding", &coin(&h, "entry", 33_155), "--out-dir", &outd]);
     let entry = h.obj(&format!("{outd}/dry-run"), "statement", 33_160);
-    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
-    let position1 = h.obj(&d, "covered account", 33_310);
-    let offer_s = script(&h, "KpfTOffer");
-    let take_s = script(&h, "KpfTOfferTake");
+    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(&h, "KpfStmtApply"), "--daa", "33300"]);
+    let position1 = h.obj(&d, "reserve-backed position", 33_310);
+    let offer_s = script(&h, "KpfOfferPlace");
+    let take_s = script(&h, "KpfOfferTake");
     let outd = h.p("out-offer");
     h.ok(&["offer", "place", "--position", &position1, "--price", "7", "--script", &offer_s, "--funder", &me, "--funding", &coin(&h, "offer", 50_000), "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (offered, note) = (h.obj(&d, "covered account", 50_010), h.obj(&d, "offer", 50_010));
-    let reserve1 = h.obj(&format!("{}/dry-run", h.p("out-entry")), "shard", 33_160);
+    let (offered, note) = (h.obj(&d, "reserve-backed position", 50_010), h.obj(&d, "offer", 50_010));
+    let reserve1 = h.obj(&format!("{}/dry-run", h.p("out-entry")), "reserve", 33_160);
     // The files as they are say the reserve's covenant id. Copies of them under another: `fake` has the position and
     // the note under it, `half` the note alone, `apart` a copy of the reserve's file under it.
     let other = "ab".repeat(32);

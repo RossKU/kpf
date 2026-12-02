@@ -11,7 +11,7 @@ model is `crates/kpf-protocol/tests/research_statement_stakes.rs` (standard libr
 command is changed by it.
 
 **In one paragraph.** Today a false statement nobody disputes within its period is applied as it says, and
-`KpfTChangeSettle` writes **any state under the registry's id** for it: a ledger note that **any** reserve of the registry
+`KpfStmtApply` writes **any state under the registry's id** for it: a ledger note that **any** reserve of the registry
 pays, a reserve rewritten, a position with legs nobody entered. A reserve is therefore as safe as the watching of every
 position of its registry, and the cheapest lie costs 0.2 KAS. Five changes break that: who states (c); every object
 a statement writes held, when stated, to the object's own reserve and user, so that what it takes from the reserve is
@@ -23,26 +23,26 @@ lie pays its maker.**
 
 ## 1. What a statement nobody disputes writes today (read from the scripts)
 
-`KpfTChange` (`state`, 123-330) checks the stater's signature (163-167), the kind, the lengths of what is said and
-the flags of `outs` (310-323), and computes the bond (176-224). `KpfTChangeSettle` (88-195) applies it after a
+`KpfStmtState` (`state`, 123-330) checks the stater's signature (163-167), the kind, the lengths of what is said and
+the flags of `outs` (310-323), and computes the bond (176-224). `KpfStmtApply` (88-195) applies it after a
 dispute period (107-117): its first entry is any state at the object's place (129-144), each other entry a payment
 to any key or **an object of any state under the object's id** (163-177), and the stater has its bond back
 (189-194). Nothing of the rule is read in either.
 
 | Kind | On | Who may state it today | Bond | Its rule checks the stater | An undisputed lie writes |
 |---|---|---|---|---|---|
-| 5, a withdrawal | a reserve | any key | held at the rate, 1 KAS at the least | only when disputed (`KpfTShardEnd` 184-188) | the reserve as it likes, every coin paid where it likes |
+| 5, a withdrawal | a reserve | any key | held at the rate, 1 KAS at the least | only when disputed (`KpfResAnswerWithdraw` 184-188) | the reserve as it likes, every coin paid where it likes |
 | 11, a call | a reserve | any key (14.6) | held at the rate, at most 100 keeper's fees, 0.2 at the least | anyone's by design | the reserve called at its prices, every position liquidated at them |
-| 7, 8, 12 to 14 | a reserve-backed position | any key | the pot at the rate, 0.2 at the least, 5 KAS more for 8 and 13 | only when disputed (`KpfTCEnd` 311-312, 337-340) | the position's coins to any key; ledger notes; any objects |
+| 7, 8, 12 to 14 | a reserve-backed position | any key | the pot at the rate, 0.2 at the least, 5 KAS more for 8 and 13 | only when disputed (`KpfBackedAnswerWithdrawClose` 311-312, 337-340) | the position's coins to any key; ledger notes; any objects |
 | 9, 15 | a reserve-backed position | any key (by design) | the same; a sale's a hundredth of what it pays | anyone's | the same |
 
 Beyond X13's row, four things follow, each read from the scripts and none run:
 
 - **H1, the registry, not the reserve.** Every position, reserve and ledger note of a library is under one registry's id
-  (4028; 4162: "every object of the library is under it"). `KpfTLeft` asks of a ledger note only that it names the reserve
+  (4028; 4162: "every object of the library is under it"). `KpfResApplyLeft` asks of a ledger note only that it names the reserve
   that applies it (117) and that the leg's row keeps its gross above nothing (158). So a lie on a position of reserve
   S1 writes a ledger note that reserve S2 pays, and S2's watcher, told its own reserve (Z5, 2300), need not see it. An IOU
-  minted so takes nothing (`KpfTRest` 109-121 pays no ledger note above what the reserve owes): the channel is the
+  minted so takes nothing (`KpfResPayIou` 109-121 pays no ledger note above what the reserve owes): the channel is the
   ledger note of legs and of a mark.
 - **H2, a withdrawal by any key.** Kind 5 has no stater check where it is stated; undisputed, it is the whole reserve for
   max(1 KAS, held x rate).
@@ -61,14 +61,14 @@ reserve of 600, **0.99967**. Live run 27 disputed 1 lie of 3 at a period of 20 s
 The question is what makes "a shard is as safe as the watching of every account" untrue. Two quantities: `p`, the
 chance that a lie is disputed in time, and what a lie takes where it is not. A lie pays its maker where
 `(1 - p) T > p B` (T taken, B its bond; a price point that lapses costs the stater its bond less the ledger note's part,
-half to the disputer, `KpfTPoint` 178-200).
+half to the disputer, `KpfStmtDisputePoint` 178-200).
 
 ### 2.1 (c) Who states
 
 | Option | Change | What remains |
 |---|---|---|
 | as today | none | H2, and a stranger's lie on any position |
-| **the object's A key for its own kinds** | `KpfTChange`: kind 5 by the reserve's holder (`mv` 1..33, as `KpfTShardEnd` 188 asks); kinds 7, 8, 12, 13, 14 by the position's user (as `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit`, `KpfTCTok` ask when disputed) | 9, 11, 15 stay anyone's |
+| **the object's A key for its own kinds** | `KpfStmtState`: kind 5 by the reserve's holder (`mv` 1..33, as `KpfResAnswerWithdraw` 188 asks); kinds 7, 8, 12, 13, 14 by the position's user (as `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerMark`, `KpfBackedAnswerSplit`, `KpfBackedAnswerTokenOut` ask when disputed) | 9, 11, 15 stay anyone's |
 | liquidations by the owner alone | kind 9 by the user or the reserve's holder | an owner that is gone leaves losers unliquidated: the reserve's loss |
 
 CHOSEN HERE: kind 5 by the reserve's holder; kinds 7, 8, 12, 13 and 14 by the position's user; kinds 9, 11 and 15
@@ -77,15 +77,15 @@ stay anyone's (whoever liquidates when the owner is away is the reason a liquida
 
 ### 2.2 (b) What a statement writes, held when stated
 
-`KpfTChange2` shows the way (168-179: the stater's key; 236-252: a withdrawal's outputs held to its own last row). On a
-reserve-backed position the end that computes what is due is `KpfTCEnd` (5,871 bytes) and its rows `KpfTCRow` (8,061): the
+`KpfBiState` shows the way (168-179: the stater's key; 236-252: a withdrawal's outputs held to its own last row). On a
+reserve-backed position the end that computes what is due is `KpfBackedAnswerWithdrawClose` (5,871 bytes) and its rows `KpfBackedAnswerRow` (8,061): the
 rule cannot be moved into the stating script. What can be held without the rows is the **shape** of every object
 written, and that closes H1, H3 and the stranger's profit from H4:
 
 | Kinds | Held when stated |
 |---|---|
-| 1 to 5 (objects of 138 bytes, which no reserve covers; a withdrawal) | **no entry of flag 2**: their rules write no ledger note (`KpfTShardEnd` 264-267 writes the reserve and a payment; to be confirmed for `KpfTStepEnd`, `KpfTStepLiq`) |
-| 11, a call | the reserve as it goes on (its fixed part and moving part but the call's time and what it pays) and the call's object of the reserve's own id, as `KpfTCallEnd` writes them: a false call lies of its prices alone |
+| 1 to 5 (objects of 138 bytes, which no reserve covers; a withdrawal) | **no entry of flag 2**: their rules write no ledger note (`KpfResAnswerWithdraw` 264-267 writes the reserve and a payment; to be confirmed for `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`) |
+| 11, a call | the reserve as it goes on (its fixed part and moving part but the call's time and what it pays) and the call's object of the reserve's own id, as `KpfResAnswerCall` writes them: a false call lies of its prices alone |
 | 7 to 9, 12 to 15 (a reserve-backed position) | the position as it goes on keeps its keys, its reserve, its terms, its periods, its rate and its position cooldown; **its legs are its legs folded from the legs shown**, less those that close, the marked one at the price said, the split one alone in the new position, and its count of legs the fold's; its coins no more than before; its debt not below nothing; the ledger note (kinds 8, 9, 13) of the position's own reserve, kind and user, rebuilt with what it asks **shown in clear** |
 
 With it, what a reserve-backed statement can take from its reserve is one number in clear, **T = what its ledger note asks above
@@ -94,14 +94,14 @@ margin puts its legs' later loss on the reserve). A lie is of its prices and of 
 stranger's false liquidation gains it the fee it states at most, out of that position's coins (the user's loss, bounded by
 its pot). And a reserve's own watcher need watch only its own positions and itself.
 
-Where: in `KpfTChange`, the kinds 1 to 5 refusal (a line) and the call's two objects (some 150 bytes, estimate).
-For the reserve-backed kinds, **a twin, `KpfTChangeC`**, as the bilateral position has `KpfTChange2`: `KpfTChange` then
-refuses kinds 7 to 9 and 12 to 15 and loses their branch. The twin writes the same change hash (`KpfTChange` 65-67),
-so `KpfTChangeSettle`, `KpfTPoint`, `KpfTChangeLate`, `KpfTCEnd` and `KpfTCRow` read it as they read
-`KpfTChange`'s. Its size: 1,907 bytes (`KpfTChange` today) less some 300 of the reserve kinds, the fold of six legs
+Where: in `KpfStmtState`, the kinds 1 to 5 refusal (a line) and the call's two objects (some 150 bytes, estimate).
+For the reserve-backed kinds, **a twin, `KpfTChangeC`**, as the bilateral position has `KpfBiState`: `KpfStmtState` then
+refuses kinds 7 to 9 and 12 to 15 and loses their branch. The twin writes the same change hash (`KpfStmtState` 65-67),
+so `KpfStmtApply`, `KpfStmtDisputePoint`, `KpfStmtVoid`, `KpfBackedAnswerWithdrawClose` and `KpfBackedAnswerRow` read it as they read
+`KpfStmtState`'s. Its size: 1,907 bytes (`KpfStmtState` today) less some 300 of the reserve kinds, the fold of six legs
 unrolled (some 500), the position and the ledger note rebuilt (some 250), the bond and the time (some 100): **about 2.4 to
-2.6 kB, an estimate**. Arguments: `KpfTChange`'s twelve and the legs, the next moving part (171 bytes) and the
-amount asked: fifteen. **Its stack is not known**: no document records `KpfTChange`'s; `KpfTChange2`, twelve
+2.6 kB, an estimate**. Arguments: `KpfStmtState`'s twelve and the legs, the next moving part (171 bytes) and the
+amount asked: fifteen. **Its stack is not known**: no document records `KpfStmtState`'s; `KpfBiState`, twelve
 arguments and a loop of four, asked 106 of 244 (`DESIGN-BILATERAL-STEP2.md` 11); the twin is to be compiled and
 measured before anything else of this paper. A statement shows its legs (111 bytes each) and the position it
 writes: some 0.3 to 0.9 kB more, and the twin's script 0.6 kB more (estimates).
@@ -111,7 +111,7 @@ a registry of its own, `DESIGN-BILATERAL-STEP2.md` 1) closes H1 without a twin b
 book by reserve.
 
 CHOSEN HERE: every object a statement writes is held, when stated, to the object's own reserve and user: in
-`KpfTChange` no ledger note for kinds 1 to 5 and a call's objects held; in a twin `KpfTChangeC` for a reserve-backed position's
+`KpfStmtState` no ledger note for kinds 1 to 5 and a call's objects held; in a twin `KpfTChangeC` for a reserve-backed position's
 kinds, the position folded from its legs shown and the ledger note rebuilt with T in clear.
 
 ### 2.3 (a) The bond against what is taken
@@ -122,18 +122,18 @@ A bond of a share `s` of T makes a lie lose for `p > 1 / (1 + s)`, whatever T (`
 |---|---|---|
 | 50 % | 1 | 1 / 10 / 100 |
 | 90 % | 0.111 | 0.11 / 1.1 / 11.1 |
-| 99 % | 0.0101 | 0.01 / 0.1 / 1.0 (a sale's hundredth, `KpfTChange` 211-216) |
+| 99 % | 0.0101 | 0.01 / 0.1 / 1.0 (a sale's hundredth, `KpfStmtState` 211-216) |
 
 CHOSEN HERE: **a statement's bond is no less than a tenth of T** (the rule's bond and `NOTE_BACK` beside it); a
 lie then loses where more than ten in eleven are disputed in time (`under_the_paper_no_lie_pays_...`, asserted for
 pots of 0.5 to 500 KAS and T up to 100,000). On a position of 5 KAS a close that takes 1, 10 or 100 KAS posts
 5.5, 6.0 or 15.0 KAS (today 5.5), all of it back at the application, some 90 s after it lands (15.18). It is the
-twin's alone and is **meaningless without (b)** (H3 goes round it). A dispute posts the same bond (`KpfTPoint`
+twin's alone and is **meaningless without (b)** (H3 goes round it). A dispute posts the same bond (`KpfStmtDisputePoint`
 140-143), so a watcher holds T/10 free for each lie it disputes; whoever disputes a lie that lapses is paid T/20.
 
 ### 2.4 (e) The dispute period
 
-A dispute must land by `t0 + max delay + period` (`KpfTPoint` 132-138). The model's watcher: a round of 17 to 35
+A dispute must land by `t0 + max delay + period` (`KpfStmtDisputePoint` 132-138). The model's watcher: a round of 17 to 35
 s at a time the statement does not know, a statement seen 6 s into it, its dispute landing 4 to 10 s after it is
 sent (15.18; live run 26) (`a_watcher_against_the_dispute_period`):
 
@@ -146,28 +146,28 @@ two such, apart, 0.99. The feed reading (one every 20 DAA, 15.23) asks nothing o
 
 | Option | What it costs an honest user | What it does |
 |---|---|---|
-| **a least period of 600 DAA**, held in `KpfTShardOpen` (an id hashes the periods, 140; every position under the reserve has them, `KpfTEnterS` 204) | at most 40 s more a statement where an opener chose 20 | makes `p` a matter of whether a watcher runs, not of its round |
+| **a least period of 600 DAA**, held in `KpfResOpen` (an id hashes the periods, 140; every position under the reserve has them, `KpfBackedOpenLeg` 204) | at most 40 s more a statement where an opener chose 20 | makes `p` a matter of whether a watcher runs, not of its round |
 | a period that grows with T (the twin alone: the change hash binds the period it states, and every later script reads it there) | a large statement exit waits (the book does not) | a single large lie waits for a look; the twin sees no number of the reserve, so the threshold would be of the position's coins |
 
-CHOSEN HERE: a least dispute period of 600 DAA in `KpfTShardOpen` (some 40 bytes), and in the tool first. A
+CHOSEN HERE: a least dispute period of 600 DAA in `KpfResOpen` (some 40 bytes), and in the tool first. A
 period that grows with T is not chosen: (d) bounds what a large lie takes in an hour, and the book is the way
 out that waits for nothing.
 
 ### 2.5 (d) A payout limit on what a reserve pays
 
 Every coin a lie takes leaves through a script that pays out of a reserve and spends it already (15.29): the ten that
-apply a ledger note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`, `KpfTLeftAll`, `C`, `D`, `DC`, `KpfTMarkNote`,
-`C`), `KpfTRest`, `KpfTCallPay`, and `KpfTDayLeg` (an ended option's gain paid into its position). 15.29's bucket,
+apply a ledger note of legs or of a mark (`KpfResApplyLeft`, `C`, `D`, `DC`, `KpfResApplyLeftMany`, `C`, `D`, `DC`, `KpfResApplyMark`,
+`C`), `KpfResPayIou`, `KpfResCallPay`, and `KpfBackedExpireLeg` (an ended option's gain paid into its position). 15.29's bucket,
 built for a lying quorum, is built here a reserve: two numbers, the level and the time it was counted at. A payment is
 no more than the level filled again by the time since (shown by an input that landed at or after it, 15.10); what
-it does not pay is an IOU, as what a reserve does not hold is today (`KpfTLeft` 225-235). What a ledger note pays
+it does not pay is an IOU, as what a reserve does not hold is today (`KpfResApplyLeft` 225-235). What a ledger note pays
 in fills it again, up to the burst: a maker that pays in to withdraw gains nothing.
 
 The reserve's moving part has no place free (`forms.md` 18-30, `reserve.rs` 244-268: owner, owed, time, periods,
 rate, basis, called, id). The two numbers go in the ledger beside the claims' three (`reserve.rs` 270-285): the 27
 bytes that 21 scripts show in `gbook` (9..36) become 45. Those 21 change a constant (the payers among them more);
-`KpfTEnterS` a constant and no name (its stack has no place to spare: 5716, 7033-7036), to be compiled to confirm;
-`KpfTMarkNote` and `C` open the ledger's parts where they take their hash. Some 80 bytes a payer (estimate). Not a
+`KpfBackedOpenLeg` a constant and no name (its stack has no place to spare: 5716, 7033-7036), to be compiled to confirm;
+`KpfResApplyMark` and `C` open the ledger's parts where they take their hash. Some 80 bytes a payer (estimate). Not a
 separate object: an object under the registry's id is what a lie wrote before (b); in the ledger it is the reserve's.
 
 On the feed's 56.7 hours (`run/feedlog`, 680 epochs of 300 s, a range of 8.2 %; the worst way: every gain taken
@@ -216,7 +216,7 @@ by a vault and not by the reserve; and every lie of a lying committee (below).
 
 ## 3. X12: a leaving's price
 
-A close is checked on both sides (`KpfTStepPrice` 277-293: within the tolerance of the committee's price either
+A close is checked on both sides (`KpfStmtAnswerPrice` 277-293: within the tolerance of the committee's price either
 way): a loser states its loss the tolerance less the safety in its favour, and a user that chooses when it closes
 gains 23.8 basis points a leg at the runs' terms, 8.0 at a hundred times (`RESEARCH-PASSIVE-SHARD.md`, W1).
 
@@ -226,20 +226,20 @@ gains 23.8 basis points a leg at the runs' terms, 8.0 at a hundred times (`RESEA
 | a holding fee (15.19) | by the day, from every leg | the edge is a close's, not a day's: a fee by the day prices a leg held an hour at a twenty-fourth of it |
 | a spread at entry above 24 | 24 basis points on every entry, winners' and losers' | none |
 
-CHOSEN HERE: a losing leg's price checked on one side, in `KpfTStepPrice` for kind 8 (it is shown the leg, its
+CHOSEN HERE: a losing leg's price checked on one side, in `KpfStmtAnswerPrice` for kind 8 (it is shown the leg, its
 way and entry, and `said` with the leg named; some 60 bytes, estimate), the model's `price_right_at` the same, and
 the tool's watch disputing a loser's price above the committee's. A winner keeps paying the band (14.9). Until it is
 built an owner prices it (`--fee-bps`, the spread of `executor run --jobs take`), as X12's row says.
 
 ## 4. X11: the position's time written when stated
 
-`KpfTCEnd` checks the user's side cooldown and writes it only where a statement is applied (291-303); one answered wrong or
+`KpfBackedAnswerWithdrawClose` checks the user's side cooldown and writes it only where a statement is applied (291-303); one answered wrong or
 lapsed writes none, so the user states again at once and holds its own liquidation off for half a bond a round. Today
 a position of 5 KAS held off all day costs 240 KAS, of 30 KAS 1,440 (`a_user_that_holds_off_its_own_liquidation`).
 
 CHOSEN HERE: **the twin binds the statement to the position with the user's side cooldown already written** (`t0` and twice
-the longest a statement lives), for the user's kinds 7, 8, 12, 13 and 14, as `KpfTChange2` does (224-228); it
-checks `t0` against the time there. `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit` and `KpfTCTok` (for kind 14) stop
+the longest a statement lives), for the user's kinds 7, 8, 12, 13 and 14, as `KpfBiState` does (224-228); it
+checks `t0` against the time there. `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerMark`, `KpfBackedAnswerSplit` and `KpfBackedAnswerTokenOut` (for kind 14) stop
 checking the time and carry the bound position's as it is: a check at the end would read a max delay above its mark
 once a point was answered right, and answer a right statement wrong (`DESIGN-BILATERAL-STEP2.md` 11, departure 1).
 Kept: a liquidation (9) and a sale (15) are anyone's and held to no cooldown written by the user; a call close goes over
@@ -254,8 +254,8 @@ honest statement costs that wait.
 
 | Who | Is paid today | Under the paper |
 |---|---|---|
-| disputes a price that nobody answers (it lapses) | its bond back and half the stater's, the ledger note's part aside (`KpfTPoint` 178-200): 0.1 KAS at the least bond, 0.25 on the reader's position | half the stater's: T/20 where T is above ten times the rule's bond |
-| answers an end that is wrong | half the stater's bond to whoever answers (`KpfTCEnd` 123-133): anyone, a race | the same |
+| disputes a price that nobody answers (it lapses) | its bond back and half the stater's, the ledger note's part aside (`KpfStmtDisputePoint` 178-200): 0.1 KAS at the least bond, 0.25 on the reader's position | half the stater's: T/20 where T is above ten times the rule's bond |
+| answers an end that is wrong | half the stater's bond to whoever answers (`KpfBackedAnswerWithdrawClose` 123-133): anyone, a race | the same |
 | keeps watch where nobody lies | nothing | nothing |
 
 A catch pays for itself (a point disputed weighs 4,607 of storage mass, 3,658 bytes in the bilateral form's
@@ -270,22 +270,22 @@ What a user asleep for a day loses, at worst:
 | | Today | Under the paper |
 |---|---|---|
 | a reserve-backed position | all its coins and its legs' gains, by any key's withdrawal or close (a bond of its pot's rate, 0.2 KAS at the least); its gains unpaid where any position of the registry drains its reserve | its coins at the most, by a stranger's false liquidation (its fee and a loss at a false price); its gains wait where its reserve's payout limit is spent (a day of lies: 44 % of the reserve) |
-| a bilateral position | its margin, by the other side's false liquidation or withdrawal (`KpfTChange2`: only the two keys state; a withdrawal's outputs held) | not changed |
+| a bilateral position | its margin, by the other side's false liquidation or withdrawal (`KpfBiState`: only the two keys state; a withdrawal's outputs held) | not changed |
 
 ## 6. What changes, and what an honest user pays
 
 | Script (of the 75, and one new) | Change | Size (estimates) |
 |---|---|---|
-| `KpfTChange` | (c) kind 5 by the owner; (b) no ledger note for kinds 1 to 5, a call's objects held; the reserve-backed kinds go to the twin | 1,907 bytes today; less some 300, more some 170 |
+| `KpfStmtState` | (c) kind 5 by the owner; (b) no ledger note for kinds 1 to 5, a call's objects held; the reserve-backed kinds go to the twin | 1,907 bytes today; less some 300, more some 170 |
 | **`KpfTChangeC`** (new) | the reserve-backed kinds: (c), (b) with the fold, (a), X11 | about 2.4 to 2.6 kB; stack to be measured |
-| `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit`, `KpfTCTok` | X11: the time is not checked at the end | smaller |
-| `KpfTStepPrice` | X12: a losing leg of a close on one side | some 60 more |
-| `KpfTShardOpen` | (e) a period of 600 DAA at the least; (d) the payout limit written full | some 100 more |
+| `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerMark`, `KpfBackedAnswerSplit`, `KpfBackedAnswerTokenOut` | X11: the time is not checked at the end | smaller |
+| `KpfStmtAnswerPrice` | X12: a losing leg of a close on one side | some 60 more |
+| `KpfResOpen` | (e) a period of 600 DAA at the least; (d) the payout limit written full | some 100 more |
 | the 13 payers (2.5) | (d) the payout limit | some 80 more each |
-| 10 more that open the ledger (`KpfTEnterS`, `KpfTEnterSD`, `KpfTShardRow`, `D`, `KpfTShardPrice`, `KpfTRowIn`, `KpfTRowOut`, `KpfTLeftVoid`, `D`, `KpfTDayIn`) | (d) the claims' bytes 27 to 45: a constant | none |
+| 10 more that open the ledger (`KpfBackedOpenLeg`, `KpfBackedOpenLegOption`, `KpfResAnswerRow`, `D`, `KpfResAnswerPrice`, `KpfResPutRowOption`, `KpfResRemoveRowOption`, `KpfResVoidLeft`, `D`, `KpfResWriteExpiry`) | (d) the claims' bytes 27 to 45: a constant | none |
 
-Not changed: `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTPoint`, `KpfTCRow` (they read the bond and the period from
-the change hash), `KpfTEnterS`'s logic, the ledger notes' forms, the bilateral position. A library of 76. Beside them the
+Not changed: `KpfStmtApply`, `KpfStmtVoid`, `KpfStmtDisputePoint`, `KpfBackedAnswerRow` (they read the bond and the period from
+the change hash), `KpfBackedOpenLeg`'s logic, the ledger notes' forms, the bilateral position. A library of 76. Beside them the
 model (`backed.rs`: `c_bond_for`, the position and ledger note a statement writes; `price_right_at`), the builders and the
 commands.
 
@@ -306,8 +306,8 @@ commands.
    why; the loop's round and 10 s to land are held inside the period (15.18).
 2. The loop disputes, on **every** reserve-backed position and reserve of the registry and not its own reserve's alone (H1):
    any statement whose objects it cannot rebuild, a withdrawal, close, mark, split or tokens' leaving of a key that is
-   not the user's (answered wrong, `KpfTCEnd` 312, 339), and a withdrawal of a key that is not the owner's
-   (`KpfTShardEnd` 188). Each wins half a bond.
+   not the user's (answered wrong, `KpfBackedAnswerWithdrawClose` 312, 339), and a withdrawal of a key that is not the owner's
+   (`KpfResAnswerWithdraw` 188). Each wins half a bond.
 3. Every command that shows a reserve says what it can lose in one period where nobody watches: today all it holds.
 4. X12 stays priced by the owner meanwhile; X11 and (d) wait for scripts.
 
@@ -322,7 +322,7 @@ CHOSEN HERE: the tool's four first; then the one library in the order above.
 ## Open for the reviewer
 
 1. H1: does any script bind a ledger note to the position that wrote it, or a reserve to accept ledger notes of its own positions
-   alone? This paper found none (`KpfTLeft` 117, `KpfTChangeSettle` 163-177).
+   alone? This paper found none (`KpfResApplyLeft` 117, `KpfStmtApply` 163-177).
 2. Do the rules of kinds 1 to 5 write no ledger note (so that refusing flag 2 there breaks nothing)?
 3. Is T (a ledger note's ask above nothing, a debt lowered, a withdrawal's amount) all a reserve-backed statement takes from its reserve
    once (b) holds, with the coins no more than before and the debt not below nothing?
@@ -330,7 +330,7 @@ CHOSEN HERE: the tool's four first; then the one library in the order above.
 5. Is a call held enough by its two objects, given that its prices liquidate every position?
 6. The payout limit as shares of what a reserve holds, filled by what ledger notes pay in: can anything fill it without paying
    in? Is a withdrawal to be under it too (15.29 counted a withdrawal; here a withdrawal is the owner's alone)?
-7. Does a longer `gbook` cost `KpfTEnterS` no place of its stack?
+7. Does a longer `gbook` cost `KpfBackedOpenLeg` no place of its stack?
 8. The one-sided check against a day of news: the safety of 7.4 to 15.5 was measured over three hours (one machine)
    and twenty minutes (two processes) of an ordinary day (15.23).
 9. Should a liquidation's T (a liquidation that asks the reserve) carry the tenth, or does it make a liquidation costly where it is due?
@@ -345,7 +345,7 @@ pot, so a lie that lasts the thirteen hours 15.29 corrected to takes at most som
 stake. Those who did not lie are not made whole.
 
 **A silent committee.** (a) raises what silence costs an honest user: a price point nobody answers lapses at the
-stater's cost (`KpfTPoint` 178-200), so a griefer is paid T/20 of an honest winner's statement for each round the
+stater's cost (`KpfStmtDisputePoint` 178-200), so a griefer is paid T/20 of an honest winner's statement for each round the
 committee is silent (0.1 to 0.25 KAS today), and X11 makes the winner wait two lives between rounds. The book asks
 no committee. Losers left unliquidated under a silent committee (`RESEARCH-PASSIVE-SHARD.md` 11) are not touched.
 

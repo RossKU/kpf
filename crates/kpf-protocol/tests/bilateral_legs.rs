@@ -1,9 +1,9 @@
 //! Several legs between the same two users, one margin a side (docs/DESIGN-STEP2-LEGS.md; its last section, "The
 //! review of this paper, and what it changes", L1 to L10, holds over the sections above it), at the engine: two
-//! positions of the same two keys merged (`KpfTGather2`), two legs of one market set off or merged (`KpfTNet2`), the
-//! orders' marks (`KpfTPlace2` ways 11 and 12, `KpfTMatch2`'s `g`), a stater's time written odd (`KpfTChange2`) and a
-//! hand-over's keeping its parity (`KpfTPass2`), and the ends of n legs (`KpfTStepEnd2` the count of rows and the withdrawal
-//! that leaves the other side to be liquidated; `KpfTStepLiq2` an end of the whole and the fee of the largest leg). Every
+//! positions of the same two keys merged (`KpfBiMerge`), two legs of one market set off or merged (`KpfBiNet`), the
+//! orders' marks (`KpfOrderPlace` ways 11 and 12, `KpfOrderMatch`'s `g`), a stater's time written odd (`KpfBiState`) and a
+//! hand-over's keeping its parity (`KpfBiHandOver`), and the ends of n legs (`KpfBiAnswerWithdraw` the count of rows and the withdrawal
+//! that leaves the other side to be liquidated; `KpfBiAnswerClose` an end of the whole and the fee of the largest leg). Every
 //! script is run in the rusty-kaspa engine by the builders of `bilateral_build`, against the model of `two`; a refusal is a
 //! transaction a builder made and then a test changed.
 
@@ -89,15 +89,15 @@ impl W {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
     }
     fn tpl(&self, m: &CMarket) -> BilateralTerms {
-        BilateralTerms { t: terms(), market: m.id(), committee: m.committee_id, scale: SC, price_max: m.p.price_max, dispute_daa: 600, bond_bps: 1_000 }
+        BilateralTerms { t: terms(), market: m.id(), committee: m.committee_id, scale: SC, price_max: m.p.price_max, dispute_period: 600, bond_bps: 1_000 }
     }
     /// The position a match writes of `long` long `units` (whole units) at `x` against `short`, the long bringing `lm`
     /// and the short `sm`, asks and keeps the maintenance; both orders marked or neither.
     #[allow(clippy::too_many_arguments)]
     fn matched(&self, m: &CMarket, long: &Keypair, short: &Keypair, units: i64, x: i64, lm: i64, sm: i64, marked: bool) -> Bilateral {
         let t = self.tpl(m);
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), way: BilateralOrder::way_of(LONG, marked), left: units * SC, limit: x, margin: lm, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
-        let s = BilateralOrder { owner: xk(short), way: BilateralOrder::way_of(SHORT, marked), margin: sm, ..l };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let s = BilateralOrder { owner: xk(short), direction: BilateralOrder::way_of(SHORT, marked), margin: sm, ..l };
         bilateral_match(&t, &l, lm.max(NOTE_MIN), &s, sm.max(NOTE_MIN), units * SC, x).expect("the model's match").position
     }
     /// A long against B in market 1: `units` at `x`, 20 KAS a side.
@@ -116,22 +116,22 @@ impl W {
     }
     /// A merge of `x1` and `x2` built by the model's builder, funded by F with a coin of `node daa`.
     fn merge(&self, x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, both: impl Into<By>, n: u32, daa: u64) -> kpf_protocol::error::Result<(OBuilt, Bilateral)> {
-        tb::two_merge(&self.lib, x1, x2, &self.script("KpfTGather2"), both, self.payer(&self.f, &[fund_at(xk(&self.f), n, daa)]))
+        tb::bilateral_merge(&self.lib, x1, x2, &self.script("KpfBiMerge"), both, self.payer(&self.f, &[fund_at(xk(&self.f), n, daa)]))
     }
     fn net(&self, x: &OLive<Bilateral>, ia: usize, ib: usize, ep: i64, both: impl Into<By>, n: u32, daa: u64) -> kpf_protocol::error::Result<(OBuilt, BilateralNet)> {
-        tb::bilateral_net(&self.lib, x, &self.script("KpfTNet2"), ia, ib, ep, both, self.payer(&self.f, &[fund_at(xk(&self.f), n, daa)]))
+        tb::bilateral_net(&self.lib, x, &self.script("KpfBiNet"), ia, ib, ep, both, self.payer(&self.f, &[fund_at(xk(&self.f), n, daa)]))
     }
     /// The statement `st` made on `account`, its stater funding: built, run, and live at `LANDED`.
     fn stated(&self, position: &OLive<Bilateral>, st: &Statement, said: &[u8]) -> OLive<Statement> {
         let who = self.who_of(&st.stater_key);
         let f = coin(who, 30);
-        let b = tb::bilateral_state(&self.lib, position, &self.script("KpfTChange2"), st, said, self.payer(who, &f)).expect("a statement");
+        let b = tb::bilateral_state(&self.lib, position, &self.script("KpfBiState"), st, said, self.payer(who, &f)).expect("a statement");
         let s = ok("a statement", &b, &self.keys);
         nth(&s, 0, *st, LANDED)
     }
     fn pointed(&self, st: &OLive<Statement>, point: i64, n: u32) -> OLive<Pointed> {
         let f = coin(&self.w, n);
-        let (b, q) = tb::bilateral_point(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).expect("a dispute");
+        let (b, q) = tb::bilateral_point(&self.lib, st, &self.script("KpfStmtDisputePoint"), xk(&self.w), point, self.payer(&self.w, &f)).expect("a dispute");
         let s = ok("a dispute", &b, &self.keys);
         nth(&s, 0, q, DISPUTED)
     }
@@ -142,8 +142,8 @@ impl W {
         let signed: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.cid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.cid.as_bytes(), &market, T0, &signed).expect("a quorum");
         let funds = vec![fund_at(xk(&self.f), 90 + n, 6_000)];
-        let note_script = scripts.iter().find(|s| s.s == "KpfTNote").cloned().expect("a KpfTNote");
-        let (b, note) = thb::note_write(lib, &note_script, (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).expect("a note");
+        let note_script = scripts.iter().find(|s| s.s == "KpfPriceWrite").cloned().expect("a KpfPriceWrite");
+        let (b, note) = thb::price_write(lib, &note_script, (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).expect("a note");
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -355,7 +355,7 @@ fn merge_two() {
         assert_eq!((one.a_margin, one.b_margin), (a1.a_margin + o.a_margin, a1.b_margin + o.b_margin), "the margins summed");
         assert_eq!((one.a_counter_margin, one.b_counter_margin), (a1.a_counter_margin + o.a_counter_margin, a1.b_counter_margin + o.b_counter_margin), "the counter margins summed");
         assert_eq!((one.a_price, one.b_price, one.count), (0, MARGIN_MAX, 2), "nothing promised; two legs, no mark");
-        assert_eq!((one.at_will, one.a_time, one.b_time), (6_050 + 2 * LATE, 0, 0), "two max delays after the later landing");
+        assert_eq!((one.cooldown, one.a_cooldown, one.b_cooldown), (6_050 + 2 * LATE, 0, 0), "two max delays after the later landing");
         if (a2.a_key, a2.b_key) != (a1.a_key, a1.b_key) {
             assert_eq!(o.legs[0].dir, 3 - a2.legs[0].dir, "a turned leg's way turned");
         }
@@ -365,7 +365,7 @@ fn merge_two() {
             assert_eq!(one.a_margin + gain(&one), a1.a_margin + gain(a1) + o.a_margin + gain(&o));
         }
     }
-    println!("KpfTGather2: the most stack of these runs {most} of 244");
+    println!("KpfBiMerge: the most stack of these runs {most} of 244");
 }
 
 /// The nobody path's empty signature pushes, one side's alone and the both path: the same positions merged by both
@@ -382,10 +382,10 @@ fn merge_times_parity() {
             let mut a1 = x1.clone();
             let mut a2 = x2.clone();
             match place {
-                0 => a1.a_time = t,
-                1 => a1.b_time = t,
-                2 => a2.a_time = t,
-                _ => a2.b_time = t,
+                0 => a1.a_cooldown = t,
+                1 => a1.b_cooldown = t,
+                2 => a2.a_cooldown = t,
+                _ => a2.b_cooldown = t,
             }
             let (l1, l2) = (w.at(&a1, 200 + 10 * k as u32), w.at(&a2, 201 + 10 * k as u32));
             let even = t % 2 == 0;
@@ -402,7 +402,7 @@ fn merge_times_parity() {
             let (bb, both) = w.merge(&l1, &l2, true, 202 + 10 * k as u32, 6_200).expect("by both");
             ok("by both, any time", &bb, &w.keys);
             if t % 2 == 1 {
-                assert_eq!(if place % 2 == 0 { both.a_time } else { both.b_time } % 2, 1, "a stater's time stays odd");
+                assert_eq!(if place % 2 == 0 { both.a_cooldown } else { both.b_cooldown } % 2, 1, "a stater's time stays odd");
                 // The same transaction with the two signatures dropped: refused.
                 let none = with_arg(&with_arg(&bb, 2, 10, bv(&[0; 65])), 2, 11, bv(&[0; 65]));
                 refused_at("by nobody, an odd time", &none, &w.keys, 2);
@@ -413,7 +413,7 @@ fn merge_times_parity() {
         }
     }
     // Signed by another key than A's or B's.
-    let (l1, l2) = (w.at(&Bilateral { a_time: 1, ..x1.clone() }, 290), w.at(&x2, 291));
+    let (l1, l2) = (w.at(&Bilateral { a_cooldown: 1, ..x1.clone() }, 290), w.at(&x2, 291));
     let (bb, _) = w.merge(&l1, &l2, true, 292, 6_200).expect("by both");
     refused_at("A's place signed by C", &with_arg(&bb, 2, 10, Arg::Sig(xk(&w.c))), &w.keys, 2);
     refused_at("B's place signed by A", &with_arg(&bb, 2, 11, Arg::Sig(xk(&w.a))), &w.keys, 2);
@@ -433,8 +433,8 @@ fn legs_one_side() {
     // B stated on the first, on the second (as its A place), or on both; then A too, on the second (its B place).
     let cases = [(6_001i64, 0i64, 0i64, true), (0, 6_101, 0, true), (6_001, 6_101, 0, true), (6_001, 0, 6_003, false), (0, 0, 6_003, false)];
     for (k, (b1, b2, a2, a_alone)) in cases.into_iter().enumerate() {
-        let y1 = Bilateral { b_time: b1, ..x1.clone() };
-        let y2 = Bilateral { a_time: b2, b_time: a2, ..x2.clone() };
+        let y1 = Bilateral { b_cooldown: b1, ..x1.clone() };
+        let y2 = Bilateral { a_cooldown: b2, b_cooldown: a2, ..x2.clone() };
         let (l1, l2) = (w.at(&y1, 3_000 + 20 * k as u32), w.at(&y2, 3_001 + 20 * k as u32));
         let b_odd = b1 % 2 == 1 || b2 % 2 == 1;
         let out = Bilateral::merge(&shown(&l1), &shown(&l2), 6_300, true).expect("by both, any times");
@@ -452,7 +452,7 @@ fn legs_one_side() {
     // The net: a position of two legs of one market, set off; B stated on it.
     let l = |size: i64, dir: i64, entry: i64| XLeg { size, dir, entry, ..w.tpl(&w.m1).leg(1, 1) };
     for (k, (bt, at)) in [(6_001i64, 0i64), (6_001, 6_003), (0, 6_003)].into_iter().enumerate() {
-        let x = Bilateral { b_time: bt, a_time: at, ..by_hand(&w, vec![l(3 * SC, LONG, P10), l(SC, SHORT, P10 * 11 / 10)], 20 * KAS, 20 * KAS, KAS) };
+        let x = Bilateral { b_cooldown: bt, a_cooldown: at, ..by_hand(&w, vec![l(3 * SC, LONG, P10), l(SC, SHORT, P10 * 11 / 10)], 20 * KAS, 20 * KAS, KAS) };
         let lx = w.at(&x, 3_200 + 20 * k as u32);
         let o = x.net(lx.value as i64, 0, 1, 0, 6_000, 6_200, true).expect("by both, any times");
         for (j, (by, taken)) in [(By::Nobody, bt % 2 == 0 && at % 2 == 0), (By::A, at % 2 == 0), (By::B, bt % 2 == 0), (By::Both, true)].into_iter().enumerate() {
@@ -518,7 +518,7 @@ fn merged(parts: &[Bilateral]) -> Bilateral {
 /// A merge built as it is given: `out` the position written (holding `value`), `f` the input shown.
 #[allow(clippy::too_many_arguments)]
 fn merge_as(w: &W, x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, out: &Bilateral, value: u64, f: i64, both: impl Into<By>, n: u32, daa: u64) -> OBuilt {
-    tb::two_merge_as(&w.lib, x1, x2, &w.script("KpfTGather2"), out, value, f, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
+    tb::bilateral_merge_as(&w.lib, x1, x2, &w.script("KpfBiMerge"), out, value, f, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
 }
 
 /// Each of 3.2's rows broken alone, refused by the model and by the script, a sompi or a DAA from where it is taken.
@@ -539,25 +539,25 @@ fn merge_refused() {
     refused_at("a third key", &merge_as(&w, &l1, &lac, &out, value, 3, false, 404, 6_300), &w.keys, 2);
     // The position cooldown: each position's, and the coin a DAA before it; the time written a DAA off.
     for (k, which) in [0u32, 1].into_iter().enumerate() {
-        let (a1, a2) = if which == 0 { (Bilateral { at_will: 6_300, ..x1.clone() }, x2.clone()) } else { (x1.clone(), Bilateral { at_will: 6_300, ..x2.clone() }) };
+        let (a1, a2) = if which == 0 { (Bilateral { cooldown: 6_300, ..x1.clone() }, x2.clone()) } else { (x1.clone(), Bilateral { cooldown: 6_300, ..x2.clone() }) };
         let (m1, m2) = (w.at(&a1, 410 + 4 * k as u32), w.at(&a2, 411 + 4 * k as u32));
         let (b, o) = w.merge(&m1, &m2, false, 412 + 4 * k as u32, 6_300).expect("at the position cooldown");
         ok("at the position cooldown", &b, &w.keys);
         assert!(model(&m1, &m2, 6_299).is_err());
         refused_at("a coin a DAA before the position cooldown", &with_daa(&b, 3, 6_299), &w.keys, 2);
         for d in [-1, 1] {
-            let bad = Bilateral { at_will: o.at_will + d, ..o.clone() };
+            let bad = Bilateral { cooldown: o.cooldown + d, ..o.clone() };
             refused_at("the position cooldown written a DAA off", &set_spk(&w, &b, 0, &bad.hash()), &w.keys, 2);
         }
     }
     // Each side's time (even: a hand-over's), and the coin a DAA before it.
     for place in 0..4 {
         let (mut a1, mut a2) = (x1.clone(), x2.clone());
-        *[&mut a1.a_time, &mut a1.b_time, &mut a2.a_time, &mut a2.b_time].into_iter().nth(place).expect("a place") = 6_300;
+        *[&mut a1.a_cooldown, &mut a1.b_cooldown, &mut a2.a_cooldown, &mut a2.b_cooldown].into_iter().nth(place).expect("a place") = 6_300;
         let (m1, m2) = (w.at(&a1, 420 + 3 * place as u32), w.at(&a2, 421 + 3 * place as u32));
         let (b, o) = w.merge(&m1, &m2, false, 422 + 3 * place as u32, 6_300).expect("at the side's time");
         ok("at a side's time", &b, &w.keys);
-        assert_eq!([o.a_time, o.b_time].contains(&6_300), true, "the later time written");
+        assert_eq!([o.a_cooldown, o.b_cooldown].contains(&6_300), true, "the later time written");
         refused_at("a coin a DAA before a side's time", &with_daa(&b, 3, 6_299), &w.keys, 2);
     }
     // The first position shown by a leg or a chain not its own.
@@ -579,7 +579,7 @@ fn merge_refused() {
         refused_at("marks unequal", &merge_as(&w, &l1, &lxm, &Bilateral { count: cnt, ..out.clone() }, value, 3, false, 436, 6_300), &w.keys, 2);
     }
     // A byte of 93..120: the dispute period and the bond rate.
-    for bad in [Bilateral { dispute_daa: 601, ..x2.clone() }, Bilateral { bond_bps: 999, ..x2.clone() }] {
+    for bad in [Bilateral { dispute_period: 601, ..x2.clone() }, Bilateral { bond_bps: 999, ..x2.clone() }] {
         let lb = w.at(&bad, 440);
         assert!(model(&l1, &lb, 6_300).is_err());
         refused_at("a period or a rate that differs", &merge_as(&w, &l1, &lb, &out, value, 3, false, 441, 6_300), &w.keys, 2);
@@ -647,7 +647,7 @@ fn merge_legs_and_markets() {
             ok("two markets, both marked", &b, &w.keys);
             assert_eq!(o.count, 2 + MARK, "the mark kept");
         } else {
-            let o = Bilateral { legs: vec![a.legs[0], b2.legs[0]], count: 2 + if m1 { MARK } else { 0 }, a_margin: a.a_margin + b2.a_margin, b_margin: a.b_margin + b2.b_margin, a_counter_margin: a.a_counter_margin + b2.a_counter_margin, b_counter_margin: a.b_counter_margin + b2.b_counter_margin, a_price: 0, b_price: MARGIN_MAX, at_will: 6_000 + 2 * LATE, ..a.clone() };
+            let o = Bilateral { legs: vec![a.legs[0], b2.legs[0]], count: 2 + if m1 { MARK } else { 0 }, a_margin: a.a_margin + b2.a_margin, b_margin: a.b_margin + b2.b_margin, a_counter_margin: a.a_counter_margin + b2.a_counter_margin, b_counter_margin: a.b_counter_margin + b2.b_counter_margin, a_price: 0, b_price: MARGIN_MAX, cooldown: 6_000 + 2 * LATE, ..a.clone() };
             refused_at("two markets short of both marks", &merge_as(&w, &la, &lb, &o, la.value + lb.value, 3, false, 512 + 3 * k as u32, 6_300), &w.keys, 2);
         }
     }
@@ -656,7 +656,7 @@ fn merge_legs_and_markets() {
 /// A net built as it is given: `net` what it writes, `f` the input shown.
 #[allow(clippy::too_many_arguments)]
 fn net_as(w: &W, x: &OLive<Bilateral>, ia: usize, ib: usize, ep: i64, net: &BilateralNet, f: i64, both: impl Into<By>, n: u32, daa: u64) -> OBuilt {
-    tb::bilateral_net_as(&w.lib, x, &w.script("KpfTNet2"), ia, ib, ep, net, f, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
+    tb::bilateral_net_as(&w.lib, x, &w.script("KpfBiNet"), ia, ib, ep, net, f, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
 }
 
 /// A position of the legs `legs` between A and B written by hand (what a merge writes: nothing promised, the count
@@ -708,13 +708,13 @@ fn net_refused() {
         assert_eq!(accepted(&net_as(&w, &ly, 0, 1, 0, &o, 2, false, 608, 6_200), &w.keys), taken, "a margin below nothing: {bm}");
     }
     // The coin a DAA before the position cooldown.
-    let y = Bilateral { at_will: 6_300, ..s.clone() };
+    let y = Bilateral { cooldown: 6_300, ..s.clone() };
     let ly = w.at(&y, 609);
     let (b, _) = w.net(&ly, 0, 1, 0, false, 610, 6_300).expect("at the position cooldown");
     ok("at the position cooldown", &b, &w.keys);
     refused_at("a coin a DAA before the position cooldown", &with_daa(&b, 2, 6_299), &w.keys, 1);
     // An odd time: refused by nobody, taken by both.
-    let odd = Bilateral { b_time: 6_001, ..s.clone() };
+    let odd = Bilateral { b_cooldown: 6_001, ..s.clone() };
     let lo = w.at(&odd, 611);
     assert!(odd.net(lo.value as i64, 0, 1, 0, 6_000, 6_200, false).is_err());
     let (bb, _) = w.net(&lo, 0, 1, 0, true, 612, 6_000).expect("by both");
@@ -882,21 +882,21 @@ fn merge_hold() {
     let (gb, one) = w.merge(&l1, &l2, false, 742, 6_300).expect("a merge");
     let gs = ok("gathered", &gb, &w.keys);
     assert!(accepted(&with_daa(&gb, 3, 6_101), &w.keys), "with the first coin after the later landing");
-    assert_eq!(one.at_will, 6_100 + 2 * LATE, "two max delays after the later landing");
+    assert_eq!(one.cooldown, 6_100 + 2 * LATE, "two max delays after the later landing");
     // The merged position lands at 6,350. Its position cooldown (6,300) is past, yet the next merge or net by nobody, or
     // by one side alone, waits until 6,550, two max delays after it landed (before T32-3 it went at 6,350).
     let g = nth(&gs, 0, one.clone(), 6_350);
     let l3 = w.live(&x3, x3.pot(), 6_000, 743);
     let (b, two) = w.merge(&g, &l3, false, 744, 6_550).expect("the next merge");
     ok("the next merge, two max delays after", &b, &w.keys);
-    assert_eq!(two.at_will, 6_350 + 2 * LATE);
+    assert_eq!(two.cooldown, 6_350 + 2 * LATE);
     for at in [6_350u64, 6_450, 6_549] {
         refused_at(&format!("the next merge by nobody at {at}"), &with_daa(&b, 3, at), &w.keys, 2);
     }
     let (nb, net) = w.net(&g, 0, 1, w_entry(&one), false, 745, 6_550).expect("a net");
     ok("a net two max delays after", &nb, &w.keys);
     if let BilateralNet::Goes(n) = net {
-        assert_eq!(n.at_will, 6_350 + 2 * LATE, "a net: two max delays on as well");
+        assert_eq!(n.cooldown, 6_350 + 2 * LATE, "a net: two max delays on as well");
     }
     refused_at("a net a max delay after", &with_daa(&nb, 2, 6_450), &w.keys, 1);
     refused_at("a net a DAA before", &with_daa(&nb, 2, 6_549), &w.keys, 1);
@@ -914,7 +914,7 @@ fn merge_hold() {
     ok("netted by both, as the position lands", &bn, &w.keys);
     // A statement is not held to either: A states at once on the merged position (it lands between two respends).
     let (st, tk) = one.take(SIDE_A, KAS, &[P10, P10], T0, g.value as i64).expect("a withdrawal on the merged position");
-    let b = tb::bilateral_state(&w.lib, &g, &w.script("KpfTChange2"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 750))).expect("built");
+    let b = tb::bilateral_state(&w.lib, &g, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 750))).expect("built");
     ok("a statement lands between two respends", &b, &w.keys);
     println!("T32-3: a stranger respends a position once in two max delays: after a respend lands, a statement or a hand-over has {} DAA ({} s at 10 blocks a second) before the next", 2 * LATE, 2 * LATE / 10);
     println!("the tool's loop: two fills landed at 6,000 and 6,100 are merged from 6,300; the position landed at 6,350 is netted from 6,550: one leg {} DAA after the later fill at the least (before T32-3, {}), each step shown a coin of the funder's that landed then", 6_550 - 6_100, 6_350 - 6_100);
@@ -931,7 +931,7 @@ const BPS_: i64 = 10_000;
 /// A statement as it is given (the position bound with the stater's time, odd).
 #[allow(clippy::too_many_arguments)]
 fn raw_stated(x: &Bilateral, kind: i64, tk: &PosWithdraw, outs: Outs, t0: i64, held: i64, stater_key: [u8; 32]) -> Statement {
-    Statement { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond_of(stater_of(kind, tk.side)), stater_key, held }
+    Statement { position: x.bound(kind, tk.side, t0).hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond_of(stater_of(kind, tk.side)), stater_key, held }
 }
 
 /// The take of `amount` by `side` at the prices `p` naming the leg `skip`, its outputs those its end would write.
@@ -974,8 +974,8 @@ fn pointed_raw(w: &W, st: &Statement, point: i64, n: u32) -> OLive<Pointed> {
 fn end_run(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> Option<OSigned> {
     let q = pointed_raw(w, st, 0, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
-    let (b, _) = tb::bilateral_answer_end(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
+    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
     run(&b, &w.keys).ok()
 }
 
@@ -987,10 +987,10 @@ fn end_is(w: &W, what: &str, x: &Bilateral, st: &Statement, tk: &PosWithdraw, ri
     assert!(end_run(w, x, st, tk, !right, 501).is_none(), "{what}: the end twin takes the verdict {}", !right);
 }
 
-/// `KpfTChange2` run on `st`, built as it is given: accepted?
+/// `KpfBiState` run on `st`, built as it is given: accepted?
 fn states(w: &W, position: &OLive<Bilateral>, st: &Statement, said: &[u8]) -> bool {
     let who = w.who_of(&st.stater_key);
-    let b = tb::bilateral_state(&w.lib, position, &w.script("KpfTChange2"), st, said, w.payer(who, &coin(who, 34))).expect("built");
+    let b = tb::bilateral_state(&w.lib, position, &w.script("KpfBiState"), st, said, w.payer(who, &coin(who, 34))).expect("built");
     accepted(&b, &w.keys)
 }
 
@@ -1021,7 +1021,7 @@ fn legs_bond_stater() {
 }
 
 /// A take names no leg (docs/DESIGN-STEP2-LEGS.md 3.4): naming leg 1 or 2 of two refused when stated, by the model and
-/// by `KpfTChange2`; the whole (0) taken.
+/// by `KpfBiState`; the whole (0) taken.
 #[test]
 fn legs_take_names_no_leg() {
     let w = world();
@@ -1032,7 +1032,7 @@ fn legs_take_names_no_leg() {
         let (st, tk) = raw_take(&x, SIDE_A, KAS, &p, skip, T0, x.pot());
         let said = tk.said();
         assert_eq!(change_refusal(&x, KIND_POSITION_WITHDRAW, T0, &said, &st.outs.bytes(), &st.stater_key, st.held).is_none(), skip == 0, "the leg {skip}");
-        assert_eq!(states(&w, &pos, &st, &said), skip == 0, "the leg {skip}: KpfTChange2");
+        assert_eq!(states(&w, &pos, &st, &said), skip == 0, "the leg {skip}: KpfBiState");
     }
 }
 
@@ -1093,7 +1093,7 @@ fn legs_take_leaves_liquidated() {
 }
 
 /// An end of the whole: on three legs a close alone by A and a step on A by B name the leg 0 and are right; naming the
-/// leg 1 there is wrong; naming 0 on a position of one leg is wrong. Each applied by `KpfTChangeSettle`.
+/// leg 1 there is wrong; naming 0 on a position of one leg is wrong. Each applied by `KpfStmtApply`.
 #[test]
 fn legs_end_whole() {
     let w = world();
@@ -1106,7 +1106,7 @@ fn legs_end_whole() {
     assert!(states(&w, &pos, &st, &tk.said()));
     end_is(&w, "a close alone of three legs", &x, &st, &tk, true);
     let s = w.stated(&pos, &st, &tk.said());
-    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 831))).expect("applied"), &w.keys);
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 831))).expect("applied"), &w.keys);
     println!("a close alone of three legs: {e:?}; applied: {} bytes", sg.mass.size);
     let (st1, tk1) = raw_end(&x, KIND_POSITION_CLOSE, SIDE_A, &p, 1, 0, &pays_of(&x, &e, x.a_key), T0, x.pot());
     end_is(&w, "a close of three legs naming the leg 1", &x, &st1, &tk1, false);
@@ -1207,7 +1207,7 @@ fn random_prices(r: &mut Rng, x: &Bilateral) -> Vec<i64> {
     x.legs.iter().map(|l| (l.entry + r.range(-l.entry / 5, l.entry / 5)).clamp(1, l.price_max)).collect()
 }
 
-/// What `KpfTGather2` writes of `x1` and `x2` whatever its checks say (the output a merge the script took would
+/// What `KpfBiMerge` writes of `x1` and `x2` whatever its checks say (the output a merge the script took would
 /// have): for refusals, so that a refused merge is refused for its rows and not for its output.
 fn would_merge(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>) -> Bilateral {
     let (a, b) = (&x1.s, &x2.s);
@@ -1217,14 +1217,14 @@ fn would_merge(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>) -> Bilateral {
         legs: [a.legs.clone(), o.legs.clone()].concat(),
         a_margin: a.a_margin + o.a_margin,
         b_margin: a.b_margin + o.b_margin,
-        at_will: a.at_will.max(b.at_will).max(x1.daa as i64 + late2).max(x2.daa as i64 + late2),
+        cooldown: a.cooldown.max(b.cooldown).max(x1.daa as i64 + late2).max(x2.daa as i64 + late2),
         a_counter_margin: a.a_counter_margin + o.a_counter_margin,
         b_counter_margin: a.b_counter_margin + o.b_counter_margin,
         a_price: 0,
         b_price: MARGIN_MAX,
         count: a.legs_n() + o.legs_n() + MARK * (a.count / MARK),
-        a_time: later_time(a.a_time, o.a_time),
-        b_time: later_time(a.b_time, o.b_time),
+        a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
+        b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
         ..a.clone()
     }
 }
@@ -1243,7 +1243,7 @@ fn merge_random() {
         let mut x1 = random_pos(&w, &mut r, n1, marked);
         let m2 = if r.one_in(8) { !marked } else { marked };
         let mut x2 = random_pos(&w, &mut r, n2, m2);
-        for t in [&mut x1.a_time, &mut x1.b_time, &mut x2.a_time, &mut x2.b_time] {
+        for t in [&mut x1.a_cooldown, &mut x1.b_cooldown, &mut x2.a_cooldown, &mut x2.b_cooldown] {
             if r.one_in(10) {
                 *t = r.pick(&[1, 2, 6_000, 6_001, 6_300]);
             }
@@ -1260,7 +1260,7 @@ fn merge_random() {
         if got {
             taken += 1;
             if i % 4 == 0 {
-                for bad in [Bilateral { a_margin: out.a_margin + 1, ..out.clone() }, Bilateral { at_will: out.at_will - 1, ..out.clone() }, Bilateral { b_counter_margin: out.b_counter_margin - 1, ..out.clone() }, Bilateral { count: out.count + MARK, ..out.clone() }, Bilateral { a_price: 1, ..out.clone() }] {
+                for bad in [Bilateral { a_margin: out.a_margin + 1, ..out.clone() }, Bilateral { cooldown: out.cooldown - 1, ..out.clone() }, Bilateral { b_counter_margin: out.b_counter_margin - 1, ..out.clone() }, Bilateral { count: out.count + MARK, ..out.clone() }, Bilateral { a_price: 1, ..out.clone() }] {
                     refused_at(&format!("case {i}: the output changed"), &set_spk(&w, &b, 0, &bad.hash()), &w.keys, 2);
                 }
             }
@@ -1438,7 +1438,7 @@ fn prev_of(x: &Bilateral, i: usize) -> [u8; 32] {
 }
 
 /// Six legs of one market: a right take, every one of its 2n + 1 points disputed and answered RIGHT at the engine (the
-/// end by `KpfTStepEnd2`, each row by `KpfTStepRow`, each price by `KpfTStepPrice2` with the committee's note), the
+/// end by `KpfBiAnswerWithdraw`, each row by `KpfStmtAnswerRow`, each price by `KpfBiAnswerPrice` with the committee's note), the
 /// other verdict refused; then the same take at a price beyond the tolerance of the note: its price points answered
 /// WRONG.
 #[test]
@@ -1459,12 +1459,12 @@ fn legs_points() {
         let q = w.pointed(&s, at, 910 + at as u32);
         let run = |v: Option<bool>| -> (OBuilt, bool) {
             if at == 0 {
-                tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 930)), v).expect("an end")
+                tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 930)), v).expect("an end")
             } else if at % 2 == 1 {
                 let i = ((at + 1) / 2) as usize;
-                tb::bilateral_answer_row(&w.lib, &q, &tk, at, &prev_of(&x, i - 1), &x.legs[i - 1], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 931)), v).expect("a row")
+                tb::bilateral_answer_row(&w.lib, &q, &tk, at, &prev_of(&x, i - 1), &x.legs[i - 1], &w.script("KpfStmtAnswerRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 931)), v).expect("a row")
             } else {
-                tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 932)), v).expect("a price")
+                tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 932)), v).expect("a price")
             }
         };
         let (b, right) = run(None);
@@ -1481,14 +1481,14 @@ fn legs_points() {
     let s = w.stated(&pos, &st, &tk.said());
     for at in [2i64, 8, 12] {
         let q = w.pointed(&s, at, 950 + at as u32);
-        let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 960)), None).expect("a price");
+        let (b, right) = tb::bilateral_answer_price(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 960)), None).expect("a price");
         assert!(!right);
         ok(&format!("the price {at} answered wrong"), &b, &w.keys);
     }
 }
 
 /// 1,000 random positions of one to six legs (one market, or two with the mark), each kind: the model's statement is
-/// taken by `KpfTChange2` and its end answered right by its twin at the engine (the other verdict refused); with one
+/// taken by `KpfBiState` and its end answered right by its twin at the engine (the other verdict refused); with one
 /// number off (an entry's value, the amount, or the last row's gain) the model finds a wrong point, which its script
 /// answers wrong at the engine.
 #[test]
@@ -1517,7 +1517,7 @@ fn legs_random() {
         made += 1;
         by_n[n] += 1;
         let pos = w.live(&x, held, 6_000, 20_000 + i);
-        assert!(states(&w, &pos, &st, &tk.said()), "case {i}: KpfTChange2 refuses the model's statement");
+        assert!(states(&w, &pos, &st, &tk.said()), "case {i}: KpfBiState refuses the model's statement");
         let on = x.bound(kind, side, T0);
         assert_eq!(on.wrong_point(kind, &tk, &st.stater_key, &st.outs, held, &p), None, "case {i}");
         if i % 2 == 0 {
@@ -1552,7 +1552,7 @@ fn legs_random() {
             assert_eq!(pt % 2, 1, "case {i}: a row");
             let k = ((pt + 1) / 2) as usize;
             let q = pointed_raw(&w, &st2, pt, 40_000 + i);
-            let row = |v: Option<bool>| tb::bilateral_answer_row(&w.lib, &q, &tk2, pt, &prev_of(&x, k - 1), &x.legs[k - 1], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 54)), v).expect("a row");
+            let row = |v: Option<bool>| tb::bilateral_answer_row(&w.lib, &q, &tk2, pt, &prev_of(&x, k - 1), &x.legs[k - 1], &w.script("KpfStmtAnswerRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 54)), v).expect("a row");
             assert!(!row(None).1);
             assert!(accepted(&row(None).0, &w.keys), "case {i}: the row answered wrong");
             assert!(!accepted(&row(Some(true)).0, &w.keys), "case {i}: the row answered right");
@@ -1563,7 +1563,7 @@ fn legs_random() {
     assert!(made >= 500 && ends >= 200 && rows >= 50 && by_n[1..].iter().all(|k| *k >= 40), "{made} {ends} {rows} {by_n:?}");
 }
 
-/// A position of three legs added to (`KpfTAdd2`), handed on (`KpfTPass2`) and closed by both (`KpfTBoth2`): nothing
+/// A position of three legs added to (`KpfBiDeposit`), handed on (`KpfBiHandOver`) and closed by both (`KpfBiCloseBoth`): nothing
 /// else of it changes; the hand-over of a side never stated on writes an even time (anyone merges it after), of a
 /// side that stated an odd one (the parity kept: the review's L1).
 #[test]
@@ -1571,32 +1571,32 @@ fn legs_pass_add_both() {
     let w = world();
     let x = three(&w);
     let pos = w.at(&x, 1_100);
-    let (ab, added) = tb::bilateral_deposit(&w.lib, &pos, &w.script("KpfTAdd2"), SIDE_B, KAS, w.payer(&w.f, &[fund_at(xk(&w.f), 1_101, 6_200)])).expect("added");
+    let (ab, added) = tb::bilateral_deposit(&w.lib, &pos, &w.script("KpfBiDeposit"), SIDE_B, KAS, w.payer(&w.f, &[fund_at(xk(&w.f), 1_101, 6_200)])).expect("added");
     ok("added to three legs", &ab, &w.keys);
-    assert_eq!(Bilateral { b_margin: x.b_margin, at_will: x.at_will, ..added.clone() }, x);
-    let (pb, passed) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 1_102))).expect("handed on");
+    assert_eq!(Bilateral { b_margin: x.b_margin, cooldown: x.cooldown, ..added.clone() }, x);
+    let (pb, passed) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 1_102))).expect("handed on");
     ok("three legs handed on", &pb, &w.keys);
-    assert_eq!((passed.a_key, passed.a_time % 2, passed.legs.clone(), passed.count), (xk(&w.n), 0, x.legs.clone(), x.count));
+    assert_eq!((passed.a_key, passed.a_cooldown % 2, passed.legs.clone(), passed.count), (xk(&w.n), 0, x.legs.clone(), x.count));
     let held = pos.value as i64;
-    let bb = tb::bilateral_close_both(&w.lib, &pos, &w.script("KpfTBoth2"), held / 2, held - held / 2, w.payer(&w.f, &coin(&w.f, 1_103))).expect("closed");
+    let bb = tb::bilateral_close_both(&w.lib, &pos, &w.script("KpfBiCloseBoth"), held / 2, held - held / 2, w.payer(&w.f, &coin(&w.f, 1_103))).expect("closed");
     ok("three legs closed by both", &bb, &w.keys);
     // The parity a hand-over keeps: of A's time odd (a stater's), odd.
     for (t, landed, want) in [(7_001i64, 6_000u64, 7_001i64), (6_001, 6_000, 6_101), (6_000, 6_000, 6_100), (0, 6_051, 6_152)] {
-        let y = Bilateral { a_time: t, ..x.clone() };
+        let y = Bilateral { a_cooldown: t, ..x.clone() };
         let ly = w.live(&y, y.pot(), landed, 1_104);
-        let (b, next) = tb::bilateral_hand_over(&w.lib, &ly, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &[fund_at(xk(&w.n), 1_105, t.max(6_000) as u64)])).expect("handed on");
+        let (b, next) = tb::bilateral_hand_over(&w.lib, &ly, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &[fund_at(xk(&w.n), 1_105, t.max(6_000) as u64)])).expect("handed on");
         ok("a hand-over", &b, &w.keys);
-        assert_eq!(next.a_time, want, "A's time {t}, landed {landed}");
-        assert_eq!(next.a_time % 2, t % 2, "the parity kept");
-        let bad = Bilateral { a_time: want + 1, ..next.clone() };
+        assert_eq!(next.a_cooldown, want, "A's time {t}, landed {landed}");
+        assert_eq!(next.a_cooldown % 2, t % 2, "the parity kept");
+        let bad = Bilateral { a_cooldown: want + 1, ..next.clone() };
         refused_at("the parity not kept", &set_spk(&w, &b, 0, &bad.hash()), &w.keys, 1);
     }
 }
 
-/// The readers of a side's time once a stater writes it odd: `KpfTChange2` (the next statement, of the grid and no
+/// The readers of a side's time once a stater writes it odd: `KpfBiState` (the next statement, of the grid and no
 /// earlier than the time: the rule's time is on the grid at a period of 600 and a max delay of 100, so the next waits
-/// a grid more, 99 DAA after the odd time; the bound is a DAA later than the rule's, never earlier), `KpfTPass2` (the
-/// side handed on from its time: a DAA later), `KpfTGather2` and `KpfTNet2` (an odd time merged and netted by both,
+/// a grid more, 99 DAA after the odd time; the bound is a DAA later than the rule's, never earlier), `KpfBiHandOver` (the
+/// side handed on from its time: a DAA later), `KpfBiMerge` and `KpfBiNet` (an odd time merged and netted by both,
 /// or by the other side's key alone: review T32-2; never by the stater's alone). Each at its edge at the engine.
 #[test]
 fn legs_parity_readers() {
@@ -1606,10 +1606,10 @@ fn legs_parity_readers() {
     let p = [P10 * 11 / 10];
     let (st, tk) = x.take(SIDE_A, KAS, &p, T0, x.pot()).expect("a withdrawal");
     let s = w.stated(&pos, &st, &tk.said());
-    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 1_201))).expect("applied"), &w.keys);
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 1_201))).expect("applied"), &w.keys);
     let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, KAS, &tk.rows).expect("taken");
     let rule = T0 + 2 * (LATE + 2 * 600);
-    assert_eq!(after.a_time, rule + 1, "the rule's time and one DAA: odd");
+    assert_eq!(after.a_cooldown, rule + 1, "the rule's time and one DAA: odd");
     assert_eq!(rule % 100, 0, "the rule's time is on the grid here: the next statement waits a grid more");
     let next = nth(&sg, 0, after.clone(), 7_000);
     let held = next.value as i64;
@@ -1620,7 +1620,7 @@ fn legs_parity_readers() {
     }
     // A hand-over of A from its time: a DAA later than the rule's.
     for (coin_at, taken) in [(rule as u64, false), (rule as u64 + 1, true)] {
-        let b = tb::bilateral_hand_over(&w.lib, &next, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &[fund_at(xk(&w.n), 1_202, rule as u64 + 1)])).expect("built").0;
+        let b = tb::bilateral_hand_over(&w.lib, &next, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &[fund_at(xk(&w.n), 1_202, rule as u64 + 1)])).expect("built").0;
         assert_eq!(accepted(&with_daa(&b, 2, coin_at), &w.keys), taken, "a hand-over with a coin of {coin_at}");
     }
     // Merged and netted by both alone.
@@ -1629,7 +1629,7 @@ fn legs_parity_readers() {
     assert!(Bilateral::merge(&shown(&next), &shown(&ly), rule + 1, false).is_err(), "by nobody: A stated");
     let (b, one) = w.merge(&next, &ly, true, 1_204, rule as u64 + 1).expect("by both");
     ok("merged by both", &b, &w.keys);
-    assert_eq!(one.a_time, rule + 1, "the stater's time kept odd");
+    assert_eq!(one.a_cooldown, rule + 1, "the stater's time kept odd");
     let lone = w.live(&one, one.pot(), 7_100, 1_205);
     assert!(one.net(lone.value as i64, 0, 1, one.net_entry(0, 1).unwrap(), 7_100, 7_500, false).is_err(), "by nobody");
     let (b, _) = w.net(&lone, 0, 1, one.net_entry(0, 1).unwrap(), true, 1_206, 7_500).expect("by both");
@@ -1657,12 +1657,12 @@ fn legs_story_take_then_sell() {
     let p = [P10 * 11 / 10];
     let (st, tk) = x1.take(SIDE_A, 5 * KAS, &p, T0, x1.pot()).expect("A takes a gain");
     let s = w.stated(&pos, &st, &tk.said());
-    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 1_301))).expect("applied"), &w.keys);
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 1_301))).expect("applied"), &w.keys);
     let after = x1.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 5 * KAS, &tk.rows).expect("taken");
     let l1 = nth(&sg, 0, after.clone(), 7_000);
     let sell = w.matched(&w.m1, &w.b, &w.a, 6, P10 * 11 / 10, 20 * KAS, 20 * KAS, false);
     let l2 = w.live(&sell, sell.pot(), 7_000, 1_302);
-    let late = (after.a_time + 1) as u64;
+    let late = (after.a_cooldown + 1) as u64;
     assert!(Bilateral::merge(&shown(&l1), &shown(&l2), late as i64, false).is_err());
     let none = merge_as(&w, &l1, &l2, &would_merge(&l1, &l2), l1.value + l2.value, 3, false, 1_303, late);
     refused_at("merged by nobody: A stated once", &none, &w.keys, 2);
@@ -1694,11 +1694,11 @@ fn merge_lie() {
     let max = x1.take_max(SIDE_B, &p);
     let (st, tk) = raw_take(&x1, SIDE_B, max, &p, 0, T0, x1.pot());
     let s = w.stated(&l1, &st, &tk.said());
-    let sg = ok("the lie applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 1_402))).expect("applied"), &w.keys);
+    let sg = ok("the lie applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 1_402))).expect("applied"), &w.keys);
     let after = x1.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0).took(SIDE_B, max, &tk.rows).expect("taken");
     let la = nth(&sg, 0, after.clone(), 7_000);
-    assert_eq!(after.b_time % 2, 1);
-    let t = (after.b_time + 1) as u64;
+    assert_eq!(after.b_cooldown % 2, 1);
+    let t = (after.b_cooldown + 1) as u64;
     refused_at("the lied position merged by nobody", &merge_as(&w, &la, &l2, &would_merge(&la, &l2), la.value + l2.value, 3, false, 1_403, t), &w.keys, 2);
     // Merged first, then the lie: it takes both former margins of A.
     let (b, one) = w.merge(&l1, &l2, false, 1_404, 6_300).expect("gathered");
@@ -1710,7 +1710,7 @@ fn merge_lie() {
     let max = one.take_max(SIDE_B, &pp);
     let (st, tk) = raw_take(&one, SIDE_B, max, &pp, 0, T0, one.pot());
     let s = w.stated(&g, &st, &tk.said());
-    let sg = ok("the lie on the merged position applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 1_405))).expect("applied"), &w.keys);
+    let sg = ok("the lie on the merged position applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 1_405))).expect("applied"), &w.keys);
     let after2 = one.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0).took(SIDE_B, max, &tk.rows).expect("taken");
     let to_b: u64 = sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&x1.b_key)).map(|o| o.value).sum();
     assert_eq!(to_b as i64, max + st.bond, "the amount and the bond to B");
@@ -1725,26 +1725,26 @@ fn merge_after_pass() {
     let w = world();
     let x1 = w.ab(10, P10, false);
     let l1 = w.at(&x1, 1_500);
-    let (b, passed) = tb::bilateral_hand_over(&w.lib, &l1, &w.script("KpfTPass2"), SIDE_B, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 1_501))).expect("B to N");
+    let (b, passed) = tb::bilateral_hand_over(&w.lib, &l1, &w.script("KpfBiHandOver"), SIDE_B, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 1_501))).expect("B to N");
     let sg = ok("B to N", &b, &w.keys);
-    assert_eq!(passed.b_time, 6_100, "a hand-over's time: even");
+    assert_eq!(passed.b_cooldown, 6_100, "a hand-over's time: even");
     let lp = nth(&sg, 0, passed.clone(), 6_100);
     let y = w.matched(&w.m1, &w.a, &w.n, 4, P10, 20 * KAS, 20 * KAS, false);
     let ly = w.at(&y, 1_502);
     let (gb, one) = w.merge(&lp, &ly, false, 1_503, 6_300).expect("by nobody");
     ok("a handed-on position merged by nobody", &gb, &w.keys);
-    assert_eq!((one.a_key, one.b_key, one.b_time), (x1.a_key, xk(&w.n), 6_100));
+    assert_eq!((one.a_key, one.b_key, one.b_cooldown), (x1.a_key, xk(&w.n), 6_100));
 }
 
 // ============================================================================ the mark at the order and the match
 
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, way, left: units * t.scale, limit, margin, tip: KAS / 10, ask: 0, keep: 0, least: 0, end: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
 }
 
-/// 3.1 with the review's L8: an order's ways 1, 2, 11 and 12 placed; 0, 3, 4, 5, 10 and 13 refused by `KpfTPlace2` (its
+/// 3.1 with the review's L8: an order's ways 1, 2, 11 and 12 placed; 0, 3, 4, 5, 10 and 13 refused by `KpfOrderPlace` (its
 /// output written with that way); orders of ways 11 and 12 taken off by their owners and ended after their ends by
-/// `KpfTOff2`, which hashes the way it is shown.
+/// `KpfOrderCancel`, which hashes the way it is shown.
 #[test]
 fn legs_order_way() {
     let w = world();
@@ -1752,7 +1752,7 @@ fn legs_order_way() {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(1_600), daa: 6_000 };
     for (k, way) in [LONG, SHORT, WAY_LONG_MARKED, WAY_SHORT_MARKED].into_iter().enumerate() {
         let o = order(&t, xk(&w.a), way, 10, P10, 20 * KAS);
-        let b = tb::bilateral_place(&w.lib, &anchor, &w.script("KpfTPlace2"), &o, w.payer(&w.a, &coin(&w.a, 1_601 + k as u32))).expect("placed");
+        let b = tb::bilateral_place(&w.lib, &anchor, &w.script("KpfOrderPlace"), &o, w.payer(&w.a, &coin(&w.a, 1_601 + k as u32))).expect("placed");
         let sg = ok(&format!("an order of way {way}"), &b, &w.keys);
         if k == 2 {
             let (failed, d) = deepest(&sg, 1);
@@ -1760,15 +1760,15 @@ fn legs_order_way() {
         }
         if way > 10 {
             let lo = OLive { s: o, value: o.value() as u64, id: Some(w.oid), op: op(1_610 + k as u32), daa: 6_000 };
-            ok("a marked order taken off", &tb::bilateral_cancel(&w.lib, &lo, &w.script("KpfTOff2"), w.payer(&w.a, &coin(&w.a, 1_620 + k as u32))).expect("off"), &w.keys);
-            let ended = BilateralOrder { end: 6_500, ..o };
+            ok("a marked order taken off", &tb::bilateral_cancel(&w.lib, &lo, &w.script("KpfOrderCancel"), w.payer(&w.a, &coin(&w.a, 1_620 + k as u32))).expect("off"), &w.keys);
+            let ended = BilateralOrder { expiry: 6_500, ..o };
             let le = OLive { s: ended, value: ended.value() as u64, id: Some(w.oid), op: op(1_630 + k as u32), daa: 6_000 };
-            let (eb, _, _) = tb::bilateral_refund(&w.lib, &le, &w.script("KpfTOff2"), w.payer(&w.c, &[fund_at(xk(&w.c), 1_640 + k as u32, 6_500)])).expect("ended");
+            let (eb, _, _) = tb::bilateral_refund(&w.lib, &le, &w.script("KpfOrderCancel"), w.payer(&w.c, &[fund_at(xk(&w.c), 1_640 + k as u32, 6_500)])).expect("ended");
             ok("a marked order ended", &eb, &w.keys);
         }
         if way == WAY_LONG_MARKED {
             for bad in [0i64, 3, 4, 5, 10, 13] {
-                let ob = BilateralOrder { way: bad, ..o };
+                let ob = BilateralOrder { direction: bad, ..o };
                 let c = with_arg(&set_spk(&w, &b, 0, &ob.hash()), 1, 5, iv(bad));
                 refused_at(&format!("an order of way {bad}"), &c, &w.keys, 1);
                 assert!(ob.check().is_err());
@@ -1777,7 +1777,7 @@ fn legs_order_way() {
     }
 }
 
-/// `KpfTMatch2` with the marks: the four pairs of an order's mark; the position marked only where both are (its count
+/// `KpfOrderMatch` with the marks: the four pairs of an order's mark; the position marked only where both are (its count
 /// 1 or 1,001), each rest keeping its own way to the byte; a `g` that opens neither state refused; a dispute period of
 /// 599 refused and 600 taken; 25 arguments.
 #[test]
@@ -1789,7 +1789,7 @@ fn legs_match_mark() {
         let so = order(&t, xk(&w.b), BilateralOrder::way_of(SHORT, sm), 10, P10, 20 * KAS);
         let l = OLive { s: lo, value: lo.value() as u64, id: Some(w.oid), op: op(1_700 + 2 * k as u32), daa: 6_000 };
         let s = OLive { s: so, value: so.value() as u64, id: Some(w.oid), op: op(1_701 + 2 * k as u32), daa: 6_000 };
-        let (b, m) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfTMatch2"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 1_710 + k as u32))).expect("matched");
+        let (b, m) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 1_710 + k as u32))).expect("matched");
         let sg = ok("a match", &b, &w.keys);
         let (failed, d) = deepest(&sg, 2);
         assert!(!failed && d < 244);
@@ -1798,7 +1798,7 @@ fn legs_match_mark() {
         }
         assert_eq!(m.position.count, if lm && sm { 1 + MARK } else { 1 }, "marked only where both are");
         let (BilateralRest::Order(lr, _), BilateralRest::Order(sr, _)) = (m.long, m.short) else { panic!("rests") };
-        assert_eq!((lr.way, sr.way), (lo.way, so.way), "each rest keeps its way");
+        assert_eq!((lr.direction, sr.direction), (lo.direction, so.direction), "each rest keeps its way");
         for g in 0..4i64 {
             if g != marks_of(&lo, &so) {
                 refused_at(&format!("g {g} for the marks {lm} {sm}"), &with_arg(&b, 2, 24, iv(g)), &w.keys, 2);
@@ -1808,7 +1808,7 @@ fn legs_match_mark() {
     }
     // The dispute period.
     for (period, taken) in [(599, false), (600, true)] {
-        let t2 = BilateralTerms { dispute_daa: period, ..t };
+        let t2 = BilateralTerms { dispute_period: period, ..t };
         let lo = order(&t2, xk(&w.a), LONG, 10, P10, 20 * KAS);
         let so = order(&t2, xk(&w.b), SHORT, 10, P10, 20 * KAS);
         let l = OLive { s: lo, value: lo.value() as u64, id: Some(w.oid), op: op(1_720), daa: 6_000 };
@@ -1816,11 +1816,11 @@ fn legs_match_mark() {
         let model = bilateral_match(&t2, &lo, l.value as i64, &so, s.value as i64, 4 * SC, P10);
         assert_eq!(model.is_ok(), taken, "the model, a period of {period}");
         let m = model.unwrap_or_else(|_| {
-            let t6 = BilateralTerms { dispute_daa: 600, ..t2 };
+            let t6 = BilateralTerms { dispute_period: 600, ..t2 };
             let lo6 = BilateralOrder { tpl: t6.hash(), ..lo };
             let so6 = BilateralOrder { tpl: t6.hash(), ..so };
             let mut m = bilateral_match(&t6, &lo6, l.value as i64, &so6, s.value as i64, 4 * SC, P10).expect("at 600");
-            m.position.dispute_daa = period;
+            m.position.dispute_period = period;
             if let BilateralRest::Order(o, _) = &mut m.long {
                 o.tpl = t2.hash();
             }
@@ -1829,23 +1829,23 @@ fn legs_match_mark() {
             }
             m
         });
-        let b = tb::bilateral_match_as(&w.lib, &t2.bytes(), &l, &s, &w.script("KpfTMatch2"), 4 * SC, P10, &m, w.payer(&w.f, &coin(&w.f, 1_722))).expect("built");
+        let b = tb::bilateral_match_as(&w.lib, &t2.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, &m, w.payer(&w.f, &coin(&w.f, 1_722))).expect("built");
         assert_eq!(accepted(&b, &w.keys), taken, "a period of {period}");
     }
-    let base = kpf_protocol::bilateral_artifacts::base("KpfTMatch2").expect("pinned");
+    let base = kpf_protocol::bilateral_artifacts::base("KpfOrderMatch").expect("pinned");
     assert_eq!(base.contracts.values().next().expect("one").entries["match"].params.len(), 25, "25 arguments");
 }
 
 // ============================================================================ the library of 87, and one attestation in two libraries
 
 /// The library of the step (the review's L4): the default build's 75 and the twelve, 87, pass `bilateral_lib_check`; a
-/// genesis of one copy each at 8 KAS is a transaction a block takes and at 7 KAS is not (its storage mass); `KpfTCopy`
+/// genesis of one copy each at 8 KAS is a transaction a block takes and at 7 KAS is not (its storage mass); `KpfLibCopy`
 /// copies the two new scripts; every entry's count of arguments and every size pinned.
 #[test]
 fn two3_library() {
     let w = world();
     assert_eq!(bilateral_lib_names().len(), 87);
-    assert_eq!(&BILATERAL[10..], ["KpfTGather2", "KpfTNet2"]);
+    assert_eq!(&BILATERAL[10..], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 87"), w.lib);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
     let (g8, _) = bilateral_lib_genesis(1, 8 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 8 KAS a copy");
@@ -1858,22 +1858,22 @@ fn two3_library() {
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 7 KAS a copy the genesis of 87 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(sizes, [854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843], "the compiled sizes");
-    let args = [("KpfTPlace2", "place", 15), ("KpfTMatch2", "match", 25), ("KpfTChange2", "state", 12), ("KpfTStepEnd2", "answer", 19), ("KpfTStepLiq2", "answer", 20), ("KpfTPass2", "pass", 10), ("KpfTGather2", "gather", 12), ("KpfTNet2", "net", 12)];
+    let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
         assert_eq!(c.entries.len(), 2, "{n}: two entries");
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
-        assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfTCopy asks");
+        assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
     }
-    let mut copy = w.script("KpfTCopy");
-    for (i, n) in ["KpfTGather2", "KpfTNet2"].iter().enumerate() {
+    let mut copy = w.script("KpfLibCopy");
+    for (i, n) in ["KpfBiMerge", "KpfBiNet"].iter().enumerate() {
         let b = bilateral_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w.f, 1_810 + i as u32))).expect("copies");
         let sg = ok(&format!("copies of {n}"), &b, &w.keys);
         let made = bilateral_lib_scripts(&sg.tx, 6_200);
         assert_eq!(made.iter().filter(|s| s.s == *n).count(), 3, "{n}: the copy and two more");
-        copy = made.into_iter().find(|s| s.s == "KpfTCopy").expect("the copy of KpfTCopy");
+        copy = made.into_iter().find(|s| s.s == "KpfLibCopy").expect("the copy of KpfLibCopy");
     }
 }
 
@@ -1895,8 +1895,8 @@ fn one_attestation_two_libraries() {
     let att = Attestation::collect(&w.table.s, &w.cid.as_bytes(), &market, T0, &signed).expect("a quorum");
     let mut notes = vec![];
     for (k, (lib, scripts)) in [(w.lib, w.scripts.clone()), (lib2, scripts2.clone())].into_iter().enumerate() {
-        let note_script = scripts.iter().find(|s| s.s == "KpfTNote").cloned().expect("KpfTNote");
-        let (b, note) = thb::note_write(&lib, &note_script, (&w.table, &att), xk(&w.f), w.payer(&w.f, &[fund_at(xk(&w.f), 1_901 + k as u32, 6_000)])).expect("a note");
+        let note_script = scripts.iter().find(|s| s.s == "KpfPriceWrite").cloned().expect("KpfPriceWrite");
+        let (b, note) = thb::price_write(&lib, &note_script, (&w.table, &att), xk(&w.f), w.payer(&w.f, &[fund_at(xk(&w.f), 1_901 + k as u32, 6_000)])).expect("a note");
         let sg = ok(&format!("the note in library {k}"), &b, &w.keys);
         println!("the note written into library {k} by one attestation: {} bytes", sg.mass.size);
         notes.push((sg, note));
@@ -1913,14 +1913,14 @@ fn one_attestation_two_libraries() {
     let x = w.ab(10, P10, false);
     let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(1_910), daa: 6_000 };
     let (st, tk) = x.take(SIDE_A, KAS, &[c], T0, x.pot()).expect("a withdrawal");
-    let sb = tb::bilateral_state(&lib2, &pos, &s2("KpfTChange2"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 1_911))).expect("stated");
+    let sb = tb::bilateral_state(&lib2, &pos, &s2("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 1_911))).expect("stated");
     let ss = ok("stated in the second library", &sb, &w.keys);
     let s = nth(&ss, 0, st, LANDED);
-    let (pb, q) = tb::bilateral_point(&lib2, &s, &s2("KpfTPoint"), xk(&w.w), 2, w.payer(&w.w, &coin(&w.w, 1_912))).expect("disputed");
+    let (pb, q) = tb::bilateral_point(&lib2, &s, &s2("KpfStmtDisputePoint"), xk(&w.w), 2, w.payer(&w.w, &coin(&w.w, 1_912))).expect("disputed");
     let ps = ok("disputed in the second library", &pb, &w.keys);
     let q = nth(&ps, 0, q, DISPUTED);
     let on = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
-    let (ab, right) = tb::bilateral_answer_price(&lib2, &q, &on, &tk, &s2("KpfTStepPrice2"), (&s2("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 1_913)), None).expect("a price answered");
+    let (ab, right) = tb::bilateral_answer_price(&lib2, &q, &on, &tk, &s2("KpfBiAnswerPrice"), (&s2("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 1_913)), None).expect("a price answered");
     assert!(right);
     ok("the price answered right by the second library's note of the same attestation", &ab, &w.keys);
 }
@@ -1944,15 +1944,15 @@ fn two3_forms_apart() {
     let (st, _) = x1.take(SIDE_A, KAS, &[P10 * 11 / 10], T0, x1.pot()).expect("a withdrawal");
     let pt = Pointed { st, disputer: xk(&w.w), point: 0 };
     for (what, h) in [("an order", o.hash()), ("a bilateral anchor", anchor_bilateral_hash()), ("a statement", st.hash()), ("a disputed point", pt.hash())] {
-        refused_at(&format!("KpfTGather2's first position shown {what}"), &swap_in(&w, &gb, 0, &h), &w.keys, 2);
-        refused_at(&format!("KpfTGather2's second position shown {what}"), &swap_in(&w, &gb, 1, &h), &w.keys, 2);
-        refused_at(&format!("KpfTNet2's position shown {what}"), &swap_in(&w, &nb, 0, &h), &w.keys, 1);
+        refused_at(&format!("KpfBiMerge's first position shown {what}"), &swap_in(&w, &gb, 0, &h), &w.keys, 2);
+        refused_at(&format!("KpfBiMerge's second position shown {what}"), &swap_in(&w, &gb, 1, &h), &w.keys, 2);
+        refused_at(&format!("KpfBiNet's position shown {what}"), &swap_in(&w, &nb, 0, &h), &w.keys, 1);
     }
-    for (name, entry) in [("KpfTGather2", "gather"), ("KpfTNet2", "net")] {
+    for (name, entry) in [("KpfBiMerge", "merge"), ("KpfBiNet", "net")] {
         let c = kpf_protocol::bilateral_artifacts::base(name).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         let typed: Vec<&str> = c.entries[entry].params.iter().filter(|p| matches!(p.ty, silverscript_abi::TypeArtifact::FixedBytes { len: 183 })).map(|p| p.name.as_str()).collect();
-        assert_eq!(typed, if name == "KpfTGather2" { vec!["moving1", "moving2"] } else { vec!["moving"] }, "{name}: its moving parts typed 183");
+        assert_eq!(typed, if name == "KpfBiMerge" { vec!["moving1", "moving2"] } else { vec!["moving"] }, "{name}: its moving parts typed 183");
     }
 }
 
@@ -1974,60 +1974,60 @@ fn legs_sizes_and_stack() {
         let x = merged(&parts);
         let pos = w.at(&x, 2_100 + n as u32);
         let p = vec![P10 * 102 / 100; n];
-        let (tb_, st, tk) = tb::bilateral_withdraw(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, KAS, &p, T0, w.payer(&w.a, &coin(&w.a, 2_110))).expect("a withdrawal");
+        let (tb_, st, tk) = tb::bilateral_withdraw(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, KAS, &p, T0, w.payer(&w.a, &coin(&w.a, 2_110))).expect("a withdrawal");
         let sg = ok("a withdrawal stated", &tb_, &w.keys);
-        note("KpfTChange2", &sg, 1);
+        note("KpfBiState", &sg, 1);
         println!("{n} legs: a withdrawal stated {} bytes (storage mass {})", sg.mass.size, sg.mass.storage);
         let s = w.stated(&pos, &st, &tk.said());
-        let a = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 2_111))).expect("applied"), &w.keys);
+        let a = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 2_111))).expect("applied"), &w.keys);
         println!("{n} legs: a withdrawal applied {} bytes (storage mass {})", a.mass.size, a.mass.storage);
         let q = w.pointed(&s, 0, 2_112);
         let on = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
-        let (eb, _) = tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 2_113)), None).expect("an end");
+        let (eb, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 2_113)), None).expect("an end");
         let sg = ok("a withdrawal's end", &eb, &w.keys);
-        note("KpfTStepEnd2", &sg, 1);
+        note("KpfBiAnswerWithdraw", &sg, 1);
         println!("{n} legs: a withdrawal's end answered {} bytes (storage mass {})", sg.mass.size, sg.mass.storage);
-        let (lb, st, tk, _) = tb::bilateral_close(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, &p, T0, w.payer(&w.a, &coin(&w.a, 2_114))).expect("a close");
+        let (lb, st, tk, _) = tb::bilateral_close(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, &p, T0, w.payer(&w.a, &coin(&w.a, 2_114))).expect("a close");
         let sg = ok("a close stated", &lb, &w.keys);
-        note("KpfTChange2", &sg, 1);
+        note("KpfBiState", &sg, 1);
         let close_size = sg.mass.size;
         let s = w.stated(&pos, &st, &tk.said());
         let q = w.pointed(&s, 0, 2_115);
         let on = x.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
-        let (eb, _) = tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 2_116)), None).expect("an end");
+        let (eb, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerClose"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 2_116)), None).expect("an end");
         let sg = ok("a close's end", &eb, &w.keys);
-        note("KpfTStepLiq2", &sg, 1);
+        note("KpfBiAnswerClose", &sg, 1);
         println!("{n} legs: a close stated {close_size} bytes; its end answered {} bytes (storage mass {})", sg.mass.size, sg.mass.storage);
         let low = vec![P10 * 75 / 100; n];
-        if let Ok((sb, st, tk, _)) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, &low, T0, w.payer(&w.b, &coin(&w.b, 2_117))) {
+        if let Ok((sb, st, tk, _)) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, &low, T0, w.payer(&w.b, &coin(&w.b, 2_117))) {
             let sg = ok("a step stated", &sb, &w.keys);
-            note("KpfTChange2", &sg, 1);
+            note("KpfBiState", &sg, 1);
             let s = w.stated(&pos, &st, &tk.said());
             let q = w.pointed(&s, 0, 2_118);
             let on = x.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0);
-            let (eb, _) = tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 2_119)), None).expect("an end");
+            let (eb, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerClose"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 2_119)), None).expect("an end");
             let sg2 = ok("a step's end", &eb, &w.keys);
-            note("KpfTStepLiq2", &sg2, 1);
+            note("KpfBiAnswerClose", &sg2, 1);
             println!("{n} legs: a step stated {} bytes; its end answered {} bytes", sg.mass.size, sg2.mass.size);
         }
-        let (pb, _) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 2_120))).expect("a hand-over");
+        let (pb, _) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 2_120))).expect("a hand-over");
         let sg = ok("a hand-over", &pb, &w.keys);
-        note("KpfTPass2", &sg, 1);
+        note("KpfBiHandOver", &sg, 1);
         if n >= 2 {
             let (nb, _) = w.net(&pos, 0, 1, x.net_entry(0, 1).unwrap(), false, 2_121, 7_000).expect("a net");
             let sg = ok("a net", &nb, &w.keys);
-            note("KpfTNet2", &sg, 1);
+            note("KpfBiNet", &sg, 1);
             println!("{n} legs: a net {} bytes (storage mass {})", sg.mass.size, sg.mass.storage);
         }
         if n < 6 {
             let y = w.ab(2, P10, false);
             let (gb, _) = w.merge(&pos, &w.at(&y, 2_122), false, 2_123, 7_000).expect("a merge");
             let sg = ok("a merge", &gb, &w.keys);
-            note("KpfTGather2", &sg, 2);
+            note("KpfBiMerge", &sg, 2);
             println!("{n} legs and one: a merge {} bytes (storage mass {})", sg.mass.size, sg.mass.storage);
             let (gb, _) = w.merge(&w.at(&y, 2_124), &pos, false, 2_125, 7_000).expect("a merge");
             let sg = ok("a merge", &gb, &w.keys);
-            note("KpfTGather2", &sg, 2);
+            note("KpfBiMerge", &sg, 2);
             println!("one and {n} legs: a merge {} bytes (storage mass {})", sg.mass.size, sg.mass.storage);
         }
     }

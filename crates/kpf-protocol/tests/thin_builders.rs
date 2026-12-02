@@ -112,7 +112,7 @@ fn read_back(what: &str, sg: &OSigned) {
 fn tight(what: &str, b: &OBuilt, keys: &KeySet) {
     // Not an operation of the family (a genesis, an opening), or the one whose outputs are the two parties' to choose
     // (`KpfTBoth`: their signatures cover every output, and this check signs again with both keys).
-    if !b.plans.iter().any(|p| p.name().starts_with("KpfSlot")) || b.plans.iter().any(|p| p.name().starts_with("KpfTBoth")) {
+    if !b.plans.iter().any(|p| p.name().starts_with("KpfObject")) || b.plans.iter().any(|p| p.name().starts_with("KpfTBoth")) {
         return;
     }
     // An opening, likewise: both parties sign every output; the script asks the position's two margins (the test of the

@@ -32,18 +32,18 @@ fn world(h: &mut H) -> W {
     let (bd, _) = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "2"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
-    let reserve0 = h.obj(&d, "shard", 33_100);
+    let (d, out) = h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
+    let reserve0 = h.obj(&d, "reserve", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
-    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
-    let position0 = h.obj(&d, "covered account", 33_110);
+    let (d, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
+    let position0 = h.obj(&d, "reserve-backed position", 33_110);
     let fund = h.p("funding-entry.json");
     std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_ffffu64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
     let outd = h.p("out-entry");
-    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
+    h.ok(&["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--script", &script(h, "KpfBackedOpenLeg"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &outd]);
     let d = format!("{outd}/dry-run");
-    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
-    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfTChangeSettle"), "--daa", "33300"]);
+    let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "reserve", 33_160));
+    let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfStmtApply"), "--daa", "33300"]);
     W { market, lib_dir, me, watch, reserve1, position_dir: d }
 }
 
@@ -66,8 +66,8 @@ fn round(h: &mut H, w: &W, files: &[&str], what: &str, now: &str, extra: &[&str]
 /// A leaving stated at the entry price (the leg 1, at 10, time 40,100, landed 40,110), applied by the loop at 40,800 (step
 /// 1: after a dispute period of 600): the note file (landed 40,810) and the folder of the reserve's file, re-stamped.
 fn leaving_applied(h: &mut H, w: &W) -> (String, String) {
-    let change = h.obj(&w.lib_dir, "script-KpfTChange", 33_050);
-    let position1 = h.obj(&w.position_dir, "covered account", 40_000);
+    let change = h.obj(&w.lib_dir, "script-KpfStmtState", 33_050);
+    let position1 = h.obj(&w.position_dir, "reserve-backed position", 40_000);
     let (ld, _) = h.build(&w.me, &["leg", "close", "--position", &position1, "--leg", "1", "--prices", "10", "--t0", "40100", "--script", &change]);
     let leaving = h.obj(&ld, "statement", 40_110);
     // Before its dispute period is over the loop does nothing; with `--jobs notes` alone it does not apply it either.
@@ -84,8 +84,8 @@ fn leaving_applied(h: &mut H, w: &W) -> (String, String) {
     assert!(user_has < 5 * KAS, "the user has the bond less the 5 KAS the note holds for it: {user_has}");
     let note_value = 5 * KAS + 20_000_000;
     assert!(outputs(&read(&tx_file(&d))).iter().any(|o| o["value"].as_u64() == Some(note_value)), "the note holds 5.2 KAS");
-    let note = h.obj(&d, "note that legs left", 40_810);
-    let reserve = h.obj(&std::path::Path::new(&w.reserve1).parent().unwrap().display().to_string(), "shard", 40_810);
+    let note = h.obj(&d, "ledger note that legs left", 40_810);
+    let reserve = h.obj(&std::path::Path::new(&w.reserve1).parent().unwrap().display().to_string(), "reserve", 40_810);
     (note, reserve)
 }
 
@@ -104,7 +104,7 @@ fn t27_l6_the_loop_applies_a_leaving_and_its_note_pays_the_user_the_5_kas() {
     assert!(!out.contains("KEPT"), "a loop that was not asked for notes applies none: {out}");
     // The note applied: the user has the 5 KAS the note held for it (and what the reserve pays, which is nothing at the
     // entry price).
-    let left = h.obj(&w.lib_dir, "script-KpfTLeft", 33_050);
+    let left = h.obj(&w.lib_dir, "script-KpfResApplyLeft", 33_050);
     let (d, _) = h.build(&w.watch, &["reserve", "apply-note", "--reserve", &reserve, "--ledger-note", &note, "--script", &left]);
     assert!(paid(&d, &w.me) >= 5 * KAS, "the note's key is paid the 5 KAS the note held for it: {}", paid(&d, &w.me));
 }

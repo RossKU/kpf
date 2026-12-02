@@ -1,4 +1,4 @@
-//! The oracle fees of the thin family (`KpfTSweep`, `KpfTPay`, `KpfFeePool`): every operation leaves a fixed amount in the
+//! The oracle fees of the thin family (`KpfFeeSweep`, `KpfFeePay`, `KpfFeePool`): every operation leaves a fixed amount in the
 //! copy of the script it used, anyone moves what merged there to the library's fee pool, and anyone pays the fee pool to
 //! the members of the committee it is for, by weight. Every transaction is built, signed and run through `verify::verify`.
 
@@ -165,14 +165,14 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
     let w = world();
     let funds = vec![fund(xk(&w.f), 30)];
     // 250 operations left 0.5 KAS in a copy of KpfTAdd.
-    let copy = used(&w.script("KpfTAddC"), 250);
-    let (b, moved, to_fee_pool) = sweep(&w.lib, &w.fee_pool, &w.script("KpfTSweep"), &copy, w.payer(&funds)).unwrap();
+    let copy = used(&w.script("KpfBackedDeposit"), 250);
+    let (b, moved, to_fee_pool) = sweep(&w.lib, &w.fee_pool, &w.script("KpfFeeSweep"), &copy, w.payer(&funds)).unwrap();
     assert_eq!((moved, to_fee_pool), (50_000_000, 47_500_000));
     assert_eq!(swept(copy.value as i64, FLOOR), Some((moved, to_fee_pool)));
     let s = signed("sweep", &b, &w.keys);
     assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key), (w.fee_pool.value + to_fee_pool as u64, &fee_pool_spk(&w.fee_pool.s)));
-    assert_eq!(s.tx.outputs[1].value, w.script("KpfTSweep").value, "the script that collects leaves no oracle fees in its own copy");
-    assert_eq!((s.tx.outputs[2].value, &s.tx.outputs[2].script_public_key), (FLOOR as u64, &script_spk("KpfTAddC").unwrap()));
+    assert_eq!(s.tx.outputs[1].value, w.script("KpfFeeSweep").value, "the script that collects leaves no oracle fees in its own copy");
+    assert_eq!((s.tx.outputs[2].value, &s.tx.outputs[2].script_public_key), (FLOOR as u64, &script_spk("KpfBackedDeposit").unwrap()));
     for o in &s.tx.outputs[..3] {
         assert_eq!(o.covenant.map(|c| c.covenant_id.as_bytes()), Some(w.lib));
     }
@@ -183,12 +183,12 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
     // A transaction of the library, read as one: nothing of a registry in it.
     let amounts: Vec<Option<u64>> = s.entries.iter().map(|e| Some(e.amount)).collect();
     let r = kpf_protocol::thin_read::read_tx(&w.lib, &s.tx, &amounts, &kpf_protocol::thin_read::Nothing).expect("read");
-    assert_eq!((r.script, r.entry, r.spent.len(), r.made.len(), r.unread.len()), ("KpfTSweep", "sweep", 0, 0, 0));
+    assert_eq!((r.script, r.entry, r.spent.len(), r.made.len(), r.unread.len()), ("KpfFeeSweep", "sweep", 0, 0, 0));
 
     // The fee pool as it now stands takes the next copy.
     let fee_pool = nth(&s, 0, w.fee_pool.s, 6_010);
-    let sweeper = nth(&s, 1, "KpfTSweep", 6_010);
-    let copy2 = used(&w.script("KpfTPass"), 100);
+    let sweeper = nth(&s, 1, "KpfFeeSweep", 6_010);
+    let copy2 = used(&w.script("KpfBackedHandOver"), 100);
     let (b2, moved2, to2) = sweep(&w.lib, &fee_pool, &sweeper, &copy2, w.payer(&funds)).unwrap();
     assert_eq!((moved2, to2), (SWEEP_MIN, SWEEP_MIN - SWEEP_MIN / ORACLE_FEE_CUT));
     let s2 = signed("sweep of the least", &b2, &w.keys);
@@ -196,7 +196,7 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
 
     // Less than the least above the floor: the builder refuses, and so does the script (the copy's value and the
     // fee pool's part set a sompi's oracle fees lower by hand).
-    let short = used(&w.script("KpfTPass"), 99);
+    let short = used(&w.script("KpfBackedHandOver"), 99);
     assert!(sweep(&w.lib, &fee_pool, &sweeper, &short, w.payer(&funds)).unwrap_err().to_string().contains("nothing to sweep yet"));
     // A copy goes on at exactly its floor: a sweep that leaves it more (to sweep the rest in another block, for
     // the sender's part again) is refused (review T1b, F24).
@@ -214,7 +214,7 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
     t.tx.outputs[0].value += KAS1 as u64 / 2;
     assert!(!accepted(&t, &w.keys), "a copy keeps its floor");
     // The copies of the two scripts that collect are not swept: they take no oracle fees and have no way out.
-    assert!(sweep(&w.lib, &fee_pool, &sweeper, &used(&w.script("KpfTPay"), 500), w.payer(&funds)).unwrap_err().to_string().contains("takes no oracle fees"));
+    assert!(sweep(&w.lib, &fee_pool, &sweeper, &used(&w.script("KpfFeePay"), 500), w.payer(&funds)).unwrap_err().to_string().contains("takes no oracle fees"));
     // A copy of another library, a fee pool of another library.
     let mut other = copy2.clone();
     other.id = Some(Hash::from_bytes([0x77; 32]));
@@ -228,8 +228,8 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
 fn a_copy_lets_go_only_beside_the_sweep_that_names_it() {
     let w = world();
     let funds = vec![fund(xk(&w.f), 30)];
-    let copy = used(&w.script("KpfTAddC"), 250);
-    let (b, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfTSweep"), &copy, w.payer(&funds)).unwrap();
+    let copy = used(&w.script("KpfBackedDeposit"), 250);
+    let (b, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfFeeSweep"), &copy, w.payer(&funds)).unwrap();
     assert!(accepted(&b, &w.keys));
     // The copy's `release` names the input of the script that answers for it and the place it is named at. Naming
     // the fee pool, itself, the funder's coin, or another place: refused.
@@ -279,14 +279,14 @@ fn the_fee_pool_is_paid_to_every_member_by_its_weight() {
     fee_pool.value += 20 * KAS1 as u64;
     let epoch_table = w.epoch_table(w.rid);
     let att = w.attest(&epoch_table, w.rid);
-    let (b, shares) = pay(&w.lib, &fee_pool, &w.script("KpfTPay"), (&epoch_table, &att), w.payer(&funds)).unwrap();
+    let (b, shares) = pay(&w.lib, &fee_pool, &w.script("KpfFeePay"), (&epoch_table, &att), w.payer(&funds)).unwrap();
     // 19 KAS shared (a twentieth is the sender's) by 30 : 22 : 15, in units of 0.01 KAS, rounded down.
     assert_eq!(shares, vec![(xk(&w.members[0]), 850_000_000), (xk(&w.members[1]), 623_000_000), (xk(&w.members[2]), 425_000_000)]);
     // What leaves the fee pool: the shares and the sender's twentieth. The 0.02 KAS the rounding left stay in it.
     assert_eq!(oracle_fee_shares(fee_pool.value as i64, FLOOR, &w.table, 67 * KAS1).unwrap(), (1_898_000_000 + KAS1, shares.clone()));
     let s = signed("pay", &b, &w.keys);
     assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key), ((FLOOR + 2_000_000) as u64, &fee_pool_spk(&w.fee_pool.s)));
-    assert_eq!(s.tx.outputs[1].value, w.script("KpfTPay").value);
+    assert_eq!(s.tx.outputs[1].value, w.script("KpfFeePay").value);
     assert_eq!(s.tx.inputs.len(), 4, "the fee pool, the script, the epoch table and one coin");
     assert_eq!((s.tx.outputs[2].value, s.tx.outputs[2].covenant.map(|c| c.covenant_id)), (epoch_table.value, Some(w.rid)), "the epoch table goes on");
     for (i, (key, share)) in shares.iter().enumerate() {
@@ -317,7 +317,7 @@ fn the_fee_pool_is_paid_to_every_member_by_its_weight() {
     let other = Hash::from_bytes([0x53; 32]);
     let alien = w.epoch_table(other);
     let alien_att = w.attest(&alien, other);
-    assert!(pay(&w.lib, &fee_pool, &w.script("KpfTPay"), (&alien, &alien_att), w.payer(&funds)).unwrap_err().to_string().contains("not of the committee"));
+    assert!(pay(&w.lib, &fee_pool, &w.script("KpfFeePay"), (&alien, &alien_att), w.payer(&funds)).unwrap_err().to_string().contains("not of the committee"));
     // A fee pool for that other committee, in this library, would be paid to it: what makes the fee pool the library's one is
     // its genesis (`lib_check`), not the script. The script holds the fee pool to the committee the epoch table is of.
     use kpf_protocol::oracle_build::OPlan;
@@ -336,7 +336,7 @@ fn the_fee_pool_is_paid_to_every_member_by_its_weight() {
     args[n - 1] = Arg::V(ArtifactValue::Bytes(xk(&w.members[0]).to_vec()));
     assert!(!accepted(&t, &w.keys), "the coin is not of the key told");
     let two = vec![fund(xk(&w.f), 30), fund(xk(&w.f), 31)];
-    assert!(pay(&w.lib, &fee_pool, &w.script("KpfTPay"), (&epoch_table, &att), w.payer(&two)).unwrap_err().to_string().contains("one coin"));
+    assert!(pay(&w.lib, &fee_pool, &w.script("KpfFeePay"), (&epoch_table, &att), w.payer(&two)).unwrap_err().to_string().contains("one coin"));
     let mut t = b.clone();
     t.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(31), vec![], 0, 0));
     t.entries.push(kaspa_consensus_core::tx::UtxoEntry::new(1_000 * KAS1 as u64, p2pk_spk(&xk(&w.f)), 0, false, None));
@@ -352,9 +352,9 @@ fn the_fee_pool_is_paid_to_every_member_by_its_weight() {
     // Too little for the smallest member's share to be an output: nobody is paid yet.
     let mut small = w.fee_pool.clone();
     small.value += 5_000_000;
-    assert!(pay(&w.lib, &small, &w.script("KpfTPay"), (&epoch_table, &att), w.payer(&funds)).unwrap_err().to_string().contains("cannot be mined"));
+    assert!(pay(&w.lib, &small, &w.script("KpfFeePay"), (&epoch_table, &att), w.payer(&funds)).unwrap_err().to_string().contains("cannot be mined"));
     // Nothing above the floor.
-    assert!(pay(&w.lib, &w.fee_pool, &w.script("KpfTPay"), (&epoch_table, &att), w.payer(&funds)).unwrap_err().to_string().contains("nothing to share"));
+    assert!(pay(&w.lib, &w.fee_pool, &w.script("KpfFeePay"), (&epoch_table, &att), w.payer(&funds)).unwrap_err().to_string().contains("nothing to share"));
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn fifteen_members_are_paid_in_one_transaction_and_an_empty_member_is_passed_ove
     let att = Attestation::collect(&epoch_table.s, &w.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
     let mut fee_pool = w.fee_pool.clone();
     fee_pool.value += 400 * KAS1 as u64;
-    let (b, shares) = pay(&w.lib, &fee_pool, &w.script("KpfTPay"), (&epoch_table, &att), w.payer(&funds)).unwrap();
+    let (b, shares) = pay(&w.lib, &fee_pool, &w.script("KpfFeePay"), (&epoch_table, &att), w.payer(&funds)).unwrap();
     assert_eq!(shares.len(), 14);
     assert!(shares.iter().all(|(k, _)| *k != xk(&keys[4])));
     let s = signed("pay to fourteen members", &b, &w.keys);
@@ -403,27 +403,27 @@ fn two_sweeps_do_not_share_the_fee_pools_growth() {
     use silverscript_abi::ArtifactValue;
     let w = world();
     let funds = vec![fund(xk(&w.f), 30)];
-    let first = used(&w.script("KpfTAddC"), 250);
-    let (b, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfTSweep"), &first, w.payer(&funds)).unwrap();
+    let first = used(&w.script("KpfBackedDeposit"), 250);
+    let (b, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfFeeSweep"), &first, w.payer(&funds)).unwrap();
     assert!(accepted(&b, &w.keys));
-    // The second copy of KpfTSweep at input 4, naming the fee pool (input 0) and a copy of KpfTMatch at input 5 that
+    // The second copy of KpfFeeSweep at input 4, naming the fee pool (input 0) and a copy of KpfTMatch at input 5 that
     // holds as much; both go on at their own indices, and the fee pool's output is what the first sweep alone asks.
-    let second = w.scripts.iter().filter(|s| s.s == "KpfTSweep").nth(1).cloned().expect("two copies");
-    let other = used(&w.script("KpfTPass"), 250);
+    let second = w.scripts.iter().filter(|s| s.s == "KpfFeeSweep").nth(1).cloned().expect("two copies");
+    let other = used(&w.script("KpfBackedHandOver"), 250);
     let lid = Hash::from_bytes(w.lib);
     let kit = kpf_protocol::thin_artifacts::kit();
     let mut t = b.clone();
     let who: Vec<u8> = [0i64, 5, 5].iter().flat_map(|x| kpf_protocol::state::sm8(*x)).collect();
     let v = |x: ArtifactValue| Arg::V(x);
     let sweep_args = vec![v(ArtifactValue::Bytes(who)), v(ArtifactValue::Bytes(kpf_protocol::state::sm8(0).to_vec())), v(ArtifactValue::Int(w.fee_pool.s.script().len() as i64)), v(ArtifactValue::Bytes(w.rid.as_bytes().to_vec())), v(ArtifactValue::Int(FLOOR))];
-    for (live, name, entry, args) in [(&second, "KpfTSweep", "sweep", sweep_args), (&other, "KpfTPass", "release", vec![v(ArtifactValue::Int(4)), v(ArtifactValue::Int(1))])] {
+    for (live, name, entry, args) in [(&second, "KpfFeeSweep", "sweep", sweep_args), (&other, "KpfBackedHandOver", "release", vec![v(ArtifactValue::Int(4)), v(ArtifactValue::Int(1))])] {
         let code = kit.script(name).unwrap().to_vec();
         t.tx.inputs.push(TransactionInput::new_with_compute_budget(live.op, vec![], 0, 0));
         t.entries.push(UtxoEntry::new(live.value, pay_to_script_hash_script(&code), live.daa, false, live.id));
         t.plans.push(OPlan::Contract { which: OWhich::T(name), redeem: code, entry, args });
         t.input_labels.push(name.into());
     }
-    for (i, (name, value)) in [("KpfTSweep", second.value), ("KpfTPass", FLOOR as u64)].into_iter().enumerate() {
+    for (i, (name, value)) in [("KpfFeeSweep", second.value), ("KpfBackedHandOver", FLOOR as u64)].into_iter().enumerate() {
         t.tx.outputs.push(TransactionOutput { value, script_public_key: script_spk(name).unwrap(), covenant: Some(CovenantBinding { authorizing_input: 4 + i as u16, covenant_id: lid }) });
         t.output_labels.push(name.into());
     }
@@ -432,20 +432,20 @@ fn two_sweeps_do_not_share_the_fee_pools_growth() {
     // Nor does a sweep ride beside another operation's script, or a payment beside a sweep: the fee pool and what is
     // named are all that is under the library's id in the transaction.
     let mut t = b.clone();
-    let code = kit.script("KpfTSweep").unwrap().to_vec();
+    let code = kit.script("KpfFeeSweep").unwrap().to_vec();
     t.tx.inputs.push(TransactionInput::new_with_compute_budget(second.op, vec![], 0, 0));
     t.entries.push(UtxoEntry::new(second.value, pay_to_script_hash_script(&code), second.daa, false, second.id));
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|x| kpf_protocol::state::sm8(*x)).collect();
-    t.plans.push(OPlan::Contract { which: OWhich::T("KpfTSweep"), redeem: code, entry: "sweep", args: vec![v(ArtifactValue::Bytes(who)), v(ArtifactValue::Bytes(kpf_protocol::state::sm8(0).to_vec())), v(ArtifactValue::Int(w.fee_pool.s.script().len() as i64)), v(ArtifactValue::Bytes(w.rid.as_bytes().to_vec())), v(ArtifactValue::Int(FLOOR))] });
-    t.input_labels.push("KpfTSweep".into());
-    t.tx.outputs.push(TransactionOutput { value: second.value, script_public_key: script_spk("KpfTSweep").unwrap(), covenant: Some(CovenantBinding { authorizing_input: 4, covenant_id: lid }) });
-    t.output_labels.push("KpfTSweep".into());
+    t.plans.push(OPlan::Contract { which: OWhich::T("KpfFeeSweep"), redeem: code, entry: "sweep", args: vec![v(ArtifactValue::Bytes(who)), v(ArtifactValue::Bytes(kpf_protocol::state::sm8(0).to_vec())), v(ArtifactValue::Int(w.fee_pool.s.script().len() as i64)), v(ArtifactValue::Bytes(w.rid.as_bytes().to_vec())), v(ArtifactValue::Int(FLOOR))] });
+    t.input_labels.push("KpfFeeSweep".into());
+    t.tx.outputs.push(TransactionOutput { value: second.value, script_public_key: script_spk("KpfFeeSweep").unwrap(), covenant: Some(CovenantBinding { authorizing_input: 4, covenant_id: lid }) });
+    t.output_labels.push("KpfFeeSweep".into());
     assert!(!accepted(&t, &w.keys), "a second sweep script naming the same fee pool and copy");
 }
 
-/// Docs 15.20, engine. More copies of a script of the library are written by `KpfTCopy`, by whoever pays what they
+/// Docs 15.20, engine. More copies of a script of the library are written by `KpfLibCopy`, by whoever pays what they
 /// hold: three of a script whose copy merged fees (each holds what that copy holds), eight at the most, and of
-/// `KpfTCopy` itself. Refused: a copy that holds a sompi less, or pays to another script; the copied copy left
+/// `KpfLibCopy` itself. Refused: a copy that holds a sompi less, or pays to another script; the copied copy left
 /// holding less; this script without its fee; a count told that is not the count written. And no object is copied:
 /// the fee pool named where the copy is, in a transaction that is right in everything else, is refused (the same
 /// exchange with another script's copy is taken: the control).
@@ -456,15 +456,15 @@ fn more_copies_of_a_script_are_written_by_whoever_pays_and_no_object_is_copied()
     use silverscript_abi::ArtifactValue;
     let w = world();
     let funds = vec![fund(xk(&w.f), 31)];
-    let copier = w.script("KpfTCopy");
-    let of = used(&w.script("KpfTAddC"), 7);
+    let copier = w.script("KpfLibCopy");
+    let of = used(&w.script("KpfBackedDeposit"), 7);
     let b = lib_copy(&w.lib, &copier, &of, 3, w.payer(&funds)).unwrap();
     let sg = signed("three more copies of a script", &b, &w.keys);
-    let spk = script_spk("KpfTAddC").unwrap();
+    let spk = script_spk("KpfBackedDeposit").unwrap();
     let under = |o: &kaspa_consensus_core::tx::TransactionOutput| o.covenant.map(|c| c.covenant_id.as_bytes()) == Some(w.lib);
     assert_eq!(sg.tx.outputs.iter().filter(|o| under(o)).count(), 5);
     assert_eq!(sg.tx.outputs[..5].iter().map(|o| (o.value, o.script_public_key == spk, under(o))).collect::<Vec<_>>(), vec![(copier.value + 200_000, false, true), (of.value, true, true), (of.value, true, true), (of.value, true, true), (of.value, true, true)]);
-    let other = script_spk("KpfTPass").unwrap();
+    let other = script_spk("KpfBackedHandOver").unwrap();
     type Bend<'a> = Box<dyn Fn(&mut OBuilt) + 'a>;
     let bends: Vec<(&str, Bend)> = vec![
         ("a copy that holds a sompi less", Box::new(|t| t.tx.outputs[3].value -= 1)),
@@ -489,12 +489,12 @@ fn more_copies_of_a_script_are_written_by_whoever_pays_and_no_object_is_copied()
     assert!(lib_copy(&w.lib, &copier, &of, 9, w.payer(&funds)).is_err() && lib_copy(&w.lib, &copier, &of, 0, w.payer(&funds)).is_err());
     let b2 = lib_copy(&w.lib, &copier, &copier, 2, w.payer(&funds)).unwrap();
     let sg = signed("two more copies of the script that copies", &b2, &w.keys);
-    let own = script_spk("KpfTCopy").unwrap();
+    let own = script_spk("KpfLibCopy").unwrap();
     assert_eq!(sg.tx.outputs[..3].iter().map(|o| (o.value, o.script_public_key == own, under(o))).collect::<Vec<_>>(), vec![(copier.value + 200_000, true, true), (copier.value, true, true), (copier.value, true, true)]);
     let mut t = b2.clone();
     t.tx.outputs[2].value -= 1;
     assert!(!accepted(&t, &w.keys), "a copy of this script that holds a sompi less");
-    for name in ["KpfTSweep", "KpfTPay"] {
+    for name in ["KpfFeeSweep", "KpfFeePay"] {
         assert!(lib_copy(&w.lib, &copier, &w.script(name), 1, w.payer(&funds)).is_err(), "{name} lets go of nothing");
     }
     // What is named where the copy is, exchanged: input 1, its script and what it holds, and the outputs that go
@@ -516,10 +516,10 @@ fn more_copies_of_a_script_are_written_by_whoever_pays_and_no_object_is_copied()
         t
     };
     // The control: another script's copy, which lets go by its `release`.
-    let pass = lib_copy(&w.lib, &copier, &w.script("KpfTPass"), 1, w.payer(&funds)).unwrap();
+    let pass = lib_copy(&w.lib, &copier, &w.script("KpfBackedHandOver"), 1, w.payer(&funds)).unwrap();
     assert!(accepted(&exchanged(&pass, 1, vec![0, 0]), &w.keys), "the control: another script's copy where the copy is");
     // The fee pool: an object under the library's id, which goes with any script of the library that names it.
-    let (sw, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfTSweep"), &used(&w.script("KpfTAddC"), 250), w.payer(&funds)).unwrap();
+    let (sw, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfFeeSweep"), &used(&w.script("KpfBackedDeposit"), 250), w.payer(&funds)).unwrap();
     assert!(!accepted(&exchanged(&sw, 0, vec![0, 0]), &w.keys), "the fee pool is copied: an object under the library's id written twice");
     // (And what an object's script begins with is not what a script of the library begins with: the rule's ground.)
     let kit = kpf_protocol::thin_artifacts::kit();

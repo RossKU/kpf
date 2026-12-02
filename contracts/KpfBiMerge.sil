@@ -1,0 +1,279 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiMerge makes one bilateral position of two bilateral positions of the
+// same two keys and the same terms. Their legs stand side by side, and each
+// margin and each counter margin is the sum. No price is read and no coin moves
+// between margins. A side's time is odd where it stated, as a statement writes
+// its stater's time odd. Nobody signs where every side's time is nothing or
+// even. One side signs alone where its own time is nothing or even in both: the
+// other's odd time is the other's doing. Both keys sign for positions of any
+// times. The legs are of one market, or both positions carry the mark: every
+// order behind them said that its position may be merged across markets.
+//
+// Entries:
+//   merge(who, ageb, slotLen, terms, last1, prev1, moving1, legs2, moving2,
+//         f, sa, sb)
+//       Anyone sends it. The first position is at who[0] and the second at
+//       who[1]. The first is shown by its last leg and the chain before it, the
+//       second by all its legs. Input f landed at or after both position
+//       cooldowns and the four sides' times, and two max delays after each
+//       position landed unless both sign. `sa` is A's signature of the whole
+//       and `sb` B's, of the first's keys, or 65 bytes of nothing.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Where the second position's keys stand the other way round, it is read
+// turned: its sides swapped and each leg's direction turned. The one position
+// has the first's keys and periods, the first's legs and then the second's,
+// each margin and each counter margin summed, no price promised, the counts
+// summed and the mark, and the later of each side's time, odd where either was.
+// Nothing is done on it at will for two max delays after either position
+// landed.
+// Reads: two bilateral positions, their moving parts of 183 bytes.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-STEP2-LEGS.md, 3.2 and its last section.
+// Rationale: docs/spec/scripts/KpfBiMerge.md.
+contract KpfBiMerge(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant MARGIN_MAX = 1152921504606846975;
+    // The mark in the count of legs: the position may be merged across markets.
+    int constant MARK = 1000;
+    // The most legs a position has.
+    int constant LEGS_MAX = 6;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    // The later of two times of a side, made odd where either was odd.
+    function later(int x, int y) : int {
+        int t = x;
+        if (y > t) { t = y; }
+        if (t % 2 == 0) {
+            if (x % 2 + y % 2 != 0) { t = t + 1; }
+        }
+        return t;
+    }
+
+    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] last1, byte[32] prev1, byte[183] moving1, byte[] legs2, byte[183] moving2, int f, sig sa, sig sb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first position is at input j1 and the second at
+        // input j2. The third place names the second.
+        int j1 = int(byte[8](who.slice(0, 8)));
+        int j2 = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(j1 != j2);
+        byte[] r1 = slotOf(j1, slotLen);
+        byte[] r2 = slotOf(j2, slotLen);
+        byte[] m1 = byte[](moving1);
+        byte[] m2 = byte[](moving2);
+        byte[] tb = byte[](terms);
+
+        // Stray guard. The two are under one id, no other object of it is
+        // spent, and one stays.
+        byte[32] id = OpInputCovenantId(j1);
+        require(OpInputCovenantId(j2) == id);
+        require(OpCovInputCount(id) == 2);
+        require(OpCovOutputCount(id) == 1);
+
+        // The keys. The second position's are the first's, in the same places
+        // or turned: `tn` is 1 where they stand the other way round.
+        int tn = 0;
+        if (m2.slice(1, 33) != m1.slice(1, 33)) {
+            tn = 1;
+            require(m2.slice(1, 33) == m1.slice(34, 66));
+            require(m2.slice(34, 66) == m1.slice(1, 33));
+        } else {
+            require(m2.slice(34, 66) == m1.slice(34, 66));
+        }
+
+        // The periods. The max delay, the dispute period and the bond rate are
+        // the same.
+        require(m1.slice(93, 120) == m2.slice(93, 120));
+
+        // The counts. Each has one leg or more, and the two together LEGS_MAX
+        // at the most. The marks are equal, 0 or 1. The second's legs are
+        // shown, 111 bytes each.
+        int n1 = iAt(m1, 157) % MARK;
+        int n2 = iAt(m2, 157) % MARK;
+        int mk = iAt(m1, 157) / MARK;
+        require(n1 >= 1);
+        require(n2 >= 1);
+        require(n1 + n2 <= LEGS_MAX);
+        require(iAt(m2, 157) / MARK == mk);
+        require(mk <= 1);
+        require(legs2.length == 111 * n2);
+
+        // The chains. The first position's is its last leg after the chain
+        // before it. The second's folds its legs. The one position's goes on
+        // from the first's with the second's legs, each turned where the second
+        // is: its direction, 1 or 2, becomes the other. Without the mark, each
+        // of the second's legs is of the first's last leg's market, committee,
+        // scale and limit.
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[32] g1 = blake2b(byte[](prev1) + byte[](last1));
+        byte[32] g2 = byte[32](z8 + z8 + z8 + z8);
+        byte[32] g = g1;
+        byte[] head = byte[](last1).slice(0, 84);
+        for (i, 0, 5, 5) {
+            if (i < n2) {
+                byte[] lg = legs2.slice(111 * i, 111 * i + 111);
+                g2 = blake2b(byte[](g2) + lg);
+                if (mk == 0) {
+                    require(lg.slice(0, 84) == head);
+                }
+                if (tn == 1) {
+                    lg = lg.slice(0, 94) + byte[]((3 - iAt(lg, 94)) as byte[8]) + lg.slice(102, 111);
+                }
+                g = blake2b(byte[](g) + lg);
+            }
+        }
+
+        // The positions. The state of each is the one its object carries, with
+        // the chain of its own legs.
+        require(blake2b(p33(blake2b(tb + p33(g1))) + m1) == byte[32](r1.slice(STATE_AT, STATE_AT + 32)));
+        require(blake2b(p33(blake2b(tb + p33(g2))) + m2) == byte[32](r2.slice(STATE_AT, STATE_AT + 32)));
+
+        // What each holds. Each position holds at least its two margins.
+        require(tx.inputs[j1].value >= iAt(m1, 67) + iAt(m1, 76));
+        require(tx.inputs[j2].value >= iAt(m2, 67) + iAt(m2, 76));
+
+        // The sums. Of the second position, the number of the first's side A is
+        // at its own place, or 9 bytes on where it is turned. Each margin stays
+        // within MARGIN_MAX.
+        int o = 9 * tn;
+        int am = iAt(m1, 67) + iAt(m2, 67 + o);
+        int bm = iAt(m1, 76) + iAt(m2, 76 - o);
+        require(am <= MARGIN_MAX);
+        require(bm <= MARGIN_MAX);
+        int ca = iAt(m1, 121) + iAt(m2, 121 + o);
+        int cb = iAt(m1, 130) + iAt(m2, 130 - o);
+        int ta = iAt(m1, 166);
+        int tbs = iAt(m1, 175);
+        int ua = iAt(m2, 166 + o);
+        int ub = iAt(m2, 175 - o);
+
+        // Who may. A side signs where its place holds a signature of the whole,
+        // its last byte 1. A side's time is nothing or even in both positions
+        // unless the other side signs: a position a side stated on is merged by
+        // the other side's key, or by both.
+        byte[] s1 = byte[](sa);
+        byte[] s2 = byte[](sb);
+        if (s1[64] == SIGHASH_ALL) {
+            signedBy(sa, m1.slice(1, 33));
+        } else {
+            require(tbs % 2 == 0);
+            require(ub % 2 == 0);
+        }
+        if (s2[64] == SIGHASH_ALL) {
+            signedBy(sb, m1.slice(34, 66));
+        } else {
+            require(ta % 2 == 0);
+            require(ua % 2 == 0);
+        }
+
+        // The time. Input f landed at or after both position cooldowns and the
+        // four sides' times. Unless both sign, it landed two max delays after
+        // each position that carries a position cooldown did: a position no
+        // merge, net or addition has touched merges at once. The position
+        // cooldown written is the later of the two and of each landing and two
+        // max delays.
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        int fl = OpTxInputDaaScore(f);
+        int will = iAt(m1, 85);
+        if (iAt(m2, 85) > will) { will = iAt(m2, 85); }
+        require(fl >= will);
+        require(fl >= ta);
+        require(fl >= tbs);
+        require(fl >= ua);
+        require(fl >= ub);
+        int late = iAt(m1, 94);
+        int w1 = OpTxInputDaaScore(j1) + late + late;
+        int w2 = OpTxInputDaaScore(j2) + late + late;
+        if (s1[64] != SIGHASH_ALL || s2[64] != SIGHASH_ALL) {
+            if (iAt(m1, 85) != 0) { require(fl >= w1); }
+            if (iAt(m2, 85) != 0) { require(fl >= w2); }
+        }
+        if (w1 > will) { will = w1; }
+        if (w2 > will) { will = w2; }
+
+        // The one position. It is the output of the id at the first's object:
+        // the first's keys, the sums, the position cooldown, the first's
+        // periods, no price promised, the count and the mark, and each side's
+        // later time. It holds at least what both held.
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * mk) + i9(later(ta, ua)) + i9(later(tbs, ub)))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

@@ -1,5 +1,5 @@
-//! A statement of a position and its answer (`KpfTChange`, `KpfTChangeSettle`, `KpfTChangeDispute`,
-//! `KpfTChangeLate`, `KpfTTake`; docs/ARCHITECTURE-CLEARING.md 4): a party states that the position's entries move to
+//! A statement of a position and its answer (`KpfStmtState`, `KpfStmtApply`, `KpfStmtDispute`,
+//! `KpfStmtVoid`, `KpfStmtAnswerWithdrawTwoLegs`; docs/ARCHITECTURE-CLEARING.md 4): a party states that the position's entries move to
 //! prices of its own and that it withdraws what it then has above its floor. Nothing is computed when it is stated;
 //! undisputed it is applied after the dispute period, disputed it is answered by the committee's prices, which the
 //! answer reads in citations of price notes. Every transaction is built, signed and run through `verify::verify`.
@@ -106,7 +106,7 @@ impl World {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, T0, price)).collect();
         let att = Attestation::collect(&self.table.s, &self.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");
         let funds = vec![fund(xk(&self.f), 90 + i as u8)];
-        let (b, note) = note_write(&self.lib, &self.script("KpfTNote"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
+        let (b, note) = price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).unwrap();
         let s = b.sign(&self.keys).expect("the note's transaction");
         let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
         let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
@@ -120,13 +120,13 @@ impl World {
     fn stated(&self, position: &OLive<ThinPosition>, tk: Take, landed: u64) -> OLive<Change> {
         let who = if tk.side == SIDE_A { &self.a } else { &self.b };
         let f = [fund(xk(who), 30)];
-        let (b, c) = take(&self.lib, position, &self.script("KpfTChange"), tk, T0, self.payer(who, &f)).unwrap();
+        let (b, c) = withdraw_two_legs(&self.lib, position, &self.script("KpfStmtState"), tk, T0, self.payer(who, &f)).unwrap();
         let s = signed("take stated", &b, &self.keys);
         nth(&s, 0, c, landed)
     }
     fn disputed(&self, c: &OLive<Change>) -> OLive<Change> {
         let f = [fund(xk(&self.w), 31)];
-        let (b, d) = change_dispute(&self.lib, c, &self.script("KpfTChangeDispute"), xk(&self.w), self.payer(&self.w, &f)).unwrap();
+        let (b, d) = stmt_dispute(&self.lib, c, &self.script("KpfStmtDispute"), xk(&self.w), self.payer(&self.w, &f)).unwrap();
         let s = signed("change disputed", &b, &self.keys);
         nth(&s, 0, d, c.daa + 10)
     }
@@ -170,7 +170,7 @@ fn a_withdrawal_is_stated_small_and_applied_after_the_dispute_period() {
     assert_eq!(x.take_max(SIDE_A, [P12, 0]), 54 * KAS1);
     let tk = Take { side: SIDE_A, a: [P12, 0], amount: 54 * KAS1 };
     let f = [fund(xk(&w.a), 30)];
-    let (b, c) = take(&w.lib, &position, &w.script("KpfTChange"), tk, T0, w.payer(&w.a, &f)).unwrap();
+    let (b, c) = withdraw_two_legs(&w.lib, &position, &w.script("KpfStmtState"), tk, T0, w.payer(&w.a, &f)).unwrap();
     let s = signed("take stated", &b, &w.keys);
     assert_eq!(c.bond, 10 * KAS1, "a tenth of the pot");
     assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key), (position.value + c.bond as u64, &object_spk(&w.lib, &kpf_protocol::thin::TObj::Change(c))));
@@ -186,7 +186,7 @@ fn a_withdrawal_is_stated_small_and_applied_after_the_dispute_period() {
     assert_eq!((after.x.legs[0].entry, after.x.a_margin, after.x.b_margin), (P12, 6 * KAS1, 40 * KAS1));
     assert!(c.becomes(&after));
     let f = [fund(xk(&w.w), 31)];
-    let b = change_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.w, &f)).unwrap();
+    let b = stmt_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).unwrap();
     let st = signed("change settled", &b, &w.keys);
     assert_eq!((st.tx.outputs[0].value, &st.tx.outputs[0].script_public_key), (position.value - 54 * KAS1 as u64, &object_spk(&w.lib, &kpf_protocol::thin::TObj::ThinPosition(after))));
     let n = st.tx.outputs.len();
@@ -224,9 +224,9 @@ fn a_disputed_take_is_answered_by_cited_prices_and_never_both_ways() {
     let tk = Take { side: SIDE_A, a: [P12, 0], amount: 54 * KAS1 };
     let d = w.disputed(&w.stated(&position, tk, 6_510));
     let c1 = w.cited(0, P12);
-    let cite1 = w.script("KpfTCite");
+    let cite1 = w.script("KpfPriceCite");
     let f = [fund(xk(&w.w), 32)];
-    let (b, within, after) = take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, within, after) = answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert!(within);
     let s = signed("take proved", &b, &w.keys);
     assert_eq!(s.tx.inputs.len(), 4, "the object, the script, the citation and a coin");
@@ -234,15 +234,15 @@ fn a_disputed_take_is_answered_by_cited_prices_and_never_both_ways() {
     // The stater: its amount, its bond and half of the disputer's; the other half stays in the script's copy.
     let n = s.tx.outputs.len();
     assert_eq!((s.tx.outputs[n - 1].value, &s.tx.outputs[n - 1].script_public_key), ((54 + 10 + 5) * KAS1 as u64, &p2pk_spk(&xk(&w.a))));
-    assert_eq!(s.tx.outputs[1].value, w.script("KpfTTake").value + (ORACLE_FEE + 5 * KAS1) as u64);
+    assert_eq!(s.tx.outputs[1].value, w.script("KpfStmtAnswerWithdrawTwoLegs").value + (ORACLE_FEE + 5 * KAS1) as u64);
     assert_eq!(s.tx.outputs[2].value, cite1.value + ORACLE_FEE as u64, "the citing copy goes on");
     // The same statement said not to be within the rule: refused by the script.
-    let r = take_answer_with(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f), Some(false));
+    let r = answer_withdraw_two_legs_with(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f), Some(false));
     assert!(r.is_err() || !accepted(&r.unwrap().0, &w.keys), "a withdrawal within the rule is refuted");
 
     // The committee's price is 11 (A stated 12, beyond the tolerance, and took what 12 gives): refuted.
     let c1 = w.cited(0, P10 * 11 / 10);
-    let (b, within, after) = take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, within, after) = answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert!(!within);
     assert_eq!(after, position.s);
     let s = signed("take refuted", &b, &w.keys);
@@ -250,17 +250,17 @@ fn a_disputed_take_is_answered_by_cited_prices_and_never_both_ways() {
     let n = s.tx.outputs.len();
     assert_eq!((s.tx.outputs[n - 2].value, &s.tx.outputs[n - 2].script_public_key), (10 * KAS1 as u64, &p2pk_spk(&xk(&w.w))), "the disputer's bond back");
     assert_eq!((s.tx.outputs[n - 1].value, &s.tx.outputs[n - 1].script_public_key), (5 * KAS1 as u64, &p2pk_spk(&xk(&w.w))), "half of the bond lost, to who answered");
-    assert_eq!(s.tx.outputs[1].value, w.script("KpfTTake").value + (ORACLE_FEE + 5 * KAS1) as u64);
-    let r = take_answer_with(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f), Some(true));
+    assert_eq!(s.tx.outputs[1].value, w.script("KpfStmtAnswerWithdrawTwoLegs").value + (ORACLE_FEE + 5 * KAS1) as u64);
+    let r = answer_withdraw_two_legs_with(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f), Some(true));
     assert!(r.is_err() || !accepted(&r.unwrap().0, &w.keys), "a withdrawal not within the rule is proved");
 
     // A citation of another market, or of another time, answers nothing.
     let other = w.cited(1, P12);
-    assert!(take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &other)], xk(&w.w), w.payer(&w.w, &f)).is_err());
-    // An input that is not a copy of KpfTCite at the citation's place (the note's writer, whose signature script
+    assert!(answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &other)], xk(&w.w), w.payer(&w.w, &f)).is_err());
+    // An input that is not a copy of KpfPriceCite at the citation's place (the note's writer, whose signature script
     // begins otherwise, or no library script at all): refused by the script.
     let good = w.cited(0, P12);
-    let (b, ..) = take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &good)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, ..) = answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &good)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert!(accepted(&b, &w.keys));
     let mut t = b.clone();
     t.tx.inputs.swap(2, 3);
@@ -276,7 +276,7 @@ fn what_is_stated_against_the_rule_is_refuted() {
     let x = position.s;
     let held = position.value as i64;
     let c12 = w.cited(0, P12);
-    let cite1 = w.script("KpfTCite");
+    let cite1 = w.script("KpfPriceCite");
     let good = Take { side: SIDE_A, a: [P12, 0], amount: 54 * KAS1 };
     let honest = x.take(good, T0, held).unwrap();
     let after = x.taken(&good).unwrap();
@@ -298,18 +298,18 @@ fn what_is_stated_against_the_rule_is_refuted() {
     for (i, (what, tk, c)) in cases.into_iter().enumerate() {
         let who = if c.stater_key == xk(&w.a) { &w.a } else { &w.b };
         let f = [fund(xk(who), 30)];
-        let b = change_state(&w.lib, &position, &w.script("KpfTChange"), &c, w.payer(who, &f)).unwrap();
+        let b = stmt_state(&w.lib, &position, &w.script("KpfStmtState"), &c, w.payer(who, &f)).unwrap();
         let s = signed(&format!("stated: {what}"), &b, &w.keys);
         let live = nth(&s, 0, c, 6_510);
         assert!(!x.take_within(&tk, &c.stater_key, &c.outs, held, [P12, 0]), "{what}");
         let f = [fund(xk(&w.w), 33)];
         // Answered as it stands, by whoever holds the citation: no dispute is needed (odd cases), or after one.
         let live = if i % 2 == 0 { w.disputed(&live) } else { live };
-        let (b, within, _) = take_answer(&w.lib, &live, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+        let (b, within, _) = answer_withdraw_two_legs(&w.lib, &live, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
         assert!(!within, "{what}");
         let r = signed(&format!("refuted: {what}"), &b, &w.keys);
         assert_eq!((r.tx.outputs[0].value, &r.tx.outputs[0].script_public_key), (position.value, &object_spk(&w.lib, &kpf_protocol::thin::TObj::ThinPosition(x))), "{what}: the position again");
-        let forced = take_answer_with(&w.lib, &live, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f), Some(true));
+        let forced = answer_withdraw_two_legs_with(&w.lib, &live, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f), Some(true));
         assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys), "{what}: proved");
     }
     let _ = take_outs;
@@ -321,45 +321,45 @@ fn a_statement_is_answered_at_once_and_one_out_of_its_time_only_ends() {
     let position = w.position(false);
     let tk = Take { side: SIDE_A, a: [P12, 0], amount: 54 * KAS1 };
     let c12 = w.cited(0, P12);
-    let cite1 = w.script("KpfTCite");
+    let cite1 = w.script("KpfPriceCite");
     // Stated and answered by A itself with the committee's price: applied without waiting, the bond back.
     let live = w.stated(&position, tk, 6_510);
     let f = [fund(xk(&w.a), 34)];
-    let (b, within, after) = take_answer(&w.lib, &live, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.a), w.payer(&w.a, &f)).unwrap();
+    let (b, within, after) = answer_withdraw_two_legs(&w.lib, &live, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.a), w.payer(&w.a, &f)).unwrap();
     assert!(within);
     let s = signed("take answered at once", &b, &w.keys);
     let n = s.tx.outputs.len();
     assert_eq!((s.tx.outputs[n - 1].value, &s.tx.outputs[n - 1].script_public_key), ((54 + 10) * KAS1 as u64, &p2pk_spk(&xk(&w.a))));
-    assert_eq!(s.tx.outputs[1].value, w.script("KpfTTake").value + ORACLE_FEE as u64, "nothing is lost: only the oracle fee stays");
+    assert_eq!(s.tx.outputs[1].value, w.script("KpfStmtAnswerWithdrawTwoLegs").value + ORACLE_FEE as u64, "nothing is lost: only the oracle fee stays");
     assert_eq!(s.tx.outputs[0].script_public_key, object_spk(&w.lib, &kpf_protocol::thin::TObj::ThinPosition(after)));
 
     // A statement for T0 that landed 101 DAA after it (the max delay is 100): the price of T0 is not the price of
     // now. It is not settled, not disputed, not answered; anyone ends it and has its bond.
     let stale = w.stated(&position, tk, (T0 + 101) as u64);
     let f = [fund(xk(&w.w), 35)];
-    assert!(change_settle(&w.lib, &stale, &w.script("KpfTChangeSettle"), w.payer(&w.w, &f)).is_err());
-    assert!(change_dispute(&w.lib, &stale, &w.script("KpfTChangeDispute"), xk(&w.w), w.payer(&w.w, &f)).is_err());
-    assert!(take_answer(&w.lib, &stale, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.a), w.payer(&w.w, &f)).is_err());
+    assert!(stmt_apply(&w.lib, &stale, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).is_err());
+    assert!(stmt_dispute(&w.lib, &stale, &w.script("KpfStmtDispute"), xk(&w.w), w.payer(&w.w, &f)).is_err());
+    assert!(answer_withdraw_two_legs(&w.lib, &stale, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.a), w.payer(&w.w, &f)).is_err());
     // (The scripts refuse them too: the same transactions built for a statement in time, spent on the stale one.)
     let in_time = OLive { daa: 6_510, ..stale.clone() };
     for (what, b) in [
-        ("settled", change_settle(&w.lib, &in_time, &w.script("KpfTChangeSettle"), w.payer(&w.w, &f)).unwrap()),
-        ("disputed", change_dispute(&w.lib, &in_time, &w.script("KpfTChangeDispute"), xk(&w.w), w.payer(&w.w, &f)).unwrap().0),
-        ("answered", take_answer(&w.lib, &in_time, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.a), w.payer(&w.w, &f)).unwrap().0),
+        ("settled", stmt_apply(&w.lib, &in_time, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).unwrap()),
+        ("disputed", stmt_dispute(&w.lib, &in_time, &w.script("KpfStmtDispute"), xk(&w.w), w.payer(&w.w, &f)).unwrap().0),
+        ("answered", answer_withdraw_two_legs(&w.lib, &in_time, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.a), w.payer(&w.w, &f)).unwrap().0),
     ] {
         assert!(accepted(&b, &w.keys), "{what}, in time");
         let mut t = b.clone();
         t.entries[0].block_daa_score = (T0 + 101) as u64;
         assert!(!accepted(&t, &w.keys), "a statement out of its time is {what}");
     }
-    let (b, again) = change_late(&w.lib, &stale, &w.script("KpfTChangeLate"), xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, again) = stmt_void(&w.lib, &stale, &w.script("KpfStmtVoid"), xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert_eq!(again, position.s);
     let s = signed("statement ended as late", &b, &w.keys);
     let n = s.tx.outputs.len();
     // (Half of the bond of 10 KAS to whoever ends it; the other half stays in the script's copy: review 58, F105.)
     assert_eq!((s.tx.outputs[0].value, s.tx.outputs[n - 1].value, &s.tx.outputs[n - 1].script_public_key), (position.value, 5 * KAS1 as u64, &p2pk_spk(&xk(&w.w))));
     // One in time is not ended as late.
-    assert!(change_late(&w.lib, &in_time, &w.script("KpfTChangeLate"), xk(&w.w), w.payer(&w.w, &f)).is_err());
+    assert!(stmt_void(&w.lib, &in_time, &w.script("KpfStmtVoid"), xk(&w.w), w.payer(&w.w, &f)).is_err());
     let mut t = b.clone();
     t.entries[0].block_daa_score = 6_510;
     assert!(!accepted(&t, &w.keys), "a statement in time is ended as late");
@@ -373,8 +373,8 @@ fn a_dispute_nobody_answers_lapses_and_both_bonds_return() {
     let d = w.disputed(&w.stated(&position, tk, 6_510));
     let f = [fund(xk(&w.w), 36)];
     // A disputed change is not settled.
-    assert!(change_settle(&w.lib, &d, &w.script("KpfTChangeSettle"), w.payer(&w.w, &f)).is_err());
-    let (b, again) = change_lapse(&w.lib, &d, &w.script("KpfTChangeDispute"), w.payer(&w.w, &f)).unwrap();
+    assert!(stmt_apply(&w.lib, &d, &w.script("KpfStmtApply"), w.payer(&w.w, &f)).is_err());
+    let (b, again) = stmt_lapse(&w.lib, &d, &w.script("KpfStmtDispute"), w.payer(&w.w, &f)).unwrap();
     assert_eq!(again, position.s);
     let s = signed("dispute lapsed", &b, &w.keys);
     let n = s.tx.outputs.len();
@@ -398,20 +398,20 @@ fn two_legs_take_two_citations_and_b_takes_as_a_does() {
     let tk = Take { side: SIDE_B, a: c, amount: max };
     let d = w.disputed(&w.stated(&position, tk, 6_510));
     let (c1, c2) = (w.cited(0, c[0]), w.cited(1, c[1]));
-    let (cite1, cite2) = (w.copy("KpfTCite", 0), w.copy("KpfTCite", 1));
+    let (cite1, cite2) = (w.copy("KpfPriceCite", 0), w.copy("KpfPriceCite", 1));
     let f = [fund(xk(&w.w), 37)];
-    let (b, within, after) = take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1), (&cite2, &c2)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, within, after) = answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1), (&cite2, &c2)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert!(within);
     assert_eq!((after.x.legs[0].entry, after.x.legs[1].entry), (c[0], c[1]));
     let s = signed("two-leg take proved", &b, &w.keys);
     assert_eq!(s.tx.inputs.len(), 5, "the object, the script, two citations and a coin");
     // One citation alone, the same citation twice, or the two the wrong way round: refused.
-    assert!(take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f)).is_err());
-    assert!(take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c2), (&cite2, &c1)], xk(&w.w), w.payer(&w.w, &f)).is_err());
+    assert!(answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1)], xk(&w.w), w.payer(&w.w, &f)).is_err());
+    assert!(answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c2), (&cite2, &c1)], xk(&w.w), w.payer(&w.w, &f)).is_err());
     // A sompi more: refuted with the same two citations.
     let more = Take { amount: max + 1, ..tk };
     let d = w.disputed(&w.stated(&position, more, 6_510));
-    let (b, within, _) = take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c1), (&cite2, &c2)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, within, _) = answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c1), (&cite2, &c2)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert!(!within);
     signed("two-leg take refuted", &b, &w.keys);
 }
@@ -434,7 +434,7 @@ impl Rng {
 fn the_answer_agrees_with_the_model_on_random_takes() {
     let w = world();
     let mut r = Rng(0x9e37_79b9_7f4a_7c15);
-    let (cite1, cite2) = (w.copy("KpfTCite", 0), w.copy("KpfTCite", 1));
+    let (cite1, cite2) = (w.copy("KpfPriceCite", 0), w.copy("KpfPriceCite", 1));
     let (mut yes, mut no) = (0, 0);
     for k in 0..36 {
         let two = k % 3 == 0;
@@ -464,7 +464,7 @@ fn the_answer_agrees_with_the_model_on_random_takes() {
         let Ok(ch) = x.take(tk, T0, position.value as i64) else { continue };
         let who = if side == SIDE_A { &w.a } else { &w.b };
         let f = [fund(xk(who), 30)];
-        let b = change_state(&w.lib, &position, &w.script("KpfTChange"), &ch, w.payer(who, &f)).unwrap();
+        let b = stmt_state(&w.lib, &position, &w.script("KpfStmtState"), &ch, w.payer(who, &f)).unwrap();
         let s = b.sign(&w.keys).expect("stated");
         assert!(kpf_protocol::verify::verify(&s.tx, &s.entries).is_ok());
         let live = nth(&s, 0, ch, 6_510);
@@ -473,7 +473,7 @@ fn the_answer_agrees_with_the_model_on_random_takes() {
         let f = [fund(xk(&w.w), 38)];
         let model = x.take_within(&tk, &ch.stater_key, &ch.outs, position.value as i64, c);
         for verdict in [true, false] {
-            let built = take_answer_with(&w.lib, &live, &w.script("KpfTTake"), &cites, xk(&w.w), w.payer(&w.w, &f), Some(verdict));
+            let built = answer_withdraw_two_legs_with(&w.lib, &live, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &cites, xk(&w.w), w.payer(&w.w, &f), Some(verdict));
             let took = built.is_ok_and(|b| accepted(&b.0, &w.keys));
             assert_eq!(took, verdict == model, "case {k}: side {side}, prices {c:?}, stated {a:?}, amount {amount} of {max}: the script says {took} to the verdict {verdict}, the model {model}");
         }
@@ -492,18 +492,18 @@ fn review_30_a_sompi_more_changes_no_answer_and_an_unknown_flag_is_not_stated() 
     let position = w.position(false);
     let tk = Take { side: SIDE_A, a: [P12, 0], amount: 54 * KAS1 };
     let c12 = w.cited(0, P12);
-    let cite1 = w.script("KpfTCite");
+    let cite1 = w.script("KpfPriceCite");
     // F51. The disputer writes the disputed object with a sompi more than the statement and its bond: the withdrawal is
     // within the rule all the same, and is paid as it was stated.
     let mut d = w.disputed(&w.stated(&position, tk, 6_510));
     d.value += 1;
     let f = [fund(xk(&w.w), 32)];
-    let (b, within, _) = take_answer(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let (b, within, _) = answer_withdraw_two_legs(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f)).unwrap();
     assert!(within);
     let s = signed("take proved with a sompi more in the object", &b, &w.keys);
     let n = s.tx.outputs.len();
     assert_eq!(s.tx.outputs[n - 1].value, (54 + 10 + 5) * KAS1 as u64);
-    let forced = take_answer_with(&w.lib, &d, &w.script("KpfTTake"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f), Some(false));
+    let forced = answer_withdraw_two_legs_with(&w.lib, &d, &w.script("KpfStmtAnswerWithdrawTwoLegs"), &[(&cite1, &c12)], xk(&w.w), w.payer(&w.w, &f), Some(false));
     assert!(forced.is_err() || !accepted(&forced.unwrap().0, &w.keys), "a sompi more refutes a withdrawal within the rule");
 
     // F54. The outputs' flags are held when they are stated: the first 0 or 1, the others 1. (The settlement took
@@ -512,7 +512,7 @@ fn review_30_a_sompi_more_changes_no_answer_and_an_unknown_flag_is_not_stated() 
     let x = position.s;
     let c = x.take(tk, T0, position.value as i64).unwrap();
     let fa = [fund(xk(&w.a), 30)];
-    let b = change_state(&w.lib, &position, &w.script("KpfTChange"), &c, w.payer(&w.a, &fa)).unwrap();
+    let b = stmt_state(&w.lib, &position, &w.script("KpfStmtState"), &c, w.payer(&w.a, &fa)).unwrap();
     assert!(accepted(&b, &w.keys));
     let with = |raw: Vec<u8>| -> bool {
         let mut t = b.clone();
@@ -544,6 +544,6 @@ fn review_30_a_sompi_more_changes_no_answer_and_an_unknown_flag_is_not_stated() 
     // (The build with `legacy`: 101 scripts at 10 KAS are over one coin.)
     let coins = if cfg!(feature = "legacy") { vec![fund(xk(&w.f), 201), fund(xk(&w.f), 251)] } else { vec![fund(xk(&w.f), 201)] };
     let lib1 = lib_genesis(1, 10 * KAS1 as u64, w.payer(&w.f, &coins)).unwrap().0;
-    assert_eq!(lib1.tx.outputs.iter().filter(|o| o.covenant.is_some() && o.script_public_key == script_spk("KpfTCite").unwrap()).count(), 2);
+    assert_eq!(lib1.tx.outputs.iter().filter(|o| o.covenant.is_some() && o.script_public_key == script_spk("KpfPriceCite").unwrap()).count(), 2);
 }
 

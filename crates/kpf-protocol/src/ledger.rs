@@ -1,19 +1,19 @@
-//! A reserve's books as a tree (docs/ARCHITECTURE-CLEARING.md 17.6, 17.10): the model, with no script yet. The rows
+//! A reserve's ledger as a tree (docs/ARCHITECTURE-CLEARING.md 17.6, 17.10): the model, with no script yet. The rows
 //! are the leaves of a tree of a fixed depth; their order is the order of their keys, kept as a list (each leaf
 //! names the key of the leaf after it), not their places in the tree.
 //!
-//! - A [`Key`] is written plain, 60 bytes: the underlying's market, the day, what the row is of (futures, calls,
+//! - A [`Key`] is written plain, 60 bytes: the underlying's market, the expiry, what the row is of (futures, calls,
 //!   puts) and the strike. It says no committee: a reserve has one, in its id. An underlying is its market.
 //! - A [`Row`] is a key, its market's scale and price's limit (one of each a market: a market's rows have its
-//!   futures row's), the clearing side's net units, the gross, what its legs were entered at (kept for a row with
-//!   a day only), and the hash of the key of the leaf after it. Its leaf is its hash under a tag of its own.
+//!   futures row's), the clearing side's net units, the gross, what its legs were opened at (kept for a row with
+//!   an expiry only), and the hash of the key of the leaf after it. Its leaf is its hash under a tag of its own.
 //! - The head leaf, of the key of nothing, is in every tree: no tree is empty, and every row has a leaf before it.
 //!   It is below every key by rule, not by its numbers.
-//! - A market's futures row (no day, no strike) is its first row and is put in before any other of the market; a
-//!   row with a day is put in after a row of its market, whose scale and limit it has; the futures row is taken
+//! - A market's futures row (no expiry, no strike) is its first row and is put in before any other of the market; a
+//!   row with an expiry is put in after a row of its market, whose scale and limit it has; the futures row is taken
 //!   out only where no other row of the market stands. So one scale and one limit a market are held by showing one
 //!   leaf, the one before.
-//! - [`Ledger::hash`] is what a reserve's state holds of its books, in the form that is built for four rows
+//! - [`Ledger::hash`] is what a reserve's state holds of its ledger, in the form that is built for four rows
 //!   (17.8a, 1): the hash of the sum of the rows' gross units, of the root (where the hash of the four rows
 //!   stands), and of the hash of the claims' numbers.
 //!
@@ -34,7 +34,7 @@ pub const NODE_TAG: i64 = 21;
 pub const OF_FUTURES: i64 = 0;
 pub const OF_CALLS: i64 = 1;
 pub const OF_PUTS: i64 = 2;
-/// The leaf of a market's day (docs 17.8j, 3): its strike nothing, the last key of its market and day.
+/// The leaf of a market's expiry (docs 17.8j, 3): its strike nothing, the last key of its market and expiry.
 pub const OF_DAY: i64 = 3;
 /// An empty leaf.
 pub const EMPTY: [u8; 32] = [0; 32];
@@ -57,7 +57,7 @@ fn num(b: &[u8]) -> i64 {
 }
 
 fn invalid<T>(why: &str) -> Result<T> {
-    Err(Error::Invalid(format!("the books: {why}")))
+    Err(Error::Invalid(format!("the ledger: {why}")))
 }
 
 /// The key of a row.
@@ -93,7 +93,7 @@ impl Key {
     }
 
     /// The seven numbers a key is ordered by: the market's 32 bytes as four numbers of 8 bytes, as a script reads
-    /// them, then the day, what it is of, the strike. Any total order would do; this one puts the rows of one
+    /// them, then the expiry, what it is of, the strike. Any total order would do; this one puts the rows of one
     /// underlying next to one another, its futures row first.
     pub fn numbers(&self) -> [i64; 7] {
         let m = |i: usize| num(&self.market[8 * i..8 * i + 8]);
@@ -115,7 +115,7 @@ impl Key {
         (self.day, self.of, self.strike) == (0, OF_FUTURES, 0)
     }
 
-    /// A key a row can have: a market; its futures row, or a row of calls or puts with a day and a strike.
+    /// A key a row can have: a market; its futures row, or a row of calls or puts with an expiry and a strike.
     pub fn well_made(&self) -> bool {
         // (Two ids that differ in the sign of a number of nothing are one key by their numbers: neither is one.)
         let plain = (0..4).all(|i| self.market[8 * i..8 * i + 8] != [0, 0, 0, 0, 0, 0, 0, 0x80]);
@@ -124,7 +124,7 @@ impl Key {
     }
 }
 
-/// A row of the books.
+/// A row of the ledger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     pub key: Key,
@@ -134,8 +134,8 @@ pub struct Row {
     /// The clearing side's net units, and the gross.
     pub net: i64,
     pub gross: i64,
-    /// What the row's legs were entered at, signed as the clearing side's: kept for a row with a day (what a call
-    /// counts it at where its day's price was never written); nothing for a futures row, whose legs' entries are
+    /// What the row's legs were opened at, signed as the clearing side's: kept for a row with an expiry (what a call
+    /// counts it at where its expiry's price was never written); nothing for a futures row, whose legs' entries are
     /// in the one number over all rows.
     pub entered: i64,
     /// The hash of the key of the leaf after this one (of the key of nothing: none is after).
@@ -203,7 +203,7 @@ impl Shown {
     }
 }
 
-/// The books: the leaves. (The sum of the rows' gross units and the claims' numbers, which are hashed with the
+/// The ledger: the leaves. (The sum of the rows' gross units and the claims' numbers, which are hashed with the
 /// root, are the reserve's: `Ledger::hash` takes the claims' hash.)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ledger {
@@ -261,7 +261,7 @@ impl Default for Ledger {
 }
 
 impl Ledger {
-    /// The books of a reserve as it is opened: the head leaf, at the first place.
+    /// The ledger of a reserve as it is opened: the head leaf, at the first place.
     pub fn opened() -> Ledger {
         let mut leaves = vec![None; LEAVES];
         leaves[0] = Some(Row { key: Key::HEAD, scale: 0, price_max: 0, net: 0, gross: 0, entered: 0, next: Key::HEAD.hash() });
@@ -285,7 +285,7 @@ impl Ledger {
         self.leaves.iter().flatten().fold(0i64, |a, r| a.saturating_add(r.gross))
     }
 
-    /// What a reserve's state holds of its books, with the hash of its claims' numbers (docs 17.8a, 1).
+    /// What a reserve's state holds of its ledger, with the hash of its claims' numbers (docs 17.8a, 1).
     pub fn hash(&self, claims: &[u8; 32]) -> [u8; 32] {
         blake2b(&[i9(self.gross()), p33(&self.root()), p33(claims)].concat())
     }
@@ -315,7 +315,7 @@ impl Ledger {
         Some(Shown { row: self.leaves[place]?, place, beside: self.beside(place) })
     }
 
-    /// The rows in the order of their keys, the head first. (In books made by `put` and `out` each is the one
+    /// The rows in the order of their keys, the head first. (In a ledger made by `put` and `out` each is the one
     /// the row before names: `well_linked`.)
     pub fn in_order(&self) -> Vec<Row> {
         let mut out: Vec<Row> = self.leaves.iter().flatten().copied().collect();
@@ -332,30 +332,30 @@ impl Ledger {
             && rows.last().is_some_and(|r| r.next == Key::HEAD.hash())
     }
 
-    /// The leaf before a key that is not in the books: the one whose key is below it and that names a key above
+    /// The leaf before a key that is not in the ledger: the one whose key is below it and that names a key above
     /// it, or none, as the key after.
     pub fn before(&self, key: &Key) -> Option<Row> {
         let rows = self.in_order();
         rows.iter().rev().find(|r| r.key.below(key)).copied().filter(|_| self.place_of(key).is_none())
     }
 
-    /// A row of no unit put in for a key the books do not have, at a place that is empty: the leaf before names
+    /// A row of no unit put in for a key the ledger does not have, at a place that is empty: the leaf before names
     /// it, and it names what the leaf before named. A market's futures row is put in with the market's scale and
-    /// limit, where the leaf before is of another market; a row with a day where the leaf before is of its
+    /// limit, where the leaf before is of another market; a row with an expiry where the leaf before is of its
     /// market, whose scale and limit it has. (What a script checks, shown the leaf before and the key it names
     /// plain: the leaf before opens the root; its key is below the key; the key it names is above the key or is
     /// the key of nothing; the place is empty in the root as the leaf before rewrote it.)
     pub fn put(&self, key: Key, scale: i64, price_max: i64, place: usize) -> Result<Ledger> {
         if !key.well_made() || scale <= 0 || price_max <= 0 {
-            return invalid("a row's key is a market's futures row, or its calls or puts of a day and a strike; its scale and limit are above nothing");
+            return invalid("a row's key is a market's futures row, or its calls or puts of an expiry and a strike; its scale and limit are above nothing");
         }
         if place >= LEAVES || self.leaves[place].is_some() {
             return invalid("the place is not an empty one");
         }
-        let Some(before) = self.before(&key) else { return invalid("the key is in the books already") };
+        let Some(before) = self.before(&key) else { return invalid("the key is in the ledger already") };
         let same = before.key.market == key.market && before.key != Key::HEAD;
         if key.is_futures() == same || (same && (before.scale, before.price_max) != (scale, price_max)) {
-            return invalid("a market's futures row is its first; a row with a day comes after a row of its market, and has its scale and limit");
+            return invalid("a market's futures row is its first; a row with an expiry comes after a row of its market, and has its scale and limit");
         }
         let mut b = self.clone();
         let at = self.place_of(&before.key).expect("the leaf before is a leaf");
@@ -369,13 +369,13 @@ impl Ledger {
         self.leaves.iter().position(|l| l.is_none())
     }
 
-    /// A row's numbers changed by a leg that enters (the clearing side's units, the leg's size, what it was
-    /// entered at) or, with the three the other way, by one that leaves. What the legs were entered at is kept
-    /// in a row with a day only.
+    /// A row's numbers changed by a leg that is opened (the clearing side's units, the leg's size, what it was
+    /// opened at) or, with the three the other way, by one that leaves. What the legs were opened at is kept
+    /// in a row with an expiry only.
     pub fn moved(&self, key: &Key, net: i64, gross: i64, entered: i64) -> Result<Ledger> {
         let Some(place) = self.place_of(key) else { return invalid("no row of the key") };
         let r = self.leaves[place].expect("a row");
-        let beyond = || Error::Invalid("the books: a row is beyond what is counted".into());
+        let beyond = || Error::Invalid("the ledger: a row is beyond what is counted".into());
         let next = Row {
             net: r.net.checked_add(net).filter(|x| *x != i64::MIN).ok_or_else(beyond)?,
             gross: r.gross.checked_add(gross).ok_or_else(beyond)?,
@@ -391,7 +391,7 @@ impl Ledger {
     }
 
     /// A row of no unit taken out: the leaf before it names what it named, and its place is empty. A market's
-    /// futures row only where the row after it is of another market, or none. (By anyone, for a row whose day has
+    /// futures row only where the row after it is of another market, or none. (By anyone, for a row whose expiry has
     /// passed; by the reserve's holder, for a futures row: that is the script's to hold.)
     pub fn out(&self, key: &Key) -> Result<Ledger> {
         let Some(place) = self.place_of(key) else { return invalid("no row of the key") };
@@ -411,8 +411,8 @@ impl Ledger {
     }
 }
 
-/// What a day's leaf says (docs 17.8j, 3): where a row has its net, 1 for "none"; where a row has what its legs were
-/// entered at, the price.
+/// What an expiry's leaf says (docs 17.8j, 3): where a row has its net, 1 for "none"; where a row has what its legs were
+/// opened at, the price.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DaySaid {
     NotWritten,
@@ -421,12 +421,12 @@ pub enum DaySaid {
 }
 
 impl Key {
-    /// A row of calls or puts of a day and a strike.
+    /// A row of calls or puts of an expiry and a strike.
     pub fn is_dated(&self) -> bool {
         (self.of == OF_CALLS || self.of == OF_PUTS) && self.day > 0 && self.strike > 0
     }
 
-    /// The leaf of a market's day.
+    /// The leaf of a market's expiry.
     pub fn day_of(market: [u8; 32], day: i64) -> Key {
         Key { market, day, of: OF_DAY, strike: 0 }
     }
@@ -435,19 +435,19 @@ impl Key {
         self.of == OF_DAY && self.day > 0 && self.strike == 0
     }
 
-    /// Whether another key is of this key's market and day (the key of nothing is of none).
+    /// Whether another key is of this key's market and expiry (the key of nothing is of none).
     pub fn same_day(&self, o: &Key) -> bool {
         *o != Key::HEAD && *self != Key::HEAD && self.market == o.market && self.day == o.day
     }
 
-    /// A key of the tree of dated rows (docs 17.8j): of a market that is one, a dated row or a day's leaf.
+    /// A key of the tree of option rows (docs 17.8j): of a market that is one, an option row or an expiry's leaf.
     pub fn listed_made(&self) -> bool {
         Key::futures(self.market).well_made() && (self.is_dated() || self.is_day())
     }
 }
 
 impl Row {
-    /// What a day's leaf says; `None` for a row that is not one.
+    /// What an expiry's leaf says; `None` for a row that is not one.
     pub fn day_said(&self) -> Option<DaySaid> {
         if !self.key.is_day() {
             return None;
@@ -457,7 +457,7 @@ impl Row {
 }
 
 impl Ledger {
-    /// The leaves of a market: its dated rows and its days' leaves (what its futures row counts: docs 17.8j, 2).
+    /// The leaves of a market: its option rows and its expiries' leaves (what its futures row counts: docs 17.8j, 2).
     pub fn count_of(&self, market: &[u8; 32]) -> i64 {
         self.leaves.iter().flatten().filter(|r| r.key != Key::HEAD && r.key.market == *market).count() as i64
     }
@@ -467,19 +467,19 @@ impl Ledger {
         self.leaves.iter().flatten().find(|r| r.next == key.hash() && *key != Key::HEAD).copied()
     }
 
-    /// `KpfTRowIn` (docs 17.8j, 4): a dated row of no unit is put in for a key the books do not have, at an empty
-    /// place, between the leaf before and what that names. **The day's leaf of its market and day is put in with
+    /// `KpfResPutRowOption` (docs 17.8j, 4): an option row of no unit is put in for a key the ledger does not have, at an empty
+    /// place, between the leaf before and what that names. **The expiry's leaf of its market and expiry is put in with
     /// it, "not written", where none stands** (at `place_day`, after the row: it names what the leaf before
-    /// named): none stands where neither the leaf before nor the key it names is of the row's market and day.
+    /// named): none stands where neither the leaf before nor the key it names is of the row's market and expiry.
     /// Where one stands it says "not written", and has the row's scale and limit.
     pub fn listed(&self, key: Key, scale: i64, price_max: i64, place: usize, place_day: Option<usize>) -> Result<Ledger> {
         if !key.listed_made() || !key.is_dated() || scale <= 0 || price_max <= 0 || key.strike > price_max {
-            return invalid("a dated row is of a market that is one, of calls or puts, of a day and of a strike within its limit");
+            return invalid("an option row is of a market that is one, of calls or puts, of an expiry and of a strike within its limit");
         }
         if place >= LEAVES || self.leaves[place].is_some() {
             return invalid("the place is not an empty one");
         }
-        let Some(before) = self.before(&key) else { return invalid("the key is in the books already") };
+        let Some(before) = self.before(&key) else { return invalid("the key is in the ledger already") };
         let after = self.leaves.iter().flatten().find(|r| r.key.hash() == before.next && r.key != Key::HEAD).copied();
         let stands = key.same_day(&before.key) || after.is_some_and(|r| key.same_day(&r.key));
         let day = Key::day_of(key.market, key.day);
@@ -487,27 +487,27 @@ impl Ledger {
         let at = self.place_of(&before.key).expect("the leaf before is a leaf");
         match (stands, place_day) {
             (true, None) => {
-                let Some(leaf) = self.row(&day) else { return invalid("rows of the day stand and its leaf does not") };
+                let Some(leaf) = self.row(&day) else { return invalid("rows of the expiry stand and its leaf does not") };
                 if leaf.day_said() != Some(DaySaid::NotWritten) || (leaf.scale, leaf.price_max) != (scale, price_max) {
-                    return invalid("no row is listed for a day whose leaf is written, and a row has its day's scale and limit");
+                    return invalid("no row is listed for an expiry whose leaf is written, and a row has its expiry's scale and limit");
                 }
                 b.leaves[place] = Some(Row { key, scale, price_max, net: 0, gross: 0, entered: 0, next: before.next });
             }
             (false, Some(pd)) => {
                 if pd >= LEAVES || pd == place || self.leaves[pd].is_some() {
-                    return invalid("the day's leaf's place is not an empty one");
+                    return invalid("the expiry's leaf's place is not an empty one");
                 }
                 b.leaves[place] = Some(Row { key, scale, price_max, net: 0, gross: 0, entered: 0, next: day.hash() });
                 b.leaves[pd] = Some(Row { key: day, scale, price_max, net: 0, gross: 0, entered: 0, next: before.next });
             }
-            _ => return invalid("the day's leaf is put in with the first row of its market and day, and with no other"),
+            _ => return invalid("the expiry's leaf is put in with the first row of its market and expiry, and with no other"),
         }
         b.leaves[at] = Some(Row { next: key.hash(), ..before });
         Ok(b)
     }
 
-    /// `KpfTRowOut` (docs 17.8j, 4): a dated row of no unit and nothing entered is taken out; a day's leaf where the
-    /// leaf that names it is not of its market and day (no row of the day stands). The leaf that named it names
+    /// `KpfResRemoveRowOption` (docs 17.8j, 4): an option row of no unit and nothing entered is taken out; an expiry's leaf where the
+    /// leaf that names it is not of its market and expiry (no row of the expiry stands). The leaf that named it names
     /// what it named.
     pub fn unlisted(&self, key: &Key) -> Result<Ledger> {
         let Some(place) = self.place_of(key) else { return invalid("no leaf of the key") };
@@ -519,7 +519,7 @@ impl Ledger {
             }
         } else if key.is_day() {
             if key.same_day(&before.key) {
-                return invalid("a day's leaf stays while a row of its day stands");
+                return invalid("an expiry's leaf stays while a row of its expiry stands");
             }
         } else {
             return invalid("the head stays");
@@ -571,7 +571,7 @@ mod tests {
         (100_000_000 * (1 + (market[0] % 2) as i64), 1_000_000 + market[0] as i64)
     }
 
-    /// What holds of any books: the list from the head is every row once, in the order of the keys; the rows of
+    /// What holds of any ledger: the list from the head is every row once, in the order of the keys; the rows of
     /// one market are next to one another, its futures row first, with one scale and one limit; the sum of the
     /// gross is the rows'; and every row opens the root.
     fn holds(b: &Ledger, every: bool) {
@@ -619,7 +619,7 @@ mod tests {
                         let place = free[r.below(free.len() as u64) as usize];
                         let has_futures = b.place_of(&Key::futures(key.market)).is_some();
                         if !key.is_futures() && !has_futures {
-                            assert!(b.put(key, scale, limit, place).is_err(), "a row with a day before its market's futures row");
+                            assert!(b.put(key, scale, limit, place).is_err(), "a row with an expiry before its market's futures row");
                             refused += 1;
                             continue;
                         }
@@ -694,7 +694,7 @@ mod tests {
             // (A leaf is no inner node: two leaves' hashes shown as a row's bytes open nothing.)
             assert_ne!(root_of(&node(&s.row.leaf(), &s.beside[0]), s.place >> 1, &[s.beside[1], s.beside[2], s.beside[3], s.beside[4], s.beside[5], [0; 32]]), root);
         }
-        // The books' hash moves with the sum of the gross, with the root, and with the claims' hash.
+        // The ledger's hash moves with the sum of the gross, with the root, and with the claims' hash.
         let h = b.hash(&[1; 32]);
         assert_ne!(b.hash(&[2; 32]), h);
         let key = b.in_order()[1].key;

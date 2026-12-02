@@ -87,9 +87,9 @@ Legs
   leg open         --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N
                    --price KAS --prices FILE [--t0 DAA] [--more KAS] [--fee-bps N | --fee-a-unit KAS]
                    [--kind call|put --side held|written --expiry DAA --strike KAS --premium KAS]
-                   a leg enters (stated, signed by the reserve's holder too, then the reserve applies it); the fee is
+                   a leg is opened (stated, signed by the reserve's holder too, then the reserve applies it); the fee is
                    a holding fee a day, off what the leg gains (docs 15.19)
-  leg cancel       --position FILE   anyone undoes an entry that ended (answered wrong, or lapsed)
+  leg cancel       --position FILE   anyone undoes a leg opening that ended (answered wrong, or lapsed)
   leg close        --position FILE --side a|b --leg N --prices FILE [--t0 DAA]   a leg closes at a price (stated;
                    anyone may dispute it within the dispute period); of a position no reserve backs
   leg net          --position FILE --legs I,J   two legs of one market and direction made one, by the user's key
@@ -127,13 +127,13 @@ Offers and bids (the book)
   bid hit          --position FILE --offer FILE --bid FILE   the user of an offered position sells it into the bid,
                    paid what the bid pays
   bid match        --position FILE --offer FILE --bid FILE   anyone: an offered position and a bid that pays what it
-                   asks; the user is paid what it asked, the sender a keeper's fee at the most (docs 15.24)
+                   asks; the user is paid what it asked, the sender a keeper fee at the most (docs 15.24)
   bid cancel       --bid FILE   its owner ends it
 
-Reserves (a reserve is one output that holds a margin for many reserve-backed positions; its holder signs each entry)
+Reserves (a reserve is one output that holds a margin for many reserve-backed positions; its holder signs each leg opening)
   reserve open     --market1 M.json --held KAS --lib GENESIS-tx.json --registry R-tx.json [--anchor FILE]
                    [--dispute-period N] [--bond-bps N]   a dispute period of 600 DAA at the least: no reserve and no
-                   position of less is opened, entered or stated on
+                   position of less is opened, given a leg or stated on
   reserve deposit  --reserve FILE --amount KAS   its holder adds coins
   reserve withdraw --reserve FILE [--amount KAS | --leave KAS] --prices FILE --t0 DAA   its holder states a withdrawal
   reserve apply-note --reserve FILE --ledger-note FILE [--void]   a ledger note a position wrote, applied by anyone
@@ -326,15 +326,15 @@ thread_local! {
     pub static FORM_HINT: Cell<Option<Form>> = const { Cell::new(None) };
 }
 
-/// The form of the object the file of `--flag` holds: a bilateral object's file has its state under the key `two`
-/// (the files keep their keys until the next library: docs/GLOSSARY.md, "Chosen while renaming").
+/// The form of the object the file of `--flag` holds: a bilateral object's file has its state under the key `bilateral`
+/// (docs/NAMING-AUDIT.md 10.4).
 fn form_of(a: &Args, flag: &str) -> Result<Form, String> {
     if let Some(f) = FORM_HINT.with(|c| c.get()) {
         return Ok(f);
     }
     let path = a.need(flag)?;
     let v = files::read_json(path)?;
-    Ok(if v.get("two").is_some() { Form::Bilateral } else { Form::ReserveBacked })
+    Ok(if v.get("bilateral").is_some() { Form::Bilateral } else { Form::ReserveBacked })
 }
 
 #[cfg(not(feature = "bilateral"))]

@@ -3,8 +3,8 @@
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 `docs/DESIGN-WHOLE.md`, Part 5 and its last two sections (the last reading's corrected first step; the founder's
-decisions 1, 3 and 5). The library of 75 with **three** scripts changed (`KpfTChange`, `KpfTPoint`,
-`KpfTShardOpen`), the model and builders beside them, the tool. Read at the engine: `auditT30_statements.rs`.
+decisions 1, 3 and 5). The library of 75 with **three** scripts changed (`KpfStmtState`, `KpfStmtDisputePoint`,
+`KpfResOpen`), the model and builders beside them, the tool. Read at the engine: `auditT30_statements.rs`.
 
 **A library made before this step is worth nothing.** Its scripts take a statement on a position of a dispute
 period of nothing (X15 i), a stranger's withdrawal and liquidation, and pay a lapse's half to the fee pool. Its reserves and
@@ -14,11 +14,11 @@ positions are the testnet's coins: close them; open nothing in it. A new library
 
 | Script | Lines (new) | Bytes before, after | What |
 |---|---|---|---|
-| `KpfTChange` | 120; 173-186; 217-222; 350 | 1,907, 2,014 | the least dispute period, who states, a call's floor |
-| `KpfTPoint` | 50; 188-207 | 2,667, 2,716 | a lapse's half burned |
-| `KpfTShardOpen` | 44; 150-152 | 789, 801 | the least dispute period |
+| `KpfStmtState` | 120; 173-186; 217-222; 350 | 1,907, 2,014 | the least dispute period, who states, a call's floor |
+| `KpfStmtDisputePoint` | 50; 188-207 | 2,667, 2,716 | a lapse's half burned |
+| `KpfResOpen` | 44; 150-152 | 789, 801 | the least dispute period |
 
-`KpfTChange`'s stack at its deepest of the runs of `x_who_states_each_kind` (every kind, a withdrawal's and a call's
+`KpfStmtState`'s stack at its deepest of the runs of `x_who_states_each_kind` (every kind, a withdrawal's and a call's
 trace, a reserve-backed close with rows): **101 items of 244**, measured for the first time.
 
 **A.1 The least dispute period.** `DISPUTE_MIN = 600`; `require(window >= DISPUTE_MIN)` on the object's 102..111,
@@ -27,9 +27,9 @@ of every form (the dispute period read once, also bound into the change's hash).
 **A.2 Who states.** For kinds 5 and up but 11: the stater is the object's first key (1..33), or, for a liquidation (9)
 and a sale (15) only, its second (34..66). On a reserve the first key is its owner: a withdrawal is the owner's. On a
 reserve-backed position the first key is its user (kinds 7, 8, 12, 13, 14 its alone) and the second the reserve's holder.
-`KpfTChange` is not shown the reserve of a position, so "the shard's owner" of decision 5 is the key the position
-names as its second: `KpfTEnterS` holds it equal to the reserve's first key at every entry of a leg
-(`mv[33..66] == sm[0..33]`), and `KpfTOpenC` makes both keys sign an opening. **A judgment, not a STOP**, with two
+`KpfStmtState` is not shown the reserve of a position, so "the shard's owner" of decision 5 is the key the position
+names as its second: `KpfBackedOpenLeg` holds it equal to the reserve's first key at every entry of a leg
+(`mv[33..66] == sm[0..33]`), and `KpfBackedOpen` makes both keys sign an opening. **A judgment, not a STOP**, with two
 limits said: a position with no leg names whatever second key its opening's two signers chose (its user signed
 it; a false liquidation by that key takes the position's coins until step 4, as the owner's does); and a reserve whose
 owner a withdrawal writes anew (the owner's own withdraw) leaves its positions' second key as it was. The alternatives were: liquidations and sales by the user alone (decision 5 not
@@ -43,20 +43,20 @@ hundredth. The model: `Reserve::call_bond`, `CALL_HELD_DIV`.
 
 **A.4 The members' grid: STOPPED.** The grid is `member run --grid DAA` (default 100, at least 10), a parameter of
 the members' tool, not a constant of any script, market or committee (`ccmds.rs` 847; `TESTNET.md` 10.4a). No
-script holds a statement's time to it. Options: (a) a constant grid of 100 in `KpfTChange` and `KpfTChange2`
+script holds a statement's time to it. Options: (a) a constant grid of 100 in `KpfStmtState` and `KpfBiState`
 (`t0 % 100 == 0`, a few bytes) with `member run` held to a grid that divides 100 (built in the tool, below);
 (b) the grid a term of the market, read from the form (a layout change); (c) Z2's other branch: where a point
 lapses off the grid, the stater's loss kept. **I would take (a)**, which the tool already assumes.
 
-**B. The lapse.** Of kinds 5 and up but 10, `KpfTPoint.lapse` asks: at `m` the disputer, its bond and half of the
+**B. The lapse.** Of kinds 5 and up but 10, `KpfStmtDisputePoint.lapse` asks: at `m` the disputer, its bond and half of the
 stater's; at `m - 1` the burn script (`P2SH(OP_RETURN)`, `BURN` as in `KpfCommittee`), the other half; at `m - 2`
 the stater, what a ledger note would have held (kinds 8, 13). The copy gains the operation's fee alone. The half burned
 is 0.1 KAS at least (these kinds' bonds are 0.2 KAS at least), so no dust rule. Builder: `point_lapse`,
 `lapse_burned`.
 
-**C. `KpfTShardOpen`** refuses a period below 600 (102..111 of the moving part). **`KpfTOpenC` was not changed**:
+**C. `KpfResOpen`** refuses a period below 600 (102..111 of the moving part). **`KpfBackedOpen` was not changed**:
 its sid binds the position's periods, so a position below 600 names no reserve that can now be opened; it takes no
-leg and no statement, and its user ends it at will (`KpfTAcctEnd`): nothing is frozen. A third script, not a
+leg and no statement, and its user ends it at will (`KpfBackedCloseEmpty`): nothing is frozen. A third script, not a
 fourth.
 
 ## The tool (D)
@@ -68,7 +68,7 @@ fourth.
   with the two grid times beside it; `--feed-log` takes the feed's last reading on the grid (`grid_tick_pick`; a
   live feed is waited for twelve seconds at the most); with a node alone, the last grid time that leaves sixty DAA
   of the max delay, or the next, waited for. `member run` refuses a `--grid` that does not divide 100. An entry
-  (`KpfTEnterS`, kind 10) is **not** held to the grid: its time is its funder's coin's; how the two meet is a
+  (`KpfBackedOpenLeg`, kind 10) is **not** held to the grid: its time is its funder's coin's; how the two meet is a
   design choice (a coin sent at a grid time), left.
 - Who states: `position` commands refuse a stater the kind does not allow; `reserve withdraw` a funder that is not the owner.
 - `executor run`: `dispute` now watches **every statement in its folder** (any reserve's position, any reserve), not
@@ -96,7 +96,7 @@ fourth.
 | a lapsed price point | half to the pool | **half burned**; a sompi less at the burn refused; the half to the sender refused | | |
 
 Each new refusal at its edge (`ix_`, `x_`): 599 refused and 600 taken, of a position's statement, a reserve's withdrawal
-and `KpfTShardOpen`; each kind by the user, the owner and a stranger (withdraw: owner; 7, 8, 12, 13, 14: user; 9, 15:
+and `KpfResOpen`; each kind by the user, the owner and a stranger (withdraw: owner; 7, 8, 12, 13, 14: user; 9, 15:
 user and owner; 11: all).
 
 ## What is not closed
@@ -119,8 +119,8 @@ reserve's holder's; tests that answered a stranger's withdrawal, a split, a mark
 end" now assert it **refused when stated**; F69 and T5's lapse assert the burn where the copy kept the half; R39's
 reserve of a period of one block is refused, where it was opened; R54's bond of a call on 5,000 KAS is 50, where it
 was 10; F104's round is the owner's, a third key's refused; the source lint of `auditT1_tests.rs` (A3) counts
-`ORACLE_FEE` three times in `KpfTPoint`, where it was four (the lapse keeps nothing in the copy). Feature `bilateral`:
-one line (`bilateral_step2.rs`: a reserve it opens through `KpfTShardOpen` at 600, where it was 50). Totals: the default
+`ORACLE_FEE` three times in `KpfStmtDisputePoint`, where it was four (the lapse keeps nothing in the copy). Feature `bilateral`:
+one line (`bilateral_step2.rs`: a reserve it opens through `KpfResOpen` at 600, where it was 50). Totals: the default
 build 914 tests (909 and the five added), the build with `bilateral` 1,004; none failed.
 
 ## Not verified
@@ -198,7 +198,7 @@ regenerated (`kpf-artifacts write --features two`); `check` passes with and with
    next, written while the command waits, taken; with none written, refused after twelve seconds); `auditT31`
    `t31_3` computes the new rule: none of 300 cases lands late.
 4. **T31-5, the late halves burned.** `KpfTChangeLate` and `KpfTPoint.dismiss` as in the table; builders
-   `stated_late`, `change_late`, `point_dismiss`, and `late_burned`, `dismiss_burned`. A burn below 0.025 KAS (a
+   `stated_void`, `stmt_void`, `point_dismiss`, and `void_burned`, `dismiss_burned`. A burn below 0.025 KAS (a
    bond of a few sompi, which no script asks) is topped up by the funder, as a payment is. Tests at the edge
    (`thin_draw` `t31_5_...`, by hand, at the least bond and above it, kinds 7, 8, 5 and 10, sent by the ender,
    the claimer or another): every output to the sompi, a sompi less at the burn refused, the burned half paid to the

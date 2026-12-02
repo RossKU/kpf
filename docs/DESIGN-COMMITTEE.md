@@ -602,7 +602,7 @@ where the hand-written order splices the bytes that change, and every entry of a
 which is the opposite of one script an operation. What Argent is for is composition: when positions are settled in
 KCC-20 or another app builds on them, the hand-written contracts are published as an Argent app, as KOB's are.
 
-The family's own scripts began from these probes (`contracts/`, 21 November 2026): `KpfSlot` (the object),
+The family's own scripts began from these probes (`contracts/`, 21 November 2026): `KpfObject` (the object),
 `KpfTDeclare`, `KpfTSettle`, `KpfTDispute`, `KpfTProve` (the probes' bytes, which the test asserts), and three
 operations more, each a script of its own under the library's id:
 
@@ -1168,11 +1168,11 @@ three members' keys (docs/LIVE-4.md, twelfth part).
 - **`goesOn`** (every script but the two that collect): the copy's output holds what its input held and `ORACLE_FEE` more.
   The two entries that leave half a bond in the copy (`KpfTLiq.late`, `KpfTLiqDispute.lapse`) leave it with the oracle fees;
   that half was nobody's, and is now the committee's.
-- **`release(l, k)`** (the same 25 scripts): the one way value leaves a copy. It asks what `KpfSlot.go` asks of an
+- **`release(l, k)`** (the same 25 scripts): the one way value leaves a copy. It asks what `KpfObject.go` asks of an
   object, and no more: an input under the library's id whose signature script begins with the 24 bytes of the
   places names this input at place k. That input is an entry of a script of the library, and every entry holds each
   place it names to the hash of an object's state (a copy's bytes there are the script's own code: no state hashes
-  to them) or to the same input as a place it reads; only `KpfTSweep.sweep` passes with a copy at a place, and it
+  to them) or to the same input as a place it reads; only `KpfFeeSweep.sweep` passes with a copy at a place, and it
   answers for the copy: the same script, the library's id, at least the floor. A script is 83 bytes longer for the
   oracle fees and this entry (`KpfTAdd`: 475 to 558), and so is every transaction (an added margin: 1,509 to 1,610 bytes;
   a match: about 3,650 to 3,756).
@@ -1180,19 +1180,19 @@ three members' keys (docs/LIVE-4.md, twelfth part).
   written under the id after it). Its state is `blake2b(push(8) + push(roster id) + push(floor))`: whose the oracle fees
   are, and what a copy and the fee pool go on holding, which is what the genesis gave each (a genesis of many copies
   needs more than 1 KAS a copy for its own storage mass, so the floor is the library's and not a constant). It is
-  `KpfSlot` with the id it carries in the place of the library's: an object of a library cannot be written at the
+  `KpfObject` with the id it carries in the place of the library's: an object of a library cannot be written at the
   library's genesis, since its script would hold the id that genesis makes. The genesis' payload names the committee and
   the floor (`KPF\x02`), and `lib_check` accepts one fee pool, the one the payload names, beside the scripts. A fee pool
   moves no object: an object is moved by an input whose signature script begins with the places, and a fee pool's
   begins with a number. The scripts' bytes stay the same in every library.
-- **`KpfTSweep.sweep(who, ageb, slotLen, rid, floor)`**: who names the fee pool and a copy. The copy goes on at exactly
+- **`KpfFeeSweep.sweep(who, ageb, slotLen, rid, floor)`**: who names the fee pool and a copy. The copy goes on at exactly
   its floor (F24, Low: left above it, a copy was swept in pieces, each for the sender's part and a block of the
   copy's); what it held above (0.2 KAS at least) reaches the fee pool less a twentieth. The fee pool, the sweep's own copy
   and the copy swept are all the transaction holds under the library's id (found before any review, by a test that
   was accepted: two sweeps in one transaction each asked the fee pool for a growth that one growth answered, and the
   sender kept the smaller copy's oracle fees whole; a payment is alone with the fee pool likewise). 1,872 bytes for a copy of
   `KpfTAdd`, fee 0.0043 KAS; 3,448 bytes for one of `KpfTMatch`, fee 0.0069 KAS.
-- **`KpfTPay.pay(who, ageb, slotLen, rid, floor, payer)`**: the transaction is the fee pool, the script, an epoch table and
+- **`KpfFeePay.pay(who, ageb, slotLen, rid, floor, payer)`**: the transaction is the fee pool, the script, an epoch table and
   one coin of the key `payer`, in that order, and nothing else (F22, Medium: each member's output is held to a key
   and an amount, so an output another script of the transaction asked for the same key answered both; two
   libraries with one committee were paid by one set of outputs and the sender kept the smaller fee pool: 13 KAS of 32 in

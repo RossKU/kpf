@@ -12,7 +12,7 @@
 //! - (C) both: the dispute period, and the payout limit applied when claims mature (in the one script that pays them).
 //! And two ways for a false price to be found: (o) "optimistic": a claim is paid unless a citation of its time
 //! voids it within W; (k) "kept": a claim is paid only once the committee's price of its time has been kept on
-//! chain (a citation made into a 32-byte object, as `KpfTDay` does) and its price is within the tolerance.
+//! chain (a citation made into a 32-byte object, as `KpfPriceWriteExpiry` does) and its price is within the tolerance.
 //!
 //! Assumptions, each where it is used. Amounts in KAS as f64; times in epochs of 300 s. The feed is the same 680
 //! epochs `research_whole.rs` has (56.7 hours to 2 December 2026, no day of news), copied, not re-read. A price of a
@@ -92,7 +92,7 @@ const NOTE_S: f64 = 40.0;
 const CITE_DEPTH_H: f64 = 12.0;
 /// A note and a citation sent, to keep a price: "about 11 kB, some 0.02 KAS" (`DESIGN-COMMITTEE-LIMITS.md` 3a).
 const KEEP_KAS: f64 = 0.02;
-/// A sale of a claim, both sign: a transaction of some 2 kB (an estimate on `KpfTPass`'s 1.9 kB).
+/// A sale of a claim, both sign: a transaction of some 2 kB (an estimate on `KpfBackedHandOver`'s 1.9 kB).
 const SALE_KAS: f64 = 0.006;
 
 #[derive(Clone, Copy)]

@@ -1,5 +1,5 @@
 //! Transaction builders of the committee family (docs/DESIGN-COMMITTEE.md) on the pinned artifacts
-//! (`crate::committee_artifacts`): every shape of the committee, its epoch tables and exits, the order, the pair and the
+//! (`crate::committee_artifacts`): every shape of the committee, its epoch tables and unbonding stakes, the order, the pair and the
 //! pending part. Each builder returns an [`OBuilt`] (the oracle family's machinery: unsigned, with a provisional fee)
 //! that [`OBuilt::sign`] signs, meters, balances and commits; the result passes [`crate::verify::verify`]. Values are
 //! the least the contracts accept (`crate::committee`, `crate::cmarket`).
@@ -313,7 +313,7 @@ pub fn forfeit_exit(exit: &OLive<Exit>, market: &[u8; 32], a: &SignedPrice, b: &
 
 // ---------------------------------------------------------------- charges
 
-/// The stake a charge names: a member of the committee, or an exit.
+/// The stake a charge names: a member of the committee, or an unbonding stake.
 pub enum Staked<'a> {
     Member(&'a OLive<Committee>, usize),
     Exit(&'a OLive<Exit>),
@@ -358,7 +358,7 @@ fn price_args(market: &[u8; 32], t: &SignedPrice) -> Vec<Arg> {
     vec![bv(market), bv(&crate::state::sm8(t.t0)), bv(&crate::state::sm8(t.price)), bv(&t.sig)]
 }
 
-/// `KpfCommittee.charge` / `KpfExit.charge`: the stake's key signed `signed price` of `market`, and the charge says the price is
+/// `KpfCommittee.charge` / `KpfExit.charge`: the stake's key signed `signed_price` of `market`, and the charge says the price is
 /// false. In 0 the committee or the exit, then the funding (whose first input authors the charge's id and which pays the
 /// bond); out 0 the committee or the exit holding the charge, 1 the charge, then change. Returns the charge and its id.
 pub fn charge(stake: &Staked, market: &[u8; 32], signed_price: &SignedPrice, pay_key: [u8; 32], funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Charge, Hash)> {
