@@ -1,4 +1,4 @@
-//! Review C4 of the committee family (docs/audit/REVIEW-C4.md): `member-forfeit` and `exit-forfeit` through the binary,
+//! Review C4 of the committee family (docs/audit/REVIEW-C4.md): `member forfeit` and `member forfeit` through the binary,
 //! offline, as `committee_cli.rs` drives it.
 //!
 //! `c4_holds_*`: what is not a proof is refused by the commands; what is one slashes the member or its exit.
@@ -35,7 +35,7 @@ impl H {
     }
     fn key(&self, name: &str) -> String {
         let path = self.p(&format!("{name}.key.json"));
-        assert!(self.run(&["keygen", "--out", &path]).0);
+        assert!(self.run(&["key", "create", "--out", &path]).0);
         path
     }
     /// Runs a builder with a fresh funding file and out-dir: (accepted, everything printed, the dry-run directory).
@@ -72,18 +72,18 @@ fn c4_holds_the_forfeit_commands_take_only_a_proof_against_the_key_they_slash() 
     let funder = h.key("funder");
     let members: Vec<String> = (0..3).map(|i| h.key(&format!("member{i}"))).collect();
     let committee_file = h.p("committee.json");
-    let mut committee = h.step(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file], "committee", 30_000);
+    let mut committee = h.step(&funder, &["committee", "create", "--daa", "30000", "--out", &committee_file], "committee", 30_000);
     for (i, kas) in [(0, "30"), (1, "22"), (2, "15")] {
-        committee = h.step(&funder, &["committee-join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]], "committee", 30_100 + i as u64);
+        committee = h.step(&funder, &["member", "join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]], "committee", 30_100 + i as u64);
     }
     let feed = h.p("feed.txt");
     std::fs::write(&feed, "kpf feed definition v1\n").unwrap();
     let (market, other) = (h.p("market.json"), h.p("other.json"));
-    assert!(h.run(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]).0);
-    assert!(h.run(&["c-market", "--committee", &committee_file, "--feed", &feed, "--g-bps", "60", "--out", &other]).0);
+    assert!(h.run(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]).0);
+    assert!(h.run(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "60", "--out", &other]).0);
     let signed_price = |h: &H, name: &str, m: &str, member: usize, t0: &str, price: &str| -> String {
         let f = h.p(name);
-        let (ok, text) = h.run(&["price-sign", "--market", m, "--t0", t0, "--price", price, "--key", &members[member], "--out", &f, "--second-price"]);
+        let (ok, text) = h.run(&["price", "sign", "--market", m, "--t0", t0, "--price", price, "--key", &members[member], "--out", &f, "--second-price"]);
         assert!(ok, "{text}");
         f
     };
@@ -95,27 +95,27 @@ fn c4_holds_the_forfeit_commands_take_only_a_proof_against_the_key_they_slash() 
     let other_market = signed_price(&h, "d.json", &other, 1, "33500", "10.5");
     let other_member = signed_price(&h, "e.json", &market, 0, "33500", "10.5");
     for (what, second) in [("one price twice", &a), ("two signed prices", &same_price_later), ("two markets", &other_market), ("two members", &other_member)] {
-        let (ok, text, _) = h.build(&funder, &["member-forfeit", "--committee", &committee, "--signed-price", &a, "--signed-price", second]);
+        let (ok, text, _) = h.build(&funder, &["member", "forfeit", "--committee", &committee, "--signed-price", &a, "--signed-price", second]);
         assert!(!ok && text.contains("REFUSED: not a proof"), "{what}: {text}");
     }
     // A proof against member 1 does not slash member 0.
-    let (ok, text, _) = h.build(&funder, &["member-forfeit", "--committee", &committee, "--member", "0", "--signed-price", &a, "--signed-price", &b]);
+    let (ok, text, _) = h.build(&funder, &["member", "forfeit", "--committee", &committee, "--member", "0", "--signed-price", &a, "--signed-price", &b]);
     assert!(!ok && text.contains("not a proof against this member"), "{text}");
     // The proof: member 1's 22 KAS are forfeited, 19.8 burned at the last output.
-    let (ok, text, _) = h.build(&funder, &["member-forfeit", "--committee", &committee, "--signed-price", &a, "--signed-price", &b]);
+    let (ok, text, _) = h.build(&funder, &["member", "forfeit", "--committee", &committee, "--signed-price", &a, "--signed-price", &b]);
     assert!(ok && text.contains("member 1 signed 10 and 10.5 KAS for the time 33500: its 22 KAS are forfeited") && text.contains("burned 19.8 KAS"), "{text}");
     // The member leaves first: the committee no longer holds the key, the exit does, and the same two files slash it.
-    let (ok, text, dir) = h.build(&funder, &["committee-leave", "--committee", &committee, "--member", "1", "--key", &members[1]]);
+    let (ok, text, dir) = h.build(&funder, &["member", "leave", "--committee", &committee, "--member", "1", "--key", &members[1]]);
     assert!(ok, "{text}");
     let (left, exit) = (h.obj(&dir, "committee", 30_200), h.obj(&dir, "exit", 30_200));
-    let (ok, text, _) = h.build(&funder, &["member-forfeit", "--committee", &left, "--signed-price", &a, "--signed-price", &b]);
-    assert!(!ok && text.contains("exit-forfeit"), "{text}");
-    let (ok, text, _) = h.build(&funder, &["exit-forfeit", "--exit", &exit, "--signed-price", &a, "--signed-price", &b]);
+    let (ok, text, _) = h.build(&funder, &["member", "forfeit", "--committee", &left, "--signed-price", &a, "--signed-price", &b]);
+    assert!(!ok && text.contains("member forfeit"), "{text}");
+    let (ok, text, _) = h.build(&funder, &["member", "forfeit", "--exit", &exit, "--signed-price", &a, "--signed-price", &b]);
     assert!(ok && text.contains("its 22 KAS are forfeited") && text.contains("burned 19.8 KAS"), "{text}");
     // Another member's exit is not slashed by it.
-    let (ok, text, dir) = h.build(&funder, &["committee-leave", "--committee", &committee, "--member", "0", "--key", &members[0]]);
+    let (ok, text, dir) = h.build(&funder, &["member", "leave", "--committee", &committee, "--member", "0", "--key", &members[0]]);
     assert!(ok, "{text}");
     let exit0 = h.obj(&dir, "exit", 30_200);
-    let (ok, text, _) = h.build(&funder, &["exit-forfeit", "--exit", &exit0, "--signed-price", &a, "--signed-price", &b]);
+    let (ok, text, _) = h.build(&funder, &["member", "forfeit", "--exit", &exit0, "--signed-price", &a, "--signed-price", &b]);
     assert!(!ok && text.contains("not a proof against this exit's key"), "{text}");
 }

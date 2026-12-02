@@ -27,8 +27,8 @@ tungstenite = { version = "0.24", default-features = false, features = ["handsha
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
-# Accounts of two users, step 1 (docs/DESIGN-BILATERAL-STEP1.md): the `two-*` commands, offline only (review S1).
-two = ["kpf-protocol/two"]
+# Bilateral positions (docs/DESIGN-BILATERAL-STEP1.md and after): the bilateral form of the commands (review S1).
+bilateral = ["kpf-protocol/bilateral"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -109,6 +109,10 @@ path = "tests/auditT1_cli.rs"
 required-features = ["legacy"]
 
 [[test]]
+name = "help_cli"
+path = "tests/help_cli.rs"
+
+[[test]]
 name = "clearing_cli"
 path = "tests/clearing_cli.rs"
 
@@ -127,16 +131,16 @@ path = "tests/oracle_cli.rs"
 required-features = ["legacy"]
 
 [[test]]
-name = "two_cli"
-path = "tests/two_cli.rs"
-required-features = ["two"]
+name = "bilateral_cli"
+path = "tests/bilateral_cli.rs"
+required-features = ["bilateral"]
 
 [[test]]
-name = "two2_cli"
-path = "tests/two2_cli.rs"
-required-features = ["two"]
+name = "bilateral2_cli"
+path = "tests/bilateral2_cli.rs"
+required-features = ["bilateral"]
 
 [[test]]
-name = "two3_cli"
-path = "tests/two3_cli.rs"
-required-features = ["two"]
+name = "bilateral3_cli"
+path = "tests/bilateral3_cli.rs"
+required-features = ["bilateral"]

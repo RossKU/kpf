@@ -6,14 +6,14 @@
 //!
 //! The rules modelled (each a named constant below):
 //! - a least dispute period of 600 DAA in both forms (H1; `DESIGN-BILATERAL-REST.md` 3.4);
-//! - a covered statement's bond no less than a FIFTH of what it takes (H2); an account of two's bond as built,
-//!   twice the greater of the lesser margin and the cushion at the template's rate, the rate 10 % at the least;
+//! - a covered statement's bond no less than a FIFTH of what it takes (H2); a bilateral position's bond as built,
+//!   twice the greater of the lesser margin and the counter margin at the template's rate, the rate 10 % at the least;
 //! - a bond that is lost: half to the DISPUTER (H2, N4), half to the other party or burned, never to the fee
 //!   pool (K1). At the worst for the victim the liar is itself the disputer and has that half back;
 //! - a price point nobody answers: both bonds back on a user's own kinds (7, 8, 12, 13, 14; 2 to 4), the
 //!   stater's time written (b4 as K3 narrowed it); at the stater's cost on kinds 5, 9, 11, 15;
-//! - an allowance on what a shard PAYS: a share of what it holds at once and a share an hour, filled again by
-//!   time and by coins received, draws inside (H4, H6). Three sizes are run; the middle one is the chosen.
+//! - a payout limit on what a reserve PAYS: a share of what it holds at once and a share an hour, filled again by
+//!   time and by coins received, withdraws inside (H4, H6). Three sizes are run; the middle one is the chosen.
 //!
 //! Assumptions, each where it is used: amounts in KAS as f64; times in seconds or epochs of 300 s; the feed's
 //! path is the 680 epochs the hardening paper's model has (56.7 hours, no day of news); the honest flow is the
@@ -24,10 +24,10 @@
 //!
 //! The nine tests, and the question each answers: the watch and the committee against the least period; a liar
 //! that lies blind, a day of it (as built, resolved, and under a silence); a liar that probes for a gap in the
-//! watch; a quorum that lies for hours (the shard's own coins, the users' margins, what leaves by no payer, the
-//! stake that would make it whole); honest winners on the path's worst day and at a jump, by the allowance's size
-//! and the reserve; a silence and the claim of no price; an account of two under the same rules; one pot at a
-//! jump; and the one set of numbers, with the reason the middle allowance is the chosen.
+//! watch; a quorum that lies for hours (the reserve's own coins, the users' margins, what leaves by no payer, the
+//! stake that would make it whole); honest winners on the path's worst day and at a jump, by the payout limit's size
+//! and the reserve; a silence and the claim of no price; a bilateral position under the same rules; one pot at a
+//! jump; and the one set of numbers, with the reason the middle payout limit is the chosen.
 
 #![allow(dead_code)]
 
@@ -98,7 +98,7 @@ const CITE_MAX_S: f64 = 50.0;
 /// The earliest verdict on a lying quorum (`DESIGN-COMMITTEE-LIMITS.md` 2.3).
 const VERDICT_H: usize = 13;
 
-// ---- A shard's requirement and what an entry asks of a user (`reserve.rs` `need_of`; DESIGN-SHARD-SERVICES 3.1).
+// ---- A reserve's requirement and what an entry asks of a user (`reserve.rs` `need_of`; DESIGN-SHARD-SERVICES 3.1).
 #[derive(Clone, Copy)]
 struct Terms {
     name: &'static str,
@@ -114,7 +114,7 @@ const HUNDRED: Terms = Terms { name: "a hundred times", req_net: 0.010, req_gros
 const SHARE: f64 = 0.20;
 /// Of a bond that is lost, the disputer's part (H2, N4); the rest to the other party or burned (K1).
 const TO_DISPUTER: f64 = 0.5;
-/// The allowance: at once and an hour, of what the shard holds. The middle one is the chosen (H's last section).
+/// The payout limit: at once and an hour, of what the reserve holds. The middle one is the chosen (H's last section).
 const ALLOWANCES: [(f64, f64); 3] = [(0.05, 0.01), (0.10, 0.02), (0.15, 0.03)];
 const CHOSEN: usize = 1;
 
@@ -165,7 +165,7 @@ fn cited_in_time(period: f64, rng: &mut Rng, n: usize) -> f64 {
     k as f64 / n as f64
 }
 
-// ================= 2. A liar, a watcher and a committee, against a shard =================
+// ================= 2. A liar, a watcher and a committee, against a reserve =================
 
 #[derive(Clone, Copy)]
 struct Rules {
@@ -174,7 +174,7 @@ struct Rules {
     /// Of a bond lost by an answer, what comes back to the liar (today: the answerer's half, H2; resolved: the
     /// disputer's half where the liar is the disputer, else nothing).
     back: f64,
-    /// A price point nobody answers costs the claimer its bond (today), or nothing (b4).
+    /// A price point nobody answers costs the stater its bond (today), or nothing (b4).
     lapse_costs: bool,
     allowance: Option<(f64, f64)>,
 }
@@ -204,14 +204,14 @@ fn refill(level: f64, held: f64, burst: f64, refill_h: f64) -> f64 {
     (level + refill_h / HOUR as f64 * held).min(burst * held)
 }
 
-/// A day of an attacker with `accounts` covered accounts of `pot` against a shard of `h0`: one lie an account
-/// every two lives; each lie asks all the shard lets out. What it says: the attacker's net and the shard's loss.
-fn day(r: &Rules, pd: f64, q: f64, h0: f64, pot: f64, accounts: usize, rng: &mut Rng) -> (f64, f64) {
+/// A day of an attacker with `accounts` reserve-backed positions of `pot` against a reserve of `h0`: one lie a position
+/// every two lives; each lie asks all the reserve lets out. What it says: the attacker's net and the reserve's loss.
+fn day(r: &Rules, pd: f64, q: f64, h0: f64, pot: f64, positions: usize, rng: &mut Rng) -> (f64, f64) {
     let (burst, refill_h) = r.allowance.unwrap_or((1.0, 1.0));
     let mut held = h0;
     let mut level = burst * held;
     let (mut net, mut lost) = (0.0, 0.0);
-    let per_epoch = accounts as f64 * EPOCH_S / LIVES_S;
+    let per_epoch = positions as f64 * EPOCH_S / LIVES_S;
     let mut t = 0.0f64;
     for e in 0..(DAY_S / EPOCH_S) as usize {
         if e > 0 {
@@ -246,9 +246,9 @@ fn day(r: &Rules, pd: f64, q: f64, h0: f64, pot: f64, accounts: usize, rng: &mut
     (net, lost)
 }
 
-/// A liar that does not lie blind: it PROBES for a gap in the watch. One account states a wrong statement of the
-/// least bond every two lives; a probe that stands its lateness and period shows that nobody watches; a second
-/// account then states the lie, which needs a lateness and a period more. The watch is down `gaps` times a day
+/// A liar that does not lie blind: it PROBES for a gap in the watch. One position states a wrong statement of the
+/// least bond every two lives; a probe that stands its max delay and period shows that nobody watches; a second
+/// position then states the lie, which needs a max delay and a period more. The watch is down `gaps` times a day
 /// for `gap_s` each and else disputes everything in time. A day's net, in expectation.
 fn prober(r: &Rules, q: f64, h0: f64, gaps: f64, gap_s: f64, bond_min: f64) -> f64 {
     let probes = DAY_S / LIVES_S;
@@ -264,7 +264,7 @@ fn prober(r: &Rules, q: f64, h0: f64, gaps: f64, gap_s: f64, bond_min: f64) -> f
 
 // ================= 3. A quorum that lies for hours =================
 
-/// What leaves a shard of `h0` through its payers in `hours`, the accomplice asking every epoch all the allowance
+/// What leaves a reserve of `h0` through its payers in `hours`, the accomplice asking every epoch all the payout limit
 /// lets out and nothing being paid in. Of `h0`.
 fn lie_of_hours(hours: usize, burst: f64, refill_h: f64) -> f64 {
     let mut held = 1.0f64;
@@ -280,14 +280,14 @@ fn lie_of_hours(hours: usize, burst: f64, refill_h: f64) -> f64 {
     1.0 - held
 }
 
-/// The committee paper's allowance: `a` of what the shard holds a period of `period_h`; a lie touches
+/// The committee paper's payout limit: `a` of what the reserve holds a period of `period_h`; a lie touches
 /// `ceil(T / P) + 1` periods (`DESIGN-COMMITTEE-LIMITS.md` 4.3).
 fn lie_by_period(hours: f64, a: f64, period_h: f64) -> f64 {
     (a * ((hours / period_h).ceil() + 1.0)).min(1.0)
 }
 
-/// The same lie where the accomplice also steps honest users at the false price: user `i` is stepped in the epoch
-/// `when[i]` and its `margin[i]` is paid into the shard (a step is anyone's, kind 9), which fills the allowance
+/// The same lie where the accomplice also steps honest users at the false price: user `i` is liquidated in the epoch
+/// `when[i]` and its `margin[i]` is paid into the reserve (a step is anyone's, kind 9), which fills the payout limit
 /// again as any coin received does (H6). Out, and in.
 fn lie_with_steps(h0: f64, margins: &[f64], when: &[usize], hours: usize, burst: f64, refill_h: f64) -> (f64, f64) {
     let mut held = h0;
@@ -317,7 +317,7 @@ fn lie_with_steps(h0: f64, margins: &[f64], when: &[usize], hours: usize, burst:
     (out, inn)
 }
 
-/// The largest move of the path over a window of `epochs`, either way, and the median of the absolute moves.
+/// The largest move of the path over a dispute period of `epochs`, either way, and the median of the absolute moves.
 fn window_moves(epochs: usize) -> (f64, f64, f64) {
     let mut v = Vec::new();
     let (mut most_up, mut most_down) = (0.0f64, 0.0f64);
@@ -331,9 +331,9 @@ fn window_moves(epochs: usize) -> (f64, f64, f64) {
     (most_up, most_down, v[v.len() / 2])
 }
 
-// ================= 4. Honest winners against the allowance =================
+// ================= 4. Honest winners against the payout limit =================
 
-/// Honest payouts on the feed's path, the worst way (the hardening paper's `honest`, with the shard at `k` times
+/// Honest payouts on the feed's path, the worst way (the hardening paper's `honest`, with the reserve at `k` times
 /// its requirement): a gross worth of 1, the net `net`, the users long (1) or short (-1). The share of epochs in
 /// which a payment waits, the longest wait in hours, the most that waits (of the reserve).
 fn honest(net: f64, way: f64, burst: f64, refill_h: f64, k: f64) -> (f64, f64, f64) {
@@ -370,8 +370,8 @@ fn honest(net: f64, way: f64, burst: f64, refill_h: f64, k: f64) -> (f64, f64, f
     (waited as f64 / MOVES.len() as f64, longest as f64 * EPOCH_S / 3600.0, most)
 }
 
-/// A shard of users of one market: `longs` and `shorts` of `worth` each, each holding `margin` of its worth; the
-/// shard at `k` times its upper level.
+/// A reserve of users of one market: `longs` and `shorts` of `worth` each, each holding `margin` of its worth; the
+/// reserve at `k` times its upper level.
 #[derive(Clone, Copy)]
 struct Book {
     longs: f64,
@@ -393,19 +393,19 @@ impl Book {
 struct Waits {
     due: f64,
     /// Of what winners are due: paid in the first epoch; hours until half, nine tenths and all of it is paid
-    /// (none: not within sixty days); what is never paid (the shard and the losers do not hold it).
+    /// (none: not within sixty days); what is never paid (the reserve and the losers do not hold it).
     at_once: f64,
     half: Option<f64>,
     most: Option<f64>,
     all: Option<f64>,
     never: f64,
-    /// What the jump asks of the shard's own coins, of what it held.
+    /// What the jump asks of the reserve's own coins, of what it held.
     asks: f64,
 }
 
 /// A jump of `j` against the smaller side in one tick. Losers pay in what they hold; winners are paid through the
-/// allowance. `mixed`: the losers' notes and the winners' are applied in turn, so that what losers pay in passes
-/// through (the best order); else all the losers' first, and the allowance holds a burst (the worst).
+/// payout limit. `mixed`: the losers' notes and the winners' are applied in turn, so that what losers pay in passes
+/// through (the best order); else all the losers' first, and the payout limit holds a burst (the worst).
 fn jump(b: &Book, j: f64, k: f64, burst: f64, refill_h: f64, mixed: bool) -> Waits {
     let (winners, losers) = if b.longs >= b.shorts { (b.longs, b.shorts) } else { (b.shorts, b.longs) };
     let due = winners * j * b.worth;
@@ -453,12 +453,12 @@ fn hours(x: Option<f64>) -> String {
     }
 }
 
-// ================= 5. An account of two =================
+// ================= 5. A bilateral position =================
 
-/// The bond of a statement on an account of two (`KpfTChange2`; T29-7, T29-12): twice the greater of the lesser
-/// margin and the cushion asked of the stater, at the template's rate.
-fn two_bond(mine: f64, theirs: f64, cushion: f64, rate: f64) -> f64 {
-    (2.0 * mine.min(theirs).max(cushion) * rate).max(BOND_MIN)
+/// The bond of a statement on a bilateral position (`KpfTChange2`; T29-7, T29-12): twice the greater of the lesser
+/// margin and the counter margin asked of the stater, at the template's rate.
+fn two_bond(mine: f64, theirs: f64, counter_margin: f64, rate: f64) -> f64 {
+    (2.0 * mine.min(theirs).max(counter_margin) * rate).max(BOND_MIN)
 }
 
 // ================= The tests =================
@@ -486,13 +486,13 @@ fn the_watch_and_the_committee_against_the_least_period() {
 }
 
 #[test]
-fn a_liar_against_a_shard_under_the_resolved_rules() {
+fn a_liar_against_a_reserve_under_the_resolved_rules() {
     // What a lie stakes, and the least watch at which it is worth nothing.
     let today = break_even(60.0, bond(&BUILT, 5.0, 60.0) * (1.0 - BUILT.back));
     let fifth = break_even(100.0, bond(&resolved(CHOSEN, false), 5.0, 100.0));
     let fifth_back = break_even(100.0, bond(&resolved(CHOSEN, true), 5.0, 100.0) * (1.0 - TO_DISPUTER));
     println!("a lie is worth nothing where a dispute lands in time with a probability above");
-    println!("  as built, a reserve of 60 and an account of 5 (the liar answers its own lie, H2): {:.4}", today);
+    println!("  as built, a reserve of 60 and a position of 5 (the liar answers its own lie, H2): {:.4}", today);
     println!("  resolved, the liar never the disputer (a fifth at stake): {:.4}", fifth);
     println!("  resolved, the liar always the disputer of its own lie (a tenth at stake): {:.4}", fifth_back);
     assert!((fifth - 5.0 / 6.0).abs() < 1e-9 && (fifth_back - 10.0 / 11.0).abs() < 1e-9);
@@ -500,7 +500,7 @@ fn a_liar_against_a_shard_under_the_resolved_rules() {
 
     let mut rng = Rng::new(11);
     const DAYS: usize = 400;
-    println!("a day: ten accounts of 5 KAS, one lie an account every {} s, the mean of {} days. The attacker's net / the shard's loss.", LIVES_S, DAYS);
+    println!("a day: ten positions of 5 KAS, one lie a position every {} s, the mean of {} days. The attacker's net / the reserve's loss.", LIVES_S, DAYS);
     println!("  reserve | watch | as built | resolved, a tenth at stake | resolved, a fifth | resolved, the committee silent (no citation)");
     for h0 in [60.0, 600.0, 2132.0] {
         for pd in [0.0, 0.5, 0.8, 0.9, 0.95, 0.99] {
@@ -512,7 +512,7 @@ fn a_liar_against_a_shard_under_the_resolved_rules() {
                     s[i][0] += n / DAYS as f64;
                     s[i][1] += l / DAYS as f64;
                     if i > 0 {
-                        // Whatever the watch and the committee, a day's payouts are within the allowance.
+                        // Whatever the watch and the committee, a day's payouts are within the payout limit.
                         let (b, rf) = ALLOWANCES[CHOSEN];
                         assert!(l <= (b + 24.0 * rf) * h0 + 1e-9);
                     }
@@ -528,7 +528,7 @@ fn a_liar_against_a_shard_under_the_resolved_rules() {
             println!("  {:>6} | {:.2} | {:>7.1} / {:>7.1} | {:>6.1} / {:>6.1} | {:>6.1} / {:>6.1} | {:>6.1} / {:>6.1}", h0, pd, s[0][0], s[0][1], s[1][0], s[1][1], s[2][0], s[2][1], s[3][0], s[3][1]);
             if pd == 0.99 {
                 // The limit the two papers leave together: under a silence a lie of a price costs its maker fees
-                // alone (b4), so it is stated at any watch below certainty, and only the allowance bounds it.
+                // alone (b4), so it is stated at any watch below certainty, and only the payout limit bounds it.
                 assert!(s[3][0] > 0.0, "under a silence no lie pays at a watch of 0.99");
                 // As built it pays far more at the same watch.
                 assert!(s[0][1] > s[3][1]);
@@ -546,18 +546,18 @@ fn a_liar_that_probes_for_a_gap_in_the_watch() {
     // The papers' "p" is of lies made blind. A liar that probes pays the least bond a probe and strikes when a
     // probe stands. A gap of ten minutes in the watch, once a day, a week, a month.
     let gap = 600.0;
-    println!("a prober's net a day (one probing account; a gap of {} s in the watch): a reserve of 60 / 600 / 2,132 KAS", gap);
+    println!("a prober's net a day (one probing position; a gap of {} s in the watch): a reserve of 60 / 600 / 2,132 KAS", gap);
     println!("  how often the gap | as built | resolved, a committee that speaks (half a probe's bond back / none) | resolved, a silence");
     for (name, gaps) in [("once a day", 1.0), ("once a week", 1.0 / 7.0), ("once a month", 1.0 / 30.0)] {
         let line = |r: &Rules, q: f64| -> String { [60.0, 600.0, 2132.0].iter().map(|h| format!("{:.0}", prober(r, q, *h, gaps, gap, BOND_MIN))).collect::<Vec<_>>().join(" / ") };
         println!("  {} | {} | {} ; {} | {}", name, line(&BUILT, 1.0), line(&resolved(CHOSEN, true), 1.0), line(&resolved(CHOSEN, false), 1.0), line(&resolved(CHOSEN, true), 0.0));
     }
     let r = resolved(CHOSEN, false);
-    // Under the resolved rules, with a committee that speaks, probing a small shard for a daily gap loses.
+    // Under the resolved rules, with a committee that speaks, probing a small reserve for a daily gap loses.
     assert!(prober(&r, 1.0, 60.0, 1.0, gap, BOND_MIN) < 0.0 && prober(&resolved(CHOSEN, true), 1.0, 60.0, 1.0, gap, BOND_MIN) < 0.0);
-    // The limit, asserted as it is: against the worked shard of forty users it pays, whoever has the bond's half.
+    // The limit, asserted as it is: against the worked reserve of forty users it pays, whoever has the bond's half.
     assert!(prober(&r, 1.0, 2132.0, 1.0, gap, BOND_MIN) > 0.0, "a daily gap of ten minutes does not pay a prober against 2,132 KAS");
-    // And under a silence a probe costs its fee alone (b4), so it pays against any shard.
+    // And under a silence a probe costs its fee alone (b4), so it pays against any reserve.
     assert!(prober(&resolved(CHOSEN, true), 0.0, 60.0, 1.0, gap, BOND_MIN) > 0.0);
     // The reserve above which probing pays, by the gap's frequency and the least bond a wrong statement loses.
     println!("  the reserve above which a prober gains (a committee that speaks, none of the bond back), by the least bond:");
@@ -569,9 +569,9 @@ fn a_liar_that_probes_for_a_gap_in_the_watch() {
 }
 
 #[test]
-fn a_quorum_that_lies_for_hours_against_a_shard() {
-    println!("what leaves a shard through its payers while a quorum lies, of what it held (the accomplice asks everything, nothing is paid in)");
-    println!("  allowance | 1 h | 8 h | 13 h (the earliest verdict) | 24 h | 72 h | 252 h (ten and a half days)");
+fn a_quorum_that_lies_for_hours_against_a_reserve() {
+    println!("what leaves a reserve through its payers while a quorum lies, of what it held (the accomplice asks everything, nothing is paid in)");
+    println!("  payout limit | 1 h | 8 h | 13 h (the earliest verdict) | 24 h | 72 h | 252 h (ten and a half days)");
     let mut at13 = Vec::new();
     for (b, r) in ALLOWANCES {
         let v: Vec<f64> = [1, 8, VERDICT_H, 24, 72, 252].iter().map(|h| lie_of_hours(*h, b, r)).collect();
@@ -583,8 +583,8 @@ fn a_quorum_that_lies_for_hours_against_a_shard() {
         at13.push(v[2]);
     }
     let c = lie_by_period(VERDICT_H as f64, 0.05, 13.0 / 3.0);
-    println!("  the committee paper's 5 % a period of 4 h 20 min: {:.0} % in 13 h; with no allowance: 100 %", 100.0 * c);
-    // K4, resolved: the chosen allowance lets more out in thirteen hours than the committee paper's fifth, and
+    println!("  the committee paper's 5 % a period of 4 h 20 min: {:.0} % in 13 h; with no payout limit: 100 %", 100.0 * c);
+    // K4, resolved: the chosen payout limit lets more out in thirteen hours than the committee paper's fifth, and
     // less than the 36 % the two papers quoted against each other (the refill is of what is left).
     assert!(at13[CHOSEN] > c && at13[CHOSEN] < 0.36, "{}", at13[CHOSEN]);
 
@@ -601,13 +601,13 @@ fn a_quorum_that_lies_for_hours_against_a_shard() {
         let (out, inn) = lie_with_steps(h0, &margins, &when, VERDICT_H, b, r);
         worst_out = worst_out.max(out);
         worst_res = worst_res.max(out - inn);
-        // The allowance bounds what the shard's OWN coins lose, whatever is stepped in and when.
-        assert!(out - inn <= plain + 1e-6, "the reserve lost {} where the allowance alone lets out {}", out - inn, plain);
+        // The payout limit bounds what the reserve's OWN coins lose, whatever is liquidated in and when.
+        assert!(out - inn <= plain + 1e-6, "the reserve lost {} where the payout limit alone lets out {}", out - inn, plain);
     }
     let all_in: f64 = margins.iter().sum();
-    println!("forty users of 1,000 KAS (28 long, 12 short, the runs' terms), the shard at its requirement of {:.0} KAS, a lie of 13 h:", h0);
-    println!("  the shard's own coins lose at the most {:.0} KAS ({:.1} %); the users' margins stepped in: {:.0} KAS; the accomplice takes out at the most {:.0} KAS", plain, 100.0 * plain / h0, all_in, worst_out);
-    // The allowance does NOT bound what users lose: what false steps pay in passes through.
+    println!("forty users of 1,000 KAS (28 long, 12 short, the runs' terms), the reserve at its requirement of {:.0} KAS, a lie of 13 h:", h0);
+    println!("  the reserve's own coins lose at the most {:.0} KAS ({:.1} %); the users' margins liquidated in: {:.0} KAS; the accomplice takes out at the most {:.0} KAS", plain, 100.0 * plain / h0, all_in, worst_out);
+    // The payout limit does NOT bound what users lose: what false steps pay in passes through.
     assert!(worst_out > plain + 0.5 * all_in, "the users' margins do not pass through");
 
     // What a quorum's stake must be to make whole all a lie of thirteen hours takes, of the gross under it.
@@ -615,10 +615,10 @@ fn a_quorum_that_lies_for_hours_against_a_shard() {
         for k in [1.0, 2.0] {
             let res = k * bk.requirement();
             let m = bk.margin * bk.gross();
-            println!("  {}: shard at {} times its requirement: its payouts {:.2} % of the gross, the users' margins {:.2} %; a stake of a fifth of the gross is {:.0} times the two", t.name, k, 100.0 * at13[CHOSEN] * res / bk.gross(), 100.0 * m / bk.gross(), 0.2 * bk.gross() / (at13[CHOSEN] * res + m));
+            println!("  {}: reserve at {} times its requirement: its payouts {:.2} % of the gross, the users' margins {:.2} %; a stake of a fifth of the gross is {:.0} times the two", t.name, k, 100.0 * at13[CHOSEN] * res / bk.gross(), 100.0 * m / bk.gross(), 0.2 * bk.gross() / (at13[CHOSEN] * res + m));
         }
     }
-    // What leaves by no payer (K8): the accomplice's own losing accounts take their margin out at the false price.
+    // What leaves by no payer (K8): the accomplice's own losing positions take their margin out at the false price.
     let (up, down, mid) = window_moves(VERDICT_H * HOUR);
     println!("the path over 13 h: {:.2} % up at the most, {:.2} % down, {:.2} % at the middle; over 24 h: {:?}", 100.0 * up, 100.0 * down, 100.0 * mid, window_moves(24 * HOUR));
     for share in [0.25, 0.5] {
@@ -633,7 +633,7 @@ fn honest_winners_on_the_worst_day_and_at_a_jump() {
     let (_, down24, _) = window_moves(24 * HOUR);
     println!("the path's worst day: {:.2} %", 100.0 * down24);
     println!("honest payouts on the feed's 56.7 h, every gain out in its epoch: epochs that wait, the longest wait, the most queued (of the reserve)");
-    println!("  allowance | reserve | all one way, users short | users long | set off by half, users short");
+    println!("  payout limit | reserve | all one way, users short | users long | set off by half, users short");
     let mut grid = Vec::new();
     for (b, r) in ALLOWANCES {
         for k in [1.0, 1.5, 2.0] {
@@ -651,7 +651,7 @@ fn honest_winners_on_the_worst_day_and_at_a_jump() {
     let two = at(CHOSEN, 2.0);
     assert!((one.0 - 0.61).abs() < 0.02 && (one.1 - 11.3).abs() < 0.3, "{:?}", one);
     assert!((two.0 - 0.10).abs() < 0.03 && (two.1 - 2.8).abs() < 0.5, "{:?}", two);
-    // More reserve and a larger allowance never make an honest winner wait longer on this path.
+    // More reserve and a larger payout limit never make an honest winner wait longer on this path.
     for size in 0..3 {
         assert!(at(size, 2.0).1 <= at(size, 1.5).1 && at(size, 1.5).1 <= at(size, 1.0).1);
     }
@@ -659,8 +659,8 @@ fn honest_winners_on_the_worst_day_and_at_a_jump() {
         assert!(at(2, k).1 <= at(1, k).1 && at(1, k).1 <= at(0, k).1);
     }
 
-    println!("a jump in one tick against the smaller side; forty users of 1,000 KAS at the entry's ask; winners paid through the allowance");
-    println!("  (what the jump asks of the shard's own coins | paid at once | half paid after | nine tenths | all | never paid). Losers' and winners' notes in turn / the losers' first.");
+    println!("a jump in one tick against the smaller side; forty users of 1,000 KAS at the entry's ask; winners paid through the payout limit");
+    println!("  (what the jump asks of the reserve's own coins | paid at once | half paid after | nine tenths | all | never paid). Losers' and winners' notes in turn / the losers' first.");
     for terms in [RUNS, HUNDRED] {
         for (name, longs, shorts) in [("balanced", 20.0, 20.0), ("70 % one way", 28.0, 12.0)] {
             let b = Book { longs, shorts, worth: 1000.0, margin: terms.ask, terms };
@@ -703,7 +703,7 @@ fn honest_winners_on_the_worst_day_and_at_a_jump() {
 #[test]
 fn a_silence_and_the_claim_of_no_price() {
     // One round of a priced exit that somebody disputes while no citation comes (DESIGN-COMMITTEE-LIMITS 4.2).
-    println!("a round under a silence: an honest covered user that takes a gain of 1, 10, 100 KAS on an account of 5");
+    println!("a round under a silence: an honest covered user that takes a gain of 1, 10, 100 KAS on a position of 5");
     for gain in [1.0, 10.0, 100.0] {
         let built = bond(&BUILT, 5.0, gain);
         let fifth = bond(&resolved(CHOSEN, false), 5.0, gain);
@@ -713,47 +713,47 @@ fn a_silence_and_the_claim_of_no_price() {
     }
     // Disputing right statements under a silence is an income as built and a cost as resolved.
     assert!(bond(&BUILT, 5.0, 1.0) / 2.0 - 2.0 * FEE_TX > 0.0);
-    println!("  a day of it against one account: as built the user loses {:.0} KAS at the least bond; resolved {:.1} KAS of fees", DAY_S / 75.0 * (BOND_MIN + FEE_TX), DAY_S / LIVES_S * FEE_TX);
-    // "No price since S": after Q the account is paid at its last strike. What moves to whoever lost since.
+    println!("  a day of it against one position: as built the user loses {:.0} KAS at the least bond; resolved {:.1} KAS of fees", DAY_S / 75.0 * (BOND_MIN + FEE_TX), DAY_S / LIVES_S * FEE_TX);
+    // "No price since S": after Q the position is paid at its last strike. What moves to whoever lost since.
     for (name, e) in [("13 h", VERDICT_H * HOUR), ("a day", 24 * HOUR), ("two days", 48 * HOUR)] {
         let (up, down, mid) = window_moves(e);
         let most = up.max(-down);
-        println!("  the price over {}: {:.2} % at the middle of the path's windows, {:.2} % at the most; of a margin of a tenth of the worth that is {:.0} % and {:.0} %, of a margin of a fiftieth {:.0} % and {:.0} %", name, 100.0 * mid, 100.0 * most, 1000.0 * mid, (1000.0 * most).min(100.0), (5000.0 * mid).min(100.0), (5000.0 * most).min(100.0));
+        println!("  the price over {}: {:.2} % at the middle of the path's dispute periods, {:.2} % at the most; of a margin of a tenth of the worth that is {:.0} % and {:.0} %, of a margin of a fiftieth {:.0} % and {:.0} %", name, 100.0 * mid, 100.0 * most, 1000.0 * mid, (1000.0 * most).min(100.0), (5000.0 * mid).min(100.0), (5000.0 * most).min(100.0));
     }
     let (up, down, _) = window_moves(24 * HOUR);
-    // On this path a day's silence moves less than a tenth: an account at ten times is not emptied by a claim.
+    // On this path a day's silence moves less than a tenth: a position at ten times is not emptied by a claim.
     assert!(up.max(-down) < 0.10);
 }
 
 #[test]
-fn an_account_of_two_under_the_same_rules() {
-    println!("an account of two: what a false close stakes of what it takes (the other side's margin), and the least watch");
-    println!("  margins (stater, other) | cushion asked of the stater | bond at 10 % | of the take | a lie is worth nothing above (a fifth lost / half of it back) | at a rate of 1 %");
+fn a_bilateral_position_under_the_same_rules() {
+    println!("a bilateral position: what a false close stakes of what it takes (the other side's margin), and the least watch");
+    println!("  margins (stater, other) | counter margin asked of the stater | bond at 10 % | of the withdrawal | a lie is worth nothing above (a fifth lost / half of it back) | at a rate of 1 %");
     let mut rows = Vec::new();
-    for (mine, theirs, cushion) in [(20.0, 20.0, 5.5), (6.0, 6.0, 1.635), (5.5, 20.0, 5.5), (0.3, 20.0, 5.0), (0.3, 20.0, 20.0)] {
-        let b = two_bond(mine, theirs, cushion, BOND_RATE);
-        let low = two_bond(mine, theirs, cushion, 0.01);
-        println!("  {:>4}, {:>4} | {:>5} | {:.2} | {:.1} % | {:.3} / {:.3} | {:.3}", mine, theirs, cushion, b, 100.0 * b / theirs, break_even(theirs, b), break_even(theirs, b * (1.0 - TO_DISPUTER)), break_even(theirs, low));
+    for (mine, theirs, counter_margin) in [(20.0, 20.0, 5.5), (6.0, 6.0, 1.635), (5.5, 20.0, 5.5), (0.3, 20.0, 5.0), (0.3, 20.0, 20.0)] {
+        let b = two_bond(mine, theirs, counter_margin, BOND_RATE);
+        let low = two_bond(mine, theirs, counter_margin, 0.01);
+        println!("  {:>4}, {:>4} | {:>5} | {:.2} | {:.1} % | {:.3} / {:.3} | {:.3}", mine, theirs, counter_margin, b, 100.0 * b / theirs, break_even(theirs, b), break_even(theirs, b * (1.0 - TO_DISPUTER)), break_even(theirs, low));
         rows.push((b, theirs));
     }
-    // One number for both forms: a balanced account of two at the tool's rate stakes the covered form's fifth.
+    // One number for both forms: a balanced bilateral position at the tool's rate stakes the reserve-backed form's fifth.
     assert!((rows[0].0 / rows[0].1 - SHARE).abs() < 1e-12, "a balanced pair stakes {} of what it takes, a covered statement {}", rows[0].0 / rows[0].1, SHARE);
     // Live run 34's bond (1.2 KAS on margins of 6).
     assert!((rows[1].0 - 1.2).abs() < 1e-12);
     // A side at its floor stakes less than a fifth (T29-1's residue): said, not closed.
     assert!(rows[2].0 / rows[2].1 < SHARE);
-    println!("under a lying quorum an account of 20 KAS a side loses its 20 KAS and {} KAS for each statement of its own answered wrong, whatever the hours; under a silence each try costs {:.3} KAS and {} s", two_bond(20.0, 20.0, 5.5, BOND_RATE) * 1.0, FEE_TX, LIVES_S);
-    // A gain of another account reaches a losing one after a statement stood (DESIGN-RESERVE-BEHIND-PAIRS 2.2).
+    println!("under a lying quorum a position of 20 KAS a side loses its 20 KAS and {} KAS for each statement of its own answered wrong, whatever the hours; under a silence each try costs {:.3} KAS and {} s", two_bond(20.0, 20.0, 5.5, BOND_RATE) * 1.0, FEE_TX, LIVES_S);
+    // A gain of another position reaches a losing one after a statement stood (DESIGN-RESERVE-BEHIND-PAIRS 2.2).
     for period_daa in [50.0, 600.0] {
-        println!("  at a dispute period of {} DAA a gain is in the losing account {} to {} DAA after it was seen; the next take of that account {} DAA after the first", period_daa, 90.0 + period_daa, 170.0 + period_daa, 4.0 * (100.0 + 2.0 * period_daa) / 2.0);
+        println!("  at a dispute period of {} DAA a gain is in the losing position {} to {} DAA after it was seen; the next take of that position {} DAA after the first", period_daa, 90.0 + period_daa, 170.0 + period_daa, 4.0 * (100.0 + 2.0 * period_daa) / 2.0);
     }
 }
 
 #[test]
 fn one_pot_at_a_jump() {
-    // Arithmetic of the synthesis, of no paper's model: one account holding two legs of a worth W each, the
+    // Arithmetic of the synthesis, of no paper's model: one position holding two legs of a worth W each, the
     // user's margin `pot` of the worth of both; a jump against one leg, the other where it was.
-    println!("one pot of two legs (the gather, or a covered account): the share of a winner's due paid at a jump in one market / in both");
+    println!("one pot of two legs (the merge, or a reserve-backed position): the share of a winner's due paid at a jump in one market / in both");
     let mut v = Vec::new();
     for (name, pot) in [("the testnet's terms, 6.0 %", 0.060), ("a hundred times, 1.9 %", 0.019)] {
         let m: f64 = 2.0 * pot;
@@ -768,7 +768,7 @@ fn one_pot_at_a_jump() {
 fn the_one_set_of_numbers() {
     let book = Book { longs: 28.0, shorts: 12.0, worth: 1000.0, margin: RUNS.ask, terms: RUNS };
     println!("ONE SET (forty users of 1,000 KAS, 70 % one way, the runs' terms; the requirement {:.0} KAS):", book.requirement());
-    println!("  allowance | nobody disputes: 1 h / 8 h / 24 h | a lying quorum, 13 h | the worst day, users short: waits at 1 and 2 times the requirement | a jump of 5 %: the middle winner, the last (1 / 2 times) | a jump of 10 %");
+    println!("  payout limit | nobody disputes: 1 h / 8 h / 24 h | a lying quorum, 13 h | the worst day, users short: waits at 1 and 2 times the requirement | a jump of 5 %: the middle winner, the last (1 / 2 times) | a jump of 10 %");
     for (i, (b, r)) in ALLOWANCES.iter().enumerate() {
         let h1 = honest(1.0, -1.0, *b, *r, 1.0);
         let h2 = honest(1.0, -1.0, *b, *r, 2.0);

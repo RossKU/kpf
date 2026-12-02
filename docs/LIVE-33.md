@@ -1,5 +1,7 @@
 # Live run 33: the account of two, step 1 (testnet-10, 2 December 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 The release build of `71ea8ad` with the feature `two`. The first run of an account between two users who each
 post margin (`DESIGN-BILATERAL-STEP1.md`): a library of its own, two orders, a match by a third key, an
 addition, a close by both. Nothing of the default library was used or changed.

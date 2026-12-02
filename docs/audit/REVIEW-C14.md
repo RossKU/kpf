@@ -1,5 +1,7 @@
 # KPF review C14 (the fixes of review C13 in `cosign`, and whether the rest can wait)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `crates/kpf-cli/src/ocmds.rs` (`object_sound`, `part_of`, `cosign_cmd`). The question put: is there, after

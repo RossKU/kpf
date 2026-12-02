@@ -1,4 +1,4 @@
-//! Review 10 (docs/audit/REVIEW-10.md): the oracle-market family at commit `c1b0b1d` (the fix of review 9). Every
+//! Review 10 (docs/audit/REVIEW-10.md): the legacy oracle-market family at commit `c1b0b1d` (the fix of review 9). Every
 //! transaction here runs every input in the real script engine with the covenant context (`common::run`), except the
 //! replay of the live runs (`r10_holds_the_live_runs_replay_...`), which builds every transaction with the tool's own
 //! builders (`kpf_protocol::oracle_build`, the pinned artifacts) and checks it with `verify::verify` (engine with

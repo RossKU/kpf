@@ -1,5 +1,7 @@
 # Review T7: the second class of claims and the row's gate, at the engine (17.8c, pieces (b) and (c))
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 One round, at the script engine, of the uncommitted change on 2e97ec6: `KpfTCStep` (the band, the note of tag 9),
 `KpfTLeft` / `KpfTLeftAll` (the class at the applying), `KpfTLeftVoid` (tag 9), `KpfTMarkNote` (the books opened,
 the class), `KpfTEnterS` (the gate), and their models. The reviewer's tests: `auditT7_second.rs` (new), and the

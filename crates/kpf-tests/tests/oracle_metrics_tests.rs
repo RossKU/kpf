@@ -1,4 +1,4 @@
-//! Numbers of the oracle-market integration (docs/DESIGN-ORACLE-IMPL.md, third slice): script and state bytes of every
+//! Numbers of the legacy oracle-market integration (docs/DESIGN-ORACLE-IMPL.md, third slice): script and state bytes of every
 //! contract; script units, compute and storage mass, bytes and relay fee of every transaction shape; the largest
 //! multi-pair shapes that fit; the cost of one pair-month. Limits as `kpf_metrics_tests`: compute and storage mass
 //! 500,000 each, 250,000 bytes; relay fee 100 sompi per gram; each input commits the smallest covering compute budget.

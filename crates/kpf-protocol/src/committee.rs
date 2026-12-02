@@ -801,7 +801,7 @@ pub fn burn_of(w: i64) -> i64 {
     }
 }
 
-/// Two signed signed prices that are proof against their member: one key, one time, two different prices, both signatures valid.
+/// Two signed prices that are proof against their member: one key, one time, two different prices, both signatures valid.
 pub fn equivocation(a: &SignedPrice, b: &SignedPrice, committee_id: &[u8; 32], market: &[u8; 32]) -> bool {
     a.key == b.key && a.t0 == b.t0 && a.price != b.price && price_verifies(a, committee_id, market) && price_verifies(b, committee_id, market)
 }
@@ -921,7 +921,7 @@ impl Attestation {
 
     /// `KpfEpochTable.attest` at a lock time of `lock`: the signed weight, or why the epoch table refuses.
     pub fn check(&self, epoch_table: &EpochTable, committee_id: &[u8; 32], lock: i64) -> std::result::Result<i64, Refusal> {
-        chk(epoch_table.covers(self.t0), "the signed price is outside the epoch table's window")?;
+        chk(epoch_table.covers(self.t0), "the signed price is outside the epoch table's dispute period")?;
         chk(self.t0 >= 0 && self.t0 < LOCK_TIME_THRESHOLD, "t0 out of range")?;
         chk(lock >= self.t0, "a signed price of the future")?;
         chk(self.p >= 0 && self.p <= PRICE_LIMIT, "price out of range")?;

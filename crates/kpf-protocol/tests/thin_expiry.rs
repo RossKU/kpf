@@ -204,7 +204,7 @@ fn the_signed_prices_of_a_price_note_write_a_days_note_while_a_table_of_the_day_
     assert_eq!((b1.tx.outputs[0].value, b2.tx.outputs[0].value), (NOTE_VALUE as u64, DAY_MIN as u64));
     // A time no table of the committee covers has no attest, and so no note (docs 17.8g: a day's price is attested
     // within the life of the tables of that time, or never).
-    assert!(w.attest_at(&table, MARKET, 9_000, PRICE).is_none(), "the table's window ends before 9,000");
+    assert!(w.attest_at(&table, MARKET, 9_000, PRICE).is_none(), "the table's dispute period ends before 9,000");
     assert!(w.attest_at(&table, MARKET, 8_999, PRICE).is_some());
 }
 

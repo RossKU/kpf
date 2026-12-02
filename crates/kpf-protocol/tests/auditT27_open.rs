@@ -1,12 +1,12 @@
-//! Review T27: three open items of `docs/ARCHITECTURE-CLEARING.md`, written over the account family (the default
+//! Review T27: three open items of `docs/ARCHITECTURE-CLEARING.md`, written over the position family (the default
 //! build runs them).
 //!
 //! - **A9** (T22's list): the tests of `lib_check`, `registry_check` and `sign_apart` were written over a position and
-//!   ran only in the build with `legacy`. Here each is over an account, its shard, and the transactions of the account
-//!   family that two users sign (a hand-over, an account's opening, an entry).
-//! - **Z4** (T21): "an addition to the account lands it again (not run)": an account that landed before the day, with two
-//!   legs that gained and a shard short of coins, waits for ever as it is, and leaves once an addition has landed it
-//!   again a lateness after the day. Run at the engine.
+//!   ran only in the build with `legacy`. Here each is over a position, its reserve, and the transactions of the position
+//!   family that two users sign (a hand-over, a position's opening, an entry).
+//! - **Z4** (T21): "an addition to the account lands it again (not run)": a position that landed before the day, with two
+//!   legs that gained and a reserve short of coins, waits for ever as it is, and leaves once an addition has landed it
+//!   again a max delay after the day. Run at the engine.
 //! - **L6** (T23): docs 15.21's kinds 9 (a step stated by a keeper) and 10 (an entry), each by a test of its own: the
 //!   bond is the rule's, with no 5 KAS in it for a note, as it was.
 //!
@@ -18,15 +18,15 @@
 use kaspa_consensus_core::hashing::covenant_id::covenant_id;
 use kaspa_consensus_core::tx::{CovenantBinding, ScriptPublicKey, Transaction, TransactionId, TransactionInput, TransactionOutpoint, TransactionOutput};
 use kaspa_consensus_core::Hash;
-use kpf_protocol::books::{Books, Key, OF_CALLS};
+use kpf_protocol::ledger::{Ledger, Key, OF_CALLS};
 use kpf_protocol::cmarket::CMarket;
 use kpf_protocol::committee::blake2b;
-use kpf_protocol::covered::{leg_entered, leg_more, KIND_C_ENTER, KIND_C_LEAVE, KIND_C_MARK, KIND_C_STEP};
+use kpf_protocol::backed::{leg_entered, leg_more, KIND_C_ENTER, KIND_C_LEG_CLOSE, KIND_C_MARK, KIND_C_LIQUIDATE};
 use kpf_protocol::cross::{XLeg, XTerms, SIDE_A};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPartial, OSigned};
-use kpf_protocol::reserve::{note_back, RowHead, Shard, ShardRow, NOTE_BACK, NOTE_MIN, SHARD_CARRIER};
+use kpf_protocol::reserve::{note_back, RowHead, Reserve, ReserveRow, NOTE_BACK, NOTE_MIN, RESERVE_CARRIER};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::{Account, Stated, TObj};
+use kpf_protocol::thin::{Position, Statement, TObj};
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use kpf_protocol::verify::{run_raw, verify, Meter};
@@ -124,24 +124,24 @@ fn world() -> World {
     World { c, w, f, keys, markets, lib, scripts: lib_scripts(&gs.tx, 6_000), genesis: gs.tx }
 }
 
-/// A shard of 100 KAS with no leg, owned by `owner`, whose id is what an account and an entry hold it to.
-fn seeded_by(w: &World, owner: [u8; 32]) -> OLive<Shard> {
-    let s = Shard { t: w.terms(), rows: [ShardRow::EMPTY; 4].into(), owner, held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
-    OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
+/// A reserve of 100 KAS with no leg, owned by `owner`, whose id is what a position and an entry hold it to.
+fn seeded_by(w: &World, owner: [u8; 32]) -> OLive<Reserve> {
+    let s = Reserve { t: w.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner, held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
+    OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
 }
-fn seeded(w: &World) -> OLive<Shard> {
+fn seeded(w: &World) -> OLive<Reserve> {
     seeded_by(w, xk(&w.c))
 }
-fn live(base: &OLive<Shard>, s: Shard) -> OLive<Shard> {
-    OLive { s, value: (s.held + SHARD_CARRIER) as u64, ..base.clone() }
+fn live(base: &OLive<Reserve>, s: Reserve) -> OLive<Reserve> {
+    OLive { s, value: (s.held + RESERVE_CARRIER) as u64, ..base.clone() }
 }
-/// A covered account of the user `a` under `shard`, the shard's owner its side B, landed at 6,100.
-fn cov_by(w: &World, shard: &OLive<Shard>, a: [u8; 32], b: [u8; 32], legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: a, b_key: b, a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
-    OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
+/// A reserve-backed position of the user `a` under `shard`, the reserve's holder its side B, landed at 6,100.
+fn cov_by(w: &World, reserve: &OLive<Reserve>, a: [u8; 32], b: [u8; 32], legs: &[XLeg], coins: i64) -> OLive<Position> {
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: a, b_key: b, a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
-fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    cov_by(w, shard, xk(&w.w), xk(&w.c), legs, coins)
+fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
+    cov_by(w, reserve, xk(&w.w), xk(&w.c), legs, coins)
 }
 /// A futures leg of market `i`, as a statement says it (its entry time is not yet written: `leg_entered`).
 fn fleg_raw(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
@@ -173,13 +173,13 @@ fn regenesis(t: &Transaction, auth: u16) -> Transaction {
     t
 }
 
-/// A9, `t1b_fixed_lib_check_refuses_what_is_not_a_library` over an account. `lib_check` takes a library's genesis
-/// and nothing that is not one: an output more under the id (a script anybody spends, a key's, an account of the
-/// family, a shard), in the place of a script, under a second id, by another input; a script short; a genesis that
-/// writes the scripts again; and an operation of the account family (an addition to an account: it spends a script
+/// A9, `t1b_fixed_lib_check_refuses_what_is_not_a_library` over a position. `lib_check` takes a library's genesis
+/// and nothing that is not one: an output more under the id (a script anybody spends, a key's, a position of the
+/// family, a reserve), in the place of a script, under a second id, by another input; a script short; a genesis that
+/// writes the scripts again; and an operation of the position family (an addition to a position: it spends a script
 /// and writes it back beside the object).
 #[test]
-fn t27_a9_lib_check_takes_a_librarys_genesis_and_nothing_that_is_not_one_over_an_account() {
+fn t27_a9_lib_check_takes_a_librarys_genesis_and_nothing_that_is_not_one_over_a_position() {
     let w = world();
     let (lib, good) = (w.lib, w.genesis.clone());
     assert_eq!(lib_check(&good).unwrap(), lib);
@@ -194,10 +194,10 @@ fn t27_a9_lib_check_takes_a_librarys_genesis_and_nothing_that_is_not_one_over_an
         t
     };
     let base = seeded(&w);
-    let acct = cov(&w, &base, &[], 20 * KAS1);
+    let pos = cov(&w, &base, &[], 20 * KAS1);
     let other_id = Hash::from_bytes([0x5a; 32]);
     let mut cases: Vec<(String, Transaction)> = vec![];
-    for (what, spk) in [("a script that anybody spends", rogue_spk()), ("a key's output", p2pk_spk(&xk(&kp(66)))), ("an account of the family", hash_spk(&lib, &acct.s.hash())), ("a shard of the family", hash_spk(&lib, &base.s.hash()))] {
+    for (what, spk) in [("a script that anybody spends", rogue_spk()), ("a key's output", p2pk_spk(&xk(&kp(66)))), ("a position of the family", hash_spk(&lib, &pos.s.hash())), ("a reserve of the family", hash_spk(&lib, &base.s.hash()))] {
         // One output more under the id; the same with the id following (a genesis consistent in itself).
         let t = with(&|t| t.outputs.push(under(libh, auth, spk.clone())));
         cases.push((format!("one output more under the id: {what}"), t.clone()));
@@ -237,10 +237,10 @@ fn t27_a9_lib_check_takes_a_librarys_genesis_and_nothing_that_is_not_one_over_an
             }
         });
     })));
-    // An operation of the family (it spends a script and writes it back beside the object): coins added to an account.
+    // An operation of the family (it spends a script and writes it back beside the object): coins added to a position.
     let f = [fund(xk(&w.w), 36)];
-    let (b, _) = account_add(&lib, &acct, &w.script("KpfTAddC"), SIDE_A, KAS1, w.payer(&w.w, &f)).unwrap();
-    cases.push(("an operation of the family".into(), signed("an addition to an account", &b, &w.keys).tx));
+    let (b, _) = position_deposit(&lib, &pos, &w.script("KpfTAddC"), SIDE_A, KAS1, w.payer(&w.w, &f)).unwrap();
+    cases.push(("an operation of the family".into(), signed("an addition to a position", &b, &w.keys).tx));
     for (what, t) in &cases {
         let r = lib_check(t);
         assert!(r.is_err(), "lib_check takes {what}: {r:?}");
@@ -267,12 +267,12 @@ fn t27_a9_lib_check_takes_a_librarys_genesis_and_nothing_that_is_not_one_over_an
 // ================================================================================================================
 // A9. `registry_check`
 
-/// A9, `t1b_b2_registry_check_takes_only_a_genesis_of_anchors_of_one_library` over an account. `registry_check` takes a
+/// A9, `t1b_b2_registry_check_takes_only_a_genesis_of_anchors_of_one_library` over a position. `registry_check` takes a
 /// transaction as a registry's genesis only if everything it writes under a covenant id is an anchor of the one
 /// library, under one id, and that id is the id of those outputs. Consensus takes the other genesis transactions too:
 /// only the check tells them apart (here: `run_raw`'s covenant rules say so for each).
 #[test]
-fn t27_a9_registry_check_takes_only_a_genesis_of_anchors_of_one_library_over_an_account() {
+fn t27_a9_registry_check_takes_only_a_genesis_of_anchors_of_one_library_over_a_position() {
     let w = world();
     let lib = w.lib;
     let f = vec![fund(xk(&w.w), 77)];
@@ -286,10 +286,10 @@ fn t27_a9_registry_check_takes_only_a_genesis_of_anchors_of_one_library_over_an_
     let cov0 = gs.tx.outputs[bound[0]].covenant.unwrap();
     let auth = cov0.authorizing_input;
     let base = seeded(&w);
-    let acct = cov(&w, &base, &[], 20 * KAS1);
-    // An account nobody opened, and a shard nobody opened: objects of the family among the anchors.
-    let fab = hash_spk(&lib, &acct.s.hash());
-    let shard_spk = hash_spk(&lib, &base.s.hash());
+    let pos = cov(&w, &base, &[], 20 * KAS1);
+    // A position nobody opened, and a reserve nobody opened: objects of the family among the anchors.
+    let fab = hash_spk(&lib, &pos.s.hash());
+    let reserve_spk = hash_spk(&lib, &base.s.hash());
     let other_lib = [0x99u8; 32];
     let rules_take = |t: &Transaction| run_raw(t, &gs.entries, Meter::Free).is_ok();
     let mut refused = 0;
@@ -298,25 +298,25 @@ fn t27_a9_registry_check_takes_only_a_genesis_of_anchors_of_one_library_over_an_
         assert_eq!(rules_take(&t), a_genesis, "{why}: the covenant rules");
         refused += 1;
     };
-    // An anchor replaced by an account nobody opened, the id being the id of these outputs (a true genesis).
+    // An anchor replaced by a position nobody opened, the id being the id of these outputs (a true genesis).
     let mut t = gs.tx.clone();
     t.outputs[bound[1]].script_public_key = fab.clone();
-    no("a genesis that writes an account among the anchors", regenesis(&t, auth), true);
+    no("a genesis that writes a position among the anchors", regenesis(&t, auth), true);
     // The same as one output more.
     let mut t = gs.tx.clone();
     t.outputs.push(TransactionOutput { value: KAS1 as u64, script_public_key: fab.clone(), covenant: Some(cov0) });
-    no("a genesis that writes an account after the anchors", regenesis(&t, auth), true);
-    // A shard nobody opened (an object of any other state).
+    no("a genesis that writes a position after the anchors", regenesis(&t, auth), true);
+    // A reserve nobody opened (an object of any other state).
     let mut t = gs.tx.clone();
-    t.outputs[bound[2]].script_public_key = shard_spk.clone();
-    no("a genesis that writes a shard among the anchors", regenesis(&t, auth), true);
+    t.outputs[bound[2]].script_public_key = reserve_spk.clone();
+    no("a genesis that writes a reserve among the anchors", regenesis(&t, auth), true);
     // An anchor of another library among them (its scripts would write under the same id), and a registry of that other
     // library read as one of this.
     let mut t = gs.tx.clone();
     t.outputs[bound[1]].script_public_key = object_spk(&other_lib, &TObj::Anchor);
     let mixed = regenesis(&t, auth);
-    assert!(registry_check(&mixed, &other_lib).is_err(), "a registry of two libraries, read as the other's");
-    no("a genesis that writes the anchors of two libraries", mixed, true);
+    assert!(registry_check(&mixed, &other_lib).is_err(), "a bilateral registry libraries, read as the other's");
+    no("a genesis that writes the bilateral anchors libraries", mixed, true);
     let mut t = gs.tx.clone();
     for i in &bound {
         t.outputs[*i].script_public_key = object_spk(&other_lib, &TObj::Anchor);
@@ -336,11 +336,11 @@ fn t27_a9_registry_check_takes_only_a_genesis_of_anchors_of_one_library_over_an_
     let mut t = gs.tx.clone();
     t.outputs[bound[2]].covenant = Some(CovenantBinding { authorizing_input: auth, covenant_id: Hash::from_bytes([0x5A; 32]) });
     no("outputs under two ids", t, false);
-    // What is not a genesis at all: an account opened through an anchor of the registry (it spends the anchor and writes
+    // What is not a genesis at all: a position opened through an anchor of the registry (it spends the anchor and writes
     // it again), and a transaction that writes nothing under an id.
     let f2 = vec![fund(xk(&w.w), 79)];
-    let pb = account_open_c(&lib, &anchors[0], &w.script("KpfTOpenC"), &acct.s, SEED, w.markets[0].committee_id, w.payer(&w.w, &f2)).unwrap();
-    let ps = signed("an account opened through an anchor", &pb, &w.keys);
+    let pb = position_open_c(&lib, &anchors[0], &w.script("KpfTOpenC"), &pos.s, SEED, w.markets[0].committee_id, w.payer(&w.w, &f2)).unwrap();
+    let ps = signed("a position opened through an anchor", &pb, &w.keys);
     assert!(registry_check(&ps.tx, &lib).is_err(), "an opening through an anchor read as a registry's genesis");
     let mut t = gs.tx.clone();
     for x in t.outputs.iter_mut() {
@@ -351,11 +351,11 @@ fn t27_a9_registry_check_takes_only_a_genesis_of_anchors_of_one_library_over_an_
 }
 
 // ================================================================================================================
-// A9. `sign_apart`: the transactions of the account family that two users sign
+// A9. `sign_apart`: the transactions of the position family that two users sign
 
-/// The account with its two keys replaced (the twin of `sign_apart`), and its shard's id as the twin's shard gives it.
-fn swap_account(x: &Account, f: Swap, sid: Option<[u8; 32]>) -> Account {
-    Account { a_key: f(x.a_key), b_key: f(x.b_key), shard: sid.or(x.shard), ..x.clone() }
+/// The position with its two keys replaced (the twin of `sign_apart`), and its reserve's id as the twin's reserve gives it.
+fn swap_position(x: &Position, f: Swap, sid: Option<[u8; 32]>) -> Position {
+    Position { a_key: f(x.a_key), b_key: f(x.b_key), reserve: sid.or(x.reserve), ..x.clone() }
 }
 
 struct Apart<'a> {
@@ -367,37 +367,37 @@ struct Apart<'a> {
     rest: Vec<Keypair>,
 }
 
-/// The three transactions of the account family that two users sign, as `sign_apart` is given them: a hand-over
-/// (`KpfTPass`: the user and the taker sign; the taker pays), an account's opening (`KpfTOpenC`: the user and the
-/// shard's owner sign; the user pays), an entry stated (`KpfTEnterS`: the user and the shard's owner sign; an executor
+/// The three transactions of the position family that two users sign, as `sign_apart` is given them: a hand-over
+/// (`KpfTPass`: the user and the taker sign; the taker pays), a position's opening (`KpfTOpenC`: the user and the
+/// reserve's holder sign; the user pays), an entry stated (`KpfTEnterS`: the user and the reserve's holder sign; an executor
 /// pays). A = kp(81), B = kp(82), the third user L = kp(83), the executor = kp(84).
 fn apart_cases<'a>(w: &'a World, anchor: &'a Anchor) -> Vec<Apart<'a>> {
     let (a, b, ex) = (kp(81), kp(82), kp(84));
     let lib = w.lib;
     let committee = w.markets[0].committee_id;
     let base = seeded_by(w, xk(&b));
-    let acct = cov_by(w, &base, xk(&a), xk(&b), &[], 20 * KAS1);
+    let pos = cov_by(w, &base, xk(&a), xk(&b), &[], 20 * KAS1);
     let (fa, fb, fe) = (vec![fund(xk(&a), 0xA1)], vec![fund(xk(&b), 0xB1)], vec![fund(xk(&ex), 0xE1)]);
     let (s_pass, s_open, s_enter) = (w.script("KpfTPass"), w.script("KpfTOpenC"), w.script("KpfTEnterS"));
     let leg = fleg_raw(w, 0, 10, LONG, P10);
-    // The shard and the account as the twin has them (the shard's id follows its owner).
-    let shard_of = {
+    // The reserve and the position as the twin has them (the reserve's id follows its owner).
+    let reserve_of = {
         let base = base.clone();
-        move |f: Swap| -> OLive<Shard> { OLive { s: Shard { owner: f(base.s.owner), ..base.s }.seeded(&SEED, &committee), ..base.clone() } }
+        move |f: Swap| -> OLive<Reserve> { OLive { s: Reserve { owner: f(base.s.owner), ..base.s }.seeded(&SEED, &committee), ..base.clone() } }
     };
-    let account_of = {
-        let (acct, shard_of) = (acct.clone(), shard_of.clone());
-        move |f: Swap| -> OLive<Account> { OLive { s: swap_account(&acct.s, f, Some(shard_of(f).s.sid)), ..acct.clone() } }
+    let position_of = {
+        let (pos, reserve_of) = (pos.clone(), reserve_of.clone());
+        move |f: Swap| -> OLive<Position> { OLive { s: swap_position(&pos.s, f, Some(reserve_of(f).s.sid)), ..pos.clone() } }
     };
     let pass = {
-        let (account_of, fb) = (account_of.clone(), fb.clone());
+        let (position_of, fb) = (position_of.clone(), fb.clone());
         Apart {
             what: "a hand-over, the taker paying",
-            // (The account says a time before which nothing is done on it at will, 6,400: the coin that shows it is an argument the
+            // (The position says a time before which nothing is done on it at will, 6,400: the coin that shows it is an argument the
             // script holds to that time. With the time nothing, any input shows it, and a changed argument is no refusal.)
             mk: Box::new(move |f: Swap| {
-                let x = account_of(f);
-                account_pass(&lib, &OLive { s: Account { expiry: 6_400, ..x.s.clone() }, ..x }, &s_pass, f(xk(&b)), 3 * KAS1, Payer { funds: &swap_funds(&fb, f), change_to: f(xk(&b)), rate: MIN_FEE_RATE }).map(|r| r.0)
+                let x = position_of(f);
+                position_hand_over(&lib, &OLive { s: Position { expiry: 6_400, ..x.s.clone() }, ..x }, &s_pass, f(xk(&b)), 3 * KAS1, Payer { funds: &swap_funds(&fb, f), change_to: f(xk(&b)), rate: MIN_FEE_RATE }).map(|r| r.0)
             }),
             first: b,
             second: a,
@@ -405,12 +405,12 @@ fn apart_cases<'a>(w: &'a World, anchor: &'a Anchor) -> Vec<Apart<'a>> {
         }
     };
     let open = {
-        let (account_of, fa, anchor) = (account_of.clone(), fa.clone(), anchor.clone());
+        let (position_of, fa, anchor) = (position_of.clone(), fa.clone(), anchor.clone());
         Apart {
-            what: "an account opened, its user paying",
+            what: "a position opened, its user paying",
             mk: Box::new(move |f: Swap| {
-                let x = account_of(f);
-                account_open_c(&lib, &anchor, &s_open, &x.s, SEED, committee, Payer { funds: &swap_funds(&fa, f), change_to: f(xk(&a)), rate: MIN_FEE_RATE })
+                let x = position_of(f);
+                position_open_c(&lib, &anchor, &s_open, &x.s, SEED, committee, Payer { funds: &swap_funds(&fa, f), change_to: f(xk(&a)), rate: MIN_FEE_RATE })
             }),
             first: a,
             second: b,
@@ -418,10 +418,10 @@ fn apart_cases<'a>(w: &'a World, anchor: &'a Anchor) -> Vec<Apart<'a>> {
         }
     };
     let enter = {
-        let (account_of, shard_of, fe) = (account_of.clone(), shard_of.clone(), fe.clone());
+        let (position_of, reserve_of, fe) = (position_of.clone(), reserve_of.clone(), fe.clone());
         Apart {
             what: "an entry stated, an executor paying",
-            mk: Box::new(move |f: Swap| c_enter_state(&lib, &account_of(f), &shard_of(f), &s_enter, SEED, leg, 5 * KAS1, &[], T0, Payer { funds: &swap_funds(&fe, f), change_to: f(xk(&ex)), rate: MIN_FEE_RATE }).map(|r| r.0)),
+            mk: Box::new(move |f: Swap| c_enter_state(&lib, &position_of(f), &reserve_of(f), &s_enter, SEED, leg, 5 * KAS1, &[], T0, Payer { funds: &swap_funds(&fe, f), change_to: f(xk(&ex)), rate: MIN_FEE_RATE }).map(|r| r.0)),
             first: a,
             second: b,
             rest: vec![b, ex],
@@ -454,7 +454,7 @@ fn chunks(s: &[u8]) -> Vec<std::ops::Range<usize>> {
     v
 }
 
-/// A9, `t1b_r14_a_signature_made_apart_serves_its_transaction_and_its_place_only` over the account family. A signature
+/// A9, `t1b_r14_a_signature_made_apart_serves_its_transaction_and_its_place_only` over the position family. A signature
 /// made by `sign_more` is the co-signer's signature of this transaction's input: wherever the file says to write it, it
 /// serves nothing else.
 ///  - the place moved (the start of the signature script, a byte before or after, the script's own bytes at the end): the
@@ -462,11 +462,11 @@ fn chunks(s: &[u8]) -> Vec<std::ops::Range<usize>> {
 ///  - the co-signer's signature asked for the OBJECT's input (which checks none): the transaction is refused;
 ///  - after every signature is in, any argument of the script changed (every push before the script itself, a bit
 ///    flipped): refused. The outputs are signed, and each entry holds its arguments to them;
-///  - `finished()` is not a verdict (it returns a transaction whose script fails): `verify` is, and the tool's last
+///  - `finished()` is not a verdict (it returns a transaction whose script fails): `node verify` is, and the tool's last
 ///    signer runs it before it sends.
 /// And the twin of `sign_apart` (c): no key of the twin is in what leaves the machine.
 #[test]
-fn t27_a9_a_signature_made_apart_serves_its_transaction_and_its_place_only_over_an_account() {
+fn t27_a9_a_signature_made_apart_serves_its_transaction_and_its_place_only_over_a_position() {
     let w = world();
     let anchor = an_anchor(&w);
     let (a, b, l, ex) = (kp(81), kp(82), kp(83), kp(84));
@@ -538,12 +538,12 @@ fn t27_a9_a_signature_made_apart_serves_its_transaction_and_its_place_only_over_
     assert_eq!(n, 3);
 }
 
-/// A9, `t1b_r14_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id` over the account family. An
+/// A9, `t1b_r14_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id` over the position family. An
 /// object's output under an id the transaction does not give it is no object of that id to `OPartial::bound`, which is
 /// what the co-signer's tool reads an output's registry from: the id of another registry, an id no input carries, an
 /// authorizing input that is a plain coin the file puts under the id.
 #[test]
-fn t27_a9_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id_over_an_account() {
+fn t27_a9_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id_over_a_position() {
     let w = world();
     let anchor = an_anchor(&w);
     let (a, b, ex) = (kp(81), kp(82), kp(84));
@@ -580,7 +580,7 @@ fn t27_a9_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id_ov
     assert!(tried > 8);
 }
 
-/// A9, `t1b_fixed_f19_a_coin_is_not_signed_as_a_signature_a_script_waits_for` over the account family, on the entry an
+/// A9, `t1b_fixed_f19_a_coin_is_not_signed_as_a_signature_a_script_waits_for` over the position family, on the entry an
 /// executor pays for (the one transaction of the three with a coin left to another key). `sign_more` takes an `open_sigs`
 /// entry only for an input that is not a plain coin. A file that lists the executor's own coin among the signatures a
 /// script waits for (a push of 65 bytes as its signature script, the place 1) is refused and nothing is signed. Listed as
@@ -588,7 +588,7 @@ fn t27_a9_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id_ov
 /// (The original's second half, the first machine's coin listed as waited for, needs a transaction that has a coin of
 /// each of the two machines; none of the three has.)
 #[test]
-fn t27_a9_a_coin_is_not_signed_as_a_signature_a_script_waits_for_over_an_account() {
+fn t27_a9_a_coin_is_not_signed_as_a_signature_a_script_waits_for_over_a_position() {
     let w = world();
     let anchor = an_anchor(&w);
     let (a, b, ex) = (kp(81), kp(82), kp(84));
@@ -615,92 +615,92 @@ fn t27_a9_a_coin_is_not_signed_as_a_signature_a_script_waits_for_over_an_account
 // ================================================================================================================
 // Z4
 
-/// A shard with a dated row of calls of the day 6,400 for each leg (`way` 3 held, 4 written; its strike), the legs
+/// A reserve with a dated row of calls of the day 6,400 for each leg (`way` 3 held, 4 written; its strike), the legs
 /// entered, the day's leaf written at 15; it holds `held`, called at `called` or not. (As review T20's.)
-fn spread(w: &World, base: &OLive<Shard>, legs: &[(i64, i64)], held: i64, called: i64) -> (Shard, Books, Vec<XLeg>) {
+fn spread(w: &World, base: &OLive<Reserve>, legs: &[(i64, i64)], held: i64, called: i64) -> (Reserve, Ledger, Vec<XLeg>) {
     let h = w.head();
-    let (mut s, mut b) = (base.s, Books::opened());
+    let (mut s, mut b) = (base.s, Ledger::opened());
     for (i, (_, strike)) in legs.iter().enumerate() {
         let key = Key { market: h.key.market, day: DAY, of: OF_CALLS, strike: *strike };
         (s, b) = s.row_in(&b, key, h.scale, h.price_max, 0, if i == 0 { 1 } else { i + 2 }, if i == 0 { Some(2) } else { None }).unwrap();
     }
     let made: Vec<XLeg> = legs.iter().map(|(way, strike)| opt(w, *way, 10, *strike)).collect();
     for l in &made {
-        (s, b) = Shard { held: 100_000 * KAS1, expiry: 0, ..s }.entered_d(&b, l, 6_000).unwrap();
+        (s, b) = Reserve { held: 100_000 * KAS1, expiry: 0, ..s }.entered_d(&b, l, 6_000).unwrap();
     }
-    let (s, b, _) = Shard { held, expiry: 0, called, ..s }.day_in(&b, h.key.market, DAY, Some(P10 / 10 * 15)).unwrap();
+    let (s, b, _) = Reserve { held, expiry: 0, called, ..s }.day_in(&b, h.key.market, DAY, Some(P10 / 10 * 15)).unwrap();
     (s, b, made)
 }
 
 /// Z4 (review T21), the way out run at the engine. The rule of `KpfTDayLeg.end` counts "a lateness old" from where
-/// the account's output landed (`OpTxInputDaaScore` of the account). An account that holds two calls that gained, of a
-/// shard that does not hold the gain and is not called, and whose output landed before the day, is refused for good
+/// the position's output landed (`OpTxInputDaaScore` of the position). A position that holds two calls that gained, of a
+/// reserve that does not hold the gain and is not called, and whose output landed before the day, is refused for good
 /// however long it waits (the model, the builder, and the engine given the answer of a later landing). An addition
-/// (`KpfTAddC`, built by `account_add`) writes the account's output again: it lands at the time the addition lands, and
-/// from there the rule counts. Landed a lateness after the day the first leg leaves, and the last writes the note;
-/// landed a block before that, the account still waits. Each step at the engine.
+/// (`KpfTAddC`, built by `position_deposit`) writes the position's output again: it lands at the time the addition lands, and
+/// from there the rule counts. Landed a max delay after the day the first leg leaves, and the last writes the note;
+/// landed a block before that, the position still waits. Each step at the engine.
 #[test]
-fn t27_z4_an_addition_lands_the_account_again_and_two_legs_that_gained_then_leave() {
+fn t27_z4_an_addition_lands_the_position_again_and_two_legs_that_gained_then_leave() {
     let w = world();
     let base = seeded(&w);
     let (p11, p13) = (P10 / 10 * 11, P10 / 10 * 13);
     let (s5, b5, legs) = spread(&w, &base, &[(3, p11), (3, p13)], 10 * KAS1, 0);
-    let shard = live(&base, s5);
-    let acct = cov(&w, &shard, &legs, 26 * KAS1);
-    let late = acct.s.t.late_daa;
-    assert!(late > 0 && acct.daa < DAY as u64, "the account landed before the day");
+    let reserve = live(&base, s5);
+    let pos = cov(&w, &reserve, &legs, 26 * KAS1);
+    let late = pos.s.t.late_daa;
+    assert!(late > 0 && pos.daa < DAY as u64, "the position landed before the day");
     let day_leg = w.script("KpfTDayLeg");
     let ff = [fund(xk(&w.f), 36)];
     // As it stands: refused by the model and by the builder, whatever time it is tried at.
     for k in [0, 1] {
-        assert!(s5.day_end(&b5, &acct.s, k, 26 * KAS1, acct.daa as i64).is_err(), "the model: the leg {k} waits");
-        assert!(day_end(&w.lib, &shard, &b5, &acct, k, &day_leg, w.payer(&w.f, &ff)).is_err(), "the builder: the leg {k} waits");
+        assert!(s5.day_end(&b5, &pos.s, k, 26 * KAS1, pos.daa as i64).is_err(), "the model: the leg {k} waits");
+        assert!(day_end(&w.lib, &reserve, &b5, &pos, k, &day_leg, w.payer(&w.f, &ff)).is_err(), "the builder: the leg {k} waits");
     }
-    // At the engine: the answer the model gives for an account landed a lateness after the day, written into the
-    // transaction of an account that landed before it, is refused; the same for an account that landed within a lateness
-    // of the day; and taken by the account that landed a lateness after.
-    let (n0, bk0, a0, d0, c0) = s5.day_end(&b5, &acct.s, 0, 26 * KAS1, DAY + late).expect("the model, landed a lateness after the day");
-    let at = |daa: i64| OLive { daa: daa as u64, ..acct.clone() };
-    for landed in [acct.daa as i64, DAY - 1, DAY, DAY + late - 1] {
-        let t = day_end_as(&w.lib, &shard, &b5, &at(landed), 0, n0, &a0, d0, c0.clone(), &day_leg, w.payer(&w.f, &ff)).unwrap();
-        assert!(!accepted(&t, &w.keys), "Z4: the engine takes the first leg of an account that landed at {landed}");
+    // At the engine: the answer the model gives for a position landed a max delay after the day, written into the
+    // transaction of a position that landed before it, is refused; the same for a position that landed within a max delay
+    // of the day; and taken by the position that landed a max delay after.
+    let (n0, bk0, a0, d0, c0) = s5.day_end(&b5, &pos.s, 0, 26 * KAS1, DAY + late).expect("the model, landed a max delay after the day");
+    let at = |daa: i64| OLive { daa: daa as u64, ..pos.clone() };
+    for landed in [pos.daa as i64, DAY - 1, DAY, DAY + late - 1] {
+        let t = day_end_as(&w.lib, &reserve, &b5, &at(landed), 0, n0, &a0, d0, c0.clone(), &day_leg, w.payer(&w.f, &ff)).unwrap();
+        assert!(!accepted(&t, &w.keys), "Z4: the engine takes the first leg of a position that landed at {landed}");
     }
-    let t = day_end_as(&w.lib, &shard, &b5, &at(DAY + late), 0, n0, &a0, d0, c0.clone(), &day_leg, w.payer(&w.f, &ff)).unwrap();
-    signed("the first leg leaves an account that landed a lateness after the day", &t, &w.keys);
-    // The way out: an addition. It is built from the account as it stands (landed before the day), at the engine; its
-    // output is the account again, with the coins added, at the time the addition lands.
+    let t = day_end_as(&w.lib, &reserve, &b5, &at(DAY + late), 0, n0, &a0, d0, c0.clone(), &day_leg, w.payer(&w.f, &ff)).unwrap();
+    signed("the first leg leaves a position that landed a max delay after the day", &t, &w.keys);
+    // The way out: an addition. It is built from the position as it stands (landed before the day), at the engine; its
+    // output is the position again, with the coins added, at the time the addition lands.
     let fw = [fund(xk(&w.w), 37)];
     let delta = 2 * KAS1;
-    let (ab, added) = account_add(&w.lib, &acct, &w.script("KpfTAddC"), SIDE_A, delta, w.payer(&w.w, &fw)).expect("an addition to the account");
-    let asg = signed("an addition to the account", &ab, &w.keys);
-    assert_eq!((added.a_margin, added.legs.clone()), (28 * KAS1, legs.clone()), "the same account, the coins added");
+    let (ab, added) = position_deposit(&w.lib, &pos, &w.script("KpfTAddC"), SIDE_A, delta, w.payer(&w.w, &fw)).expect("an addition to the position");
+    let asg = signed("an addition to the position", &ab, &w.keys);
+    assert_eq!((added.a_margin, added.legs.clone()), (28 * KAS1, legs.clone()), "the same position, the coins added");
     let k = out_at(&asg, &hash_spk(&w.lib, &added.hash()));
     assert_eq!(asg.tx.outputs[k].value, (28 * KAS1) as u64);
-    // Landed again within a lateness of the day, or before it: the account still waits. A lateness after: it leaves.
+    // Landed again within a max delay of the day, or before it: the position still waits. A max delay after: it leaves.
     for landed in [DAY - 1, DAY, DAY + late - 1] {
         let again = nth(&asg, k, added.clone(), landed as u64);
         for leg in [0, 1] {
             assert!(s5.day_end(&b5, &again.s, leg, again.value as i64, landed).is_err(), "landed again at {landed} the leg {leg} still waits");
-            assert!(day_end(&w.lib, &shard, &b5, &again, leg, &day_leg, w.payer(&w.f, &ff)).is_err(), "the builder: landed again at {landed} the leg {leg} still waits");
+            assert!(day_end(&w.lib, &reserve, &b5, &again, leg, &day_leg, w.payer(&w.f, &ff)).is_err(), "the builder: landed again at {landed} the leg {leg} still waits");
         }
     }
     let at_day = (DAY + late) as u64;
     let again = nth(&asg, k, added.clone(), at_day);
-    // Each of the two orders, at the engine: what is left is what the plain account (26 KAS) is left with, and the 2 KAS.
+    // Each of the two orders, at the engine: what is left is what the plain position (26 KAS) is left with, and the 2 KAS.
     let plain_ends = |order: &[usize]| {
-        let (mut s, mut b, mut a, mut noted, mut landed) = (s5, b5.clone(), acct.s.clone(), 0i64, DAY + late);
+        let (mut s, mut b, mut a, mut noted, mut landed) = (s5, b5.clone(), pos.s.clone(), 0i64, DAY + late);
         for i in order {
             let j = a.legs.iter().position(|l| *l == legs[*i]).expect("the leg");
-            let (s2, b2, a2, _, c) = s.day_end(&b, &a, j, a.a_margin, landed).expect("the plain account leaves");
+            let (s2, b2, a2, _, c) = s.day_end(&b, &a, j, a.a_margin, landed).expect("the plain position leaves");
             noted += c.map(|c| c.amount1).unwrap_or(0);
             (s, b, a, landed) = (s2, b2, a2, landed + 10);
         }
         (a.a_margin, a.b_margin, noted, s.held - s5.held, s.owed - s5.owed)
     };
     for order in [[0usize, 1], [1, 0]] {
-        let (mut s, mut b, mut cur, mut noted, mut daa) = (shard.clone(), b5.clone(), again.clone(), 0i64, at_day);
+        let (mut s, mut b, mut cur, mut noted, mut daa) = (reserve.clone(), b5.clone(), again.clone(), 0i64, at_day);
         for (n, i) in order.iter().enumerate() {
-            let j = cur.s.legs.iter().position(|l| *l == legs[*i]).expect("the leg is in the account");
+            let j = cur.s.legs.iter().position(|l| *l == legs[*i]).expect("the leg is in the position");
             let (t, s2, b2, a2, d, c) = day_end(&w.lib, &s, &b, &cur, j, &day_leg, w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("the order {order:?}, leg {i}: {e}"));
             let sg = signed(&format!("an ended leg leaves, the order {order:?}, leg {i}"), &t, &w.keys);
             noted += c.map(|c| c.amount1).unwrap_or(0);
@@ -712,46 +712,46 @@ fn t27_z4_an_addition_lands_the_account_again_and_two_legs_that_gained_then_leav
         }
         assert!(cur.s.legs.is_empty(), "both legs left");
         let plain = plain_ends(&order);
-        assert_eq!((cur.s.a_margin, cur.s.b_margin, noted, s.s.held - s5.held, s.s.owed - s5.owed), (plain.0 + delta, plain.1, plain.2, plain.3, plain.4), "the order {order:?}: what the plain account is left with, and the addition");
+        assert_eq!((cur.s.a_margin, cur.s.b_margin, noted, s.s.held - s5.held, s.s.owed - s5.owed), (plain.0 + delta, plain.1, plain.2, plain.3, plain.4), "the order {order:?}: what the plain position is left with, and the addition");
     }
-    println!("T27 Z4: an addition lands the account again; two legs that gained leave, in both orders, at the engine; landed a block before a lateness after the day they still wait");
+    println!("T27 Z4: an addition lands the position again; two legs that gained leave, in both orders, at the engine; landed a block before a max delay after the day they still wait");
 }
 
 // ================================================================================================================
 // L6: kinds 9 and 10
 
 /// L6, kind 9 (docs 15.21, "the kinds beside 8 and 13 shown unchanged one by one"; review T23 left it to a test of its
-/// own): a step stated by a keeper on an account below its maintenance. At the engine: the bond is the rule's
+/// own): a step stated by a keeper on a position below its maintenance. At the engine: the bond is the rule's
 /// (`c_bond_for`, no 5 KAS in it for a note: `note_back` says none), the script takes no other (the rule's and the 5 KAS
 /// more is refused; a sompi less is refused); settled by a key that is nobody's party, the keeper has its whole bond and
 /// the fee, in plain outputs, and the note of the leg that left holds what a note holds without the 5 KAS (a leaving of
 /// the user's holds 5.2 KAS: kind 8); out of its time, the keeper has nothing and whoever ends it half of the bond.
 #[test]
-fn t27_l6_kind_9_a_step_stated_by_a_keeper_holds_no_5_kas_for_a_note() {
+fn t27_l6_kind_9_a_liquidation_stated_by_a_keeper_holds_no_5_kas_for_a_note() {
     let w = world();
     let base = seeded(&w);
     // A long of 10 units at 10 (worth 100 KAS) with 3 KAS: below its maintenance at that price.
     let leg = leg_entered(&fleg_raw(&w, 0, 10, LONG, P10), 0);
-    let acct = cov(&w, &base, &[leg], 3 * KAS1);
-    // (Step 1, the founder's decision 5: a step is stated by the account's user or its shard's owner, not by a keeper
-    // of no key of the account. The owner states it here; the bond is what this test is of.)
+    let pos = cov(&w, &base, &[leg], 3 * KAS1);
+    // (Step 1, the founder's decision 5: a step is stated by the position's user or its reserve's holder, not by a keeper
+    // of no key of the position. The owner states it here; the bond is what this test is of.)
     let keeper = &w.c;
     let fk = [fund(xk(keeper), 43)];
     let a = vec![P10];
-    let (b, st, said, o) = c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_STEP, 0, 1, &a, T0, xk(keeper), w.payer(keeper, &fk)).expect("a step is stated on an account below its maintenance");
-    assert_eq!(st.kind, KIND_C_STEP);
-    assert_eq!(st.bond, acct.s.c_bond_for(KIND_C_STEP, 0), "the bond is the rule's");
-    assert_eq!(st.bond, acct.s.c_bond(), "the floor of an account's bonds, and nothing more");
-    assert_eq!(note_back(KIND_C_STEP, st.bond), 0, "no part of it is a note's");
-    // A leaving of the same account (kind 8) has the 5 KAS in its bond: the difference this test is of.
-    assert_eq!(acct.s.c_bond_for(KIND_C_LEAVE, 0) - st.bond, NOTE_BACK);
+    let (b, st, said, o) = c_state(&w.lib, &pos, &w.script("KpfTChange"), KIND_C_LIQUIDATE, 0, 1, &a, T0, xk(keeper), w.payer(keeper, &fk)).expect("a step is stated on a position below its maintenance");
+    assert_eq!(st.kind, KIND_C_LIQUIDATE);
+    assert_eq!(st.bond, pos.s.c_bond_for(KIND_C_LIQUIDATE, 0), "the bond is the rule's");
+    assert_eq!(st.bond, pos.s.c_bond(), "the floor of a position's bonds, and nothing more");
+    assert_eq!(note_back(KIND_C_LIQUIDATE, st.bond), 0, "no part of it is a note's");
+    // A leaving of the same position (kind 8) has the 5 KAS in its bond: the difference this test is of.
+    assert_eq!(pos.s.c_bond_for(KIND_C_LEG_CLOSE, 0) - st.bond, NOTE_BACK);
     let sg = signed("a step stated", &b, &w.keys);
-    assert_eq!(sg.tx.outputs[0].value, acct.value + st.bond as u64, "the object holds the bond");
+    assert_eq!(sg.tx.outputs[0].value, pos.value + st.bond as u64, "the object holds the bond");
     // The script takes no other bond.
-    let raw = |s: &Stated| state_raw(&w.lib, &acct, &acct.s.fixed_hash(), &acct.s.moving(), s, &said.said(), acct.s.form(), &w.script("KpfTChange"), w.payer(keeper, &fk));
+    let raw = |s: &Statement| state_raw(&w.lib, &pos, &pos.s.fixed_hash(), &pos.s.moving(), s, &said.said(), pos.s.form(), &w.script("KpfTChange"), w.payer(keeper, &fk));
     assert!(raw(&st).is_ok_and(|b| accepted(&b, &w.keys)), "control");
-    assert!(raw(&Stated { bond: st.bond + NOTE_BACK, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "the rule's bond and 5 KAS more");
-    assert!(raw(&Stated { bond: st.bond - 1, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "a sompi less");
+    assert!(raw(&Statement { bond: st.bond + NOTE_BACK, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "the rule's bond and 5 KAS more");
+    assert!(raw(&Statement { bond: st.bond - 1, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "a sompi less");
     // Settled by another key (the user's: the owner states it here): the keeper is paid its whole bond and the
     // step's fee, and the note holds no 5 KAS.
     let live_st = nth(&sg, 0, st, 6_510);
@@ -764,41 +764,41 @@ fn t27_l6_kind_9_a_step_stated_by_a_keeper_holds_no_5_kas_for_a_note() {
     let nk = out_at(&ssg, &hash_spk(&w.lib, &note.hash()));
     assert_eq!((ssg.tx.outputs[nk].value as i64, note.value()), (NOTE_MIN + (-note.asked).max(0), NOTE_MIN + (-note.asked).max(0)), "the note holds what a note holds, with nothing of the bond (a leaving's holds 5 KAS more)");
     // Out of its time: stated ahead, ended as late. The keeper has nothing back and whoever ends it half of the bond.
-    let (st7, s7, _) = acct.s.c_state(KIND_C_STEP, 0, 1, &a, 7_500, acct.value as i64, xk(keeper)).expect("a step of a time ahead");
-    let b7 = account_state(&w.lib, &acct, &w.script("KpfTChange"), &st7, &s7.said(), w.payer(keeper, &fk)).unwrap();
+    let (st7, s7, _) = pos.s.c_state(KIND_C_LIQUIDATE, 0, 1, &a, 7_500, pos.value as i64, xk(keeper)).expect("a step of a time ahead");
+    let b7 = position_state(&w.lib, &pos, &w.script("KpfTChange"), &st7, &s7.said(), w.payer(keeper, &fk)).unwrap();
     let sg7 = signed("a step stated of a time ahead", &b7, &w.keys);
     let late = nth(&sg7, 0, st7, 6_510);
     let lb = stated_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.w), w.payer(&w.w, &fc)).unwrap();
     let lsg = signed("a step ended as late", &lb, &w.keys);
     assert!(lsg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&xk(&w.w)) && x.value == (st7.bond / 2) as u64), "whoever ends it is paid half of the bond");
     assert!(!lsg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&xk(keeper)) && x.value >= st7.bond as u64 / 2), "the keeper has nothing back");
-    assert_eq!(lsg.tx.outputs[0].value, acct.value, "the account again");
-    println!("T27 L6 kind 9: a step's bond is {} sompi (a leaving's of the same account {}); applied, the keeper is paid {} (bond and fee {}); the note holds {}", st.bond, acct.s.c_bond_for(KIND_C_LEAVE, 0), paid_to(&ssg, &xk(keeper)), st.bond + o.fee, ssg.tx.outputs[nk].value);
+    assert_eq!(lsg.tx.outputs[0].value, pos.value, "the position again");
+    println!("T27 L6 kind 9: a step's bond is {} sompi (a leaving's of the same position {}); applied, the keeper is paid {} (bond and fee {}); the note holds {}", st.bond, pos.s.c_bond_for(KIND_C_LEG_CLOSE, 0), paid_to(&ssg, &xk(keeper)), st.bond + o.fee, ssg.tx.outputs[nk].value);
 }
 
-/// L6, kind 10 (docs 15.21, as kind 9 above): an entry, stated by `KpfTEnterS` with the shard. At the engine: the bond is
-/// the marked account's floor (`c_bond`), with no 5 KAS in it (`note_back` says none), and the script takes no other
+/// L6, kind 10 (docs 15.21, as kind 9 above): an entry, stated by `KpfTEnterS` with the reserve. At the engine: the bond is
+/// the marked position's floor (`c_bond`), with no 5 KAS in it (`note_back` says none), and the script takes no other
 /// (the rule's and the 5 KAS more is refused; a sompi less is refused); settled by a key that is nobody's party, the
-/// account written by the entry is the entry's and its statement's bond is paid out whole (no 5 KAS is held back: the
-/// payment to its claimer, or the account's coins, is the bond in full); an entry whose bond is 5 KAS more is no entry.
+/// position written by the entry is the entry's and its statement's bond is paid out whole (no 5 KAS is held back: the
+/// payment to its stater, or the position's coins, is the bond in full); an entry whose bond is 5 KAS more is no entry.
 #[test]
 fn t27_l6_kind_10_an_entry_holds_no_5_kas_for_a_note() {
     let w = world();
     let base = seeded(&w);
-    let acct = cov(&w, &base, &[], 20 * KAS1);
+    let pos = cov(&w, &base, &[], 20 * KAS1);
     let leg = fleg_raw(&w, 0, 10, LONG, P10);
     let fe = [fund(xk(&w.w), 31)];
     let committee = w.markets[0].committee_id;
-    let (b, st, said, marked, after, next) = c_enter_state(&w.lib, &acct, &base, &w.script("KpfTEnterS"), SEED, leg, 5 * KAS1, &[], T0, w.payer(&w.w, &fe)).expect("an entry is stated");
+    let (b, st, said, marked, after, next) = c_enter_state(&w.lib, &pos, &base, &w.script("KpfTEnterS"), SEED, leg, 5 * KAS1, &[], T0, w.payer(&w.w, &fe)).expect("an entry is stated");
     assert_eq!(st.kind, KIND_C_ENTER);
-    assert_eq!(st.bond, marked.0.c_bond(), "the bond is the marked account's floor");
+    assert_eq!(st.bond, marked.0.c_bond(), "the bond is the marked position's floor");
     assert!(st.bond < marked.0.c_bond() + NOTE_BACK && marked.0.c_bond_for(KIND_C_ENTER, 0) == st.bond, "no 5 KAS in it");
     assert_eq!(note_back(KIND_C_ENTER, st.bond), 0, "no part of it is a note's");
-    assert_eq!(marked.0.c_bond_for(KIND_C_LEAVE, 0) - st.bond, NOTE_BACK, "a leaving of the same account has the 5 KAS in its bond");
+    assert_eq!(marked.0.c_bond_for(KIND_C_LEG_CLOSE, 0) - st.bond, NOTE_BACK, "a leaving of the same position has the 5 KAS in its bond");
     let sg = signed("an entry stated", &b, &w.keys);
-    assert!(sg.tx.outputs[0].value as i64 >= acct.value as i64 + st.bond, "the object of the statement holds the account's coins and the bond: {} of {}", sg.tx.outputs[0].value, acct.value as i64 + st.bond);
+    assert!(sg.tx.outputs[0].value as i64 >= pos.value as i64 + st.bond, "the object of the statement holds the position's coins and the bond: {} of {}", sg.tx.outputs[0].value, pos.value as i64 + st.bond);
     // The script takes no other bond (the same entry, stated with another).
-    let with_bond = |bond: i64| c_enter_state_as(&w.lib, &acct, &base, &w.script("KpfTEnterS"), SEED, committee, &Stated { bond, ..st }, &said, &next, w.payer(&w.w, &fe));
+    let with_bond = |bond: i64| c_enter_state_as(&w.lib, &pos, &base, &w.script("KpfTEnterS"), SEED, committee, &Statement { bond, ..st }, &said, &next, w.payer(&w.w, &fe));
     assert!(with_bond(st.bond).is_ok_and(|b| accepted(&b, &w.keys)), "control: the builder's own");
     assert!(with_bond(st.bond + NOTE_BACK).map_or(true, |b| !accepted(&b, &w.keys)), "the rule's bond and 5 KAS more");
     assert!(with_bond(st.bond - 1).map_or(true, |b| !accepted(&b, &w.keys)), "a sompi less");
@@ -807,11 +807,11 @@ fn t27_l6_kind_10_an_entry_holds_no_5_kas_for_a_note() {
     let fc = [fund(xk(&w.c), 44)];
     let sb = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.c, &fc)).expect("the settlement is built");
     let ssg = signed("an entry applied", &sb, &w.keys);
-    let claimer = st.claimer;
-    let to_claimer = paid_to(&ssg, &claimer);
-    // (What the account holds above its coins and the coins added: the bond, where it is not paid out.)
-    let in_account: i64 = ssg.tx.outputs.iter().find(|x| x.script_public_key == hash_spk(&w.lib, &after.hash())).map_or(0, |x| x.value as i64 - (acct.value as i64 + 5 * KAS1));
-    assert_eq!(to_claimer as i64 + in_account, st.bond, "the bond comes out whole: {to_claimer} to the claimer and {in_account} more in the account");
-    assert!(!ssg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&claimer) && x.value == (st.bond - NOTE_BACK) as u64), "no part of the bond is held back for a note");
-    println!("T27 L6 kind 10: an entry's bond is {} sompi (a leaving's of the same account {}); applied, {to_claimer} go to the claimer and {in_account} stay in the account", st.bond, marked.0.c_bond_for(KIND_C_LEAVE, 0));
+    let stater_key = st.stater_key;
+    let to_claimer = paid_to(&ssg, &stater_key);
+    // (What the position holds above its coins and the coins added: the bond, where it is not paid out.)
+    let in_position: i64 = ssg.tx.outputs.iter().find(|x| x.script_public_key == hash_spk(&w.lib, &after.hash())).map_or(0, |x| x.value as i64 - (pos.value as i64 + 5 * KAS1));
+    assert_eq!(to_claimer as i64 + in_position, st.bond, "the bond comes out whole: {to_claimer} to the stater and {in_position} more in the position");
+    assert!(!ssg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&stater_key) && x.value == (st.bond - NOTE_BACK) as u64), "no part of the bond is held back for a note");
+    println!("T27 L6 kind 10: an entry's bond is {} sompi (a leaving's of the same position {}); applied, {to_claimer} go to the stater and {in_position} stay in the position", st.bond, marked.0.c_bond_for(KIND_C_LEG_CLOSE, 0));
 }

@@ -1,4 +1,4 @@
-//! Every builder: the signed transaction passes `verify` on the in-memory chain, mutated versions fail, and a scripted
+//! Every builder: the signed transaction passes `node verify` on the in-memory chain, mutated versions fail, and a scripted
 //! lifecycle runs end to end. Keys are the TEST-ONLY keys of `kpf_protocol::fixtures`.
 
 use kaspa_consensus_core::tx::TransactionOutpoint;

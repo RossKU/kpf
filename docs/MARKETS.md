@@ -15,7 +15,7 @@ KAS's, so KAS's own moves are in it and both readings can be wrong.)
 | NAS100 | the Nasdaq-100 as a perpetual shows it | 0.002 KAS a point (about 54 KAS at 27,245) | Hyperliquid's `xyz` book, `xyz:XYZ100` **alone** | round the clock there |
 
 The feed: `python tools/feed/quote.py --market NAME --out DIR [--lot KAS] [--loop S | --tick N --node URL]`. It
-writes what `tools/feed/xag_kas.py` writes and reads by ticks as it does. One reading of each was taken on 3
+writes what `tools/feed/xag_kas.py` writes and reads by feed readings as it does. One reading of each was taken on 3
 December 2026; the venues were a hundredth of a percent apart where there are two.
 
 ## What to know before one is used
@@ -32,6 +32,6 @@ December 2026; the venues were a hundredth of a percent apart where there are tw
   is in KAS): the two who trade with each other need no hedge; a clearing party that hedges prices it in its
   spread.
 - **A market is not on the chain by this page.** A market's block (its feed's hash, its terms, its committee) is
-  made with `kpf market`, and the members sign its grid's times; none of the five is made yet. The lot is the
+  made with `kpf market create`, and the members sign its grid's times; none of the five is made yet. The lot is the
   tool's default and is said to the feed, not held by a script: two users that read different lots read
   different prices: the market's block is to say its lot when it is made.

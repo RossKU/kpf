@@ -223,7 +223,7 @@ impl JTable {
         let daa = ANCHOR - self.a.m.p.age + late;
         self.a.stake(seed, v, daa)
     }
-    /// Runs `t` (the model and the engine must agree) and applies it at `daa` if every input passes.
+    /// Runs `t` (the model and the engine must agree) and applies it at `node daa` if every input passes.
     pub fn run(&mut self, what: &str, t: &JTx, daa: i64) -> Option<Vec<u64>> {
         if agree(what, &self.eng, t) {
             let hs = self.a.apply(t, daa.max(self.now));

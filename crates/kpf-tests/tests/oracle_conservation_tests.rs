@@ -74,7 +74,7 @@ struct Contest {
 }
 
 #[derive(Default, Debug)]
-struct Books {
+struct Ledger {
     steps: HashMap<&'static str, usize>,
     hostile_refused: usize,
     bonds_posted: i64,
@@ -101,7 +101,7 @@ struct World {
     decided: Vec<(Claim, LPend, bool)>,
     pools: Vec<(LStake, Vec<LStake>)>,
     next_id: u32,
-    books: Books,
+    books: Ledger,
     /// Live cover per pair id (size x coverRate) with the end of its liability (X + tail).
     cover: HashMap<[u8; 32], (i64, u64)>,
     /// Review 6: every covenant id of the run's objects (the slot's, the orders', and every id born fresh in a step).
@@ -545,7 +545,7 @@ impl World {
     }
 }
 
-fn play(seed: u64, steps: usize) -> Books {
+fn play(seed: u64, steps: usize) -> Ledger {
     let mut w = World {
         rng: Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
         now: 1_000,
@@ -556,7 +556,7 @@ fn play(seed: u64, steps: usize) -> Books {
         decided: vec![],
         pools: vec![],
         next_id: seed as u32 * 10_000,
-        books: Books::default(),
+        books: Ledger::default(),
         cover: HashMap::new(),
         family: [SLOT_ID].into_iter().collect(),
         receipt_claim: HashMap::new(),
@@ -599,7 +599,7 @@ fn play(seed: u64, steps: usize) -> Books {
 
 #[test]
 fn seeded_conservation_and_replay_across_pairs_bonds_and_stakes() {
-    let mut total = Books::default();
+    let mut total = Ledger::default();
     for seed in 1..=10 {
         let b = play(seed, 150);
         for (k, v) in b.steps {

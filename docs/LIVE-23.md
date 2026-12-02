@@ -1,5 +1,7 @@
 # Live run 23: a library of 64 scripts, and an Executor that keeps house (testnet-10, 29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 The first run after the position family left the library (docs/ARCHITECTURE-CLEARING.md, 15.17). Driven by a
 subagent from `run/live23/run.sh` (not in the repository). Every step was accepted; no script failed.
 

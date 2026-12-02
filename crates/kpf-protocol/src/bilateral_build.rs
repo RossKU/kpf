@@ -1,9 +1,9 @@
-//! The builders of accounts of two, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md 7.2, -STEP2.md 6.2,
-//! DESIGN-STEP2-LEGS.md 5.2; the feature `two`): a library that holds the default library's scripts and the twelve
-//! (87: one library, the testnet's expedient), a registry of two (anchors of tag 28),
-//! an order placed, two orders matched, an order taken off or ended, margin added, an account closed by both; and a
-//! statement on an account of two, its answers, its application or end, a side handed to a newcomer, two accounts
-//! gathered and two legs netted. Each
+//! The builders of bilateral positions, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md 7.2, -STEP2.md 6.2,
+//! DESIGN-STEP2-LEGS.md 5.2; the feature `bilateral`): a library that holds the default library's scripts and the twelve
+//! (87: one library, the testnet's expedient), a bilateral registry (anchors of tag 28),
+//! an order placed, two orders matched, an order taken off or ended, margin added, a position closed by both; and a
+//! statement on a bilateral position, its answers, its application or end, a side handed to a newcomer, two positions
+//! merged and two legs netted. Each
 //! builds one transaction for the engine; nothing here sends one (the commands `two-*` send them, on testnet-10
 //! alone) and nothing here verifies one at the engine (the tests and the commands do).
 //!
@@ -25,8 +25,8 @@ use crate::thin::{leg_bytes, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::two::{anchor_two_hash, both_paid, marks_of, two_match as match_model, ATake, By, Pointed, Shown, Stated, Two, TwoEnd, TwoMatched, TwoNet, TwoOrder, TwoRest, TwoTemplate, IDLE_DAA, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_TAKE};
-use crate::two_artifacts::{self as two_pinned, TWO};
+use crate::bilateral::{anchor_bilateral_hash, both_paid, marks_of, bilateral_match as match_model, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW};
+use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
 
 fn iv(v: i64) -> Arg {
     Arg::V(ArtifactValue::Int(v))
@@ -38,30 +38,30 @@ fn bv(b: Vec<u8>) -> Arg {
 
 /// The bytes of a script of a library with the twelve: the default library's, or one of the twelve.
 pub fn code_of(name: &str) -> Result<&'static [u8]> {
-    pinned::kit().script(name).or_else(|| two_pinned::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with accounts of two")))
+    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
 }
 
 /// The address of a script of such a library (the same in every library).
-pub fn two_script_spk(name: &str) -> Result<ScriptPublicKey> {
+pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
     Ok(pay_to_script_hash_script(code_of(name)?))
 }
 
-/// The scripts of a library with accounts of two, in the order its genesis writes them: the default library's 75,
+/// The scripts of a library with bilateral positions, in the order its genesis writes them: the default library's 75,
 /// then the twelve (87).
-pub fn two_lib_names() -> Vec<&'static str> {
-    SCRIPTS.iter().chain(TWO.iter()).copied().collect()
+pub fn bilateral_lib_names() -> Vec<&'static str> {
+    SCRIPTS.iter().chain(BILATERAL.iter()).copied().collect()
 }
 
 /// The least each copy of a library with the twelve holds for its genesis to be one transaction a block takes (as
 /// `lib_copy_least`, for its 87 scripts).
-pub fn two_lib_copy_least(copies: usize) -> u64 {
-    let outputs = (copies * two_lib_names().len() + 2) as u64;
+pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
+    let outputs = (copies * bilateral_lib_names().len() + 2) as u64;
     let sompi = outputs * 4_000_000_000_000 / 450_000;
     (sompi.div_ceil(100_000_000) * 100_000_000).max(SCRIPT_VALUE_MIN)
 }
 
 /// A library's genesis with the twelve beside the default library's scripts (as `lib_genesis_for`).
-pub fn two_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
+pub fn bilateral_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
     if !(1..=COPIES_MAX).contains(&copies) {
         return invalid(format!("a library holds 1 to {COPIES_MAX} copies of each script"));
     }
@@ -74,12 +74,12 @@ pub fn two_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     d.fund(p.funds, &p.change_to);
     for _ in 0..copies {
-        for n in two_lib_names() {
-            d.genesis_script(two_script_spk(n)?, script_value, 0, true, n);
+        for n in bilateral_lib_names() {
+            d.genesis_script(bilateral_script_spk(n)?, script_value, 0, true, n);
         }
     }
     if copies == 1 {
-        d.genesis_script(two_script_spk("KpfTCite")?, script_value, 0, true, "KpfTCite");
+        d.genesis_script(bilateral_script_spk("KpfTCite")?, script_value, 0, true, "KpfTCite");
     }
     if let Some(r) = committee {
         d.genesis_script(fee_pool_spk(&FeePoolOf { committee: r, floor: script_value as i64 }), script_value, 0, true, FEE_POOL);
@@ -91,13 +91,13 @@ pub fn two_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 
 }
 
 /// The name of the script an output pays to, if it pays to one of a library with the twelve.
-fn two_script_named(spk: &ScriptPublicKey) -> Option<&'static str> {
-    two_lib_names().into_iter().find(|n| two_script_spk(n).is_ok_and(|s| s == *spk))
+fn bilateral_script_named(spk: &ScriptPublicKey) -> Option<&'static str> {
+    bilateral_lib_names().into_iter().find(|n| bilateral_script_spk(n).is_ok_and(|s| s == *spk))
 }
 
 /// `lib_check` for a library with the twelve: every output under the id is one of the 87 scripts (or the fee pool
 /// the payload names), every one of the 87 is there, two copies of `KpfTCite`, and the id is these outputs'.
-pub fn two_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
+pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let bound: Vec<(u32, &kaspa_consensus_core::tx::TransactionOutput)> = tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.is_some()).map(|(i, o)| (i as u32, o)).collect();
     let first = bound.first().and_then(|(_, o)| o.covenant).ok_or_else(|| Error::Invalid("the transaction writes no output under a covenant id: not a library's genesis".into()))?;
     let (id, auth) = (first.covenant_id, first.authorizing_input);
@@ -110,7 +110,7 @@ pub fn two_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let fee_pool = said.as_ref().map(fee_pool_spk);
     let mut fee_pools = 0;
     for (i, o) in &bound {
-        match two_script_named(&o.script_public_key) {
+        match bilateral_script_named(&o.script_public_key) {
             Some(n) => {
                 seen.insert(n);
                 cites += (n == "KpfTCite") as usize;
@@ -122,7 +122,7 @@ pub fn two_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
             None => return invalid(format!("REFUSED: output {i} under the library's id is not one of the family's scripts. Whoever can spend it can take every object of this library")),
         }
     }
-    if let Some(missing) = two_lib_names().into_iter().find(|n| !seen.contains(n)) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n)) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if cites < 2 {
@@ -137,10 +137,10 @@ pub fn two_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
 }
 
 /// The copies of the scripts a genesis (or a copy) transaction wrote, the twelve among them, as live UTXOs.
-pub fn two_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
+pub fn bilateral_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
     let mut v = vec![];
     for (i, o) in b.outputs.iter().enumerate() {
-        let (Some(c), Some(name)) = (&o.covenant, two_script_named(&o.script_public_key)) else { continue };
+        let (Some(c), Some(name)) = (&o.covenant, bilateral_script_named(&o.script_public_key)) else { continue };
         v.push(OLive { s: name, value: o.value, id: Some(c.covenant_id), op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: b.id(), index: i as u32 }, daa });
     }
     v
@@ -148,7 +148,7 @@ pub fn two_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
 
 /// `KpfTCopy.copy` of a copy of any script of a library with the twelve (as `lib_copy`): input 0 a copy of
 /// `KpfTCopy`, input 1 the copy, which runs its `release`; outputs 0 and 1 the two again, then `k` copies more.
-pub fn two_lib_copy(lib: &[u8; 32], script: &LibScript, copy: &LibScript, k: usize, p: Payer) -> Result<OBuilt> {
+pub fn bilateral_lib_copy(lib: &[u8; 32], script: &LibScript, copy: &LibScript, k: usize, p: Payer) -> Result<OBuilt> {
     let lid = Hash::from_bytes(*lib);
     if script.s != "KpfTCopy" || script.id != Some(lid) || copy.id != Some(lid) || copy.op == script.op {
         return invalid("a copy of KpfTCopy and another copy of a script of this library");
@@ -163,10 +163,10 @@ pub fn two_lib_copy(lib: &[u8; 32], script: &LibScript, copy: &LibScript, k: usi
     let who: Vec<u8> = [1i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     d.input(script.op, entry_of(script.value, script.daa, script.id, &code), OPlan::Contract { which: OWhich::T("KpfTCopy"), redeem: code, entry: "copy", args: vec![bv(who), iv(of.len() as i64), iv(2), iv(k as i64)] }, "KpfTCopy", 0);
     d.input(copy.op, entry_of(copy.value, copy.daa, copy.id, &of), OPlan::Contract { which: OWhich::T(copy.s), redeem: of, entry: "release", args: vec![iv(0), iv(0)] }, copy.s, 0);
-    d.out(script.value + ORACLE_FEE as u64, two_script_spk("KpfTCopy")?, Some((0, lid)), "KpfTCopy", None);
-    d.out(copy.value, two_script_spk(copy.s)?, Some((1, lid)), copy.s, None);
+    d.out(script.value + ORACLE_FEE as u64, bilateral_script_spk("KpfTCopy")?, Some((0, lid)), "KpfTCopy", None);
+    d.out(copy.value, bilateral_script_spk(copy.s)?, Some((1, lid)), copy.s, None);
     for _ in 0..k {
-        d.out(copy.value, two_script_spk(copy.s)?, Some((1, lid)), "a copy more", None);
+        d.out(copy.value, bilateral_script_spk(copy.s)?, Some((1, lid)), "a copy more", None);
     }
     d.fund(p.funds, &p.change_to);
     d.finish()
@@ -198,7 +198,7 @@ fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static st
 
 /// The copy goes on at the next output, which must be its own index, holding the oracle fee more.
 fn keep_out(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash) -> Result<()> {
-    let i = d.out(script.value + ORACLE_FEE as u64, two_script_spk(script.s)?, Some((at as u16, lid)), script.s, None);
+    let i = d.out(script.value + ORACLE_FEE as u64, bilateral_script_spk(script.s)?, Some((at as u16, lid)), script.s, None);
     if i != at {
         return invalid("the copy of the script is not written at its own index");
     }
@@ -217,55 +217,55 @@ fn landed_at_or_after(time: i64, object_daa: u64, funds: &[KeyUtxo], first: usiz
     }
 }
 
-fn order_args(o: &TwoOrder) -> Vec<Arg> {
+fn order_args(o: &BilateralOrder) -> Vec<Arg> {
     vec![bv(o.owner.to_vec()), iv(o.left), iv(o.limit), iv(o.margin), iv(o.tip), iv(o.ask), iv(o.keep), iv(o.least), iv(o.end)]
 }
 
 /// The fields `KpfTPlace2` and `KpfTOff2` are shown: the template's hash, the owner, the way, then the rest.
-fn order_fields(o: &TwoOrder) -> Vec<Arg> {
+fn order_fields(o: &BilateralOrder) -> Vec<Arg> {
     let mut v = vec![bv(o.tpl.to_vec()), bv(o.owner.to_vec())];
     v.extend([o.way, o.left, o.limit, o.margin, o.tip, o.ask, o.keep, o.least, o.end].map(iv));
     v
 }
 
-/// `KpfTPlace2.place`: the owner places `o` through an anchor of a registry of two (tag 28: step 2, 1.1). Output 0
+/// `KpfTPlace2.place`: the owner places `o` through an anchor of a bilateral registry (tag 28: step 2, 1.1). Output 0
 /// the order, holding its margin and its tip (a note's least at the least), output 1 the script, output 2 the anchor
 /// again.
-pub fn two_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &TwoOrder, p: Payer) -> Result<OBuilt> {
+pub fn bilateral_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &BilateralOrder, p: Payer) -> Result<OBuilt> {
     o.check()?;
     if p.funds.is_empty() {
         return invalid("an order needs a funding input");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, anchor, &anchor_two_hash(), 1, 0, "anchor of two", 0)?;
+    let id = slot_in(&mut d, lib, anchor, &anchor_bilateral_hash(), 1, 0, "anchor of two", 0)?;
     let mut args = head(0);
     args.extend(order_fields(o));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTPlace2", "place", args)?;
     d.out(o.value() as u64, hash_spk(lib, &o.hash()), Some((0, id)), "order of two", None);
     keep_out(&mut d, script, 1, lid)?;
-    d.out(anchor.value, anchor_two_spk(lib), Some((0, id)), "anchor of two", None);
+    d.out(anchor.value, anchor_bilateral_spk(lib), Some((0, id)), "anchor of two", None);
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
 /// `KpfTMatch2.match`: whoever pays matches the long order (input 0) and the short one (input 1) of `tpl` for `n`
-/// units at `x` (`g`, the orders' marks, from their ways); the script is input 2. Under the orders' id: the account,
+/// units at `x` (`g`, the orders' marks, from their ways); the script is input 2. Under the orders' id: the position,
 /// then what rests of the long order, then
 /// of the short one. A used-up order's owner is paid at its own index (outputs 0 and 1) from `PAY_MIN`; the
 /// outputs of the id fill those places where nobody is paid there, and the copy goes on at output 2. The tips'
 /// shares are in the payer's change.
 #[allow(clippy::too_many_arguments)]
-pub fn two_match(lib: &[u8; 32], tpl: &TwoTemplate, long: &OLive<TwoOrder>, short: &OLive<TwoOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, TwoMatched)> {
+pub fn bilateral_match(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, BilateralMatched)> {
     let m = match_model(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
-    let b = two_match_as(lib, &tpl.bytes(), long, short, script, n, x, &m, p)?;
+    let b = bilateral_match_as(lib, &tpl.bytes(), long, short, script, n, x, &m, p)?;
     Ok((b, m))
 }
 
 /// The same with the template's bytes and what is written as given (a test's forgeries): nothing is checked here;
 /// what the script refuses is refused when the transaction is run.
 #[allow(clippy::too_many_arguments)]
-pub fn two_match_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<TwoOrder>, short: &OLive<TwoOrder>, script: &LibScript, n: i64, x: i64, m: &TwoMatched, p: Payer) -> Result<OBuilt> {
+pub fn bilateral_match_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, m: &BilateralMatched, p: Payer) -> Result<OBuilt> {
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let idl = slot_in(&mut d, lib, long, &long.s.hash(), 2, 0, "long order", 0)?;
     slot_in(&mut d, lib, short, &short.s.hash(), 2, 1, "short order", 0)?;
@@ -278,15 +278,15 @@ pub fn two_match_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<TwoOrder>, short: &
     debug_assert_eq!(at, 2);
     // What stands under the id, in its order; then who is paid at the orders' indexes.
     let mut under: std::collections::VecDeque<(u64, ScriptPublicKey, &str)> = std::collections::VecDeque::new();
-    under.push_back((m.account.pot() as u64, hash_spk(lib, &m.account.hash()), "account of two"));
+    under.push_back((m.position.pot() as u64, hash_spk(lib, &m.position.hash()), "account of two"));
     for (r, label) in [(&m.long, "what rests of the long order"), (&m.short, "what rests of the short order")] {
-        if let TwoRest::Order(o, v) = r {
+        if let BilateralRest::Order(o, v) = r {
             under.push_back((*v as u64, hash_spk(lib, &o.hash()), label));
         }
     }
     let mut funded = false;
     for (i, (r, key)) in [(&m.long, &long.s.owner), (&m.short, &short.s.owner)].into_iter().enumerate() {
-        if let TwoRest::Back(v) = r {
+        if let BilateralRest::Back(v) = r {
             d.payout(*v, key, if i == 0 { "the long order's owner" } else { "the short order's owner" });
         } else if let Some((v, spk, label)) = under.pop_front() {
             d.out(v, spk, Some((0, idl)), label, None);
@@ -305,7 +305,7 @@ pub fn two_match_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<TwoOrder>, short: &
     d.finish()
 }
 
-fn order_end(lib: &[u8; 32], order: &OLive<TwoOrder>, script: &LibScript, signed: bool, p: Payer) -> Result<(OBuilt, i64, i64)> {
+fn order_end(lib: &[u8; 32], order: &OLive<BilateralOrder>, script: &LibScript, signed: bool, p: Payer) -> Result<(OBuilt, i64, i64)> {
     let o = &order.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let (to_owner, k, age, f) = if signed {
@@ -331,44 +331,44 @@ fn order_end(lib: &[u8; 32], order: &OLive<TwoOrder>, script: &LibScript, signed
 }
 
 /// `KpfTOff2.off`: the owner takes its order off (its key signs); all the order holds to the owner at output 0.
-pub fn two_off(lib: &[u8; 32], order: &OLive<TwoOrder>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn bilateral_cancel(lib: &[u8; 32], order: &OLive<BilateralOrder>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     Ok(order_end(lib, order, script, true, p)?.0)
 }
 
 /// `KpfTOff2.end`: anyone ends an order after its end (an input that landed at or after it is shown: the payer's
 /// coin, or the order's own input), or an order of no end once its input is `IDLE_DAA` old. The owner is paid at
-/// output 0; the sender keeps one least fill's share of the tip in its change. Returns (the transaction, what the
+/// output 0; the sender keeps one min fill's share of the tip in its change. Returns (the transaction, what the
 /// owner is paid, what the sender keeps).
-pub fn two_end(lib: &[u8; 32], order: &OLive<TwoOrder>, script: &LibScript, p: Payer) -> Result<(OBuilt, i64, i64)> {
+pub fn bilateral_refund(lib: &[u8; 32], order: &OLive<BilateralOrder>, script: &LibScript, p: Payer) -> Result<(OBuilt, i64, i64)> {
     order_end(lib, order, script, false, p)
 }
 
-/// `KpfTAdd2.add`: anyone adds `delta` to `side`'s margin. The payer's coin (or the account's own input) shows
-/// the time at will. Output 0 the account, holding `delta` more.
-pub fn two_add(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Two)> {
-    let a = &account.s;
-    let f = landed_at_or_after(a.at_will, account.daa, p.funds, 2)?;
-    let f_landed = if f == 0 { account.daa } else { p.funds[f as usize - 2].daa };
-    let next = a.added(side, delta, account.daa as i64, f_landed as i64)?;
+/// `KpfTAdd2.add`: anyone adds `delta` to `side`'s margin. The payer's coin (or the position's own input) shows
+/// the position cooldown. Output 0 the position, holding `delta` more.
+pub fn bilateral_deposit(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Bilateral)> {
+    let a = &position.s;
+    let f = landed_at_or_after(a.at_will, position.daa, p.funds, 2)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
+    let next = a.added(side, delta, position.daa as i64, f_landed as i64)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, account, &a.hash(), 1, 0, "account of two", 0)?;
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "account of two", 0)?;
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTAdd2", "add", args)?;
-    d.out(account.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "account of two", None);
+    d.out(position.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "account of two", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next))
 }
 
-/// `KpfTBoth2.both`: A and B sign; the account ends, `to_a` to A at output 0 (or the change there where A has
-/// nothing), the copy at output 1, `to_b` to B after it. The two parts are all the account holds (review T28-6:
+/// `KpfTBoth2.both`: A and B sign; the position ends, `to_a` to A at output 0 (or the change there where A has
+/// nothing), the copy at output 1, `to_b` to B after it. The two parts are all the position holds (review T28-6:
 /// `both_paid`), so that nothing of it goes to the payer.
-pub fn two_both(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
-    both_paid(account.value as i64, to_a, to_b)?;
+pub fn bilateral_close_both(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    both_paid(position.value as i64, to_a, to_b)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    slot_in(&mut d, lib, account, &a.hash(), 1, 0, "account of two", 0)?;
+    slot_in(&mut d, lib, position, &a.hash(), 1, 0, "account of two", 0)?;
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), Arg::Sig(a.a_key), Arg::Sig(a.b_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTBoth2", "both", args)?;
@@ -388,7 +388,7 @@ pub fn two_both(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, to_a: 
 
 // ================================================================ step 2 (docs/DESIGN-BILATERAL-STEP2.md; its section 10 holds)
 //
-// A registry of two (anchors of tag 28), a statement on an account of two (`KpfTChange2`: a take, a step by the
+// A bilateral registry (anchors of tag 28), a statement on a bilateral position (`KpfTChange2`: a withdrawal, a step by the
 // other side, a close alone), the answers of its end (`KpfTStepEnd2`, `KpfTStepLiq2`) and of a price
 // (`KpfTStepPrice2`, beside a `KpfTCite`), a side handed to a newcomer (`KpfTPass2`). What the default library's
 // generic scripts do on any statement is their builders' in `thin_build`, used as they are: a point disputed, lapsed
@@ -396,14 +396,14 @@ pub fn two_both(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, to_a: 
 // `KpfTStepRow`), a statement applied (`stated_settle`: `KpfTChangeSettle`) or ended as late (`stated_late`:
 // `KpfTChangeLate`). The functions below of those names are those builders, named for this family.
 
-/// The address of an anchor of a registry of two in the library `lib`.
-pub fn anchor_two_spk(lib: &[u8; 32]) -> ScriptPublicKey {
-    hash_spk(lib, &anchor_two_hash())
+/// The address of an anchor of a bilateral registry in the library `lib`.
+pub fn anchor_bilateral_spk(lib: &[u8; 32]) -> ScriptPublicKey {
+    hash_spk(lib, &anchor_bilateral_hash())
 }
 
-/// A registry of two's genesis (1.1): `copies` anchors of two (tag 28) of the library `lib` under one covenant id of
+/// A bilateral registry's genesis (1.1): `copies` bilateral anchors (tag 28) of the library `lib` under one covenant id of
 /// their own, as `thin_build::registry_genesis` writes anchors of 7. Returns the transaction and the registry's id.
-pub fn two_registry_genesis(lib: &[u8; 32], copies: usize, value: u64, p: Payer) -> Result<(OBuilt, [u8; 32])> {
+pub fn bilateral_registry_genesis(lib: &[u8; 32], copies: usize, value: u64, p: Payer) -> Result<(OBuilt, [u8; 32])> {
     if !(1..=64).contains(&copies) {
         return invalid("a registry begins with 1 to 64 anchors");
     }
@@ -416,26 +416,26 @@ pub fn two_registry_genesis(lib: &[u8; 32], copies: usize, value: u64, p: Payer)
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     d.fund(p.funds, &p.change_to);
     for _ in 0..copies {
-        d.genesis_script(anchor_two_spk(lib), value, 0, true, "anchor of two");
+        d.genesis_script(anchor_bilateral_spk(lib), value, 0, true, "anchor of two");
     }
     let b = d.finish()?;
     let id = b.tx.outputs[1].covenant.as_ref().map(|c| c.covenant_id.as_bytes()).ok_or_else(|| Error::Invalid("the genesis wrote no anchor".into()))?;
     Ok((b, id))
 }
 
-/// Whether `tx` is the genesis of a registry of two of the library `lib` (as `thin_build::registry_check`, for
-/// anchors of 28): every output under a covenant id is an anchor of two of that library, all under one id, and that
+/// Whether `tx` is the genesis of a bilateral registry of the library `lib` (as `thin_build::registry_check`, for
+/// anchors of 28): every output under a covenant id is a bilateral anchor of that library, all under one id, and that
 /// id is those outputs' covenant id. Returns the id.
-pub fn two_registry_check(tx: &Transaction, lib: &[u8; 32]) -> Result<[u8; 32]> {
+pub fn bilateral_registry_check(tx: &Transaction, lib: &[u8; 32]) -> Result<[u8; 32]> {
     let bound: Vec<(u32, &kaspa_consensus_core::tx::TransactionOutput)> = tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.is_some()).map(|(i, o)| (i as u32, o)).collect();
     let first = bound.first().and_then(|(_, o)| o.covenant).ok_or_else(|| Error::Invalid("the transaction writes no output under a covenant id: not a registry's genesis".into()))?;
     let (id, auth) = (first.covenant_id, first.authorizing_input);
     if bound.iter().any(|(_, o)| o.covenant.map(|c| (c.covenant_id, c.authorizing_input)) != Some((id, auth))) {
         return invalid("the transaction writes outputs under more than one covenant id: not a registry's genesis alone");
     }
-    let anchor = anchor_two_spk(lib);
+    let anchor = anchor_bilateral_spk(lib);
     if let Some((i, _)) = bound.iter().find(|(_, o)| o.script_public_key != anchor) {
-        return invalid(format!("REFUSED: output {i} under the registry's id is not an anchor of two of this library (tag 28). An order written there was signed by nobody, and the scripts would take it for one that was"));
+        return invalid(format!("REFUSED: output {i} under the registry's id is not a bilateral anchor of this library (tag 28). An order written there was signed by nobody, and the scripts would take it for one that was"));
     }
     let from = tx.inputs.get(auth as usize).ok_or_else(|| Error::Invalid("the authorizing input of the registry's outputs is not in the transaction".into()))?.previous_outpoint;
     let bare: Vec<(u32, kaspa_consensus_core::tx::TransactionOutput)> = bound.iter().map(|(i, o)| (*i, kaspa_consensus_core::tx::TransactionOutput { covenant: None, ..(*o).clone() })).collect();
@@ -445,9 +445,9 @@ pub fn two_registry_check(tx: &Transaction, lib: &[u8; 32]) -> Result<[u8; 32]> 
     Ok(id.as_bytes())
 }
 
-/// The anchors of two a registry's genesis wrote, as live UTXOs.
-pub fn two_registry_anchors(tx: &Transaction, lib: &[u8; 32], daa: u64) -> Vec<Anchor> {
-    let anchor = anchor_two_spk(lib);
+/// The bilateral anchors a registry's genesis wrote, as live UTXOs.
+pub fn bilateral_registry_anchors(tx: &Transaction, lib: &[u8; 32], daa: u64) -> Vec<Anchor> {
+    let anchor = anchor_bilateral_spk(lib);
     tx.outputs
         .iter()
         .enumerate()
@@ -458,92 +458,92 @@ pub fn two_registry_anchors(tx: &Transaction, lib: &[u8; 32], daa: u64) -> Vec<A
 
 /// The copy goes on at output 1, holding the oracle fee and `more` (what an answer leaves of the bonds).
 fn keep_with(d: &mut ODraft, script: &LibScript, lid: Hash, more: i64) -> Result<()> {
-    let i = d.out(script.value + (ORACLE_FEE + more) as u64, two_script_spk(script.s)?, Some((1, lid)), script.s, None);
+    let i = d.out(script.value + (ORACLE_FEE + more) as u64, bilateral_script_spk(script.s)?, Some((1, lid)), script.s, None);
     if i != 1 {
         return invalid("the copy of the script is not written at its own index");
     }
     Ok(())
 }
 
-/// `KpfTChange2.state`: the statement `st` on the account (input 0), as it is given; its claimer signs. Output 0 the
-/// statement, holding the account's coins and the bond; output 1 the copy. The transaction's lock time is `t0`, so
+/// `KpfTChange2.state`: the statement `st` on the position (input 0), as it is given; its stater signs. Output 0 the
+/// statement, holding the position's coins and the bond; output 1 the copy. The transaction's lock time is `t0`, so
 /// that it lands no earlier. Nothing is checked here: what the script refuses is refused when it is run.
-pub fn two_state(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, st: &Stated, said: &[u8], p: Payer) -> Result<OBuilt> {
+pub fn bilateral_state(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
     if blake2b(said) != st.arg {
         return invalid("what is shown as stated is not what the statement's argument is the hash of");
     }
-    let a = &account.s;
+    let a = &position.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, account, &a.hash(), 1, 0, "account of two", 0)?;
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "account of two", 0)?;
     let mut args = head(0);
-    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.claimer.to_vec()), bv(a.form()), Arg::Sig(st.claimer)]);
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTChange2", "state", args)?;
     d.lock(st.t0 as u64);
-    d.out(account.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement of two", None);
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement of two", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// A take (kind 2): `side` takes `amount` out at the prices `a` of `t0` (the model's `Two::take`, which refuses
+/// A take (kind 2): `side` takes `amount` out at the prices `a` of `t0` (the model's `Bilateral::take`, which refuses
 /// what `KpfTChange2` refuses and what its end would answer wrong). Returns the transaction, the statement and what
 /// it says.
 #[allow(clippy::too_many_arguments)]
-pub fn two_take(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, ATake)> {
-    let (st, tk) = account.s.take(side, amount, a, t0, account.value as i64)?;
-    Ok((two_state(lib, account, script, &st, &tk.said(), p)?, st, tk))
+pub fn bilateral_withdraw(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take(side, amount, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
 }
 
-/// A close alone (kind 4) by `side` at the prices `a` of `t0`: the account ends, each side its due.
+/// A close alone (kind 4) by `side` at the prices `a` of `t0`: the position ends, each side its due.
 #[allow(clippy::too_many_arguments)]
-pub fn two_leave(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, ATake, TwoEnd)> {
-    let (st, tk, e) = account.s.leave(side, a, t0, account.value as i64)?;
-    Ok((two_state(lib, account, script, &st, &tk.said(), p)?, st, tk, e))
+pub fn bilateral_close(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, BilateralEnd)> {
+    let (st, tk, e) = position.s.leave(side, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk, e))
 }
 
-/// A step (kind 3) on `side`, stated by the other side's key, at the prices `a` of `t0`: the account ends, the
-/// stepped side its due less the fee, the other its due, the stepper (the other side) the fee.
+/// A step (kind 3) on `side`, stated by the other side's key, at the prices `a` of `t0`: the position ends, the
+/// liquidated side its due less the fee, the other its due, the liquidator (the other side) the fee.
 #[allow(clippy::too_many_arguments)]
-pub fn two_liq(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, ATake, TwoEnd)> {
-    let (st, tk, e) = account.s.liq(side, a, t0, account.value as i64)?;
-    Ok((two_state(lib, account, script, &st, &tk.said(), p)?, st, tk, e))
+pub fn bilateral_liquidate(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, BilateralEnd)> {
+    let (st, tk, e) = position.s.liq(side, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk, e))
 }
 
-/// `KpfTPoint.dispute` of a statement of two (`thin_build::point_dispute`, as it is).
-pub fn two_point(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, disputer: [u8; 32], point: i64, p: Payer) -> Result<(OBuilt, Pointed)> {
+/// `KpfTPoint.dispute` of a bilateral statement (`thin_build::point_dispute`, as it is).
+pub fn bilateral_point(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, p: Payer) -> Result<(OBuilt, Pointed)> {
     crate::thin_build::point_dispute(lib, obj, script, disputer, point, p)
 }
 
-/// `KpfTChangeSettle` of a statement of two nobody disputed (`thin_build::stated_settle`, as it is).
-pub fn two_settle(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+/// `KpfTChangeSettle` of a bilateral statement nobody disputed (`thin_build::stated_settle`, as it is).
+pub fn bilateral_apply(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     crate::thin_build::stated_settle(lib, obj, script, p)
 }
 
-/// `KpfTChangeLate` of a statement of two out of its time (`thin_build::stated_late`, as it is).
-pub fn two_late(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+/// `KpfTChangeLate` of a bilateral statement out of its time (`thin_build::stated_late`, as it is).
+pub fn bilateral_void(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     crate::thin_build::stated_late(lib, obj, script, ender, p)
 }
 
-/// `KpfTPoint.lapse` of a point nobody answered (`thin_build::point_lapse`, as it is): the account as bound, both
+/// `KpfTPoint.lapse` of a point nobody answered (`thin_build::point_lapse`, as it is): the position as bound, both
 /// bonds back.
-pub fn two_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn bilateral_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     crate::thin_build::point_lapse(lib, obj, script, p)
 }
 
 /// `KpfTPoint.dismiss` of a dispute that landed too late (`thin_build::point_dismiss`, as it is).
-pub fn two_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+pub fn bilateral_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     crate::thin_build::point_dismiss(lib, obj, script, rkey, p)
 }
 
-/// `KpfTStepRow.answer` of the point `at` (a row) of a statement of two (`thin_build::step_row_at`, as it is).
+/// `KpfTStepRow.answer` of the point `at` (a row) of a bilateral statement (`thin_build::step_row_at`, as it is).
 #[allow(clippy::too_many_arguments)]
-pub fn two_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &ATake, at: i64, prev: &[u8; 32], leg: &XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn bilateral_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &PosWithdraw, at: i64, prev: &[u8; 32], leg: &XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     crate::thin_build::step_row_at(lib, obj, tk, at, prev, leg, script, rkey, p, force)
 }
 
 /// How the answer of a point ends (`ends` of the answering twins), as `thin_build`'s: right, the statement stands
-/// again, of the disputer's bond a quarter is the claimer's and a quarter `rkey`'s (half the claimer's where a
-/// quarter is below 0.1 KAS); wrong, the account as bound again, the disputer's bond back and half the claimer's to
+/// again, of the disputer's bond a quarter is the stater's and a quarter `rkey`'s (half the stater's where a
+/// quarter is below 0.1 KAS); wrong, the position as bound again, the disputer's bond back and half the stater's to
 /// `rkey`. `cite`: a citing copy's output, between the script's and the funding.
 #[allow(clippy::too_many_arguments)]
 fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], cite: Option<(&LibScript, usize)>, p: Payer) -> Result<()> {
@@ -564,9 +564,9 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
     if right {
         if split {
             d.last(quarter, &rkey, "a quarter of the bond lost, to who answered", &p.change_to);
-            d.payout(quarter, &c.claimer, "a quarter of the bond lost, to the claimer");
+            d.payout(quarter, &c.stater_key, "a quarter of the bond lost, to the stater");
         } else {
-            d.last(half, &c.claimer, "half of the bond lost, to the claimer", &p.change_to);
+            d.last(half, &c.stater_key, "half of the bond lost, to the stater", &p.change_to);
         }
     } else {
         d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
@@ -575,37 +575,37 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
     Ok(())
 }
 
-/// The arguments the answers of a point share after the account: the statement, the dispute, the point answered,
+/// The arguments the answers of a point share after the position: the statement, the dispute, the point answered,
 /// who answers and the verdict.
 fn point_args(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
     let c = &q.st;
-    vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.claimer.to_vec()), iv(c.window), iv(c.late), iv(c.held), bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)]
+    vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.window), iv(c.late), iv(c.held), bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)]
 }
 
-fn point_of_two(obj: &OLive<Pointed>, on: &Two, tk: &ATake) -> Result<()> {
+fn point_of_bilateral(obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw) -> Result<()> {
     let c = &obj.s.st;
-    if c.arg != tk.arg() || !(KIND_ACCOUNT_TAKE..=KIND_ACCOUNT_LEAVE).contains(&c.kind) {
+    if c.arg != tk.arg() || !(KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&c.kind) {
         return invalid("the statement is not the one given, or not of kind 2 to 4");
     }
     if on.hash() != c.position {
-        return invalid("the account is not the one the statement binds (its stater's time written)");
+        return invalid("the position is not the one the statement binds (its stater's time written)");
     }
     Ok(())
 }
 
-/// `KpfTStepEnd2.answer` (a take) or `KpfTStepLiq2.answer` (a step, a close alone): the point 0 of a disputed
-/// statement on `on`, the account as the statement binds it. The verdict is the model's (`Two::end_right`); with
+/// `KpfTStepEnd2.answer` (a withdrawal) or `KpfTStepLiq2.answer` (a step, a close alone): the point 0 of a disputed
+/// statement on `on`, the position as the statement binds it. The verdict is the model's (`Bilateral::end_right`); with
 /// `force` the one given, for whoever tests that the script refuses it.
 #[allow(clippy::too_many_arguments)]
-pub fn two_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Two, tk: &ATake, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    point_of_two(obj, on, tk)?;
+pub fn bilateral_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    point_of_bilateral(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    let right = force.unwrap_or_else(|| on.end_right(c.kind, tk, &c.claimer, &c.outs, c.held));
+    let right = force.unwrap_or_else(|| on.end_right(c.kind, tk, &c.stater_key, &c.outs, c.held));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
-    let liq = c.kind != KIND_ACCOUNT_TAKE;
+    let liq = c.kind != KIND_POSITION_WITHDRAW;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement of two", 0)?;
     let mut args = head(0);
@@ -623,8 +623,8 @@ pub fn two_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Two, tk: &ATake
 /// committee's price for the leg's market at the statement's time in a citation (input 2; the chain view is set
 /// first: `verify::set_chain_view`).
 #[allow(clippy::too_many_arguments)]
-pub fn two_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Two, tk: &ATake, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    point_of_two(obj, on, tk)?;
+pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    point_of_bilateral(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
     let at = q.point;
@@ -656,23 +656,23 @@ pub fn two_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Two, tk: &ATa
 
 /// `KpfTPass2.pass`: `side`'s key (`s`) hands its side to `to` (`t`); both sign the whole, the one that stays does
 /// not. The newcomer funds (`p`, the payer, whose change it is) and pays the leaver `price` in the same transaction
-/// (output 2, where it is above nothing). The payer's first coin, or the account's input, landed at or after the
-/// side's time (review T29-2: not the time at will). Returns the transaction and the account as it goes on.
-pub fn two_pass(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: i64, to: [u8; 32], price: i64, p: Payer) -> Result<(OBuilt, Two)> {
-    let a = &account.s;
+/// (output 2, where it is above nothing). The payer's first coin, or the position's input, landed at or after the
+/// side's time (review T29-2: not the position cooldown). Returns the transaction and the position as it goes on.
+pub fn bilateral_hand_over(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, to: [u8; 32], price: i64, p: Payer) -> Result<(OBuilt, Bilateral)> {
+    let a = &position.s;
     let leaver = a.key_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
-    let f = landed_at_or_after(a.time_of(side).unwrap_or(0), account.daa, p.funds, 2)?;
-    let f_landed = if f == 0 { account.daa } else { p.funds[f as usize - 2].daa };
-    let next = a.passed(side, to, account.daa as i64, f_landed as i64, account.value as i64)?;
+    let f = landed_at_or_after(a.time_of(side).unwrap_or(0), position.daa, p.funds, 2)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
+    let next = a.passed(side, to, position.daa as i64, f_landed as i64, position.value as i64)?;
     if price < 0 {
         return invalid("what the newcomer pays is not below zero (a leaver that pays to be taken out adds its own coins)");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, account, &a.hash(), 1, 0, "account of two", 0)?;
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "account of two", 0)?;
     let mut args = head(0);
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTPass2", "pass", args)?;
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account of two", None);
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account of two", None);
     keep_out(&mut d, script, 1, lid)?;
     if price > 0 {
         d.payout(price, &leaver, "what the newcomer pays the leaver");
@@ -683,15 +683,15 @@ pub fn two_pass(lib: &[u8; 32], account: &OLive<Two>, script: &LibScript, side: 
 
 // ================================================================ several legs (docs/DESIGN-STEP2-LEGS.md; its last section holds)
 //
-// Two accounts of the same two keys made one (`KpfTGather2`), two legs of one market in one account set off or merged
+// Two positions of the same two keys made one (`KpfTGather2`), two legs of one market in one position set off or merged
 // (`KpfTNet2`): by nobody's signature (every side's time nothing or even), by one side's key alone (its own time
 // nothing or even: review T32-2), or by both keys' (any times); `by` is `By` (or `true` both, `false` nobody). Unless
-// both sign, the input shown landed two latenesses after each account did (T32-3). The sender's coins pay the fees and
+// both sign, the input shown landed two max delays after each position did (T32-3). The sender's coins pay the fees and
 // the copy's 0.002 KAS; nothing is tipped.
 
-/// The signatures a gather or a net carries: A's of the whole where A signs, B's where B does, else 65 bytes of
+/// The signatures a merge or a net carries: A's of the whole where A signs, B's where B does, else 65 bytes of
 /// nothing in its place (the scripts read a last byte other than 1 so).
-fn sig_args(a: &Two, by: By) -> [Arg; 2] {
+fn sig_args(a: &Bilateral, by: By) -> [Arg; 2] {
     let none = || bv(vec![0; 65]);
     [if by.a_signs() { Arg::Sig(a.a_key) } else { none() }, if by.b_signs() { Arg::Sig(a.b_key) } else { none() }]
 }
@@ -708,15 +708,15 @@ fn landed_from(time: i64, objects: &[(usize, u64)], funds: &[KeyUtxo], first: us
     invalid(format!("no input landed at or after DAA {time}: fund with a coin that landed at or after it"))
 }
 
-/// The latest of the times a gather's input is held to: both times at will and the four sides' times.
-pub fn gather_time(x1: &Two, x2: &Two) -> i64 {
+/// The latest of the times a merge's input is held to: both times at will and the four sides' times.
+pub fn merge_time(x1: &Bilateral, x2: &Bilateral) -> i64 {
     [x1.at_will, x2.at_will, x1.a_time, x1.b_time, x2.a_time, x2.b_time].into_iter().max().unwrap_or(0)
 }
 
-/// The earliest DAA the input a gather by `by` shows may have landed at: `gather_time`, and unless both sign two
-/// latenesses after each account landed (review T32-3).
-pub fn gather_coin_time(x1: &OLive<Two>, x2: &OLive<Two>, by: By) -> i64 {
-    let t = gather_time(&x1.s, &x2.s);
+/// The earliest DAA the input a merge by `by` shows may have landed at: `merge_time`, and unless both sign two
+/// max delays after each position landed (review T32-3).
+pub fn merge_coin_time(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, by: By) -> i64 {
+    let t = merge_time(&x1.s, &x2.s);
     if by == By::Both {
         return t;
     }
@@ -724,37 +724,37 @@ pub fn gather_coin_time(x1: &OLive<Two>, x2: &OLive<Two>, by: By) -> i64 {
     t.max((x1.daa as i64).saturating_add(late2)).max((x2.daa as i64).saturating_add(late2))
 }
 
-/// The earliest DAA the input a net by `by` shows may have landed at: the time at will, and unless both sign two
-/// latenesses after the account landed (review T32-3).
-pub fn net_coin_time(x: &OLive<Two>, by: By) -> i64 {
+/// The earliest DAA the input a net by `by` shows may have landed at: the position cooldown, and unless both sign two
+/// max delays after the position landed (review T32-3).
+pub fn net_coin_time(x: &OLive<Bilateral>, by: By) -> i64 {
     if by == By::Both {
         return x.s.at_will;
     }
     x.s.at_will.max((x.daa as i64).saturating_add(x.s.t.late_daa.saturating_mul(2)))
 }
 
-/// `KpfTGather2.gather`: the accounts `x1` (input 0) and `x2` (input 1) made one (the model's `Two::gather`, which
-/// refuses what the script refuses), the script at input 2, the payer's coins after it. Output 0 the one account at
+/// `KpfTGather2.gather`: the positions `x1` (input 0) and `x2` (input 1) made one (the model's `Bilateral::merge`, which
+/// refuses what the script refuses), the script at input 2, the payer's coins after it. Output 0 the one position at
 /// the first's slot, holding what both held; output 1 the change; output 2 the copy. `by`: who signs (`By`; `true`
-/// both, a partly signed transaction passing between them; `false` nobody). Returns the transaction and the account.
-pub fn two_gather(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &LibScript, by: impl Into<By>, p: Payer) -> Result<(OBuilt, Two)> {
+/// both, a partly signed transaction passing between them; `false` nobody). Returns the transaction and the position.
+pub fn two_merge(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, script: &LibScript, by: impl Into<By>, p: Payer) -> Result<(OBuilt, Bilateral)> {
     let by = by.into();
-    let (f, f_landed) = landed_from(gather_coin_time(x1, x2, by), &[(0, x1.daa), (1, x2.daa)], p.funds, 3)?;
-    let out = Two::gather(&Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 }, &Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 }, f_landed, by)?;
-    let b = two_gather_as(lib, x1, x2, script, &out, x1.value + x2.value, f, by, p)?;
+    let (f, f_landed) = landed_from(merge_coin_time(x1, x2, by), &[(0, x1.daa), (1, x2.daa)], p.funds, 3)?;
+    let out = Bilateral::merge(&Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 }, &Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 }, f_landed, by)?;
+    let b = two_merge_as(lib, x1, x2, script, &out, x1.value + x2.value, f, by, p)?;
     Ok((b, out))
 }
 
-/// The same with the account written and its value as given (a test's forgeries): nothing is checked here; what the
+/// The same with the position written and its value as given (a test's forgeries): nothing is checked here; what the
 /// script refuses is refused when the transaction is run.
 #[allow(clippy::too_many_arguments)]
-pub fn two_gather_as(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &LibScript, out: &Two, value: u64, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
+pub fn two_merge_as(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, script: &LibScript, out: &Bilateral, value: u64, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
     let (a, b) = (&x1.s, &x2.s);
-    let last = a.legs.last().ok_or_else(|| Error::Invalid("the first account has no leg".into()))?;
-    let prev = crate::two::chain_of([0; 32], &a.legs[..a.legs.len() - 1]);
+    let last = a.legs.last().ok_or_else(|| Error::Invalid("the first position has no leg".into()))?;
+    let prev = crate::bilateral::chain_of([0; 32], &a.legs[..a.legs.len() - 1]);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, x1, &a.hash(), 2, 0, "first account of two", 0)?;
-    slot_in(&mut d, lib, x2, &b.hash(), 2, 1, "second account of two", 0)?;
+    let id = slot_in(&mut d, lib, x1, &a.hash(), 2, 0, "first bilateral position", 0)?;
+    slot_in(&mut d, lib, x2, &b.hash(), 2, 1, "second bilateral position", 0)?;
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(leg_bytes(last)), bv(prev.to_vec()), bv(a.moving()), bv(b.legs.iter().flat_map(leg_bytes).collect()), bv(b.moving()), iv(f)];
     args.extend(sig_args(a, by.into()));
@@ -766,23 +766,23 @@ pub fn two_gather_as(lib: &[u8; 32], x1: &OLive<Two>, x2: &OLive<Two>, script: &
     d.finish()
 }
 
-/// `KpfTNet2.net`: the legs `ia < ib` of the account (input 0) set off or merged (the model's `Two::net`), the script
-/// at input 1, the payer's coins after it; `ep` the merged leg's entry, or 0 for a set-off. Where the account goes on:
-/// output 0 the account, output 1 the copy, then the change. Where it ends: output 0 the change, output 1 the copy,
+/// `KpfTNet2.net`: the legs `ia < ib` of the position (input 0) set off or merged (the model's `Bilateral::net`), the script
+/// at input 1, the payer's coins after it; `ep` the merged leg's entry, or 0 for a set-off. Where the position goes on:
+/// output 0 the position, output 1 the copy, then the change. Where it ends: output 0 the change, output 1 the copy,
 /// B's due at the one before the last output and A's at the last (a filler between, so that each is after every
 /// input's index).
 #[allow(clippy::too_many_arguments)]
-pub fn two_net(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize, ib: usize, ep: i64, by: impl Into<By>, p: Payer) -> Result<(OBuilt, TwoNet)> {
+pub fn bilateral_net(lib: &[u8; 32], x: &OLive<Bilateral>, script: &LibScript, ia: usize, ib: usize, ep: i64, by: impl Into<By>, p: Payer) -> Result<(OBuilt, BilateralNet)> {
     let by = by.into();
     let (f, f_landed) = landed_from(net_coin_time(x, by), &[(0, x.daa)], p.funds, 2)?;
     let net = x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, f_landed, by)?;
-    let b = two_net_as(lib, x, script, ia, ib, ep, &net, f, by, p)?;
+    let b = bilateral_net_as(lib, x, script, ia, ib, ep, &net, f, by, p)?;
     Ok((b, net))
 }
 
 /// The same with what the net writes as given (a test's forgeries).
 #[allow(clippy::too_many_arguments)]
-pub fn two_net_as(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize, ib: usize, ep: i64, net: &TwoNet, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
+pub fn bilateral_net_as(lib: &[u8; 32], x: &OLive<Bilateral>, script: &LibScript, ia: usize, ib: usize, ep: i64, net: &BilateralNet, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
     let a = &x.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, x, &a.hash(), 1, 0, "account of two", 0)?;
@@ -791,12 +791,12 @@ pub fn two_net_as(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize,
     args.extend(sig_args(a, by.into()));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfTNet2", "net", args)?;
     match net {
-        TwoNet::Goes(next) => {
+        BilateralNet::Goes(next) => {
             d.out(x.value, hash_spk(lib, &next.hash()), Some((0, id)), "account of two", None);
             keep_out(&mut d, script, 1, lid)?;
             d.fund(p.funds, &p.change_to);
         }
-        TwoNet::Ends { pay_a, pay_b } => {
+        BilateralNet::Ends { pay_a, pay_b } => {
             d.fund(p.funds, &p.change_to);
             keep_out(&mut d, script, 1, lid)?;
             if *pay_b > 0 {
@@ -814,10 +814,10 @@ pub fn two_net_as(lib: &[u8; 32], x: &OLive<Two>, script: &LibScript, ia: usize,
     d.finish()
 }
 
-/// Who a tool of `key` signs a gather or a net of accounts by, tried in this order: nobody where it takes them, else
-/// `key`'s side alone (review T32-2: the other side stated on one of them), of the account `x` (the first of a
-/// gather), where `key` is one of its sides.
-fn bys_of(x: &Two, key: &[u8; 32]) -> Vec<By> {
+/// Who a tool of `key` signs a merge or a net of positions by, tried in this order: nobody where it takes them, else
+/// `key`'s side alone (review T32-2: the other side stated on one of them), of the position `x` (the first of a
+/// merge), where `key` is one of its sides.
+fn bys_of(x: &Bilateral, key: &[u8; 32]) -> Vec<By> {
     let mut v = vec![By::Nobody];
     if x.a_key == *key {
         v.push(By::A);
@@ -827,29 +827,29 @@ fn bys_of(x: &Two, key: &[u8; 32]) -> Vec<By> {
     v
 }
 
-/// The pairs of accounts a tool of `key` gathers in a folder (`accounts`, live), oldest first: for each counterparty,
-/// the two oldest accounts with it that nobody's signature gathers, or else `key`'s alone (`gather_refusal`, with the
-/// input shown at the earliest it may have landed, `gather_coin_time`), the older first, and who signs. One pair a
+/// The pairs of positions a tool of `key` gathers in a folder (`accounts`, live), oldest first: for each counterparty,
+/// the two oldest positions with it that nobody's signature merges, or else `key`'s alone (`merge_refusal`, with the
+/// input shown at the earliest it may have landed, `merge_coin_time`), the older first, and who signs. One pair a
 /// counterparty a pass.
-pub fn gathers_of(accounts: &[OLive<Two>], key: &[u8; 32]) -> Vec<(usize, usize, By)> {
-    let mut idx: Vec<usize> = (0..accounts.len()).filter(|i| accounts[*i].s.a_key == *key || accounts[*i].s.b_key == *key).collect();
-    idx.sort_by_key(|i| (accounts[*i].daa, *i));
-    let other = |a: &Two| if a.a_key == *key { a.b_key } else { a.a_key };
+pub fn merges_of(positions: &[OLive<Bilateral>], key: &[u8; 32]) -> Vec<(usize, usize, By)> {
+    let mut idx: Vec<usize> = (0..positions.len()).filter(|i| positions[*i].s.a_key == *key || positions[*i].s.b_key == *key).collect();
+    idx.sort_by_key(|i| (positions[*i].daa, *i));
+    let other = |a: &Bilateral| if a.a_key == *key { a.b_key } else { a.a_key };
     let mut seen = std::collections::BTreeSet::new();
     let mut out = vec![];
     for (k, &i) in idx.iter().enumerate() {
-        let cp = other(&accounts[i].s);
+        let cp = other(&positions[i].s);
         if seen.contains(&cp) {
             continue;
         }
         for &j in &idx[k + 1..] {
-            if other(&accounts[j].s) != cp {
+            if other(&positions[j].s) != cp {
                 continue;
             }
-            let (x1, x2) = (&accounts[i], &accounts[j]);
+            let (x1, x2) = (&positions[i], &positions[j]);
             let s1 = Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 };
             let s2 = Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 };
-            if let Some(by) = bys_of(&x1.s, key).into_iter().find(|by| crate::two::gather_refusal(&s1, &s2, gather_coin_time(x1, x2, *by), *by).is_none()) {
+            if let Some(by) = bys_of(&x1.s, key).into_iter().find(|by| crate::bilateral::merge_refusal(&s1, &s2, merge_coin_time(x1, x2, *by), *by).is_none()) {
                 seen.insert(cp);
                 out.push((i, j, by));
                 break;
@@ -859,10 +859,10 @@ pub fn gathers_of(accounts: &[OLive<Two>], key: &[u8; 32]) -> Vec<(usize, usize,
     out
 }
 
-/// The net a tool of `key` sends on an account (opposite ways first, then the same way, until one leg a market): the
+/// The net a tool of `key` sends on a position (opposite ways first, then the same way, until one leg a market): the
 /// pair, its entry and who signs (nobody's where it is taken, else `key`'s side alone), where the model takes it
 /// with the input shown at the earliest it may have landed (`net_coin_time`).
-pub fn nets_of(x: &OLive<Two>, key: &[u8; 32]) -> Option<(usize, usize, i64, By)> {
+pub fn nets_of(x: &OLive<Bilateral>, key: &[u8; 32]) -> Option<(usize, usize, i64, By)> {
     let (ia, ib) = x.s.net_pair()?;
     let ep = x.s.net_entry(ia, ib)?;
     let by = bys_of(&x.s, key).into_iter().find(|by| x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, net_coin_time(x, *by), *by).is_ok())?;

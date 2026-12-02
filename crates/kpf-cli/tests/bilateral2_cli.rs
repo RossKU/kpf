@@ -1,12 +1,12 @@
-//! Accounts of two, step 2, at the command line (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds; the
-//! feature `two`): the whole story offline, on files (`--funding FILE` in place of the node, the files' `daa` set as a
-//! node would say it). A library of 87 and a registry of two; two pairs of orders, each matched into an account. On
-//! the first: A takes a gain by a statement, applied by `two-watch --do settle`; A states nothing again before its
-//! time; B's side is handed to N, partly signed by N and landed by B (`two-cosign`); N closes alone, applied. On the
+//! Bilateral positions, step 2, at the command line (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds; the
+//! feature `bilateral`): the whole story offline, on files (`--funding FILE` in place of the node, the files' `node daa` set as a
+//! node would say it). A library of 87 and a bilateral registry; two pairs of orders, each matched into a position. On
+//! the first: A takes a gain by a statement, applied by `executor run --jobs apply`; A states nothing again before its
+//! time; B's side is handed to N, partly signed by N and landed by B (`key sign`); N closes alone, applied. On the
 //! second: A cannot step itself; B steps A, A disputes the end, it is answered right, and it is applied. Every
 //! command refuses a network but testnet-10. Review T29-4 and T29-5 (docs/DESIGN-BILATERAL-STEP2.md 13): a typed
-//! `--price` is held to the feed's last tick (`--tick-log`) or, for a watch and a dispute, to the statement's own,
-//! unless `--force`; `two-watch --do dispute` disputes at the tick alone; the leaver's `two-cosign` says the price
+//! `--price` is held to the feed's last tick (`--feed-log`) or, for a watch and a dispute, to the statement's own,
+//! unless `--force`; `executor run --do dispute` disputes at the tick alone; the leaver's `key sign` says the price
 //! agreed and signs nothing that pays it less.
 
 use std::path::PathBuf;
@@ -17,12 +17,12 @@ use serde_json::{json, Value};
 const KAS: u64 = 100_000_000;
 
 #[test]
-fn the_story_of_two_accounts_of_two() {
+fn the_story_of_two_bilateral_positions() {
     let mut h = H::new("story2");
     let (funder, a, b, c, n) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("n"));
     let market = h.market();
     let help = h.ok(&["help"]);
-    for cmd in ["two-take", "two-leave", "two-liq", "two-dispute", "two-answer", "two-settle", "two-pass", "two-watch"] {
+    for cmd in ["position withdraw", "position close", "position liquidate", "statement dispute", "statement answer", "statement apply", "position hand-over", "executor run"] {
         assert!(help.contains(cmd), "the help has no {cmd}");
     }
     let lib = h.lib(&funder, 4);
@@ -32,17 +32,17 @@ fn the_story_of_two_accounts_of_two() {
     let mut place = script(&h, "KpfTPlace2");
     let mut orders = vec![];
     for (i, (who, way)) in [(&a, "long"), (&b, "short"), (&a, "long"), (&b, "short")].into_iter().enumerate() {
-        let args = ["two-order", "--way", way, "--market", &market, "--units", "10", "--limit", "10", "--margin", "20", "--dispute-daa", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
+        let args = ["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--dispute-period", "600", "--anchor", &lib.anchors[i], "--registry", &lib.registry, "--script", &place];
         let (d, _) = h.build(who, &args);
         orders.push(h.obj(&d, "order-of-two", 30_100 + 100 * i as u64));
         place = h.obj(&d, "script-KpfTPlace2", 30_100 + 100 * i as u64);
     }
     let mut m = script(&h, "KpfTMatch2");
-    let mut accounts = vec![];
+    let mut positions = vec![];
     for k in 0..2 {
-        let (d, out) = h.build(&funder, &["two-match", "--long", &orders[2 * k], "--short", &orders[2 * k + 1], "--script", &m, "--daa", "30500"]);
-        assert!(out.contains("an account of two"), "{out}");
-        accounts.push(h.obj(&d, "account-of-two", 30_600));
+        let (d, out) = h.build(&funder, &["order", "match", "--long", &orders[2 * k], "--short", &orders[2 * k + 1], "--script", &m, "--daa", "30500"]);
+        assert!(out.contains("a bilateral position"), "{out}");
+        positions.push(h.obj(&d, "account-of-two", 30_600));
         m = h.obj(&d, "script-KpfTMatch2", 30_600);
     }
     let change2 = script(&h, "KpfTChange2");
@@ -50,69 +50,69 @@ fn the_story_of_two_accounts_of_two() {
 
     // Testnet-10 alone.
     for net in ["mainnet", "testnet-11"] {
-        let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--t0", "31000", "--price", "11", "--script", &change2, "--network", net, "--submit"]);
-        assert!(err.contains("REFUSED: accounts of two are sent to testnet-10 alone"), "{err}");
+        let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--t0", "31000", "--price", "11", "--script", &change2, "--network", net, "--submit"]);
+        assert!(err.contains("REFUSED: bilateral positions are sent to testnet-10 alone"), "{err}");
     }
 
-    // Review T29-4: a price typed by hand is held to the feed's last tick, within the account's tolerance (50 basis
+    // Review T29-4: a price typed by hand is held to the feed's last tick, within the position's tolerance (50 basis
     // points), unless --force; with no tick to hold it to, it is refused unless --force.
     let t11 = h.tick(31_000, "11");
-    let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.5", "--tick-log", &t11, "--script", &change2]);
+    let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.5", "--feed-log", &t11, "--script", &change2]);
     assert!(err.contains("REFUSED: --price 11.5 KAS is 454 basis points from the feed's last tick (11 KAS)"), "{err}");
     // (11.4 where it was 11.5: at 11.5 B would be left below its maintenance less the tolerance, and since several legs
-    // such a take is answered wrong and refused by the tool: docs/DESIGN-STEP2-LEGS.md 3.4.)
+    // such a withdrawal is answered wrong and refused by the tool: docs/DESIGN-STEP2-LEGS.md 3.4.)
     let t11 = h.tick(31_000, "11");
-    let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.4", "--tick-log", &t11, "--script", &change2, "--force"]);
+    let (_, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11.4", "--feed-log", &t11, "--script", &change2, "--force"]);
     assert!(out.contains("WARNING: --price 11.4 KAS is 363 basis points from the feed's last tick"), "{out}");
-    let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2]);
+    let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2]);
     assert!(err.contains("REFUSED: --price 11 KAS is held to nothing"), "{err}");
-    let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2, "--force"]);
+    let (_, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2, "--force"]);
     assert!(out.contains("WARNING: --price 11 KAS is held to nothing"), "{out}");
-    // (Review T31-9: a statement of two is of a time of the members' grid, as the covered family's: a --t0 off it is
+    // (Review T31-9: a bilateral statement is of a time of the members' grid, as the covered family's: a --t0 off it is
     // refused (`KpfTChange2` refuses it too); and of the feed's log the last tick of the grid is taken, not a later
     // tick off it.)
     let t11 = h.tick(31_000, "11");
-    let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31050", "--price", "11", "--tick-log", &t11, "--script", &change2]);
+    let err = h.refused(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31050", "--price", "11", "--feed-log", &t11, "--script", &change2]);
     assert!(err.contains("REFUSED: the time 31050 is off the members' grid of 100 DAA") && err.contains("State at 31000 or 31100"), "{err}");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let mixed = h.p("ticks-mixed.jsonl");
     std::fs::write(&mixed, format!("{{\"tick\": 31000, \"t\": {}, \"p\": 11}}\n{{\"tick\": 31020, \"t\": {}, \"p\": 11.5}}\n", now - 1_000, now - 100)).unwrap();
-    let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--tick-log", &mixed, "--script", &change2]);
+    let (_, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--feed-log", &mixed, "--script", &change2]);
     assert!(out.contains("the feed's tick 31000: the statement is of that time, at 11 KAS") && out.contains("at the price 11 KAS of DAA 31000"), "{out}");
 
-    // A takes 10 KAS at 11 KAS (t0 31,000), the feed's tick saying 11: A's time is written into the account the
+    // A takes 10 KAS at 11 KAS (t0 31,000), the feed's tick saying 11: A's time is written into the position the
     // statement binds: 31,000 and twice 100 and two periods of 600, and one DAA more (odd since several legs).
     let t11 = h.tick(31_000, "11");
-    let (d, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--tick-log", &t11, "--script", &change2]);
+    let (d, out) = h.build(&a, &["position", "withdraw", "--position", &positions[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--feed-log", &t11, "--script", &change2]);
     assert!(out.contains("side A takes 10 KAS (the most it takes at 11 KAS: 23.95 KAS)") && out.contains("it states nothing of a time before DAA 33601"), "{out}");
     let stated = h.obj(&d, "statement-of-two", 31_010);
     // B steps nothing, and nobody disputes: applied by a watch once it stood its dispute period.
-    let (_, out) = h.run_ok(&a, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31030"]);
+    let (_, out) = h.run_ok(&a, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31030"]);
     assert!(out.contains("the rule's at this price; applied by anyone from DAA 31610"), "{out}");
     // A watch's typed price is held to the statement's own (T29-4): 13 KAS is refused unless --force.
-    let err = h.refused(&c, &["two-watch", "--stated", &stated, "--price", "13", "--daa", "31030"]);
+    let err = h.refused(&c, &["executor", "run", "--statement", &stated, "--price", "13", "--daa", "31030"]);
     assert!(err.contains("REFUSED: --price 13 KAS is 1818 basis points from the statement's own price (11 KAS)"), "{err}");
-    let (_, out) = h.run_ok(&c, &["two-watch", "--stated", &stated, "--price", "13", "--daa", "31030", "--force"]);
-    assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("dispute it: kpf two-dispute"), "{out}");
-    // A dispute is sent by a watch at the feed's tick alone; a typed price to two-dispute is held as a watch's.
+    let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &stated, "--price", "13", "--daa", "31030", "--force"]);
+    assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("dispute it: kpf statement dispute"), "{out}");
+    // A dispute is sent by a watch at the feed's tick alone; a typed price to statement dispute is held as a watch's.
     let point = script(&h, "KpfTPoint");
-    let err = h.refused(&c, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31030", "--do", "dispute", "--script", &point]);
-    assert!(err.contains("REFUSED: --do dispute disputes at the feed's last tick alone"), "{err}");
+    let err = h.refused(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31030", "--jobs", "dispute", "--script", &point]);
+    assert!(err.contains("REFUSED: --jobs dispute disputes at the feed's last tick alone"), "{err}");
     let t13 = h.tick(31_000, "13");
-    let (_, out) = h.build(&c, &["two-watch", "--stated", &stated, "--tick-log", &t13, "--daa", "31030", "--do", "dispute", "--script", &point]);
+    let (_, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--feed-log", &t13, "--daa", "31030", "--jobs", "dispute", "--script", &point]);
     assert!(out.contains("WRONG at 13 KAS: its point 2") && out.contains("the point 2 is disputed"), "a watch disputes at the tick: {out}");
-    let err = h.refused(&c, &["two-dispute", "--stated", &stated, "--price", "13", "--script", &point]);
+    let err = h.refused(&c, &["statement", "dispute", "--statement", &stated, "--price", "13", "--script", &point]);
     assert!(err.contains("REFUSED: --price 13 KAS is 1818 basis points from the statement's own price"), "{err}");
-    let (_, out) = h.build(&c, &["two-dispute", "--stated", &stated, "--price", "13", "--script", &point, "--force"]);
+    let (_, out) = h.build(&c, &["statement", "dispute", "--statement", &stated, "--price", "13", "--script", &point, "--force"]);
     assert!(out.contains("the point 2 is disputed"), "{out}");
-    let (d, out) = h.build(&c, &["two-watch", "--stated", &stated, "--price", "11", "--daa", "31700", "--do", "settle", "--script", &settle]);
-    assert!(out.contains("applied as stated: the account goes on (A 20 KAS, B 10 KAS), 10 KAS to the claimer; its bond of 4 KAS back"), "{out}");
+    let (d, out) = h.build(&c, &["executor", "run", "--statement", &stated, "--price", "11", "--daa", "31700", "--jobs", "apply", "--script", &settle]);
+    assert!(out.contains("applied as stated: the position goes on (A 20 KAS, B 10 KAS), 10 KAS to the stater; its bond of 4 KAS back"), "{out}");
     assert_eq!(paid(&d, &a), 14 * KAS, "the amount and the bond");
     let after = h.obj(&d, "account-of-two", 31_200);
     // A again, before its time: refused when stated. (Review T31-9: of 31,300, the last time of the members' grid
     // before A's time, where it was of 31,399, a DAA before it.)
     let t11 = h.tick(31_300, "11");
-    let err = h.refused(&a, &["two-take", "--account", &after, "--side", "a", "--amount", "1", "--t0", "31300", "--price", "11", "--tick-log", &t11, "--script", &change2]);
+    let err = h.refused(&a, &["position", "withdraw", "--position", &after, "--side", "a", "--amount", "1", "--t0", "31300", "--price", "11", "--feed-log", &t11, "--script", &change2]);
     assert!(err.contains("REFUSED: side A states nothing of a time before DAA 33601"), "{err}");
 
     // B's side to N for 2 KAS: N signs first (partly), B last and lands it; A is not asked.
@@ -120,18 +120,18 @@ fn the_story_of_two_accounts_of_two() {
     let partial = h.p("pass.json");
     let fund = h.funding_at(1_000, 31_200);
     let out_dir = h.p("pass-out");
-    let out = h.ok(&["two-pass", "--account", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
-    assert!(out.contains("waits for the signature of") && out.contains("two-cosign"), "{out}");
-    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
+    let out = h.ok(&["position", "hand-over", "--position", &after, "--side", "b", "--to", &n, "--price", "2", "--script", &pass, "--funder", &n, "--key", &n, "--funding", &fund, "--partial", &partial, "--out-dir", &out_dir]);
+    assert!(out.contains("waits for the signature of") && out.contains("key sign"), "{out}");
+    let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("nothing in this transaction waits for a key given"), "A is not asked: {err}");
     // Review T29-5: the leaver says the price agreed, and signs nothing that pays it less.
-    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &out_dir]);
+    let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("REFUSED: you leave a side here") && err.contains("say the price agreed"), "{err}");
-    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--price", "2.5", "--inputs-unchecked", "--out-dir", &out_dir]);
+    let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--price", "2.5", "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("and are paid 2 KAS net, less than the price agreed (--price 2.5 KAS)"), "{err}");
-    let err = h.fail(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--price", "2", "--inputs-unchecked", "--out-dir", &out_dir]);
+    let err = h.fail(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &a, "--price", "2", "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(err.contains("nothing in this transaction waits for a key given"), "{err}");
-    let out = h.ok(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--price", "2", "--inputs-unchecked", "--out-dir", &out_dir]);
+    let out = h.ok(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--price", "2", "--inputs-unchecked", "--out-dir", &out_dir]);
     assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted") && out.contains("are paid 2 KAS net: the price agreed is 2 KAS"), "{out}");
     let landed = format!("{out_dir}/dry-run");
     assert_eq!(paid(&landed, &b), 2 * KAS, "the leaver paid in the same transaction");
@@ -139,30 +139,30 @@ fn the_story_of_two_accounts_of_two() {
     // N closes alone at 11: A is paid its 20 KAS, N its 10 KAS and its bond, 2 KAS (twice the lesser margin, N's 10
     // KAS, at 1,000 basis points: review T29-1; the pot's rule asked 3).
     let t11 = h.tick(31_500, "11");
-    let (d, out) = h.build(&n, &["two-leave", "--account", &handed, "--side", "b", "--t0", "31500", "--price", "11", "--tick-log", &t11, "--script", &change2]);
-    assert!(out.contains("the account ends: A is paid 20 KAS, B 10 KAS, the fee 0 KAS"), "{out}");
+    let (d, out) = h.build(&n, &["position", "close", "--position", &handed, "--side", "b", "--t0", "31500", "--price", "11", "--feed-log", &t11, "--script", &change2]);
+    assert!(out.contains("the position ends: A is paid 20 KAS, B 10 KAS, the fee 0 KAS"), "{out}");
     let closed = h.obj(&d, "statement-of-two", 31_510);
-    let (d, out) = h.build(&c, &["two-settle", "--stated", &closed, "--script", &settle]);
-    assert!(out.contains("applied as stated: the account ends"), "{out}");
+    let (d, out) = h.build(&c, &["statement", "apply", "--statement", &closed, "--script", &settle]);
+    assert!(out.contains("applied as stated: the position ends"), "{out}");
     assert_eq!((paid(&d, &a), paid(&d, &n)), (20 * KAS, 12 * KAS));
 
-    // The second account: A cannot step itself; B steps A at 8.2, A disputes the end, it is answered right; applied.
+    // The second position: A cannot step itself; B steps A at 8.2, A disputes the end, it is answered right; applied.
     let t82 = h.tick(31_000, "8.2");
-    let err = h.refused(&a, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--tick-log", &t82, "--script", &change2]);
+    let err = h.refused(&a, &["position", "liquidate", "--position", &positions[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--feed-log", &t82, "--script", &change2]);
     assert!(err.contains("is stated by side B's key"), "{err}");
     let t82 = h.tick(31_000, "8.2");
-    let (d, out) = h.build(&b, &["two-liq", "--account", &accounts[1], "--side", "a", "--t0", "31000", "--tick-log", &t82, "--script", &change2]);
+    let (d, out) = h.build(&b, &["position", "liquidate", "--position", &positions[1], "--side", "a", "--t0", "31000", "--feed-log", &t82, "--script", &change2]);
     assert!(out.contains("A is paid 1.59 KAS, B 38 KAS, the fee 0.41 KAS"), "{out}");
     let step = h.obj(&d, "statement-of-two", 31_010);
-    let (d, _) = h.build(&a, &["two-dispute", "--stated", &step, "--point", "0", "--script", &script(&h, "KpfTPoint")]);
+    let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfTPoint")]);
     let disputed = h.obj(&d, "disputed-statement-of-two", 31_020);
-    let (_, out) = h.run_ok(&c, &["two-watch", "--stated", &disputed, "--price", "8.2", "--daa", "31030"]);
+    let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &disputed, "--price", "8.2", "--daa", "31030"]);
     assert!(out.contains("its point 0 is answered RIGHT"), "{out}");
-    let (d, out) = h.build(&c, &["two-answer", "--stated", &disputed, "--script", &script(&h, "KpfTStepLiq2")]);
+    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfTStepLiq2")]);
     assert!(out.contains("the point 0 is RIGHT"), "{out}");
     assert!(outs_to(&d, &c).contains(&KAS), "a quarter of A's bond to who answered (the funder)");
     let again = h.obj(&d, "statement-of-two", 31_030);
-    let (d, _) = h.build(&c, &["two-settle", "--stated", &again, "--script", &settle]);
+    let (d, _) = h.build(&c, &["statement", "apply", "--statement", &again, "--script", &settle]);
     assert_eq!((paid(&d, &a), paid(&d, &b)), (159_000_000, 38 * KAS + 41_000_000 + 4 * KAS), "A its rest, B its due, the fee and its bond");
 }
 
@@ -175,7 +175,7 @@ impl Drop for H {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
-/// A library and its registry as `two-lib` writes them: the folder of its files, the two genesis transactions, the
+/// A library and its registry as `library create --form bilateral` writes them: the folder of its files, the two genesis transactions, the
 /// anchors.
 struct Lib {
     dir: String,
@@ -209,23 +209,23 @@ impl H {
     }
     fn key(&self, name: &str) -> String {
         let path = self.p(&format!("{name}.key.json"));
-        self.ok(&["keygen", "--out", &path]);
+        self.ok(&["key", "create", "--out", &path]);
         path
     }
     fn market(&mut self) -> String {
         let funder = self.p("funder.key.json");
         let committee = self.p("committee.json");
-        self.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee]);
+        self.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee]);
         let feed = self.p("feed.txt");
         std::fs::write(&feed, FEED).unwrap();
         let market = self.p("market.json");
-        self.ok(&["c-market", "--committee", &committee, "--feed", &feed, "--out", &market]);
+        self.ok(&["market", "create", "--committee", &committee, "--feed", &feed, "--out", &market]);
         market
     }
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
-        let (dir, out) = self.build(funder, &["two-lib", "--anchors", &n]);
-        assert!(out.contains("87 scripts") && out.contains("anchors of two (tag 28)"), "{out}");
+        let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
+        assert!(out.contains("87 scripts") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
@@ -257,7 +257,7 @@ impl H {
         assert!(stdout.contains("not submitted"), "{stdout}");
         (format!("{out}/dry-run"), stdout)
     }
-    /// A command that may send nothing (`two-watch`): run with a funder and its coins.
+    /// A command that may send nothing (`executor run`): run with a funder and its coins.
     fn run_ok(&mut self, funder: &str, args: &[&str]) -> (String, String) {
         let fund = self.funding_at(100_000, 0);
         self.n += 1;

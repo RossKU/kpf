@@ -1,47 +1,47 @@
-//! Research (docs/DESIGN-RESERVE-BEHIND-PAIRS.md; 2 December 2026; a model, no script): a user with an account of
+//! Research (docs/DESIGN-RESERVE-BEHIND-PAIRS.md; 2 December 2026; a model, no script): a user with a position of
 //! two in each of several markets, each against another counterparty, and three ways to hold its margin:
 //!
-//!   (i)   separate: a margin in each account, sized once, nothing added and nothing taken;
-//!   (ii)  the tool: little more than the cushion in each account and ONE reserve in the user's wallet; a loop
-//!         that adds to an account nearing its step (`two-add`) and takes a gain out of an account above its
-//!         floor (`two-take`), with the delays the built scripts and the testnet give;
+//!   (i)   separate: a margin in each position, sized once, nothing added and nothing taken;
+//!   (ii)  the tool: little more than the counter margin in each position and ONE reserve in the user's wallet; a loop
+//!         that adds to a position nearing its step (`position deposit`) and takes a gain out of a position above its
+//!         floor (`position withdraw`), with the delays the built scripts and the testnet give;
 //!   (iii) the object: the same loop, and a reserve that a stated step is cured from when it is applied (the
-//!         account goes on with the user's margin made good; the stepper has its fee), and that pays what the
+//!         position goes on with the user's margin made good; the liquidator has its fee), and that pays what the
 //!         user's margin did not cover where it cannot cure.
 //!
-//! What it says: the coins the user holds in all for the same frequency of being stepped; how often it is
-//! stepped in one account while its whole position is solvent; what its counterparties are paid at a jump; what
+//! What it says: the coins the user holds in all for the same frequency of being liquidated; how often it is
+//! liquidated in one position while its whole position is solvent; what its counterparties are paid at a jump; what
 //! a one-way move in every market does to the reserve.
 //!
 //! EVERY ASSUMPTION, in one place:
 //! - One unit a market, worth 1 at the day's first price: every number is "of the worth of one account". The
-//!   coins of the scripts are counted as of an account of 1,000 KAS (an addition's least 0.2 KAS is 0.0002).
+//!   coins of the scripts are counted as of a position of 1,000 KAS (an addition's least 0.2 KAS is 0.0002).
 //! - A tick of the model is 5 s, 50 DAA. A transaction is accepted one tick after it is sent, two ticks one
 //!   time in five (docs/LIVE-34.md: 3.3 to 5.2 s, once 9.1). Sent at one tick by the user and by its
 //!   counterparty and landing at the same tick, the counterparty's lands first.
 //! - Prices: the feed's log (run/feedlog/oracle.jsonl, 56.9 hours, 19,917 moves of 10 s). A block of five
-//!   minutes draws its size from the log's blocks (33 quantiles of the root mean square of a block's moves, an
-//!   autocorrelation of 0.58 from block to block as measured); a move of 10 s is the block's size times a draw
+//!   minutes withdraws its size from the log's blocks (33 quantiles of the root mean square of a block's moves, an
+//!   autocorrelation of 0.58 from block to block as measured); a move of 10 s is the block's size times a withdrawal
 //!   of the log's moves so scaled (41 quantiles); a tick has a uniform share of its ten seconds' move. Markets
-//!   are tied by one common normal draw (a Gaussian copula) at a correlation said: no second market was
+//!   are tied by one common normal withdraw (a Gaussian copula) at a correlation said: no second market was
 //!   logged. No day of news is in the log; a jump is put in by hand.
 //! - A step: the counterparty states it at the tick the user's side stands below the maintenance less the
 //!   tolerance (`KpfTStepLiq2` lines 277-280, 299); it lands as any transaction; nothing is added under it
-//!   (`KpfTAdd2` line 78 refuses an account under a statement); it is applied a dispute period and an
-//!   acceptance later; the account ends, the user is paid its due less the fee, and is NOT entered again that
+//!   (`KpfTAdd2` line 78 refuses a position under a statement); it is applied a dispute period and an
+//!   acceptance later; the position ends, the user is paid its due less the fee, and is NOT entered again that
 //!   day. Nobody disputes; every statement is right. The counterparty takes no gain itself and holds no time
 //!   of its own (a counterparty that took a gain could not step for two lives: the user's best case, left out).
 //! - A take (ii, iii): stated where the user's due is a band above its target and its time is free; the bond is
 //!   twice the user's margin at the bond rate (`KpfTChange2` lines 215-222, the counterparty holding no less),
 //!   out of the reserve until it is applied; applied a dispute period and an acceptance after it lands; the
-//!   user's time is its landing and two lives (`KpfTChange2` line 228); the target is no less than the take's
+//!   user's time is its landing and two lives (`KpfTChange2` line 228); the target is no less than the withdrawal's
 //!   floor (`KpfTStepEnd2` lines 233-254). The counterparty is taken to hold what the user gained.
 //! - An addition (ii, iii): sent where the due is below the trigger, of what brings it to the target, 0.2 KAS
-//!   at the least; held to the time at will (`KpfTAdd2` lines 99-104). The loop keeps one bond in the reserve
-//!   while any account has a gain to take.
+//!   at the least; held to the position cooldown (`KpfTAdd2` lines 99-104). The loop keeps one bond in the reserve
+//!   while any position has a gain to take.
 //! - The cure (iii): on paper only (the paper's section 3). Its target is the loop's.
-//! - "Solvent": the reserve, what is on its way, and every open account's margin and gain are together no less
-//!   than every open account's maintenance less the tolerance.
+//! - "Solvent": the reserve, what is on its way, and every open position's margin and gain are together no less
+//!   than every open position's maintenance less the tolerance.
 
 const DAY: usize = 17_280;
 const MIN_ADD: f64 = 0.0002;
@@ -151,7 +151,7 @@ enum Way {
     Object,
 }
 
-/// Terms: the maintenance rate, the tolerance, the liquidation fee, the lateness and the dispute period in
+/// Terms: the maintenance rate, the tolerance, the liquidation fee, the max delay and the dispute period in
 /// ticks, the bond rate.
 #[derive(Clone, Copy)]
 struct Terms {
@@ -164,7 +164,7 @@ struct Terms {
     bond: f64,
 }
 
-/// The testnet's (docs/LIVE-34.md: 5 %, 0.5 %, a fee of 0.5 %, a lateness of 100 DAA, a dispute period of 50, a
+/// The testnet's (docs/LIVE-34.md: 5 %, 0.5 %, a fee of 0.5 %, a max delay of 100 DAA, a dispute period of 50, a
 /// bond of 10 %).
 const RUNS: Terms = Terms { name: "the testnet's terms (5 %, 0.5 %)", mmr: 0.05, g: 0.005, fee: 0.005, late: 2, dispute: 1, bond: 0.10 };
 /// Terms for a hundred times (docs/ARCHITECTURE-CLEARING.md 15.23: 0.75 %, 0.25 %, a fee of 0.25 %), the same
@@ -175,7 +175,7 @@ const HUNDRED: Terms = Terms { name: "terms for a hundred times (0.75 %, 0.25 %)
 struct Cfg {
     t: Terms,
     way: Way,
-    /// (i): the margin of each account.
+    /// (i): the margin of each position.
     margin: f64,
     /// (ii), (iii): the trigger is the step's line and `theta`, the target the line and twice `theta`.
     theta: f64,
@@ -183,7 +183,7 @@ struct Cfg {
     reserve: f64,
     /// (iii): the user takes its reserve away where a cure would pay more than its side is worth.
     selfish: bool,
-    /// A counterparty keeps the time at will moving (two additions a lateness): the user's addition waits.
+    /// A counterparty keeps the position cooldown moving (two additions a max delay): the user's addition waits.
     hold: bool,
     /// What counterparties are due and paid is counted from this tick on.
     from: usize,
@@ -224,9 +224,9 @@ enum Stmt {
 }
 
 #[derive(Clone, Copy)]
-struct Acct {
+struct Pos {
     open: bool,
-    /// The margin as the account says it, the entry, the way (1 long, -1 short), the cushion asked of the user.
+    /// The margin as the position says it, the entry, the way (1 long, -1 short), the counter margin asked of the user.
     m: f64,
     e: f64,
     dir: f64,
@@ -248,18 +248,18 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
     let floor = |p: f64, cush: f64| ((t.mmr + t.g) * p).max(cush);
     let target = |p: f64, cush: f64| ((lo_r + 2.0 * c.theta) * p).max(floor(p, cush));
     let m0 = if c.way == Way::Separate { c.margin } else { target(1.0, t.mmr) };
-    assert!(m0 >= t.mmr, "a side brings the cushion or more");
-    let mut ac: Vec<Acct> = dirs
+    assert!(m0 >= t.mmr, "a side brings the counter margin or more");
+    let mut ac: Vec<Pos> = dirs
         .iter()
-        .map(|d| Acct { open: true, m: m0, e: 1.0, dir: *d, c: t.mmr, u_time: 0, will: 0, landed: 0, step_fly: None, top_fly: None, take_fly: None, stmt: Stmt::No })
+        .map(|d| Pos { open: true, m: m0, e: 1.0, dir: *d, c: t.mmr, u_time: 0, will: 0, landed: 0, step_fly: None, top_fly: None, take_fly: None, stmt: Stmt::No })
         .collect();
     let mut reserve = c.reserve;
     let start = k as f64 * m0 + reserve;
     let (mut realized, mut parts) = (0.0f64, 0.0f64);
     let mut o = Out { low: reserve, ..Out::default() };
-    // The whole position: the reserve, what is on its way, and every open account's due, against what every
-    // open account is asked where a step is due.
-    let solvent = |ac: &[Acct], reserve: f64, tick: usize| -> bool {
+    // The whole position: the reserve, what is on its way, and every open position's due, against what every
+    // open position is asked where a step is due.
+    let solvent = |ac: &[Pos], reserve: f64, tick: usize| -> bool {
         let (mut have, mut asked) = (reserve, 0.0);
         for (i, a) in ac.iter().enumerate() {
             if let Some((_, amt)) = a.top_fly {
@@ -337,7 +337,7 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
                     reserve += amount + bond;
                     a.stmt = Stmt::No;
                     a.landed = tick;
-                    assert!(a.m >= a.c - 1e-12, "a take leaves the cushion");
+                    assert!(a.m >= a.c - 1e-12, "a withdrawal leaves the counter margin");
                 }
                 Stmt::Step { apply, p, .. } if apply <= tick => {
                     let raw = a.m + a.dir * (p - a.e);
@@ -348,8 +348,8 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
                     let cures = c.way == Way::Object && reserve >= need && !(c.selfish && lack > 0.0);
                     let mut paid = gain_cp - lack;
                     if cures {
-                        // The account goes on: the stepper has its fee, the user's margin is made good at the
-                        // price the step stated, and the counterparty's gain stands whole in the account.
+                        // The position goes on: the liquidator has its fee, the user's margin is made good at the
+                        // price the step stated, and the counterparty's gain stands whole in the position.
                         a.m += need - fee_full;
                         reserve -= need;
                         o.fees += fee_full;
@@ -357,7 +357,7 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
                         paid = gain_cp;
                         a.stmt = Stmt::No;
                         a.landed = tick;
-                        assert!(a.m >= a.c - 1e-12, "a cure leaves the cushion");
+                        assert!(a.m >= a.c - 1e-12, "a cure leaves the counter margin");
                     } else {
                         let fee = fee_full.min(raw.max(0.0));
                         realized += raw.max(0.0) - a.m;
@@ -383,7 +383,7 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
                             }
                         }
                     }
-                    // What the counterparty was promised: its gain since the entry as far as the cushion.
+                    // What the counterparty was promised: its gain since the entry as far as the counter margin.
                     if paid < gain_cp.min(a.c) - 1e-12 {
                         o.broken += 1;
                     }
@@ -404,7 +404,7 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
                 a.step_fly = Some((tick + g.acc(), p));
             }
         }
-        // 3. The user's loop, the account nearest its step first.
+        // 3. The user's loop, the position nearest its step first.
         if c.way != Way::Separate {
             let mut order = [(f64::MAX, usize::MAX); 8];
             let mut open = 0;
@@ -455,7 +455,7 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
         o.low = o.low.min(reserve);
     }
     // Every coin: what the user began with and what it gained or lost, less the fees and what its reserve paid
-    // beyond its margins, is what its accounts and its reserve hold and what is on its way.
+    // beyond its margins, is what its positions and its reserve hold and what is on its way.
     let mut have = reserve;
     for a in &ac {
         have += a.m + a.top_fly.map_or(0.0, |x| x.1) + a.take_fly.map_or(0.0, |x| x.3);
@@ -467,7 +467,7 @@ fn run(paths: &[Vec<f32>], dirs: &[f64], c: &Cfg, g: &mut Rng) -> Out {
     o
 }
 
-/// The reserves tried, of the worth of all the user's accounts.
+/// The reserves tried, of the worth of all the user's positions.
 const GRID: [f64; 11] = [0.0, 0.005, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.12];
 
 struct Found {
@@ -479,12 +479,12 @@ struct Found {
     at_obj: Option<usize>,
 }
 
-/// One user over `days.len()` days: the margin of (i) that is stepped `allowed` times and no more, and (ii) and
+/// One user over `days.len()` days: the margin of (i) that is liquidated `allowed` times and no more, and (ii) and
 /// (iii) at each reserve of the grid.
 fn study(t: Terms, dirs: &[f64], days: &[Vec<Vec<f32>>], allowed: u32, theta: f64, hold: bool) -> Found {
     let k = dirs.len();
     let lo_r = t.mmr - t.g;
-    // (i): an account of margin m is stepped where m is below the most that `lo p - dir (p - 1)` came to.
+    // (i): a position of margin m is liquidated where m is below the most that `lo p - dir (p - 1)` came to.
     let mut needs: Vec<f64> = Vec::new();
     for d in days {
         for i in 0..k {
@@ -506,12 +506,12 @@ fn study(t: Terms, dirs: &[f64], days: &[Vec<Vec<f32>>], allowed: u32, theta: f6
             obj[j].add(&run(d, dirs, &Cfg { way: Way::Object, reserve, ..base }, &mut g));
         }
     }
-    // The model's own check: (i) run a tick at a time is stepped where the day's worst said so (a step stated
+    // The model's own check: (i) run a tick at a time is liquidated where the day's worst said so (a step stated
     // in the day's last ticks is not counted by the run).
     assert!(sep.steps <= direct && sep.steps + 2 >= direct, "{} {}", sep.steps, direct);
     for o in tool.iter().chain(&obj).chain([&sep]) {
         assert!(o.err < 1e-6, "coins are kept: {}", o.err);
-        assert_eq!(o.broken, 0, "no counterparty is paid less than its gain as far as the cushion it asked");
+        assert_eq!(o.broken, 0, "no counterparty is paid less than its gain as far as the counter margin it asked");
     }
     let at_tool = (0..GRID.len()).find(|j| tool[*j].steps <= allowed);
     let at_obj = (0..GRID.len()).find(|j| obj[*j].steps <= allowed);
@@ -519,7 +519,7 @@ fn study(t: Terms, dirs: &[f64], days: &[Vec<Vec<f32>>], allowed: u32, theta: f6
 }
 
 /// How far the loop's trigger is from the step's line: a tolerance at the testnet's terms (the trigger at the
-/// cushion, the target at a take's floor), two at terms for a hundred times (at one, the price goes from the
+/// counter margin, the target at a withdrawal's floor), two at terms for a hundred times (at one, the price goes from the
 /// trigger to the step faster than an addition lands: the test after the headline).
 fn theta_of(t: Terms) -> f64 {
     if t.mmr > 0.01 {
@@ -567,23 +567,23 @@ fn the_price_moves_as_the_feed_did() {
 }
 
 fn line(name: &str, t: Terms, k: usize, f: &Found, n: usize, theta: f64) {
-    let acct = (t.mmr - t.g + 2.0 * theta).max(t.mmr + t.g);
+    let pos = (t.mmr - t.g + 2.0 * theta).max(t.mmr + t.g);
     let per = |x: u32| x as f64 / n as f64;
     let say = |way: &str, v: &Vec<Out>, at: Option<usize>| match at {
         Some(j) => format!(
-            "{way}: {:.2} % ({:.2} in each account, a reserve of {:.2}); stepped {:.2} a day, {:.2} of it solvent; cured {:.2} a day; fees {:.3} % a day",
-            100.0 * (acct + GRID[j]),
-            100.0 * acct,
+            "{way}: {:.2} % ({:.2} in each position, a reserve of {:.2}); liquidated {:.2} a day, {:.2} of it solvent; cured {:.2} a day; fees {:.3} % a day",
+            100.0 * (pos + GRID[j]),
+            100.0 * pos,
             100.0 * GRID[j],
             per(v[j].steps),
             per(v[j].solvent),
             per(v[j].cures),
             100.0 * v[j].fees / (n * k) as f64
         ),
-        None => format!("{way}: not reached at a reserve of {:.0} % (stepped {:.2} a day there, {:.2} solvent)", 100.0 * GRID[GRID.len() - 1], per(v[GRID.len() - 1].steps), per(v[GRID.len() - 1].solvent)),
+        None => format!("{way}: not reached at a reserve of {:.0} % (liquidated {:.2} a day there, {:.2} solvent)", 100.0 * GRID[GRID.len() - 1], per(v[GRID.len() - 1].steps), per(v[GRID.len() - 1].solvent)),
     };
-    println!("{}; {name}: coins held in all, of the worth of the accounts:", t.name);
-    println!("   (i) separate: {:.2} %; stepped {:.2} a day, {:.2} of it solvent", 100.0 * f.m, per(f.sep.steps), per(f.sep.solvent));
+    println!("{}; {name}: coins held in all, of the worth of the positions:", t.name);
+    println!("   (i) separate: {:.2} %; liquidated {:.2} a day, {:.2} of it solvent", 100.0 * f.m, per(f.sep.steps), per(f.sep.solvent));
     println!("   {}", say("(ii) the tool", &f.tool, f.at_tool));
     println!("   {}", say("(iii) the object", &f.obj, f.at_obj));
     let thin = |v: &Vec<Out>| (0..GRID.len()).map(|j| format!("{:.0}/{:.0}/{:.0}", 7.0 * per(v[j].steps) * 100.0, 7.0 * per(v[j].solvent) * 100.0, 7.0 * per(v[j].cures) * 100.0)).collect::<Vec<_>>().join(" ");
@@ -592,13 +592,13 @@ fn line(name: &str, t: Terms, k: usize, f: &Found, n: usize, theta: f64) {
     println!("     (iii) {}", thin(&f.obj));
 }
 
-/// The headline: for a frequency of being stepped of once a week over all its accounts, what a user holds in
+/// The headline: for a frequency of being liquidated of once a week over all its positions, what a user holds in
 /// each of the three ways, in two and in four markets, hedged and not.
 #[test]
-fn coins_held_for_the_same_frequency_of_being_stepped() {
+fn coins_held_for_the_same_frequency_of_being_liquidated() {
     let n = 140;
     let allowed = (n / 7) as u32;
-    let books: [(&str, Vec<f64>, f64); 8] = [
+    let ledger: [(&str, Vec<f64>, f64); 8] = [
         ("two markets, long one and short the other, tied at 0.9 (hedged)", vec![1.0, -1.0], 0.9),
         ("two markets, long both, tied at 0", vec![1.0, 1.0], 0.0),
         ("two markets, long both, tied at 0.5", vec![1.0, 1.0], 0.5),
@@ -609,7 +609,7 @@ fn coins_held_for_the_same_frequency_of_being_stepped() {
         ("four markets, long all, tied at 0.9 (one way)", vec![1.0; 4], 0.9),
     ];
     let mut hedged_saves = Vec::new();
-    for (b, (name, dirs, rho)) in books.iter().enumerate() {
+    for (b, (name, dirs, rho)) in ledger.iter().enumerate() {
         let days = days_of(dirs.len(), *rho, n, 100 + b as u64);
         for t in [RUNS, HUNDRED] {
             let theta = theta_of(t);
@@ -618,7 +618,7 @@ fn coins_held_for_the_same_frequency_of_being_stepped() {
             if b == 0 || b == 4 {
                 hedged_saves.push((f.m, f.at_tool.map(|j| t.mmr - t.g + 2.0 * theta + GRID[j]), f.at_obj.map(|j| t.mmr - t.g + 2.0 * theta + GRID[j])));
             }
-            // What holds in every book: with the cure, an account is ended no more often than without.
+            // What holds in every book: with the cure, a position is ended no more often than without.
             for j in 0..GRID.len() {
                 assert!(f.obj[j].steps <= f.tool[j].steps + 2 + f.tool[j].steps / 10, "{} {}", f.obj[j].steps, f.tool[j].steps);
             }
@@ -637,7 +637,7 @@ fn coins_held_for_the_same_frequency_of_being_stepped() {
 }
 
 /// The delays that are the form's: a dispute period of 600 DAA (the tool's default; a period of 50 does not
-/// hold a watch's round, live run 27), and a counterparty that keeps the time at will moving.
+/// hold a watch's round, live run 27), and a counterparty that keeps the position cooldown moving.
 #[test]
 fn the_same_with_a_longer_dispute_period_and_with_additions_held_off() {
     let n = 70;
@@ -652,12 +652,12 @@ fn the_same_with_a_longer_dispute_period_and_with_additions_held_off() {
         line("two markets, hedged at 0.9, the user's additions held off by a counterparty's", t, 2, &f, n, th);
         let other = if t.mmr > 0.01 { 2.0 * t.g } else { t.g };
         let f = study(t, &dirs, &days, (n / 7) as u32, other, false);
-        line(if t.mmr > 0.01 { "two markets, hedged at 0.9, the trigger two tolerances from the step" } else { "two markets, hedged at 0.9, the trigger ONE tolerance from the step (at the cushion)" }, t, 2, &f, n, other);
+        line(if t.mmr > 0.01 { "two markets, hedged at 0.9, the trigger two tolerances from the step" } else { "two markets, hedged at 0.9, the trigger ONE tolerance from the step (at the counter margin)" }, t, 2, &f, n, other);
     }
 }
 
 /// What a user's counterparties are paid at a jump against it, in each way: never less than the gain as far
-/// as the cushion asked; in (iii) all of it where the reserve holds it and its owner leaves it there.
+/// as the counter margin asked; in (iii) all of it where the reserve holds it and its owner leaves it there.
 #[test]
 fn what_counterparties_are_paid_at_a_jump() {
     let (n, at, len) = (300, 1440, 1560);
@@ -691,7 +691,7 @@ fn what_counterparties_are_paid_at_a_jump() {
                 let share = |o: &Out| if o.cp_due > 0.0 { 100.0 * o.cp_paid / o.cp_due } else { 100.0 };
                 let short = |o: &Out| 100.0 * (o.cp_due - o.cp_paid) / (n as f64 * if all { 2.0 } else { 1.0 });
                 println!(
-                    "{}; a jump of {:.0} % in {what}: counterparties are paid, of what they are due (and are short, of the worth of an account): (i) {:.1} % ({:.2}); (ii) {:.1} % ({:.2}); (iii) {:.1} % ({:.2}); (iii) where the user takes its reserve away {:.1} % ({:.2})",
+                    "{}; a jump of {:.0} % in {what}: counterparties are paid, of what they are due (and are short, of the worth of a position): (i) {:.1} % ({:.2}); (ii) {:.1} % ({:.2}); (iii) {:.1} % ({:.2}); (iii) where the user takes its reserve away {:.1} % ({:.2})",
                     t.name,
                     100.0 * jump,
                     share(&sums[0]),
@@ -704,13 +704,13 @@ fn what_counterparties_are_paid_at_a_jump() {
                     short(&sums[3])
                 );
                 for o in &sums {
-                    assert_eq!(o.broken, 0, "nobody is paid less than its gain as far as the cushion it asked");
+                    assert_eq!(o.broken, 0, "nobody is paid less than its gain as far as the counter margin it asked");
                     assert!(o.err < 1e-6);
                 }
                 // The reserve only adds to what a counterparty is paid; taken away, (iii) pays what (ii) pays or
                 // more (it still cures where a cure costs its owner nothing beyond the fee).
                 assert!(sums[2].cp_paid / sums[2].cp_due.max(1e-12) >= sums[1].cp_paid / sums[1].cp_due.max(1e-12) - 0.02);
-                // Within the cushion every way pays everything.
+                // Within the counter margin every way pays everything.
                 if jump <= t.mmr - t.g {
                     assert!(sums.iter().all(|o| o.cp_due - o.cp_paid < 1e-9));
                 }
@@ -719,8 +719,8 @@ fn what_counterparties_are_paid_at_a_jump() {
     }
 }
 
-/// A one-way move in every market: the reserve pays every account at once, and for the same coins in all the
-/// user is stepped at the same move as with separate margins, the loop's delays aside.
+/// A one-way move in every market: the reserve pays every position at once, and for the same coins in all the
+/// user is liquidated at the same move as with separate margins, the loop's delays aside.
 #[test]
 fn a_one_way_move_in_every_market() {
     for t in [RUNS, HUNDRED] {
@@ -736,7 +736,7 @@ fn a_one_way_move_in_every_market() {
                 let b = run(&paths, &dirs, &Cfg { way: Way::Tool, reserve: 0.03 * k as f64, ..base }, &mut Rng(5));
                 let c = run(&paths, &dirs, &Cfg { way: Way::Object, reserve: 0.03 * k as f64, ..base }, &mut Rng(5));
                 println!(
-                    "{}; {k} markets all against the user{}, {:.2} % of the worth held in all: first stepped after the first market moved (i) {:.2} %, (ii) {:.2} %, (iii) {:.2} % (cured {} times before, fees {:.2} % of an account's worth); steps in the hour {} / {} / {}",
+                    "{}; {k} markets all against the user{}, {:.2} % of the worth held in all: first liquidated after the first market moved (i) {:.2} %, (ii) {:.2} %, (iii) {:.2} % (cured {} times before, fees {:.2} % of a position's worth); steps in the hour {} / {} / {}",
                     t.name,
                     if uneven { ", the first twice as fast" } else { "" },
                     100.0 * total,
@@ -750,7 +750,7 @@ fn a_one_way_move_in_every_market() {
                     c.steps
                 );
                 // Evenly: one reserve buys nothing against a move that every market makes together, and loses
-                // no more than the loop's last addition. Unevenly it is stepped later than separate margins.
+                // no more than the loop's last addition. Unevenly it is liquidated later than separate margins.
                 if uneven {
                     assert!(moved(&b) > moved(&a));
                 } else {
@@ -765,40 +765,40 @@ fn a_one_way_move_in_every_market() {
 /// The race, in DAA: how soon a gain is coins the user can add elsewhere, against how soon a step lands.
 #[test]
 fn the_race_in_daa() {
-    // A tick of the feed 20 DAA; an acceptance 30 to 50 DAA (3 to 5 s); a lateness of 100.
+    // A tick of the feed 20 DAA; an acceptance 30 to 50 DAA (3 to 5 s); a max delay of 100.
     for (name, dispute) in [("a dispute period of 50 DAA (live run 34)", 50), ("a dispute period of 600 DAA (the tool's default)", 600)] {
         let (tick, acc_lo, acc_hi, late) = (20, 30, 50, 100);
         let step = (acc_lo, tick + acc_hi);
         let add = (acc_lo, tick + acc_hi);
-        // Stated, stood a dispute period, applied, and then added to the other account.
+        // Stated, stood a dispute period, applied, and then added to the other position.
         let gain = (acc_lo + dispute + acc_lo + acc_lo, tick + acc_hi + dispute + acc_hi + acc_hi);
         let again = 2 * (late + 2 * dispute);
-        println!("{name}: a step lands {} to {} DAA after the price crossed; an addition from the wallet {} to {}; a gain of another account is in the losing one {} to {} DAA after it was seen; the next take of that account {} DAA after the first", step.0, step.1, add.0, add.1, gain.0, gain.1, again);
-        assert!(gain.0 > step.1, "a gain not yet taken does not reach an account before a step lands on it");
+        println!("{name}: a step lands {} to {} DAA after the price crossed; an addition from the wallet {} to {}; a gain of another position is in the losing one {} to {} DAA after it was seen; the next take of that position {} DAA after the first", step.0, step.1, add.0, add.1, gain.0, gain.1, again);
+        assert!(gain.0 > step.1, "a gain not yet taken does not reach a position before a step lands on it");
         assert!(add.1 <= step.1);
     }
     // How far the price went, on the log, in the time a gain takes to arrive (30 s; 80 s), in basis points at
     // the 99th of a hundred and at the most: 23.6 and 60.6; about 40 and 110 (between the log's 60 s and 300 s).
-    // A step is 100 basis points from the floor of a take at the testnet's terms, and 50 at a hundred times.
+    // A step is 100 basis points from the floor of a withdrawal at the testnet's terms, and 50 at a hundred times.
     assert!(60.6 < 100.0 && 60.6 > 50.0);
 }
 
-/// A clearing party as a user of this form (the paper's section 9): what it is asked, against a shard's
+/// A clearing party as a user of this form (the paper's section 9): what it is asked, against a reserve's
 /// requirement as built (5.5 % on the net and 3.13 % on the gross at the upper level: 17.8f).
 #[test]
 fn a_clearing_party_as_a_user_of_this_form() {
     let (users, worth) = (40.0f64, 1000.0f64);
     for (name, long) in [("balanced", 20.0f64), ("70 % one way", 28.0)] {
         let (net, gross) = ((2.0 * long - users).abs() * worth, users * worth);
-        let shard = 0.055 * net + 0.0313 * gross;
-        // In accounts of two: the cushion the users asked (the maintenance), locked in every account; the
-        // floor of a take is the tolerance more; behind them a reserve for what the net loses before its gains
+        let reserve = 0.055 * net + 0.0313 * gross;
+        // In bilateral positions: the counter margin the users asked (the maintenance), locked in every position; the
+        // floor of a withdrawal is the tolerance more; behind them a reserve for what the net loses before its gains
         // are taken, here the same 5.5 % on the net.
-        let cushions = 0.05 * gross;
+        let counter_margins = 0.05 * gross;
         let floors = 0.055 * gross;
-        let reserve = 0.055 * net;
-        println!("40 users of 1,000 KAS, {name}: a shard as built is asked {shard:.0} KAS; a party of 40 accounts of two {cushions:.0} in cushions ({floors:.0} at a take's floor) and a reserve for its net of {reserve:.0}: {:.0} in all, {:.2} times the shard's", floors + reserve, (floors + reserve) / shard);
-        assert!(floors + reserve > shard);
+        let reserve_kas = 0.055 * net;
+        println!("40 users of 1,000 KAS, {name}: a reserve as built is asked {reserve:.0} KAS; a party of 40 bilateral positions {counter_margins:.0} in counter margins ({floors:.0} at a withdrawal's floor) and a reserve for its net of {reserve:.0}: {:.0} in all, {:.2} times the reserve's", floors + reserve_kas, (floors + reserve_kas) / reserve);
+        assert!(floors + reserve_kas > reserve);
     }
     assert!((0.0313f64 * 40_000.0 - 1252.0).abs() < 1e-6 && (0.055f64 * 16_000.0 + 1252.0 - 2132.0).abs() < 1e-6);
 }

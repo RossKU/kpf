@@ -8,15 +8,15 @@ definition (`markets/xag-kas.feed.txt`) says so.
   python tools/feed/xag_kas.py --out DIR --tick 100 --kpf PATH --node URL [--network testnet-10]
 
 With `--tick N` a reading is taken as the chain's clock passes each multiple of N (the DAA score of the node's
-tip, listened to on one connection: `kpf daa --follow 200`), and its line says the tick: two readers of one tick
+tip, listened to on one connection: `kpf node daa --follow 200`), and its line says the tick: two readers of one tick
 differ by when the tick reached them and by nothing else (docs 15.23). The node is asked its score and nothing
 more. (The score is not counted on by this machine's clock: it goes seven to twelve a second.)
 
 A reading is written only where it can be acted on: every venue that answered gave a number above zero, and two
 venues are no more than `--apart` per cent from each other (default 3). Else nothing is written, and the file of
-the price keeps its age: `kpf exec-accounts` reads no price older than its `--price-age`.
+the price keeps its age: `kpf executor run` reads no price older than its `--price-age`.
 
-Writes in DIR: `price.txt` (KAS a lot, what `kpf exec-accounts --price-file` reads), `oracle.jsonl` (a line a
+Writes in DIR: `price.txt` (KAS a lot, what `kpf executor run --price-file` reads), `oracle.jsonl` (a line a
 reading) and `oracle.json` (the readings as the chart page draws them: `[{"t": ms, "p": "KAS a lot"}]`).
 Nothing is sent but the two public questions; no key, no account.
 """
@@ -64,11 +64,11 @@ def reading(lot, apart=3.0, venues=None):
 
 
 class Score:
-    """The node's DAA score as `kpf daa --follow` says it, a line every 200 ms on one connection; the process is
+    """The node's DAA score as `kpf node daa --follow` says it, a line every 200 ms on one connection; the process is
     begun again where it ends."""
 
     def __init__(self, kpf, node, network):
-        self.cmd = [kpf, "daa", "--follow", "200", "--node", node, "--network", network]
+        self.cmd = [kpf, "node", "daa", "--follow", "200", "--node", node, "--network", network]
         self.at = None
         threading.Thread(target=self.run, daemon=True).start()
 

@@ -1,0 +1,243 @@
+# Glossary
+
+The words of KPF, one page: who acts, what each thing is called, and what the old words were. The decision and its
+evidence are `NAMING-AUDIT.md` (sections 2, 8 and 9); this page is what a newcomer and a reader of the records keep
+open.
+
+**The founder's summary:** "with the reserve or without, with a fee or without, are the only switches in code;
+active and passive are ways of running, not things in code; so the parties are three: participants, Executors, the
+committee."
+
+**What is not yet so in the code as it stands:** the two forms are still two families of scripts (a bilateral
+position of 183 bytes, a reserve-backed position of 171); a holding fee exists on reserve-backed positions alone;
+and a position with both sides cross is not designed.
+
+## The roles
+
+| Party | Japanese | What it does | What it stakes | What it earns |
+|---|---|---|---|---|
+| **participant** (in prose: "user"; in a position: side A or side B) | 利用者 | Places orders, holds positions, states its own changes, disputes or answers statements on its own positions | Its margin: isolated in each position, or cross in its reserve | Its gains, at most the other side's margin |
+| **Executor** (jobs: matcher, keeper, watcher, fronter; "carry" in prose) | 執行者 | Carries trades and watches statements: matches orders, applies statements that stood, voids late ones, refunds expired orders, applies ledger notes; disputes wrong statements and answers disputes; fronts a winner's maturing claim. **Holds no position** | Dispute bonds and fronting coins | Tips, keeper fees, half of a wrong statement's bond, the fronting discount |
+| **committee**; one staked signer is a **member** | 委員会；メンバー | Signs a price only where a statement is disputed; a quorum (67 % of the weight) makes a price | Member stake | The oracle fee, from the fee pool, by weight |
+| **judge** (a mechanism, not a party) | 審判 | Decides a charge that a member signed a false price, with judge stake on two sides | Judge stakers' stake | The losing side's stake |
+
+A participant that holds a **reserve** is cross on its side of each reserve-backed position. How it runs the reserve
+has a word, and the word is not a thing in code: a **cross trader** chooses its own legs and their time; a
+**clearing party** takes the other side of what comes, by its terms, for a spread and a holding fee. Nothing in the
+scripts tells them apart: every reserve's holder signs each entry itself today, and a reserve that takes entries by
+rule is research. Where either may be meant, the word is **the reserve's holder**. The **operator** runs an
+Executor; the **funder** is the key that pays and sends a transaction.
+
+## The words
+
+| Word | Japanese | For a newcomer |
+|---|---|---|
+| **position** | ポジション | One output between two sides: up to six legs and each side's margin, closed and liquidated as a whole |
+| **bilateral position** | 相対ポジション | Both sides isolated: two participants, each posting its own margin |
+| **reserve-backed position** | リザーブ相手のポジション | The user's side isolated, the other side cross: backed by that party's reserve and by nothing more, so the user is paid as far as that reserve holds |
+| **leg** | レッグ | A market's size, direction and entry price inside a position |
+| **side** (A or B) | サイド | One key, its margin and its cooldown |
+| **direction** | 方向 | Long or short: whether a leg gains when the price rises |
+| **isolated** / **cross** | 分離／クロス | A side's margin in the position / in its holder's reserve, behind all that holder's positions |
+| **reserve** | リザーブ | One output that holds a margin for many reserve-backed positions; it carries a ledger, a requirement and a payout limit |
+| **ledger** | 台帳 | The reserve's rows per market: net units, gross and basis |
+| **ledger note** | 台帳ノート | A small object a position writes under its reserve's id (a leg entered or left, a deposit, a debt); anyone applies it |
+| **IOU** | 未払い証 | A ledger note of what the reserve owes beyond what it held or its payout limit allowed |
+| **vault note** | 保管ノート | A note of tokens that left a position or were sold; its vault pays it |
+| **order** | 注文 | Coins and terms that wait to be matched into a bilateral position |
+| **offer** / **bid** | 売り提示／買い提示 | A side offered for a price / coins that wait to take a side at a price |
+| **book** | 板 | The orders, offers and bids of one market, best first |
+| **place**, **match**, **partial fill**, **cancel**, **refund**, **take**, **hit** | 発注、約定、一部約定、取消、返却、取る、ヒット | Put an order on the book; crossing orders become a position; part of an order matched; the owner removes it; anyone ends it after its expiry; buy an offer; sell a held side into a bid |
+| **min fill** | 最小約定量 | The least a match may take of an order, but for the last part |
+| **tip** | チップ | What the order's owner pays whoever matches or refunds it |
+| **open**, **open a leg**, **deposit**, **withdraw** | 開設、レッグを建てる、入金、引き出し | A position with no leg; a leg enters; coins in; coins out down to the withdrawal floor (stated) |
+| **mark** | 値洗い | The entry moves to a price and the gain becomes margin |
+| **close**, **close by both** | 決済、合意決済 | One side ends it alone at a stated price; both sides sign an end with no price |
+| **liquidate** (a **partial liquidation**: one leg) | 清算 | The other side ends a side below its maintenance margin |
+| **hand over** | 引き渡し | A side goes to a new key for a price; the side that stays is not asked |
+| **merge**, **net**, **novate**, **split** | 合体、相殺、付け替え、分割 | Two positions of the same two parties become one; legs of one market offset or combine; the one in the middle leaves; one position becomes two |
+| **statement** (by a **stater**) | 申告（申告者） | A change one side makes alone, with a bond, applied unless disputed within the dispute period |
+| **dispute**, **point**, **answer** | 異議、争点、回答 | A challenge with a bond as large as the stater's; the place disputed; the row itself, or a citation of the price |
+| **apply**, **lapse**, **dismiss**, **void** | 適用、失効、却下、無効 | A statement that stood is applied; a point nobody answered lapses; a late dispute is dismissed; a statement that landed outside its time is void |
+| **fallback close** | フォールバック決済 | The committee silent for a long while: the position settles at its last signed price |
+| **call**, **call close** | コール、コール決済 | A reserve below its lower level; each position under it closed at the call's prices |
+| **payout limit**, **requirement**, **gate** | 払い出し上限、必要額、関門 | The most a reserve pays at once and an hour; what it must hold; the check on every entry |
+| **dispute period**, **max delay**, **statement life** | 異議期間、最大遅延、申告の寿命 | The time to dispute (600 DAA at the least); how late a statement may land; the two together |
+| **price grid**, **grid time** | 価格グリッド | The times members sign at (multiples of 100 DAA) |
+| **position cooldown**, **side cooldown** | ポジションの待機時刻、サイドの待機時刻 | Before it, nothing at will happens to the position / the side states nothing and is not handed over |
+| **expiry** | 期限／満期 | When an order may be refunded / an option's last day |
+| **epoch** | エポック | The committee's period |
+| **margin**, **maintenance margin** | 証拠金、維持証拠金 | Coins that back a side; below the maintenance margin a side may be liquidated |
+| **counter margin**, **margin cap** | 相手に求める証拠金、拘束上限 | What a side must keep at the other side's request (basis points of notional; 0 means maintenance); the most a side accepts |
+| **withdrawal floor** | 引き出し下限 | What must stay after a withdrawal |
+| **pot** | 証拠金合計 | Both margins of a position together: the most a winner can be paid |
+| **notional** | 想定元本 | Size times price |
+| **bond**, **stake** | 保証金、ステーク | A statement's or dispute's deposit (never a reserve); a member's or judge staker's deposit |
+| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather; a reserve-backed leg's daily fee; the sender's share for upkeep; the liquidator's |
+| **carrier** | キャリア | KAS held in an object, returned when it is spent (KOB's word) |
+| **auto top-up** | 自動追加証拠金 | The user's own coins, which its tool adds to a position's margin before liquidation |
+| **signed price**, **epoch table**, **price note**, **citation** | 署名価格、エポック表、価格ノート、引用 | A member's signature on one price at one time; the members and stakes of one epoch; a signed price written on chain once; proof a block accepted it |
+| **feed**, **feed reading**, **tolerance** | フィード、フィードの読み、許容幅 | The outside price source; its price at one grid time; how far a stated price may sit from the committee's |
+| **charge**, **verdict**, **unbonding stake** | 告発、裁定、解除中のステーク | The accusation that a member signed a false price; the judge's decision; a member's stake on its way out |
+| **library**, **script copy**, **registry**, **anchor**, **object**, **terms** | ライブラリ、スクリプトのコピー、登録簿、アンカー、オブジェクト、条件 | Every script copy under one covenant id; one output of a script; the genesis of anchors orders and positions enter through; one of its entry points; any state output; what two orders must share |
+| **cover** | 保証 | A reserve's insurance product: research only, not built |
+| **`bilateral`** | | The cargo feature of the bilateral form |
+
+## The commands
+
+`kpf <object> <verb> [--flags]`; `buy`, `sell`, `book`, `show`, `shell` and `help` stand alone; the earlier
+families answer under `kpf legacy <their command>` (`kpf legacy help`). The objects: `position`, `leg`,
+`statement`, `order`, `offer`, `bid`, `reserve`, `executor`, `market`, `library`, `registry`, `fees`,
+`committee`, `member`, `price`, `charge`, `key`, `node`. `kpf help` is held to the dispatcher by
+`crates/kpf-cli/tests/help_cli.rs`.
+
+## Chosen while renaming
+
+Where the vocabulary did not decide, the choice was made by the audit's order (KOB's word; the approval of
+22 November; a CEX user's plain word; a coined word last):
+
+- **An eighteenth object, `market`** (`market create`, `check`, `risk`, `candles`): the market file is neither a
+  committee's nor a reserve's, and "market" is KOB's and every exchange's word. `fees` is plural as in section 4.
+- **The earlier families under `kpf legacy`**, keeping their own names (`kpf legacy c-trim`): they are frozen, their
+  tests are not run, and their words are of their day. The help's flags were corrected to what the parser takes
+  (`--window-daa`, `--quiet-daa`, `--account` of `x-*`, `--min-counter-margin`), and `c-account` is dispatched as
+  `c-position`, the name its help already gave.
+- **One verb for both forms reads the form from the file** (a bilateral object's file holds its state under the key
+  `two`). Where the two forms' commands took different flags, one was chosen: `position hand-over --price` (was
+  `--paid`), `leg net --legs I,J` (was `--leg N --with N`), `position merge --position F --with F` (was `--account`
+  twice). `position merge --net` is the former `acct-gather` (merges, each followed by netting); without it, the
+  former `acct-join`. `bid hit` with `--offer` is the former `hit`, without it `bid-fill`. `member forfeit --exit` is
+  the former `exit-forfeit`. `key sign` signs every form's partial transaction (it was `cosign` and `two-cosign`).
+- **Job names of `executor run --jobs`**: `apply, void, lapse, dismiss, notes, expire` (a keeper's; `--jobs keep`; over bilateral positions `keep` is `apply` alone, and `void`, `lapse` and `dismiss` are refused),
+  `dispute, answer` (a watcher's; `--jobs watch`), `liquidate`, `match`, and `take` (KOB's sense: taking an offer).
+  `take` and `offer sweep` are the reserve's holder's own tool with its own key, not an Executor's act; moving them
+  out of the loop changes behaviour and is left for a later change.
+- **Verbs coined where the audit gave none:** `reserve apply-note`, `reserve row`, `reserve expiry`,
+  `statement end-by-note` (a withdrawal ended by a ledger note that landed before it), `position pay-owed`,
+  `leg expire`, `leg token-in` / `token-out` / `token-sold` / `vault-pay`, `price write` / `cite` / `reclaim` /
+  `write-expiry` (price notes), `charge create` / `stake`, `member top-up`, `committee retire-table`,
+  `registry read`, `offer sweep` (KOB's `kob order sweep`), `key coins`, `key send`, `node call`.
+- **Flags beyond section 4:** `--reserve` (was `--shard`), `--statement` (`--stated`), `--feed-log` (`--tick-log`),
+  `--price-note` / `--ledger-note` (`--note`, by what the note is), `--vault-note` (`--ticket`), `--expiry` (`--day`
+  of an option, `--end` of an order), `--offer-coins` (`--note-coins`), `--withdraw-surplus` / `--withdraw-script`,
+  `--merge-script`, `--match-min`, `--jobs` (`--do`), and on `market create` `--max-delay`, `--tolerance-bps`,
+  `--liquidation-fee-bps`, `--fallback-daa`; on `committee create` `--unbonding-daa`.
+- **Kept until the next library (batch 2):** the files' kinds and keys (`covered account`, `shard`, `account of two`,
+  the key `two`, `ticket of a token leg`), because they name the files of objects already on chain and the tool
+  reads its folders back by them; the scripts' file names, contract names and entries; and the names of a few Rust
+  builders that mirror a script's name (`step_end`, `step_row`, `meet_as`).
+- **Rust:** `Account` is `Position` (the frozen thin family's `Position` became `ThinPosition`), `Two*` is
+  `Bilateral*` (`TwoTemplate` is `BilateralTerms`), `Shard*` is `Reserve*`, `Books` is `Ledger`, `Stated` is
+  `Statement`, `claimer` is `stater_key`; modules `bilateral`, `bilateral_build`, `bilateral_artifacts`, `backed`
+  (was `covered`), `ledger` (`books`), `posobj` (`aobj`), `backed_row` (`crow`); in the command line
+  `bilateral_cmds` (`twocmds`) and `reserve_cmds` (`acmds`). The fields of the order and position states keep their
+  names (`way`, `limit`, `ask`, `keep`, `least`, `end`, `a_time`): they are the scripts' fields, and change with them.
+- **Documents' file names are kept** (`DESIGN-JUDGE-FROM-SEATS.md`, `RESEARCH-PASSIVE-SHARD.md`,
+  `DESIGN-SHARD-SERVICES.md`): records cite them by name.
+- **The three earlier families' documents** (`DESIGN.md`, `DESIGN-ORACLE*.md`, `DESIGN-TWO-STEP.md`,
+  `DESIGN-STAKE-BUNDLE.md`, `THREAT_MODEL.md`, `TESTNET.md`), "kept as they were written" (`README.md`), are
+  treated as records: a pointer, no rewrite.
+- **Purse** had two senses: in `DESIGN-COMMITTEE.md` and in the code the old fee pool, elsewhere the user's top-up
+  coins (auto top-up).
+- **Words the vocabulary had none for:** the feed's tick as a time is a **grid time**; "claim of no price" is a
+  **statement of no price** (its end is the fallback close); the note an offer carries stays "the offer's note";
+  putting a position under a reserve has no verb of its own (the documents say "backed by").
+- **Kept under `contracts/`** (nothing there changes in this batch): `contracts/README.md` and
+  `contracts/COMMENTS.md` keep their words until the next library, and the pinned bilateral manifest keeps
+  `--features two` in its line "regenerate" (its generator writes it so, byte for byte).
+- **The feed tool** (`tools/feed/xag_kas.py`) calls `kpf node daa` where it called `kpf daa`: the command was renamed
+  and no old name is kept, so its call changed with it.
+
+## Old words, new words
+
+For whoever reads a record. A word in more than one sense is given by its sense.
+
+| Old | New |
+|---|---|
+| account, `Account`, `acct-*`, account of two, two-party account, pair (`DESIGN-WHOLE.md` 4.1), box | position (`Position`); bilateral position |
+| covered account, account under a shard, cleared position | reserve-backed position |
+| `two` (the feature, `two-*`, `Two*`), of two | `bilateral` (`Bilateral*`) |
+| shard, `Shard*`, `shard-*`, the shard's owner | reserve (`Reserve*`), the reserve's holder |
+| books (of a shard), `Books` | ledger (`Ledger`) |
+| note (of a shard), `shard-note`; note of the rest; day note; ticket (vault) | ledger note; IOU; price note; vault note |
+| in the box / behind | isolated / cross |
+| board | book |
+| step, stepped, stepper, liq (a liquidation) | liquidate, liquidated, liquidator; a partial liquidation |
+| call step | call close |
+| take, draw, trim (coins out) | withdraw, withdrawal |
+| leave, leaving, close alone, declare | close |
+| `two-close`, coop-close, mutual close | close by both (`--both`) |
+| pass, transfer, assign (a side) | hand over |
+| gather, join | merge |
+| merge (two legs), set off, fold | net |
+| meet, open (orders) | match |
+| off | cancel |
+| end (an order) | refund; its time: expiry |
+| least, least fill | min fill |
+| ask, cushion, min-counter-margin | counter margin |
+| keep (`--keep-bps`) | margin cap |
+| floor | withdrawal floor |
+| worth | notional |
+| stated change, change, claim, declaration, proposal | statement |
+| claimer | stater |
+| settle (a statement), finalize | apply |
+| late (a statement) | void |
+| prove, refute | answer |
+| quiet, exit (no price) | fallback close |
+| window, `dispute_daa` | dispute period |
+| lateness, `late_daa` | max delay |
+| the time at will; a side's time | position cooldown; side cooldown |
+| tick (a feed's), `--tick-log` | feed reading, `--feed-log` |
+| tick (old), attestation | signed price |
+| roster, seat | committee, member |
+| ticket (old) | epoch table |
+| dues; dues pool, purse (old) | oracle fee; fee pool |
+| purse (a user's coins) | auto top-up |
+| allowance | payout limit |
+| exit (`KpfExit`, `exit-withdraw`) | unbonding stake (`member withdraw`) |
+| step fee, stepper's fee | liquidation fee |
+| script value, `--value`, `--script-value` | carrier, `--carrier` |
+| template (an order's), `tpl` | terms |
+| g, band | tolerance |
+| 口座, 席, 控え, シャード, 壺, 参加者 | ポジション, メンバー／サイド, リザーブ, リザーブ, 証拠金合計, 利用者 |
+
+The commands, old to new: `acct-open` → `position open`; `acct-add`, `two-add` → `position deposit`; `acct-take`,
+`two-take` → `position withdraw`; `acct-end`, `two-leave` → `position close`; `two-close` → `position close --both`;
+`acct-liq`, `two-liq` → `position liquidate`; `acct-mark`, `acct-split` → `position mark`, `position split`;
+`acct-pass`, `two-pass` → `position hand-over`; `acct-join`, `two-gather` → `position merge`; `acct-gather` →
+`position merge --net`; `acct-owed-pay` → `position pay-owed`; `acct-enter`, `acct-enter-off`, `acct-leave`,
+`acct-day-end` → `leg open`, `leg cancel`, `leg close`, `leg expire`; `acct-merge`, `two-net` → `leg net`;
+`acct-spot-add`, `acct-token-out`, `acct-token-sold`, `vault-pay` → `leg token-in`, `leg token-out`,
+`leg token-sold`, `leg vault-pay`; `stated-*`, `two-*` of statements (settle, dispute, answer, lapse, late, dismiss)
+→ `statement apply`, `dispute`, `answer`, `lapse`, `void`, `dismiss`; `draw-note` → `statement end-by-note`;
+`two-order`, `two-match`, `two-off`, `two-end` → `order place`, `match`, `cancel`, `refund`; `acct-offer`,
+`offer-take`, `offer-off`, `exec-offers` → `offer place`, `take`, `cancel`, `sweep`; `bid-open`, `bid-fill` and
+`hit`, `meet`, `bid-off` → `bid place`, `bid hit`, `bid match`, `bid cancel`; `acct-show` → `show`;
+`shard-open`, `shard-fund`, `shard-draw`, `shard-note`, `shard-call`, `acct-call-step`, `shard-call-end`,
+`shard-row`, `shard-day` → `reserve open`, `deposit`, `withdraw`, `apply-note`, `call`, `call-close`, `call-end`,
+`row`, `expiry`; `exec-accounts`, `two-watch` → `executor run`; `c-market`, `c-check`, `board-risk`, `candles` →
+`market create`, `check`, `risk`, `candles`; `lib-create` (and `two-lib`: `--form bilateral`), `lib-copy`,
+`lib-check`, `lib-status` → `library create`, `copy`, `check`, `status`; `registry-create`, `registry-sync`,
+`acct-read` → `registry create`, `sync`, `read`; `fee-sweep`, `fee-pay` → `fees sweep`, `pay`;
+`committee-create`, `-check`, `-show`, `-roll`, `epoch-table-retire` → `committee create`, `check`, `show`, `roll`,
+`retire-table`; `committee-join`, `committee-topup`, `committee-leave`, `exit-withdraw`, `member-run`,
+`member-forfeit`, `exit-forfeit` → `member join`, `top-up`, `leave`, `withdraw`, `run`, `forfeit`;
+`price-sign`, `price-check`, `note-write`, `note-cite`, `note-reclaim`, `day-note` → `price sign`, `check`, `write`,
+`cite`, `reclaim`, `write-expiry`; `charge`, `judge-stake`, `charge-*`, `hold-witness` → `charge create`, `stake`,
+`contest`, `answer`, `decide`, `settle`, `hold-witness`; `keygen`, `address`, `cosign`, `two-cosign`, `coins`,
+`send` → `key create`, `address`, `sign`, `sign`, `coins`, `send`; `utxos`, `status`, `daa`, `verify`, `submit`,
+`node-call`, `probe-*` → `node utxos`, `status`, `daa`, `verify`, `submit`, `call`, `probe-*`. Every other old
+command is `kpf legacy <it>`.
+
+The flags, old to new: `--account` → `--position`; `--shard` → `--reserve`; `--stated` → `--statement`; `--way`,
+`--dir long|short` → `--direction`; `--limit` (of an order) → `--price`; `--least` → `--min-fill`; `--end` →
+`--expiry`; `--past-end` → `--past-expiry`; `--ask-bps` → `--counter-margin-bps`; `--keep-bps` →
+`--margin-cap-bps`; `--keep KAS` → `--leave KAS`; `--dispute-daa` → `--dispute-period`; `--late-daa` →
+`--max-delay`; `--tick-log` → `--feed-log`; `--value`, `--script-value` (a copy's) → `--carrier`; `--do` →
+`--jobs`; `--note` → `--price-note` or `--ledger-note`; `--ticket` → `--vault-note`; `--day` → `--expiry`;
+`--paid` → `--price`; `--note-coins` → `--offer-coins`; `--take-surplus`, `--take-script` → `--withdraw-surplus`,
+`--withdraw-script`; `--gather-script` → `--merge-script`; `--meet-min` → `--match-min`; `--g-bps` →
+`--tolerance-bps`; `--liq-fee-bps` → `--liquidation-fee-bps`; `--quiet-daa` → `--fallback-daa`; `--exit-daa` (of a
+committee) → `--unbonding-daa`. The cargo feature `two` → `bilateral`. The full map of Rust names (590 entries)
+and the scripts of the rename (`map.json`, `cmdmap.py`, `prose.py` and the passes) were kept outside the repository
+with the change.

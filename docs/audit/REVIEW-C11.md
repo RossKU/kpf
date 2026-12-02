@@ -1,5 +1,7 @@
 # KPF review C11 (signing on two machines; the close of review C10 in the engine)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `crates/kpf-protocol/src/oracle_build.rs` (`KEY_INPUT_UNITS`, `OPartial`, `OBuilt::sign_partial`,

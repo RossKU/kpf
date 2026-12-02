@@ -1,4 +1,6 @@
-# Research: a cover bought of a shard, for an account of two (on paper and in a model; 2 December 2026)
+# Research: a cover bought of a reserve, for a bilateral position (on paper and in a model; 2 December 2026)
+
+> The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 Status: research. A model, `crates/kpf-protocol/tests/research_cover2.rs` (fifteen tests, standard library only;
 compiled and run alone with `rustc --test -O`: all pass), and a replay of the feed's log (`run/feedlog/oracle.jsonl`:
@@ -9,9 +11,9 @@ otherwise; this paper is what that decision would rest on.
 ## 1. The question
 
 The founder's words (`DESIGN-BILATERAL.md`, head): "What a winner is not paid: a guarantee bought of a shard
-looked clean. For 100 %, so many percent." In an account of two what a side is due is held within the pot,
+looked clean. For 100 %, so many percent." In a bilateral position what a side is due is held within the pot,
 `due = clamp(margin + gain, 0, pot)` (4): a price that passes the loser's margin between two visits leaves the
-winner short. A cover is a shard's promise to pay that rest. Asked: can it be sound and worth having, in what
+winner short. A cover is a reserve's promise to pay that rest. Asked: can it be sound and worth having, in what
 form; or is it not worth it.
 
 ## 2. What the reviews found
@@ -44,14 +46,14 @@ form; or is it not worth it.
 
 ### 3.1 B13, the economics
 
-**What keeps a shard able to pay.** A cover pays at most its cap, and once. A jump moves every market quoted in
+**What keeps a reserve able to pay.** A cover pays at most its cap, and once. A jump moves every market quoted in
 KAS the same way at once (`ARCHITECTURE-CLEARING.md` 15.23, last table), and a season may have one each way
 (B3). So no sum below the caps alive is safe, and holding the caps is: the requirement is **every cap of a cover
-alive, in coins**. In the model (`what_the_shard_must_hold`: three markets, per market twenty covers of longs,
-twenty of shorts and twenty of accounts, 100 KAS each capped at 4 KAS; terms for a hundred times; 2,000 seasons
+alive, in coins**. In the model (`what_the_reserve_must_hold`: three markets, per market twenty covers of longs,
+twenty of shorts and twenty of positions, 100 KAS each capped at 4 KAS; terms for a hundred times; 2,000 seasons
 of 30 days; a cover spent at its first payment):
 
-| the shard holds (of 720 KAS of caps) | L1: seasons a winner unpaid | L2 | L3 | owed a season, L1 / L2 / L3 |
+| the reserve holds (of 720 KAS of caps) | L1: seasons a winner unpaid | L2 | L3 | owed a season, L1 / L2 / L3 |
 |---|---|---|---|---|
 | every cap, 720 | 0 | 0 | 0 | 76 / 135 / 102 KAS |
 | the larger way (4(c)'s first writing), 480 | 3 | 26 | 6 | |
@@ -60,43 +62,43 @@ of 30 days; a cover spent at its first payment):
 (L1, L2, L3: section 3.5. The winners were short 183, 278 and 242 KAS a season before any cover: the band and
 the cap are theirs.)
 
-**One saving, by construction.** An account ends once. One cover **of the account**, paying whichever side wins,
-is paid at most once (`b12_once_and_one_account`: 2,000 accounts, twenty end prices each) and is counted once.
+**One saving, by construction.** A position ends once. One cover **of the position**, paying whichever side wins,
+is paid at most once (`b12_once_and_one_position`: 2,000 positions, twenty end prices each) and is counted once.
 That is the only place a cover holds less than the protection it gives; it is not pooling, which a jump that
 comes in every market at once does not allow.
 
-**The coins.** An account of two has one maintenance rate, its template's (`DESIGN-BILATERAL-STEP1.md` 1.4); an
-ask is a cushion a take's floor reads (1.1), and a side is stepped at the maintenance less the tolerance whatever
+**The coins.** A bilateral position has one maintenance rate, its template's (`DESIGN-BILATERAL-STEP1.md` 1.4); an
+ask is a counter margin a withdrawal's floor reads (1.1), and a side is liquidated at the maintenance less the tolerance whatever
 it asked (3.2). So "asking the other side for c more" protects nothing after a walk to its stop; protection that
 holds at the stop is a shallower stop, both sides at once. Both sides protected, at a hundred times
 (`b13_the_coins_and_the_condition`; coins of the worth; the premium of one side a week, fair, under L1):
 
-| paid to a jump of | cap | a shallower stop | two side covers | one account cover | premium | carry of the cap at 10 % a year, a week |
+| paid to a jump of | cap | a shallower stop | two side covers | one position cover | premium | carry of the cap at 10 % a year, a week |
 |---|---|---|---|---|---|---|
 | 2 % | 1 % | 4.0 % (50 times) | 4.0 % | 3.0 % (100 times kept) | 0.117 % | 0.002 % |
 | 5 % | 4 % | 10.0 % (20 times) | 10.0 % | 6.0 % | 0.158 % | 0.008 % |
 | 10 % | 9 % | 20.0 % (10 times) | 20.0 % | 11.0 % | 0.164 % | 0.017 % |
 
 At 18 times a jump of 5 % is already held by the stop and the band; to 10 % (cap 4.5 %) a shallower stop asks
-20 % and an account cover 15.5 %, at a premium of 0.005 % a week against a carry of 0.009 %.
+20 % and a position cover 15.5 %, at a premium of 0.005 % a week against a carry of 0.009 %.
 
-**Who pays what.** Under a cover the pair pays the premium and is paid what the shard pays: their net cost is
+**Who pays what.** Under a cover the two sides pay the premium and are paid what the reserve pays: their net cost is
 what the seller keeps, its carry of the reserve and its load. Under a shallower stop the loser's extra margin
 pays the winner, a transfer between the two: their cost is the carry of the extra margins and the leverage they
 give up. The premium's actuarial part cancels out; carry is against carry. **Time** counts: a cap is held until
-it lapses or pays. A line at a hundred times is stepped 43 times a day on the log (one re-struck at each step:
-the replay), so an account lives about half an hour; a cover that lapses with its account and is held a season
-of 30 days carries 360 times what the account would. A cover must be freed at its account's end (3.3, R5).
+it lapses or pays. A line at a hundred times is liquidated 43 times a day on the log (one re-struck at each liquidation:
+the replay), so a position lives about half an hour; a cover that lapses with its position and is held a season
+of 30 days carries 360 times what the position would. A cover must be freed at its position's end (3.3, R5).
 **Who bears the rest**: beyond the cap and the band, the winner, as the bound said (4(b)). With every cap held,
 a lie or a jump that pays other covers takes nothing of this one's cap: it can only make it wait (the bucket).
 
-**B13 in one line.** Holding every cap alive is the only requirement that keeps a shard able to pay; so held, a
+**B13 in one line.** Holding every cap alive is the only requirement that keeps a reserve able to pay; so held, a
 cover locks, per side protected, what the other side holding the same at its stop would, and one cover of the
-account half of what a shallower stop of both asks; it is cheaper for the two together only where
+position half of what a shallower stop of both asks; it is cheaper for the two together only where
 `r_s * R * T_R + k < r_u * E * T_a` (R the reserve held for `T_R`, E the margin the same protection asks of them
-for `T_a`, k the seller's load), so at equal costs of capital **never per side protected**, and for an account
+for `T_a`, k the seller's load), so at equal costs of capital **never per side protected**, and for a position
 cover by one cap's carry at most: at a hundred times about 5 % of its premium (0.008 % against 0.158 % of the
-worth a week, cap 4 %, L1). (Where one side alone wants it, the account's one maintenance rate makes a shallower
+worth a week, cap 4 %, L1). (Where one side alone wants it, the position's one maintenance rate makes a shallower
 stop protect both at 2c, so a side cover is half of that too, for a protection the other side did not ask.)
 
 ### 3.2 B1 and B2: a rule that pays of the price's move
@@ -104,99 +106,99 @@ stop protect both at 2c, so a side cover is half of that too, for a protection t
 **The rule** (9.5's corrections, made exact):
 
 - **R1, names.** The seller writes in each cover: its committee and market; the least maintenance rate, the most
-  tolerance, lateness and dispute period of the accounts it may be taken onto; the most units; its kind (a side's
-  way, or the account); a cap in KAS; a deductible; its season's end.
-- **R2, taken** by a statement on the account at a price `P0` within the tolerance of the committee's, at which
-  both sides stand at their maintenance; the account's one place for a cover must be empty. It writes in the
-  cover the account's keys and fixed part, `P0`, the units and what each side held at `P0`. Live from its
-  settlement (a lateness and a dispute period).
+  tolerance, max delay and dispute period of the positions it may be taken onto; the most units; its kind (a side's
+  way, or the position); a cap in KAS; a deductible; its season's end.
+- **R2, taken** by a statement on the position at a price `P0` within the tolerance of the committee's, at which
+  both sides stand at their maintenance; the position's one place for a cover must be empty. It writes in the
+  cover the position's keys and fixed part, `P0`, the units and what each side held at `P0`. Live from its
+  application (a max delay and a dispute period).
 - **R3, paid** at an end stated at a price where the loser is below nothing: the smaller of what the winner is
   short and the units times the move from `P0` its way less what the loser held at `P0`; less the band (two
   tolerances of the worth at `P0`) and the deductible; up to the cap; to a key the cover wrote; then spent.
   So it pays at most `min(cap, n_max (|P - P0| - (mmr_least + 2 tol + d) P0))`: **of its seller's fields and two
-  committee prices, and of nothing the two choose** but the moment, which the step and R4 bound.
-- **R4.** Anyone steps a loser below its maintenance (13, step 2: a step stated over a statement of the side
-  stepped, 12.1); the seller may state the end of an account whose loser stands below nothing.
+  committee prices, and of nothing the two choose** but the moment, which the liquidation and R4 bound.
+- **R4.** Anyone liquidates a loser below its maintenance (13, step 2: a liquidation stated over a statement of the side
+  liquidated, 12.1); the seller may state the end of a position whose loser stands below nothing.
 - **R5.** A cover follows a hand-over that carries it (its keys written again), is freed by an end that carries
   it, and lapses at its season's end otherwise.
 
 | Case | What refuses it | In the model |
 |---|---|---|
-| B1, their entry | an entry far off leaves a side below its maintenance at `P0`: not taken; where margins absorb it, the cover counts from `P0` | `b1_the_entry`: two accounts of the same holdings at `P0`, entries 8 and 10, paid alike at 200 prices |
+| B1, their entry | an entry far off leaves a side below its maintenance at `P0`: not taken; where margins absorb it, the cover counts from `P0` | `b1_the_entry`: two positions of the same holdings at `P0`, entries 8 and 10, paid alike at 200 prices |
 | B1, their margins | below maintenance at `P0`: not taken; above, or a loser's margin taken down after: no more than the bound | `b1_the_margins`: 8,733 refused, 11,267 taken, 10,104 paid, none above |
-| B1, committee and terms | R1: another committee, market, a lower maintenance, a wider tolerance, a longer lateness or dispute period, more units | `b1_the_committee_and_terms`: each of seven refused |
+| B1, committee and terms | R1: another committee, market, a lower maintenance, a wider tolerance, a longer max delay or dispute period, more units | `b1_the_committee_and_terms`: each of seven refused |
 | B1, the moment | from `P0`, so a move before it pays nothing; `P0` off the committee's refused; nothing before it is live | `b1_the_moment` |
-| B2, a loser nobody steps | **not the rule**: a step, anyone's for the fee (R4), or the seller's end | `b2_...`: a day's walk at a hundred times, 300 paths: stepped, 0 paid; ended at the first visit below nothing, 0; left alone, 9.3 KAS a path of 1,000 of worth, on 179 paths |
-| S2, a forged account | the payee must be a key the cover wrote; it is paid once and within the bound | `s2_a_forged_account`: 8,858 refused by keys; 5,616 paid within the bound, once |
+| B2, a loser nobody liquidates | **not the rule**: a liquidation, anyone's for the fee (R4), or the seller's end | `b2_...`: a day's walk at a hundred times, 300 paths: liquidated, 0 paid; ended at the first visit below nothing, 0; left alone, 9.3 KAS a path of 1,000 of worth, on 179 paths |
+| S2, a forged position | the payee must be a key the cover wrote; it is paid once and within the bound | `s2_a_forged_position`: 8,858 refused by keys; 5,616 paid within the bound, once |
 
 **Attacks on the rule.**
 - *A false price nobody disputes*: at a taking (a stale `P0`) a cover pays at once; at an end, up to its cap.
   The seller watches the takings and ends of its covers, as any statement asks a watcher (10.3, first row).
 - *A lying or silent quorum*: a cover pays up to its cap at a lie; the bucket of 15.29 (3 % at once, 0.15 % an
   epoch) let a lie take 26 % of the caps in thirteen hours and all of them in 54 (`a_lying_quorum_and_the_bucket`).
-  A silence holds an honest payment off as long as it is kept (D8), and holds the seller's steps off, so a walk
+  A silence holds an honest payment off as long as it is kept (D8), and holds the seller's liquidations off, so a walk
   is paid (the B2 row). Not closed: decision 4 of 13 says it as it is.
-- *Two accounts of the same two users, one each way*: at a jump either way both covers pay (at 9,022 of 10,000
+- *Two positions of the same two users, one each way*: at a jump either way both covers pay (at 9,022 of 10,000
   end prices), each within its bound, the two together exactly their bounds. Two keys of one user are not seen
   (`DESIGN-BILATERAL-STEP1.md` 8, hazard 5), so **a seller prices every cover as the capped option its bound is**,
   with a loser at the least maintenance named; a flat pair then buys two options at their price.
-- *An account handed on*: carried, the newcomer is paid; not carried, nobody (the leaver is no side).
+- *A position handed on*: carried, the newcomer is paid; not carried, nobody (the leaver is no side).
 - *The seller refusing to act*: a payment needs no signature of its; its only act is a dispute, which costs its
-  bond when wrong (14.1). A shard kept busy by its owner (F103, 15.9) is held off by a time written at each of
-  the owner's acts, as a draw writes one (14.5). A seller that does not step pays the walk.
+  bond when wrong (14.1). A reserve kept busy by its owner (F103, 15.9) is held off by a time written at each of
+  the owner's acts, as a withdrawal writes one (14.5). A seller that does not liquidate pays the walk.
 - *The band*: at stated prices at the tolerance's edge a cover pays no more than the winner is short at the
   committee's price (`the_band_is_what_statements_may_be_off`, 20,000 cases).
 
 ### 3.3 The form on chain
 
-**Objects.** *A shard of covers*: its owner's key; two sums of the caps of covers alive (this season, the next);
+**Objects.** *A reserve of covers*: its owner's key; two sums of the caps of covers alive (this season, the next);
 what it owes by claims; a bucket (level and time: 15.29); a time before which its owner acts on it again (14.5).
-No rows and no legs, so no price is ever read. *A cover*: an output under the shard of covers' own id, written
-only by its owner (no statement spends that shard, so S2 forges none); its serial is the hash of the writing's
+No rows and no legs, so no price is ever read. *A cover*: an output under the reserve of covers' own id, written
+only by its owner (no statement spends that reserve, so S2 forges none); its serial is the hash of the writing's
 input outpoint and its place (scripts read an input's outpoint: `KpfTAddSpot` line 159; 15.22 (c)); the fields
-of R1, a holder key, and after R2 the fields it writes. *An account of two with a cover's place*: a length of its
+of R1, a holder key, and after R2 the fields it writes. *A bilateral position with a cover's place*: a length of its
 own, as B17 asks (the layout of 183 has no free place: `DESIGN-BILATERAL-STEP1.md` 1.1).
 
 | Transaction | Inputs | Outputs | Signs |
 |---|---|---|---|
-| write | the shard | the shard (a season's sum plus the caps; it holds every sum and claim); the covers | the owner |
+| write | the reserve | the reserve (a season's sum plus the caps; it holds every sum and claim); the covers | the owner |
 | sell | a free cover | the cover with a new holder; the premium to the seller | the holder (an offer, as `KpfTOffer`) |
-| take (R2) | the account under a statement of the taking, settled; the free cover | the account with the serial; the cover with keys, `P0`, units, holdings | the holder; nobody else (the statement was disputable) |
-| hand-over, end (R5) | the account; the cover beside | the account; the cover with new keys, or free to its holder | as the hand-over or the end |
-| pay (R3) | the account under a statement of its end, settled; the cover; the shard | the pot to the sides; the payment to the winner (what the bucket lets out; the rest a claim); the shard | nobody |
-| write back | a free cover the owner holds; the shard | the shard, a sum less the cap | the owner |
-| season | the shard, after the season's end and a statement's life (14.1) | the shard, that sum dropped | anyone |
+| take (R2) | the position under a statement of the taking, applied; the free cover | the position with the serial; the cover with keys, `P0`, units, holdings | the holder; nobody else (the statement was disputable) |
+| hand-over, end (R5) | the position; the cover beside | the position; the cover with new keys, or free to its holder | as the hand-over or the end |
+| pay (R3) | the position under a statement of its end, applied; the cover; the reserve | the pot to the sides; the payment to the winner (what the bucket lets out; the rest a claim); the reserve | nobody |
+| write back | a free cover the owner holds; the reserve | the reserve, a sum less the cap | the owner |
+| season | the reserve, after the season's end and a statement's life (14.1) | the reserve, that sum dropped | anyone |
 
-**Not paid twice nor on two accounts (B12)**: one output a cover, attached only when free; one place an account;
+**Not paid twice nor on two positions (B12)**: one output a cover, attached only when free; one place a position;
 spent at its payment; paid only to the keys it wrote, so a forged copy pays one of the same two, once.
 **The requirement**: coins at least the caps of covers written and not paid, written back or lapsed, and the
-claims; held at every write and draw (`the_requirement_holds_whatever_the_owner_does`: 200 shards, 400 random
+claims; held at every write and withdraw (`the_requirement_holds_whatever_the_owner_does`: 200 reserves, 400 random
 acts each); a taking changes nothing of it; a payment lowers both sides of it. **The bucket** bounds the flow of
 a lie (3.2) and makes honest winners wait at a true jump, since every cover of a way pays at once: with 15.29's
 numbers a jump paying half the caps pays the last winner after 314 epochs, 26 hours.
 
 ### 3.4 Paying whoever steps, or the winner at the end
 
-What is missing past nothing is the same X either way. Paying **whoever steps** (10.2) asks more: the fee (the
+What is missing past nothing is the same X either way. Paying **whoever liquidates** (10.2) asks more: the fee (the
 loser past nothing has none: 0.25 % of the worth at terms for a hundred times, 15.23), the band (D6, D7), the rate
-of the worth free at the jump (1 %), when steppers' capital is shortest; and the stepper carries the side its
-dispute period. What that wait costs (the replay; a side at 1 % stepped once it lost 0.5 %, the step's price the
-window's last; of the worth):
+of the worth free at the jump (1 %), when liquidators' capital is shortest; and the liquidator carries the side its
+dispute period. What that wait costs (the replay; a side at 1 % liquidated once it lost 0.5 %, the liquidation's price the
+dispute period's last; of the worth):
 
-| the wait | a step that leaves the winner short | short a step, at the mean | most | a line's 43 steps a day |
+| the wait | a liquidation that leaves the winner short | short a liquidation, at the mean | most | a line's 43 liquidations a day |
 |---|---|---|---|---|
-| 20 s (a visit and a lateness: a step that ends the line at its stated price) | 0.77 % | 0.0003 % | 0.10 % | 0.013 % a day |
-| 70 s (a lateness and a dispute period of 60 s: a step that hands on) | 2.5 % | 0.006 % | 0.59 % | 0.25 % a day |
+| 20 s (a visit and a max delay: a liquidation that ends the line at its stated price) | 0.77 % | 0.0003 % | 0.10 % | 0.013 % a day |
+| 70 s (a max delay and a dispute period of 60 s: a liquidation that hands on) | 2.5 % | 0.006 % | 0.59 % | 0.25 % a day |
 | 140 s | 5.7 % | 0.012 % | 0.58 % | 0.52 % a day |
 
-At 70 s, 103 of the 118 short steps are of one fall (29 November 13:22 UTC, 1.04 % in 70 s, 1.43 % in ten
+At 70 s, 103 of the 118 short liquidations are of one fall (29 November 13:22 UTC, 1.04 % in 70 s, 1.43 % in ten
 minutes): four moments in 51 hours. At the runs' terms nothing. The band (0.5 %) absorbs all of it at 20 s and
-all but 0.09 % at 70 s. The pay-the-stepper cover is also refreshed at each step (`P0` and holdings written
+all but 0.09 % at 70 s. The pay-the-liquidator cover is also refreshed at each liquidation (`P0` and holdings written
 again), and a second jump finds it spent with a fresh 1 % on the other side. What it buys is the winner's line
 going on: a re-entry, which costs a maker a minute late about 25 basis points (15.23). **Paying the winner at
-the end is sounder and cheaper** (one transaction, no stepper's capital, no second exposure), by about the fee
-and the band a payment; what the stepper would need is the fee and the band paid by the cover, the rate free,
-and the cover rewritten at its step. The step that hands on stands without a cover (10.2).
+the end is sounder and cheaper** (one transaction, no liquidator's capital, no second exposure), by about the fee
+and the band a payment; what the liquidator would need is the fee and the band paid by the cover, the rate free,
+and the cover rewritten at its liquidation. The liquidation that hands on stands without a cover (10.2).
 
 ### 3.5 The price
 
@@ -205,7 +207,7 @@ cover of one side, a loser holding `h` at the jump (uniform between its stop `l`
 model's assumption), band `b`, deductible `d`, cap `c`, all of the worth:
 
 `premium a week = 7 (lambda / 2) E_h[ integral from k to k + c of min(1, (j0 / x)^alpha) dx ]`, `k = h + b + d`;
-for `k >= j0` and whole, `j0^alpha k^(1 - alpha) / (alpha - 1)`. A cover of the account is twice it. The seller's
+for `k >= j0` and whole, `j0^alpha k^(1 - alpha) / (alpha - 1)`. A cover of the position is twice it. The seller's
 carry `r c / 52` and load come on top; the formula agrees with two million draws to 0.3 %.
 
 | a side, a week, of the worth | cap 1 % | 2 % | 5 % | whole | whole and the band |
@@ -231,29 +233,29 @@ carry `r c / 52` and load come on top; the formula agrees with two million draws
 |---|---|---|---|---|---|
 | the bound said (4(b)) | 2 % | 100 | nothing | all past the loser's margin (4(a): every jump over 1 %) | yes (step 1) |
 | a shallower stop (terms) | 10 % | 20 | carry of 8 % | nothing to 5 % | yes (terms) |
-| a shard as the counterparty (a covered account) | 1 % and the shard's 1 % of its net (15.23) | 100 | a holding fee (15.19), the spread | the shard's owner first; users on 13 paths of 1,000 at a jump of 5 % (15.23) | yes, built |
-| a cover of the account | 6 % | 100 | 0.32 % a week (L1, two sides), and the band | the band, beyond the cap | no |
+| a reserve as the counterparty (a reserve-backed position) | 1 % and the reserve's 1 % of its net (15.23) | 100 | a holding fee (15.19), the spread | the reserve's holder first; users on 13 paths of 1,000 at a jump of 5 % (15.23) | yes, built |
+| a cover of the position | 6 % | 100 | 0.32 % a week (L1, two sides), and the band | the band, beyond the cap | no |
 
 A cover is the best of the four only for **two users who both want to keep a hundred times and be paid to a
 jump of some percent, against each other**, where a seller's capital is cheaper than theirs. For one user alone
-the covered account serves better: it is built, asks less, and pays first out of the shard.
+the reserve-backed position serves better: it is built, asks less, and pays first out of the reserve, as far as that reserve holds.
 
-## 4. A shard on call
+## 4. A reserve on call
 
-Every service a pair could call a shard for, none of it a fund shared by everyone:
+Every service a bilateral position could call a reserve for, none of it a fund shared by everyone:
 
-| | Service | What the shard does; who signs | Paid | Must hold | Read by a review | Breaks on | Builds |
+| | Service | What the reserve does; who signs | Paid | Must hold | Read by a review | Breaks on | Builds |
 |---|---|---|---|---|---|---|---|
-| 1 | the cover (3) | writes covers; its owner signs at writing only | a premium | every cap alive | B1, B2 (8); 9.5 stood unmodelled; this paper | a lie or silence (D8); a seller that does not step | new scripts, after step 2 |
-| 2 | stepper of last resort | takes the loser's side at a step (10.2) where no user does; the owner signs | the fee and the band (D6) | the rate of the worth at the step, then the side | 10.2 stands for one leg (D5 to D7) | past nothing (nobody takes it for nothing); free capital in a jump | the owner's key as a user: the tool, after step 5; into the shard's books: a script that makes the account covered |
+| 1 | the cover (3) | writes covers; its owner signs at writing only | a premium | every cap alive | B1, B2 (8); 9.5 stood unmodelled; this paper | a lie or silence (D8); a seller that does not liquidate | new scripts, after step 2 |
+| 2 | liquidator of last resort | takes the loser's side at a liquidation (10.2) where no user does; the owner signs | the fee and the band (D6) | the rate of the worth at the liquidation, then the side | 10.2 stands for one leg (D5 to D7) | past nothing (nobody takes it for nothing); free capital in a jump | the owner's key as a user: the tool, after step 5; into the reserve's ledger: a script that makes the position reserve-backed |
 | 3 | counterparty of last resort for a side that leaves | takes the leaver's side; the leaver and the owner sign | the price it takes at; a holding fee | as 2 | B5 (a hand-over, the key alone changing); B4 is the other direction | a stayer's promised price carried (11.1's conditions) | as 2: the tool after step 2's hand-over, or a script |
-| 4 | an order nobody met | takes it into a covered account; the owner signs | spread, holding fee | its requirement (12; an entry stated with it, 14.3) | 13, step 3, planned; B11 (two fills on one board; not at once) | the entry's dispute period (B11) | a script spending an order of two into a covered account |
-| 5 | lending margin to a side due a step | adds to its margin; anyone may (`KpfTAdd2`, at least 0.2 KAS: S5) | a fee only off chain, or a lien | what it lends, lost past the margin | none | a loan senior to its side needs a place and a script; a cure of a stated step is not built (STEP1 4) | the tool for a gift; a script for a lien |
-| 6 | the middle of two accounts, so a user's legs are counted together | both accounts become covered against it | holding fees; a set-off book asks 1.75 % of its gross (12) | its requirement on its net | 8 and 9 (a hub: 13.7 % in coins, nothing unpaid at 10 %); decision 2 | the owner's signature at every entry; reviews 37 to 41 (12 answers them) | the tool: closed by both, two covered entries; one transaction would ask the script of 2 twice |
+| 4 | an order nobody matched | takes it into a reserve-backed position; the owner signs | spread, holding fee | its requirement (12; an entry stated with it, 14.3) | 13, step 3, planned; B11 (two fills on one book; not at once) | the entry's dispute period (B11) | a script spending a bilateral order into a reserve-backed position |
+| 5 | lending margin to a side due a liquidation | adds to its margin; anyone may (`KpfTAdd2`, at least 0.2 KAS: S5) | a fee only off chain, or a lien | what it lends, lost past the margin | none | a loan senior to its side needs a place and a script; a cure of a stated liquidation is not built (STEP1 4) | the tool for a gift; a script for a lien |
+| 6 | the middle of two positions, so a user's legs are counted together | both positions become reserve-backed positions under it | holding fees; a set-off book asks 1.75 % of its gross (12) | its requirement on its net | 8 and 9 (a hub: 13.7 % in coins, nothing unpaid at 10 %); decision 2 | the owner's signature at every entry; reviews 37 to 41 (12 answers them) | the tool: closed by both, two reserve-backed entries; one transaction would ask the script of 2 twice |
 
-The services that move a side into a shard's books (2, 3, 6) want one script, an account of two made covered;
+The services that move a side into a reserve's ledger (2, 3, 6) want one script, a bilateral position made reserve-backed;
 until it, the owner's key acting as a user with its own coins does 2 and 3 with the tool alone, after step 2's
-hand-over, and 6 is closing by both and entering covered accounts. **First**: 4, since it is the founder's base
+hand-over, and 6 is closing by both and entering reserve-backed positions. **First**: 4, since it is the founder's base
 ("a shard is brought in where there is nobody on the other side") and step 3 already. Then 2 and 3 by the tool.
 The cover last of the six: it is the one that needs a new object, a new layout and a seller's watching.
 
@@ -262,27 +264,27 @@ The cover last of the six: it is the one that needs a new object, a new layout a
 **Sound in one form, and not worth building now.** Decision 5 stands; what to build if it is ever revisited is
 below, and what to tell the founder is at the end.
 
-*Why not now.* A sound cover holds its cap in full: it is capital split account by account, which 8a found saves
-nothing, and B13 holds for a cover of one side. Its one saving, a cover of the account counted once, is worth one
+*Why not now.* A sound cover holds its cap in full: it is capital split position by position, which 8a found saves
+nothing, and B13 holds for a cover of one side. Its one saving, a cover of the position counted once, is worth one
 cap's carry, about a twentieth of its premium at a hundred times. At a hundred times the band is more than half
 of what a jump leaves short, so "100 %" costs twice the premium (0.375 % a week under L1). The premium is a jump
 law's, between 0.17 % and 1.17 % of the worth a week for a side (L1 to L3), and the log cannot choose. And a
-user that wants to be paid in full at a hundred times has the covered account, built.
+user that wants to be paid in full at a hundred times has the reserve-backed position, built.
 
-*The form, if revisited.* The rule R1 to R5 (3.2); a shard of covers with no rows, held to every cap alive and
-its claims, with no price read (3.3); covers as outputs under its own id; a cover **of the account**, paying the
-winner at the end, less the band or with it as the seller prices; freed at the account's end; the bucket of
-15.29. To build, in `DESIGN-BILATERAL.md` 13's order: after step 2 (statements on accounts of two, the hand-over)
-and step 6 (a node), as a seventh: a layout of an account of two with a cover's place; the shard of covers
-(write, draw, write back, season); the cover (sell, take, carry, free, pay); a statement of a taking and one of an
-end with a cover; every end and hand-over script carrying the cover beside; the seller's watcher (steps, ends,
+*The form, if revisited.* The rule R1 to R5 (3.2); a reserve of covers with no rows, held to every cap alive and
+its claims, with no price read (3.3); covers as outputs under its own id; a cover **of the position**, paying the
+winner at the end, less the band or with it as the seller prices; freed at the position's end; the bucket of
+15.29. To build, in `DESIGN-BILATERAL.md` 13's order: after step 2 (statements on bilateral positions, the hand-over)
+and step 6 (a node), as a seventh: a layout of a bilateral position with a cover's place; the reserve of covers
+(write, withdraw, write back, season); the cover (sell, take, carry, free, pay); a statement of a taking and one of an
+end with a cover; every end and hand-over script carrying the cover beside; the seller's watcher (liquidations, ends,
 disputes of takings). After the services 4, 2 and 3 of section 4.
 
-*What to tell the founder.* "For 100 %, the shard holds 100 % of the cap, for as long as the cover lives. The
+*What to tell the founder.* "For 100 %, the reserve holds 100 % of the cap, for as long as the cover lives. The
 percent is a jump law's: at a hundred times about 0.2 % to 1.2 % of the worth a week for one side, twice for both,
 and twice again if the band is paid, which at a hundred times is more than half of what a jump leaves short; at
-eighteen times hundreds of times less. It saves coins only where one cover serves both sides of an account. A
-user at a hundred times who must be paid in full is better served by a shard as its counterparty; one who wants
+eighteen times hundreds of times less. It saves coins only where one cover serves both sides of a position. A
+user at a hundred times who must be paid in full is better served by a reserve as its counterparty; one who wants
 the leverage takes the bound it is told before it enters."
 
 ## 6. Not known
@@ -290,12 +292,12 @@ the leverage takes the bound it is told before it enters."
 - The jump law: no jump of the tables' sizes is in the log; L1 to L3 are guesses that differ by seven. Whether
   jumps cluster (a crash is many jumps) moves the premium of a cover spent at its first payment.
 - That a loser holds, at a jump, between its stop and its margin uniformly (the first model's assumption); a
-  crowd stepped at once in a fast hour (15.23: ten steps a second under a call) is not modelled.
+  crowd liquidated at once in a fast hour (15.23: ten call closes a second under a call) is not modelled.
 - The wait's numbers rest on four moments of 51 hours, one of them most of it.
-- A taking and an end as statements on an account of two do not exist (step 2); their sizes, and those of the
-  shard of covers and the cover, are not estimated; a layout with a cover's place is not drawn.
-- Whether every end of an account of two can carry a cover beside it (the same-id rule of the book; a step's
-  outputs); without it a cover lapses with its account and the carry is a season's (3.1).
+- A taking and an end as statements on a bilateral position do not exist (step 2); their sizes, and those of the
+  reserve of covers and the cover, are not estimated; a layout with a cover's place is not drawn.
+- Whether every end of a bilateral position can carry a cover beside it (the same-id rule of the book; a liquidation's
+  outputs); without it a cover lapses with its position and the carry is a season's (3.1).
 - The bucket's size for covers, which pay at once at a jump: 15.29's numbers make an honest winner wait a day.
 - What sellers would ask for the load (watching, disputes, the law's uncertainty), and what users' capital is
   worth to them: the condition of 3.1 is in them and the model has neither.

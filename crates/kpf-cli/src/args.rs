@@ -1,4 +1,5 @@
-//! A small argument parser (no dependency): `kpf <command> [--flag value]... [--switch]...`, and exact decimal amounts.
+//! A small argument parser (no dependency): `kpf <object> <verb> [--flag value]... [--switch]...` (or a command that
+//! stands alone: `kpf buy ...`), and exact decimal amounts.
 
 use std::collections::BTreeMap;
 
@@ -7,8 +8,31 @@ const SWITCHES: &[&str] = &[
     "submit", "json", "brief", "priority", "show-secret", "unlist", "help", "example", "no-save", "allow-in-repo", "update",
     "allow-dead-evidence", "accept-untraced", "any-slot", "void-ok", "unchecked", "second-price", "once", "wait", "max", "at-market",
     "private", "lib-unchecked", "registry-unchecked", "mutual", "no-rest", "past-expiry", "inputs-unchecked", "from-now", "catch-up",
-    "small",
+    "small", "net",
 ];
+
+/// The objects of `kpf <object> <verb>` (docs/NAMING-AUDIT.md 4): the word after one of them is its verb.
+pub const OBJECTS: &[&str] = &[
+    "position", "leg", "statement", "order", "offer", "bid", "reserve", "executor", "market", "library", "registry", "fees",
+    "committee", "member", "price", "charge", "key", "node", "legacy",
+];
+
+thread_local! {
+    /// The help's test (`tests/help_cli.rs`): `only` answers whether every option given is one the command takes,
+    /// and the command stops there, before it reads a file or sends anything.
+    pub static FLAG_CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `only` answers in the help's test where every option given is one the command takes.
+pub const FLAGS_TAKEN: &str = "(the help's test: every option given is one this command takes)";
+
+/// Whether `--name` takes no value (in this build).
+pub fn is_switch(name: &str) -> bool {
+    SWITCHES.contains(&name) || (cfg!(feature = "bilateral") && BILATERAL_SWITCHES.contains(&name))
+}
+
+/// The switches of the bilateral form's commands (the build with the feature `bilateral`).
+const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart"];
 
 /// Parsed arguments of one command.
 #[derive(Clone, Debug, Default)]
@@ -32,10 +56,10 @@ impl Args {
                     Some((n, v)) => (n, Some(v.to_string())),
                     None => (name, None),
                 };
-                // (`--past-end` of `two-match`, `--force` of the statements of two, and `--both`, `--alone`,
-                // `--take-surplus`, `--market-only` and `--apart` of several legs are switches in the build with the
-                // feature `two` alone.)
-                if SWITCHES.contains(&name) || (cfg!(feature = "two") && ["past-end", "force", "both", "alone", "take-surplus", "market-only", "apart"].contains(&name)) {
+                // (`--force` of the bilateral form's statements, and `--both`, `--alone`, `--withdraw-surplus`,
+                // `--market-only` and `--apart` of several of its commands are switches in the build with the feature
+                // `bilateral` alone.)
+                if is_switch(name) {
                     if inline.is_some() {
                         return Err(format!("--{name} takes no value"));
                     }
@@ -49,6 +73,9 @@ impl Args {
                 }
             } else if a.command.is_empty() {
                 a.command = x.clone();
+            } else if a.positional.is_empty() && !a.command.contains(' ') && OBJECTS.contains(&a.command.as_str()) {
+                // (`kpf <object> <verb>`: the command is both words.)
+                a.command = format!("{} {x}", a.command);
             } else {
                 a.positional.push(x.clone());
             }
@@ -98,6 +125,9 @@ impl Args {
             if !allowed.contains(&k.as_str()) && !COMMON.contains(&k.as_str()) {
                 return Err(format!("unknown option --{k} for `{}`", self.command));
             }
+        }
+        if FLAG_CHECK.with(|c| c.get()) {
+            return Err(FLAGS_TAKEN.into());
         }
         Ok(())
     }
@@ -281,14 +311,14 @@ mod tests {
     #[test]
     fn a_line_of_a_shell_is_parted_into_words_and_given_what_it_does_not_say() {
         let w = |s: &str| super::words(s).unwrap();
-        assert_eq!(w("  acct-add --account \"a b/c.json\"  --amount 0.3 "), ["acct-add", "--account", "a b/c.json", "--amount", "0.3"]);
+        assert_eq!(w("  position deposit --position \"a b/c.json\"  --amount 0.3 "), ["position", "deposit", "--position", "a b/c.json", "--amount", "0.3"]);
         assert_eq!(w("x \"\" y"), ["x", "", "y"]);
         assert!(w("").is_empty());
         assert!(super::words("x \"y").is_err());
         let with = w("--node ws://h:1 --network testnet-10 --submit --out-dir d");
-        assert_eq!(super::given(&w("daa"), &with), w("daa --node ws://h:1 --network testnet-10 --submit --out-dir d"));
+        assert_eq!(super::given(&w("node daa"), &with), w("node daa --node ws://h:1 --network testnet-10 --submit --out-dir d"));
         assert_eq!(super::given(&w("buy --out-dir e --node=ws://k:2"), &with), w("buy --out-dir e --node=ws://k:2 --network testnet-10 --submit"));
-        assert_eq!(super::given(&w("daa"), &[]), w("daa"));
+        assert_eq!(super::given(&w("node daa"), &[]), w("node daa"));
     }
 
     use super::*;

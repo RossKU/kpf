@@ -1,5 +1,7 @@
 # Live run 34: the account of two, step 2 (testnet-10, 2 December 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 The release build of `ce5fe35` with the feature `two`, after review T29 and its second round. The first run on
 a node of statements on an account between two users who each post margin, and of a hand-over of a side
 (`DESIGN-BILATERAL-STEP2.md`). The founder's own keys on every side. Nothing of the default library was used

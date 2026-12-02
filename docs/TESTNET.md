@@ -1,5 +1,7 @@
 # First live exercise on testnet-10
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Runbook for the repository owner. KPF is a **testnet-only research prototype**: the command line refuses mainnet
 addresses, mainnet network ids and any node that does not report `testnet-10`. Nothing here has been run against a
 network yet: the tooling was only exercised offline (engine tests, and the CLI against an in-memory UTXO set).

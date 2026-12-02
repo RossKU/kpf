@@ -1,4 +1,4 @@
-//! The oracle-market family in the script engine (docs/DESIGN-ORACLE-IMPL.md, third slice): the full lifecycle of a
+//! The legacy oracle-market family in the script engine (docs/DESIGN-ORACLE-IMPL.md, third slice): the full lifecycle of a
 //! pair bound to an underwriter's slot (two orders, a bound pair, a vouched claim; uncontested finalize; contested and
 //! refuted, the underwriter's bond paid, the part restored; contested and upheld, finalize; cure), and the negatives of
 //! every rule. States and values come from the library model (`kpf_protocol::oracle`); every accepted transaction pays
@@ -29,7 +29,7 @@ fn liq_long(p: i64, t0: i64) -> ClaimSpec {
 /// A false liquidation of the long: 9.2 KAS vouched when the market is at 10.
 const FALSE_P: i64 = 920_000_000;
 
-/// The contest of `lw` by staker `seed` with a stake of `v`, accepted at `daa`: (contested part, receipt, dispute).
+/// The contest of `lw` by staker `seed` with a stake of `v`, accepted at `node daa`: (contested part, receipt, dispute).
 fn contest_at(lw: &LPend, seed: u8, v: u64, daa: u64) -> (LPend, LStake, LStake) {
     let st = stake(seed, v, 0, 0x90 + seed);
     let (t, w2, r, d) = contest_tx(lw, &st, seed, daa);

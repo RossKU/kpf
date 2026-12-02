@@ -70,7 +70,7 @@ pub enum CObj {
     Pair(CPair),
     Pending(CPending),
     Charge(Charge),
-    /// A cross-margin account (`KpfCrossC`).
+    /// A cross-margin position (`KpfCrossC`).
     Cross(Cross),
     /// A pending claim on one (`KpfPendingX`).
     PendingX(XPending),
@@ -498,7 +498,7 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
     }
     let Some(slash) = ch.s.outcome(ch.daa as i64, lock as i64) else {
         return invalid(match ch.s.status {
-            CHARGE_CONTESTED => "the charge is with the judge: `charge-decide` delivers the verdict first".to_string(),
+            CHARGE_CONTESTED => "the charge is with the judge: `charge decide` delivers the verdict first".to_string(),
             _ => format!("the charge is pending and can still be contested until DAA {}", ch.daa as i64 + ch.s.p.daa),
         });
     };
@@ -1162,7 +1162,7 @@ pub fn take(pair: &OLive<CPair>, order: &OLive<COpen>, n: i64, x: i64, funder: &
     // The lease an order enters: at least half a term after the order was accepted, at most a term from the present.
     let least = order.daa as i64 + o.m.p.term / 2;
     if p.expiry < least {
-        return invalid(format!("the pair's lease (DAA {}) ends less than half a term after the order was accepted (it must reach DAA {least}): renew it first (`c-keep-alive`)", p.expiry));
+        return invalid(format!("the pair's lease (DAA {}) ends less than half a term after the order was accepted (it must reach DAA {least}): renew it first (`legacy c-keep-alive`)", p.expiry));
     }
     let leaver = if side == LONG { p.long_key } else { p.short_key };
     let c = if pay > 0 { 2 } else { 0 };
@@ -1241,18 +1241,18 @@ pub fn coop_close(pair: &OLive<CPair>, long_pay: u64, rate: u64) -> Result<OBuil
     d.finish()
 }
 
-// ---------------------------------------------------------------- the cross-margin account
+// ---------------------------------------------------------------- the cross-margin position
 
-/// A new account (docs/DESIGN-COMMITTEE.md 3b): a genesis authored by the first funding input, holding the pot and the
+/// A new position (docs/DESIGN-COMMITTEE.md 3b): a genesis authored by the first funding input, holding the pot and the
 /// carrier. Whoever funds it signs; the other party is given its side.
-pub fn x_open(account: &Cross, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
-    account.check()?;
+pub fn x_open(position: &Cross, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+    position.check()?;
     if funder.is_empty() {
-        return invalid("an account's genesis needs a funding input to author it");
+        return invalid("a position's genesis needs a funding input to author it");
     }
     let mut d = start(rate);
     d.fund(funder, change_to);
-    d.genesis(OObj::C(CObj::Cross(*account)), account.floor() as u64, 0, "account");
+    d.genesis(OObj::C(CObj::Cross(*position)), position.floor() as u64, 0, "account");
     d.finish()
 }
 
@@ -1276,67 +1276,67 @@ pub fn swap_bound(p: &CPair, side: i64) -> i64 {
     }
 }
 
-/// The swap: A's side of one or two pairs becomes one account against B, in one transaction. Each pair is handed over
-/// to B by `assign` at the side's own bound, so A is paid nothing by the pair: what A gets is the account, which B
-/// funds. A signs every pair input (SIGHASH_ALL: the account it is given is under its signature), B the funding. In
+/// The swap: A's side of one or two pairs becomes one position against B, in one transaction. Each pair is handed over
+/// to B by `assign` at the side's own bound, so A is paid nothing by the pair: what A gets is the position, which B
+/// funds. A signs every pair input (SIGHASH_ALL: the position it is given is under its signature), B the funding. In
 /// 0.. the pairs, then B's funding; out 0.. the pairs with B in A's place (fresh ids authored by the pairs), then the
-/// account (a genesis authored by the first funding input), then change. `pairs` are (the pair, A's side, the bound
+/// position (a genesis authored by the first funding input), then change. `pairs` are (the pair, A's side, the bound
 /// B posts); leg i of `account` is pair i: its market, committee, scale, price limit and size, and A's side as direction.
-pub fn x_swap(pairs: &[(&OLive<CPair>, i64, i64)], account: &Cross, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Vec<CPair>)> {
+pub fn x_swap(pairs: &[(&OLive<CPair>, i64, i64)], position: &Cross, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Vec<CPair>)> {
     let k = pinned::kit();
-    account.check()?;
+    position.check()?;
     if pairs.is_empty() || pairs.len() > 2 {
-        return invalid("an account takes one or two positions");
+        return invalid("a position takes one or two positions");
     }
     if funder.is_empty() {
-        return invalid("the account's genesis needs the counterparty's funding input to author it");
+        return invalid("the position's genesis needs the counterparty's funding input to author it");
     }
-    if pairs.len() == 1 && account.legs[1].size != 0 {
-        return invalid("the account has a second leg and one pair was given");
+    if pairs.len() == 1 && position.legs[1].size != 0 {
+        return invalid("the position has a second leg and one pair was given");
     }
     let mut d = start(rate);
     let mut parts = vec![];
     for (i, (pair, side, nb)) in pairs.iter().enumerate() {
-        let (p, leg) = (&pair.s, &account.legs[i]);
+        let (p, leg) = (&pair.s, &position.legs[i]);
         id_of(pair, "pair")?;
         let leaver = if *side == LONG { p.long_key } else { p.short_key };
-        if leaver != account.a_key {
-            return invalid(format!("pair {}: its {} is not the account's owner", i + 1, if *side == LONG { "long" } else { "short" }));
+        if leaver != position.a_key {
+            return invalid(format!("pair {}: its {} is not the position's owner", i + 1, if *side == LONG { "long" } else { "short" }));
         }
         if leg.market != p.m.id() || leg.committee != p.m.committee_id || leg.scale != p.m.p.scale || leg.price_max != p.m.p.price_max || leg.size != p.size || leg.dir != *side {
-            return invalid(format!("leg {} of the account is not the position of pair {} (its market, committee, scale, price limit, size or direction)", i + 1, i + 1));
+            return invalid(format!("leg {} of the position is not the position of pair {} (its market, committee, scale, price limit, size or direction)", i + 1, i + 1));
         }
         if !p.split_ok(p.size) {
             return invalid("the pair cannot be handed over");
         }
         let x = if *side == LONG { p.bl } else { p.bs };
         hand_over_bounds(p, *side, x, *nb)?;
-        let (pay, part, pv, rest) = handed(pair, *side, p.size, x, *nb, account.b_key, [0; 32], 0);
+        let (pay, part, pv, rest) = handed(pair, *side, p.size, x, *nb, position.b_key, [0; 32], 0);
         if pay != 0 || rest.is_some() {
             return invalid("the hand-over of a swap pays nothing and leaves no remainder");
         }
-        d.contract(pair, OWhich::C(CWhich::Pair), p.redeem(k), "assign", vec![Arg::Sig(leaver), iv(*side), iv(p.size), iv(x), iv(*nb), bv(&account.b_key), iv(i as i64)], "pair", p.m.p.quiet_daa as u64);
+        d.contract(pair, OWhich::C(CWhich::Pair), p.redeem(k), "assign", vec![Arg::Sig(leaver), iv(*side), iv(p.size), iv(x), iv(*nb), bv(&position.b_key), iv(i as i64)], "pair", p.m.p.quiet_daa as u64);
         parts.push((part, pv));
     }
     for (i, (part, pv)) in parts.iter().enumerate() {
         d.genesis(OObj::C(CObj::Pair(part.clone())), *pv as u64, i, "pair (the counterparty in the owner's place)");
     }
-    d.genesis(OObj::C(CObj::Cross(*account)), account.floor() as u64, pairs.len(), "account");
+    d.genesis(OObj::C(CObj::Cross(*position)), position.floor() as u64, pairs.len(), "account");
     d.fund(funder, change_to);
     Ok((d.finish()?, parts.into_iter().map(|(p, _)| p).collect()))
 }
 
-/// A claim on an account at the attested prices: a close (`kind` 1, the owner of `side` signs) or a liquidation
+/// A claim on a position at the attested prices: a close (`kind` 1, the owner of `side` signs) or a liquidation
 /// (`kind` 2, the loser `side`; the fee goes to `proposer`). `legs` are an epoch table and its attestation for every leg, for
-/// one time. In 0 the account, 1.. the epoch tables, then the funding; out 0 the pending claim (a fresh id authored by the
-/// account), 1.. the epoch tables, then change.
-pub fn x_propose(account: &OLive<Cross>, legs: &[(&OLive<EpochTable>, &Attestation)], kind: i64, side: i64, proposer: [u8; 32], funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, XPending)> {
+/// one time. In 0 the position, 1.. the epoch tables, then the funding; out 0 the pending claim (a fresh id authored by the
+/// position), 1.. the epoch tables, then change.
+pub fn x_propose(position: &OLive<Cross>, legs: &[(&OLive<EpochTable>, &Attestation)], kind: i64, side: i64, proposer: [u8; 32], funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, XPending)> {
     let k = pinned::xkit();
-    let c = &account.s;
-    id_of(account, "account")?;
+    let c = &position.s;
+    id_of(position, "account")?;
     let n = if c.legs[1].size > 0 { 2 } else { 1 };
     if legs.len() != n {
-        return invalid(format!("the account has {n} leg(s): give an epoch table and its signed prices for each"));
+        return invalid(format!("the position has {n} leg(s): give an epoch table and its signed prices for each"));
     }
     let t0 = legs[0].1.t0;
     for (i, (t, a)) in legs.iter().enumerate() {
@@ -1350,31 +1350,31 @@ pub fn x_propose(account: &OLive<Cross>, legs: &[(&OLive<EpochTable>, &Attestati
             return invalid("the legs must be attested for one time");
         }
         if t.s.spread_bps * SPREAD_MARGIN > c.t.g_bps {
-            return invalid(format!("the committee's spread ({} bps) leaves the account's tolerance g ({} bps) no margin", t.s.spread_bps, c.t.g_bps));
+            return invalid(format!("the committee's spread ({} bps) leaves the position's tolerance g ({} bps) no margin", t.s.spread_bps, c.t.g_bps));
         }
     }
-    if !c.price_fresh(t0, account.daa) {
-        return invalid(format!("the signed price (DAA {t0}) is more than lateDaa ({}) older than the account's UTXO (DAA {}): a claim with it would be void, and the contract refuses it", c.t.late_daa, account.daa));
+    if !c.price_fresh(t0, position.daa) {
+        return invalid(format!("the signed price (DAA {t0}) is more than lateDaa ({}) older than the position's UTXO (DAA {}): a claim with it would be void, and the contract refuses it", c.t.late_daa, position.daa));
     }
     let p = [legs[0].1.p, if n == 2 { legs[1].1.p } else { 0 }];
     let why = if kind == KIND_CLOSE {
         "the closer would be below the maintenance at the prices it is paid at (each moved by g against it): add margin, or the exit is the liquidation"
     } else if c.a_key == c.b_key {
-        "an account with one owner is not liquidated"
+        "a position with one owner is not liquidated"
     } else {
         "the attested prices do not liquidate that side (the tolerance g is inside the trigger)"
     };
-    let w = c.pending_of(k, kind, side, p, t0, proposer).ok_or_else(|| Error::Invalid(why.into()))?.made_by(&account.op);
+    let w = c.pending_of(k, kind, side, p, t0, proposer).ok_or_else(|| Error::Invalid(why.into()))?.made_by(&position.op);
     let [pre, suf] = tmpl(&k.pending);
     let (s, seq) = if kind == KIND_CLOSE { (Arg::Sig(w.proposer), c.t.quiet_daa as u64) } else { (bv(&[0u8; 65]), 0) };
     let mut d = start(rate);
     d.lock(t0 as u64);
-    d.contract(account, OWhich::C(CWhich::Cross), c.redeem(k), "propose", vec![iv(kind), iv(side), iv(legs[0].1.p), iv(p[1]), iv(t0), iv(1), iv(2), s, iv(0), bv(&proposer), pre, suf], "account", seq);
+    d.contract(position, OWhich::C(CWhich::Cross), c.redeem(k), "propose", vec![iv(kind), iv(side), iv(legs[0].1.p), iv(p[1]), iv(t0), iv(1), iv(2), s, iv(0), bv(&proposer), pre, suf], "account", seq);
     let mut rids = vec![];
     for (t, a) in legs {
         rids.push(attest_input(&mut d, t, a, t0 as u64)?);
     }
-    d.genesis(OObj::C(CObj::PendingX(w)), account.value, 0, "pending claim");
+    d.genesis(OObj::C(CObj::PendingX(w)), position.value, 0, "pending claim");
     for (i, (t, _)) in legs.iter().enumerate() {
         d.obj(OObj::C(CObj::EpochTable(t.s)), t.value, Some(((1 + i) as u16, rids[i])), "epoch table");
     }
@@ -1382,14 +1382,14 @@ pub fn x_propose(account: &OLive<Cross>, legs: &[(&OLive<EpochTable>, &Attestati
     Ok((d.finish()?, w))
 }
 
-/// Finalize a claim on an account (anyone): in 0 the claim, then the funding; (close) A at 0, change, B last;
-/// (liquidation) the proposer's fee at 0, change, the winner last; (void) the restored account.
+/// Finalize a claim on a position (anyone): in 0 the claim, then the funding; (close) A at 0, change, B last;
+/// (liquidation) the proposer's fee at 0, change, the winner last; (void) the restored position.
 pub fn x_finalize(pending: &OLive<XPending>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, XSettlement)> {
     let k = pinned::xkit();
     let w = &pending.s;
     let id = id_of(pending, "claim")?;
     if !w.consistent(k) {
-        return invalid("the account the claim carries is not the one its hashes bind: not a claim an account wrote");
+        return invalid("the position the claim carries is not the one its hashes bind: not a claim a position wrote");
     }
     let s = w.settlement(pending.value, pending.daa as i64);
     let mut d = start(rate);
@@ -1410,8 +1410,8 @@ pub fn x_finalize(pending: &OLive<XPending>, funder: &[KeyUtxo], change_to: &[u8
             }
             last = Some((*rest, *winner, "the winner"));
         }
-        XSettlement::Restore { account, value } => {
-            d.obj(OObj::C(CObj::Cross(*account)), *value as u64, Some((0, id)), "restored account");
+        XSettlement::Restore { account: position, value } => {
+            d.obj(OObj::C(CObj::Cross(*position)), *value as u64, Some((0, id)), "restored position");
         }
     }
     d.fund(funder, change_to);
@@ -1421,71 +1421,71 @@ pub fn x_finalize(pending: &OLive<XPending>, funder: &[KeyUtxo], change_to: &[u8
     Ok((d.finish()?, s))
 }
 
-/// A cure by the loser of a pending liquidation of an account (its key signs and funds): out 0 the cured account.
+/// A cure by the loser of a pending liquidation of a position (its key signs and funds): out 0 the cured position.
 pub fn x_cure(pending: &OLive<XPending>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Cross)> {
     let k = pinned::xkit();
     let w = &pending.s;
     let id = id_of(pending, "claim")?;
     if !w.consistent(k) {
-        return invalid("the account the claim carries is not the one its hashes bind: not a claim an account wrote");
+        return invalid("the position the claim carries is not the one its hashes bind: not a claim a position wrote");
     }
     let (c, v) = w.cure(pending.value).ok_or_else(|| Error::Invalid("no cure: the claim is a close".into()))?;
     let loser = if w.side == SIDE_A { w.a_key } else { w.b_key };
     let mut d = start(rate);
     d.contract(pending, OWhich::C(CWhich::PendingX), w.redeem(k), "cure", vec![Arg::Sig(loser)], "pending claim", 0);
-    d.obj(OObj::C(CObj::Cross(c)), v as u64, Some((0, id)), "cured account");
+    d.obj(OObj::C(CObj::Cross(c)), v as u64, Some((0, id)), "cured position");
     d.fund(funder, change_to);
     Ok((d.finish()?, c))
 }
 
-/// `addMargin` on an account: the owner of `side` signs, after quietDaa.
-pub fn x_add_margin(account: &OLive<Cross>, side: i64, delta: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Cross)> {
+/// `addMargin` on a position: the owner of `side` signs, after quietDaa.
+pub fn x_add_margin(position: &OLive<Cross>, side: i64, delta: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Cross)> {
     let k = pinned::xkit();
-    let c = &account.s;
-    let id = id_of(account, "account")?;
+    let c = &position.s;
+    let id = id_of(position, "account")?;
     let next = c.added(side, delta).ok_or_else(|| Error::Invalid("the margin added must be positive, of side a or b, and within range".into()))?;
     let key = if side == SIDE_A { c.a_key } else { c.b_key };
     let mut d = start(rate);
-    d.contract(account, OWhich::C(CWhich::Cross), c.redeem(k), "addMargin", vec![Arg::Sig(key), iv(side), iv(delta)], "account", c.t.quiet_daa as u64);
-    d.obj(OObj::C(CObj::Cross(next)), (account.value as i64 + delta).max(next.floor()) as u64, Some((0, id)), "account");
+    d.contract(position, OWhich::C(CWhich::Cross), c.redeem(k), "addMargin", vec![Arg::Sig(key), iv(side), iv(delta)], "account", c.t.quiet_daa as u64);
+    d.obj(OObj::C(CObj::Cross(next)), (position.value as i64 + delta).max(next.floor()) as u64, Some((0, id)), "account");
     d.fund(funder, change_to);
     Ok((d.finish()?, next))
 }
 
-/// `keepAlive` on an account with a signed price of leg `leg`'s market (1 or 2): in 0 the account, 1 the epoch table.
-pub fn x_keep_alive(account: &OLive<Cross>, leg: usize, epoch_table: &OLive<EpochTable>, a: &Attestation, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Cross)> {
+/// `keepAlive` on a position with a signed price of leg `leg`'s market (1 or 2): in 0 the position, 1 the epoch table.
+pub fn x_keep_alive(position: &OLive<Cross>, leg: usize, epoch_table: &OLive<EpochTable>, a: &Attestation, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Cross)> {
     let k = pinned::xkit();
-    let c = &account.s;
-    let id = id_of(account, "account")?;
+    let c = &position.s;
+    let id = id_of(position, "account")?;
     if !(1..=2).contains(&leg) || c.legs[leg - 1].size == 0 {
-        return invalid("the account has no such leg");
+        return invalid("the position has no such leg");
     }
     let l = &c.legs[leg - 1];
     if epoch_table.id.map(|h| h.as_bytes()) != Some(l.committee) || a.market != l.market {
         return invalid("the epoch table or the attestation is not of the leg's committee and market");
     }
     if epoch_table.s.spread_bps * SPREAD_MARGIN > c.t.g_bps {
-        return invalid("the committee's spread leaves the account's tolerance g no margin");
+        return invalid("the committee's spread leaves the position's tolerance g no margin");
     }
     let next = c.kept_alive(a.t0).ok_or_else(|| Error::Invalid(format!("a signed price at DAA {} does not move the lease ({}) by a quarter of a term: the first signed price that does is DAA {}", a.t0, c.expiry, c.keep_alive_from())))?;
     let mut d = start(rate);
     d.lock(a.t0 as u64);
-    d.contract(account, OWhich::C(CWhich::Cross), c.redeem(k), "keepAlive", vec![iv(leg as i64), iv(1), iv(a.p), iv(a.t0)], "account", 0);
+    d.contract(position, OWhich::C(CWhich::Cross), c.redeem(k), "keepAlive", vec![iv(leg as i64), iv(1), iv(a.p), iv(a.t0)], "account", 0);
     let rid = attest_input(&mut d, epoch_table, a, a.t0 as u64)?;
-    d.obj(OObj::C(CObj::Cross(next)), account.value, Some((0, id)), "account");
+    d.obj(OObj::C(CObj::Cross(next)), position.value, Some((0, id)), "account");
     d.obj(OObj::C(CObj::EpochTable(epoch_table.s)), epoch_table.value, Some((1, rid)), "epoch table");
     d.fund(funder, change_to);
     Ok((d.finish()?, next))
 }
 
-/// A lapse settle of an account (anyone): out 0 the owner, change, the counterparty last.
-pub fn x_lapse_settle(account: &OLive<Cross>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
+/// A lapse settle of a position (anyone): out 0 the owner, change, the counterparty last.
+pub fn x_lapse_settle(position: &OLive<Cross>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
     let k = pinned::xkit();
-    let c = &account.s;
-    let (a, b) = c.lapse_out(account.value);
+    let c = &position.s;
+    let (a, b) = c.lapse_out(position.value);
     let mut d = start(rate);
     d.lock(c.lapse_from());
-    d.contract(account, OWhich::C(CWhich::Cross), c.redeem(k), "lapseSettle", vec![], "account", 0);
+    d.contract(position, OWhich::C(CWhich::Cross), c.redeem(k), "lapseSettle", vec![], "account", 0);
     if a > 0 {
         d.payout(a, &c.a_key, "the owner");
     }
@@ -1496,16 +1496,16 @@ pub fn x_lapse_settle(account: &OLive<Cross>, funder: &[KeyUtxo], change_to: &[u
     d.finish()
 }
 
-/// A cooperative close of an account: both parties sign; the owner is paid `a_pay`, the counterparty the rest less
-/// the fee (the account funds it).
-pub fn x_coop_close(account: &OLive<Cross>, a_pay: u64, rate: u64) -> Result<OBuilt> {
+/// A cooperative close of a position: both parties sign; the owner is paid `a_pay`, the counterparty the rest less
+/// the fee (the position funds it).
+pub fn x_coop_close(position: &OLive<Cross>, a_pay: u64, rate: u64) -> Result<OBuilt> {
     let k = pinned::xkit();
-    let c = &account.s;
-    if a_pay > account.value {
-        return invalid("the owner cannot be paid more than the account holds");
+    let c = &position.s;
+    if a_pay > position.value {
+        return invalid("the owner cannot be paid more than the position holds");
     }
     let mut d = start(rate);
-    d.contract(account, OWhich::C(CWhich::Cross), c.redeem(k), "coopClose", vec![Arg::Sig(c.a_key), Arg::Sig(c.b_key)], "account", 0);
+    d.contract(position, OWhich::C(CWhich::Cross), c.redeem(k), "coopClose", vec![Arg::Sig(c.a_key), Arg::Sig(c.b_key)], "account", 0);
     if a_pay > 0 {
         d.out(a_pay.max(VIABLE_OUTPUT_MIN), crate::tx::p2pk_spk(&c.a_key), None, "the owner", None);
     }

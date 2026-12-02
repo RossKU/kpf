@@ -1,9 +1,9 @@
-//! A shard's books as a tree (docs/ARCHITECTURE-CLEARING.md 17.6, 17.10): the model, with no script yet. The rows
+//! A reserve's books as a tree (docs/ARCHITECTURE-CLEARING.md 17.6, 17.10): the model, with no script yet. The rows
 //! are the leaves of a tree of a fixed depth; their order is the order of their keys, kept as a list (each leaf
 //! names the key of the leaf after it), not their places in the tree.
 //!
 //! - A [`Key`] is written plain, 60 bytes: the underlying's market, the day, what the row is of (futures, calls,
-//!   puts) and the strike. It says no committee: a shard has one, in its id. An underlying is its market.
+//!   puts) and the strike. It says no committee: a reserve has one, in its id. An underlying is its market.
 //! - A [`Row`] is a key, its market's scale and price's limit (one of each a market: a market's rows have its
 //!   futures row's), the clearing side's net units, the gross, what its legs were entered at (kept for a row with
 //!   a day only), and the hash of the key of the leaf after it. Its leaf is its hash under a tag of its own.
@@ -13,7 +13,7 @@
 //!   row with a day is put in after a row of its market, whose scale and limit it has; the futures row is taken
 //!   out only where no other row of the market stands. So one scale and one limit a market are held by showing one
 //!   leaf, the one before.
-//! - [`Books::hash`] is what a shard's state holds of its books, in the form that is built for four rows
+//! - [`Ledger::hash`] is what a reserve's state holds of its books, in the form that is built for four rows
 //!   (17.8a, 1): the hash of the sum of the rows' gross units, of the root (where the hash of the four rows
 //!   stands), and of the hash of the claims' numbers.
 //!
@@ -204,13 +204,13 @@ impl Shown {
 }
 
 /// The books: the leaves. (The sum of the rows' gross units and the claims' numbers, which are hashed with the
-/// root, are the shard's: `Books::hash` takes the claims' hash.)
+/// root, are the reserve's: `Ledger::hash` takes the claims' hash.)
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Books {
+pub struct Ledger {
     pub leaves: Vec<Option<Row>>,
 }
 
-impl Books {
+impl Ledger {
     /// The leaves as a file keeps them: a place a leaf, `0` where none stands, else `1`, the key, the six numbers
     /// and the key the leaf names.
     pub fn bytes(&self) -> Vec<u8> {
@@ -232,8 +232,8 @@ impl Books {
     }
 
     /// Reads `bytes` back: as many places as a tree has, and nothing after.
-    pub fn read(b: &[u8]) -> Option<Books> {
-        let places = Books::opened().leaves.len();
+    pub fn read(b: &[u8]) -> Option<Ledger> {
+        let places = Ledger::opened().leaves.len();
         let (mut at, mut leaves) = (0usize, vec![]);
         while leaves.len() < places {
             match *b.get(at)? {
@@ -250,22 +250,22 @@ impl Books {
                 _ => return None,
             }
         }
-        (at == b.len()).then_some(Books { leaves })
+        (at == b.len()).then_some(Ledger { leaves })
     }
 }
 
-impl Default for Books {
+impl Default for Ledger {
     fn default() -> Self {
-        Books::opened()
+        Ledger::opened()
     }
 }
 
-impl Books {
-    /// The books of a shard as it is opened: the head leaf, at the first place.
-    pub fn opened() -> Books {
+impl Ledger {
+    /// The books of a reserve as it is opened: the head leaf, at the first place.
+    pub fn opened() -> Ledger {
         let mut leaves = vec![None; LEAVES];
         leaves[0] = Some(Row { key: Key::HEAD, scale: 0, price_max: 0, net: 0, gross: 0, entered: 0, next: Key::HEAD.hash() });
-        Books { leaves }
+        Ledger { leaves }
     }
 
     fn level0(&self) -> Vec<[u8; 32]> {
@@ -285,7 +285,7 @@ impl Books {
         self.leaves.iter().flatten().fold(0i64, |a, r| a.saturating_add(r.gross))
     }
 
-    /// What a shard's state holds of its books, with the hash of its claims' numbers (docs 17.8a, 1).
+    /// What a reserve's state holds of its books, with the hash of its claims' numbers (docs 17.8a, 1).
     pub fn hash(&self, claims: &[u8; 32]) -> [u8; 32] {
         blake2b(&[i9(self.gross()), p33(&self.root()), p33(claims)].concat())
     }
@@ -345,7 +345,7 @@ impl Books {
     /// market, whose scale and limit it has. (What a script checks, shown the leaf before and the key it names
     /// plain: the leaf before opens the root; its key is below the key; the key it names is above the key or is
     /// the key of nothing; the place is empty in the root as the leaf before rewrote it.)
-    pub fn put(&self, key: Key, scale: i64, price_max: i64, place: usize) -> Result<Books> {
+    pub fn put(&self, key: Key, scale: i64, price_max: i64, place: usize) -> Result<Ledger> {
         if !key.well_made() || scale <= 0 || price_max <= 0 {
             return invalid("a row's key is a market's futures row, or its calls or puts of a day and a strike; its scale and limit are above nothing");
         }
@@ -372,7 +372,7 @@ impl Books {
     /// A row's numbers changed by a leg that enters (the clearing side's units, the leg's size, what it was
     /// entered at) or, with the three the other way, by one that leaves. What the legs were entered at is kept
     /// in a row with a day only.
-    pub fn moved(&self, key: &Key, net: i64, gross: i64, entered: i64) -> Result<Books> {
+    pub fn moved(&self, key: &Key, net: i64, gross: i64, entered: i64) -> Result<Ledger> {
         let Some(place) = self.place_of(key) else { return invalid("no row of the key") };
         let r = self.leaves[place].expect("a row");
         let beyond = || Error::Invalid("the books: a row is beyond what is counted".into());
@@ -392,8 +392,8 @@ impl Books {
 
     /// A row of no unit taken out: the leaf before it names what it named, and its place is empty. A market's
     /// futures row only where the row after it is of another market, or none. (By anyone, for a row whose day has
-    /// passed; by the shard's owner, for a futures row: that is the script's to hold.)
-    pub fn out(&self, key: &Key) -> Result<Books> {
+    /// passed; by the reserve's holder, for a futures row: that is the script's to hold.)
+    pub fn out(&self, key: &Key) -> Result<Ledger> {
         let Some(place) = self.place_of(key) else { return invalid("no row of the key") };
         let r = self.leaves[place].expect("a row");
         if *key == Key::HEAD || r.gross != 0 || r.net != 0 || r.entered != 0 {
@@ -456,7 +456,7 @@ impl Row {
     }
 }
 
-impl Books {
+impl Ledger {
     /// The leaves of a market: its dated rows and its days' leaves (what its futures row counts: docs 17.8j, 2).
     pub fn count_of(&self, market: &[u8; 32]) -> i64 {
         self.leaves.iter().flatten().filter(|r| r.key != Key::HEAD && r.key.market == *market).count() as i64
@@ -472,7 +472,7 @@ impl Books {
     /// it, "not written", where none stands** (at `place_day`, after the row: it names what the leaf before
     /// named): none stands where neither the leaf before nor the key it names is of the row's market and day.
     /// Where one stands it says "not written", and has the row's scale and limit.
-    pub fn listed(&self, key: Key, scale: i64, price_max: i64, place: usize, place_day: Option<usize>) -> Result<Books> {
+    pub fn listed(&self, key: Key, scale: i64, price_max: i64, place: usize, place_day: Option<usize>) -> Result<Ledger> {
         if !key.listed_made() || !key.is_dated() || scale <= 0 || price_max <= 0 || key.strike > price_max {
             return invalid("a dated row is of a market that is one, of calls or puts, of a day and of a strike within its limit");
         }
@@ -509,7 +509,7 @@ impl Books {
     /// `KpfTRowOut` (docs 17.8j, 4): a dated row of no unit and nothing entered is taken out; a day's leaf where the
     /// leaf that names it is not of its market and day (no row of the day stands). The leaf that named it names
     /// what it named.
-    pub fn unlisted(&self, key: &Key) -> Result<Books> {
+    pub fn unlisted(&self, key: &Key) -> Result<Ledger> {
         let Some(place) = self.place_of(key) else { return invalid("no leaf of the key") };
         let r = self.leaves[place].expect("a leaf");
         let Some(before) = self.namer(key) else { return invalid("no leaf names the key") };
@@ -574,7 +574,7 @@ mod tests {
     /// What holds of any books: the list from the head is every row once, in the order of the keys; the rows of
     /// one market are next to one another, its futures row first, with one scale and one limit; the sum of the
     /// gross is the rows'; and every row opens the root.
-    fn holds(b: &Books, every: bool) {
+    fn holds(b: &Ledger, every: bool) {
         let rows = b.in_order();
         assert!(b.well_linked(), "a list from the head");
         assert_eq!(rows.len(), b.leaves.iter().flatten().count(), "every row once");
@@ -602,7 +602,7 @@ mod tests {
         let mut r = Rng(0x17_0006);
         let (mut put, mut refused, mut out) = (0, 0, 0);
         for _ in 0..12 {
-            let mut b = Books::opened();
+            let mut b = Ledger::opened();
             holds(&b, true);
             for _ in 0..160 {
                 let key = r.key();
@@ -671,7 +671,7 @@ mod tests {
     #[test]
     fn a_row_shown_at_another_place_or_changed_does_not_open_the_root() {
         let mut r = Rng(0x17_0007);
-        let mut b = Books::opened();
+        let mut b = Ledger::opened();
         while b.leaves.iter().flatten().count() < 20 {
             let key = r.key();
             let (scale, limit) = scale_of(&key.market);
@@ -700,7 +700,7 @@ mod tests {
         let key = b.in_order()[1].key;
         assert_ne!(b.moved(&key, 0, 1, 0).unwrap().hash(&[1; 32]), h);
         // A full tree takes no row more; the head is never taken out; and a key that is not well made is no row's.
-        let mut full = Books::opened();
+        let mut full = Ledger::opened();
         let mut n = 0i64;
         while full.free().is_some() {
             n += 1;
@@ -713,7 +713,7 @@ mod tests {
         let mut twin = [0u8; 32];
         twin[7] = 0x80;
         for bad in [Key::HEAD, Key::futures(twin), Key { market: [0; 32], day: 9, of: OF_CALLS, strike: 5 }, Key { market: [7; 32], day: 0, of: OF_CALLS, strike: 5 }, Key { market: [7; 32], day: 9, of: 3, strike: 5 }, Key { market: [7; 32], day: 9, of: OF_PUTS, strike: 0 }] {
-            assert!(Books::opened().put(bad, 1, 1, 1).is_err(), "{bad:?}");
+            assert!(Ledger::opened().put(bad, 1, 1, 1).is_err(), "{bad:?}");
         }
     }
 }

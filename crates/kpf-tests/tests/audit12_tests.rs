@@ -1,4 +1,4 @@
-//! Review 12 (docs/audit/REVIEW-12.md): the oracle-market family at commit `1313454` (the fix of review 11: a party's
+//! Review 12 (docs/audit/REVIEW-12.md): the legacy oracle-market family at commit `1313454` (the fix of review 11: a party's
 //! own close without the underwriter, the two-moment rule, no void for lateness, a void liquidation returns its bond, the
 //! part floor in every split, W = 2 minutes and lateDaa = 10 s on the testnet defaults). Every transaction here runs
 //! every input in the real script engine with the covenant context (`common::run`), except the honest life
@@ -208,7 +208,7 @@ fn kept_after_delay(f0: f64, bl: f64, k: f64, sigma: f64, secs: f64, units: f64)
 /// bond (160 KAS to the short, 40 to the disputer). The break-even contest probability is 800 / (800 + 200) = 80 %: a
 /// false close is a winning bet against any counterparty that is contested less often than that. The short's mirror (a
 /// close at 1 sompi) takes the long's side. And the tools cannot see it: the pending part's address commits to the
-/// claimed price and t0, so the victim cannot compute it, and `kpf oracle-watch` reads claims only from object files
+/// claimed price and t0, so the victim cannot compute it, and `kpf legacy oracle-watch` reads claims only from object files
 /// (the node API looks UTXOs up by address); the victim's pair file only turns into "NOT AT THE NODE".
 #[test]
 fn r12_exploit_a_party_takes_its_counterpartys_side_by_a_false_close_the_tools_cannot_see() {
@@ -271,7 +271,7 @@ fn r12_exploit_a_party_takes_its_counterpartys_side_by_a_false_close_the_tools_c
 /// KAS poorer. The contract offers the defence (the closer's YES deposit of 1.25 times the opener's stake, aged 7 days
 /// before the claim: then upheld, settled at the close price, and the short's stake forfeited), but the closer needs an
 /// aged stake and the dispute's UTXO, which is a new output of the contester's transaction that the closer's tools cannot
-/// find (`oracle-watch` shows the closer's own claim only as gone from the node, and prompts no defence).
+/// find (`legacy oracle-watch` shows the closer's own claim only as gone from the node, and prompts no defence).
 #[test]
 fn r12_bounded_a_false_contest_of_a_true_close_that_nobody_defends_takes_the_closers_bond() {
     let m = gold_market();

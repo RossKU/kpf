@@ -1,5 +1,7 @@
 # Review T2 — the vault of a token leg (the bearer rule with a real vault, at the engine)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Scope: ONE round of ONE feature, the script-engine custody of KCC-20 tokens for a covered account — the vault
 (`KpfTAddSpot`, `KpfTVaultPay`; `KpfSlot`; the reference `KCC20Ref` running beside ours). I took over what
 rounds 66 and 67 left unrun (docs 16.24, 16.25): the bearer rule through a split, a hand-over, a step/sale and a

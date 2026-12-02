@@ -1,5 +1,7 @@
 # Review T17: the dated rows at the engine (17.8j, steps A1 to A3)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Of the built code of the commits `e6ed042`, `d1a0abb`, `5e6ef54`, `f411374`
 (`git diff 327e619 f411374 -- contracts crates/kpf-protocol/src`). The reviewer's tests are
 `crates/kpf-protocol/tests/auditT17_dated_rows.rs`: 14 tests, all passing (4 of findings, 10 of what held). A

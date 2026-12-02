@@ -1,4 +1,4 @@
-//! Research, no script: the account's side as stage 1 builds it (docs/ARCHITECTURE-CLEARING.md 17.8h; review T12,
+//! Research, no script: the position's side as stage 1 builds it (docs/ARCHITECTURE-CLEARING.md 17.8h; review T12,
 //! E4): futures legs of several markets, the row's sums with a group open and closed, each end's test as one line,
 //! a step with its fee, a gain paid out to the user's key (as the built form pays it), and the two rules review
 //! T12 put back (E1: a leg that gained is named by a step only where no leg that stays has lost; E3: where the
@@ -123,7 +123,7 @@ fn trace(legs: &[Leg], a: &[i64; MARKETS], q: &[i64], r: i64, out: Out) -> Optio
     Some(row)
 }
 
-/// The prices of a step that show an account due if any do: a group's sum is a line in its price, so the end of
+/// The prices of a step that show a position due if any do: a group's sum is a line in its price, so the end of
 /// the lower rate at which the group loses.
 fn worst_q(legs: &[Leg], a: &[i64; MARKETS]) -> Vec<i64> {
     let mut q = vec![0; legs.len()];
@@ -145,7 +145,7 @@ fn worst_q(legs: &[Leg], a: &[i64; MARKETS]) -> Vec<i64> {
     q
 }
 
-/// A step is due (17.8g, D): what a step would leave the account is below nothing.
+/// A step is due (17.8g, D): what a step would leave the position is below nothing.
 fn due(m: i64, owes: i64, row: &Row) -> bool {
     let s = row.g + row.m;
     let x = if s < 0 { s } else { (s - row.ba).max(0) };
@@ -156,10 +156,10 @@ fn take_ok(m: i64, amount: i64, row: &Row) -> bool {
     m - amount >= 0 && m - amount >= row.closed().0 + row.ls
 }
 
-/// What a step did: the legs that stay, the coins that stay, what the shard was paid, what it was left unpaid,
+/// What a step did: the legs that stay, the coins that stay, what the reserve was paid, what it was left unpaid,
 /// what it paid out to the user's key, the fee.
 #[derive(Debug, PartialEq)]
-struct Stepped {
+struct Liquidated {
     stays: Vec<Leg>,
     coins: i64,
     paid: i64,
@@ -172,7 +172,7 @@ struct Stepped {
 /// A step that names the leg `i` (`guard`: review T12's E1 and E3, as stage 1 builds; without it, the rule of
 /// 17.8h's first writing: any leg by "lacks less", and what the coins do not pay owed). `None`: the statement is
 /// wrong (not due, or a leg named that the rule refuses).
-fn step(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize, guard: bool) -> Option<Stepped> {
+fn step(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize, guard: bool) -> Option<Liquidated> {
     let q = worst_q(legs, a);
     let row = trace(legs, a, &q, UP, Out::Leg(i))?;
     if !due(m, 0, &row) {
@@ -207,7 +207,7 @@ fn step(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize, guard: bool) -> Opti
         if after < before && (m + row.gl >= 0 || !guard) {
             let pay = (-row.gl).min(m.max(0));
             paid = pay;
-            // (Without the guard: what the coins do not pay the account owes; counted here as unpaid.)
+            // (Without the guard: what the coins do not pay the position owes; counted here as unpaid.)
             unpaid = -row.gl - pay;
             fee = fee.min((m - pay).max(0));
             coins = m - pay - fee;
@@ -229,7 +229,7 @@ fn step(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize, guard: bool) -> Opti
         fee = fee.min(room - paid);
         coins = 0;
     }
-    Some(Stepped { stays, coins, paid, unpaid, out, fee, all })
+    Some(Liquidated { stays, coins, paid, unpaid, out, fee, all })
 }
 
 struct Rng(u64);
@@ -293,9 +293,9 @@ fn the_rows_sums_ask_what_each_group_can_lose_and_never_less_than_a_move_of_the_
         } else {
             more += (ra > worst) as i64;
         }
-        // Against today's rate on what the legs are worth: an account whose legs are each of another market is
+        // Against today's rate on what the legs are worth: a position whose legs are each of another market is
         // asked that, less a sompi a leg at the most and more by a step of the price on each leg at the most
-        // (review T12, E10); no account is asked more than that.
+        // (review T12, E10); no position is asked more than that.
         let today = rate_up(row.w, UP);
         let steps: i64 = legs.iter().map(|x| x.units).sum();
         assert!(ra <= today + steps, "{ra} above today's {today}");
@@ -319,7 +319,7 @@ fn the_rows_sums_ask_what_each_group_can_lose_and_never_less_than_a_move_of_the_
         assert_eq!((stay.g - stay.gl, stay.ws, stay.ls), (alone.g, alone.w, alone.ls));
         assert_eq!(stay.rl, lost(legs[k].s() * (legs[k].w(ends[legs[k].market].0) - legs[k].w(a[legs[k].market])), legs[k].s() * (legs[k].w(ends[legs[k].market].1) - legs[k].w(a[legs[k].market]))));
     }
-    println!("the rows' sums: {exact} accounts whose markets stand together asked exactly what a move of the rate loses; {more} of the others asked more; {gap_more} leavings from between two groups of one market ask what stays more than alone");
+    println!("the rows' sums: {exact} positions whose markets stand together asked exactly what a move of the rate loses; {more} of the others asked more; {gap_more} leavings from between two groups of one market ask what stays more than alone");
     assert!(exact > 50_000 && more > 10_000 && gap_more > 100);
 }
 
@@ -336,7 +336,7 @@ fn a_hedge_next_to_what_it_hedges_is_asked_what_each_lost_alone_and_is_not_due_b
     let row = trace(&legs, &moved, &worst_q(&legs, &moved), UP, Out::None).unwrap();
     assert_eq!((row.g, row.ls, row.m, row.closed().0), (0, 400_000, 0, 0));
     assert!(!due(0, 0, &row), "a pair that loses nothing is never due");
-    assert!(!take_ok(399_999, 0, &row) && take_ok(400_000, 0, &row), "a take asks what the short lost alone");
+    assert!(!take_ok(399_999, 0, &row) && take_ok(400_000, 0, &row), "a withdrawal asks what the short lost alone");
     // Review T12, E7: with no coins, neither leg leaves by its user's statement (what stays alone would be under).
     // The leg that lost: the coins do not pay it. The leg that gained: what stays is asked its R and its loss.
     let short_out = trace(&legs, &moved, &[10_400, 10_400], UP, Out::Leg(1)).unwrap();
@@ -353,7 +353,7 @@ fn a_hedge_next_to_what_it_hedges_is_asked_what_each_lost_alone_and_is_not_due_b
 }
 
 #[test]
-fn a_step_names_a_leg_that_gained_only_where_none_that_stays_lost() {
+fn a_liquidation_names_a_leg_that_gained_only_where_none_that_stays_lost() {
     // Review T12, E1, in its numbers: a long of one market that gained 3,000 and a short of another that lost
     // 8,000, each worth 100,000; the coins 5,000 (above a note's least).
     // (Prices of five digits: the two ends are the rate on the price rounded up to a step of the price, so at a
@@ -369,15 +369,15 @@ fn a_step_names_a_leg_that_gained_only_where_none_that_stays_lost() {
     let loose = step(&legs, m, &a, 0, false).unwrap();
     assert_eq!((loose.all, loose.out, loose.fee, loose.coins), (false, 2_000, 0, 5_000));
     let then = step(&loose.stays, loose.coins, &a, 0, false).unwrap();
-    assert_eq!((then.paid, then.unpaid), (5_000, 3_000), "the shard is left 3,000 unpaid, having paid out 2,000");
-    // As it is built: wrong. The short named: the coins do not pay it; every leg leaves, and the shard is paid.
+    assert_eq!((then.paid, then.unpaid), (5_000, 3_000), "the reserve is left 3,000 unpaid, having paid out 2,000");
+    // As it is built: wrong. The short named: the coins do not pay it; every leg leaves, and the reserve is paid.
     assert!(step(&legs, m, &a, 0, true).is_none(), "a leg that gained is named beside one that lost");
     let right = step(&legs, m, &a, 1, true).unwrap();
     assert_eq!((right.all, right.paid, right.unpaid, right.out), (true, 5_000, 0, 0));
 
     // Review T12, E3: a long that gained 20,000 beside a short that lost 14,000, the coins 1,000. Without the
-    // rule the short leaves alone and an account with no token owes 13,000; as built every leg leaves: the legs
-    // gained 6,000 together, the shard pays that less the band, and nothing is owed.
+    // rule the short leaves alone and a position with no token owes 13,000; as built every leg leaves: the legs
+    // gained 6,000 together, the reserve pays that less the band, and nothing is owed.
     let legs = [Leg { market: 0, long: true, units: 10, entry: 8_000 }, Leg { market: 1, long: false, units: 10, entry: 8_600 }];
     let loose = step(&legs, 1_000, &a, 1, false).unwrap();
     assert_eq!((loose.all, loose.paid, loose.unpaid), (false, 1_000, 13_000));
@@ -386,10 +386,10 @@ fn a_step_names_a_leg_that_gained_only_where_none_that_stays_lost() {
 }
 
 #[test]
-fn an_account_at_the_level_of_a_take_is_stepped_in_time_and_pays_whole() {
-    // Accounts of one to six legs over three markets, entered at the level of a take and something more; the
+fn a_position_at_the_level_of_a_withdrawal_is_liquidated_in_time_and_pays_whole() {
+    // Positions of one to six legs over three markets, entered at the level of a withdrawal and something more; the
     // prices move by the lower rate at the most between two visits; whoever watches steps what is due, naming a
-    // leg at random (a statement that is wrong is not made). By the rule that is built the shard is never left
+    // leg at random (a statement that is wrong is not made). By the rule that is built the reserve is never left
     // unpaid; by "lacks less" alone (any leg named, what the coins do not pay owed) it is.
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     let (mut steps, mut alone, mut unpaid_built, mut unpaid_loose, mut paths_loose, mut ended) = (0, 0, 0i64, 0i64, 0, 0);
@@ -402,7 +402,7 @@ fn an_account_at_the_level_of_a_take_is_stepped_in_time_and_pays_whole() {
             let row = trace(&legs, &a, &q, UP, Out::None).unwrap();
             let mut m = row.closed().0 + row.ls + r2.below(1 + row.w / 200);
             assert!(take_ok(m, 0, &row));
-            // (At the level of a take an account is due at no price: the upper rate holds the lower.)
+            // (At the level of a withdrawal a position is due at no price: the upper rate holds the lower.)
             assert!(!due(m, 0, &trace(&legs, &a, &worst_q(&legs, &a), UP, Out::None).unwrap()));
             let mut unpaid = 0;
             for _ in 0..12 {
@@ -440,7 +440,7 @@ fn an_account_at_the_level_of_a_take_is_stepped_in_time_and_pays_whole() {
             }
         }
     }
-    println!("steps at the level of a take: {steps} steps on 30,000 accounts ({alone} of a leg alone, {ended} accounts ended); as built the shard is unpaid {unpaid_built}; by \"lacks less\" alone it is unpaid {unpaid_loose} on {paths_loose} accounts");
+    println!("steps at the level of a withdrawal: {steps} steps on 30,000 positions ({alone} of a leg alone, {ended} positions ended); as built the reserve is unpaid {unpaid_built}; by \"lacks less\" alone it is unpaid {unpaid_loose} on {paths_loose} positions");
     assert_eq!(unpaid_built, 0);
     assert!(steps > 5_000 && alone > 500 && paths_loose > 50 && unpaid_loose > 0);
 }
@@ -453,10 +453,10 @@ fn an_account_at_the_level_of_a_take_is_stepped_in_time_and_pays_whole() {
 ///   down). (For one leg alone both are what they were: R is then the rate on its worth.)
 /// - "what the legs that stay lost" is what they lost together (`nls`), not each alone: in the cap of a leg's
 ///   fee, and where a leg that gained is named (only where the legs that stay have not lost together).
-/// - a leg that gained, named, leaves alone where the account lacks less after it (what it gained leaves for
+/// - a leg that gained, named, leaves alone where the position lacks less after it (what it gained leaves for
 ///   the user's key, less the leg's band); else every leg.
 /// `greedy` only says how the test reads it: nothing here depends on who states.
-fn step_net(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize) -> Option<Stepped> {
+fn step_net(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize) -> Option<Liquidated> {
     let q = worst_q(legs, a);
     let row = trace(legs, a, &q, UP, Out::Leg(i))?;
     let (ra, rs) = row.closed();
@@ -508,10 +508,10 @@ fn step_net(legs: &[Leg], m: i64, a: &[i64; MARKETS], i: usize) -> Option<Steppe
         fee = (ra * LIQ / UP).min(room - paid);
         coins = 0;
     }
-    Some(Stepped { stays, coins, paid, unpaid, out, fee, all })
+    Some(Liquidated { stays, coins, paid, unpaid, out, fee, all })
 }
 
-/// What a user has when its account has been stepped to rest: the coins left in it (or paid back), what was paid
+/// What a user has when its position has been liquidated to rest: the coins left in it (or paid back), what was paid
 /// out to its key, and what its legs that stay have gained at the prices (counted as it would be paid, whole).
 fn walked(legs: &[Leg], m: i64, a: &[i64; MARKETS], net: bool, greedy: bool) -> (i64, i64, i64) {
     let (mut legs, mut m) = (legs.to_vec(), m);
@@ -521,7 +521,7 @@ fn walked(legs: &[Leg], m: i64, a: &[i64; MARKETS], net: bool, greedy: bool) -> 
             break;
         }
         // Every right step, each leg named; whoever states takes the one that pays it most (or least).
-        let mut options: Vec<Stepped> = (0..legs.len()).filter_map(|k| if net { step_net(&legs, m, a, k) } else { step(&legs, m, a, k, true) }).collect();
+        let mut options: Vec<Liquidated> = (0..legs.len()).filter_map(|k| if net { step_net(&legs, m, a, k) } else { step(&legs, m, a, k, true) }).collect();
         if options.is_empty() {
             break;
         }
@@ -544,7 +544,7 @@ fn walked(legs: &[Leg], m: i64, a: &[i64; MARKETS], net: bool, greedy: bool) -> 
 }
 
 #[test]
-fn a_step_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_the_leg() {
+fn a_liquidation_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_the_leg() {
     // Review T13, W3, in its numbers (prices of five digits): a hedge of 100 units of market 0 at 11 (from 10), a
     // long of 10 of market 1 that gained 3, a long of 1 of market 2 that lost 0.4; coins 2.1.
     let a = [11_000, 10_300, 9_600];
@@ -578,7 +578,7 @@ fn a_step_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_th
     assert_eq!((end.all, end.fee, end.out, end.unpaid), (true, fee_all, 0, 0));
     let (kind_net, greedy_net) = (walked(&legs, m, &a, true, false), walked(&legs, m, &a, true, true));
     assert_eq!((kind_net.0, greedy_net.0), (1_652 + 3_000, 2_100 - fee_all), "the user has 4,652, or its coins less the fee of the net");
-    // With a tenth less of coins the account is still due when the small leg has left; the long that would have
+    // With a tenth less of coins the position is still due when the small leg has left; the long that would have
     // to leave gained beside a hedge whose short has lost, alone: it is not named (review T14, O2: each alone),
     // and the step that names the hedge's short takes every leg, for the fee of the net.
     let left = step_net(&legs, 2_000, &a, 3).unwrap();
@@ -603,7 +603,7 @@ fn a_step_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_th
     // Review T14, O2. Stays: a long of market 0 that gained 8,000 and a short of market 1 that lost 8,000 (each
     // worth 100,000). Named: a long of market 2 that gained 3,000. Coins 100; due. Counted together the legs
     // that stay lost nothing, and the long was named: 2,000 left for the user's key; market 0 then fell 3 % and
-    // the shard was unpaid 3,000. Each alone: a leg that stays has lost, and the leg that gained is not named.
+    // the reserve was unpaid 3,000. Each alone: a leg that stays has lost, and the leg that gained is not named.
     let o2 = [Leg { market: 0, long: true, units: 10, entry: 9_200 }, Leg { market: 1, long: false, units: 10, entry: 9_200 }, Leg { market: 2, long: true, units: 10, entry: 9_700 }];
     let row = trace(&o2, &at, &worst_q(&o2, &at), UP, Out::Leg(2)).unwrap();
     assert_eq!((row.g - row.gl, row.ls, row.gl), (0, 8_000, 3_000));
@@ -618,14 +618,14 @@ fn a_step_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_th
     let e3 = [Leg { market: 0, long: true, units: 10, entry: 8_000 }, Leg { market: 1, long: false, units: 10, entry: 8_600 }];
     assert!(step_net(&e3, 1_000, &a2, 1).is_some_and(|o| o.all && o.unpaid == 0));
 
-    // In time: the accounts of the walk above, whoever watches naming the leg that pays it most, or least. The
-    // shard is unpaid nothing either way and by either rule; what the choice costs the users is counted.
-    // Twice: accounts as the legs fall, and accounts that hold a hedge (a long and a short of 2,000 units of one
+    // In time: the positions of the walk above, whoever watches naming the leg that pays it most, or least. The
+    // reserve is unpaid nothing either way and by either rule; what the choice costs the users is counted.
+    // Twice: positions as the legs fall, and positions that hold a hedge (a long and a short of 2,000 units of one
     // market, next to one another) before their other legs: what W3 is of.
     let mut seen = vec![];
     for hedged in [false, true] {
     let (mut cost_built, mut cost_net, mut fees) = (0i64, 0i64, [0i64; 4]);
-    let (mut stepped, mut differ_built, mut differ_net) = (0, 0, 0);
+    let (mut liquidated, mut differ_built, mut differ_net) = (0, 0, 0);
     let (mut worst_built, mut worst_net) = (0i64, 0i64);
     for path in 0..30_000u64 {
         let mut r = Rng(0x1000_0000_0000_0001 + path * 0x9e37_79b9);
@@ -646,14 +646,14 @@ fn a_step_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_th
         }
         let got: Vec<(i64, i64, i64)> = [(false, false), (false, true), (true, false), (true, true)].iter().map(|(net, greedy)| walked(&legs, m, &p, *net, *greedy)).collect();
         for (k, g) in got.iter().enumerate() {
-            assert_eq!(g.2, 0, "path {path}: the shard is unpaid ({k})");
+            assert_eq!(g.2, 0, "path {path}: the reserve is unpaid ({k})");
             fees[k] += g.1;
         }
         if got[0].1 + got[1].1 + got[2].1 + got[3].1 > 0 || got[0].0 != got[1].0 {
-            stepped += 1;
+            liquidated += 1;
         }
         // (What the choice moves of what the user has, either way: the stater that takes least does not always
-        // leave the user most, since it leaves legs that are stepped again.)
+        // leave the user most, since it leaves legs that are liquidated again.)
         cost_built += (got[0].0 - got[1].0).abs();
         cost_net += (got[2].0 - got[3].0).abs();
         worst_built = worst_built.max((got[0].0 - got[1].0).abs());
@@ -661,10 +661,10 @@ fn a_step_by_what_is_asked_costs_a_user_no_more_than_its_risk_whoever_chooses_th
         differ_built += (got[0].0 != got[1].0) as i64;
         differ_net += (got[2].0 != got[3].0) as i64;
     }
-    println!("W3 in the model, {}: 30,000 accounts after one move of the lower rate, {stepped} stepped. As built: the stater's choice changes what the user has on {differ_built} accounts, by {cost_built} in all, {worst_built} the most on one; fees {} (the stater that takes least) and {} (most). By what is asked: on {differ_net}, by {cost_net}, {worst_net} the most; fees {} and {}. The shard unpaid nothing in all four", if hedged { "accounts that hold a hedge" } else { "accounts as the legs fall" }, fees[0], fees[1], fees[2], fees[3]);
+    println!("W3 in the model, {}: 30,000 positions after one move of the lower rate, {liquidated} liquidated. As built: the stater's choice changes what the user has on {differ_built} positions, by {cost_built} in all, {worst_built} the most on one; fees {} (the stater that takes least) and {} (most). By what is asked: on {differ_net}, by {cost_net}, {worst_net} the most; fees {} and {}. The reserve unpaid nothing in all four", if hedged { "positions that hold a hedge" } else { "positions as the legs fall" }, fees[0], fees[1], fees[2], fees[3]);
     seen.push((cost_built, cost_net, worst_built, worst_net, fees));
     }
-    // What the choice moves is less by what is asked, in all and on the worst account; and beside a hedge, where
+    // What the choice moves is less by what is asked, in all and on the worst position; and beside a hedge, where
     // the gross worth is many times what is asked, much less.
     assert!(seen.iter().all(|s| s.1 < s.0 && s.3 <= s.2), "{seen:?}");
     assert!(seen[1].1 * 3 < seen[1].0 && seen[1].4[3] * 2 < seen[1].4[1], "{seen:?}");

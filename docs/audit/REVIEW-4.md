@@ -1,5 +1,7 @@
 # KPF review 4
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Scope: the two-step evidence mechanism of DESIGN 4.5d as built in commit `6a481d1`: `contracts/KpfPair.sil`

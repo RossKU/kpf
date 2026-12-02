@@ -122,17 +122,17 @@ const TEXTS: [(&str, &str); 104] = [
 
 /// The object's script.
 pub const SLOT: &str = "KpfSlot";
-/// Where a library's oracle fees gather: an object under the library's own id, written at its genesis.
+/// Where a library's oracle fees merge: an object under the library's own id, written at its genesis.
 pub const FEE_POOL: &str = "KpfFeePool";
 /// A price the committee signed, written once under the library's id by `KpfTNote` and cited by `KpfTCite`.
 pub const NOTE: &str = "KpfNote";
 /// The scripts that take no oracle fees of their own use: they collect them.
 pub const COLLECTORS: [&str; 2] = ["KpfTSweep", "KpfTPay"];
-/// The position family's scripts: the form before the account (two legs at most, orders matched in pairs,
+/// The thin position family's scripts: the form before the position (two legs at most, orders matched in pairs,
 /// docs/ARCHITECTURE-CLEARING.md, 11). They are not in a library (review T18, W1; 29 November 2026): a build with
 /// the feature `legacy` writes them in its genesis as before, for that family's tests.
 pub const POSITIONS: [&str; 26] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace"];
-/// Where the source of a script is, under `contracts/`: the position family's are in `legacy/positions/`, the
+/// Where the source of a script is, under `contracts/`: the thin position family's are in `legacy/positions/`, the
 /// committee's four (`committee_artifacts::COMMITTEE`) in `committee/`, the others beside `KpfSlot.sil`. (The
 /// artifacts are all in `contracts/artifacts/`, the committee's in its `committee/`.)
 pub fn source_path(name: &str) -> String {
@@ -147,7 +147,7 @@ pub fn source_path(name: &str) -> String {
 /// The scripts of a library, in the order its genesis writes them.
 #[cfg(not(feature = "legacy"))]
 pub const SCRIPTS: [&str; 75] = ["KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
-/// The scripts of a library, in the order its genesis writes them (with the position family's: the feature `legacy`).
+/// The scripts of a library, in the order its genesis writes them (with the thin position family's: the feature `legacy`).
 #[cfg(feature = "legacy")]
 pub const SCRIPTS: [&str; 101] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
 
@@ -207,9 +207,9 @@ fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
 /// The pinned artifact of a contract of the family (its ABI encodes the signature script of an entry).
 pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
     let b = bases().get(name);
-    // (With the feature `two`, the five scripts of accounts of two are found here too: `two_artifacts`.)
-    #[cfg(feature = "two")]
-    let b = b.or_else(|| crate::two_artifacts::base(name));
+    // (With the feature `bilateral`, the five scripts of bilateral positions are found here too: `bilateral_artifacts`.)
+    #[cfg(feature = "bilateral")]
+    let b = b.or_else(|| crate::bilateral_artifacts::base(name));
     b
 }
 

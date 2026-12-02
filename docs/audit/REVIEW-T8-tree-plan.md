@@ -1,5 +1,7 @@
 # Review T8: the tree in two stages, on paper (17.8d)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Read-only; nothing built, nothing run. Every size below is reasoned from the scripts as they are written, not
 compiled: a range, to be measured where it is built.
 

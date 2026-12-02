@@ -5,7 +5,7 @@
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
 use kpf_protocol::cross::{SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
-use kpf_protocol::thin::{samples, Position};
+use kpf_protocol::thin::{samples, ThinPosition};
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -50,7 +50,7 @@ impl kpf_protocol::thin_read::Known for Seen {
         use kpf_protocol::thin::TObj as O;
         self.objs.iter().find_map(|o| {
             let a = match o {
-                O::Position(a) => *a,
+                O::ThinPosition(a) => *a,
                 O::Claim(c) => c.position,
                 O::Disputed(d) => d.claim.position,
                 O::Liq(l) => l.liq.position,
@@ -148,7 +148,7 @@ struct World {
     keys: KeySet,
     lib: [u8; 32],
     scripts: Vec<LibScript>,
-    position: OLive<Position>,
+    position: OLive<ThinPosition>,
     n: u8,
 }
 
@@ -184,7 +184,7 @@ fn world() -> World {
     x.b_key = xk(&b);
     x.a_margin = 2_000 * KAS1;
     x.b_margin = 3_000 * KAS1;
-    let position = Position { x, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0 };
+    let position = ThinPosition { x, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0 };
     let (af, bf) = (vec![fund(xk(&a), 201, 2_500)], vec![fund(xk(&b), 202, 3_100)]);
     // The registry: two anchors under one id. The position enters through one, signed by its two parties.
     let bfunds = vec![fund(xk(&f), 203, 1_000)];
@@ -371,7 +371,7 @@ fn the_builders_refuse_what_the_scripts_would() {
     let ss = short.sign(&w.keys).unwrap();
     assert!(!kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok());
     // And the position opened in another library is another address.
-    assert_ne!(object_spk(&lib, &kpf_protocol::thin::TObj::Position(a)), object_spk(&[7; 32], &kpf_protocol::thin::TObj::Position(a)));
+    assert_ne!(object_spk(&lib, &kpf_protocol::thin::TObj::ThinPosition(a)), object_spk(&[7; 32], &kpf_protocol::thin::TObj::ThinPosition(a)));
     let _ = (SIDE_B, &w.b);
 }
 
@@ -381,7 +381,7 @@ use kpf_protocol::thin::{LiqObj, LiqState, TObj};
 
 /// A price of the first leg at which the rule liquidates A (the first found going away from its entry by half a
 /// percent, down then up), and the liquidation there by `liquidator`.
-fn liquidating(a: &Position, liquidator: [u8; 32]) -> ([i64; 2], kpf_protocol::thin::Liq) {
+fn liquidating(a: &ThinPosition, liquidator: [u8; 32]) -> ([i64; 2], kpf_protocol::thin::Liq) {
     let e = [a.x.legs[0].entry, a.x.legs[1].entry];
     for k in 1..200 {
         for sign in [-1, 1] {
@@ -844,9 +844,9 @@ fn two_positions_of_the_same_two_users_are_merged_by_anyone() {
     // hash is another), and so is one that keeps a sompi more than the share (the tightness check of `signed`).
     let (good, _) = merge(&lib, &merged_live, &third, &w.script("KpfTMerge"), payer).unwrap();
     let mut forged = good.clone();
-    forged.entries[1] = kaspa_consensus_core::tx::UtxoEntry::new(third.value, object_spk(&lib, &TObjT::Position(other_party.s)), 6_400, false, third.id);
+    forged.entries[1] = kaspa_consensus_core::tx::UtxoEntry::new(third.value, object_spk(&lib, &TObjT::ThinPosition(other_party.s)), 6_400, false, third.id);
     if let kpf_protocol::oracle_build::OPlan::Contract { redeem, .. } = &mut forged.plans[1] {
-        *redeem = TObjT::Position(other_party.s).script(&lib);
+        *redeem = TObjT::ThinPosition(other_party.s).script(&lib);
     }
     let fs = forged.sign(&w.keys).unwrap();
     assert!(!kpf_protocol::verify::verify(&fs.tx, &fs.entries).is_ok(), "the script merges positions of two counterparties");
@@ -871,8 +871,8 @@ fn a_user_leaves_two_positions_and_the_two_it_faced_face_each_other() {
     // The user that leaves signs; the two that stay never do.
     w.keys.add_keypair(u);
     // 20 KAS of margin a unit from each party; each asks `ask` a unit of whoever faces it.
-    let position = |a: &Keypair, b: &Keypair, units: i64, entry: i64, min_counter: i64| Position { a_min_counter: units * min_counter, b_min_counter: units * min_counter, ..tpl.position(xk(a), xk(b), units * unit, entry, units * 20 * KAS1, units * 20 * KAS1) };
-    let live = |a: Position, n: u8| OLive { s: a, value: a.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
+    let position = |a: &Keypair, b: &Keypair, units: i64, entry: i64, min_counter: i64| ThinPosition { a_min_counter: units * min_counter, b_min_counter: units * min_counter, ..tpl.position(xk(a), xk(b), units * unit, entry, units * 20 * KAS1, units * 20 * KAS1) };
+    let live = |a: ThinPosition, n: u8| OLive { s: a, value: a.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
     let f = w.pay(&w.w.clone());
     let payer = Payer { funds: &f, change_to: xk(&w.w), rate: MIN_FEE_RATE };
     let script = w.script("KpfTNovate");
@@ -913,7 +913,7 @@ fn a_user_leaves_two_positions_and_the_two_it_faced_face_each_other() {
     assert!(nv2.transfer < 0 && nv2.rest_x.is_none());
     assert_eq!(z2.x.b_margin, 40 * KAS1 - nv2.transfer, "the one that stays short takes what the price moved its way");
     assert_eq!((ry.x.legs[0].size, ry.x.a_key, ry.x.b_key), (2 * unit, xk(&l2), xk(&u)));
-    let at = |a: &Position| made2.iter().find(|(_, m)| m == a).unwrap().0;
+    let at = |a: &ThinPosition| made2.iter().find(|(_, m)| m == a).unwrap().0;
     assert_eq!(s2.tx.outputs[at(&z2)].covenant.map(|c| c.covenant_id), x2.id, "the new position under the first's id");
     assert_eq!(s2.tx.outputs[at(&ry)].covenant.map(|c| c.covenant_id), y2.id);
 
@@ -932,7 +932,7 @@ fn a_user_leaves_two_positions_and_the_two_it_faced_face_each_other() {
 
     // 4. What protects those who stay. L posts what S asked but not what S gives up as well: refused by the tool, and by
     // the script when built without the tool's rules.
-    let refused = |x: &OLive<Position>, y: &OLive<Position>, word: &str, w: &World| {
+    let refused = |x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, word: &str, w: &World| {
         assert!(novate(&lib, x, y, &script, payer).unwrap_err().to_string().contains(word), "{word}");
         let (b, _, _) = novate_with(&lib, x, y, &script, payer, false).unwrap();
         let fs = b.sign(&w.keys).unwrap();
@@ -971,13 +971,13 @@ fn what_is_put_together_is_of_one_registry_and_enters_it_signed() {
     let px = w.position.s.x.legs[0].entry;
     let (a, b, thief) = (kp(41), kp(42), kp(43));
     let other: [u8; 32] = [0xF0; 32];
-    let live = |s: Position, n: u8, id: [u8; 32]| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(id)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
+    let live = |s: ThinPosition, n: u8, id: [u8; 32]| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(id)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
     let f = w.pay(&w.w.clone());
     let payer = Payer { funds: &f, change_to: xk(&w.w), rate: MIN_FEE_RATE };
     // The second object as it is on chain when it was written beside the registry: under another id.
-    let beside = |bld: &OBuilt, s: Position, w: &World, what: &str| {
+    let beside = |bld: &OBuilt, s: ThinPosition, w: &World, what: &str| {
         let mut f = bld.clone();
-        f.entries[1] = kaspa_consensus_core::tx::UtxoEntry::new(s.pot() as u64, object_spk(&lib, &TObjT::Position(s)), 6_200, false, Some(kaspa_consensus_core::Hash::from_bytes(other)));
+        f.entries[1] = kaspa_consensus_core::tx::UtxoEntry::new(s.pot() as u64, object_spk(&lib, &TObjT::ThinPosition(s)), 6_200, false, Some(kaspa_consensus_core::Hash::from_bytes(other)));
         let fs = f.sign(&w.keys).unwrap();
         assert!(!verify(&fs.tx, &fs.entries).is_ok(), "{what}");
     };
@@ -1033,7 +1033,7 @@ fn what_is_put_together_is_of_one_registry_and_enters_it_signed() {
     // position in B's name, paid for from the sender's change).
     let mut two = placed.clone();
     let mut extra = two.tx.outputs[0].clone();
-    extra.script_public_key = object_spk(&lib, &TObjT::Position(fake));
+    extra.script_public_key = object_spk(&lib, &TObjT::ThinPosition(fake));
     extra.value = fake.pot() as u64;
     let change = two.tx.outputs.len() - 1;
     two.tx.outputs[change].value -= extra.value;
@@ -1077,18 +1077,18 @@ fn two_positions_of_two_markets_become_one_cross_position() {
     w.keys.add_keypair(b);
     // A second market of the same committee.
     let tpl2 = Template { market: [0x33; 32], ..tpl };
-    let live = |s: Position, n: u8| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
+    let live = |s: ThinPosition, n: u8| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
     let f = w.pay(&w.w.clone());
     let payer = Payer { funds: &f, change_to: xk(&w.w), rate: MIN_FEE_RATE };
     let script = w.script("KpfTJoin");
     let (p1, p2) = (px, px + px / 7);
-    let x = Position { a_min_counter: 50 * KAS1, b_min_counter: 40 * KAS1, ..tpl.position(xk(&a), xk(&b), 5 * unit, p1, 100 * KAS1, 100 * KAS1) };
+    let x = ThinPosition { a_min_counter: 50 * KAS1, b_min_counter: 40 * KAS1, ..tpl.position(xk(&a), xk(&b), 5 * unit, p1, 100 * KAS1, 100 * KAS1) };
     let half = MERGE_TIP / 2;
     // What A is owed before the caps: its margin and its legs' gains.
-    let raw = |position: &Position, q1: i64, q2: i64| position.x.a_margin + position.x.legs[0].gain(q1) + if position.x.legs[1].size > 0 { position.x.legs[1].gain(q2) } else { 0 };
+    let raw = |position: &ThinPosition, q1: i64, q2: i64| position.x.a_margin + position.x.legs[0].gain(q1) + if position.x.legs[1].size > 0 { position.x.legs[1].gain(q2) } else { 0 };
 
     // 1. The keys in the same places: A is long in both markets.
-    let y = Position { a_min_counter: 30 * KAS1, b_min_counter: 20 * KAS1, ..tpl2.position(xk(&a), xk(&b), 3 * unit, p2, 60 * KAS1, 70 * KAS1) };
+    let y = ThinPosition { a_min_counter: 30 * KAS1, b_min_counter: 20 * KAS1, ..tpl2.position(xk(&a), xk(&b), 3 * unit, p2, 60 * KAS1, 70 * KAS1) };
     let (bld, one) = join(&lib, &live(x, 0x91), &live(y, 0x92), &script, payer).unwrap();
     let s = signed("two markets into one position", &bld, &w.keys);
     assert_eq!(one, joined(&x, &y).unwrap());
@@ -1108,7 +1108,7 @@ fn two_positions_of_two_markets_become_one_cross_position() {
     signed("add margin to the cross position", &bld, &w.keys);
 
     // 2. The keys the other way round in the second (B long against A there): its leg is short for A.
-    let t = Position { a_min_counter: 30 * KAS1, b_min_counter: 20 * KAS1, ..tpl2.position(xk(&b), xk(&a), 3 * unit, p2, 60 * KAS1, 70 * KAS1) };
+    let t = ThinPosition { a_min_counter: 30 * KAS1, b_min_counter: 20 * KAS1, ..tpl2.position(xk(&b), xk(&a), 3 * unit, p2, 60 * KAS1, 70 * KAS1) };
     let (bld, two) = join(&lib, &live(x, 0x91), &live(t, 0x93), &script, payer).unwrap();
     signed("... the second the other way round", &bld, &w.keys);
     assert_eq!((two.x.legs[1].dir, two.x.legs[1].size, two.x.legs[1].entry), (SHORT, 3 * unit, p2));
@@ -1173,7 +1173,7 @@ fn one_side_of_a_cross_position_is_added_to_set_against_and_sold() {
     let unit = tpl.scale;
     let px = w.position.s.x.legs[0].entry;
     let (u, s1, l2) = (kp(61), kp(62), kp(63));
-    let live = |s: Position, n: u8| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
+    let live = |s: ThinPosition, n: u8| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
     let f = w.pay(&w.w.clone());
     let payer = Payer { funds: &f, change_to: xk(&w.w), rate: MIN_FEE_RATE };
     // The turns and the folds below are nobody's signature (only the sender's key is among the signers); a leg that
@@ -1182,9 +1182,9 @@ fn one_side_of_a_cross_position_is_added_to_set_against_and_sold() {
     for k in [w.a, w.b, w.w, kp(9)] {
         sender.add_keypair(k);
     }
-    let asking = |a: Position, qa: i64, qb: i64| Position { a_min_counter: qa, b_min_counter: qb, ..a };
+    let asking = |a: ThinPosition, qa: i64, qb: i64| ThinPosition { a_min_counter: qa, b_min_counter: qb, ..a };
     // What the position's A gains at a price of each market (in the legs' order).
-    let gains = |a: &Position, q: [i64; 2]| a.x.legs.iter().zip(q).filter(|(l, _)| l.size > 0).map(|(l, p)| l.gain(p)).sum::<i64>();
+    let gains = |a: &ThinPosition, q: [i64; 2]| a.x.legs.iter().zip(q).filter(|(l, _)| l.size > 0).map(|(l, p)| l.gain(p)).sum::<i64>();
     let grid = |px: i64| (0..12).flat_map(move |k| (0..12).map(move |m| [px / 2 + k * (px / 9) + k, px / 2 + m * (px / 7) + m]));
     let half = MERGE_TIP / 2;
     let (p1, p2) = (px, px + px / 7);
@@ -1330,7 +1330,7 @@ fn one_side_of_a_cross_position_is_added_to_set_against_and_sold() {
     let s_first = turned_users(&tl);
     assert!(left(&s_first, s_first.pot(), &b_sells, b_sells.pot(), true).is_ok(), "S, long 3 of the second market, sells them once it is the position's A");
     // What protects those who stay: L posts less than S asked for the share and U's gain; S brings less than L asked.
-    let refused = |y: Position, word: &str, w: &World| {
+    let refused = |y: ThinPosition, word: &str, w: &World| {
         assert!(leave(&lib, &cl, &live(y, 0xB7), &w.script("KpfTLeave"), payer).unwrap_err().to_string().contains(word), "{word}");
         let (b, _) = leave_with(&lib, &cl, &live(y, 0xB7), &w.script("KpfTLeave"), payer, false).unwrap();
         let fs = b.sign(&w.keys).unwrap();
@@ -1339,7 +1339,7 @@ fn one_side_of_a_cross_position_is_added_to_set_against_and_sold() {
     let mut thin_l = y;
     thin_l.x.a_margin = KAS1;
     refused(thin_l, "less than the one that stays asked", &w);
-    refused(Position { a_min_counter: 1_000 * KAS1, ..y }, "less than the one that comes in asked", &w);
+    refused(ThinPosition { a_min_counter: 1_000 * KAS1, ..y }, "less than the one that comes in asked", &w);
     // The third user is the position's other user: that is a fold. A position of one leg: that is a novation.
     assert!(leave(&lib, &cl, &live(against, 0xB8), &w.script("KpfTLeave"), payer).unwrap_err().to_string().contains("pos-fold"));
     assert!(leave(&lib, &live(x1, 0xA0), &live(y, 0xB1), &w.script("KpfTLeave"), payer).unwrap_err().to_string().contains("one leg"));
@@ -1358,7 +1358,7 @@ fn a_gain_taken_into_a_margin_is_asked_of_whoever_takes_that_users_place() {
     let unit = tpl.scale;
     let px = w.position.s.x.legs[0].entry;
     let (u, s1, k2) = (kp(71), kp(72), kp(73));
-    let asking = |a: Position, qa: i64, qb: i64| Position { a_min_counter: qa, b_min_counter: qb, ..a };
+    let asking = |a: ThinPosition, qa: i64, qb: i64| ThinPosition { a_min_counter: qa, b_min_counter: qb, ..a };
     // A leg is 10 units; U and S post the same a leg, each asking what the other posts; they joined. U is long both.
     let m = 10 * unit;
     let post = tpl.position(xk(&u), xk(&s1), m, px, 0, 0).x.legs[0].worth(px) / 5;
@@ -1376,7 +1376,7 @@ fn a_gain_taken_into_a_margin_is_asked_of_whoever_takes_that_users_place() {
     assert!(gain > 0 && one.x.a_margin >= cross.x.a_margin + small + gain - 1_000_000);
     assert!(one.b_min_counter >= one.x.a_margin, "S asks of whoever takes U's place all that stands in U's margin: {} of {}", one.b_min_counter, one.x.a_margin);
     // What S is owed at the two prices, the cap counted.
-    let owed_s = |a: &Position, p: i64| (a.x.b_margin - a.x.legs[0].gain(p)).clamp(0, a.pot());
+    let owed_s = |a: &ThinPosition, p: i64| (a.x.b_margin - a.x.legs[0].gain(p)).clamp(0, a.pot());
     let before = owed_s(&one, q2);
     // U's second key opens against U at the loser's own entry (U long in the position: the second key is long against
     // U), posting what S asks and no more; anyone takes U out.
@@ -1410,8 +1410,8 @@ fn what_two_users_sign_is_signed_on_two_machines() {
         }
         s
     };
-    let live = |s: Position, n: u8| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
-    let asking = |x: Position| Position { a_min_counter: x.x.b_margin, b_min_counter: x.x.a_margin, ..x };
+    let live = |s: ThinPosition, n: u8| OLive { s, value: s.pot() as u64, id: Some(kaspa_consensus_core::Hash::from_bytes(REGISTRY)), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 }, daa: 6_200 };
+    let asking = |x: ThinPosition| ThinPosition { a_min_counter: x.x.b_margin, b_min_counter: x.x.a_margin, ..x };
     let x = asking(tpl.position(xk(&a), xk(&b), 5 * unit, px, 100 * KAS1, 100 * KAS1));
     let y = asking(tpl2.position(xk(&a), xk(&b), 3 * unit, px, 60 * KAS1, 70 * KAS1));
     let cross = kpf_protocol::thin::joined(&x, &y).unwrap();
@@ -1522,10 +1522,10 @@ fn two_orders_matched_into_a_position_put_the_newcomer_in_the_leavers_place() {
     w.keys.add_keypair(u);
     let reg = kaspa_consensus_core::Hash::from_bytes(REGISTRY);
     // 20 KAS of margin a unit from each party; each asks `ask` a unit of whoever faces it.
-    let position = |a: &Keypair, b: &Keypair, units: i64, entry: i64, ask: i64| Position { a_min_counter: units * ask, b_min_counter: units * ask, ..tpl.position(xk(a), xk(b), units * unit, entry, units * 20 * KAS1, units * 20 * KAS1) };
+    let position = |a: &Keypair, b: &Keypair, units: i64, entry: i64, ask: i64| ThinPosition { a_min_counter: units * ask, b_min_counter: units * ask, ..tpl.position(xk(a), xk(b), units * unit, entry, units * 20 * KAS1, units * 20 * KAS1) };
     let order = |owner: &Keypair, dir: i64, units: i64, limit: i64, margin: i64, ask: i64| Order { tpl: tpl.hash(), owner: xk(owner), dir, size: units * unit, limit, margin: units * margin, tip: units * KAS1 / 20, expiry: 9_000, min_fill: 0, min_counter: units * ask };
     let op = |n: u8| TransactionOutpoint { transaction_id: TransactionId::from_bytes([n; 32]), index: 0 };
-    let lp = |a: Position, n: u8| OLive { s: a, value: a.pot() as u64, id: Some(reg), op: op(n), daa: 6_200 };
+    let lp = |a: ThinPosition, n: u8| OLive { s: a, value: a.pot() as u64, id: Some(reg), op: op(n), daa: 6_200 };
     let lo = |o: Order, n: u8| OLive { s: o, value: o.value() as u64, id: Some(reg), op: op(n), daa: 6_200 };
     let f = w.pay(&w.w.clone());
     let payer = Payer { funds: &f, change_to: xk(&w.w), rate: MIN_FEE_RATE };
@@ -1671,7 +1671,7 @@ fn a_replacement_agrees_with_its_model_on_random_cases() {
         let price = entry / 100 * rnd(70, 131) + rnd(0, 1_000);
         let (am, bm) = (rnd(KAS1, 60 * KAS1), rnd(KAS1, 60 * KAS1));
         let (a, b) = if side == SIDE_A { (&u, &st) } else { (&st, &u) };
-        let position = Position { a_min_counter: rnd(0, 2) * rnd(0, am), b_min_counter: rnd(0, 2) * rnd(0, bm), ..tpl.position(xk(a), xk(b), np, entry, am, bm) };
+        let position = ThinPosition { a_min_counter: rnd(0, 2) * rnd(0, am), b_min_counter: rnd(0, 2) * rnd(0, bm), ..tpl.position(xk(a), xk(b), np, entry, am, bm) };
         if position.check().is_err() {
             continue;
         }

@@ -1,5 +1,5 @@
-//! The executor's commands: a folder of a registry's objects kept from the chain (`registry-sync`), and the loop that acts on
-//! it (`exec-run`): matches orders that cross, puts positions together, takes a user out of two that cancel, ends what
+//! The executor's commands: a folder of a registry's objects kept from the chain (`registry sync`), and the loop that acts on
+//! it (`legacy exec-run`): matches orders that cross, puts positions together, takes a user out of two that cancel, ends what
 //! is late, and (asked to) disputes what the rule does not give.
 //!
 //! Load on the node. A round asks the node three small things: its DAG info, its sink's blue score, and one list of
@@ -29,7 +29,7 @@ use kpf_protocol::error::{from_hex, to_hex};
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OObj};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::{folded, match_orders, merged, novated, replaced, Position, LiqState, Order, Rest, TObj, Template};
+use kpf_protocol::thin::{folded, match_orders, merged, novated, replaced, ThinPosition, LiqState, Order, Rest, TObj, Template};
 use kpf_protocol::thin_artifacts::{self as pinned, SCRIPTS};
 use kpf_protocol::thin_build::{self as tb, script_spk, LibScript, Payer};
 use kpf_protocol::thin_read::{call_of, read_tx, slot_of, Known};
@@ -43,7 +43,7 @@ use crate::node::{chain_tx, ChainTx, Cursor};
 use crate::ocmds::{finish_signed, out_dir, rate};
 use crate::tcmds::{lib_of, load_path, tx_file, write_made, write_made_as, Made, N};
 
-/// How far back `registry-sync` and `exec-run` read without being told to (`--catch-up`): half an hour of blue score.
+/// How far back `registry sync` and `legacy exec-run` read without being told to (`--catch-up`): half an hour of blue score.
 const BEHIND_MAX: u64 = 18_000;
 
 /// An object of the registry, in its file.
@@ -70,9 +70,9 @@ struct Registry {
     fee_pool: Option<tb::FeePoolOf>,
 }
 
-fn position_in(o: &TObj) -> Option<Position> {
+fn position_in(o: &TObj) -> Option<ThinPosition> {
     match o {
-        TObj::Position(a) => Some(*a),
+        TObj::ThinPosition(a) => Some(*a),
         TObj::Claim(c) => Some(c.position),
         TObj::Disputed(d) => Some(d.claim.position),
         TObj::Liq(l) => Some(l.liq.position),
@@ -239,12 +239,12 @@ impl Registry {
                 Made::Script(..) => String::new(),
             })
             .collect();
-        // (An output under the registry that the position family's reader did not read: the accounts' objects are
+        // (An output under the registry that the thin position family's reader did not read: the positions' objects are
         // read of the transaction's payload, by `chain_apply`, and said in the lines after this one. Only where
         // the payload says none was an object made that nobody can read. Live run 32.)
-        let blind = match (under_registry, kpf_protocol::aobj::published(&t.tx.payload).is_empty()) {
+        let blind = match (under_registry, kpf_protocol::posobj::published(&t.tx.payload).is_empty()) {
             (false, _) => "",
-            (true, false) => " (the accounts' objects it made are read of its payload)",
+            (true, false) => " (the positions' objects it made are read of its payload)",
             (true, true) => " (an object it made was NOT read: its state is in no payload; whoever holds its file has it)",
         };
         Ok(Some(format!("  {} {}.{}: made [{}]{blind}", &t.id.to_string()[..8], r.script, r.entry, kinds.join(", "))))
@@ -451,8 +451,8 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, stood: &HashSet<
             values.insert(TransactionOutpoint { transaction_id: t.id, index: j as u32 }, o.value);
         }
         out.lines.extend(registry.apply(t)?);
-        // (The accounts' objects, which a transaction publishes: docs 15.16.)
-        out.lines.extend(crate::acmds::chain_apply(&registry.dir, &registry.lib, &registry.id, registry.net, t.id, Some(t.daa), &t.tx)?);
+        // (The positions' objects, which a transaction publishes: docs 15.16.)
+        out.lines.extend(crate::reserve_cmds::chain_apply(&registry.dir, &registry.lib, &registry.id, registry.net, t.id, Some(t.daa), &t.tx)?);
     }
     Ok(())
 }
@@ -528,7 +528,7 @@ fn begin_from(dir: &str, from: &str) -> R<()> {
     Ok(())
 }
 
-/// `registry-sync`: the folder `--dir` of the registry `--registry` is brought to the present. If no copy of a script and no
+/// `registry sync`: the folder `--dir` of the registry `--registry` is brought to the present. If no copy of a script and no
 /// anchor moved since the folder's last reading, nothing happened in the registry and nothing is read (one list asked of
 /// the node). Else the transactions that moved them are fetched, the files of the orders and positions they made are
 /// written (`--only KEY`: those this key is a party of), and those of what they spent go to `spent/`. An order
@@ -539,12 +539,12 @@ pub fn registry_sync_cmd(a: &Args) -> R<()> {
     sync_of(a)
 }
 
-/// `registry-sync`, of arguments another command held to its own.
+/// `registry sync`, of arguments another command held to its own.
 pub(crate) fn sync_of(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     if node.is_none() {
-        return Err("registry-sync reads the chain: give --node URL".into());
+        return Err("registry sync reads the chain: give --node URL".into());
     }
     if let Some(from) = a.get("begin-from") {
         begin_from(a.need("dir")?, from)?;
@@ -567,7 +567,7 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
         }
     }
     place_write(&registry.dir, &Place { cursor: now, stood: seen.stand })?;
-    println!("{}: {} of the accounts' objects stand in the folder ({} of the position family's, {} templates known)", registry.dir.display(), crate::acmds::chain_count(&registry.dir), registry.items.len(), registry.tpls.len());
+    println!("{}: {} of the positions' objects stand in the folder ({} of the thin position family's, {} templates known)", registry.dir.display(), crate::reserve_cmds::chain_count(&registry.dir), registry.items.len(), registry.tpls.len());
     Ok(())
 }
 
@@ -706,7 +706,7 @@ const RUN: &[&str] = &[
     "max-tx", "min-gain", "expiry-guard", "only", "signed-prices", "epoch-table", "epoch-tables", "silence", "watch-gain", "max-exposure", "price", "price-file", "price-cmd", "dispute-margin-bps", "take-max", "take-spread-bps", "member-key",
 ];
 
-/// `exec-run`: the loop of an executor over the registry `--registry`, its folder `--dir`. Each round (`--every` seconds, 10
+/// `legacy exec-run`: the loop of an executor over the registry `--registry`, its folder `--dir`. Each round (`--every` seconds, 10
 /// at least) it asks the node what is live, reads the chain if the registry moved, and sends what `--do` names and the
 /// node would accept, `--max-tx` transactions a round at most, each paid by a coin of `--funder`:
 ///   match    two orders that cross, for all the smaller has, at the limit of the one that stood first
@@ -732,13 +732,13 @@ const RUN: &[&str] = &[
 pub fn exec_run_cmd(a: &Args) -> R<()> {
     a.only(RUN)?;
     if !cfg!(feature = "legacy") {
-        return Err("REFUSED: `exec-run` is the Executor of the position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): the accounts' is `exec-accounts`; this one is of a build with `--features legacy`".into());
+        return Err("REFUSED: `legacy exec-run` is the Executor of the thin position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): the positions' is `executor run`; this one is of a build with `--features legacy`".into());
     }
     let net = network(a)?;
     let mut node = connect(a)?;
     let mut registry = Registry::open(a, net)?;
     if a.has("out-dir") && Path::new(a.need("out-dir")?) != registry.dir {
-        return Err("exec-run writes into its folder: drop --out-dir (it is --dir)".into());
+        return Err("legacy exec-run writes into its folder: drop --out-dir (it is --dir)".into());
     }
     let wanted: Vec<&str> = match a.get("do") {
         None => DEFAULT_DO.to_vec(),
@@ -980,7 +980,7 @@ impl Watchtower {
             }
             let of: Vec<i64> = by_member.iter().filter(|(j, _)| *j == i).map(|(_, s)| s.price).collect();
             if of.len() > 1 && self.told.borrow_mut().insert((member.key, t0)) {
-                println!("  watchtower: the member {} signed {} prices for the time {t0} ({} KAS and {} KAS): two prices for one time are proof against it (member-forfeit); the files are kept in {}", &to_hex(&member.key)[..16], of.len(), fmt_kas(of[0] as i128), fmt_kas(of[1] as i128), self.kept.as_ref().map(|k| k.display().to_string()).unwrap_or_default());
+                println!("  watchtower: the member {} signed {} prices for the time {t0} ({} KAS and {} KAS): two prices for one time are proof against it (member forfeit); the files are kept in {}", &to_hex(&member.key)[..16], of.len(), fmt_kas(of[0] as i128), fmt_kas(of[1] as i128), self.kept.as_ref().map(|k| k.display().to_string()).unwrap_or_default());
             }
         }
         Ok((k, by_member))
@@ -1023,7 +1023,7 @@ impl Watchtower {
     /// those that give it most (whoever claims chooses among them), the attestations of exactly those prices, and
     /// the claim.
     #[allow(clippy::type_complexity)]
-    fn best(&self, x: &Position, side: i64, t0: i64, files: &[PathBuf]) -> std::result::Result<Option<([i64; 2], Vec<(usize, Attestation)>, kpf_protocol::thin::Claim)>, NoPrice> {
+    fn best(&self, x: &ThinPosition, side: i64, t0: i64, files: &[PathBuf]) -> std::result::Result<Option<([i64; 2], Vec<(usize, Attestation)>, kpf_protocol::thin::Claim)>, NoPrice> {
         let raw = self.raw(t0, files);
         let legs: Vec<&kpf_protocol::cross::XLeg> = x.x.legs.iter().filter(|l| l.size > 0).collect();
         let mut signed = vec![];
@@ -1052,17 +1052,17 @@ impl Watchtower {
     /// is looked at, however many no quorum signed (review T1b, F25); a signed price of a time to come says nothing of the
     /// present. Also: how many signed prices of that time are in the folder, and how many of them no epoch table given covers.
     #[allow(clippy::type_complexity)]
-    fn last(&self, x: &Position, side: i64, now: i64, late: i64) -> (Option<(i64, [i64; 2], kpf_protocol::thin::Claim)>, usize, usize) {
-        let (mut there, mut uncovered) = (0, 0);
+    fn last(&self, x: &ThinPosition, side: i64, now: i64, late: i64) -> (Option<(i64, [i64; 2], kpf_protocol::thin::Claim)>, usize, usize) {
+        let (mut there, mut unbacked) = (0, 0);
         for (t0, files) in self.by_price().into_iter().filter(|(t0, _)| *t0 <= now && *t0 >= now - late) {
             there += 1;
             match self.best(x, side, t0, &files) {
-                Ok(Some((prices, _, cl))) => return (Some((t0, prices, cl)), there, uncovered),
-                Err(NoPrice::EpochTable) => uncovered += 1,
+                Ok(Some((prices, _, cl))) => return (Some((t0, prices, cl)), there, unbacked),
+                Err(NoPrice::EpochTable) => unbacked += 1,
                 _ => {}
             }
         }
-        (None, there, uncovered)
+        (None, there, unbacked)
     }
 
     /// The attestations of exactly the prices a claim of the time `t0` states, from every signed price of the time
@@ -1071,7 +1071,7 @@ impl Watchtower {
     /// each leg, among the prices a quorum stands near (the members' prices differ within the spread, and any price
     /// near enough to a quorum of them is the committee's, the ends of that band too), that `decides` the way asked. `Ok(None)`: a quorum signed, and no price of theirs
     /// decides that way. `Err`: no quorum's prices of that time are here.
-    fn answer(&self, x: &Position, t0: i64, decides: &dyn Fn([i64; 2]) -> bool) -> std::result::Result<Option<Vec<(usize, Attestation)>>, String> {
+    fn answer(&self, x: &ThinPosition, t0: i64, decides: &dyn Fn([i64; 2]) -> bool) -> std::result::Result<Option<Vec<(usize, Attestation)>>, String> {
         let files = self.by_price().into_iter().find(|(t, _)| *t == t0).map(|(_, f)| f).unwrap_or_default();
         let raw = self.raw(t0, &files);
         let legs: Vec<&kpf_protocol::cross::XLeg> = x.x.legs.iter().filter(|l| l.size > 0).collect();
@@ -1304,7 +1304,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             let mut shorts: Vec<_> = orders.iter().filter(|x| x.2.dir == SHORT).collect();
             longs.sort_by_key(|x| (std::cmp::Reverse(x.2.limit), x.1.daa));
             shorts.sort_by_key(|x| (x.2.limit, x.1.daa));
-            let held: Vec<(&Item, &ListedUtxo, Position)> = alive.iter().filter_map(|(i, u)| if let TObj::Position(x) = i.obj { Some((*i, *u, x)) } else { None }).collect();
+            let held: Vec<(&Item, &ListedUtxo, ThinPosition)> = alive.iter().filter_map(|(i, u)| if let TObj::ThinPosition(x) = i.obj { Some((*i, *u, x)) } else { None }).collect();
             for (li, lu, lo) in longs {
                 let Some(tpl) = registry.template(&lo.tpl) else { continue };
                 for (si, su, so) in &shorts {
@@ -1346,7 +1346,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                                 if k <= 3 { k - 1 } else { 4 }
                             };
                             for (o, _) in [rp.rest, rp.z].into_iter().flatten() {
-                                made.push(Made::Obj(next(), TObj::Position(o)));
+                                made.push(Made::Obj(next(), TObj::ThinPosition(o)));
                             }
                             for o in [rp.long, rp.short] {
                                 if let Rest::Order(o, _) = o {
@@ -1378,7 +1378,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                     let title = format!("match {} units at {} ({} with {})", crate::args::fmt_units(n as i128, tpl.scale as i128), fmt_kas(x as i128), &li.f.op.transaction_id.to_string()[..8], &si.f.op.transaction_id.to_string()[..8]);
                     let sent = r.send(node, &title, "KpfTMatch", &[li.f.op, si.f.op], true, &|c, p| {
                         let (b, m) = tb::order_match(&lib, &tpl, &l, &s, c, n, x, p).map_err(e)?;
-                        let mut made = vec![Made::Obj(0, TObj::Position(m.position))];
+                        let mut made = vec![Made::Obj(0, TObj::ThinPosition(m.position))];
                         let long_rests = matches!(m.long, Rest::Order(..));
                         if let Rest::Order(o, _) = m.long {
                             made.push(Made::OrderOf(1, o, tpl));
@@ -1396,7 +1396,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             }
         }
         // Positions: a user out of two that cancel; two of the same two users into one.
-        let positions: Vec<(&Item, &ListedUtxo, Position)> = alive.iter().filter_map(|(i, u)| if let TObj::Position(x) = i.obj { Some((*i, *u, x)) } else { None }).collect();
+        let positions: Vec<(&Item, &ListedUtxo, ThinPosition)> = alive.iter().filter_map(|(i, u)| if let TObj::ThinPosition(x) = i.obj { Some((*i, *u, x)) } else { None }).collect();
         if does("novate") {
             for (xi, xu, x) in &positions {
                 for (yi, yu, y) in &positions {
@@ -1407,7 +1407,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                     let title = format!("novate ({} and {})", &xi.f.op.transaction_id.to_string()[..8], &yi.f.op.transaction_id.to_string()[..8]);
                     r.send(node, &title, "KpfTNovate", &[xi.f.op, yi.f.op], true, &|c, p| {
                         let (b, _, made) = tb::novate(&lib, &lx, &ly, c, p).map_err(e)?;
-                        Ok((b, made.iter().map(|(i, position)| Made::Obj(*i, TObj::Position(*position))).collect()))
+                        Ok((b, made.iter().map(|(i, position)| Made::Obj(*i, TObj::ThinPosition(*position))).collect()))
                     });
                 }
             }
@@ -1421,11 +1421,11 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                     let (lx, ly) = (at(xi, xu, *x), at(yi, yu, *y));
                     let pair = format!("({} and {})", &xi.f.op.transaction_id.to_string()[..8], &yi.f.op.transaction_id.to_string()[..8]);
                     if let Ok(out) = merged(x, y) {
-                        r.send(node, &format!("merge {pair}"), "KpfTMerge", &[xi.f.op, yi.f.op], true, &|c, p| tb::merge(&lib, &lx, &ly, c, p).map(|(b, _)| (b, vec![Made::Obj(0, TObj::Position(out))])).map_err(e));
+                        r.send(node, &format!("merge {pair}"), "KpfTMerge", &[xi.f.op, yi.f.op], true, &|c, p| tb::merge(&lib, &lx, &ly, c, p).map(|(b, _)| (b, vec![Made::Obj(0, TObj::ThinPosition(out))])).map_err(e));
                     } else if let Ok(out) = folded(x, y) {
-                        r.send(node, &format!("fold {pair}"), "KpfTFold", &[xi.f.op, yi.f.op], true, &|c, p| tb::fold(&lib, &lx, &ly, c, p).map(|(b, _)| (b, vec![Made::Obj(0, TObj::Position(out))])).map_err(e));
+                        r.send(node, &format!("fold {pair}"), "KpfTFold", &[xi.f.op, yi.f.op], true, &|c, p| tb::fold(&lib, &lx, &ly, c, p).map(|(b, _)| (b, vec![Made::Obj(0, TObj::ThinPosition(out))])).map_err(e));
                     } else if let Ok(out) = folded(y, x) {
-                        r.send(node, &format!("fold {pair}"), "KpfTFold", &[xi.f.op, yi.f.op], true, &|c, p| tb::fold(&lib, &ly, &lx, c, p).map(|(b, _)| (b, vec![Made::Obj(0, TObj::Position(out))])).map_err(e));
+                        r.send(node, &format!("fold {pair}"), "KpfTFold", &[xi.f.op, yi.f.op], true, &|c, p| tb::fold(&lib, &ly, &lx, c, p).map(|(b, _)| (b, vec![Made::Obj(0, TObj::ThinPosition(out))])).map_err(e));
                     }
                 }
             }
@@ -1504,12 +1504,12 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             let mut units: HashMap<[u8; 32], (i64, i64)> = HashMap::new();
             for (i, _) in &alive {
                 let (x, plain, bond) = match i.obj {
-                    TObj::Position(x) => (x, true, 0),
+                    TObj::ThinPosition(x) => (x, true, 0),
                     TObj::Claim(k) => (k.position, false, if k.position.key_of(k.side) == Some(fk) { k.bond } else { 0 }),
                     TObj::Disputed(d) => (d.claim.position, false, if d.claim.position.key_of(d.claim.side) == Some(fk) { d.claim.bond } else { 0 } + if d.disputer == fk { d.claim.bond } else { 0 }),
                     TObj::Liq(q) => (q.liq.position, false, if q.liq.liquidator == fk { q.liq.bond } else { 0 } + if q.state == LiqState::Disputed(fk) { q.liq.bond } else { 0 }),
                     TObj::ExitClaim(q) => (q.position, false, if q.position.key_of(q.side) == Some(fk) { q.bond } else { 0 }),
-                    TObj::Change(k) => (k.position, false, if k.claimer == fk { k.bond } else { 0 } + if k.disputer == Some(fk) { k.bond } else { 0 }),
+                    TObj::Change(k) => (k.position, false, if k.stater_key == fk { k.bond } else { 0 } + if k.disputer == Some(fk) { k.bond } else { 0 }),
                     _ => continue,
                 };
                 held += bond;
@@ -1524,7 +1524,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                     }
                 }
             }
-            // The templates this executor was started with (`--market1` with `--dispute-daa`, `--bond-bps`,
+            // The templates this executor was started with (`--market1` with `--dispute-period`, `--bond-bps`,
             // `--exit-daa`): it puts its own margin only into positions of terms its operator chose (review T1b, F49:
             // the folder learns the template of every match the chain shows, and an order of a template with a
             // dispute period or an exit time of one DAA was answered like any other).
@@ -1619,7 +1619,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                     // at or after the claim landed, so that members that never talk sign for one time.
                     // (An exit claim is asked every such multiple up to now, the newest ten of them, for as long as it
                     // stands: review T1b, F47, a member that could not sign the first was asked no other, and the
-                    // claimer chooses where the first falls. The last of a claim's times is the one a refusal speaks of.)
+                    // stater chooses where the first falls. The last of a claim's times is the one a refusal speaks of.)
                     let asked: Vec<(i64, String, bool)> = alive
                         .iter()
                         .flat_map(|(i, u)| {
@@ -1704,12 +1704,12 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
         // Claims.
         for (i, u) in &alive {
             let (op, age, fk) = (i.f.op, now.saturating_sub(u.daa) as i64, f.key);
-            let back = |x: Position| vec![Made::Obj(0, TObj::Position(x))];
+            let back = |x: ThinPosition| vec![Made::Obj(0, TObj::ThinPosition(x))];
             let id8 = &op.transaction_id.to_string()[..8];
             // The watchtower: this key's own positions and claims, with the committee's signed prices at hand.
             if let (true, Some(g)) = (does("watch"), &watch) {
                 match i.obj {
-                    TObj::Position(x) if x.x.a_key == fk || x.x.b_key == fk => {
+                    TObj::ThinPosition(x) if x.x.a_key == fk || x.x.b_key == fk => {
                         let side = if x.x.a_key == fk { SIDE_A } else { SIDE_B };
                         let mine = if side == SIDE_A { x.x.a_margin } else { x.x.b_margin };
                         let late = x.x.t.late_daa;
@@ -1727,12 +1727,12 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                                         let title = format!("watchtower: no price signed for {silent} DAA: position {id8} claimed at the last one ({} KAS at DAA {t0}), {} KAS for a margin of {} KAS", fmt_kas(prices[0] as i128), fmt_kas(cl.amount as i128), fmt_kas(mine as i128));
                                         r.send(node, &title, "KpfTClose", &[op], false, &|s, p| tb::close(&lib, &l, s, side, t0, prices, None, p).map(|(b, cl)| (b, vec![Made::Obj(0, TObj::Claim(cl))])).map_err(e));
                                     } else {
-                                        println!("  watchtower: position {id8}: the last price signed is {silent} DAA old, and a claim lands within {late} DAA of its time: it cannot be claimed at that price any more (what is left is the way out at the entries: pos-exit)");
+                                        println!("  watchtower: position {id8}: the last price signed is {silent} DAA old, and a claim lands within {late} DAA of its time: it cannot be claimed at that price any more (what is left is the way out at the entries: legacy pos-exit)");
                                     }
                                 }
                             }
-                            (None, there, uncovered) => {
-                                let why = if uncovered > 0 { format!(": {uncovered} of them are of a time no epoch table given covers (the committee rolled: give the new epoch's epoch table, or a --epoch-tables folder that receives them)") } else { String::new() };
+                            (None, there, unbacked) => {
+                                let why = if unbacked > 0 { format!(": {unbacked} of them are of a time no epoch table given covers (the committee rolled: give the new epoch's epoch table, or a --epoch-tables folder that receives them)") } else { String::new() };
                                 println!("  watchtower: position {id8}: no price a quorum signed in the last {late} DAA (the time a claim may land in) is in the signed prices' folder, of {there} signed prices of that time there{why}. Nothing to claim by");
                             }
                         }
@@ -1777,7 +1777,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             // margin to those readings (`--dispute-margin-bps`, twice the position's tolerance unless said). An
             // executor without a price disputes nothing: a claim that states a low price and a true amount took the
             // bond of one that judged it by the price stated.
-            let by_own = |x: &Position, t0: i64, within: &dyn Fn([i64; 2]) -> bool| -> bool {
+            let by_own = |x: &ThinPosition, t0: i64, within: &dyn Fn([i64; 2]) -> bool| -> bool {
                 let Some((market, committee)) = own_market else { return false };
                 let l = &x.x.legs[0];
                 if x.x.legs[1].size > 0 || l.market != market || l.committee != committee {
@@ -1799,7 +1799,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                 let hi = later.map(|r| r.3).chain([b.1]).max().expect("a reading") as i128;
                 let (bps, g) = (kpf_protocol::state::BPS as i128, x.x.t.g_bps.max(1) as i128);
                 // At least the tolerance; and tried in steps of a quarter of the tolerance whatever the margin
-                // (review T1b, F37: wider steps stepped over the band a liquidation is within).
+                // (review T1b, F37: wider steps liquidated over the band a liquidation is within).
                 let m = (c.margin_bps.unwrap_or(2 * x.x.t.g_bps) as i128).max(g);
                 let (from, to) = (lo * (bps - m) / bps, hi * (bps + m) / bps + 1);
                 let step = (lo * g / (4 * bps)).max(1);
@@ -1818,8 +1818,8 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             // With the members' signed prices of the claim's time at hand (`--signed-prices`), a claim is judged by
             // them: `Some(atts)` where they refute it. (review T1b, F34) The members' prices differ within the
             // spread and any price a quorum stands near is the committee's: a claim one of them proves is not
-            // disputed, whatever another refutes, since its claimer has the proof in hand before the dispute lands.
-            let refuting = |x: &Position, t0: i64, within: &dyn Fn([i64; 2]) -> bool| -> (bool, Option<Vec<(usize, Attestation)>>, &'static str) {
+            // disputed, whatever another refutes, since its stater has the proof in hand before the dispute lands.
+            let refuting = |x: &ThinPosition, t0: i64, within: &dyn Fn([i64; 2]) -> bool| -> (bool, Option<Vec<(usize, Attestation)>>, &'static str) {
                 match watch.as_ref().map(|g| (g.answer(x, t0, &|c| !within(c)), g)) {
                     Some((Ok(Some(atts)), g)) => (!matches!(g.answer(x, t0, within), Ok(Some(_))), Some(atts), "not within the rule at the prices the committee signed for its time"),
                     Some((Ok(None), _)) => (false, None, ""),
@@ -1906,7 +1906,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                 TObj::ExitClaim(q) => {
                     let l = at(i, u, q);
                     // An exit claim says the committee signed nothing since a time: a price a quorum signed at or after
-                    // it ends the claim, and whoever shows it has half of the claimer's bond (review T1b, F46: with a
+                    // it ends the claim, and whoever shows it has half of the stater's bond (review T1b, F46: with a
                     // committee that signs when asked nothing asked it, and nothing ended the claim).
                     let shown = match (does("dispute") || (does("watch") && (q.position.x.a_key == fk || q.position.x.b_key == fk)), &watch) {
                         // (Also a claim that landed before its own `since`: the script asks only that the price is of a
@@ -1943,16 +1943,16 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
                         r.send(node, &format!("order {id8} returned after its expiry"), "KpfTCancel", &[op], false, &|s, p| tb::order_expire(&lib, &l, s, p).map(|b| (b, vec![])).map_err(e));
                     }
                 }
-                // A stated change of a position (a take): judged as a claim is, by the committee's signed prices of
+                // A statement of a position (a withdrawal): judged as a claim is, by the committee's signed prices of
                 // its time where they are at hand and else by this executor's own. One that is not within the rule
                 // is disputed; one nobody disputed is applied after the dispute period; one that landed out of its
-                // time is ended. A disputed one is answered with a citation of a price note (`note-write`, then
-                // `take-answer`): this loop does not write notes yet, and ends its own dispute when nobody answered.
+                // time is ended. A disputed one is answered with a citation of a price note (`price write`, then
+                // `legacy take-answer`): this loop does not write notes yet, and ends its own dispute when nobody answered.
                 TObj::Change(k) => {
                     let l = at(i, u, k);
                     let held = k.held;
                     let x = k.position;
-                    let within = |p: [i64; 2]| x.take_within(&k.take, &k.claimer, &k.outs, held, p);
+                    let within = |p: [i64; 2]| x.take_within(&k.take, &k.stater_key, &k.outs, held, p);
                     match k.disputer {
                         None => {
                             let (bad, _, why) = refuting(&x, k.t0, &within);
@@ -2014,7 +2014,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
     Ok(())
 }
 
-/// `coins`: the funder's coins as `--count` coins of `--each` KAS and the change. `exec-run` sends one transaction a
+/// `key coins`: the funder's coins as `--count` coins of `--each` KAS and the change. `legacy exec-run` sends one transaction a
 /// coin a round.
 pub fn coins_cmd(a: &Args) -> R<()> {
     crate::ocmds::only(a, &["count", "each"])?;
@@ -2028,12 +2028,12 @@ pub fn coins_cmd(a: &Args) -> R<()> {
 }
 
 
-/// `send`: `--amount` KAS from the funder's key to `--to` (an address, a key or a key file), with `--text` as the
-/// `probe-seq-commit` (research, `docs/RESEARCH-UNIFIED-MARGIN.md`): is `OpChainblockSeqCommit` (KIP-21) live on the
+/// `key send`: `--amount` KAS from the funder's key to `--to` (an address, a key or a key file), with `--text` as the
+/// `node probe-seq-commit` (research, `docs/RESEARCH-UNIFIED-MARGIN.md`): is `OpChainblockSeqCommit` (KIP-21) live on the
 /// network? Without `--spend`: 1 KAS to a script that passes only when it is shown the sequencing commitment of a
 /// chain block (`OpChainblockSeqCommit OpEqual`). With `--spend TXID`: that output spent, the script shown the
 /// commitment this node's header gives for a block `--back` selected parents behind the sink (default 10). A node
-/// `node-call` (research): one call of the node by its name, with `--params JSON`, printed as it answers (cut to
+/// `node call` (research): one call of the node by its name, with `--params JSON`, printed as it answers (cut to
 /// `--cut` characters, default 2,000).
 pub fn node_call_cmd(a: &Args) -> R<()> {
     crate::ocmds::only(a, &["method", "params", "cut"])?;
@@ -2047,7 +2047,7 @@ pub fn node_call_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `probe-cite` (research, `docs/RESEARCH-UNIFIED-MARGIN.md`): does a citation hold against a real block? The funder
+/// `node probe-cite` (research, `docs/RESEARCH-UNIFIED-MARGIN.md`): does a citation hold against a real block? The funder
 /// sends itself a small payment, and once a chain block has accepted it the command reads what the node says of that
 /// block (its header, its merged blocks' transactions, the native lane's proof) and recomputes the block's
 /// sequencing commitment from the transaction up, as a citing script would (`kpf_protocol::cite`). It prints where the
@@ -2164,7 +2164,7 @@ pub fn probe_seq_cmd(a: &Args) -> R<()> {
     let Some(txid) = a.get("spend") else {
         let b = kpf_protocol::oracle_build::pay_script(&redeem, 100_000_000, &fu, &fk, rate(a)?).map_err(e)?;
         let sg = b.sign(&keys).map_err(e)?;
-        println!("then, once it is accepted: probe-seq-commit --spend {} --funder ... --node ... --submit", sg.tx.id());
+        println!("then, once it is accepted: node probe-seq-commit --spend {} --funder ... --node ... --submit", sg.tx.id());
         return finish_signed(a, "probe: 1 KAS to a script that asks for a chain block's sequencing commitment", &sg, net, &mut node, a.has("submit"));
     };
     let n = node.as_mut().ok_or("--node URL: the block and its commitment are read in the node's headers")?;

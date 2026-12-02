@@ -1,5 +1,7 @@
 # KPF review C3 (the committee family after the fixes of review C2)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: the committee family as fixed after review C2: the six contracts (the changed parts read again:

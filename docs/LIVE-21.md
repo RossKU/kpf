@@ -1,5 +1,7 @@
 # Live run 21: trades for the chart, and a call, on testnet-10 (29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 On the library, the registry and the shard of live runs 19 and 20, with a release build. Driven by a subagent
 from the script `run/live21/run.sh` (not in the repository).
 

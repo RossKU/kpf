@@ -3,23 +3,23 @@
 The text that the headers and comments of `contracts/KpfTPoint.sil`, `contracts/KpfTStepRow.sil`,
 `contracts/KpfTStepPrice.sil`, `contracts/KpfTStepEnd.sil` and `contracts/KpfTStepLiq.sil` shared
 before the comments were rewritten to `contracts/README.md`. The five scripts are one family: a
-statement on an account is disputed one point of its trace at a time, and a point is answered by
+statement on a position is disputed one point of its trace at a time, and a point is answered by
 one of the KpfTStep scripts.
 
-## An account
+## A position
 
-An account is a position of any number of legs (docs/ARCHITECTURE-CLEARING.md, 4b). Its state is a
+A position is a position of any number of legs (docs/ARCHITECTURE-CLEARING.md, 4b). Its state is a
 position's, with another fixed part: the hash of the ten terms (90 bytes) and the root of its legs,
 a chain
 
     g_0 = 32 zero bytes, g_i = blake2b(g_(i-1) + leg_i)      (a leg: 111 bytes, as a position's)
 
-so that every script that is shown a position's fixed part as its hash serves an account as it is
+so that every script that is shown a position's fixed part as its hash serves a position as it is
 (KpfTOpen, KpfTAdd, KpfTBoth, KpfTChange and what applies, disputes or ends a statement).
 
 ## The trace
 
-A take on an account (kind 2 of KpfTChange) is stated with a trace, a row of 112 bytes a leg:
+A withdrawal on a position (kind 2 of KpfTChange) is stated with a trace, a row of 112 bytes a leg:
 
     a_i    the price stated for leg i
     G_i    A's gain over the legs 1..i at the prices stated
@@ -27,23 +27,23 @@ A take on an account (kind 2 of KpfTChange) is stated with a trace, a row of 112
            the options A wrote
     WB_i   the same of side B
     EA_i   what side A keeps whole beside its maintenance: what the options it holds were counted
-           at (it cannot lose more than that by them, and does not take it out before it
+           at (it cannot lose more than that by them, and does not withdraw it before it
            exercises)
     EB_i   the same of side B
     g_i    the chain of the legs up to i                          h_i    the same chain with each
                                                                   entry at its a
 
 What it states is the side, the amount and the leg left out (0: none), 8 bytes each, then the rows:
-shown whole when it is stated, as every statement is, so that whoever watches has the trace. A step
-of a liquidation (kind 3) is stated the same way: skip is the leg that leaves the account (the
+shown whole when it is stated, as every statement is, so that whoever watches has the trace. A
+liquidation (kind 3) is stated the same way: skip is the leg that closes in the position (the
 second chain passes it by), amount the liquidator's fee. Nobody computes the whole: a dispute names
 one point of the trace (KpfTPoint), and the answer is of that point alone:
 
     point 2i - 1   row i follows from row i - 1 and the leg (KpfTStepRow)
     point 2i       the price of row i is within the tolerance of the committee's (KpfTStepPrice,
                    one citation)
-    point 0        the last row is the account's, and the statement keeps its kind's rule
-                   (KpfTStepEnd for a take, KpfTStepLiq for a step of a liquidation)
+    point 0        the last row is the position's, and the statement keeps its kind's rule
+                   (KpfTStepEnd for a withdrawal, KpfTStepLiq for a liquidation)
 
 ## A leg and an option
 
@@ -53,7 +53,7 @@ call A holds, 4 a call A wrote, 5 a put A holds, 6 a put A wrote); anything else
 option's entry is the price it was last counted at: its row adds to A's gain what the option is
 worth if exercised at the price stated less what it was worth at its entry (the other way where A
 wrote it); its underlying's worth is added to the worth of whoever wrote it alone, and what it is
-worth exercised at the price stated to what its holder keeps whole. So a take moves an option's gain
+worth exercised at the price stated to what its holder keeps whole. So a withdrawal moves an option's gain
 as it moves a futures leg's, once; the maintenance of the underlying covers whoever wrote it (an
 option moves by no more than its underlying); and its holder is asked no maintenance for it.
 
@@ -63,50 +63,50 @@ The text above `ends`, in each of KpfTStepRow, KpfTStepPrice, KpfTStepEnd and Kp
 
 The answer of a point. The point is right (1), by anyone's answer: the statement stands again (its
 dispute period begins again; another point of it may be disputed until the last time to dispute; it
-is not held to its time again), and the disputer's bond is lost: a quarter to the claimer (the last
-output), a quarter to whoever answered (the one before), half to this script's copy (a claimer that
+is not held to its time again), and the disputer's bond is lost: a quarter to the stater (the last
+output), a quarter to whoever answered (the one before), half to this script's copy (a stater that
 answers its own other key's dispute loses half a bond a round: docs 14.1). The point is wrong (0):
-the position again, the disputer's bond back (the output before the last) and half of the claimer's
+the position again, the disputer's bond back (the output before the last) and half of the stater's
 to whoever answered (the last). The other half of the bond lost stays in this script's copy.
 
 Above the quarter's test (`bond / 4 >= 10000000`): "(Two outputs of less than this fit in no
-transaction: where a quarter is no payable amount the claimer has half, in one output, and nobody is
+transaction: where a quarter is no payable amount the stater has half, in one output, and nobody is
 paid for the answer. Review 50, F77; 0.1 KAS: docs 17.8h, X1.)"
 
 ## Standing again
 
-The text above `LATE_AGAIN`: the lateness of a statement that stands again after a point of it was
+The text above `LATE_AGAIN`: the max delay of a statement that stands again after a point of it was
 answered right: it was held to its time when it was disputed, and is not held to it again.
 
-The text above the `again` of the answers: "(A statement that stands again keeps its lateness,
+The text above the `again` of the answers: "(A statement that stands again keeps its max delay,
 beside the mark that it does: the last time to dispute it is counted from its time by it.)"
 
 ## KpfTPoint
 
-The header said: KpfTPoint: anyone disputes one point of a stated take on an account, with a bond as
-large as the claimer's. A point nobody answers within the dispute period lapses: the position again,
-and both bonds back; but of an entry (kind 6) and of a draw (kind 5) the claimer's bond is lost to
-the disputer: their prices are the claimer's to show.
+The header said: KpfTPoint: anyone disputes one point of a stated withdrawal on a position, with a bond as
+large as the stater's. A point nobody answers within the dispute period lapses: the position again,
+and both bonds back; but of an entry (kind 6) and of a withdrawal (kind 5) the stater's bond is lost to
+the disputer: their prices are the stater's to show.
 
-The text above the claimer's loss in `lapse`: "A point of an entry, or of a draw, that nobody
-answered: the prices of a leg that enters, and of a shard's rows where it draws, are the claimer's
+The text above the stater's loss in `lapse`: "A point of an entry, or of a withdrawal, that nobody
+answered: the prices of a leg that enters, and of a reserve's rows where it withdraws, are the stater's
 to show (a market nobody prices would else let a leg in at any price, or count a row as equity at
 any price, for a bond that comes back: reviews 38 and 45). The statement is ended; the disputer has
-its bond and half of the claimer's, and the other half stays in this script's copy."
+its bond and half of the stater's, and the other half stays in this script's copy."
 
 Step 1 (`docs/DESIGN-STEP1-HARDENING.md`; `DESIGN-COMMITTEE-LIMITS.md` K1, K2; the last reading, Z8):
 the other half is BURNED, not kept in the copy. The copy's half was swept to the fee pool and paid to
 the committee's members by weight, so a silence of the members paid them; and a half left to no output
 is the fee of whoever sends the lapse. `lapse` now asks, of kinds 5 and up but 10: the disputer's bond
-and half of the claimer's at the last output (`m`), the other half at the output before it (`m - 1`) to
+and half of the stater's at the last output (`m`), the other half at the output before it (`m - 1`) to
 the burn script (P2SH of `OP_RETURN`, the `BURN` of `KpfCommittee`, `KpfExit` and `KpfStake`), and what a
-note would have held back to the claimer at `m - 2`. The copy gains the operation's fee alone. The half
+ledger note would have held back to the stater at `m - 2`. The copy gains the operation's fee alone. The half
 burned is 0.1 KAS at the least (a bond of these kinds is 0.2 KAS at the least), so no dust rule is needed.
 
-Of a statement that legs leave (kind 8) or that a leg is marked (kind 13) the bond has in it 5 KAS
-(`NOTE_BACK`) that the statement's note would have held for its user
+Of a statement that legs close (kind 8) or that a leg is marked (kind 13) the bond has in it 5 KAS
+(`NOTE_BACK`) that the statement's ledger note would have held for its user
 (docs/ARCHITECTURE-CLEARING.md, 15.21). They are no part of what an unanswered point costs: `lapse`
-pays them back to the claimer, at the output two before the disputer's (before the burn), and the
+pays them back to the stater, at the output two before the disputer's (before the burn), and the
 halves are of the rest.
 A statement that was right loses, where nobody answers, what it lost before.
 
@@ -115,23 +115,23 @@ parties' trade: a price of it that nobody answers ends it at nobody's cost, both
 committee that answers, whoever wants it to stand answers.)"
 
 The text above `dismiss`: "A dispute that landed after the last time to dispute (the statement's
-time, its lateness and a dispute period; a script cannot hold a transaction to "no later than", so
+time, its max delay and a dispute period; a script cannot hold a transaction to "no later than", so
 the landing is read here): anyone dismisses it at once. The statement stands again; the disputer's
-bond is lost, a quarter to the claimer (the last output), a quarter to whoever dismissed it (the one
+bond is lost, a quarter to the stater (the last output), a quarter to whoever dismissed it (the one
 before), half to this script's copy."
 
 Review T31-5: the half the copy kept is BURNED, as a lapse's is since step 1. `dismiss` asks the
-claimer's part at the last output (`m`), the burn script (`BURN`) at the one before (`m - 1`) of the
+stater's part at the last output (`m`), the burn script (`BURN`) at the one before (`m - 1`) of the
 rest of the bond, and whoever dismissed it at `m - 2` where a quarter is 0.1 KAS or more. The copy
 gains its fee alone (2,716 to 2,763 bytes, with `KpfTChangeLate`'s change below).
 
 ## KpfTChangeLate
 
-A statement that landed before its time or more than its lateness after it is ended by anyone: the
-object again, half of the bond (less what its note would have held, which goes back to the claimer at
+A statement that landed before its time or more than its max delay after it is ended by anyone: the
+object again, half of the bond (less what its ledger note would have held, which goes back to the stater at
 `m - 2`) to whoever ends it at the last output (`m`), and, review T31-5, the other half to the burn
 script at the output before (`m - 1`), where the copy kept it beside its fee for the pool. The ender
-is paid half and not all, so that a claimer that states a time ahead and ends it by a key of its own
+is paid half and not all, so that a stater that states a time ahead and ends it by a key of its own
 still loses half a bond; the other half is burned, so that no pool pays the members for a statement
 out of its time and no sender takes it as a fee. The copy gains its fee alone, by `goesOn` (795 to
 855 bytes). Where half the stake is nothing (a stake of a sompi) no output is asked.
@@ -147,7 +147,7 @@ even, is of nothing: it is answered right here, without a leg, and its disputer 
 ## KpfTStepPrice
 
 The header said: the answer of a point 2i. The price of row i is right when it is within the
-account's tolerance g of the committee's price for the leg's market at the statement's time, which
+position's tolerance g of the committee's price for the leg's market at the statement's time, which
 is read in a citation: at place 1 of `who` stands a copy of KpfTCite spent by `cite` (held to its
 script and to that entry by the head of its signature script).
 
@@ -159,41 +159,41 @@ writer)."
 ## KpfTStepEnd
 
 The header said: the answer of the point 0. The end is right when the last row's chain is the
-account's legs', the claimer is the side's key, the amount is not below zero, no margin falls below
-zero once A's gain at the prices stated has moved to it, the side keeps its floor there (the
+position's legs', the stater is the side's key, the amount is not below zero, no margin falls below
+zero once A's gain at the prices stated has moved to it, the side keeps its withdrawal floor there (the
 maintenance of the worth it is asked it of and the tolerance g of it, since the prices are only near
 the committee's, and what the options it holds were counted at; or what the other party asked of it,
-where that is more; or all it is owed, where that is less), and `outs` is exactly that: the account
+where that is more; or all it is owed, where that is less), and `outs` is exactly that: the position
 with the entries at the prices stated and those margins, holding the amount less, and the amount to
-the claimer.
+the stater.
 
 ## KpfTStepLiq
 
-The header said: the answer of the point 0 of a step of a liquidation (kind 3) and of a leg that
-leaves by its party's own statement (kind 4: no fee; the claimer is the side's key; the side stands
+The header said: the answer of the point 0 of a liquidation (kind 3) and of a leg that
+closes by its party's own statement (kind 4: no fee; the stater is the side's key; the side stands
 at its maintenance at any price within the tolerance, or the other party below its own). On a
-covered account the outputs carry the note that the leg left, and the note of what A is owed where
+reserve-backed position the outputs carry the ledger note that the leg left, and the ledger note of what A is owed where
 the entries at the prices stated leave it more than the pot: less twice the tolerance of the legs'
 worth, which prices that are only near the committee's could have made.
 
 For kind 3: Anyone states that `side` stands below its maintenance at the prices stated and that
-the leg `skip` leaves the account, for a fee. The end is right when the last row's chain is the
-account's legs', `skip` is one of them, and, the entries standing at the prices stated (A's gain
+the leg `skip` is closed, for a fee. The end is right when the last row's chain is the
+position's legs', `skip` is one of them, and, the entries standing at the prices stated (A's gain
 there moved to A's margin, neither margin below zero nor above the pot):
 
 - the side's margin is below the maintenance of the worth it is asked it of, counted at the
   maintenance rate less the tolerance g (the prices are only near the committee's: the side is
   below at any price within it), and what the options it holds were counted at;
-- the fee is the liquidation rate of the worth of the leg that leaves, or all the side's margin
+- the fee is the liquidation rate of the worth of the leg that closes, or all the side's margin
   where that is less;
-- `outs` is exactly that: the account without that leg, the other entries at the prices stated, the
-  side's margin the fee less, holding the fee less; and the fee to the claimer (where there is one).
+- `outs` is exactly that: the position without that leg, the other entries at the prices stated, the
+  side's margin the fee less, holding the fee less; and the fee to the stater (where there is one).
 
-A step takes one leg: whoever liquidates states the next once this one is applied, while the side
+A liquidation takes one leg: whoever liquidates states the next once this one is applied, while the side
 is still below.
 
-The text above the shard's share (`band`): "What the shard is asked to pay is what is owed at any
+The text above the reserve's share (`band`): "What the reserve is asked to pay is what is owed at any
 price within the tolerance. The prices of a statement are only near the committee's, where a leg
 entered and here: of the legs' worth, twice the tolerance can be owed to the prices alone, to
 whoever enters at the one end and leaves at the other (review 40, F65). It is not asked of the
-shard. (A futures leg is in both sides' worth: counted twice.)"
+reserve. (A futures leg is in both sides' worth: counted twice.)"

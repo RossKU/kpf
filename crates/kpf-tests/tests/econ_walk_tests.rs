@@ -1,4 +1,4 @@
-//! The economic walk of the oracle-market family (docs/DESIGN-ORACLE-IMPL.md 29.1; review 11, R11-F5). It is the walk of
+//! The economic walk of the legacy oracle-market family (docs/DESIGN-ORACLE-IMPL.md 29.1; review 11, R11-F5). It is the walk of
 //! review 11 (`audit11_walk_tests.rs`: partial hand-overs, mutual and cooperative closes, look-back and late claims,
 //! claims vouched by another key, multi-staker disputes, the slot's hostile steps) with one change of method: every side
 //! is valued at a simulated FEED price, not at the entry. The feed is one seeded price path for the market (volatile or

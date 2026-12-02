@@ -1,5 +1,7 @@
 # Review T10: stage 2 of the tree (a shard's books as a tree of its rows), at the script engine
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Base: c0ef7bd plus the uncommitted working tree. Reviewer's tests: `crates/kpf-protocol/tests/auditT10_tree.rs`.
 
 ## Verdict

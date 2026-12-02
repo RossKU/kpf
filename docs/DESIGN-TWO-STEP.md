@@ -1,5 +1,7 @@
 # KPF two-step evidence (design note, draft 1)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Status: implemented as `DESIGN.md` 4.5d, with the resolutions of section 7 adopted for 1-6 and not adopted for 7 (a
 challenged close is cancelled, not re-settled at the counter quote), and with the deviations listed in DESIGN 4.5d.
 The rest of this note is kept as the record of the proposal. Cited as `D§n` (DESIGN), `TM` (THREAT_MODEL), `R3`

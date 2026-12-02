@@ -1,5 +1,7 @@
 # Live run 2: cure, the price-free exits, the stake exit
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Date 2026-11-19. Network testnet-10, the same node and the same market as live run 1 (`docs/LIVE-1.md`; market id
 `48d0838c…1710b`, shortened windows). Code at commit `cf4065a` (the tooling fixes from run 1; contracts as in run 1).
 Purpose: check the tooling fixes on the network and exercise what run 1 left out.

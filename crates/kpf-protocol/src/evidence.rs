@@ -461,7 +461,7 @@ pub fn check_challenge(w: &Pending, is_ask: bool, quote: i64, ev_name: &str) -> 
 
 /// Whether `ll` is a lock `KpfPending.guarantee` can have written: status 1, a market that passes the bounds, a cover the
 /// lock covers. A lock is created only in the transaction that spends its pending part, so whether it is the lock of a
-/// real claim can be told only from that transaction (`kpf watch` checks it from object files); a look-alike is the KAS of
+/// real claim can be told only from that transaction (`kpf legacy watch` checks it from object files); a look-alike is the KAS of
 /// whoever made it and can only pay its own victim or owner.
 pub fn check_lock(ll: &LiveLock) -> Result<()> {
     let l = &ll.l;

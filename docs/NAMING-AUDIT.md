@@ -116,7 +116,7 @@ Two more words name who acts, not a party. The **operator** is whoever runs an E
 
 | Concept | The word | Japanese | Definition | Replaces |
 |---|---|---|---|---|
-| A change one side makes alone | **statement** | 申告 | A change with a bond (a withdraw, a close, a liquidation, a mark), applied unless it is disputed within the dispute period | stated change, change (`change-*`), claim, declaration, proposal |
+| A change one side makes alone | **statement** | 申告 | A change with a bond (a withdrawal, a close, a liquidation, a mark), applied unless it is disputed within the dispute period | stated change, change (`change-*`), claim, declaration, proposal |
 | Who makes it | **stater** | 申告者 | | claimer |
 | Challenging it | **dispute** | 異議 | Posts a bond as large as the stater's | contest and challenge (these words stay only for the judge) |
 | One disputed place | **point** | 争点 | Point 0 is the outputs, point 2i-1 is row i, and point 2i is row i's price | (kept) |
@@ -281,7 +281,7 @@ places. The founder's rule for KPF is no aliases at all.
 | two, `two-*`, suffix `2` | A count | One of two forms, while every position is between two |
 | prefix `KpfT` | Nothing. `T` meant the thin family, which is now legacy (`docs/README.md` 59) | Any current script |
 | `KpfTStepEnd` | The end of a liquidation | The answer to a **withdraw** ("answers the point 0 of a take (kind 2)", its header line 1) |
-| `KpfTKind`, entry `wrong` | Nothing | Voids a withdraw stated on the wrong kind of object |
+| `KpfTKind`, entry `wrong` | Nothing | Voids a withdrawal stated on the wrong kind of object |
 | suffix `C` | Unclear | Covered (`KpfTOpenC`, `KpfTAddC`, `KpfTJoinC`), called (`KpfTLeftC`, `KpfTMarkNoteC`), and as a prefix the covered answerers (`KpfTCEnd`, `KpfTCRow`); in legacy it means committee (`KpfPairC`) |
 | suffixes `D`, `S`, `1` | Unclear | D: an option leg (dated). S: stated (`KpfTEnterS`). 1: one leg (`KpfTCStep1`) |
 | "the time at will" | Unclear | The time before which nothing optional happens to the position (`forms.md` 24 and 78) |
@@ -578,3 +578,33 @@ spread and a holding fee (passive). Both are held to the same requirement and wa
 owner that signs each entry exists; a reserve that takes entries by rule is research (`RESEARCH-PASSIVE-SHARD.md`
 and its review: not yet a form).
 
+## 9. Amended, 3 December 2026
+
+A reader's comments on sections 2 and 8, accepted the same day, and the founder's own words for the parties. They
+hold over sections 2 and 8 where those differ; the rest of this page stands as written.
+
+1. **Reserve in Japanese is リザーブ**, everywhere (section 8 said 控え). The founder says リザーブ.
+2. **"Clearing party" names a way of running a reserve, not a thing built apart.** Nothing in the scripts tells a
+   clearing party from a cross trader: today every reserve's holder signs each entry itself (by hand or by its
+   tool's loop), and a reserve that takes entries by rule is research, not built. Where a mechanism is described,
+   the words are the scripts' own: the reserve, and its holder (or owner). "Clearing party" is used where the role
+   is meant (whoever takes the other side of what comes, by its terms, for a spread and a fee), "cross trader" for
+   one that chooses its own legs, and "the reserve's holder" where either may be meant.
+3. **"Cleared position" is not used.** In finance "cleared" says that a clearing house guarantees the trade; here
+   the other side is one party, and where its reserve runs out the user is not paid. The form's name is
+   **reserve-backed position** (Japanese: リザーブ相手のポジション): the user's side isolated, the other side cross,
+   backed by that party's reserve and by nothing more. The two forms are the **bilateral position** (both sides
+   isolated) and the **reserve-backed position**. Where the form is introduced to a reader, one sentence says the
+   limit: the user is paid as far as that reserve holds. In code: `reserve-backed`, `ReserveBacked`.
+4. **`GOAL.md` line 35**, which made clearing parties executors, is corrected to the roles (an Executor holds no
+   position), with a dated note. `DESIGN-JUDGE-FROM-SEATS.md` about line 319 is in a review section (a record):
+   it is left and listed. The command that takes offered positions for a reserve (`kpf offer sweep`, and the job
+   `take` of `kpf executor run`) is the reserve's holder's own tool acting with the holder's key: the help and the
+   documents say so; it is not an Executor's act.
+5. **Pot in Japanese is 証拠金合計** (not 壺). The English "pot" stays where it is short for "the two margins
+   together".
+6. **The three parties in Japanese** (the founder's words): **利用者** (participant; not 参加者), **執行者** (the
+   Executor; the English word stays "Executor"), **委員会** (the committee). The judge (審判) is a mechanism and
+   not a party. The founder's summary: "with the reserve or without, with a fee or without, are the only switches
+   in code; active and passive are ways of running, not things in code; so the parties are three: participants,
+   Executors, the committee."

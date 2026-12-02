@@ -199,7 +199,7 @@ pub fn refused(what: &str, t: &T, i: usize) {
     }
 }
 
-/// The UTXO output `j` of `t` becomes at DAA `daa`.
+/// The UTXO output `j` of `t` becomes at DAA `node daa`.
 pub fn live<S: Clone>(t: &T, j: usize, daa: u64, s: &S) -> Live<S> {
     let o = &t.0.outputs[j];
     Live { op: TransactionOutpoint { transaction_id: t.0.id(), index: j as u32 }, value: o.value, daa, id: o.covenant.map(|c| c.covenant_id), s: s.clone() }

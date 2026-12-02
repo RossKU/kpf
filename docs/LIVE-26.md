@@ -1,5 +1,7 @@
 # Live run 26: a member's answer of a disputed price; a late dispute dismissed; review T22's fixes on a node (testnet-10, 29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live26/` (not in the repository), with the release build after review T22's first
 round (before the loop's watch over a statement's price), on the second shard of live run 25 (a dispute period of
 200 DAA). Every transaction named here was accepted. The funder paid 0.027 KAS of fees.

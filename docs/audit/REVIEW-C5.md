@@ -1,5 +1,7 @@
 # KPF review C5 (the judged slash: KpfCharge, the holds, the coupling to KpfStake)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `contracts/KpfCharge.sil` (new), `contracts/KpfExit.sil` (rewritten), `contracts/KpfRoster.sil` (`charge`,

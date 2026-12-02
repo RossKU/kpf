@@ -1,5 +1,5 @@
 //! Oracle-only markets, the integration slice (`docs/DESIGN-ORACLE-IMPL.md`, third slice): the oracle market block,
-//! the states of the oracle-market order, pair and pending part (`contracts/legacy/KpfOpenO.sil`, `KpfPairO.sil`,
+//! the states of the legacy oracle-market order, pair and pending part (`contracts/legacy/KpfOpenO.sil`, `KpfPairO.sil`,
 //! `KpfPendingO.sil`) with their codecs, the bounds every contract enforces, and the math each entry applies (the
 //! trigger with the tolerance g inside it, the close price, the bond, the cure and forfeit bounds, the settlement of
 //! every branch, the renewal, the lapse). Every function names the contract text it mirrors; the engine tests
@@ -283,7 +283,7 @@ pub struct FeedCheck {
     pub missing: Vec<&'static str>,
 }
 
-/// The feed definition template `kpf oracle-market --feed-template` writes (review 11): the judge's convention is part of
+/// The feed definition template `kpf legacy oracle-market --feed-template` writes (review 11): the judge's convention is part of
 /// every market, so the `time:` and `disagreement:` lines carry the two-moment rule (a claim is true only if within g of
 /// the feed both at its t0 and at P, the DAA it landed at), and the series must publish faster than the tools' lateDaa.
 pub const FEED_TEMPLATE: &str = "kpf feed definition v1\nquantity: example slow underlying, published at least every 10 seconds\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: a claim names the DAA score t0 it prices; it is judged at t0 and at P, the DAA score of the block that accepted it, each mapped to that block's timestamp\nsessions: always open; a claim whose t0 or P falls in a closed session is false\ndisagreement: a claim is true only if its price is within g (the market's gBps) of the median both at t0 and at P\n";
@@ -411,7 +411,7 @@ fn p2sh_hash(redeem: &[u8]) -> [u8; 32] {
     spk.script()[2..34].try_into().expect("P2SH script")
 }
 
-/// An oracle-market order (`KpfOpenO` state).
+/// An legacy oracle-market order (`KpfOpenO` state).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OOpen {
     pub m: OMarket,
@@ -553,7 +553,7 @@ fn read_market(c: &mut Cursor) -> Result<OMarket> {
     Ok(m)
 }
 
-/// An oracle-market pair (`KpfPairO` state).
+/// An legacy oracle-market pair (`KpfPairO` state).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OPair {
     pub m: OMarket,
@@ -974,7 +974,7 @@ impl OPair {
     }
 }
 
-/// An oracle-market pending part (`KpfPendingO` state).
+/// An legacy oracle-market pending part (`KpfPendingO` state).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OPending {
     pub m: OMarket,
@@ -1245,7 +1245,7 @@ pub fn capacity(v: i64, rho_bps: i64) -> i64 {
 
 // ---------------------------------------------------------------- worst cases a wallet shows
 
-/// The figures a wallet states for a market before an order is placed in it (`kpf oracle-check`), for a pair of
+/// The figures a wallet states for a market before an order is placed in it (`kpf legacy oracle-check`), for a pair of
 /// `size` units at entry `x` with the long's margin rate `rl` and the short's `rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorstCase {
@@ -1325,7 +1325,7 @@ pub fn market_warnings(m: &OMarket, daa_per_second: i64) -> Vec<String> {
     // Review 11 (the founder's W of minutes): a window that short is not an error, but no person contests within it.
     if p.challenge_daa < 3_600 * s {
         w.push(format!(
-            "the contest window is {:.1} min: a false claim is contestable only by an automated watcher, so every party needs one running (its own or a service) that reads the feed and contests within the window; `kpf oracle-watch --feed-price <the feed now>` is that check: it exits with code 3 and prints CONTEST NOW with the deadline when a pending claim against you is not within g of the feed",
+            "the contest window is {:.1} min: a false claim is contestable only by an automated watcher, so every party needs one running (its own or a service) that reads the feed and contests within the window; `kpf legacy oracle-watch --feed-price <the feed now>` is that check: it exits with code 3 and prints CONTEST NOW with the deadline when a pending claim against you is not within g of the feed",
             p.challenge_daa as f64 / s as f64 / 60.0
         ));
     }

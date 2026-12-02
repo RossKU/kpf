@@ -2,7 +2,7 @@
 
   python tools/check-sil-comments.py [--base REF] [--all] [FILE ...]
 
-Without files: every script of `contracts/` (the account family), or with `--all` the position
+Without files: every script of `contracts/` (the position family), or with `--all` the thin position
 family's 26 in `contracts/legacy/positions/` and the committee's 4 in `contracts/committee/` too.
 For each file:
   - rule 7: the code lines (everything but full-line comments and blank lines) are those of the

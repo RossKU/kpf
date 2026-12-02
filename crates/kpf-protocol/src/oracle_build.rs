@@ -157,7 +157,7 @@ impl OObj {
         if let Ok(c) = crate::committee_build::CObj::decode(redeem) {
             return Ok(OObj::C(c));
         }
-        invalid("not an instance of any pinned oracle-market or committee template")
+        invalid("not an instance of any pinned legacy oracle-market or committee template")
     }
 }
 
@@ -308,7 +308,7 @@ pub struct OSigned {
 }
 
 impl OSigned {
-    /// The live objects once the transaction is accepted at `daa`.
+    /// The live objects once the transaction is accepted at `node daa`.
     pub fn created_live(&self, daa: u64) -> Vec<(OObj, OLive<()>)> {
         self.created
             .iter()
@@ -690,7 +690,7 @@ pub fn advance_for(b: &Bond, x: i64) -> i64 {
 
 // ---------------------------------------------------------------- creation (genesis)
 
-/// A new underwriting slot of `owner` worth `value` in market `m`, its ring starting at the step of DAA `daa`: a
+/// A new underwriting slot of `owner` worth `value` in market `m`, its ring starting at the step of DAA `node daa`: a
 /// genesis authored by the first funding input.
 pub fn create_slot(m: &OMarket, owner: [u8; 32], value: u64, daa: u64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
     m.check().map_err(refusal)?;
@@ -886,7 +886,7 @@ pub fn propose(pair: &OLive<OPair>, c: &ClaimTerms, vouch: &KeyUtxo, funder: &[K
     let k = pinned::kit();
     let p = &pair.s;
     if c.kind == KIND_CLOSE {
-        return invalid("a close is the party's own (review 11): it carries no underwriter input; build it with propose_close (kpf oracle-close)");
+        return invalid("a close is the party's own (review 11): it carries no underwriter input; build it with propose_close (kpf legacy oracle-close)");
     }
     if vouch.key != p.b.uw_key {
         return invalid("only the pair's underwriter can vouch a price for it");
@@ -1196,7 +1196,7 @@ pub fn deposit(dispute: &OLive<Js>, side: i64, stakes: &[OLive<Js>], funder: &[K
     Ok((d.finish()?, n))
 }
 
-/// The first DAA at which a dispute (accepted at `daa`) can resolve.
+/// The first DAA at which a dispute (accepted at `node daa`) can resolve.
 pub fn resolve_from(dispute: &OLive<Js>) -> u64 {
     let st = if dispute.s.start == -1 { dispute.daa as i64 } else { dispute.s.start };
     (st + dispute.s.m.p.round).max(0) as u64
@@ -1948,7 +1948,7 @@ impl OPartial {
     }
 
     /// The finished transaction of a file in which nothing is open. Not a verdict on it: an input whose script fails
-    /// is given 0 units here, and whoever sends it runs `verify` first (the command line does, and sends nothing
+    /// is given 0 units here, and whoever sends it runs `node verify` first (the command line does, and sends nothing
     /// that fails).
     pub fn finished(&self) -> Result<OSigned> {
         if !self.open.is_empty() || !self.open_sigs.is_empty() {

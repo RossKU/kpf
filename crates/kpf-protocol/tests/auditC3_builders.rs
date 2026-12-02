@@ -30,7 +30,7 @@ fn op(n: u8) -> TransactionOutpoint {
 fn fund(key: [u8; 32], n: u8) -> KeyUtxo {
     KeyUtxo { outpoint: op(n), amount: 1_000 * KAS1 as u64, daa: 0, key }
 }
-/// Signs and verifies; the storage mass and whether every rule of `verify` passed (the failures otherwise).
+/// Signs and verifies; the storage mass and whether every rule of `node verify` passed (the failures otherwise).
 fn measure(what: &str, b: &OBuilt, keys: &KeySet) -> (u64, bool, Option<OSigned>) {
     match b.sign(keys) {
         Ok(sg) => {
@@ -75,7 +75,7 @@ fn c3_bounded_the_smallest_pair_order_part_and_exit_are_mined_and_two_bare_refun
     assert!(ok && mass < 500_000);
     let pair = nth(&sg.unwrap(), 1, p.clone(), 6_100);
 
-    // The same order escrowed to the sompi (`c-order --escrow`): its refund is nothing, which the builder writes as
+    // The same order escrowed to the sompi (`legacy c-order --escrow`): its refund is nothing, which the builder writes as
     // the least viable output, 0.025 KAS, at the taker's cost: 400,000 grams of the block's 500,000 for that output.
     let bare = order(&m, LONG, xk(&long), size, 100_000_000, 0, 12);
     let (b, _) = open_taker(&bare, size, FEED, 50_000_000, me, 6_054_000, 6_100, &[fund(me, 61)], &me, MIN_FEE_RATE).expect("the open of a bare order");
@@ -146,5 +146,5 @@ fn c3_bounded_the_smallest_pair_order_part_and_exit_are_mined_and_two_bare_refun
     assert!(ok);
     let exit = nth(&sg.unwrap(), 1, e, 3_200);
     let b = withdraw(&exit, &[fund(me, 82)], &me, MIN_FEE_RATE).expect("the withdraw");
-    assert!(measure("the withdraw of 10 KAS", &b, &keys).1);
+    assert!(measure("the withdrawal of 10 KAS", &b, &keys).1);
 }

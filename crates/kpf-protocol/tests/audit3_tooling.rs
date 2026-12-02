@@ -9,7 +9,7 @@ use kpf_protocol::payoff::{long_liquidatable, q, short_liquidatable};
 use kpf_protocol::pending::{claim_fee, cure_bound_of, forfeit_bound_of, pending_of};
 use kpf_protocol::state::{KIND_CLOSE, KIND_LIQ, LONG, SHORT};
 
-/// The refutation bound `contradiction_bound` (what `kpf watch` prints) is exactly where `contradicts` flips, for each
+/// The refutation bound `contradiction_bound` (what `kpf legacy watch` prints) is exactly where `contradicts` flips, for each
 /// claim of the DESIGN 5 pair (g = 2 %): 9.6632 for a long's liquidation, 11.20 for a short's, 0.98 of a long's close
 /// bid, 1.02 of a short's close ask.
 #[test]

@@ -1,6 +1,6 @@
 //! Validation through the rusty-kaspa v2.1.0 script engine, the way consensus does it.
 //!
-//! [`verify`] builds the covenant context from the transaction (an error there rejects the whole transaction), runs
+//! [`node verify`] builds the covenant context from the transaction (an error there rejects the whole transaction), runs
 //! every input with the sig-op price of consensus and the input's committed compute budget as the script-unit limit,
 //! and checks the transaction-level rules the engine does not see: the storage-mass commitment, outputs not above
 //! inputs, the relay fee floor, the block mass limits and the static sig-op bound of each input.
@@ -97,7 +97,7 @@ pub fn run_raw(tx: &Transaction, entries: &[UtxoEntry], meter: Meter) -> Result<
         .collect())
 }
 
-/// The outcome of [`verify`].
+/// The outcome of [`node verify`].
 #[derive(Clone, Debug)]
 pub struct Verification {
     /// One result per input: script units used, or the engine error.

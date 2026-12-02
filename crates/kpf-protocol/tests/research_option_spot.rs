@@ -1,12 +1,12 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 10): what a row of an account's trace would count for a
+//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 10): what a row of a position's trace would count for a
 //! spot token, and why an option is not counted by a number of its own. No script and no object here.
 //!
 //! A row of a trace is a running sum over the legs at the prices stated. It sums two numbers: side A's gain (which a
 //! take moves between the margins, moving the entries to the prices) and the legs' worth (which the maintenance is a
 //! rate of).
 //! - An option is counted in those two (built: `tests/thin_option.rs`): its row adds to the gain what it is worth
-//!   if exercised at the price less what it was worth at its entry, and its entry moves with a take as a futures
-//!   leg's does. The first form tried here counted it apart (a third number that a take does not move, the strike
+//!   if exercised at the price less what it was worth at its entry, and its entry moves with a withdrawal as a futures
+//!   leg's does. The first form tried here counted it apart (a third number that a withdrawal does not move, the strike
 //!   where the entry stands). The first test says why that was dropped.
 //! - A spot token needs a number that is neither: `spot`, what A's tokens are worth at the prices stated less the
 //!   discount. It is nobody's debt: it counts for A alone.
@@ -95,7 +95,7 @@ impl Rng {
 
 /// A token counts at its discount, for side A alone. Side B's standing does not read it. And where a liquidator
 /// takes the tokens for their worth less a fee at a price that fell by less than the discount less the fee, the
-/// account has at least what the tokens were counted at.
+/// position has at least what the tokens were counted at.
 #[test]
 fn a_token_counts_at_its_discount_for_its_holder_alone() {
     let mut r = Rng(0x7777_1111_3333_5555);

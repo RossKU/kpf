@@ -9,7 +9,7 @@
 //!   - that slack is at most 1 sompi per part the party's pair was cut into;
 //!   - every leaver is paid at least what its listing promises, and its remaining position loses at most the
 //!     part it sold (plus at most 1 sompi of rounding);
-//!   - every party that did not act keeps its idle-settle payout (cash plus the payout of each of its pairs at
+//!   - every party that did not act keeps its legacy idle-settle payout (cash plus the payout of each of its pairs at
 //!     that pair's E), up to 1 sompi per split (review 1, F3);
 //!   - no pair output carries a non-zero tag other than one written by a hand-over of that transaction (each
 //!     exactly once), so no tag outlives its transaction (review 1, F1/F2; DESIGN 4.4);
@@ -450,7 +450,7 @@ impl Sim {
         }
     }
 
-    /// A party that did not act: its idle-settle payout (payoff at each pair's E) did not fall by more than `slack`
+    /// A party that did not act: its legacy idle-settle payout (payoff at each pair's E) did not fall by more than `slack`
     /// (1 sompi of rounding per part its pair was cut into).
     fn idle_kept(&mut self, before: &World, key: &[u8; 32], slack: i128) {
         let (b, a) = (before.idle_payoff(key), self.w.idle_payoff(key));

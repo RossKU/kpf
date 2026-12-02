@@ -1,5 +1,7 @@
 # Live run 29: what a note holds for its user, on a node; the tool's least of 5 KAS (testnet-10, 30 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live29/` (not in the repository), with the release build of `929b46c`: a new
 library (65 scripts, one copy each at 6 KAS; the scripts' bytes changed), a registry of 8 anchors at the tool's
 new 5 KAS, one shard (held 60 KAS, a dispute period of 200 DAA) and one loop, `exec-accounts --do all

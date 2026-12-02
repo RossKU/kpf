@@ -1,4 +1,4 @@
-//! Review C14 of the committee family (docs/audit/REVIEW-C14.md): `cosign` after the fixes of review C13: the honest
+//! Review C14 of the committee family (docs/audit/REVIEW-C14.md): `key sign` after the fixes of review C13: the honest
 //! two-machine flows, and what is left to the co-signer's reading. The harness is that of committee_cli.rs.
 
 #![allow(dead_code)]
@@ -60,7 +60,7 @@ impl H {
     }
     fn key(&self, name: &str) -> String {
         let path = self.p(&format!("{name}.key.json"));
-        self.ok(&["keygen", "--out", &path]);
+        self.ok(&["key", "create", "--out", &path]);
         path
     }
     /// A funding file of one synthetic UTXO of `kas` KAS.
@@ -84,7 +84,7 @@ impl H {
         self.last = stdout;
         format!("{out}/dry-run")
     }
-    /// The object file of `dir` whose name ends with `kind`, its DAA set to `daa`.
+    /// The object file of `dir` whose name ends with `kind`, its DAA set to `node daa`.
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
         let want = format!("-{}.json", kind.replace(' ', "-"));
         let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
@@ -109,44 +109,44 @@ fn setup(h: &mut H) -> (String, Vec<String>, String, String, String) {
     let funder = h.key("funder");
     let members: Vec<String> = (0..3).map(|i| h.key(&format!("member{i}"))).collect();
     let committee_file = h.p("committee.json");
-    let d = h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let d = h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee_file]);
     let mut committee = h.obj(&d, "committee", 30_000);
     assert!(h.last.contains("committee id"), "{}", h.last);
-    let out = h.ok(&["committee-check", "--committee", &committee_file, "--object", &committee]);
+    let out = h.ok(&["committee", "check", "--committee", &committee_file, "--object", &committee]);
     assert!(out.contains("OK: the id is that of one empty committee"), "{out}");
     for (i, kas) in [(0, "30"), (1, "22"), (2, "15")] {
-        committee = h.step(&funder, &["committee-join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]], "committee", 30_100 + i as u64);
+        committee = h.step(&funder, &["member", "join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]], "committee", 30_100 + i as u64);
     }
     // Review C2: who puts KAS into a committee shows that it began empty, or says that it did not check.
     let fund0 = h.funding(1_000);
-    assert!(h.fail(&["committee-join", "--committee", &committee, "--member", "3", "--amount", "10", "--funder", &funder, "--funding", &fund0]).contains("give --genesis"));
+    assert!(h.fail(&["member", "join", "--committee", &committee, "--member", "3", "--amount", "10", "--funder", &funder, "--funding", &fund0]).contains("give --genesis"));
     let other = h.p("other-committee.json");
-    h.build(&funder, &["committee-create", "--daa", "30000", "--epoch-daa", "6000", "--out", &other]);
-    assert!(h.fail(&["committee-join", "--committee", &committee, "--genesis", &other, "--member", "3", "--amount", "10", "--funder", &funder, "--funding", &fund0]).contains("not the committee of these genesis facts"));
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--epoch-daa", "6000", "--out", &other]);
+    assert!(h.fail(&["member", "join", "--committee", &committee, "--genesis", &other, "--member", "3", "--amount", "10", "--funder", &funder, "--funding", &fund0]).contains("not the committee of these genesis facts"));
     // Below minMemberStake, and a taken member while others are empty.
     let fund = h.funding(1_000);
-    assert!(h.fail(&["committee-join", "--committee", &committee, "--genesis", &committee_file, "--member", "3", "--amount", "9", "--funder", &funder, "--funding", &fund]).contains("at least 10 KAS"));
-    assert!(h.fail(&["committee-join", "--committee", &committee, "--genesis", &committee_file, "--member", "0", "--amount", "100", "--funder", &funder, "--funding", &fund]).contains("cannot be taken now"));
+    assert!(h.fail(&["member", "join", "--committee", &committee, "--genesis", &committee_file, "--member", "3", "--amount", "9", "--funder", &funder, "--funding", &fund]).contains("at least 10 KAS"));
+    assert!(h.fail(&["member", "join", "--committee", &committee, "--genesis", &committee_file, "--member", "0", "--amount", "100", "--funder", &funder, "--funding", &fund]).contains("cannot be taken now"));
     // Before the epoch ends there is nothing to roll.
-    assert!(h.fail(&["committee-roll", "--committee", &committee, "--daa", "32999", "--funder", &funder, "--funding", &fund]).contains("has not ended"));
-    let d = h.build(&funder, &["committee-roll", "--committee", &committee, "--daa", "33000"]);
+    assert!(h.fail(&["committee", "roll", "--committee", &committee, "--daa", "32999", "--funder", &funder, "--funding", &fund]).contains("has not ended"));
+    let d = h.build(&funder, &["committee", "roll", "--committee", &committee, "--daa", "33000"]);
     assert!(h.last.contains("epoch [33000, 36000) with 4 epoch tables"), "{}", h.last);
     let epoch_table = h.obj(&d, "epoch table", 33_000);
     let committee = h.obj(&d, "committee", 33_000);
-    let show = h.ok(&["committee-show", "--committee", &committee, "--daa", "33100"]);
+    let show = h.ok(&["committee", "show", "--committee", &committee, "--daa", "33100"]);
     assert!(show.contains("total stake 67 KAS") && show.contains("member  0  30 KAS"), "{show}");
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    let out = h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
     assert!(out.contains("market id") && out.contains("no party states a price"), "{out}");
-    let out = h.ok(&["c-check", "--market", &market, "--feed", &feed]);
+    let out = h.ok(&["market", "check", "--market", &market, "--feed", &feed]);
     assert!(out.contains("OK: the feed definition is the market's") && out.contains("OK: the committee id is that of one empty committee"), "{out}");
     assert!(!out.contains("WARNING"), "{out}");
     // Review C2 (C2-F1): a market whose g leaves the committee's spread no margin is refused (the committee's spread is
     // 0.1 %, so g must be at least 0.4 %).
-    assert!(h.fail(&["c-market", "--committee", &committee_file, "--feed", &feed, "--g-bps", "39", "--out", &h.p("tight.json")]).contains("g must be at least 4 times the spread"));
-    let out = h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--g-bps", "40", "--mmr-bps", "30", "--out", &h.p("edge.json")]);
+    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("g must be at least 4 times the spread"));
+    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "40", "--mmr-bps", "30", "--out", &h.p("edge.json")]);
     assert!(out.contains("WARNING: the maintenance margin"), "{out}");
     (funder, members, committee, epoch_table, market)
 }
@@ -156,7 +156,7 @@ fn signed_prices(h: &H, market: &str, members: &[String], t0: u64, price: &str) 
     let mut v = vec![];
     for (i, k) in members.iter().enumerate() {
         let f = h.p(&format!("price-{t0}-{i}.json"));
-        h.ok(&["price-sign", "--market", market, "--t0", &t0.to_string(), "--price", price, "--key", k, "--out", &f]);
+        h.ok(&["price", "sign", "--market", market, "--t0", &t0.to_string(), "--price", price, "--key", k, "--out", &f]);
         v.push("--signed-price".to_string());
         v.push(f);
     }
@@ -171,15 +171,15 @@ fn with<'a>(base: &[&'a str], extra: &'a [String]) -> Vec<&'a str> {
 
 /// Two orders of 10 units at 10 KAS (the long's rate 1, the short's 2), opened at DAA 33,400.
 fn open_pair(h: &mut H, funder: &str, market: &str, long: &str, short: &str) -> String {
-    let lo = h.step(funder, &["c-order", "--market", market, "--side", "long", "--size", "10", "--limit", "10", "--rate", "1", "--expiry", "9000000", "--owner", long], "committee order", 33_100);
-    let so = h.step(funder, &["c-order", "--market", market, "--side", "short", "--size", "10", "--limit", "10", "--rate", "2", "--expiry", "9000000", "--owner", short], "committee order", 33_100);
-    let p = h.step(funder, &["c-open", "--long", &lo, "--short", &so, "--n", "10", "--x", "10", "--daa", "33400"], "committee pair", 33_400);
+    let lo = h.step(funder, &["legacy", "c-order", "--market", market, "--side", "long", "--size", "10", "--limit", "10", "--rate", "1", "--expiry", "9000000", "--owner", long], "committee order", 33_100);
+    let so = h.step(funder, &["legacy", "c-order", "--market", market, "--side", "short", "--size", "10", "--limit", "10", "--rate", "2", "--expiry", "9000000", "--owner", short], "committee order", 33_100);
+    let p = h.step(funder, &["legacy", "c-open", "--long", &lo, "--short", &so, "--n", "10", "--x", "10", "--daa", "33400"], "committee pair", 33_400);
     assert!(h.last.contains("pair [9 .. 12] KAS of 10 units at 10 KAS") && h.last.contains("lease until DAA 6081400"), "{}", h.last);
     p
 }
 
 /// Builds `cmd` as a partly signed file funded by the executor's address and has the executor read and sign it:
-/// (accepted, what `cosign` printed).
+/// (accepted, what `key sign` printed).
 fn flow(h: &mut H, exec: &str, exec_addr: &str, name: &str, cmd: &[&str], keys: &[&str]) -> (bool, String) {
     let offer = h.funding(1_000);
     let f = h.p(&format!("{name}.json"));
@@ -190,7 +190,7 @@ fn flow(h: &mut H, exec: &str, exec_addr: &str, name: &str, cmd: &[&str], keys: 
     }
     let (ok, out, err) = h.run(&args);
     assert!(ok, "{name}: the builder: {out}{err}");
-    let (ok, out, err) = h.run(&["cosign", "--tx", &f, "--key", exec, "--out-dir", &h.p(&format!("{name}-signed"))]);
+    let (ok, out, err) = h.run(&["key", "sign", "--tx", &f, "--key", exec, "--out-dir", &h.p(&format!("{name}-signed"))]);
     (ok, format!("{out}{err}"))
 }
 
@@ -200,25 +200,25 @@ fn c14_holds_the_honest_partial_flows_are_read_and_signed() {
     let mut h = H::new("c14");
     let (exec, _members, _committee, _epoch_table1, market1) = setup(&mut h);
     let (me, other) = (h.key("me"), h.key("other"));
-    let exec_addr = h.ok(&["address", "--key", &exec]).split_whitespace().find(|w| w.contains(':')).expect("an address").to_string();
+    let exec_addr = h.ok(&["key", "address", "--key", &exec]).split_whitespace().find(|w| w.contains(':')).expect("an address").to_string();
     let a = open_pair(&mut h, &exec, &market1, &me, &other);
     let b = open_pair(&mut h, &exec, &market1, &other, &me);
     let (committee_file, committee2) = (h.p("committee.json"), h.p("committee2.json"));
     // The swap: two pairs written by the pairs' own inputs and an account written by the funder; a part in each.
-    let (ok, out) = flow(&mut h, &exec, &exec_addr, "swap", &["x-swap", "--pair1", &a, "--side1", "long", "--x1", "11", "--pair2", &b, "--side2", "short", "--x2", "10.5", "--b-margin", "20", "--daa", "33500"], &[&me]);
+    let (ok, out) = flow(&mut h, &exec, &exec_addr, "swap", &["legacy", "x-swap", "--pair1", &a, "--side1", "long", "--x1", "11", "--pair2", &b, "--side2", "short", "--x2", "10.5", "--b-margin", "20", "--daa", "33500"], &[&me]);
     assert!(ok && !out.contains("REFUSED") && out.matches("your part of it at its entries:").count() == 3 && out.contains("20 KAS of the 55.2 KAS it holds"), "{out}");
     // An assign: the entrant's part of the pair, and the leaver's payout as what it is: money to another address.
-    let (ok, out) = flow(&mut h, &exec, &exec_addr, "assign", &["c-assign", "--pair", &a, "--side", "long", "--x", "10.4"], &[&me]);
+    let (ok, out) = flow(&mut h, &exec, &exec_addr, "assign", &["legacy", "c-assign", "--pair", &a, "--side", "long", "--x", "10.4"], &[&me]);
     assert!(ok && out.contains("your part of it at its entries: 10 KAS of the 30.2 KAS it holds") && out.contains("WARNING: 14 KAS go to addresses or scripts that are neither yours"), "{out}");
-    let (ok, out) = flow(&mut h, &exec, &exec_addr, "order", &["c-order", "--market", &market1, "--side", "long", "--size", "10", "--limit", "10", "--rate", "1", "--expiry", "9000000", "--owner", &exec_addr], &[]);
+    let (ok, out) = flow(&mut h, &exec, &exec_addr, "order", &["legacy", "c-order", "--market", &market1, "--side", "long", "--size", "10", "--limit", "10", "--rate", "1", "--expiry", "9000000", "--owner", &exec_addr], &[]);
     assert!(ok && out.contains("long 10 units, limit 10 KAS, margin rate 1 KAS") && out.contains("yours in it") && !out.contains("WARNING"), "{out}");
-    let (ok, out) = flow(&mut h, &exec, &exec_addr, "stake", &["judge-stake", "--committee", &committee_file, "--value", "100", "--owner", &exec_addr], &[]);
+    let (ok, out) = flow(&mut h, &exec, &exec_addr, "stake", &["charge", "stake", "--committee", &committee_file, "--value", "100", "--owner", &exec_addr], &[]);
     assert!(ok && out.contains("in an object (no covenant id: its owner's key spends it)") && !out.contains("WARNING"), "{out}");
-    let (ok, out) = flow(&mut h, &exec, &exec_addr, "committee", &["committee-create", "--daa", "30000", "--out", &committee2], &[]);
+    let (ok, out) = flow(&mut h, &exec, &exec_addr, "committee", &["committee", "create", "--daa", "30000", "--out", &committee2], &[]);
     assert!(ok && out.contains("NONE OF THIS OBJECT'S KEYS IS YOURS") && out.contains("WARNING: 1 KAS go into objects none of whose keys is yours"), "{out}");
 }
 
-/// C14-F1. What `cosign` prints of an order (and of a pair) has no market in it: not its id, not the committee that
+/// C14-F1. What `key sign` prints of an order (and of a pair) has no market in it: not its id, not the committee that
 /// prices it. An order for the co-signer's key in a market of the writer's own committee is printed, line for line, as
 /// the same order in the market the co-signer knows; only the object's address and covenant id differ. The writer
 /// fills it and attests what it likes.
@@ -226,17 +226,17 @@ fn c14_holds_the_honest_partial_flows_are_read_and_signed() {
 fn c14_fixed_an_order_is_printed_with_its_market_and_refused_in_another() {
     let mut h = H::new("c14m");
     let (exec, _members, _committee, _epoch_table1, market1) = setup(&mut h);
-    let exec_addr = h.ok(&["address", "--key", &exec]).split_whitespace().find(|w| w.contains(':')).expect("an address").to_string();
+    let exec_addr = h.ok(&["key", "address", "--key", &exec]).split_whitespace().find(|w| w.contains(':')).expect("an address").to_string();
     // The writer's own committee and a market it prices.
     let writer = h.key("writer");
     let own_committee = h.p("own-committee.json");
-    h.step(&writer, &["committee-create", "--daa", "30000", "--out", &own_committee], "committee", 30_000);
+    h.step(&writer, &["committee", "create", "--daa", "30000", "--out", &own_committee], "committee", 30_000);
     let feed = h.p("own-feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let own_market = h.p("own-market.json");
-    h.ok(&["c-market", "--committee", &own_committee, "--feed", &feed, "--out", &own_market]);
+    h.ok(&["market", "create", "--committee", &own_committee, "--feed", &feed, "--out", &own_market]);
     let id = |f: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(f).unwrap()).unwrap()["id"].as_str().map(|s| s.to_string()).unwrap_or_default();
-    let order = |h: &mut H, name: &str, market: &str| flow(h, &exec, &exec_addr, name, &["c-order", "--market", market, "--side", "long", "--size", "10", "--limit", "10", "--rate", "1", "--expiry", "9000000", "--owner", &exec_addr], &[]);
+    let order = |h: &mut H, name: &str, market: &str| flow(h, &exec, &exec_addr, name, &["legacy", "c-order", "--market", market, "--side", "long", "--size", "10", "--limit", "10", "--rate", "1", "--expiry", "9000000", "--owner", &exec_addr], &[]);
     let (ok1, known) = order(&mut h, "known", &market1);
     let (ok2, hostile) = order(&mut h, "hostile", &own_market);
     assert!(ok1 && ok2, "{known}\n{hostile}");
@@ -246,7 +246,7 @@ fn c14_fixed_an_order_is_printed_with_its_market_and_refused_in_another() {
     assert!(m1.len() == 64 && m2.len() == 64 && m1 != m2, "{m1} {m2}");
     assert!(known.contains(&format!("market {m1}   priced by the committee ")) && hostile.contains(&format!("market {m2}   priced by the committee ")), "{known}\n{hostile}");
     assert!(known.contains("CHECK: priced in the market") && hostile.contains("CHECK: priced in the market"), "{hostile}");
-    let again = |h: &H, file: &str| h.run(&["cosign", "--tx", file, "--key", &exec, "--market", &market1, "--out-dir", &h.p("again")]);
+    let again = |h: &H, file: &str| h.run(&["key", "sign", "--tx", file, "--key", &exec, "--market", &market1, "--out-dir", &h.p("again")]);
     let (ok, out, err) = again(&h, &h.p("known.json"));
     assert!(ok && !out.contains("CHECK:"), "{out}{err}");
     let (ok, out, err) = again(&h, &h.p("hostile.json"));

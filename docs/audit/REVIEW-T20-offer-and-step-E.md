@@ -1,5 +1,7 @@
 # Review T20: an order as an object (`KpfTOffer`), the fixes of X9 and X10, and step E's money paths
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 28 November 2026. One reviewer, one round. Read: `contracts/KpfTOffer.sil`, `KpfTPass.sil`, `KpfSlot.sil`,
 `KpfTDayLeg.sil` (`end`), `KpfTCStep.sil`, `KpfTRest.sil`, `KpfTJoinC.sil`, the heads of `KpfTCallPay.sil`; every
 line of `contracts/KpfT*.sil` that hashes a note (`i9(NOTE_TAG)`), reads what an account owes (`slice(76, 84)`) or

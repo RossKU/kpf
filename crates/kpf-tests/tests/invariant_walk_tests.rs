@@ -1,4 +1,4 @@
-//! The invariant walk of the oracle-market family (docs/DESIGN-ORACLE-IMPL.md 28.1). Review 10 found its critical in a
+//! The invariant walk of the legacy oracle-market family (docs/DESIGN-ORACLE-IMPL.md 28.1). Review 10 found its critical in a
 //! residual a fix had declared bounded per part; this walk states what each role can lose without signing again as a
 //! whole-order or whole-lineage quantity and checks it after every step, with hostile steps on by default:
 //!

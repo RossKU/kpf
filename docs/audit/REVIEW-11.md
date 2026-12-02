@@ -1,5 +1,7 @@
 # KPF review 11
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: the oracle-market family at commit `b3675fb` (the fix of review 10): `contracts/KpfOpenO.sil`, `KpfPairO.sil`,

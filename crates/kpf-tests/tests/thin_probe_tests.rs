@@ -395,10 +395,10 @@ fn t3_a_declared_claim_is_paid_if_nobody_disputes_it_and_computes_nothing() {
     assert!(fails(&declare_tx(&good(), bond - 1), 1), "a bond a sompi short");
     assert!(fails(&declare_tx(&Declared { signer: keypair(33), ..good() }, bond), 1), "declared by the other party in the owner's name");
     assert!(fails(&declare_tx(&Declared { amount: c.pot() + 1, ..good() }, bond), 1), "more than the pot declared");
-    // The settlement, once the dispute period has passed: the claimer its amount and its bond, the other the rest.
+    // The settlement, once the dispute period has passed: the stater its amount and its bond, the other the rest.
     let s = settle_tx(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond);
     assert!(all_ok(&s), "{:?}", run(&s.0, &s.1));
-    assert!(fails(&settle_tx(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond + 1), 1), "a sompi more to the claimer");
+    assert!(fails(&settle_tx(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond + 1), 1), "a sompi more to the stater");
     assert!(fails(&settle_tx(&good(), 6_510, DISPUTE_DAA - 1, DISPUTE_DAA as u64, amount + bond), 1), "the logic asks for less than the dispute period");
     assert!(fails(&settle_tx(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64 - 1, amount + bond), 0), "the claim is younger than the logic asks");
     assert!(fails(&settle_tx(&good(), 6_601, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond), 1), "a claim that landed late");
@@ -513,10 +513,10 @@ fn t4_one_script_an_operation_under_a_librarys_id() {
     assert!(fails(&declare_tx4(&good(), bond - 1), 1), "a bond a sompi short");
     assert!(fails(&declare_tx4(&Declared { signer: keypair(33), ..good() }, bond), 1), "declared by the other party in the owner's name");
     assert!(fails(&declare_tx4(&Declared { amount: c.pot() + 1, ..good() }, bond), 1), "more than the pot declared");
-    // The settlement, once the dispute period has passed: the claimer its amount and its bond, the other the rest.
+    // The settlement, once the dispute period has passed: the stater its amount and its bond, the other the rest.
     let s = settle_tx4(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond);
     assert!(all_ok(&s), "{:?}", run(&s.0, &s.1));
-    assert!(fails(&settle_tx4(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond + 1), 1), "a sompi more to the claimer");
+    assert!(fails(&settle_tx4(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond + 1), 1), "a sompi more to the stater");
     assert!(fails(&settle_tx4(&good(), 6_510, DISPUTE_DAA - 1, DISPUTE_DAA as u64, amount + bond), 1), "the logic asks for less than the dispute period");
     assert!(fails(&settle_tx4(&good(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64 - 1, amount + bond), 0), "the claim is younger than the logic asks");
     assert!(fails(&settle_tx4(&good(), 6_601, DISPUTE_DAA, DISPUTE_DAA as u64, amount + bond), 1), "a claim that landed late");
@@ -580,7 +580,7 @@ fn dispute_tx(d: &Declared, landed: u64, bond_paid: i64) -> Tx {
     build_ext(&ins, outs, 0, &[])
 }
 
-/// The end of a dispute nobody answered: the position restored, half of the claimer's bond to the other party, the
+/// The end of a dispute nobody answered: the position restored, half of the stater's bond to the other party, the
 /// rest and its own bond to the disputer (the last output).
 fn lapse_tx(d: &Declared, asked: i64, seq: u64, to_disputer: i64, to_other: i64) -> Tx {
     let c = position();
@@ -602,7 +602,7 @@ fn lapse_tx(d: &Declared, asked: i64, seq: u64, to_disputer: i64, to_other: i64)
     build_ext(&ins, outs, 0, &[seq])
 }
 
-/// The proof: the claim, the logic, a note a leg, funding; the claimer's amount and both bonds to A at the claim's
+/// The proof: the claim, the logic, a note a leg, funding; the stater's amount and both bonds to A at the claim's
 /// index, the rest to B last.
 fn prove_tx(d: &Declared, noted: [i64; 2], pay_a: i64) -> Tx {
     let c = position();
@@ -639,22 +639,22 @@ fn t5_a_true_claim_takes_the_disputers_bond_and_a_false_one_loses_its_own() {
     let amount = c.close_pay(SIDE_A, p).unwrap();
     let bond = c.pot() / 10;
     let truth = || Declared { side: SIDE_A, a: p, amount, signer: owner() };
-    // A true claim is disputed: the disputer posts a bond as large as the claimer's.
+    // A true claim is disputed: the disputer posts a bond as large as the stater's.
     let dis = dispute_tx(&truth(), 6_510, bond);
     assert!(all_ok(&dis), "{:?}", run(&dis.0, &dis.1));
     assert!(fails(&dispute_tx(&truth(), 6_510, bond - 1), 1), "a dispute a sompi short of its bond");
     assert!(fails(&dispute_tx(&truth(), 6_601, bond), 1), "a dispute of a claim that landed late");
-    // The claimer proves it with the notes of the time: paid its amount and both bonds; the disputer has lost its own.
+    // The stater proves it with the notes of the time: paid its amount and both bonds; the disputer has lost its own.
     let pr = prove_tx(&truth(), p, amount + 2 * bond);
     assert!(all_ok(&pr), "{:?}", run(&pr.0, &pr.1));
-    assert!(fails(&prove_tx(&truth(), p, amount + 2 * bond + 1), 1), "a sompi more to the claimer");
+    assert!(fails(&prove_tx(&truth(), p, amount + 2 * bond + 1), 1), "a sompi more to the stater");
     assert!(fails(&prove_tx(&truth(), [1_110_000_000, p[1]], amount + 2 * bond), 1), "notes of another price than declared");
     // A false claim: 100 KAS more than the rule gives, at the same prices. Nobody proves it, whatever notes are shown.
     let lie = || Declared { amount: amount + 100 * KAS1 as i64, ..truth() };
     assert!(all_ok(&dispute_tx(&lie(), 6_510, bond)), "a false claim is disputed as a true one is");
     assert!(fails(&prove_tx(&lie(), p, amount + 100 * KAS1 as i64 + 2 * bond), 1), "a false amount is not the rule's");
-    // After the proof dispute period the position is restored; the claimer's bond is the disputer's and the other party's, by
-    // halves, so that a claimer that disputes itself to hold the position pays the party it held.
+    // After the proof dispute period the position is restored; the stater's bond is the disputer's and the other party's, by
+    // halves, so that a stater that disputes itself to hold the position pays the party it held.
     let la = lapse_tx(&lie(), DISPUTE_DAA, DISPUTE_DAA as u64, 2 * bond - bond / 2, bond / 2);
     assert!(all_ok(&la), "{:?}", run(&la.0, &la.1));
     assert!(fails(&lapse_tx(&lie(), DISPUTE_DAA, DISPUTE_DAA as u64 - 1, 2 * bond - bond / 2, bond / 2), 0), "before the proof dispute period has passed");
@@ -662,7 +662,7 @@ fn t5_a_true_claim_takes_the_disputers_bond_and_a_false_one_loses_its_own() {
     assert!(fails(&lapse_tx(&lie(), DISPUTE_DAA, DISPUTE_DAA as u64, 2 * bond - bond / 2 - 1, bond / 2), 1), "the disputer a sompi short");
     assert!(fails(&lapse_tx(&lie(), DISPUTE_DAA, DISPUTE_DAA as u64, 2 * bond - bond / 2, bond / 2 - 1), 1), "the other party a sompi short");
     assert!(fails(&lapse_tx(&lie(), DISPUTE_DAA, DISPUTE_DAA as u64, 2 * bond, 0), 1), "both bonds to the disputer");
-    // The same end for a true claim nobody proved in time: a claimer answers a dispute or loses its bond.
+    // The same end for a true claim nobody proved in time: a stater answers a dispute or loses its bond.
     assert!(all_ok(&lapse_tx(&truth(), DISPUTE_DAA, DISPUTE_DAA as u64, 2 * bond - bond / 2, bond / 2)));
     // And what the form rests on: a false claim nobody disputes within the dispute period is paid as declared.
     let s = settle_tx4(&lie(), 6_510, DISPUTE_DAA, DISPUTE_DAA as u64, amount + 100 * KAS1 as i64 + bond);
@@ -671,7 +671,7 @@ fn t5_a_true_claim_takes_the_disputers_bond_and_a_false_one_loses_its_own() {
     println!("T5: the dispute {} bytes, the lapse {} bytes, the proof {} bytes", size_of4(&dis), size_of4(&la), size_of4(&pr));
 }
 
-// ---------------------------------------------------------------- a script positions for every place it names
+// ---------------------------------------------------------------- a script accounts for every place it names
 
 /// A declaration whose script names the inputs `who`; with `extra`, a second object of the library (another position,
 /// 500 KAS, under an id of its own) is spent beside it, naming itself at place 1, and its value goes to the change.
@@ -809,7 +809,7 @@ fn the_familys_scripts_are_the_probes_and_three_operations_more() {
     assert!(fails(&tboth_tx(owner(), owner()), 1), "one party twice");
     assert!(fails(&tboth_tx(keypair(33), owner()), 1), "the signatures in each other's place");
     // Late: a claim that landed after lateDaa, or before its own time, is ended by anyone; its bond is shared by who
-    // ended it and the party it was made against (review T1b, F3), and the claimer has none of it back.
+    // ended it and the party it was made against (review T1b, F3), and the stater has none of it back.
     let bond = position().pot() / 10;
     let (e, o) = (bond - bond / 2, bond / 2);
     let late = tlate_tx(6_601, e, o);
@@ -827,10 +827,10 @@ fn the_familys_scripts_are_the_probes_and_three_operations_more() {
 
 #[test]
 fn the_models_hashes_and_scripts_are_the_ones_the_engine_tests_use() {
-    use kpf_protocol::thin::{Position, TObj};
+    use kpf_protocol::thin::{ThinPosition, TObj};
     use kpf_protocol::thin_artifacts as pinned;
     let c = position();
-    let a = Position { x: c, dispute_daa: DISPUTE_DAA, bond_bps: BOND_BPS, a_min_counter: 0, b_min_counter: 0 };
+    let a = ThinPosition { x: c, dispute_daa: DISPUTE_DAA, bond_bps: BOND_BPS, a_min_counter: 0, b_min_counter: 0 };
     a.check().unwrap();
     // The two parts and the three hashes, against the ones written out by hand above.
     // (The moving part ends with what each party asks of the other's margin: nothing, in these positions.)
@@ -845,7 +845,7 @@ fn the_models_hashes_and_scripts_are_the_ones_the_engine_tests_use() {
     assert_eq!(d.hash(), disputed_hash(&t.hash(), &xkey(&disputer())));
     // The pinned scripts are the compiled ones: the object with its two values, and the seven of a library.
     let lib: [u8; 32] = LIB.as_bytes();
-    for o in [TObj::Position(a), TObj::Claim(t), TObj::Disputed(d)] {
+    for o in [TObj::ThinPosition(a), TObj::Claim(t), TObj::Disputed(d)] {
         assert_eq!(o.script(&lib), bytecode(&tslot(o.hash())), "{}", o.kind());
     }
     // (The proofs are compiled with the epoch table's template: `kpf-artifacts check` holds them to their sources.)

@@ -1,5 +1,7 @@
 # KPF review 5
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: commit `538e42a` (guaranteed fast settlement): `contracts/KpfLock.sil`, `KpfPending.guarantee`, the

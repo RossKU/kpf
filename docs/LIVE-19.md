@@ -1,5 +1,7 @@
 # Live run 19: the account family and its board on testnet-10 (29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 The first run of the account family on a chain: a shard, a covered account, an entry, an order as an object, a
 bid, a part of an account, and the Executor's loop reading the chain. Testnet-10 only. Scripts of the run:
 `run/live19/run.sh`, `run/live19/run2.sh` (not in the repository); a library of 90 scripts in one copy (10 KAS a

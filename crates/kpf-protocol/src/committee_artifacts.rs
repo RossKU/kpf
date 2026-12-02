@@ -96,7 +96,7 @@ base!(charge_base, CHARGE_JSON, "KpfCharge.json");
 base!(pendx_base, PENDX_JSON, "KpfPendingX.json");
 base!(cross_base, CROSS_JSON, "KpfCrossC.json");
 
-/// The pinned templates of the cross-margin account and its pending claim, with the account's build constants.
+/// The pinned templates of the cross-margin position and its pending claim, with the position's build constants.
 pub fn xkit() -> &'static crate::cross::XKit {
     static K: OnceLock<crate::cross::XKit> = OnceLock::new();
     K.get_or_init(|| {

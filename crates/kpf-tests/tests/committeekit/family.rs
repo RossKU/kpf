@@ -211,7 +211,7 @@ pub fn seal(outs: &mut [TransactionOutput], j: usize, auth: u16, op: Transaction
 
 pub const PAIR_ID: Hash = Hash::from_bytes([0x50; 32]);
 
-/// A live pair of the fixture id holding exactly its floor, accepted at `daa`.
+/// A live pair of the fixture id holding exactly its floor, accepted at `node daa`.
 pub fn pair(p: &CPair, daa: u64) -> LPair {
     Live { op: outpoint(10), value: p.floor() as u64, daa, id: Some(PAIR_ID), s: p.clone() }
 }

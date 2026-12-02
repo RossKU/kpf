@@ -1,4 +1,4 @@
-//! Review 7 (docs/audit/REVIEW-7.md), tooling: the builders behind `kpf deposit` and `kpf contest`
+//! Review 7 (docs/audit/REVIEW-7.md), tooling: the builders behind `kpf legacy deposit` and `kpf legacy contest`
 //! (`oracle_build::deposit`, `contest`) and the wallet's trace (`trace_dispute`, `trace_claim`) on the pinned
 //! artifacts, offline. Since the fix of R7-F2 a commitment builder takes an explicit `Trust`: a trace of the claim (and
 //! of the dispute) or `Untraced`, which the commands accept only with `--accept-untraced` and without a node.

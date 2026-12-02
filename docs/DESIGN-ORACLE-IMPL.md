@@ -1,5 +1,7 @@
 # KPF oracle-only markets: the underwriting capital, the stake judge, the integration (implementation note)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Sections 1-7 are the first slice (the underwriting slot `KpfBond`); sections 8-14 the second (the stake judge
 `KpfStake`); sections 15-23 the third (the oracle-market order, pair and pending part wired to both: `KpfOpenO`,
 `KpfPairO`, `KpfPendingO`, pinned, with builders and the command line); section 24 the changes after review 6 (fresh

@@ -1,5 +1,7 @@
 # KPF bonded fast settlement and oracle markets (design note, draft 1)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Status: the book-backed part (3a, §1.5, smallest first version of §6) is implemented as `DESIGN.md` 4.5f under the
 name "guaranteed fast settlement", with the resolutions and deviations listed there (a cure grace, a bounded dispute
 window, the proposer's offer as the guarantor's fee, the cover of a close, market parameters); the oracle-only part (3b)

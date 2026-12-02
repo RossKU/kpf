@@ -1,12 +1,14 @@
 # Step 1 of the whole design, as built
 
+> The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 `docs/DESIGN-WHOLE.md`, Part 5 and its last two sections (the last reading's corrected first step; the founder's
 decisions 1, 3 and 5). The library of 75 with **three** scripts changed (`KpfTChange`, `KpfTPoint`,
 `KpfTShardOpen`), the model and builders beside them, the tool. Read at the engine: `auditT30_statements.rs`.
 
-**A library made before this step is worth nothing.** Its scripts take a statement on an account of a dispute
-period of nothing (X15 i), a stranger's draw and step, and pay a lapse's half to the fee pool. Its shards and
-accounts are the testnet's coins: close them; open nothing in it. A new library and registry are needed.
+**A library made before this step is worth nothing.** Its scripts take a statement on a position of a dispute
+period of nothing (X15 i), a stranger's withdrawal and liquidation, and pay a lapse's half to the fee pool. Its reserves and
+positions are the testnet's coins: close them; open nothing in it. A new library and registry are needed.
 
 ## What was built
 
@@ -16,91 +18,91 @@ accounts are the testnet's coins: close them; open nothing in it. A new library 
 | `KpfTPoint` | 50; 188-207 | 2,667, 2,716 | a lapse's half burned |
 | `KpfTShardOpen` | 44; 150-152 | 789, 801 | the least dispute period |
 
-`KpfTChange`'s stack at its deepest of the runs of `x_who_states_each_kind` (every kind, a draw's and a call's
-trace, a covered leaving with rows): **101 items of 244**, measured for the first time.
+`KpfTChange`'s stack at its deepest of the runs of `x_who_states_each_kind` (every kind, a withdrawal's and a call's
+trace, a reserve-backed close with rows): **101 items of 244**, measured for the first time.
 
 **A.1 The least dispute period.** `DISPUTE_MIN = 600`; `require(window >= DISPUTE_MIN)` on the object's 102..111,
-of every form (the window read once, also bound into the change's hash).
+of every form (the dispute period read once, also bound into the change's hash).
 
-**A.2 Who states.** For kinds 5 and up but 11: the claimer is the object's first key (1..33), or, for a step (9)
-and a sale (15) only, its second (34..66). On a shard the first key is its owner: a draw is the owner's. On a
-covered account the first key is its user (kinds 7, 8, 12, 13, 14 its alone) and the second its clearing party.
-`KpfTChange` is not shown the shard of an account, so "the shard's owner" of decision 5 is the key the account
-names as its second: `KpfTEnterS` holds it equal to the shard's first key at every entry of a leg
+**A.2 Who states.** For kinds 5 and up but 11: the stater is the object's first key (1..33), or, for a liquidation (9)
+and a sale (15) only, its second (34..66). On a reserve the first key is its owner: a withdrawal is the owner's. On a
+reserve-backed position the first key is its user (kinds 7, 8, 12, 13, 14 its alone) and the second the reserve's holder.
+`KpfTChange` is not shown the reserve of a position, so "the shard's owner" of decision 5 is the key the position
+names as its second: `KpfTEnterS` holds it equal to the reserve's first key at every entry of a leg
 (`mv[33..66] == sm[0..33]`), and `KpfTOpenC` makes both keys sign an opening. **A judgment, not a STOP**, with two
-limits said: an account with no leg names whatever second key its opening's two signers chose (its user signed
-it; a false step by that key takes the account's coins until step 4, as the owner's does); and a shard whose
-owner a draw writes anew (the owner's own draw) leaves its accounts' second key as it was. The alternatives were: steps and sales by the user alone (decision 5 not
-taken), or the shard shown beside the account (a new argument and a larger script).
+limits said: a position with no leg names whatever second key its opening's two signers chose (its user signed
+it; a false liquidation by that key takes the position's coins until step 4, as the owner's does); and a reserve whose
+owner a withdrawal writes anew (the owner's own withdraw) leaves its positions' second key as it was. The alternatives were: liquidations and sales by the user alone (decision 5 not
+taken), or the reserve shown beside the position (a new argument and a larger script).
 
 **A.3 A call's floor.** After the cap of a hundred keeper's fees, `bond = max(bond, held / 100)`, then the old
 floor of 0.2 KAS. **The floor wins over the cap**: below 1,000 KAS (the testnet's fee of 0.1 KAS) the cap and the
 rate decide as before; above it the call stakes a hundredth of what it can take, which is H4's aim. The cap was
-there so that anyone calls a shard that cannot pay; a hundredth keeps that within reach of a creditor of a
-hundredth. The model: `Shard::call_bond`, `CALL_HELD_DIV`.
+there so that anyone calls a reserve that cannot pay; a hundredth keeps that within reach of a creditor of a
+hundredth. The model: `Reserve::call_bond`, `CALL_HELD_DIV`.
 
-**A.4 The members' grid: STOPPED.** The grid is `member-run --grid DAA` (default 100, at least 10), a parameter of
+**A.4 The members' grid: STOPPED.** The grid is `member run --grid DAA` (default 100, at least 10), a parameter of
 the members' tool, not a constant of any script, market or committee (`ccmds.rs` 847; `TESTNET.md` 10.4a). No
 script holds a statement's time to it. Options: (a) a constant grid of 100 in `KpfTChange` and `KpfTChange2`
-(`t0 % 100 == 0`, a few bytes) with `member-run` held to a grid that divides 100 (built in the tool, below);
+(`t0 % 100 == 0`, a few bytes) with `member run` held to a grid that divides 100 (built in the tool, below);
 (b) the grid a term of the market, read from the form (a layout change); (c) Z2's other branch: where a point
-lapses off the grid, the claimer's loss kept. **I would take (a)**, which the tool already assumes.
+lapses off the grid, the stater's loss kept. **I would take (a)**, which the tool already assumes.
 
 **B. The lapse.** Of kinds 5 and up but 10, `KpfTPoint.lapse` asks: at `m` the disputer, its bond and half of the
-claimer's; at `m - 1` the burn script (`P2SH(OP_RETURN)`, `BURN` as in `KpfCommittee`), the other half; at `m - 2`
-the claimer, what a note would have held (kinds 8, 13). The copy gains the operation's fee alone. The half burned
+stater's; at `m - 1` the burn script (`P2SH(OP_RETURN)`, `BURN` as in `KpfCommittee`), the other half; at `m - 2`
+the stater, what a ledger note would have held (kinds 8, 13). The copy gains the operation's fee alone. The half burned
 is 0.1 KAS at least (these kinds' bonds are 0.2 KAS at least), so no dust rule. Builder: `point_lapse`,
 `lapse_burned`.
 
 **C. `KpfTShardOpen`** refuses a period below 600 (102..111 of the moving part). **`KpfTOpenC` was not changed**:
-its sid binds the account's periods, so an account below 600 names no shard that can now be opened; it takes no
+its sid binds the position's periods, so a position below 600 names no reserve that can now be opened; it takes no
 leg and no statement, and its user ends it at will (`KpfTAcctEnd`): nothing is frozen. A third script, not a
 fourth.
 
 ## The tool (D)
 
-- `shard-open`, `acct-open`, `acct-enter` and every statement (`acct-take|leave|liq|mark|split|token-*`,
-  `shard-draw`, `shard-call`) refuse an object of a period below 600 (`period_holds`), and the builders refuse it
+- `reserve open`, `position open`, `leg open` and every statement (`position withdraw|close|liquidate|mark|split`, `leg token-*`,
+  `reserve withdraw`, `reserve call`) refuse an object of a period below 600 (`period_holds`), and the builders refuse it
   too (`stated_by`).
 - Every statement is of a time of the members' grid (`GRID_DAA = 100`, `on_grid`): a `--t0` off it is refused,
-  with the two grid times beside it; `--tick-log` takes the feed's last tick on the grid (`grid_tick_pick`; a
+  with the two grid times beside it; `--feed-log` takes the feed's last reading on the grid (`grid_tick_pick`; a
   live feed is waited for twelve seconds at the most); with a node alone, the last grid time that leaves sixty DAA
-  of the lateness, or the next, waited for. `member-run` refuses a `--grid` that does not divide 100. An entry
+  of the max delay, or the next, waited for. `member run` refuses a `--grid` that does not divide 100. An entry
   (`KpfTEnterS`, kind 10) is **not** held to the grid: its time is its funder's coin's; how the two meet is a
   design choice (a coin sent at a grid time), left.
-- Who states: `acct-*` refuse a claimer the kind does not allow; `shard-draw` a funder that is not the owner.
-- `exec-accounts`: `dispute` now watches **every statement in its folder** (any shard's account, any shard), not
-  its own shard's alone: one whose end or a row is wrong whatever the committee's prices are is disputed at that
+- Who states: `position` commands refuse a stater the kind does not allow; `reserve withdraw` a funder that is not the owner.
+- `executor run`: `dispute` now watches **every statement in its folder** (any reserve's position, any reserve), not
+  its own reserve's alone: one whose end or a row is wrong whatever the committee's prices are is disputed at that
   point (`rebuilt_wrong`: the model's `wrong_point` with the statement's own prices; a trace the model would read
   past its rows is not read), also one that stands again (Z7's shield answered right); by price, as before, the
-  accounts of the round's market. `answer` (new) answers at once **any disputed end or row** in the folder, the
+  positions of the round's market. `answer` (new) answers at once **any disputed end or row** in the folder, the
   funder's own (K1) or another's (Z7: the shield's right point answered while the lie can still be disputed;
-  the next round disputes the lie). `liq` steps only accounts whose user or owner the funder is, at a grid time.
+  the next round disputes the lie). `liquidate` liquidates only positions whose user or owner the funder is, at a grid time.
   Not built: answering a disputed **price** (it asks a citation of the statement's own time: members' signed
-  prices, `note-write`, `stated-answer --note --seed --node`); the loop prints the commands and the deadline for
+  prices, `price write`, `statement answer --price-note --seed --node`); the loop prints the commands and the deadline for
   its own statement. That is more than a day's work and needs the members' prices delivered (no command does).
 
 ## What T30's attacks do now (engine; bonds at the fixtures' terms)
 
 | | Before | Now | Bond | Time for a watch |
 |---|---|---|---|---|
-| (i) an account of period 0, a note to another shard | taken at once | **refused when stated** at 0, 1, 599; at 600 taken | 0.2 KAS | 700 DAA after t0 |
-| (ii) a stranger's draw | taken undisputed | **refused when stated** (both lies) | 10 KAS | none needed |
-| (iii) a take that writes a leg nobody entered | taken | **still taken** if undisputed (step 4) | 0.2, then 5.2 | 700 DAA |
-| (iv) a stranger's step | taken | **refused when stated**; the owner's or user's own false step still stands | 0.2 KAS | 700 DAA |
+| (i) a position of period 0, a ledger note to another reserve | taken at once | **refused when stated** at 0, 1, 599; at 600 taken | 0.2 KAS | 700 DAA after t0 |
+| (ii) a stranger's withdrawal | taken undisputed | **refused when stated** (both lies) | 10 KAS | none needed |
+| (iii) a withdrawal that writes a leg nobody entered | taken | **still taken** if undisputed (step 4) | 0.2, then 5.2 | 700 DAA |
+| (iv) a stranger's liquidation | taken | **refused when stated**; the owner's or user's own false liquidation still stands | 0.2 KAS | 700 DAA |
 | (v) a mark below nothing | taken | **still taken** if undisputed (step 4) | 5.5 KAS | 700 DAA |
-| a stranger's call with false outputs (Z1) | 10 KAS at most | **narrowed**: taken undisputed; stakes 10, 10, 50, 200 KAS on 100, 1,000, 5,000, 20,000 KAS | 1 % of the shard | 700 DAA |
+| a stranger's call with false outputs (Z1) | 10 KAS at most | **narrowed**: taken undisputed; stakes 10, 10, 50, 200 KAS on 100, 1,000, 5,000, 20,000 KAS | 1 % of the reserve | 700 DAA |
 | a statement off the grid (Z2) | taken | **still taken by the script**; refused by the tool | | |
 | a lapsed price point | half to the pool | **half burned**; a sompi less at the burn refused; the half to the sender refused | | |
 
-Each new refusal at its edge (`ix_`, `x_`): 599 refused and 600 taken, of an account's statement, a shard's draw
-and `KpfTShardOpen`; each kind by the user, the owner and a stranger (draw: owner; 7, 8, 12, 13, 14: user; 9, 15:
+Each new refusal at its edge (`ix_`, `x_`): 599 refused and 600 taken, of a position's statement, a reserve's withdrawal
+and `KpfTShardOpen`; each kind by the user, the owner and a stranger (withdraw: owner; 7, 8, 12, 13, 14: user; 9, 15:
 user and owner; 11: all).
 
 ## What is not closed
 
 X15 (iii), the mark below nothing, a false call's outputs and an owner's or a user's own false statement:
-**step 4** (the twin that holds a statement's outputs when stated, the bond of a fifth). A shard is as safe as a
+**step 4** (the twin that holds a statement's outputs when stated, the bond of a fifth). A reserve is as safe as a
 watch of its whole registry with no gap of 700 DAA (2.7 b); a liar risks 0.2 KAS a try. Z2 (the grid in the
 script): the STOP above. K1's price half and Z7's price half (a shield of a right price): the loop's citation, not
 built. "Nothing of worth in a shard before step 5."
@@ -110,23 +112,23 @@ built. "Nothing of worth in a shard before step 5."
 The five of `auditT30_statements.rs` turned round where step 1 closes them ((i), (ii), (iv)) and kept asserting the
 defect, each with the step that closes it ((iii), (v)); five added (vi to x). Fixtures of the default build
 migrated from 50 to 600 DAA in 27 protocol test files and 6 CLI test files. Arithmetic redone where it was of the
-period (the user's time t0 + 2 late + 4 periods: 6,900 to 9,100; a shard's time after an entry 6,700 to 7,800; the
+period (the user's side cooldown t0 + 2 max delays + 4 periods: 6,900 to 9,100; a reserve's time after an entry 6,700 to 7,800; the
 last time to dispute 6,650 to 7,200; T of the young rule 300 to 1,400; the claims' time; a sale's life 150 to 700;
-the CLI rounds' times). Meaning changed: every test whose step or sale was a keeper's (a third key) is now the
-shard's owner's; tests that answered a stranger's draw, a split, a mark or tokens out by another key "wrong at its
+the CLI rounds' times). Meaning changed: every test whose liquidation or sale was a keeper's (a third key) is now the
+reserve's holder's; tests that answered a stranger's withdrawal, a split, a mark or tokens out by another key "wrong at its
 end" now assert it **refused when stated**; F69 and T5's lapse assert the burn where the copy kept the half; R39's
-shard of a period of one block is refused, where it was opened; R54's bond of a call on 5,000 KAS is 50, where it
+reserve of a period of one block is refused, where it was opened; R54's bond of a call on 5,000 KAS is 50, where it
 was 10; F104's round is the owner's, a third key's refused; the source lint of `auditT1_tests.rs` (A3) counts
-`ORACLE_FEE` three times in `KpfTPoint`, where it was four (the lapse keeps nothing in the copy). Feature `two`:
-one line (`two_step2.rs`: a shard it opens through `KpfTShardOpen` at 600, where it was 50). Totals: the default
-build 914 tests (909 and the five added), the build with `two` 1,004; none failed.
+`ORACLE_FEE` three times in `KpfTPoint`, where it was four (the lapse keeps nothing in the copy). Feature `bilateral`:
+one line (`bilateral_step2.rs`: a reserve it opens through `KpfTShardOpen` at 600, where it was 50). Totals: the default
+build 914 tests (909 and the five added), the build with `bilateral` 1,004; none failed.
 
 ## Not verified
 
-Nothing was run on a node. The tool's grid waits (`--tick-log`, a node alone) were not run against a live feed or
+Nothing was run on a node. The tool's grid waits (`--feed-log`, a node alone) were not run against a live feed or
 node. Whether the burn output's 0.1 KAS at the least fits every lapse within a block's storage mass beside other
-outputs (the engine took every lapse the tests built). The loop's `answer` of a row and of a shard's end was run
-only through `stated-answer`'s own tests; at the command line, the end of a covered leaving.
+outputs (the engine took every lapse the tests built). The loop's `answer` of a row and of a reserve's end was run
+only through `statement answer`'s own tests; at the command line, the end of a reserve-backed close.
 
 ## Read at the engine (review T31; 3 December 2026; one reviewer; its eleven tests in `auditT31_step1.rs`)
 

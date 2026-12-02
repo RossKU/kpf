@@ -1,4 +1,4 @@
-//! Review 8 (docs/audit/REVIEW-8.md): the oracle-market family at commit `a6ed5bb` (after the makers of review 7).
+//! Review 8 (docs/audit/REVIEW-8.md): the legacy oracle-market family at commit `a6ed5bb` (after the makers of review 7).
 //! Every transaction here runs every input in the real script engine with the covenant context (`common::run`).
 //! `r8_holds_` tests assert that an attack is refused (since the fix every former `r8_exploit_` test is one). Worked
 //! numbers use the fixture market of `oraclekit` (1,000 units at 10 KAS, long margin 1,000 KAS, short margin 2,000 KAS,

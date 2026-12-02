@@ -175,7 +175,7 @@ fn roll_writes_the_epoch_tables_of_the_next_epoch() {
     let (r, t, _) = roll_outs(&l, 1);
     assert_eq!(l.s.roll(1, 6_000, l.value as i64).unwrap(), (r, t));
     assert_eq!((t.total, t.from, t.until, t.quorum()), (100 * KAS, 6_000, 7_000, 67 * KAS));
-    // Exactly `epoch tables` epoch tables, each the table as it stands with its true sum, window and quorum, each funded.
+    // Exactly `epoch tables` epoch tables, each the table as it stands with its true sum, dispute period and quorum, each funded.
     refused("two epoch tables", &roll_tx(&l, 1, 6_000, |o| { o.remove(3); }), 0);
     refused("four epoch tables", &roll_tx(&l, 1, 6_000, |o| { let x = o[3].clone(); o.insert(3, x); }), 0);
     refused("an epoch table of one sompi less", &roll_tx(&l, 1, 6_000, |o| o[2].value -= 1), 0);
@@ -184,7 +184,7 @@ fn roll_writes_the_epoch_tables_of_the_next_epoch() {
         ("an epoch table with a lower quorum", EpochTable { quorum_bps: 5_001, ..t }),
         ("an epoch table with a wider spread", EpochTable { spread_bps: 51, ..t }),
         ("an epoch table of the old epoch", EpochTable { from: 5_000, until: 6_000, ..t }),
-        ("an epoch table with a longer window", EpochTable { until: t.until + 1, ..t }),
+        ("an epoch table with a longer dispute period", EpochTable { until: t.until + 1, ..t }),
         ("an epoch table with another table", EpochTable { members: table([100; MEMBERS]), ..t }),
     ] {
         for j in 1..=3 {
@@ -333,7 +333,7 @@ fn attest_serves_its_window_and_no_price_of_the_future() {
     // The epoch table continues unchanged, at its own output index, with its value and id.
     refused("one sompi less", &attest_tx(&l, &a, 6_500, |o| o[0].value -= 1), 0);
     let other = EpochTable { until: l.s.until + 1_000, ..l.s };
-    refused("a longer window written", &attest_tx(&l, &a, 6_500, |o| o[0].script_public_key = epoch_table_spk(&other)), 0);
+    refused("a longer dispute period written", &attest_tx(&l, &a, 6_500, |o| o[0].script_public_key = epoch_table_spk(&other)), 0);
     assert!(!accepted(&attest_tx(&l, &a, 6_500, |o| o[0].covenant = None)), "the id dropped");
     assert!(!accepted(&attest_tx(&l, &a, 6_500, |o| o.swap(0, 1))), "the epoch table at another index");
 }
@@ -491,7 +491,7 @@ fn a_member_that_signed_two_prices_for_one_price_is_slashed_by_anyone() {
     ] {
         assert!(!accepted(&member_forfeit_tx(&l, member, args, |_| {})), "{what}");
     }
-    // The committee's script holds one transaction signature and three data signatures (two here, one of `charge`):
+    // The committee's script holds one transaction signature and three data signatures (two here, one of `charge create`):
     // within a node's 15.
     let t = member_forfeit_tx(&l, 1, good(), |_| {});
     assert_eq!(kpf_protocol::verify::data_sig_ops(&t.0.inputs[0].signature_script), 3);

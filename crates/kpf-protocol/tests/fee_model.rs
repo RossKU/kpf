@@ -1,12 +1,12 @@
 //! The holding fee of `docs/ARCHITECTURE-CLEARING.md` 15.19, in numbers: what a futures leg owes for being held
-//! (`covered::fee_at`), what it changes of a row (`crow::crow_after`), that a mark changes nothing of it, that two
+//! (`backed::fee_at`), what it changes of a row (`backed_row::crow_after`), that a mark changes nothing of it, that two
 //! legs made one owe what the two owed, and that a part and its rest do. The model alone. No script.
 
-use kpf_protocol::covered::{fee_at, fee_back, fee_day, fee_from, fee_unit, leg_entered_with, leg_more, leg_time, leg_with_fee, DIR_SPOT, FEE_CAP, FEE_TICK, FEE_TICKS_MAX, KIND_C_LEAVE, KIND_C_MARK, KIND_C_STEP, KIND_C_TAKE};
+use kpf_protocol::backed::{fee_at, fee_back, fee_day, fee_from, fee_unit, leg_entered_with, leg_more, leg_time, leg_with_fee, DIR_SPOT, FEE_CAP, FEE_TICK, FEE_TICKS_MAX, KIND_C_LEG_CLOSE, KIND_C_MARK, KIND_C_LIQUIDATE, KIND_C_WITHDRAW};
 use kpf_protocol::cross::{XLeg, XTerms, MARGIN_MAX};
-use kpf_protocol::crow::*;
+use kpf_protocol::backed_row::*;
 use kpf_protocol::state::{LOCK_TIME_THRESHOLD, LONG, SHORT};
-use kpf_protocol::thin::Account;
+use kpf_protocol::thin::Position;
 
 const HEAD: CHead = CHead { rate: 550, tolerance: 50, t: 400, lines: 0 };
 const KAS1: i64 = 100_000_000;
@@ -36,9 +36,9 @@ fn leg(m: u8, size: i64, dir: i64, entry: i64, unit: i64, t: i64) -> XLeg {
     leg_entered_with(&XLeg { market: [m; 32], committee: [0xc0; 32], scale: SC, price_max: LIM, size, dir, entry }, t, unit)
 }
 
-fn account(legs: &[XLeg]) -> Account {
+fn position(legs: &[XLeg]) -> Position {
     let t = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
-    Account { t, legs: legs.to_vec(), a_key: [1; 32], b_key: [2; 32], a_margin: 40 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some([0x5d; 32]) }
+    Position { t, legs: legs.to_vec(), a_key: [1; 32], b_key: [2; 32], a_margin: 40 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some([0x5d; 32]) }
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_fee_is_a_days_fee_by_whole_ticks_rounded_up_and_of_a_thousand_days_at_the_m
     assert!(kpf_protocol::thin::leg_size_ok(&most) && (f as i128) < 5 * MARGIN_MAX as i128 + 1);
 }
 
-/// On random accounts of up to six futures legs, each with a fee, in a take (every leg stays), a leaving of one
+/// On random positions of up to six futures legs, each with a fee, in a withdrawal (every leg stays), a leaving of one
 /// leg, a leaving of all and a step: the rows are the rows of the same legs with no fee, but that the first sum is
 /// less by the fees of the legs so far, the fifth by the fees of those that left, and the fourth counts each
 /// staying leg's loss with its fee. What is asked (R, the bands, a step's price's sum, the worths) is the same.
@@ -91,10 +91,10 @@ fn a_row_with_a_fee_is_the_row_without_it_less_the_fee_in_what_the_legs_gained()
         let a: Vec<i64> = legs.iter().map(|l| l.entry - l.entry / 20 + x.below(l.entry / 10)).collect();
         let skip = x.below(count as i64) as usize;
         let (kind, part): (i64, Box<dyn Fn(usize) -> Part>) = match n % 4 {
-            0 => (KIND_C_TAKE, Box::new(|_| Part::Stays)),
-            1 => (KIND_C_LEAVE, Box::new(move |i| if i == skip { Part::Leaves } else { Part::Stays })),
-            2 => (KIND_C_LEAVE, Box::new(|_| Part::Leaves)),
-            _ => (KIND_C_STEP, Box::new(move |i| if i == skip { Part::Leaves } else { Part::Stays })),
+            0 => (KIND_C_WITHDRAW, Box::new(|_| Part::Stays)),
+            1 => (KIND_C_LEG_CLOSE, Box::new(move |i| if i == skip { Part::Leaves } else { Part::Stays })),
+            2 => (KIND_C_LEG_CLOSE, Box::new(|_| Part::Leaves)),
+            _ => (KIND_C_LIQUIDATE, Box::new(move |i| if i == skip { Part::Leaves } else { Part::Stays })),
         };
         let (Some(with), Some(none)) = (ctrace(kind, &HEAD, t0, &legs, &a, &a, &part), ctrace(kind, &HEAD, t0, &bare, &a, &a, &part)) else { panic!("a trace, {n}") };
         let (mut fees, mut left, mut ls) = (0i64, 0i64, 0i64);
@@ -116,7 +116,7 @@ fn a_row_with_a_fee_is_the_row_without_it_less_the_fee_in_what_the_legs_gained()
     assert!(seen > 2_000, "{seen}");
 }
 
-/// A mark changes nothing of the fee. A leg left at a price and a time asks its shard, in all, the same whether
+/// A mark changes nothing of the fee. A leg left at a price and a time asks its reserve, in all, the same whether
 /// it was marked on the way or not: the mark's note asks what it gained to the price said and no fee; its first
 /// sum at the mark is what it has beyond, less the fee; and the leaving after asks the rest less the whole fee.
 #[test]
@@ -129,12 +129,12 @@ fn a_leg_marked_on_its_way_leaves_for_what_it_leaves_for_unmarked() {
         let (t1, a1, ne) = (6_000 + x.below(80_000_000), P / 2 + x.below(P), P / 2 + x.below(P));
         let (t2, a2) = (t1 + x.below(80_000_000), P / 2 + x.below(P));
         let one = |kind: i64, t: i64, l: &XLeg, a: i64, part: Part| ctrace(kind, &HEAD, t, &[*l], &[a], &[a], |_| part).expect("a trace")[0];
-        let direct = one(KIND_C_LEAVE, t2, &l, a2, Part::Leaves);
+        let direct = one(KIND_C_LEG_CLOSE, t2, &l, a2, Part::Leaves);
         let mark = one(KIND_C_MARK, t1, &l, a1, Part::Marked(ne));
-        let after = one(KIND_C_LEAVE, t2, &XLeg { entry: ne, ..l }, a2, Part::Leaves);
+        let after = one(KIND_C_LEG_CLOSE, t2, &XLeg { entry: ne, ..l }, a2, Part::Leaves);
         let s = if dir == LONG { 1 } else { -1 };
         assert_eq!(mark.gl as i128, s * (worth(l.size, ne) - worth(l.size, entry)), "the mark's note asks no fee");
-        assert_eq!(mark.gain as i128, s * (worth(l.size, a1) - worth(l.size, ne)) - fee_at(&l, t1).unwrap() as i128, "the fee is in the account's first sum");
+        assert_eq!(mark.gain as i128, s * (worth(l.size, a1) - worth(l.size, ne)) - fee_at(&l, t1).unwrap() as i128, "the fee is in the position's first sum");
         assert_eq!(mark.gl + after.gl, direct.gl, "{n}");
         assert_eq!(direct.gl as i128, s * (worth(l.size, a2) - worth(l.size, entry)) - fee_at(&l, t2).unwrap() as i128);
     }
@@ -170,7 +170,7 @@ fn two_legs_made_one_owe_what_the_two_owed() {
         let (la, lb) = (mk(&mut x), mk(&mut x));
         // (A leg that was merged before says a time back: the pair may be such.)
         let la = if n % 5 == 0 { XLeg { committee: leg_more(leg_time(&la), x.below(5_000_000), fee_unit(&la), 0), ..la } } else { la };
-        let Ok(next) = account(&[la, lb]).merged(0, 1, 6_100) else { continue };
+        let Ok(next) = position(&[la, lb]).merged(0, 1, 6_100) else { continue };
         made += 1;
         let one = next.legs[0];
         let (ca, cb, c) = (fee_day(&la).unwrap(), fee_day(&lb).unwrap(), fee_day(&one).unwrap());
@@ -210,7 +210,7 @@ fn two_legs_made_one_owe_what_the_two_owed() {
     assert!(made > 3_000, "{made}");
 }
 
-/// A part of an account and its rest owe together what the whole owed, within a sompi (two roundings where there
+/// A part of a position and its rest owe together what the whole owed, within a sompi (two roundings where there
 /// was one): the number is a unit's, and a part is of whole units.
 #[test]
 fn a_part_and_its_rest_owe_what_the_whole_owed() {
@@ -219,7 +219,7 @@ fn a_part_and_its_rest_owe_what_the_whole_owed() {
         let entry = P / 2 + x.below(P);
         let l = leg(1, SC * (2 + x.below(1_000)) + if x.below(2) == 0 { 0 } else { x.below(SC) }, LONG, entry, x.below(entry / FEE_CAP + 1), 6_000);
         let units = SC * (1 + x.below(l.size / SC - 1));
-        let (part, rest) = Account { a_margin: 100_000 * KAS1, ..account(&[l]) }.parted(units).expect("a part");
+        let (part, rest) = Position { a_margin: 100_000 * KAS1, ..position(&[l]) }.parted(units).expect("a part");
         assert_eq!(fee_day(&part.legs[0]).unwrap() + fee_day(&rest.legs[0]).unwrap(), fee_day(&l).unwrap());
         let t = 6_000 + x.below(900_000_000);
         let d = fee_at(&part.legs[0], t).unwrap() + fee_at(&rest.legs[0], t).unwrap() - fee_at(&l, t).unwrap();
@@ -231,21 +231,21 @@ fn a_part_and_its_rest_owe_what_the_whole_owed() {
 /// from its time; the leg as it enters keeps the number.
 #[test]
 fn an_entry_takes_a_fee_within_the_cap_and_no_other() {
-    let acct = account(&[]);
+    let pos = position(&[]);
     let at = |unit: i64| leg(1, 5 * SC, LONG, P, unit, 6_000);
     assert_eq!(fee_unit(&leg_with_fee(&at(0), 1_234)), 1_234);
     for (unit, ok) in [(0, true), (1, true), (P / FEE_CAP, true), (P / FEE_CAP + 1, false), (-1, false)] {
-        assert_eq!(acct.c_marked(&at(unit), 0, 6_000).is_some(), ok, "a fee a unit a day of {unit}");
+        assert_eq!(pos.c_marked(&at(unit), 0, 6_000).is_some(), ok, "a fee a unit a day of {unit}");
     }
     let back = XLeg { committee: leg_more(6_000, 864, 5, 0), ..at(0) };
     let fourth = XLeg { committee: leg_more(6_000, 0, 5, 1), ..at(0) };
-    assert!(acct.c_marked(&back, 0, 6_000).is_none() && acct.c_marked(&fourth, 0, 6_000).is_none(), "a time back, or a fourth number: no leg that enters says one");
-    assert!(acct.c_marked(&at(5), 0, 6_001).is_none(), "the leg says the entry's time");
+    assert!(pos.c_marked(&back, 0, 6_000).is_none() && pos.c_marked(&fourth, 0, 6_000).is_none(), "a time back, or a fourth number: no leg that enters says one");
+    assert!(pos.c_marked(&at(5), 0, 6_001).is_none(), "the leg says the entry's time");
     // A leg with a fee is an eighth of the largest leg at the most, so that a thousand days of it and its worth
     // are in a trace's sums no more than a leg without one: six such legs fit.
     let eighth = (MARGIN_MAX / LIM - 1) / 8;
     let big = |units: i64, unit: i64| leg(1, units * SC, LONG, LIM, unit, 6_000);
-    assert!(acct.c_marked(&big(eighth, LIM / FEE_CAP), 0, 6_000).is_some() && acct.c_marked(&big(eighth + 1, 1), 0, 6_000).is_none() && acct.c_marked(&big(eighth + 1, 0), 0, 6_000).is_some());
+    assert!(pos.c_marked(&big(eighth, LIM / FEE_CAP), 0, 6_000).is_some() && pos.c_marked(&big(eighth + 1, 1), 0, 6_000).is_none() && pos.c_marked(&big(eighth + 1, 0), 0, 6_000).is_some());
     let l = big(eighth, LIM / FEE_CAP);
     let owed = fee_at(&l, LOCK_TIME_THRESHOLD - 1).unwrap() as i128 + worth(l.size, LIM);
     assert!(owed <= MARGIN_MAX as i128 && 6 * owed < i64::MAX as i128, "{owed}");

@@ -251,7 +251,7 @@ fn order_with(side: i64, kp: &secp256k1::Keypair, n: u8, daa: u64, tip: i64, min
     Live { op: outpoint(n), value: (o.spend(o.size_left) + KAS1) as u64, daa, id: Some(Hash::from_bytes([n; 32])), s: o }
 }
 
-/// The part a take of the whole order writes when no pair hands anything over: the order's side at `px`, the counter
+/// The part a withdrawal of the whole order writes when no pair hands anything over: the order's side at `px`, the counter
 /// side `counter` with its bound at `bound`, the entry `e`, the lease `xe`, no parent.
 fn lone_part(lo: &LOrder, px: i64, e: i64, bound: i64, xe: i64, counter: [u8; 32]) -> CPair {
     let o = &lo.s;
@@ -276,7 +276,7 @@ fn lone_take_tx(lo: &LOrder, px: i64, e: i64, bound: i64, xe: i64, counter: [u8;
 }
 
 #[test]
-fn c1_fixed_a_take_needs_the_counter_side_healthy_at_the_price() {
+fn c1_fixed_a_withdrawal_needs_the_counter_side_healthy_at_the_price() {
     // Review C1 (c1_exploit_a_take_without_a_pair_against_no_margin_pays_the_taker_a_liquidation_fee_from_the_orders_
     // margin): a long order of 1,000 units at 10 KAS (1,010.2 KAS escrowed, min counter rate 0) was taken with the
     // short's bound at the price; the taker posted nothing, kept the 10 KAS tip, liquidated its own marginless side
@@ -284,13 +284,13 @@ fn c1_fixed_a_take_needs_the_counter_side_healthy_at_the_price() {
     let owner = keypair(43);
     let lo = order_with(LONG, &owner, 13, 6_150, 1_000_000, 0);
     let me = x(&exec_kp());
-    // The step that used to succeed: the take with the counter bound at the price (the lease in the new range).
-    refused("a take with the short's bound at the price", &lone_take_tx(&lo, FEED, FEED, FEED, 14_200, me, 6_200), 0);
+    // The step that used to succeed: the withdrawal with the counter bound at the price (the lease in the new range).
+    refused("a withdrawal with the short's bound at the price", &lone_take_tx(&lo, FEED, FEED, FEED, 14_200, me, 6_200), 0);
     refused("a sompi below the short's maintenance", &lone_take_tx(&lo, FEED, FEED, 1_049_999_999, 14_200, me, 6_200), 0);
     // At the maintenance band it is accepted: the taker posts 500 KAS of margin (less the tip), and the true price
     // does not liquidate it, nor does the highest price a quorum that signed the feed attests.
     let take = lone_take_tx(&lo, FEED, FEED, 1_050_000_000, 14_200, me, 6_200);
-    must("a take with the short at its maintenance", &take);
+    must("a withdrawal with the short at its maintenance", &take);
     let part = lone_part(&lo, FEED, FEED, 1_050_000_000, 14_200, me);
     assert_eq!(part.floor() - lo.s.spend(SIZE), 490 * KAS1);
     assert!(!part.short_liquidatable(FEED) && !part.short_liquidatable(FEED_HI));
@@ -301,14 +301,14 @@ fn c1_fixed_a_take_needs_the_counter_side_healthy_at_the_price() {
     refused("nor at the band's upper edge", &propose_tx(&lpart, &lt, &liq_with(hi, SHORT, SIZE, me, 6_500), |_| {}), 0);
     // The mirror: a short order (2 KAS of margin a unit), the taker a long.
     let so = order_with(SHORT, &owner, 14, 6_150, 0, 0);
-    refused("a take of a short order with the long's bound at the price", &lone_take_tx(&so, FEED, FEED, FEED, 14_200, me, 6_200), 0);
+    refused("a withdrawal of a short order with the long's bound at the price", &lone_take_tx(&so, FEED, FEED, FEED, 14_200, me, 6_200), 0);
     refused("a sompi above the long's maintenance", &lone_take_tx(&so, FEED, FEED, 950_000_001, 14_200, me, 6_200), 0);
     must("the long at its maintenance", &lone_take_tx(&so, FEED, FEED, 950_000_000, 14_200, me, 6_200));
 }
 
 #[test]
-fn c1_fixed_a_take_writes_no_lease_that_is_over_or_never_ends() {
-    // Review C1 (c1_exploit_a_take_without_a_pair_writes_a_lease_that_is_over_or_never_ends): a take with xe = 0 gave
+fn c1_fixed_a_withdrawal_writes_no_lease_that_is_over_or_never_ends() {
+    // Review C1 (c1_exploit_a_take_without_a_pair_writes_a_lease_that_is_over_or_never_ends): a withdrawal with xe = 0 gave
     // the taker an option to settle at the entry (and the order's tip and carrier, 10.2 KAS); xe = 499,999,999,999 gave
     // a pair no lapse settle could ever end. The order here was accepted at 6,150; the term is 8,000.
     let owner = keypair(43);
@@ -360,7 +360,7 @@ fn c1_bounded_an_old_order_is_filled_or_taken_into_a_lapsed_pair() {
     // and the idle time.
     let lo = Live { daa: 10_000, ..lo.clone() };
     let take = lone_take_tx(&lo, FEED, FEED, 1_200_000_000, 14_000, me, 15_100);
-    must("the take of an order older than half a term and the idle time", &take);
+    must("the withdrawal of an order older than half a term and the idle time", &take);
     refused("a lease one DAA earlier", &lone_take_tx(&lo, FEED, FEED, 1_200_000_000, 13_999, me, 15_100), 0);
     let part = lone_part(&lo, FEED, FEED, 1_200_000_000, 14_000, me);
     let lpart = live(&take, 1, 15_100, &part);
@@ -628,7 +628,7 @@ fn c1_bounded_the_bounds_still_admit_markets_and_committees_a_wallet_must_refuse
     refused("a pair of a market with a term of 3 DAA is not renewed", &keep_alive_tx(&lp, &lt, &a, 6_500, |_| {}), 0);
     // Still inside checkMarket.
     let odd = [
-        ("a day of quiet, grace and lateness", with(&|p| { p.quiet_daa = 864_000; p.grace_daa = 864_000; p.late_daa = 864_000; })),
+        ("a day of quiet, grace and max delay", with(&|p| { p.quiet_daa = 864_000; p.grace_daa = 864_000; p.late_daa = 864_000; })),
         ("a quiet time above a quarter of the term: a renewal restarts it before it ends", with(&|p| { p.term = 1_200; p.quiet_daa = 400; })),
         ("a keeper fee of 10,000 KAS at least", with(&|p| p.keeper_fee_min = 1_000_000_000_000)),
         ("no maintenance margin", with(&|p| p.mmr_bps = 0)),
@@ -682,7 +682,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     let outs = vec![out(lt.value, epoch_table_spk(&lt.s), bind(0, RID)), out(ex.value, owner.clone(), None), change(1)];
     both_fail("an attest with a withdraw", &build_ext(&[epoch_table_in(&lt, "attest", attest_args()), exit_in(&ex, "withdraw", vec![]), exec_in(60)], outs, 6_500, &[]), 0, 1);
 
-    // A retire and a withdraw (neither leaves an output of the id).
+    // A retire and a withdrawal (neither leaves an output of the id).
     let old = epoch_table(&EpochTable { from: 4_000, until: 5_000, ..lt.s });
     let outs = vec![change(1), out(ex.value, owner.clone(), None), change(1)];
     both_fail("a retire with a withdraw", &build_ext(&[epoch_table_in(&old, "retire", vec![]), exit_in(&ex, "withdraw", vec![]), exec_in(60)], outs, 6_500, &[]), 0, 1);
@@ -691,7 +691,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     let mut lt2 = lt.clone();
     lt2.op = outpoint(4);
     let outs = vec![out(lt.value, epoch_table_spk(&lt.s), bind(0, RID)), out(lt.value, epoch_table_spk(&lt.s), bind(1, RID)), change(1)];
-    // (Changed with the cross-margin account, docs/DESIGN-COMMITTEE.md 3b: two epoch tables of a committee attest side by side,
+    // (Changed with the cross-margin position, docs/DESIGN-COMMITTEE.md 3b: two epoch tables of a committee attest side by side,
     // one a market, each continuing at its own output index. What must still hold is that no output of the id is made
     // and none is lost: as many outputs of the id as inputs, each epoch table's own.)
     let two = |outs: Vec<_>| build_ext(&[epoch_table_in(&lt, "attest", attest_args()), epoch_table_in(&lt2, "attest", attest_args()), exec_in(60)], outs, 6_500, &[]);
@@ -716,7 +716,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     must("the roll alone", &roll_tx(&r, 1, 6_000, |_| {}));
     refused("an attest that also writes a forged epoch table", &attest_tx(&lt, &a, 6_500, |o| o.push(forged_out(0))), 0);
     refused("a retire that writes a forged epoch table", &retire_tx(&old, 6_500, |o| o.push(forged_out(0))), 0);
-    refused("a withdraw that writes a forged epoch table", &withdraw_tx(&ex, 6_500, |o| o.push(forged_out(0))), 0);
+    refused("a withdrawal that writes a forged epoch table", &withdraw_tx(&ex, 6_500, |o| o.push(forged_out(0))), 0);
     refused("a top-up that writes a forged epoch table", &top_up_tx(&r, 1, KAS1, |o| o.push(forged_out(0))), 0);
     let three = committee(&Committee { p: rparams(), from: 5_000, members: table([30, 22, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), holds: kpf_protocol::committee::NO_HOLDS });
     refused("a join of an empty member that writes one", &join_tx(&three, 5, x(&keypair(77)), 10 * KAS1, |o| o.push(forged_out(0))), 0);
@@ -879,14 +879,14 @@ fn c1_holds_a_epoch_table_counts_signed_members_of_positive_weight_once_within_i
     refused("a signature for another committee", &attest_tx(&lt, &a, t0 as u64, |_| {}), 0);
     a.sigs[2] = sign_price(&member_kp(3), &rid(), &m, t0, FEED).sig;
     refused("another member's signature", &attest_tx(&lt, &a, t0 as u64, |_| {}), 0);
-    // Bits beyond the fifteen members, a signed price outside the window or ahead of the lock time.
+    // Bits beyond the fifteen members, a signed price outside the dispute period or ahead of the lock time.
     let mut a = fx(t0, &votes3, FEED);
     a.bits |= 1 << 15;
     refused("a sixteenth bit", &attest_tx(&lt, &a, t0 as u64, |_| {}), 0);
-    refused("a signed price at the window's end", &attest_tx(&lt, &fx(7_000, &votes3, FEED), 7_000, |_| {}), 0);
-    refused("a signed price before the window", &attest_tx(&lt, &fx(5_999, &votes3, FEED), 6_500, |_| {}), 0);
+    refused("a signed price at the dispute period's end", &attest_tx(&lt, &fx(7_000, &votes3, FEED), 7_000, |_| {}), 0);
+    refused("a signed price before the dispute period", &attest_tx(&lt, &fx(5_999, &votes3, FEED), 6_500, |_| {}), 0);
     refused("a signed price ahead of the lock time", &attest_tx(&lt, &fx(t0, &votes3, FEED), t0 as u64 - 1, |_| {}), 0);
-    must("an old signed price of the window, long after", &attest_tx(&lt, &fx(6_000, &votes3, FEED), 7_999, |_| {}));
+    must("an old signed price of the dispute period, long after", &attest_tx(&lt, &fx(6_000, &votes3, FEED), 7_999, |_| {}));
     // One key in two members counts with both weights (it holds both stakes).
     let mut twice = table(TOP3);
     twice[1].key = twice[0].key;

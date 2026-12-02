@@ -63,7 +63,7 @@ fn holds_cure_refuses_an_underfunded_look_alike_pending() {
     assert_eq!(chain.balance(&pubkey(23)), w.refund as u64);
 }
 
-/// R4-F1 in the tooling: `propose-liquidate` refuses a pair whose two sides have one owner (the contract would refuse
+/// R4-F1 in the tooling: `legacy propose-liquidate` refuses a pair whose two sides have one owner (the contract would refuse
 /// it), with the reason; a close by that owner is still allowed.
 #[test]
 fn holds_tooling_refuses_to_liquidate_a_one_owner_pair() {

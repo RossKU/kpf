@@ -1,13 +1,13 @@
-//! Research R4 (`docs/RESEARCH-UNIFIED-MARGIN.md`, section 8a): a clearing party's accounts behind one reserve that
-//! holds a rate on its net position. A model in plain numbers, before any object or script: a book of accounts, a
+//! Research R4 (`docs/RESEARCH-UNIFIED-MARGIN.md`, section 8a): a clearing party's positions behind one reserve that
+//! holds a rate on its net position. A model in plain numbers, before any object or script: a book of positions, a
 //! move of the price, the clearing party doing nothing (it has failed), and whoever is owed settling for itself.
 //! The questions: who is paid, in which order, and how much capital the form needs beside two-party margins.
 
 const KAS: i64 = 100_000_000;
 
-/// An account between a user and the clearing party, in one market, struck at the same entry as every other.
+/// A position between a user and the clearing party, in one market, struck at the same entry as every other.
 #[derive(Clone, Copy, Debug)]
-struct Account {
+struct Position {
     /// The user is long (the clearing party short) or short.
     user_long: bool,
     /// Units, and each side's margin in sompi.
@@ -16,9 +16,9 @@ struct Account {
     clearing: i64,
 }
 
-/// What a move of `d` sompi a unit does to an account when it is settled: what the user is owed, what the account's
+/// What a move of `d` sompi a unit does to a position when it is settled: what the user is owed, what the position's
 /// pot pays it, what it lacks (the clearing party's failure), and what the clearing party's side is worth there.
-fn settle(a: &Account, d: i64) -> (i64, i64, i64, i64) {
+fn settle(a: &Position, d: i64) -> (i64, i64, i64, i64) {
     let pot = a.user + a.clearing;
     let gain = if a.user_long { d } else { -d } * a.size;
     let owed = (a.user + gain).max(0);
@@ -26,11 +26,11 @@ fn settle(a: &Account, d: i64) -> (i64, i64, i64, i64) {
     (owed, paid, owed - paid, pot - paid)
 }
 
-/// The book settled after a move, in the order `order` (indices of accounts), by a clearing party that has failed:
-/// an account in which the user is owed more than the pot takes the rest from the reserve, as far as it reaches; an
-/// account in which the clearing party's side is worth something pays that into the reserve when it is settled.
-/// Returns what each account's user lacked in the end, and what is left in the reserve.
-fn run(book: &[Account], reserve: i64, d: i64, order: &[usize]) -> (Vec<i64>, i64) {
+/// The book settled after a move, in the order `order` (indices of positions), by a clearing party that has failed:
+/// a position in which the user is owed more than the pot takes the rest from the reserve, as far as it reaches; an
+/// position in which the clearing party's side is worth something pays that into the reserve when it is settled.
+/// Returns what each position's user lacked in the end, and what is left in the reserve.
+fn run(book: &[Position], reserve: i64, d: i64, order: &[usize]) -> (Vec<i64>, i64) {
     let mut held = reserve;
     let mut lacked = vec![0; book.len()];
     for &i in order {
@@ -53,19 +53,19 @@ impl Rng {
     }
 }
 
-/// A book of `n` accounts at the entry `e`: users long with probability `long_pct`, each posting `user_bps` of its
-/// notional; the clearing party posting `gross_bps` of the notional in each account.
-fn book(r: &mut Rng, n: usize, e: i64, long_pct: i64, user_bps: i64, gross_bps: i64) -> Vec<Account> {
+/// A book of `n` positions at the entry `e`: users long with probability `long_pct`, each posting `user_bps` of its
+/// notional; the clearing party posting `gross_bps` of the notional in each position.
+fn book(r: &mut Rng, n: usize, e: i64, long_pct: i64, user_bps: i64, gross_bps: i64) -> Vec<Position> {
     (0..n)
         .map(|_| {
             let size = r.range(1, 50);
             let notional = size * e;
-            Account { user_long: r.range(0, 100) < long_pct, size, user: notional * user_bps / 10_000, clearing: notional * gross_bps / 10_000 }
+            Position { user_long: r.range(0, 100) < long_pct, size, user: notional * user_bps / 10_000, clearing: notional * gross_bps / 10_000 }
         })
         .collect()
 }
 
-fn gross_net(b: &[Account], e: i64) -> (i64, i64) {
+fn gross_net(b: &[Position], e: i64) -> (i64, i64) {
     let (l, s): (i64, i64) = b.iter().fold((0, 0), |(l, s), a| if a.user_long { (l + a.size, s) } else { (l, s + a.size) });
     ((l + s) * e, (l - s).abs() * e)
 }
@@ -74,7 +74,7 @@ fn gross_net(b: &[Account], e: i64) -> (i64, i64) {
 fn r4_a_reserve_on_the_net_pays_every_user_up_to_its_rate_when_gains_are_settled_first() {
     let e = 10 * KAS;
     let mut r = Rng(0x243f_6a88_85a3_08d3);
-    println!("R4 books of 200 accounts, users posting 20 %; the clearing party posts 0.5 % of each account and reserves 5 % of its net");
+    println!("R4 books of 200 positions, users posting 20 %; the clearing party posts 0.5 % of each position and reserves 5 % of its net");
     println!("R4 {:>12} {:>10} {:>10} {:>16} {:>14} {:>12}", "long users %", "gross KAS", "net KAS", "two-party 5 %", "this form", "ratio");
     for long_pct in [50, 55, 60, 70, 85, 100] {
         let b = book(&mut r, 200, e, long_pct, 2_000, 50);
@@ -83,7 +83,7 @@ fn r4_a_reserve_on_the_net_pays_every_user_up_to_its_rate_when_gains_are_settled
         let capital = reserve + b.iter().map(|a| a.clearing).sum::<i64>();
         let two_party = gross * 500 / 10_000;
         println!("R4 {:>12} {:>10} {:>10} {:>16} {:>14} {:>11.2}x", long_pct, gross / KAS, net / KAS, two_party / KAS, capital / KAS, two_party as f64 / capital as f64);
-        // Moves of up to 5 % either way: with the accounts in which the clearing party gained settled first, every
+        // Moves of up to 5 % either way: with the positions in which the clearing party gained settled first, every
         // user is paid in full, whatever the book.
         for bps in [-500i64, -300, -100, 100, 300, 500] {
             let d = e * bps / 10_000;
@@ -112,7 +112,7 @@ fn r4_a_reserve_on_the_net_pays_every_user_up_to_its_rate_when_gains_are_settled
 fn r4_the_order_of_settling_decides_who_is_paid() {
     // The same book and move, the claims first and the gains last: the first claimants are paid from the reserve
     // alone and the later ones lack, though the book as a whole could pay them all. Whoever claims has therefore to
-    // settle the accounts in which the clearing party gained before its own: the form must let anyone do that.
+    // settle the positions in which the clearing party gained before its own: the form must let anyone do that.
     let e = 10 * KAS;
     let mut r = Rng(0x1319_8a2e_0370_7344);
     let b = book(&mut r, 200, e, 55, 2_000, 50);
@@ -160,10 +160,10 @@ fn r4_a_user_that_cannot_pay_is_the_clearing_partys_loss() {
     assert!(run(&b, net * 500 / 10_000, d, &order).0.iter().all(|x| *x == 0));
 }
 
-/// An account with its own entry (the others above share one): what a move to the price `p` does to it.
+/// A position with its own entry (the others above share one): what a move to the price `p` does to it.
 #[derive(Clone, Copy, Debug)]
 struct Struck {
-    a: Account,
+    a: Position,
     entry: i64,
 }
 
@@ -171,61 +171,61 @@ fn at(s: &Struck, p: i64) -> (i64, i64, i64, i64) {
     settle(&s.a, p - s.entry)
 }
 
-/// The maintenance of an account's user at `p`: 5 % of its notional there.
+/// The maintenance of a position's user at `p`: 5 % of its notional there.
 fn maintenance(s: &Struck, p: i64) -> i64 {
     s.a.size * p * 500 / 10_000
 }
 
-/// What a shard must hold at the price `p` for the accounts it covers: 5 % of the net and 0.5 % of the gross.
+/// What a reserve must hold at the price `p` for the positions it covers: 5 % of the net and 0.5 % of the gross.
 fn requirement(book: &[Struck], p: i64) -> i64 {
     let (l, s): (i64, i64) = book.iter().fold((0, 0), |(l, s), x| if x.a.user_long { (l + x.a.size, s) } else { (l, s + x.a.size) });
     (l - s).abs() * p * 500 / 10_000 + (l + s) * p * 50 / 10_000
 }
 
 #[test]
-fn r4_accounts_of_its_own_do_not_dress_the_net_once_anyone_marks_and_calls() {
+fn r4_positions_of_its_own_do_not_dress_the_net_once_anyone_marks_and_calls() {
     // A clearing party short 1,000 units against real users (long from 10, posting 20 %). To look flat it opens 1,000
     // units the other way with a key of its own, struck at 0.01 with 5 % of that notional: in units its net is
-    // nothing, and a requirement counted in units at the accounts' own prices is nearly nothing.
+    // nothing, and a requirement counted in units at the positions' own prices is nearly nothing.
     let (e, units) = (10 * KAS, 1_000i64);
-    let real: Vec<Struck> = (0..20).map(|_| Struck { a: Account { user_long: true, size: units / 20, user: units / 20 * e * 2_000 / 10_000, clearing: units / 20 * e * 50 / 10_000 }, entry: e }).collect();
+    let real: Vec<Struck> = (0..20).map(|_| Struck { a: Position { user_long: true, size: units / 20, user: units / 20 * e * 2_000 / 10_000, clearing: units / 20 * e * 50 / 10_000 }, entry: e }).collect();
     let cheap = KAS / 100;
-    let own = Struck { a: Account { user_long: false, size: units, user: units * cheap * 500 / 10_000, clearing: units * cheap * 50 / 10_000 }, entry: cheap };
+    let own = Struck { a: Position { user_long: false, size: units, user: units * cheap * 500 / 10_000, clearing: units * cheap * 50 / 10_000 }, entry: cheap };
     let mut book = real.clone();
     book.push(own);
     let dressed = requirement(&book, cheap).max(requirement(&book, e));
     let honest = requirement(&real, e);
-    println!("R4 a net dressed with an account of its own: the shard is asked {} KAS where the real book asks {} KAS", dressed / KAS, honest / KAS);
+    println!("R4 a net dressed with a position of its own: the reserve is asked {} KAS where the real book asks {} KAS", dressed / KAS, honest / KAS);
     assert!(dressed * 5 < honest, "dressed, the requirement is a fraction of the real one");
     let held = dressed;
 
     // 1. Nobody marks. The price rises 5 %: the real users are owed 500 KAS beyond what the clearing party posted in
-    //    their accounts; its own account's user side holds a sompi's worth of margin against a loss of 10,490 KAS.
+    //    their positions; its own position's user side holds a sompi's worth of margin against a loss of 10,490 KAS.
     let p = e * 10_500 / 10_000;
     let owed: i64 = real.iter().map(|x| at(x, p).2).sum();
     let collectable = at(&own, p).3;
     let unpaid = (owed - collectable - held).max(0);
-    println!("R4 unmarked, after a rise of 5 %: the users lack {} KAS; the account of its own gives {} KAS", unpaid / KAS, collectable / KAS);
+    println!("R4 unmarked, after a rise of 5 %: the users lack {} KAS; the position of its own gives {} KAS", unpaid / KAS, collectable / KAS);
     assert!(unpaid > 300 * KAS);
 
-    // 2. Anyone marks at the cited price of 10, before any move. The account of its own has a user side far below its
-    //    maintenance there: it is liquidated and leaves the net. What is left is the real book, and the shard holds a
-    //    fraction of its requirement: it is called. At 10 every real user is owed what it posted, and its account's
+    // 2. Anyone marks at the cited price of 10, before any move. The position of its own has a user side far below its
+    //    maintenance there: it is liquidated and leaves the net. What is left is the real book, and the reserve holds a
+    //    fraction of its requirement: it is called. At 10 every real user is owed what it posted, and its position's
     //    pot pays it: nobody lacks.
     let below = at(&own, e).0 < maintenance(&own, e);
-    assert!(below, "the user side of the account of its own is below its maintenance at the cited price");
+    assert!(below, "the user side of the position of its own is below its maintenance at the cited price");
     let after: Vec<Struck> = book.iter().copied().filter(|x| at(x, e).0 >= maintenance(x, e)).collect();
     assert_eq!(after.len(), real.len());
-    assert!(held < requirement(&after, e), "the shard is under its requirement: anyone calls it");
-    assert!(after.iter().all(|x| at(x, e).2 == 0), "closed at the cited price, every user is paid by its own account");
+    assert!(held < requirement(&after, e), "the reserve is under its requirement: anyone calls it");
+    assert!(after.iter().all(|x| at(x, e).2 == 0), "closed at the cited price, every user is paid by its own position");
 
-    // 3. An account of its own that is struck at the market and holds a user's margin is not dress: it is collateral.
+    // 3. A position of its own that is struck at the market and holds a user's margin is not dress: it is collateral.
     //    With 5 % posted on its user side (the maintenance), a rise of 5 % is paid out of it.
-    let backed = Struck { a: Account { user_long: false, size: units, user: units * e * 500 / 10_000, clearing: units * e * 50 / 10_000 }, entry: e };
+    let backed = Struck { a: Position { user_long: false, size: units, user: units * e * 500 / 10_000, clearing: units * e * 50 / 10_000 }, entry: e };
     let mut book = real.clone();
     book.push(backed);
     let held = requirement(&book, e);
     let owed: i64 = real.iter().map(|x| at(x, p).2).sum();
-    assert!(at(&backed, p).3 + held >= owed, "what the account of its own holds, and the reserve, pay the users");
-    println!("R4 an account of its own struck at the market with the maintenance posted: the users are owed {} KAS and it gives {} KAS", owed / KAS, at(&backed, p).3 / KAS);
+    assert!(at(&backed, p).3 + held >= owed, "what the position of its own holds, and the reserve, pay the users");
+    println!("R4 a position of its own struck at the market with the maintenance posted: the users are owed {} KAS and it gives {} KAS", owed / KAS, at(&backed, p).3 / KAS);
 }

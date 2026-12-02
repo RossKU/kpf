@@ -1,8 +1,8 @@
-//! Accounts of two, step 2, at the engine (docs/DESIGN-BILATERAL-STEP2.md 6.4; its section 10, U1 to U6, holds over
-//! the sections above it: no `KpfTOver2` and none of its four tests; a take below the least payment refused; a side's
+//! Bilateral positions, step 2, at the engine (docs/DESIGN-BILATERAL-STEP2.md 6.4; its section 10, U1 to U6, holds over
+//! the sections above it: no `KpfTOver2` and none of its four tests; a withdrawal below the least payment refused; a side's
 //! time written when it states; a step by the other side's key alone; kinds 3 and 4 of a first flag of 1 and entries
-//! that sum to no more than the account holds; a side's due below the least added to the other side's entry; the
-//! tests of U5). Every script of step 2 is run in the rusty-kaspa engine by the builders of `two_build`, against the
+//! that sum to no more than the position holds; a side's due below the least added to the other side's entry; the
+//! tests of U5). Every script of step 2 is run in the rusty-kaspa engine by the builders of `bilateral_build`, against the
 //! model of `two`; a refusal is a transaction a builder made and then a test changed. The generic scripts of the
 //! default library (`KpfTPoint`, `KpfTStepRow`, `KpfTChangeSettle`, `KpfTChangeLate`) serve a statement on 183 bytes
 //! as they are, by their own builders in `thin_build`.
@@ -22,15 +22,15 @@ use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{sm8, LONG, SHORT};
 use kpf_protocol::thin::price_right;
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
-use kpf_protocol::two::*;
-use kpf_protocol::two_artifacts::TWO;
-use kpf_protocol::two_build::{self as tb, code_of, two_lib_check, two_lib_copy, two_lib_genesis, two_lib_names, two_lib_scripts};
+use kpf_protocol::bilateral::*;
+use kpf_protocol::bilateral_artifacts::BILATERAL;
+use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy, bilateral_lib_genesis, bilateral_lib_names, bilateral_lib_scripts};
 use kpf_protocol::tx::{bv, iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 
 const KAS: i64 = 100_000_000;
-/// The dispute period of the accounts these tests state on (docs/DESIGN-STEP2-LEGS.md: a match asks 600 at the least
-/// now; the accounts are written by hand with the period of 50 these tests were written of).
+/// The dispute period of the positions these tests state on (docs/DESIGN-STEP2-LEGS.md: a match asks 600 at the least
+/// now; the positions are written by hand with the period of 50 these tests were written of).
 const STATED_DAA: i64 = 50;
 const SC: i64 = 100_000_000;
 /// 10 KAS a unit.
@@ -88,21 +88,21 @@ impl W {
     fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
     }
-    fn tpl(&self) -> TwoTemplate {
-        TwoTemplate { t: terms(), market: self.market.id(), committee: self.market.committee_id, scale: SC, price_max: self.market.p.price_max, dispute_daa: 600, bond_bps: 1_000 }
+    fn tpl(&self) -> BilateralTerms {
+        BilateralTerms { t: terms(), market: self.market.id(), committee: self.market.committee_id, scale: SC, price_max: self.market.p.price_max, dispute_daa: 600, bond_bps: 1_000 }
     }
-    /// The account of A long `units` units at `x` against B, A bringing `am` and B `bm` (asks and keeps: the
+    /// The position of A long `units` units at `x` against B, A bringing `am` and B `bm` (asks and keeps: the
     /// maintenance), as a match writes it.
-    fn two(&self, units: i64, x: i64, am: i64, bm: i64) -> Two {
+    fn two(&self, units: i64, x: i64, am: i64, bm: i64) -> Bilateral {
         let t = self.tpl();
-        let l = TwoOrder { tpl: t.hash(), owner: xk(&self.a), way: LONG, left: units * SC, limit: x, margin: am, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
-        let s = TwoOrder { owner: xk(&self.b), way: SHORT, margin: bm, ..l };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), way: LONG, left: units * SC, limit: x, margin: am, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
+        let s = BilateralOrder { owner: xk(&self.b), way: SHORT, margin: bm, ..l };
         // (docs/DESIGN-STEP2-LEGS.md: a template's dispute period is 600 at the least. The statements here keep the
-        // period of 50 they were written of: an account written by hand, which no match writes now.)
-        Two { dispute_daa: STATED_DAA, ..two_match(&t, &l, am.max(NOTE_MIN), &s, bm.max(NOTE_MIN), units * SC, x).expect("the model's match").account }
+        // period of 50 they were written of: a position written by hand, which no match writes now.)
+        Bilateral { dispute_daa: STATED_DAA, ..bilateral_match(&t, &l, am.max(NOTE_MIN), &s, bm.max(NOTE_MIN), units * SC, x).expect("the model's match").position }
     }
-    /// The base account: A long 10 units at 10 KAS, 20 KAS of margin a side, live under the registry's id.
-    fn base(&self) -> OLive<Two> {
+    /// The base position: A long 10 units at 10 KAS, 20 KAS of margin a side, live under the registry's id.
+    fn base(&self) -> OLive<Bilateral> {
         self.live(self.two(10, P10, 20 * KAS, 20 * KAS), 0, 301)
     }
     /// `a` live, holding its pot and `more`.
@@ -115,18 +115,18 @@ impl W {
     fn who_of(&self, key: &[u8; 32]) -> &Keypair {
         [&self.a, &self.b, &self.c, &self.n, &self.f, &self.w].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
-    /// The statement `st` made on `account`, its claimer funding: built, run, and live at `LANDED`.
-    fn stated(&self, account: &OLive<Two>, st: &Stated, said: &[u8]) -> OLive<Stated> {
-        let who = self.who_of(&st.claimer);
+    /// The statement `st` made on `account`, its stater funding: built, run, and live at `LANDED`.
+    fn stated(&self, position: &OLive<Bilateral>, st: &Statement, said: &[u8]) -> OLive<Statement> {
+        let who = self.who_of(&st.stater_key);
         let f = coin(who, 30);
-        let b = tb::two_state(&self.lib, account, &self.script("KpfTChange2"), st, said, self.payer(who, &f)).expect("a statement");
+        let b = tb::bilateral_state(&self.lib, position, &self.script("KpfTChange2"), st, said, self.payer(who, &f)).expect("a statement");
         let s = ok("a statement", &b, &self.keys);
-        assert_eq!(s.tx.outputs[0].value, account.value + st.bond as u64);
+        assert_eq!(s.tx.outputs[0].value, position.value + st.bond as u64);
         nth(&s, 0, *st, LANDED)
     }
-    fn pointed(&self, st: &OLive<Stated>, point: i64) -> OLive<Pointed> {
+    fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = coin(&self.w, 31);
-        let (b, q) = tb::two_point(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).expect("a dispute");
+        let (b, q) = tb::bilateral_point(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).expect("a dispute");
         let s = ok("a dispute", &b, &self.keys);
         nth(&s, 0, q, DISPUTED)
     }
@@ -152,12 +152,12 @@ impl W {
 trait Pot {
     fn pot_of(&self) -> i64;
 }
-impl Pot for Two {
+impl Pot for Bilateral {
     fn pot_of(&self) -> i64 {
         self.pot()
     }
 }
-impl Pot for Stated {
+impl Pot for Statement {
     fn pot_of(&self) -> i64 {
         self.held + self.bond
     }
@@ -184,9 +184,9 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
-    let (g, lib) = two_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
-    let scripts = two_lib_scripts(&gs.tx, 6_000);
+    let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, n, f, w, members, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]) }
 }
 
@@ -308,83 +308,83 @@ fn at(x: i64) -> Vec<i64> {
 
 /// A statement made, then disputed at `point` and answered at its end by the end twin: the verdict and the signed
 /// answer.
-fn end_answer(w: &W, account: &OLive<Two>, st: &Stated, tk: &ATake, force: Option<bool>) -> (OBuilt, bool) {
-    let s = w.stated(account, st, &tk.said());
+fn end_answer(w: &W, position: &OLive<Bilateral>, st: &Statement, tk: &PosWithdraw, force: Option<bool>) -> (OBuilt, bool) {
+    let s = w.stated(position, st, &tk.said());
     let q = w.pointed(&s, 0);
-    let on = account.s.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_ACCOUNT_TAKE { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
-    tb::two_answer_end(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 32)), force).expect("an answer")
+    let on = position.s.bound(st.kind, tk.side, st.t0);
+    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
+    tb::bilateral_answer_end(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 32)), force).expect("an answer")
 }
 
 // ----------------------------------------------------------------------------------------------- the core paths
 
 /// A take by A, stated, disputed at its end and answered right by `KpfTStepEnd2`, then applied by `KpfTChangeSettle`
-/// as it is: the account goes on with A's time written, the amount to A.
+/// as it is: the position goes on with A's time written, the amount to A.
 #[test]
 fn two2_take() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
     let max = x.take_max(SIDE_A, &at(p));
     assert!(max > PAY_MIN);
-    let (b, st, tk) = tb::two_take(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, max, &at(p), T0, w.payer(&w.a, &coin(&w.a, 40))).expect("a take");
-    let sg = ok("a take stated", &b, &w.keys);
-    println!("a take stated: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-    let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
-    assert_eq!(st.position, bound.hash(), "the statement binds the account with A's time written");
+    let (b, st, tk) = tb::bilateral_withdraw(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, max, &at(p), T0, w.payer(&w.a, &coin(&w.a, 40))).expect("a withdrawal");
+    let sg = ok("a withdrawal stated", &b, &w.keys);
+    println!("a withdrawal stated: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    assert_eq!(st.position, bound.hash(), "the statement binds the position with A's time written");
     // (docs/DESIGN-STEP2-LEGS.md, the review's L1: a stater's time is written odd, the rule's and one DAA more.)
     assert_eq!((bound.a_time, bound.b_time), (T0 + 2 * (100 + 2 * 50) + 1, 0));
-    assert_eq!(st.bond, 4 * KAS, "twice the lesser margin at the bond rate (review T29-1): the pot's on a balanced account");
-    assert_eq!(bound.wrong_point(KIND_ACCOUNT_TAKE, &tk, &st.claimer, &st.outs, st.held, &at(p)), None, "the statement is the rule's");
+    assert_eq!(st.bond, 4 * KAS, "twice the lesser margin at the bond rate (review T29-1): the pot's on a balanced position");
+    assert_eq!(bound.wrong_point(KIND_POSITION_WITHDRAW, &tk, &st.stater_key, &st.outs, st.held, &at(p)), None, "the statement is the rule's");
     // Applied, nobody disputing it.
     let live = nth(&sg, 0, st, LANDED);
-    let sb = tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 41))).expect("applied");
-    let applied = ok("a take applied", &sb, &w.keys);
-    println!("a take applied: {} bytes, storage mass {}", applied.mass.size, applied.mass.storage);
+    let sb = tb::bilateral_apply(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 41))).expect("applied");
+    let applied = ok("a withdrawal applied", &sb, &w.keys);
+    println!("a withdrawal applied: {} bytes, storage mass {}", applied.mass.size, applied.mass.storage);
     let after = bound.took(SIDE_A, max, &tk.rows).expect("taken");
-    assert_eq!((applied.tx.outputs[0].value, &applied.tx.outputs[0].script_public_key), (acct.value - max as u64, &hash_spk(&w.lib, &after.hash())));
+    assert_eq!((applied.tx.outputs[0].value, &applied.tx.outputs[0].script_public_key), (pos.value - max as u64, &hash_spk(&w.lib, &after.hash())));
     assert_eq!((after.a_margin, after.b_margin), (20 * KAS + 10 * KAS - max, 10 * KAS));
     assert_eq!(after.legs[0].entry, p);
-    assert_eq!((after.a_cushion, after.b_cushion, after.a_price, after.b_price), (x.a_cushion, x.b_cushion, x.a_price, x.b_price), "cushions and prices carried unchanged");
+    assert_eq!((after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price), "counter margins and prices carried unchanged");
     assert_eq!((after.a_time, after.b_time), (T0 + 401, 0));
     // Disputed at its end: answered right.
-    let (ab, right) = end_answer(&w, &acct, &st, &tk, None);
+    let (ab, right) = end_answer(&w, &pos, &st, &tk, None);
     assert!(right);
     let sg = ok("a right take's end answered", &ab, &w.keys);
-    println!("a take's end answered: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-    refused_at("the same answered wrong", &end_answer(&w, &acct, &st, &tk, Some(false)).0, &w.keys, 1);
+    println!("a withdrawal's end answered: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
+    refused_at("the same answered wrong", &end_answer(&w, &pos, &st, &tk, Some(false)).0, &w.keys, 1);
 }
 
 /// A step on A, stated by B, and a close alone by A: each answered right at its end by `KpfTStepLiq2` and applied:
-/// the account ends, each paid its due.
+/// the position ends, each paid its due.
 #[test]
 fn two2_ends_core() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     // At 8.2 KAS A has 2 KAS left of 82 KAS of worth: below 4.5 % (the maintenance less the tolerance).
     let low = P10 * 82 / 100;
-    let (b, st, tk, e) = tb::two_liq(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, &at(low), T0, w.payer(&w.b, &coin(&w.b, 40))).expect("a step");
-    assert_eq!(st.claimer, xk(&w.b), "a step on A is B's");
+    let (b, st, tk, e) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, &at(low), T0, w.payer(&w.b, &coin(&w.b, 40))).expect("a step");
+    assert_eq!(st.stater_key, xk(&w.b), "a step on A is B's");
     ok("a step stated", &b, &w.keys);
-    let bound = x.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0);
+    let bound = x.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0);
     assert_eq!((bound.a_time, bound.b_time), (0, T0 + 401), "the stater's time is B's (odd: docs/DESIGN-STEP2-LEGS.md, L1)");
     println!("a step: {e:?}");
-    let live = w.stated(&acct, &st, &tk.said());
-    let sg = ok("a step applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 41))).expect("applied"), &w.keys);
+    let live = w.stated(&pos, &st, &tk.said());
+    let sg = ok("a step applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 41))).expect("applied"), &w.keys);
     println!("a step applied: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-    let (ab, right) = end_answer(&w, &acct, &st, &tk, None);
+    let (ab, right) = end_answer(&w, &pos, &st, &tk, None);
     assert!(right);
     ok("a step's end answered", &ab, &w.keys);
     // A close alone by A at 10.5 KAS.
-    let (b, st, tk, e) = tb::two_leave(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, &at(P10 * 105 / 100), T0, w.payer(&w.a, &coin(&w.a, 42))).expect("a close alone");
+    let (b, st, tk, e) = tb::bilateral_close(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, &at(P10 * 105 / 100), T0, w.payer(&w.a, &coin(&w.a, 42))).expect("a close alone");
     ok("a close stated", &b, &w.keys);
     assert_eq!((e.pay_a, e.pay_b, e.fee), (25 * KAS, 15 * KAS, 0));
-    let live = w.stated(&acct, &st, &tk.said());
-    let sg = ok("a close applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 43))).expect("applied"), &w.keys);
+    let live = w.stated(&pos, &st, &tk.said());
+    let sg = ok("a close applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 43))).expect("applied"), &w.keys);
     println!("a close applied: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-    let (ab, right) = end_answer(&w, &acct, &st, &tk, None);
+    let (ab, right) = end_answer(&w, &pos, &st, &tk, None);
     assert!(right);
     ok("a close's end answered", &ab, &w.keys);
 }
@@ -408,72 +408,72 @@ impl Rng {
     }
 }
 
-/// A take's outputs on the bound account `b`: the account as it goes on, holding `held - amount`, and the amount to
-/// the claimer.
-fn take_outs(b: &Two, side: i64, amount: i64, rows: &[Row], held: i64, claimer: [u8; 32]) -> Outs {
-    let after = b.took(side, amount, rows).unwrap_or_else(|| Two { a_margin: 0, ..b.clone() });
-    Outs::of(&[Out { key: false, to: after.hash(), value: held - amount }, Out { key: true, to: claimer, value: amount }]).expect("the take's outputs")
+/// A withdrawal's outputs on the bound position `b`: the position as it goes on, holding `held - amount`, and the amount to
+/// the stater.
+fn take_outs(b: &Bilateral, side: i64, amount: i64, rows: &[Row], held: i64, stater_key: [u8; 32]) -> Outs {
+    let after = b.took(side, amount, rows).unwrap_or_else(|| Bilateral { a_margin: 0, ..b.clone() });
+    Outs::of(&[Out { key: false, to: after.hash(), value: held - amount }, Out { key: true, to: stater_key, value: amount }]).expect("the withdrawal's outputs")
 }
 
-/// A statement as it is given (what `KpfTChange2` writes for it: the account bound with the stater's time), whatever
+/// A statement as it is given (what `KpfTChange2` writes for it: the position bound with the stater's time), whatever
 /// the rule says of it.
 #[allow(clippy::too_many_arguments)]
-fn raw_stated(x: &Two, kind: i64, tk: &ATake, outs: Outs, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond_of(stater_of(kind, tk.side)), claimer, held }
+fn raw_stated(x: &Bilateral, kind: i64, tk: &PosWithdraw, outs: Outs, t0: i64, held: i64, stater_key: [u8; 32]) -> Statement {
+    Statement { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond_of(stater_of(kind, tk.side)), stater_key, held }
 }
 
 /// The take of `amount` by `side` at `p` as it is given.
-fn raw_take(x: &Two, side: i64, amount: i64, p: i64, t0: i64, held: i64) -> (Stated, ATake) {
-    let tk = ATake { side, amount, rows: x.trace(&at(p)), skip: 0, leave: None };
+fn raw_take(x: &Bilateral, side: i64, amount: i64, p: i64, t0: i64, held: i64) -> (Statement, PosWithdraw) {
+    let tk = PosWithdraw { side, amount, rows: x.trace(&at(p)), skip: 0, leave: None };
     let key = x.key_of(side).expect("a side");
-    let b = x.bound(KIND_ACCOUNT_TAKE, side, t0);
+    let b = x.bound(KIND_POSITION_WITHDRAW, side, t0);
     let outs = take_outs(&b, side, amount, &tk.rows, held, key);
-    (raw_stated(x, KIND_ACCOUNT_TAKE, &tk, outs, t0, held, key), tk)
+    (raw_stated(x, KIND_POSITION_WITHDRAW, &tk, outs, t0, held, key), tk)
 }
 
 /// An end (kind 3 or 4) on `side` at `p` with the entries `pays` (key, value) and the fee stated, as it is given.
 #[allow(clippy::too_many_arguments)]
-fn raw_end(x: &Two, kind: i64, side: i64, p: i64, fee: i64, pays: &[([u8; 32], i64)], t0: i64, held: i64, claimer: [u8; 32]) -> (Stated, ATake) {
+fn raw_end(x: &Bilateral, kind: i64, side: i64, p: i64, fee: i64, pays: &[([u8; 32], i64)], t0: i64, held: i64, stater_key: [u8; 32]) -> (Statement, PosWithdraw) {
     let l = &x.legs[0];
-    let tk = ATake { side, amount: fee, rows: x.trace_without(&at(p), 1), skip: 1, leave: Some((kpf_protocol::reserve::Head::of(l), kpf_protocol::reserve::units_of(l))) };
+    let tk = PosWithdraw { side, amount: fee, rows: x.trace_without(&at(p), 1), skip: 1, leave: Some((kpf_protocol::reserve::Head::of(l), kpf_protocol::reserve::units_of(l))) };
     let outs = Outs::of(&pays.iter().map(|(k, v)| Out { key: true, to: *k, value: *v }).collect::<Vec<_>>()).expect("the end's outputs");
-    (raw_stated(x, kind, &tk, outs, t0, held, claimer), tk)
+    (raw_stated(x, kind, &tk, outs, t0, held, stater_key), tk)
 }
 
 /// A disputed point of `st` as it stands under the registry's id (built by hand: the test holds the UTXO).
-fn pointed_raw(w: &W, st: &Stated, point: i64, n: u32) -> OLive<Pointed> {
+fn pointed_raw(w: &W, st: &Statement, point: i64, n: u32) -> OLive<Pointed> {
     let q = Pointed { st: *st, disputer: xk(&w.w), point };
     OLive { value: (st.held + 2 * st.bond) as u64, s: q, id: Some(w.oid), op: op(n), daa: DISPUTED }
 }
 
 /// The end twin run on a disputed point 0 of `st` (built by hand), with the verdict `verdict`: accepted?
-fn end_runs(w: &W, x: &Two, st: &Stated, tk: &ATake, verdict: bool, n: u32) -> bool {
+fn end_runs(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> bool {
     let q = pointed_raw(w, st, 0, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_ACCOUNT_TAKE { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
-    let (b, _) = tb::two_answer_end(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
+    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfTStepEnd2" } else { "KpfTStepLiq2" };
+    let (b, _) = tb::bilateral_answer_end(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
     accepted(&b, &w.keys)
 }
 
 /// The end twin takes the verdict `right` of `st` and refuses the other.
-fn end_is(w: &W, what: &str, x: &Two, st: &Stated, tk: &ATake, right: bool) {
+fn end_is(w: &W, what: &str, x: &Bilateral, st: &Statement, tk: &PosWithdraw, right: bool) {
     assert!(end_runs(w, x, st, tk, right, 500), "{what}: the end twin refuses the verdict {right}");
     assert!(!end_runs(w, x, st, tk, !right, 501), "{what}: the end twin takes the verdict {}", !right);
 }
 
 /// `KpfTChange2` run on `st`, built as it is given: accepted?
-fn states(w: &W, account: &OLive<Two>, st: &Stated, said: &[u8]) -> bool {
-    let who = w.who_of(&st.claimer);
-    let b = tb::two_state(&w.lib, account, &w.script("KpfTChange2"), st, said, w.payer(who, &coin(who, 34))).expect("built");
+fn states(w: &W, position: &OLive<Bilateral>, st: &Statement, said: &[u8]) -> bool {
+    let who = w.who_of(&st.stater_key);
+    let b = tb::bilateral_state(&w.lib, position, &w.script("KpfTChange2"), st, said, w.payer(who, &coin(who, 34))).expect("built");
     accepted(&b, &w.keys)
 }
 
-/// The account `x` live, holding `held`, landed at `daa`.
-fn at_daa(w: &W, x: &Two, held: i64, daa: u64, n: u32) -> OLive<Two> {
+/// The position `x` live, holding `held`, landed at `node daa`.
+fn at_daa(w: &W, x: &Bilateral, held: i64, daa: u64, n: u32) -> OLive<Bilateral> {
     OLive { s: x.clone(), value: held as u64, id: Some(w.oid), op: op(n), daa }
 }
 
-// ----------------------------------------------------------------------------------------------- a registry of two
+// ----------------------------------------------------------------------------------------------- a bilateral registry
 
 /// What the engine's log says of each opcode it ran: its name, and the two top items of the data stack before it.
 type Ops = Vec<(String, [String; 2])>;
@@ -547,45 +547,45 @@ fn fails_at_anchor(what: &str, b: &OBuilt, keys: &KeySet, i: usize, shown: &[u8;
 }
 
 /// 1.1: an order is placed through an anchor of 28; `KpfTOpenC`, `KpfTShardOpen` and `KpfTBidOpen` shown one, and
-/// `KpfTPlace2` shown an anchor of 7, each fail at its anchor's line; `two_registry_check` refuses a genesis with
-/// any other output, and the default build's registry check refuses a registry of two.
+/// `KpfTPlace2` shown an anchor of 7, each fail at its anchor's line; `bilateral_registry_check` refuses a genesis with
+/// any other output, and the default build's registry check refuses a bilateral registry.
 #[test]
 fn two2_registry() {
     let w = world();
     let t = w.tpl();
     let funds = coin(&w.f, 1);
-    let (rg, rid) = tb::two_registry_genesis(&w.lib, 3, KAS as u64, w.payer(&w.f, &funds)).expect("a registry of two");
-    let rgs = ok("a registry of two", &rg, &w.keys);
-    assert_eq!(tb::two_registry_check(&rgs.tx, &w.lib).expect("checked"), rid);
-    assert!(thb::registry_check(&rgs.tx, &w.lib).is_err(), "a registry of the covered form is not one of two");
-    let anchors = tb::two_registry_anchors(&rgs.tx, &w.lib, 6_000);
+    let (rg, rid) = tb::bilateral_registry_genesis(&w.lib, 3, KAS as u64, w.payer(&w.f, &funds)).expect("a bilateral registry");
+    let rgs = ok("a bilateral registry", &rg, &w.keys);
+    assert_eq!(tb::bilateral_registry_check(&rgs.tx, &w.lib).expect("checked"), rid);
+    assert!(thb::registry_check(&rgs.tx, &w.lib).is_err(), "a registry of the reserve-backed form is not one of two");
+    let anchors = tb::bilateral_registry_anchors(&rgs.tx, &w.lib, 6_000);
     assert_eq!(anchors.len(), 3);
-    let (seven, eight) = (blake2b(&[&[0x08u8][..], &sm8(7)].concat()), anchor_two_hash());
-    // A registry of the covered form is no registry of two, and one with an output more is refused.
+    let (seven, eight) = (blake2b(&[&[0x08u8][..], &sm8(7)].concat()), anchor_bilateral_hash());
+    // A registry of the reserve-backed form is no bilateral registry, and one with an output more is refused.
     let (cg, _) = thb::registry_genesis(&w.lib, 2, KAS as u64, w.payer(&w.f, &coin(&w.f, 2))).expect("a covered registry");
-    assert!(tb::two_registry_check(&cg.tx, &w.lib).is_err(), "anchors of 7 are no registry of two");
+    assert!(tb::bilateral_registry_check(&cg.tx, &w.lib).is_err(), "anchors of 7 are no bilateral registry");
     let mut more = rg.clone();
     more.tx.outputs.push(kaspa_consensus_core::tx::TransactionOutput { value: KAS as u64, script_public_key: hash_spk(&w.lib, &[0x11; 32]), covenant: more.tx.outputs[1].covenant });
-    assert!(tb::two_registry_check(&more.tx, &w.lib).is_err(), "a genesis with another output under the id");
+    assert!(tb::bilateral_registry_check(&more.tx, &w.lib).is_err(), "a genesis with another output under the id");
     // An order through an anchor of 28.
-    let o = TwoOrder { tpl: t.hash(), owner: xk(&w.a), way: LONG, left: 10 * SC, limit: P10, margin: 20 * KAS, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
-    let pb = tb::two_place(&w.lib, &anchors[0], &w.script("KpfTPlace2"), &o, w.payer(&w.a, &coin(&w.a, 3))).expect("placed");
-    let sg = ok("an order through an anchor of two", &pb, &w.keys);
-    assert_eq!(sg.tx.outputs[2].script_public_key, tb::anchor_two_spk(&w.lib), "the anchor of two goes on");
+    let o = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), way: LONG, left: 10 * SC, limit: P10, margin: 20 * KAS, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
+    let pb = tb::bilateral_place(&w.lib, &anchors[0], &w.script("KpfTPlace2"), &o, w.payer(&w.a, &coin(&w.a, 3))).expect("placed");
+    let sg = ok("an order through a bilateral anchor", &pb, &w.keys);
+    assert_eq!(sg.tx.outputs[2].script_public_key, tb::anchor_bilateral_spk(&w.lib), "the bilateral anchor goes on");
     // KpfTPlace2 shown an anchor of 7.
     fails_at_anchor("KpfTPlace2 through an anchor of 7", &swap_in(&w, &pb, 0, &seven, 6_000), &w.keys, 1, &seven, &eight);
     // The three that spend an anchor of 7, shown an anchor of 28.
     let anchor7: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(70), daa: 6_000 };
-    // (Step 1: `KpfTShardOpen`, shared with the default library, opens no shard of a dispute period below 600.)
-    let (sb, _) = thb::shard_open(&w.lib, &anchor7, &w.script("KpfTShardOpen"), terms(), w.market.committee_id, xk(&w.b), 50 * KAS, 0, 600, 100, w.payer(&w.b, &coin(&w.b, 4))).expect("a shard");
-    ok("a shard through an anchor of 7", &sb, &w.keys);
+    // (Step 1: `KpfTShardOpen`, shared with the default library, opens no reserve of a dispute period below 600.)
+    let (sb, _) = thb::reserve_open(&w.lib, &anchor7, &w.script("KpfTShardOpen"), terms(), w.market.committee_id, xk(&w.b), 50 * KAS, 0, 600, 100, w.payer(&w.b, &coin(&w.b, 4))).expect("a reserve");
+    ok("a reserve through an anchor of 7", &sb, &w.keys);
     fails_at_anchor("KpfTShardOpen through an anchor of 28", &swap_in(&w, &sb, 0, &eight, 6_000), &w.keys, 1, &eight, &seven);
-    let cov = kpf_protocol::thin::Account { t: terms(), legs: vec![], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: Some(thb::shard_id(&anchor7, &w.market.committee_id, &kpf_protocol::reserve::Shard::opened(terms(), xk(&w.b), 50 * KAS, 0, 50, 100, [0; 32]))) };
-    let ob = thb::account_open_c(&w.lib, &anchor7, &w.script("KpfTOpenC"), &cov, thb::shard_seed(&anchor7), w.market.committee_id, w.payer(&w.a, &coin(&w.a, 5))).expect("a covered account");
-    ok("a covered account through an anchor of 7", &ob, &w.keys);
+    let cov = kpf_protocol::thin::Position { t: terms(), legs: vec![], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, reserve: Some(thb::reserve_id(&anchor7, &w.market.committee_id, &kpf_protocol::reserve::Reserve::opened(terms(), xk(&w.b), 50 * KAS, 0, 50, 100, [0; 32]))) };
+    let ob = thb::position_open_c(&w.lib, &anchor7, &w.script("KpfTOpenC"), &cov, thb::reserve_seed(&anchor7), w.market.committee_id, w.payer(&w.a, &coin(&w.a, 5))).expect("a reserve-backed position");
+    ok("a reserve-backed position through an anchor of 7", &ob, &w.keys);
     fails_at_anchor("KpfTOpenC through an anchor of 28", &swap_in(&w, &ob, 0, &eight, 6_000), &w.keys, 1, &eight, &seven);
     let leg = w.tpl().leg(SC, P10);
-    let bid = kpf_protocol::covered::Bid { sid: [0x5d; 32], key: xk(&w.f), tpl: kpf_protocol::covered::Bid::template(&terms_bytes(&terms()), &leg), way: LONG, price: P10, left: 12 * SC, cmax: 3 * KAS, floor: KAS, fmax: 0, upto: 0 };
+    let bid = kpf_protocol::backed::Bid { sid: [0x5d; 32], key: xk(&w.f), tpl: kpf_protocol::backed::Bid::template(&terms_bytes(&terms()), &leg), way: LONG, price: P10, left: 12 * SC, cmax: 3 * KAS, floor: KAS, fmax: 0, upto: 0 };
     let bb = thb::bid_open(&w.lib, &anchor7, &w.script("KpfTBidOpen"), &bid, 100 * KAS as u64, w.payer(&w.f, &coin(&w.f, 6))).expect("a bid");
     ok("a bid through an anchor of 7", &bb, &w.keys);
     fails_at_anchor("KpfTBidOpen through an anchor of 28", &swap_in(&w, &bb, 0, &eight, 6_000), &w.keys, 1, &eight, &seven);
@@ -594,105 +594,105 @@ fn two2_registry() {
 // ----------------------------------------------------------------------------------------------- the statement
 
 /// `KpfTChange2` states kinds 2, 3 and 4, the bond at the pot's rate and at 0.2 KAS at the least; refuses kind 1 and
-/// 5 to 15, a note, an entry a sompi below 0.1 KAS, a `said` of another length or form, a claimer that is not the
-/// stater's, a first flag not the kind's, entries above what the account holds, a bond a sompi off, an unsigned one
-/// and a signature of the claimer of another kind than the whole (review U5).
+/// 5 to 15, a note, an entry a sompi below 0.1 KAS, a `said` of another length or form, a stater that is not the
+/// stater's, a first flag not the kind's, entries above what the position holds, a bond a sompi off, an unsigned one
+/// and a signature of the stater of another kind than the whole (review U5).
 #[test]
 fn two2_state() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
-    let held = acct.value as i64;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, held).expect("a take");
-    assert!(states(&w, &acct, &st, &tk.said()), "a take");
+    let pos = w.base();
+    let x = &pos.s;
+    let held = pos.value as i64;
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, held).expect("a withdrawal");
+    assert!(states(&w, &pos, &st, &tk.said()), "a withdrawal");
     let (lst, ltk, _) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, held).expect("a close");
-    assert!(states(&w, &acct, &lst, &ltk.said()), "a close alone");
+    assert!(states(&w, &pos, &lst, &ltk.said()), "a close alone");
     let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("a step");
-    assert!(states(&w, &acct, &sst, &stk.said()), "a step");
+    assert!(states(&w, &pos, &sst, &stk.said()), "a step");
     assert_eq!(st.bond, 4 * KAS);
-    // The bond at the least: an account of 1 KAS (its rate's bond 0.1 KAS).
-    // (At 1.2 KAS, where it was 1.5: at 1.5 B has nothing left, and a take that leaves the other side to be stepped is
+    // The bond at the least: a position of 1 KAS (its rate's bond 0.1 KAS).
+    // (At 1.2 KAS, where it was 1.5: at 1.5 B has nothing left, and a withdrawal that leaves the other side to be liquidated is
     // wrong since several legs: docs/DESIGN-STEP2-LEGS.md 3.4, STEP2 16.)
     let small = w.live(w.two(1, P10 / 10, KAS / 2, KAS / 2), 0, 302);
     let (s2, t2) = small.s.take(SIDE_A, KAS / 5, &at(P10 * 12 / 100), T0, small.value as i64).expect("a small take");
     assert_eq!(s2.bond, NOTE_MIN, "a note's least at the least");
     assert!(states(&w, &small, &s2, &t2.said()));
-    assert!(!states(&w, &small, &Stated { bond: s2.bond - 1, ..s2 }, &t2.said()), "a bond a sompi below the least");
-    assert!(!states(&w, &acct, &Stated { bond: st.bond + 1, ..st }, &tk.said()), "a bond a sompi above the rate's");
+    assert!(!states(&w, &small, &Statement { bond: s2.bond - 1, ..s2 }, &t2.said()), "a bond a sompi below the least");
+    assert!(!states(&w, &pos, &Statement { bond: st.bond + 1, ..st }, &tk.said()), "a bond a sompi above the rate's");
     // Other kinds.
     for k in [0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
-        assert!(!states(&w, &acct, &Stated { kind: k, position: x.bound(k, SIDE_A, T0).hash(), ..st }, &tk.said()), "kind {k}");
+        assert!(!states(&w, &pos, &Statement { kind: k, position: x.bound(k, SIDE_A, T0).hash(), ..st }, &tk.said()), "kind {k}");
     }
     // A note after the first entry, and entries a sompi below 0.1 KAS.
     let note = Outs::with_notes(&[(Out { key: false, to: [1; 32], value: held - KAS }, false), (Out { key: false, to: [2; 32], value: KAS }, true)]).expect("a note");
-    assert!(!states(&w, &acct, &Stated { outs: note, ..st }, &tk.said()), "a note");
-    let pays = |v: i64| raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, v), (x.b_key, 15 * KAS)], T0, held, x.a_key);
+    assert!(!states(&w, &pos, &Statement { outs: note, ..st }, &tk.said()), "a note");
+    let pays = |v: i64| raw_end(x, KIND_POSITION_CLOSE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, v), (x.b_key, 15 * KAS)], T0, held, x.a_key);
     let (e1, et) = pays(PAY_MIN);
-    assert!(states(&w, &acct, &e1, &et.said()), "an entry of 0.1 KAS is stated (wrong at its end, which is the answer's)");
+    assert!(states(&w, &pos, &e1, &et.said()), "an entry of 0.1 KAS is stated (wrong at its end, which is the answer's)");
     let (e2, et2) = pays(PAY_MIN - 1);
-    assert!(!states(&w, &acct, &e2, &et2.said()), "an entry a sompi below 0.1 KAS");
-    // The account as it goes on holds a note's least.
+    assert!(!states(&w, &pos, &e2, &et2.said()), "an entry a sompi below 0.1 KAS");
+    // The position as it goes on holds a note's least.
     let (t3, tk3) = raw_take(x, SIDE_A, held - NOTE_MIN + 1, P10 * 11 / 10, T0, held);
-    assert!(!states(&w, &acct, &t3, &tk3.said()), "the account going on with a sompi less than a note's least");
+    assert!(!states(&w, &pos, &t3, &tk3.said()), "the position going on with a sompi less than a note's least");
     // A take of nothing, and a sompi below the least payment (review U1).
     for amount in [0, PAY_MIN - 1] {
         let (t4, tk4) = raw_take(x, SIDE_A, amount, P10 * 11 / 10, T0, held);
-        let t4 = Stated { outs: Outs::of(&[Out { key: false, to: [7; 32], value: held - amount }, Out { key: true, to: x.a_key, value: PAY_MIN }]).unwrap(), ..t4 };
-        assert!(!states(&w, &acct, &t4, &tk4.said()), "a take of {amount}");
+        let t4 = Statement { outs: Outs::of(&[Out { key: false, to: [7; 32], value: held - amount }, Out { key: true, to: x.a_key, value: PAY_MIN }]).unwrap(), ..t4 };
+        assert!(!states(&w, &pos, &t4, &tk4.said()), "a withdrawal of {amount}");
     }
-    // Kinds 3 and 4 take a first flag of 1, and no entries above what the account holds (review U3).
+    // Kinds 3 and 4 take a first flag of 1, and no entries above what the position holds (review U3).
     let flag0 = Outs::of(&[Out { key: false, to: [3; 32], value: 25 * KAS }, Out { key: true, to: x.b_key, value: 15 * KAS }]).unwrap();
-    assert!(!states(&w, &acct, &Stated { outs: flag0, ..lst }, &ltk.said()), "a close whose first entry is the account going on");
-    let (e5, et5) = raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, 25 * KAS), (x.b_key, 15 * KAS + 1)], T0, held, x.a_key);
-    assert!(!states(&w, &acct, &e5, &et5.said()), "entries a sompi above what the account holds");
+    assert!(!states(&w, &pos, &Statement { outs: flag0, ..lst }, &ltk.said()), "a close whose first entry is the position going on");
+    let (e5, et5) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, 25 * KAS), (x.b_key, 15 * KAS + 1)], T0, held, x.a_key);
+    assert!(!states(&w, &pos, &e5, &et5.said()), "entries a sompi above what the position holds");
     // What is said: another length or form.
     let said = tk.said();
     for (bad, what) in [([said.clone(), vec![0]].concat(), "a byte more"), (said[..said.len() - 1].to_vec(), "a byte less"), (said[..116].to_vec(), "no row")] {
-        let s = Stated { arg: blake2b(&bad), ..st };
-        // (No row is of the form, and a take with no row is refused since review T29-6: its outputs are held to its
+        let s = Statement { arg: blake2b(&bad), ..st };
+        // (No row is of the form, and a withdrawal with no row is refused since review T29-6: its outputs are held to its
         // last row when stated. Kinds 3 and 4 with no row are of the form, and answered wrong at their end.)
-        assert!(!states(&w, &acct, &s, &bad), "{what}");
+        assert!(!states(&w, &pos, &s, &bad), "{what}");
     }
     for at_ in [24usize, 57, 90, 99] {
         let mut bad = said.clone();
         bad[at_] ^= 0x01;
-        assert!(!states(&w, &acct, &Stated { arg: blake2b(&bad), ..st }, &bad), "a push byte at {at_}");
+        assert!(!states(&w, &pos, &Statement { arg: blake2b(&bad), ..st }, &bad), "a push byte at {at_}");
     }
     for side in [0i64, 3] {
         let mut bad = said.clone();
         bad[..8].copy_from_slice(&sm8(side));
-        assert!(!states(&w, &acct, &Stated { arg: blake2b(&bad), ..st }, &bad), "a side {side}");
+        assert!(!states(&w, &pos, &Statement { arg: blake2b(&bad), ..st }, &bad), "a side {side}");
     }
-    // The claimer: a take or a close of A by B's key, a step on A by A's or by a third key (review U2, iii).
-    assert!(!states(&w, &acct, &Stated { claimer: x.b_key, ..st }, &tk.said()), "A's take claimed by B");
-    assert!(!states(&w, &acct, &Stated { claimer: x.b_key, position: x.bound(KIND_ACCOUNT_LEAVE, SIDE_B, T0).hash(), ..lst }, &ltk.said()), "A's close claimed by B");
+    // The stater: a withdrawal or a close of A by B's key, a step on A by A's or by a third key (review U2, iii).
+    assert!(!states(&w, &pos, &Statement { stater_key: x.b_key, ..st }, &tk.said()), "A's take claimed by B");
+    assert!(!states(&w, &pos, &Statement { stater_key: x.b_key, position: x.bound(KIND_POSITION_CLOSE, SIDE_B, T0).hash(), ..lst }, &ltk.said()), "A's close claimed by B");
     for k in [x.a_key, xk(&w.c)] {
-        assert!(!states(&w, &acct, &Stated { claimer: k, ..sst }, &stk.said()), "a step on A by another key than B's");
+        assert!(!states(&w, &pos, &Statement { stater_key: k, ..sst }, &stk.said()), "a step on A by another key than B's");
     }
     // Unsigned, and signed of another kind than the whole.
-    let b = tb::two_state(&w.lib, &acct, &w.script("KpfTChange2"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 35))).expect("built");
+    let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfTChange2"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 35))).expect("built");
     refused_at("signed by another key", &with_arg(&b, 1, 11, Arg::Sig(xk(&w.c))), &w.keys, 1);
-    let sg = ok("a take", &b, &w.keys);
-    not_of_the_whole("the claimer of KpfTChange2", &sg, 1, &w.a);
+    let sg = ok("a withdrawal", &b, &w.keys);
+    not_of_the_whole("the stater of KpfTChange2", &sg, 1, &w.a);
 }
 
-/// 2.3 with review U2: a take of A applied writes A's time and leaves B's; A's take or close before it is refused when
+/// 2.3 with review U2: a withdrawal of A applied writes A's time and leaves B's; A's take or close before it is refused when
 /// stated, at it taken; B states at once; B steps A at once.
 #[test]
 fn two2_time() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, acct.value as i64).expect("a take");
-    let live = w.stated(&acct, &st, &tk.said());
-    let sg = ok("applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
-    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let live = w.stated(&pos, &st, &tk.said());
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
+    let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()));
     assert_eq!((after.a_time, after.b_time), (T0 + 401, 0));
     let next = at_daa(&w, &after, sg.tx.outputs[0].value as i64, 7_000, 303);
     let held = next.value as i64;
-    // A, before its time: refused by the model and by KpfTChange2. (Review T31-9: a statement of two is of a time of the members' grid: the last time of the
+    // A, before its time: refused by the model and by KpfTChange2. (Review T31-9: a bilateral statement is of a time of the members' grid: the last time of the
     // grid before A's, T0 + 300, and A's own, T0 + 400, where they were a DAA before it and it. Since several legs A's
     // time is odd, T0 + 401 (docs/DESIGN-STEP2-LEGS.md, L1): the last time of the grid before it is T0 + 400, and the
     // first at or after it T0 + 500.)
@@ -700,27 +700,27 @@ fn two2_time() {
     assert!(after.take(SIDE_A, KAS, &at(p), t1, held).is_err());
     let (r1, rt1) = raw_take(&after, SIDE_A, KAS, p, t1, held);
     assert!(!states(&w, &next, &r1, &rt1.said()), "A's take before its time");
-    let ends = after.ended(KIND_ACCOUNT_LEAVE, SIDE_A, 1, &after.trace_without(&at(p), 1), &after.a_key).expect("A closes at its price");
+    let ends = after.ended(KIND_POSITION_CLOSE, SIDE_A, 1, &after.trace_without(&at(p), 1), &after.a_key).expect("A closes at its price");
     let pays: Vec<([u8; 32], i64)> = [(after.a_key, ends.pay_a), (after.b_key, ends.pay_b)].into_iter().filter(|(_, v)| *v > 0).collect();
-    let (r2, rt2) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &pays, t1, held, after.a_key);
+    let (r2, rt2) = raw_end(&after, KIND_POSITION_CLOSE, SIDE_A, p, 0, &pays, t1, held, after.a_key);
     assert!(!states(&w, &next, &r2, &rt2.said()), "A's close before its time");
-    let (r3, rt3) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &pays, t1 + 100, held, after.a_key);
+    let (r3, rt3) = raw_end(&after, KIND_POSITION_CLOSE, SIDE_A, p, 0, &pays, t1 + 100, held, after.a_key);
     assert!(states(&w, &next, &r3, &rt3.said()), "A's close at its time");
     let (ok1, okt) = after.take(SIDE_A, KAS, &at(p), T0 + 500, held).expect("A at its time");
     assert!(states(&w, &next, &ok1, &okt.said()), "A's take at its time");
-    // B at once, a take; and a step of A by B at once. (Review T31-9: a statement of two is of a time of the members' grid: of T0, where they were of T0 + 1.)
-    // (At 9.9 KAS, where it was 9: at 9 A has nothing left, and since several legs a take that leaves the other side
-    // to be stepped is wrong: B steps A instead, below. docs/DESIGN-STEP2-LEGS.md 3.4.)
+    // B at once, a withdrawal; and a step of A by B at once. (Review T31-9: a bilateral statement is of a time of the members' grid: of T0, where they were of T0 + 1.)
+    // (At 9.9 KAS, where it was 9: at 9 A has nothing left, and since several legs a withdrawal that leaves the other side
+    // to be liquidated is wrong: B steps A instead, below. docs/DESIGN-STEP2-LEGS.md 3.4.)
     let (b1, bt) = after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0, held).expect("B takes at once");
     assert!(states(&w, &next, &b1, &bt.said()), "B states at once");
-    // (After the take A holds 20 KAS from 11; at 9.2 it has 2 KAS of 92 KAS of worth.)
+    // (After the withdrawal A holds 20 KAS from 11; at 9.2 it has 2 KAS of 92 KAS of worth.)
     let low = P10 * 92 / 100;
     let (s1, stk, _) = after.liq(SIDE_A, &at(low), T0, held).expect("B steps A at once");
     assert!(states(&w, &next, &s1, &stk.said()), "a step on A by B at once");
-    assert_eq!(x.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0).b_time, T0 + 401, "the step writes B's time");
+    assert_eq!(x.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0).b_time, T0 + 401, "the step writes B's time");
 }
 
-/// 2.6: A takes down to the larger of its maintenance with the tolerance and the cushion B asked, and not a sompi
+/// 2.6: A takes down to the larger of its maintenance with the tolerance and the counter margin B asked, and not a sompi
 /// more; B the mirror (review T28-4: both sides varied).
 #[test]
 fn two2_take_floor() {
@@ -728,56 +728,56 @@ fn two2_take_floor() {
     let t = w.tpl();
     for (side, ask) in [(SIDE_A, 0i64), (SIDE_A, 1_000), (SIDE_B, 0), (SIDE_B, 1_000)] {
         // The other side asked `ask` basis points of the side (and the side keeps all).
-        let mk = |owner: [u8; 32], way: i64, ask: i64| TwoOrder { tpl: t.hash(), owner, way, left: 10 * SC, limit: P10, margin: 20 * KAS, tip: 0, ask, keep: 10_000, least: 0, end: 0 };
+        let mk = |owner: [u8; 32], way: i64, ask: i64| BilateralOrder { tpl: t.hash(), owner, way, left: 10 * SC, limit: P10, margin: 20 * KAS, tip: 0, ask, keep: 10_000, least: 0, end: 0 };
         let (la, sa) = if side == SIDE_A { (0, ask) } else { (ask, 0) };
-        let m = two_match(&t, &mk(xk(&w.a), LONG, la), 20 * KAS, &mk(xk(&w.b), SHORT, sa), 20 * KAS, 10 * SC, P10).expect("matched");
-        let acct = w.live(m.account, 0, 310);
-        let x = &acct.s;
+        let m = bilateral_match(&t, &mk(xk(&w.a), LONG, la), 20 * KAS, &mk(xk(&w.b), SHORT, sa), 20 * KAS, 10 * SC, P10).expect("matched");
+        let pos = w.live(m.position, 0, 310);
+        let x = &pos.s;
         let p = if side == SIDE_A { P10 * 11 / 10 } else { P10 * 9 / 10 };
         let rows = x.trace(&at(p));
         let floor = x.floor(side, rows.last().unwrap());
         let mm = (rows.last().unwrap().wa * 550 + 9_999) / 10_000;
-        assert_eq!(floor, mm.max(if side == SIDE_A { x.b_cushion } else { x.a_cushion }));
+        assert_eq!(floor, mm.max(if side == SIDE_A { x.b_counter_margin } else { x.a_counter_margin }));
         let max = x.take_max(side, &at(p));
         assert_eq!(max, 30 * KAS - floor, "side {side}, ask {ask}");
-        let (st, tk) = x.take(side, max, &at(p), T0, acct.value as i64).expect("at the floor");
+        let (st, tk) = x.take(side, max, &at(p), T0, pos.value as i64).expect("at the floor");
         end_is(&w, &format!("side {side} ask {ask} at its floor"), x, &st, &tk, true);
-        assert!(x.take(side, max + 1, &at(p), T0, acct.value as i64).is_err());
-        let (st, tk) = raw_take(x, side, max + 1, p, T0, acct.value as i64);
+        assert!(x.take(side, max + 1, &at(p), T0, pos.value as i64).is_err());
+        let (st, tk) = raw_take(x, side, max + 1, p, T0, pos.value as i64);
         end_is(&w, &format!("side {side} ask {ask} a sompi past its floor"), x, &st, &tk, false);
     }
 }
 
 /// The end of a right take disputed is answered right (the disputer's bond out, a quarter each at their places); a
-/// take a sompi over is answered wrong (the account as bound back, the claimer's bond out).
+/// take a sompi over is answered wrong (the position as bound back, the stater's bond out).
 #[test]
 fn two2_take_answers() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
     let max = x.take_max(SIDE_A, &at(p));
-    let (st, tk) = x.take(SIDE_A, max, &at(p), T0, acct.value as i64).expect("a take");
-    let (b, right) = end_answer(&w, &acct, &st, &tk, None);
+    let (st, tk) = x.take(SIDE_A, max, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let (b, right) = end_answer(&w, &pos, &st, &tk, None);
     assert!(right);
     let sg = ok("right", &b, &w.keys);
-    let v = acct.value + 2 * st.bond as u64;
+    let v = pos.value + 2 * st.bond as u64;
     let (m, q) = (sg.tx.outputs.len() - 1, st.bond / 4);
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (v - st.bond as u64, &hash_spk(&w.lib, &st.again().hash())), "the statement again, holding its bond");
     assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (q, &kpf_protocol::tx::p2pk_spk(&xk(&w.c))), "a quarter to who answered");
-    assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (q, &kpf_protocol::tx::p2pk_spk(&x.a_key)), "a quarter to the claimer");
+    assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (q, &kpf_protocol::tx::p2pk_spk(&x.a_key)), "a quarter to the stater");
     // A sompi over: wrong.
-    let (st2, tk2) = raw_take(x, SIDE_A, max + 1, p, T0, acct.value as i64);
-    let s = w.stated(&acct, &st2, &tk2.said());
+    let (st2, tk2) = raw_take(x, SIDE_A, max + 1, p, T0, pos.value as i64);
+    let s = w.stated(&pos, &st2, &tk2.said());
     let qd = w.pointed(&s, 0);
-    let on = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
-    let (b, right) = tb::two_answer_end(&w.lib, &qd, &on, &tk2, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 36)), None).expect("an answer");
+    let on = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    let (b, right) = tb::bilateral_answer_end(&w.lib, &qd, &on, &tk2, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 36)), None).expect("an answer");
     assert!(!right);
     let sg = ok("wrong", &b, &w.keys);
     let m = sg.tx.outputs.len() - 1;
-    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value, &hash_spk(&w.lib, &on.hash())), "the account as bound, A's time written");
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &on.hash())), "the position as bound, A's time written");
     assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (st2.bond, &kpf_protocol::tx::p2pk_spk(&xk(&w.w))), "the disputer's bond back");
-    assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (st2.bond / 2, &kpf_protocol::tx::p2pk_spk(&xk(&w.c))), "half the claimer's to who answered");
+    assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (st2.bond / 2, &kpf_protocol::tx::p2pk_spk(&xk(&w.c))), "half the stater's to who answered");
 }
 
 /// A closes alone at 10.5: applied, A is paid at the object's index, B from the end, the bond back. A close by A where
@@ -785,51 +785,51 @@ fn two2_take_answers() {
 #[test]
 fn two2_leave() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
-    let (st, tk, e) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, acct.value as i64).expect("a close");
+    let pos = w.base();
+    let x = &pos.s;
+    let (st, tk, e) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, pos.value as i64).expect("a close");
     assert_eq!((e.pay_a, e.pay_b, e.fee, e.to_applier), (25 * KAS, 15 * KAS, 0, 0));
-    let live = w.stated(&acct, &st, &tk.said());
-    let sg = ok("applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
+    let live = w.stated(&pos, &st, &tk.said());
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
     let m = sg.tx.outputs.len() - 1;
     let spk = kpf_protocol::tx::p2pk_spk;
     assert_eq!((sg.tx.outputs[0].value as i64, &sg.tx.outputs[0].script_public_key), (25 * KAS, &spk(&x.a_key)), "A at the object's index");
     assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (15 * KAS, &spk(&x.b_key)), "B from the end");
     assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (st.bond, &spk(&x.a_key)), "the bond back");
-    assert!(sg.tx.outputs.iter().all(|o| o.covenant.is_none() || o.script_public_key == tb::two_script_spk("KpfTChangeSettle").unwrap()), "nothing stays under the registry's id");
+    assert!(sg.tx.outputs.iter().all(|o| o.covenant.is_none() || o.script_public_key == tb::bilateral_script_spk("KpfTChangeSettle").unwrap()), "nothing stays under the registry's id");
     // At 8.4 A has 4 KAS of 84 KAS of worth: below 5.5 %; B has 36, not below 4.5 %.
     let p = P10 * 84 / 100;
-    assert!(x.leave(SIDE_A, &at(p), T0, acct.value as i64).is_err());
-    let (st, tk) = raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &[(x.a_key, 4 * KAS), (x.b_key, 36 * KAS)], T0, acct.value as i64, x.a_key);
+    assert!(x.leave(SIDE_A, &at(p), T0, pos.value as i64).is_err());
+    let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, 4 * KAS), (x.b_key, 36 * KAS)], T0, pos.value as i64, x.a_key);
     end_is(&w, "A closes below its maintenance with the tolerance", x, &st, &tk, false);
     // And B closes there: B stands above.
-    let (st, tk, e) = x.leave(SIDE_B, &at(p), T0, acct.value as i64).expect("B closes alone");
+    let (st, tk, e) = x.leave(SIDE_B, &at(p), T0, pos.value as i64).expect("B closes alone");
     assert_eq!((e.pay_a, e.pay_b), (4 * KAS, 36 * KAS));
     end_is(&w, "B closes at 8.4", x, &st, &tk, true);
 }
 
-/// A step on A below its maintenance less the tolerance ends the account: A its rest less the fee, B its due, the
-/// stepper (B) the fee. One where A stands at its maintenance less the tolerance is answered wrong.
+/// A step on A below its maintenance less the tolerance ends the position: A its rest less the fee, B its due, the
+/// liquidator (B) the fee. One where A stands at its maintenance less the tolerance is answered wrong.
 #[test]
 fn two2_liq() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
-    let (st, tk, e) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, acct.value as i64).expect("a step");
+    let pos = w.base();
+    let x = &pos.s;
+    let (st, tk, e) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).expect("a step");
     assert_eq!((e.pay_a, e.pay_b, e.fee), (2 * KAS - 41_000_000, 38 * KAS, 41_000_000), "the fee is 0.5 % of 82 KAS");
-    let live = w.stated(&acct, &st, &tk.said());
-    let sg = ok("applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
+    let live = w.stated(&pos, &st, &tk.said());
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
     let (m, spk) = (sg.tx.outputs.len() - 1, kpf_protocol::tx::p2pk_spk);
     assert_eq!(sg.tx.outputs[0].value as i64, e.pay_a);
     assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (38 * KAS, &spk(&x.b_key)));
-    assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (e.fee, &spk(&x.b_key)), "the fee to the stepper, B");
+    assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (e.fee, &spk(&x.b_key)), "the fee to the liquidator, B");
     assert_eq!((sg.tx.outputs[m - 2].value as i64, &sg.tx.outputs[m - 2].script_public_key), (st.bond, &spk(&x.b_key)), "B's bond back");
     println!("a step applied: storage mass {}", sg.mass.storage);
     // At 8.4: A has 4 KAS, 4.5 % of 84 is 3.78: not below.
     let p = P10 * 84 / 100;
-    assert!(x.liq(SIDE_A, &at(p), T0, acct.value as i64).is_err());
+    assert!(x.liq(SIDE_A, &at(p), T0, pos.value as i64).is_err());
     let fee = 42_000_000;
-    let (st, tk) = raw_end(x, KIND_ACCOUNT_LIQ, SIDE_A, p, fee, &[(x.a_key, 4 * KAS - fee), (x.b_key, 36 * KAS), (x.b_key, fee)], T0, acct.value as i64, x.b_key);
+    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, p, fee, &[(x.a_key, 4 * KAS - fee), (x.b_key, 36 * KAS), (x.b_key, fee)], T0, pos.value as i64, x.b_key);
     end_is(&w, "a step on A at its maintenance", x, &st, &tk, false);
 }
 
@@ -838,26 +838,26 @@ fn two2_liq() {
 #[test]
 fn two2_small() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     // At 8.005 A is due 0.05 KAS: B closes alone and is paid it with its own.
     let p = P10 * 8_005 / 10_000;
-    let (st, tk, e) = x.leave(SIDE_B, &at(p), T0, acct.value as i64).expect("B closes");
+    let (st, tk, e) = x.leave(SIDE_B, &at(p), T0, pos.value as i64).expect("B closes");
     assert_eq!((e.pay_a, e.pay_b, e.to_applier), (0, 40 * KAS, 0), "A's 0.05 KAS is B's entry's");
     assert_eq!(st.outs.list().len(), 1);
     end_is(&w, "A's small due in B's entry", x, &st, &tk, true);
-    let (bad, bt) = raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_B, p, 0, &[(x.a_key, 5_000_000), (x.b_key, 40 * KAS - 5_000_000)], T0, acct.value as i64, x.b_key);
-    assert!(!states(&w, &acct, &bad, &bt.said()), "an entry of 0.05 KAS");
-    let (bad, bt) = raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_B, p, 0, &[(x.b_key, 40 * KAS - 5_000_000)], T0, acct.value as i64, x.b_key);
+    let (bad, bt) = raw_end(x, KIND_POSITION_CLOSE, SIDE_B, p, 0, &[(x.a_key, 5_000_000), (x.b_key, 40 * KAS - 5_000_000)], T0, pos.value as i64, x.b_key);
+    assert!(!states(&w, &pos, &bad, &bt.said()), "an entry of 0.05 KAS");
+    let (bad, bt) = raw_end(x, KIND_POSITION_CLOSE, SIDE_B, p, 0, &[(x.b_key, 40 * KAS - 5_000_000)], T0, pos.value as i64, x.b_key);
     end_is(&w, "A's small due given to whoever applies", x, &bad, &bt, false);
     // A step at 8.0049: A's rest is its fee, below 0.1 KAS: no entry, whoever applies has it.
-    let (st, tk, e) = x.liq(SIDE_A, &at(P10 * 80_049 / 100_000), T0, acct.value as i64).expect("a step");
+    let (st, tk, e) = x.liq(SIDE_A, &at(P10 * 80_049 / 100_000), T0, pos.value as i64).expect("a step");
     assert_eq!((e.pay_a, e.pay_b, e.fee, e.to_applier), (0, 39_951_000_000 / 10, 4_900_000, 4_900_000));
     end_is(&w, "a fee below the least", x, &st, &tk, true);
-    // An account of 0.08 KAS (no script writes one): no end of it is stated.
-    let tiny = Two { a_margin: 4_000_000, b_margin: 4_000_000, ..x.clone() };
+    // A position of 0.08 KAS (no script writes one): no end of it is stated.
+    let tiny = Bilateral { a_margin: 4_000_000, b_margin: 4_000_000, ..x.clone() };
     assert!(tiny.leave(SIDE_A, &at(P10), T0, 8_000_000).is_err() && tiny.leave(SIDE_B, &at(P10), T0, 8_000_000).is_err());
-    let b = tb::two_state(&w.lib, &acct, &w.script("KpfTChange2"), &st, &tk.said(), w.payer(&w.b, &coin(&w.b, 37))).expect("built");
+    let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfTChange2"), &st, &tk.said(), w.payer(&w.b, &coin(&w.b, 37))).expect("built");
     refused_at("no entry", &with_arg(&b, 1, 8, bv(&[])), &w.keys, 1);
 }
 
@@ -865,13 +865,13 @@ fn two2_small() {
 #[test]
 fn two2_bust() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 75 / 100;
-    let (st, tk, e) = x.leave(SIDE_B, &at(p), T0, acct.value as i64).expect("B closes");
+    let (st, tk, e) = x.leave(SIDE_B, &at(p), T0, pos.value as i64).expect("B closes");
     assert_eq!((e.pay_a, e.pay_b), (0, 40 * KAS));
     end_is(&w, "the winner for the pot", x, &st, &tk, true);
-    let (st, tk, e) = x.liq(SIDE_A, &at(p), T0, acct.value as i64).expect("a step");
+    let (st, tk, e) = x.liq(SIDE_A, &at(p), T0, pos.value as i64).expect("a step");
     assert_eq!((e.pay_a, e.pay_b, e.fee), (0, 40 * KAS, 0), "nothing left of A: no fee");
     end_is(&w, "a step of a bust side", x, &st, &tk, true);
 }
@@ -883,35 +883,35 @@ fn two2_bust() {
 #[test]
 fn two2_points() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, acct.value as i64).expect("a take");
-    let s = w.stated(&acct, &st, &tk.said());
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let s = w.stated(&pos, &st, &tk.said());
     // Row 1, answered right; and a trace whose row is off by a sompi of gain, answered wrong.
     let q = w.pointed(&s, 1);
-    let (b, right) = tb::two_answer_row(&w.lib, &q, &tk, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 50)), None).expect("a row");
+    let (b, right) = tb::bilateral_answer_row(&w.lib, &q, &tk, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 50)), None).expect("a row");
     assert!(right);
     ok("a row answered right by KpfTStepRow", &b, &w.keys);
     let mut bad = tk.clone();
     bad.rows[0].gain += 1;
-    let b2 = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
-    let st2 = raw_stated(x, KIND_ACCOUNT_TAKE, &bad, take_outs(&b2, SIDE_A, 10 * KAS, &bad.rows, acct.value as i64, x.a_key), T0, acct.value as i64, x.a_key);
-    assert_eq!(b2.wrong_point(KIND_ACCOUNT_TAKE, &bad, &st2.claimer, &st2.outs, st2.held, &at(p)), Some(1));
+    let b2 = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    let st2 = raw_stated(x, KIND_POSITION_WITHDRAW, &bad, take_outs(&b2, SIDE_A, 10 * KAS, &bad.rows, pos.value as i64, x.a_key), T0, pos.value as i64, x.a_key);
+    assert_eq!(b2.wrong_point(KIND_POSITION_WITHDRAW, &bad, &st2.stater_key, &st2.outs, st2.held, &at(p)), Some(1));
     let q2 = pointed_raw(&w, &st2, 1, 51);
-    let (b, right) = tb::two_answer_row(&w.lib, &q2, &bad, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 51)), None).expect("a row");
+    let (b, right) = tb::bilateral_answer_row(&w.lib, &q2, &bad, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 51)), None).expect("a row");
     assert!(!right);
     ok("a row answered wrong by KpfTStepRow", &b, &w.keys);
     // The price, row 1's: the committee says 11 KAS (right), then 12 KAS (wrong: 11 is beyond 0.5 % of it).
     let qp = w.pointed(&s, 2);
     for (c, want) in [(p, true), (P10 * 12 / 10, false)] {
         let cited = w.cited(c);
-        let (b, right) = tb::two_answer_price(&w.lib, &qp, &b2, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 52)), None).expect("a price");
+        let (b, right) = tb::bilateral_answer_price(&w.lib, &qp, &b2, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 52)), None).expect("a price");
         assert_eq!(right, want);
         let sg = ok("a price answered by KpfTStepPrice2", &b, &w.keys);
         println!("a price answered: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-        refused_at("the other verdict", &tb::two_answer_price(&w.lib, &qp, &b2, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 53)), Some(!want)).expect("forced").0, &w.keys, 1);
-        // KpfTStepPrice in its place (with the seed it reads of a covered account): refused at its lengths.
+        refused_at("the other verdict", &tb::bilateral_answer_price(&w.lib, &qp, &b2, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 53)), Some(!want)).expect("forced").0, &w.keys, 1);
+        // KpfTStepPrice in its place (with the seed it reads of a reserve-backed position): refused at its lengths.
         let mut k = b.clone();
         let code = code_of("KpfTStepPrice").expect("pinned").to_vec();
         let spk = kaspa_txscript::pay_to_script_hash_script(&code);
@@ -928,39 +928,39 @@ fn two2_points() {
         if !want {
             k.tx.outputs[1].value = old.value + 200_000 + (st.bond - st.bond / 2) as u64;
         }
-        refused_at("KpfTStepPrice shown an account of two", &k, &w.keys, 1);
+        refused_at("KpfTStepPrice shown a bilateral position", &k, &w.keys, 1);
     }
 }
 
-/// On 183 bytes as on 138: a point nobody answers lapses with both bonds back and the account as bound; a late
+/// On 183 bytes as on 138: a point nobody answers lapses with both bonds back and the position as bound; a late
 /// statement is ended for half its bond; a dispute after the last time to dispute is dismissed.
 #[test]
 fn two2_lapse_late_dismiss() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, acct.value as i64).expect("a take");
-    let s = w.stated(&acct, &st, &tk.said());
-    let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
+    let pos = w.base();
+    let x = &pos.s;
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, pos.value as i64).expect("a withdrawal");
+    let s = w.stated(&pos, &st, &tk.said());
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
     let q = w.pointed(&s, 2);
-    let sg = ok("lapsed", &tb::two_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 60))).expect("lapse"), &w.keys);
+    let sg = ok("lapsed", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 60))).expect("lapse"), &w.keys);
     let m = sg.tx.outputs.len() - 1;
-    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value, &hash_spk(&w.lib, &bound.hash())), "the account as bound");
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &bound.hash())), "the position as bound");
     assert_eq!((sg.tx.outputs[m].value as i64, sg.tx.outputs[m - 1].value as i64), (st.bond, st.bond), "both bonds back");
     // Late: landed 101 DAA after its time.
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
-    let sg = ok("late", &tb::two_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 61))).expect("late"), &w.keys);
+    let sg = ok("late", &tb::bilateral_void(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 61))).expect("late"), &w.keys);
     let m = sg.tx.outputs.len() - 1;
-    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value, &hash_spk(&w.lib, &bound.hash())));
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &bound.hash())));
     assert_eq!(sg.tx.outputs[m].value as i64, st.bond / 2, "half the bond to who ended it");
-    assert!(tb::two_late(&w.lib, &s, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 62))).is_err(), "in time: not late");
+    assert!(tb::bilateral_void(&w.lib, &s, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 62))).is_err(), "in time: not late");
     // A dispute that landed after T0 + 100 + 50: dismissed, the statement standing again.
     let tardy = OLive { daa: (st.last_dispute() + 1) as u64, ..q.clone() };
-    let sg = ok("dismissed", &tb::two_dismiss(&w.lib, &tardy, &w.script("KpfTPoint"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 63))).expect("dismissed"), &w.keys);
+    let sg = ok("dismissed", &tb::bilateral_dismiss(&w.lib, &tardy, &w.script("KpfTPoint"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 63))).expect("dismissed"), &w.keys);
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.again().hash()));
 }
 
-/// An account holding a sompi less than its pot (a state no script builds) is answered wrong at every end and handed
+/// A position holding a sompi less than its pot (a state no script builds) is answered wrong at every end and handed
 /// to nobody (2.7).
 #[test]
 fn two2_held() {
@@ -968,23 +968,23 @@ fn two2_held() {
     let full = w.base();
     let x = &full.s;
     let held = x.pot() - 1;
-    let acct = at_daa(&w, x, held, 6_000, 320);
+    let pos = at_daa(&w, x, held, 6_000, 320);
     let p = P10 * 11 / 10;
     let (st, tk) = raw_take(x, SIDE_A, 10 * KAS, p, T0, held);
-    assert!(states(&w, &acct, &st, &tk.said()), "KpfTChange2 states it (its entries sum to what it holds)");
-    end_is(&w, "a take of an account short of its pot", x, &st, &tk, false);
+    assert!(states(&w, &pos, &st, &tk.said()), "KpfTChange2 states it (its entries sum to what it holds)");
+    end_is(&w, "a withdrawal of a position short of its pot", x, &st, &tk, false);
     let (_, _, e) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, x.pot()).expect("a close of the pot");
-    let (st, tk) = raw_end(x, KIND_ACCOUNT_LEAVE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, e.pay_a - 1), (x.b_key, e.pay_b)], T0, held, x.a_key);
-    end_is(&w, "a close of an account short of its pot", x, &st, &tk, false);
+    let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, e.pay_a - 1), (x.b_key, e.pay_b)], T0, held, x.a_key);
+    end_is(&w, "a close of a position short of its pot", x, &st, &tk, false);
     let (_, _, e) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, x.pot()).expect("a step of the pot");
-    let (st, tk) = raw_end(x, KIND_ACCOUNT_LIQ, SIDE_A, P10 * 82 / 100, e.fee, &[(x.a_key, e.pay_a), (x.b_key, e.pay_b - 1), (x.b_key, e.fee)], T0, held, x.b_key);
-    end_is(&w, "a step of an account short of its pot", x, &st, &tk, false);
+    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 82 / 100, e.fee, &[(x.a_key, e.pay_a), (x.b_key, e.pay_b - 1), (x.b_key, e.fee)], T0, held, x.b_key);
+    end_is(&w, "a step of a position short of its pot", x, &st, &tk, false);
     // The same at its pot: right.
-    let (st, tk) = raw_end(x, KIND_ACCOUNT_LIQ, SIDE_A, P10 * 82 / 100, e.fee, &[(x.a_key, e.pay_a), (x.b_key, e.pay_b), (x.b_key, e.fee)], T0, x.pot(), x.b_key);
+    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 82 / 100, e.fee, &[(x.a_key, e.pay_a), (x.b_key, e.pay_b), (x.b_key, e.fee)], T0, x.pot(), x.b_key);
     end_is(&w, "the step at its pot", x, &st, &tk, true);
     // Handed to nobody.
-    assert!(tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 64))).is_err());
-    let b = tb::two_pass(&w.lib, &full, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 65))).expect("a hand-over").0;
+    assert!(tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 64))).is_err());
+    let b = tb::bilateral_hand_over(&w.lib, &full, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 65))).expect("a hand-over").0;
     ok("handed over at its pot", &b, &w.keys);
     let mut short = b.clone();
     short.entries[0] = UtxoEntry::new(held as u64, short.entries[0].script_public_key.clone(), 6_000, false, short.entries[0].covenant_id);
@@ -992,23 +992,23 @@ fn two2_held() {
     refused_at("handed over a sompi short of its pot", &short, &w.keys, 1);
 }
 
-/// Review U5: an end where the account holds more than its pot. In a take the surplus goes on with the account; in an
+/// Review U5: an end where the position holds more than its pot. In a withdrawal the surplus goes on with the position; in an
 /// end it is whoever applies's.
 #[test]
 fn two2_more_than_pot() {
     let w = world();
-    let acct = w.live(w.two(10, P10, 20 * KAS, 20 * KAS), 3 * KAS, 330);
-    let x = &acct.s;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, acct.value as i64).expect("a take");
-    assert_eq!(st.outs.list()[0].value, 33 * KAS, "the account goes on with the surplus");
-    let s = w.stated(&acct, &st, &tk.said());
-    let sg = ok("applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 70))).expect("applied"), &w.keys);
+    let pos = w.live(w.two(10, P10, 20 * KAS, 20 * KAS), 3 * KAS, 330);
+    let x = &pos.s;
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, pos.value as i64).expect("a withdrawal");
+    assert_eq!(st.outs.list()[0].value, 33 * KAS, "the position goes on with the surplus");
+    let s = w.stated(&pos, &st, &tk.said());
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 70))).expect("applied"), &w.keys);
     assert_eq!(sg.tx.outputs[0].value as i64, 33 * KAS);
-    let (st, tk, e) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, acct.value as i64).expect("a close");
+    let (st, tk, e) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, pos.value as i64).expect("a close");
     assert_eq!((e.pay_a, e.pay_b, e.to_applier), (25 * KAS, 15 * KAS, 0));
-    let s = w.stated(&acct, &st, &tk.said());
+    let s = w.stated(&pos, &st, &tk.said());
     let funds = coin(&w.f, 71);
-    let sg = ok("applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &funds)).expect("applied"), &w.keys);
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &funds)).expect("applied"), &w.keys);
     let change = sg.tx.outputs.iter().find(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.f))).expect("the applier's change").value;
     assert_eq!(change + sg.fee + 200_000, funds[0].amount + 3 * KAS as u64, "the surplus is the applier's");
 }
@@ -1016,24 +1016,24 @@ fn two2_more_than_pot() {
 // ----------------------------------------------------------------------------------------------- a hand-over
 
 /// A's side handed to N: A and N sign, B does not; the key alone changes and A's time is written (review T29-2: the
-/// side's own, not the time at will); the leaver is paid in the same transaction.
+/// side's own, not the position cooldown); the leaver is paid in the same transaction.
 #[test]
 fn two2_pass() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
-    let (b, next) = tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 5 * KAS, w.payer(&w.n, &coin(&w.n, 80))).expect("a hand-over");
+    let pos = w.base();
+    let x = &pos.s;
+    let (b, next) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 5 * KAS, w.payer(&w.n, &coin(&w.n, 80))).expect("a hand-over");
     let mut keys = KeySet::new();
     for k in [&w.a, &w.n] {
         keys.add_keypair(*k);
     }
     let sg = ok("handed over, B not asked", &b, &keys);
     println!("a hand-over: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
-    assert_eq!(next, Two { a_key: xk(&w.n), a_time: 6_000 + 100, ..x.clone() }, "the key and A's time alone change");
-    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (acct.value, &hash_spk(&w.lib, &next.hash())));
+    assert_eq!(next, Bilateral { a_key: xk(&w.n), a_time: 6_000 + 100, ..x.clone() }, "the key and A's time alone change");
+    assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &next.hash())));
     assert_eq!((sg.tx.outputs[2].value as i64, &sg.tx.outputs[2].script_public_key), (5 * KAS, &kpf_protocol::tx::p2pk_spk(&x.a_key)), "the leaver paid");
     // B's side to N.
-    let (b, next) = tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_B, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 81))).expect("B's side");
+    let (b, next) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_B, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 81))).expect("B's side");
     ok("B's side handed over", &b, &w.keys);
     assert_eq!(next.b_key, xk(&w.n));
 }
@@ -1044,11 +1044,11 @@ fn two2_pass() {
 #[test]
 fn two2_pass_refused() {
     let w = world();
-    let x = Two { a_time: 7_000, at_will: 9_000, ..w.base().s };
-    let acct = at_daa(&w, &x, x.pot(), 6_000, 340);
+    let x = Bilateral { a_time: 7_000, at_will: 9_000, ..w.base().s };
+    let pos = at_daa(&w, &x, x.pot(), 6_000, 340);
     let f = vec![fund_at(xk(&w.n), 82, 7_000)];
-    let (b, next) = tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &f)).expect("a hand-over");
-    assert_eq!((next.a_time, next.at_will), (7_000, 9_000), "the later of A's time and the landing and the lateness; the time at will as it was");
+    let (b, next) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &f)).expect("a hand-over");
+    assert_eq!((next.a_time, next.at_will), (7_000, 9_000), "the later of A's time and the landing and the max delay; the position cooldown as it was");
     let sg = ok("handed over", &b, &w.keys);
     // The signatures: index 8 the side's, 9 the newcomer's.
     refused_at("without A's signature", &with_arg(&b, 1, 8, Arg::Sig(xk(&w.c))), &w.keys, 1);
@@ -1059,17 +1059,17 @@ fn two2_pass_refused() {
     // To B's key, or A's own: the output written as the script would write it, so that only the key is wrong.
     for (to, who) in [(x.b_key, &w.b), (x.a_key, &w.a)] {
         let mut c = with_arg(&with_arg(&b, 1, 6, bv(&to)), 1, 9, Arg::Sig(xk(who)));
-        c.tx.outputs[0].script_public_key = hash_spk(&w.lib, &Two { a_key: to, ..next.clone() }.hash());
-        refused_at("to a key of the account", &c, &w.keys, 1);
+        c.tx.outputs[0].script_public_key = hash_spk(&w.lib, &Bilateral { a_key: to, ..next.clone() }.hash());
+        refused_at("to a key of the position", &c, &w.keys, 1);
     }
     // Under a statement.
-    let (st, _) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), 7_000, x.pot()).expect("a take");
+    let (st, _) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), 7_000, x.pot()).expect("a withdrawal");
     refused_at("under a statement", &swap_in(&w, &b, 0, &st.hash(), 6_000), &w.keys, 1);
     // An input landed a block before A's time.
     let mut early = b.clone();
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 6_999, false, None);
     refused_at("a coin of 6,999", &early, &w.keys, 1);
-    // Any other byte of the account written: each of the moving part's but the side's key and the side's time.
+    // Any other byte of the position written: each of the moving part's but the side's key and the side's time.
     let mv = next.moving();
     let mut n = 0;
     for i in (0..183).filter(|i| !(1..33).contains(i) && !(166..174).contains(i)) {
@@ -1080,43 +1080,43 @@ fn two2_pass_refused() {
         n += 1;
     }
     assert_eq!(n, 183 - 32 - 8);
-    refused_at("a sompi less held", &set_value(&b, 0, acct.value - 1), &w.keys, 1);
+    refused_at("a sompi less held", &set_value(&b, 0, pos.value - 1), &w.keys, 1);
 }
 
-/// At 2,000 random prices B's due, cushion and price are the same before and after A's side is handed on.
+/// At 2,000 random prices B's due, counter margin and price are the same before and after A's side is handed on.
 #[test]
 fn two2_pass_stayer() {
     let w = world();
     let mut r = Rng(0x2b2b_0001);
     for i in 0..2_000 {
         let (units, px) = (r.range(1, 20), r.range(P10 / 2, 2 * P10));
-        let c = cushion(worth(units * SC, px, SC), 0, 500);
+        let c = counter_margin(worth(units * SC, px, SC), 0, 500);
         let x = w.two(units, px, c + r.range(0, 80) * KAS, c + r.range(0, 80) * KAS);
         let next = x.passed(SIDE_A, xk(&w.n), 6_000, 6_000, x.pot()).expect("handed on");
         let p = r.range(1, 3 * P10);
-        let due_b = |y: &Two| y.pot() - y.due_a(p);
-        assert_eq!((due_b(&x), x.a_cushion, x.b_cushion, x.a_price, x.b_price, x.b_time, x.at_will), (due_b(&next), next.a_cushion, next.b_cushion, next.a_price, next.b_price, next.b_time, next.at_will), "case {i}");
-        assert_eq!(next.a_time, x.a_time.max(6_100), "the newcomer inherits the side's time, written at the least a lateness after the account landed (review T29-2)");
+        let due_b = |y: &Bilateral| y.pot() - y.due_a(p);
+        assert_eq!((due_b(&x), x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price, x.b_time, x.at_will), (due_b(&next), next.a_counter_margin, next.b_counter_margin, next.a_price, next.b_price, next.b_time, next.at_will), "case {i}");
+        assert_eq!(next.a_time, x.a_time.max(6_100), "the newcomer inherits the side's time, written at the least a max delay after the position landed (review T29-2)");
     }
 }
 
 /// N, A's newcomer, states only from A's time on (review T29-2: the hand-over writes it, the later of A's time and a
-/// lateness after the account landed: 7,100 here, past the take's T0 + 401, and 7,101 since several legs: the
+/// max delay after the position landed: 7,100 here, past the withdrawal's T0 + 401, and 7,101 since several legs: the
 /// hand-over keeps the parity of the side's time, odd as its statement wrote it); A's key states and signs a close no
 /// more.
 #[test]
 fn two2_pass_then() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
     // A takes; applied: A's time is T0 + 400.
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, acct.value as i64).expect("a take");
-    let s = w.stated(&acct, &st, &tk.said());
-    let sg = ok("applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 90))).expect("applied"), &w.keys);
-    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let s = w.stated(&pos, &st, &tk.said());
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 90))).expect("applied"), &w.keys);
+    let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
     let live = nth(&sg, 0, after.clone(), 7_000);
-    let (b, next) = tb::two_pass(&w.lib, &live, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 91))).expect("handed over");
+    let (b, next) = tb::bilateral_hand_over(&w.lib, &live, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 91))).expect("handed over");
     let sg = ok("handed over", &b, &w.keys);
     assert_eq!(next.a_time, 7_101);
     let held = sg.tx.outputs[0].value as i64;
@@ -1127,29 +1127,29 @@ fn two2_pass_then() {
     assert!(!states(&w, &nl, &r1, &rt1.said()), "N before A's time");
     let (ok1, okt) = next.take(SIDE_A, KAS, &at(p), 7_200, held).expect("N at A's time");
     assert!(states(&w, &nl, &ok1, &okt.said()), "N at A's time");
-    assert!(!states(&w, &nl, &Stated { claimer: x.a_key, ..ok1 }, &okt.said()), "A's key states no more");
-    let both = tb::two_both(&w.lib, &nl, &w.script("KpfTBoth2"), held / 2, held - held / 2, w.payer(&w.f, &coin(&w.f, 92))).expect("built");
+    assert!(!states(&w, &nl, &Statement { stater_key: x.a_key, ..ok1 }, &okt.said()), "A's key states no more");
+    let both = tb::bilateral_close_both(&w.lib, &nl, &w.script("KpfTBoth2"), held / 2, held - held / 2, w.payer(&w.f, &coin(&w.f, 92))).expect("built");
     refused_at("a close signed by A's old key", &with_arg(&both, 1, 5, Arg::Sig(x.a_key)), &w.keys, 1);
     ok("a close signed by N and B", &both, &w.keys);
 }
 
 // ----------------------------------------------------------------------------------------------- the model and the engine
 
-/// A random account the match makes: A long `units` at `x`, each side bringing its cushion (the maintenance of the
+/// A random position the match makes: A long `units` at `x`, each side bringing its counter margin (the maintenance of the
 /// worth) and up to `more` KAS beyond, the asks between nothing and 20 %.
-fn random_two(w: &W, r: &mut Rng, more: i64) -> Option<Two> {
+fn random_bilateral(w: &W, r: &mut Rng, more: i64) -> Option<Bilateral> {
     let t = w.tpl();
     let units = r.range(1, 20);
     let x = r.range(P10 / 2, 2 * P10);
     let wth = worth(units * SC, x, SC);
     let (la, sa) = (r.pick(&[0, 0, 700, 2_000]), r.pick(&[0, 0, 900, 2_000]));
-    let am = cushion(wth, sa, 500) + r.range(0, more * KAS);
-    let bm = cushion(wth, la, 500) + r.range(0, more * KAS);
-    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| TwoOrder { tpl: t.hash(), owner, way, left: units * SC, limit: x, margin, tip: 0, ask, keep: 10_000, least: 0, end: 0 };
-    two_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| Two { dispute_daa: STATED_DAA, ..m.account })
+    let am = counter_margin(wth, sa, 500) + r.range(0, more * KAS);
+    let bm = counter_margin(wth, la, 500) + r.range(0, more * KAS);
+    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, way, left: units * SC, limit: x, margin, tip: 0, ask, keep: 10_000, least: 0, end: 0 };
+    bilateral_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| Bilateral { dispute_daa: STATED_DAA, ..m.position })
 }
 
-/// Review U5 and 6.4's `two2_random`: 1,000 random accounts and prices, each kind. The model's statement is right at
+/// Review U5 and 6.4's `two2_random`: 1,000 random positions and prices, each kind. The model's statement is right at
 /// every point at its own price; and each with one number off by one has a wrong point that its script finds (the
 /// end by the end twin, a row by `KpfTStepRow`), taking that verdict and refusing the other.
 #[test]
@@ -1157,29 +1157,29 @@ fn two2_random() {
     let w = world();
     let mut r = Rng(0x2b2b_0002);
     let (mut made, mut ends, mut rows) = (0, 0, 0);
-    // (1,100 where it was 1,000: since several legs a take that leaves the other side to be stepped is refused, and
+    // (1,100 where it was 1,000: since several legs a withdrawal that leaves the other side to be liquidated is refused, and
     // fewer random takes are made.)
     for i in 0..1_100u32 {
-        let Some(x) = random_two(&w, &mut r, 40) else { continue };
+        let Some(x) = random_bilateral(&w, &mut r, 40) else { continue };
         let entry = x.legs[0].entry;
         let p = (entry + r.range(-entry / 5, entry / 5)).max(1);
         let held = x.pot() + r.pick(&[0, 0, 0, 7 * KAS]);
-        let kind = [KIND_ACCOUNT_TAKE, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_LEAVE][(i % 3) as usize];
+        let kind = [KIND_POSITION_WITHDRAW, KIND_POSITION_LIQUIDATE, KIND_POSITION_CLOSE][(i % 3) as usize];
         let side = r.pick(&[SIDE_A, SIDE_B]);
         let made_one = match kind {
-            KIND_ACCOUNT_TAKE => {
+            KIND_POSITION_WITHDRAW => {
                 let max = x.take_max(side, &at(p));
                 let amount = if max > PAY_MIN { r.range(PAY_MIN, max) } else { max };
                 x.take(side, amount, &at(p), T0, held).ok().map(|(s, t)| (s, t))
             }
-            KIND_ACCOUNT_LIQ => x.liq(side, &at(p), T0, held).ok().map(|(s, t, _)| (s, t)),
+            KIND_POSITION_LIQUIDATE => x.liq(side, &at(p), T0, held).ok().map(|(s, t, _)| (s, t)),
             _ => x.leave(side, &at(p), T0, held).ok().map(|(s, t, _)| (s, t)),
         };
         let Some((st, tk)) = made_one else { continue };
         made += 1;
         let b = x.bound(kind, side, T0);
-        assert_eq!(b.wrong_point(kind, &tk, &st.claimer, &st.outs, held, &at(p)), None, "case {i}: the model's statement is the rule's");
-        assert!(change_refusal(&x, kind, T0, &tk.said(), &st.outs.bytes(), &st.claimer, held).is_none(), "case {i}");
+        assert_eq!(b.wrong_point(kind, &tk, &st.stater_key, &st.outs, held, &at(p)), None, "case {i}: the model's statement is the rule's");
+        assert!(change_refusal(&x, kind, T0, &tk.said(), &st.outs.bytes(), &st.stater_key, held).is_none(), "case {i}");
         // One number off by one: an entry's value, the amount, or the row's gain.
         let what = r.range(0, 2);
         let (st2, tk2) = match what {
@@ -1187,27 +1187,27 @@ fn two2_random() {
                 let mut v: Vec<Out> = st.outs.list().to_vec();
                 let k = r.range(0, v.len() as i64 - 1) as usize;
                 v[k].value += r.pick(&[-1, 1]);
-                (Stated { outs: Outs::of(&v).expect("outs"), ..st }, tk.clone())
+                (Statement { outs: Outs::of(&v).expect("outs"), ..st }, tk.clone())
             }
             1 => {
-                let tk2 = ATake { amount: tk.amount + r.pick(&[-1, 1]), ..tk.clone() };
-                (Stated { arg: tk2.arg(), ..st }, tk2)
+                let tk2 = PosWithdraw { amount: tk.amount + r.pick(&[-1, 1]), ..tk.clone() };
+                (Statement { arg: tk2.arg(), ..st }, tk2)
             }
             _ => {
                 // (The row's price: the end does not read it, its row does.)
                 let mut tk2 = tk.clone();
                 tk2.rows[0].a += r.pick(&[-1, 1]);
-                (Stated { arg: tk2.arg(), ..st }, tk2)
+                (Statement { arg: tk2.arg(), ..st }, tk2)
             }
         };
-        let Some(pt) = b.wrong_point(kind, &tk2, &st2.claimer, &st2.outs, held, &at(p)) else { panic!("case {i}: {what} off by one is right") };
+        let Some(pt) = b.wrong_point(kind, &tk2, &st2.stater_key, &st2.outs, held, &at(p)) else { panic!("case {i}: {what} off by one is right") };
         if pt == 0 {
             end_is(&w, &format!("case {i}"), &x, &st2, &tk2, false);
             ends += 1;
         } else {
             assert_eq!(pt, 1, "case {i}: the first wrong point");
             let q = pointed_raw(&w, &st2, 1, 600 + i);
-            let row = |v: Option<bool>| tb::two_answer_row(&w.lib, &q, &tk2, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 54)), v).expect("a row");
+            let row = |v: Option<bool>| tb::bilateral_answer_row(&w.lib, &q, &tk2, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 54)), v).expect("a row");
             assert!(!row(None).1);
             assert!(accepted(&row(None).0, &w.keys), "case {i}: the row answered wrong");
             assert!(!accepted(&row(Some(true)).0, &w.keys), "case {i}: the row answered right");
@@ -1225,23 +1225,23 @@ fn two2_random_state() {
     let mut r = Rng(0x2b2b_0003);
     let (mut taken, mut refused_n) = (0, 0);
     for i in 0..400u32 {
-        let Some(x0) = random_two(&w, &mut r, 30) else { continue };
-        let x = Two { a_time: r.pick(&[0, T0 - 1, T0, T0 + 1]), b_time: r.pick(&[0, T0, T0 + 1]), ..x0 };
+        let Some(x0) = random_bilateral(&w, &mut r, 30) else { continue };
+        let x = Bilateral { a_time: r.pick(&[0, T0 - 1, T0, T0 + 1]), b_time: r.pick(&[0, T0, T0 + 1]), ..x0 };
         let held = x.pot() + r.pick(&[0, 0, 3 * KAS]) - r.pick(&[0, 0, 0, 1]);
-        let acct = at_daa(&w, &x, held, 6_000, 700 + i);
-        // Half the cases a statement the rule takes, then one field of it changed or not; the others drawn wide.
+        let pos = at_daa(&w, &x, held, 6_000, 700 + i);
+        // Half the cases a statement the rule takes, then one field of it changed or not; the others withdrawn wide.
         let near = r.range(0, 1) == 0;
         let kind = if near { r.pick(&[2, 3, 4]) } else { r.pick(&[1, 2, 2, 3, 3, 4, 4, 5]) };
         let side = if near { r.pick(&[SIDE_A, SIDE_B]) } else { r.pick(&[SIDE_A, SIDE_B, SIDE_A, SIDE_B, 0]) };
         let stater = if kind == 3 { 3 - side } else { side };
-        let claimer = if near && r.range(0, 3) > 0 { x.key_of(stater).unwrap_or([0; 32]) } else { r.pick(&[x.a_key, x.b_key, xk(&w.c)]) };
-        // (Review T31-9: a statement of two is of a time of the members' grid: near, T0 + 100 where it was T0 + 1; wide, T0 - 100 where it was T0 - 1, and T0 + 1,
+        let stater_key = if near && r.range(0, 3) > 0 { x.key_of(stater).unwrap_or([0; 32]) } else { r.pick(&[x.a_key, x.b_key, xk(&w.c)]) };
+        // (Review T31-9: a bilateral statement is of a time of the members' grid: near, T0 + 100 where it was T0 + 1; wide, T0 - 100 where it was T0 - 1, and T0 + 1,
         // refused off the grid.)
         let t0 = if near { r.pick(&[T0 + 100, T0 + 100, T0 + 100, T0]) } else { r.pick(&[T0 - 100, T0, T0 + 1]) };
         let p = x.legs[0].entry;
-        // What is said: a take's or an end's, the amount near the least payment.
+        // What is said: a withdrawal's or an end's, the amount near the least payment.
         let amount = if near { r.pick(&[PAY_MIN, KAS, KAS, PAY_MIN - 1]) } else { r.pick(&[0, PAY_MIN - 1, PAY_MIN, KAS]) };
-        let mut said = ATake { side, amount, rows: x.trace(&at(p)), skip: (kind != 2) as i64, leave: None }.said();
+        let mut said = PosWithdraw { side, amount, rows: x.trace(&at(p)), skip: (kind != 2) as i64, leave: None }.said();
         if r.range(0, 9) == 0 {
             said[24] = 0x21;
         }
@@ -1256,20 +1256,20 @@ fn two2_random_state() {
             v.push((flag, val));
         }
         let mut outs: Vec<u8> = v.iter().flat_map(|(f, val)| [&[*f][..], &[0x33; 32], &sm8(*val)].concat()).collect();
-        // (Review T29-6: a take's outputs are held when stated. Half the near takes are given those its end holds it
+        // (Review T29-6: a withdrawal's outputs are held when stated. Half the near takes are given those its end holds it
         // to, so that takes are taken as well as refused.)
         if near && kind == 2 && r.range(0, 1) == 0 {
-            if let Some(o) = take_outs_of(&x, side, t0, &said, &claimer, held) {
+            if let Some(o) = take_outs_of(&x, side, t0, &said, &stater_key, held) {
                 outs = o;
             }
         }
         let Some(o) = Outs::read(&outs) else { continue };
-        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: x.bond_of(stater_of(kind, side.clamp(1, 2))), claimer, held };
-        let want = change_refusal(&x, kind, t0, &said, &outs, &claimer, held).is_none();
-        // (A step's time is its stater's: the account bound is the model's for kinds 2 to 4.)
-        let st = if (2..=4).contains(&kind) && (side == 1 || side == 2) { Stated { position: x.bound(kind, side, t0).hash(), ..st } } else { st };
-        let got = states(&w, &acct, &st, &said);
-        assert_eq!(got, want, "case {i}: kind {kind} side {side} t0 {t0} amount {amount} outs {v:?} held {held}: the engine {got}, the model {want} ({:?})", change_refusal(&x, kind, t0, &said, &outs, &claimer, held));
+        let st = Statement { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: x.bond_of(stater_of(kind, side.clamp(1, 2))), stater_key, held };
+        let want = change_refusal(&x, kind, t0, &said, &outs, &stater_key, held).is_none();
+        // (A step's time is its stater's: the position bound is the model's for kinds 2 to 4.)
+        let st = if (2..=4).contains(&kind) && (side == 1 || side == 2) { Statement { position: x.bound(kind, side, t0).hash(), ..st } } else { st };
+        let got = states(&w, &pos, &st, &said);
+        assert_eq!(got, want, "case {i}: kind {kind} side {side} t0 {t0} amount {amount} outs {v:?} held {held}: the engine {got}, the model {want} ({:?})", change_refusal(&x, kind, t0, &said, &outs, &stater_key, held));
         if got {
             taken += 1;
         } else {
@@ -1288,20 +1288,20 @@ fn two2_random_ends() {
     let mut r = Rng(0x2b2b_0004);
     let (mut right, mut wrong) = (0, 0);
     for i in 0..300u32 {
-        let Some(x) = random_two(&w, &mut r, 20) else { continue };
+        let Some(x) = random_bilateral(&w, &mut r, 20) else { continue };
         let held = x.pot() + r.pick(&[0, 0, 0, 2 * KAS, -1]);
         let side = r.pick(&[SIDE_A, SIDE_B]);
         let entry = x.legs[0].entry;
-        let kind = [KIND_ACCOUNT_TAKE, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_LEAVE][(i % 3) as usize];
+        let kind = [KIND_POSITION_WITHDRAW, KIND_POSITION_LIQUIDATE, KIND_POSITION_CLOSE][(i % 3) as usize];
         let p = (entry + r.range(-entry / 4, entry / 4)).max(1);
-        let (st, tk) = if kind == KIND_ACCOUNT_TAKE {
+        let (st, tk) = if kind == KIND_POSITION_WITHDRAW {
             let max = x.take_max(side, &at(p));
             raw_take(&x, side, (max + r.pick(&[-1, 0, 0, 1])).max(0), p, T0, held)
         } else {
-            let claimer = x.key_of(stater_of(kind, side)).unwrap();
+            let stater_key = x.key_of(stater_of(kind, side)).unwrap();
             let b = x.bound(kind, side, T0);
             let rows = x.trace_without(&at(p), 1);
-            match b.ended(kind, side, 1, &rows, &claimer) {
+            match b.ended(kind, side, 1, &rows, &stater_key) {
                 Some(e) => {
                     let mut pays = vec![];
                     if e.pay_a > 0 {
@@ -1311,18 +1311,18 @@ fn two2_random_ends() {
                         pays.push((x.b_key, e.pay_b));
                     }
                     if e.fee >= PAY_MIN {
-                        pays.push((claimer, e.fee));
+                        pays.push((stater_key, e.fee));
                     }
                     if pays.is_empty() {
                         continue;
                     }
-                    raw_end(&x, kind, side, p, e.fee, &pays, T0, held, claimer)
+                    raw_end(&x, kind, side, p, e.fee, &pays, T0, held, stater_key)
                 }
-                None => raw_end(&x, kind, side, p, 0, &[(x.a_key, x.a_margin.max(PAY_MIN)), (x.b_key, x.b_margin.max(PAY_MIN))], T0, held, claimer),
+                None => raw_end(&x, kind, side, p, 0, &[(x.a_key, x.a_margin.max(PAY_MIN)), (x.b_key, x.b_margin.max(PAY_MIN))], T0, held, stater_key),
             }
         };
         let b = x.bound(kind, side, T0);
-        let want = b.end_right(kind, &tk, &st.claimer, &st.outs, held);
+        let want = b.end_right(kind, &tk, &st.stater_key, &st.outs, held);
         end_is(&w, &format!("case {i} kind {kind}"), &x, &st, &tk, want);
         if want {
             right += 1;
@@ -1338,8 +1338,8 @@ fn two2_random_ends() {
 #[test]
 fn two2_random_price() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let c = P10 * 11 / 10;
     let cited = w.cited(c);
     let g = x.t.g_bps;
@@ -1347,11 +1347,11 @@ fn two2_random_price() {
     let hi = (c * (10_000 + g) + 9_999) / 10_000;
     let (mut right, mut wrong) = (0, 0);
     for (i, p) in [lo - 1, lo, lo + 1, c, hi - 1, hi, hi + 1, 1, c / 2, 2 * c].into_iter().enumerate() {
-        let (st, tk) = raw_take(x, SIDE_A, PAY_MIN, p, T0, acct.value as i64);
+        let (st, tk) = raw_take(x, SIDE_A, PAY_MIN, p, T0, pos.value as i64);
         let q = pointed_raw(&w, &st, 2, 800 + i as u32);
-        let b2 = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
+        let b2 = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
         let want = price_right(&x.legs[0], &tk.rows[0], c, g);
-        let run = |v: Option<bool>| tb::two_answer_price(&w.lib, &q, &b2, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 55)), v).expect("a price");
+        let run = |v: Option<bool>| tb::bilateral_answer_price(&w.lib, &q, &b2, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 55)), v).expect("a price");
         assert_eq!(run(None).1, want);
         assert!(accepted(&run(Some(want)).0, &w.keys), "price {p}: the model's verdict {want} refused");
         assert!(!accepted(&run(Some(!want)).0, &w.keys), "price {p}: the other verdict taken");
@@ -1364,19 +1364,19 @@ fn two2_random_price() {
     assert_eq!((right, wrong), (5, 5));
 }
 
-/// `KpfTPass2` against `Two::passed` over random hand-overs: the side, the newcomer, what is held, when the coin
-/// landed against the side's own time (review T29-2), the other side's time and the time at will anywhere.
+/// `KpfTPass2` against `Bilateral::passed` over random hand-overs: the side, the newcomer, what is held, when the coin
+/// landed against the side's own time (review T29-2), the other side's time and the position cooldown anywhere.
 #[test]
 fn two2_random_pass() {
     let w = world();
     let mut r = Rng(0x2b2b_0005);
     let (mut taken, mut refused_n) = (0, 0);
     for i in 0..200u32 {
-        let Some(x0) = random_two(&w, &mut r, 20) else { continue };
+        let Some(x0) = random_bilateral(&w, &mut r, 20) else { continue };
         let side = r.pick(&[SIDE_A, SIDE_B]);
         let t = r.pick(&[0, 6_500, 7_000]);
         let (other, will) = (r.pick(&[0, 9_000]), r.pick(&[0, 6_500, 9_000]));
-        let x = Two { at_will: will, a_time: if side == SIDE_A { t } else { other }, b_time: if side == SIDE_A { other } else { t }, ..x0 };
+        let x = Bilateral { at_will: will, a_time: if side == SIDE_A { t } else { other }, b_time: if side == SIDE_A { other } else { t }, ..x0 };
         let held = x.pot() + r.pick(&[0, 0, KAS, -1]);
         let landed = r.pick(&[6_000u64, 6_900, 7_000]);
         let to = r.pick(&[xk(&w.n), xk(&w.n), x.a_key, x.b_key]);
@@ -1384,9 +1384,9 @@ fn two2_random_pass() {
         let f_landed = if landed as i64 >= t { landed as i64 } else { coin_at as i64 };
         let want = x.passed(side, to, landed as i64, f_landed, held).ok();
         // (Built for the newcomer, whatever the rule: then the key, the coin and the output given as the case says.)
-        let ok_x = Two { at_will: 0, a_time: 0, b_time: 0, ..x.clone() };
+        let ok_x = Bilateral { at_will: 0, a_time: 0, b_time: 0, ..x.clone() };
         let base = at_daa(&w, &ok_x, ok_x.pot(), landed, 900 + i);
-        let (b, _) = tb::two_pass(&w.lib, &base, &w.script("KpfTPass2"), side, xk(&w.n), 0, w.payer(&w.n, &vec![fund_at(xk(&w.n), 95, coin_at)])).expect("built");
+        let (b, _) = tb::bilateral_hand_over(&w.lib, &base, &w.script("KpfTPass2"), side, xk(&w.n), 0, w.payer(&w.n, &vec![fund_at(xk(&w.n), 95, coin_at)])).expect("built");
         let mut c = b.clone();
         c.entries[0] = UtxoEntry::new(held as u64, hash_spk(&w.lib, &x.hash()), landed, false, Some(w.oid));
         if let OPlan::Contract { redeem, .. } = &mut c.plans[0] {
@@ -1423,72 +1423,72 @@ fn two2_random_pass() {
 // ----------------------------------------------------------------------------------------------- review U2, U5
 
 /// Each of review U2's three holds, refused or bounded: a side's own wrong statement answered wrong, its own price
-/// point nobody answers, its statement ended as late: the account comes back with its time written, and it states
+/// point nobody answers, its statement ended as late: the position comes back with its time written, and it states
 /// again only from that time; a step by a fresh key at a false price is refused.
 #[test]
 fn two2_holds() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
-    let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
     let back = |sg: &OSigned, what: &str| {
-        assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &bound.hash()), "{what}: the account as bound, A's time written");
+        assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &bound.hash()), "{what}: the position as bound, A's time written");
         let again = at_daa(&w, &bound, sg.tx.outputs[0].value as i64, 7_000, 350);
-        // (Review T31-9: a statement of two is of a time of the members' grid: the last time of the grid before A's, where it was a DAA before it.)
+        // (Review T31-9: a bilateral statement is of a time of the members' grid: the last time of the grid before A's, where it was a DAA before it.)
         // (Since several legs A's time is T0 + 401, odd: the grid's T0 + 400 is before it, T0 + 500 the first at or after.)
         let (r1, rt1) = raw_take(&bound, SIDE_A, KAS, p, T0 + 400, again.value as i64);
         assert!(!states(&w, &again, &r1, &rt1.said()), "{what}: A states again before its time");
         let (r2, rt2) = bound.take(SIDE_A, KAS, &at(p), T0 + 500, again.value as i64).expect("at its time");
         assert!(states(&w, &again, &r2, &rt2.said()), "{what}: A at its time");
     };
-    // A's wrong take, answered wrong (A's second key disputed it: whoever it is, the time stays).
-    let (st, tk) = raw_take(x, SIDE_A, 30 * KAS, p, T0, acct.value as i64);
-    let s = w.stated(&acct, &st, &tk.said());
+    // A's wrong withdrawal, answered wrong (A's second key disputed it: whoever it is, the time stays).
+    let (st, tk) = raw_take(x, SIDE_A, 30 * KAS, p, T0, pos.value as i64);
+    let s = w.stated(&pos, &st, &tk.said());
     let q = w.pointed(&s, 0);
-    let (b, right) = tb::two_answer_end(&w.lib, &q, &bound, &tk, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 56)), None).expect("an answer");
+    let (b, right) = tb::bilateral_answer_end(&w.lib, &q, &bound, &tk, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 56)), None).expect("an answer");
     assert!(!right);
     back(&ok("answered wrong", &b, &w.keys), "answered wrong");
     // A's price point nobody answers: lapsed, both bonds back.
-    let (st, tk) = x.take(SIDE_A, KAS, &at(p), T0, acct.value as i64).expect("a take");
-    let s = w.stated(&acct, &st, &tk.said());
+    let (st, tk) = x.take(SIDE_A, KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let s = w.stated(&pos, &st, &tk.said());
     let q = w.pointed(&s, 2);
-    back(&ok("lapsed", &tb::two_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 57))).expect("lapse"), &w.keys), "lapsed");
+    back(&ok("lapsed", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 57))).expect("lapse"), &w.keys), "lapsed");
     // Late.
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
-    back(&ok("late", &tb::two_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 58))).expect("late"), &w.keys), "late");
+    back(&ok("late", &tb::bilateral_void(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 58))).expect("late"), &w.keys), "late");
     // A step stated by a fresh key at a false price: refused (only B steps A).
-    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, acct.value as i64).expect("a step");
-    assert!(!states(&w, &acct, &Stated { claimer: xk(&w.c), ..sst }, &stk.said()), "a step by a third key");
-    let false_step = raw_end(x, KIND_ACCOUNT_LIQ, SIDE_A, P10 * 99 / 100, 0, &[(x.b_key, 40 * KAS)], T0, acct.value as i64, xk(&w.c));
-    assert!(!states(&w, &acct, &false_step.0, &false_step.1.said()), "a step by a fresh key at a false price");
+    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).expect("a step");
+    assert!(!states(&w, &pos, &Statement { stater_key: xk(&w.c), ..sst }, &stk.said()), "a step by a third key");
+    let false_step = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 99 / 100, 0, &[(x.b_key, 40 * KAS)], T0, pos.value as i64, xk(&w.c));
+    assert!(!states(&w, &pos, &false_step.0, &false_step.1.said()), "a step by a fresh key at a false price");
 }
 
-/// Review U5: each byte of 121 to 183 of the account a take writes, changed in its outputs, is answered wrong at its
-/// end; and a take of nothing (built by hand: `KpfTChange2` states none) is answered wrong where one of the least
+/// Review U5: each byte of 121 to 183 of the position a withdrawal writes, changed in its outputs, is answered wrong at its
+/// end; and a withdrawal of nothing (built by hand: `KpfTChange2` states none) is answered wrong where one of the least
 /// payment is right.
 #[test]
 fn two2_outs_bytes() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, acct.value as i64).expect("a take");
-    let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
     let mv = after.moving();
     for i in 120..183usize {
         let mut m = mv.clone();
         m[i] ^= 0x01;
         let h = blake2b(&[&[0x20u8][..], &after.fixed_hash(), &m].concat());
-        let outs = Outs::of(&[Out { key: false, to: h, value: acct.value as i64 - 10 * KAS }, Out { key: true, to: x.a_key, value: 10 * KAS }]).unwrap();
-        let s2 = Stated { outs, ..st };
+        let outs = Outs::of(&[Out { key: false, to: h, value: pos.value as i64 - 10 * KAS }, Out { key: true, to: x.a_key, value: 10 * KAS }]).unwrap();
+        let s2 = Statement { outs, ..st };
         assert!(!end_runs(&w, x, &s2, &tk, true, 1_000 + i as u32), "byte {i} changed: answered right");
         assert!(end_runs(&w, x, &s2, &tk, false, 1_100 + i as u32), "byte {i} changed: not answered wrong");
     }
     for (amount, right) in [(0, false), (PAY_MIN - 1, false), (PAY_MIN, true)] {
-        let (s2, t2) = raw_take(x, SIDE_A, amount, p, T0, acct.value as i64);
-        let s2 = if amount == 0 { Stated { outs: Outs::of(&[Out { key: false, to: x.bound(2, SIDE_A, T0).took(SIDE_A, 0, &t2.rows).unwrap().hash(), value: acct.value as i64 }]).unwrap(), ..s2 } } else { s2 };
-        end_is(&w, &format!("a take of {amount}"), x, &s2, &t2, right);
+        let (s2, t2) = raw_take(x, SIDE_A, amount, p, T0, pos.value as i64);
+        let s2 = if amount == 0 { Statement { outs: Outs::of(&[Out { key: false, to: x.bound(2, SIDE_A, T0).took(SIDE_A, 0, &t2.rows).unwrap().hash(), value: pos.value as i64 }]).unwrap(), ..s2 } } else { s2 };
+        end_is(&w, &format!("a withdrawal of {amount}"), x, &s2, &t2, right);
     }
 }
 
@@ -1497,22 +1497,22 @@ fn two2_outs_bytes() {
 #[test]
 fn two2_silence() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
-    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, acct.value as i64).expect("a right take");
-    let s = w.stated(&acct, &st, &tk.said());
+    let (st, tk) = x.take(SIDE_A, 10 * KAS, &at(p), T0, pos.value as i64).expect("a right take");
+    let s = w.stated(&pos, &st, &tk.said());
     let q = w.pointed(&s, 2);
-    let sg = ok("lapsed", &tb::two_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 59))).expect("lapse"), &w.keys);
+    let sg = ok("lapsed", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 59))).expect("lapse"), &w.keys);
     let m = sg.tx.outputs.len() - 1;
-    assert_eq!((sg.tx.outputs[m - 1].value as i64, sg.tx.outputs[m].value as i64), (st.bond, st.bond), "the right claimer has its bond back and nothing more");
-    let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
-    let again = at_daa(&w, &bound, acct.value as i64, 7_000, 360);
-    let (r, rt) = bound.take(SIDE_A, 10 * KAS, &at(p), T0 + 500, acct.value as i64).expect("again, at its time");
+    assert_eq!((sg.tx.outputs[m - 1].value as i64, sg.tx.outputs[m].value as i64), (st.bond, st.bond), "the right stater has its bond back and nothing more");
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    let again = at_daa(&w, &bound, pos.value as i64, 7_000, 360);
+    let (r, rt) = bound.take(SIDE_A, 10 * KAS, &at(p), T0 + 500, pos.value as i64).expect("again, at its time");
     assert!(states(&w, &again, &r, &rt.said()), "A states again from its time");
 }
 
-/// Placed, matched, added, a take applied, a hand-over, a close alone applied: coins in are coins out less the fees
+/// Placed, matched, added, a withdrawal applied, a hand-over, a close alone applied: coins in are coins out less the fees
 /// and 0.002 KAS a use of a copy; under the registry's id only its anchors stay.
 #[test]
 fn two2_story() {
@@ -1527,18 +1527,18 @@ fn two2_story() {
     };
     let out = |sg: &OSigned, i: usize, daa: u64| -> OLive<()> { nth(sg, i, (), daa) };
     let rc = coin(&w.f, 100);
-    let (rg, _) = tb::two_registry_genesis(&w.lib, 2, KAS as u64, w.payer(&w.f, &rc)).expect("a registry");
+    let (rg, _) = tb::bilateral_registry_genesis(&w.lib, 2, KAS as u64, w.payer(&w.f, &rc)).expect("a registry");
     let rgs = ok("the registry", &rg, &w.keys);
     book(&rgs, 0, &rc);
-    let anchors = tb::two_registry_anchors(&rgs.tx, &w.lib, 6_100);
+    let anchors = tb::bilateral_registry_anchors(&rgs.tx, &w.lib, 6_100);
     let anchored: u64 = anchors.iter().map(|a| a.value).sum();
-    let lo = TwoOrder { tpl: t.hash(), owner: xk(&w.a), way: LONG, left: 10 * SC, limit: P10, margin: 20 * KAS, tip: KAS / 10, ask: 0, keep: 0, least: 0, end: 0 };
-    let so = TwoOrder { owner: xk(&w.b), way: SHORT, ..lo };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), way: LONG, left: 10 * SC, limit: P10, margin: 20 * KAS, tip: KAS / 10, ask: 0, keep: 0, least: 0, end: 0 };
+    let so = BilateralOrder { owner: xk(&w.b), way: SHORT, ..lo };
     let mut placed = vec![];
     let mut place = w.script("KpfTPlace2");
     for (i, (o, who)) in [(lo, &w.a), (so, &w.b)].into_iter().enumerate() {
         let c = coin(who, 101 + i as u32);
-        let sg = ok("placed", &tb::two_place(&w.lib, &anchors[i], &place, &o, w.payer(who, &c)).expect("placed"), &w.keys);
+        let sg = ok("placed", &tb::bilateral_place(&w.lib, &anchors[i], &place, &o, w.payer(who, &c)).expect("placed"), &w.keys);
         book(&sg, 1, &c);
         let l = out(&sg, 0, 6_200);
         placed.push(OLive { s: o, value: l.value, id: l.id, op: l.op, daa: l.daa });
@@ -1546,46 +1546,46 @@ fn two2_story() {
         place = OLive { s: place.s, value: s.value, id: s.id, op: s.op, daa: s.daa };
     }
     let c = coin(&w.f, 103);
-    let (mb, m) = tb::two_match(&w.lib, &t, &placed[0], &placed[1], &w.script("KpfTMatch2"), 10 * SC, P10, w.payer(&w.f, &c)).expect("matched");
+    let (mb, m) = tb::bilateral_match(&w.lib, &t, &placed[0], &placed[1], &w.script("KpfTMatch2"), 10 * SC, P10, w.payer(&w.f, &c)).expect("matched");
     let sg = ok("matched", &mb, &w.keys);
     book(&sg, 1, &c);
-    let i = sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &m.account.hash())).expect("the account");
-    let mut acct = { let o = out(&sg, i, 6_300); OLive { s: m.account.clone(), value: o.value, id: o.id, op: o.op, daa: o.daa } };
+    let i = sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &m.position.hash())).expect("the position");
+    let mut pos = { let o = out(&sg, i, 6_300); OLive { s: m.position.clone(), value: o.value, id: o.id, op: o.op, daa: o.daa } };
     // C adds 1 KAS to B.
     let c = coin(&w.c, 104);
-    let (ab, added) = tb::two_add(&w.lib, &acct, &w.script("KpfTAdd2"), SIDE_B, KAS, w.payer(&w.c, &c)).expect("added");
+    let (ab, added) = tb::bilateral_deposit(&w.lib, &pos, &w.script("KpfTAdd2"), SIDE_B, KAS, w.payer(&w.c, &c)).expect("added");
     let sg = ok("added", &ab, &w.keys);
     book(&sg, 1, &c);
-    acct = { let o = out(&sg, 0, 6_400); OLive { s: added, value: o.value, id: o.id, op: o.op, daa: o.daa } };
+    pos = { let o = out(&sg, 0, 6_400); OLive { s: added, value: o.value, id: o.id, op: o.op, daa: o.daa } };
     // A takes 10 KAS at 11; applied.
     let p = P10 * 11 / 10;
     let c = coin(&w.a, 105);
-    let (tb_, st, tk) = tb::two_take(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, 10 * KAS, &at(p), T0, w.payer(&w.a, &c)).expect("a take");
-    let sg = ok("a take", &tb_, &w.keys);
+    let (tb_, st, tk) = tb::bilateral_withdraw(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, 10 * KAS, &at(p), T0, w.payer(&w.a, &c)).expect("a withdrawal");
+    let sg = ok("a withdrawal", &tb_, &w.keys);
     book(&sg, 1, &c);
     let s = { let o = out(&sg, 0, LANDED); OLive { s: st, value: o.value, id: o.id, op: o.op, daa: o.daa } };
     let c = coin(&w.f, 106);
-    let sg = ok("applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &c)).expect("applied"), &w.keys);
+    let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &c)).expect("applied"), &w.keys);
     book(&sg, 1, &c);
-    let after = acct.s.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
-    acct = { let o = out(&sg, 0, 6_700); OLive { s: after, value: o.value, id: o.id, op: o.op, daa: o.daa } };
+    let after = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
+    pos = { let o = out(&sg, 0, 6_700); OLive { s: after, value: o.value, id: o.id, op: o.op, daa: o.daa } };
     // B hands its side to N, for 2 KAS.
     let c = coin(&w.n, 107);
-    let (pb, next) = tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_B, xk(&w.n), 2 * KAS, w.payer(&w.n, &c)).expect("handed over");
+    let (pb, next) = tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_B, xk(&w.n), 2 * KAS, w.payer(&w.n, &c)).expect("handed over");
     let sg = ok("handed over", &pb, &w.keys);
     book(&sg, 1, &c);
-    acct = { let o = out(&sg, 0, 6_800); OLive { s: next, value: o.value, id: o.id, op: o.op, daa: o.daa } };
+    pos = { let o = out(&sg, 0, 6_800); OLive { s: next, value: o.value, id: o.id, op: o.op, daa: o.daa } };
     // N closes alone at 11: applied.
     let c = coin(&w.n, 108);
-    let (lb, st, _, e) = tb::two_leave(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_B, &at(p), 6_800, w.payer(&w.n, &c)).expect("N closes");
+    let (lb, st, _, e) = tb::bilateral_close(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_B, &at(p), 6_800, w.payer(&w.n, &c)).expect("N closes");
     assert_eq!((e.pay_a, e.pay_b), (20 * KAS, 11 * KAS));
     let sg = ok("N closes", &lb, &w.keys);
     book(&sg, 1, &c);
     let s = { let o = out(&sg, 0, 6_810); OLive { s: st, value: o.value, id: o.id, op: o.op, daa: o.daa } };
     let c = coin(&w.f, 109);
-    let sg = ok("the close applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &c)).expect("applied"), &w.keys);
+    let sg = ok("the close applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &c)).expect("applied"), &w.keys);
     book(&sg, 1, &c);
-    assert!(sg.tx.outputs.iter().all(|o| o.covenant.map(|c| c.covenant_id) != acct.id), "nothing of the users stays under the registry's id");
+    assert!(sg.tx.outputs.iter().all(|o| o.covenant.map(|c| c.covenant_id) != pos.id), "nothing of the users stays under the registry's id");
     assert_eq!(coins_in, coins_out + fees + uses * 200_000 + anchored, "coins in are coins out less the fees and 0.002 KAS a copy");
 }
 
@@ -1595,28 +1595,28 @@ fn two2_story() {
 fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4.)
-    assert_eq!(two_lib_names().len(), 87);
-    assert_eq!(two_lib_check(&w.genesis).expect("the library of 87"), w.lib);
-    let five = &TWO[5..10];
+    assert_eq!(bilateral_lib_names().len(), 87);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 87"), w.lib);
+    let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     // (Several legs: KpfTChange2 1,919, KpfTStepEnd2 2,189, KpfTStepLiq2 3,298, KpfTPass2 701: docs/DESIGN-STEP2-LEGS.md.)
     assert_eq!(sizes, [1_919, 2_189, 3_298, 1_599, 701], "the compiled sizes (review T29: KpfTChange2 and KpfTPass2; review T31: KpfTChange2 holds the members' grid, 1,960 from 1,952)");
     let args = [("KpfTChange2", "state", 12), ("KpfTStepEnd2", "answer", 19), ("KpfTStepLiq2", "answer", 20), ("KpfTStepPrice2", "answer", 22), ("KpfTPass2", "pass", 10)];
     for (n, entry, count) in args {
-        let base = kpf_protocol::two_artifacts::base(n).expect("pinned");
+        let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = base.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
         assert_eq!(c.entries["release"].params.len(), 2, "{n}.release");
         assert_eq!(c.entries.len(), 2, "{n}: two entries");
-        assert_eq!(kpf_protocol::two_artifacts::manifest().contracts[n].script_len, code_of(n).unwrap().len());
+        assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).unwrap().len());
         assert_eq!(&code_of(n).unwrap()[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfTCopy asks");
     }
     let mut copy = w.script("KpfTCopy");
     for (i, n) in five.iter().enumerate() {
-        let b = two_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w.f, 120 + i as u32))).expect("copies");
+        let b = bilateral_lib_copy(&w.lib, &copy, &w.script(n), 2, w.payer(&w.f, &coin(&w.f, 120 + i as u32))).expect("copies");
         let sg = ok(&format!("copies of {n}"), &b, &w.keys);
-        let made = two_lib_scripts(&sg.tx, 6_200);
+        let made = bilateral_lib_scripts(&sg.tx, 6_200);
         assert_eq!(made.iter().filter(|s| s.s == *n).count(), 3, "{n}: the copy and two more");
         copy = made.into_iter().find(|s| s.s == "KpfTCopy").expect("the copy of KpfTCopy");
     }
@@ -1627,8 +1627,8 @@ fn two2_library() {
 #[test]
 fn two2_sizes() {
     let w = world();
-    let acct = w.base();
-    let x = &acct.s;
+    let pos = w.base();
+    let x = &pos.s;
     let p = P10 * 11 / 10;
     let mut rows: Vec<(String, u64, u64, usize)> = vec![];
     let mut note = |what: &str, b: &OBuilt, i: usize| {
@@ -1639,83 +1639,83 @@ fn two2_sizes() {
         rows.push((what.to_string(), sg.mass.size, sg.mass.storage, deepest));
         sg
     };
-    let (b, st, tk) = tb::two_take(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, 10 * KAS, &at(p), T0, w.payer(&w.a, &coin(&w.a, 130))).unwrap();
-    note("a take stated (KpfTChange2)", &b, 1);
-    let s = w.stated(&acct, &st, &tk.said());
-    note("a take applied (KpfTChangeSettle)", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 131))).unwrap(), 1);
+    let (b, st, tk) = tb::bilateral_withdraw(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, 10 * KAS, &at(p), T0, w.payer(&w.a, &coin(&w.a, 130))).unwrap();
+    note("a withdrawal stated (KpfTChange2)", &b, 1);
+    let s = w.stated(&pos, &st, &tk.said());
+    note("a withdrawal applied (KpfTChangeSettle)", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 131))).unwrap(), 1);
     let q = w.pointed(&s, 0);
-    let on = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
-    note("a take's end answered (KpfTStepEnd2)", &tb::two_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 132)), None).unwrap().0, 1);
+    let on = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    note("a withdrawal's end answered (KpfTStepEnd2)", &tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepEnd2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 132)), None).unwrap().0, 1);
     let q1 = w.pointed(&s, 1);
-    note("a row answered (KpfTStepRow)", &tb::two_answer_row(&w.lib, &q1, &tk, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 133)), None).unwrap().0, 1);
+    note("a row answered (KpfTStepRow)", &tb::bilateral_answer_row(&w.lib, &q1, &tk, 1, &[0; 32], &x.legs[0], &w.script("KpfTStepRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 133)), None).unwrap().0, 1);
     let q2 = w.pointed(&s, 2);
     let cited = w.cited(p);
-    note("a price answered (KpfTStepPrice2 and KpfTCite)", &tb::two_answer_price(&w.lib, &q2, &on, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 134)), None).unwrap().0, 1);
-    let (b, st, tk, _) = tb::two_liq(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, &at(P10 * 82 / 100), T0, w.payer(&w.b, &coin(&w.b, 135))).unwrap();
+    note("a price answered (KpfTStepPrice2 and KpfTCite)", &tb::bilateral_answer_price(&w.lib, &q2, &on, &tk, &w.script("KpfTStepPrice2"), (&w.script("KpfTCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 134)), None).unwrap().0, 1);
+    let (b, st, tk, _) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, &at(P10 * 82 / 100), T0, w.payer(&w.b, &coin(&w.b, 135))).unwrap();
     note("a step stated (KpfTChange2)", &b, 1);
-    let s = w.stated(&acct, &st, &tk.said());
-    note("a step applied, three payments and a bond", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 136))).unwrap(), 1);
+    let s = w.stated(&pos, &st, &tk.said());
+    note("a step applied, three payments and a bond", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 136))).unwrap(), 1);
     let q = w.pointed(&s, 0);
-    let on = x.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0);
-    note("a step's end answered (KpfTStepLiq2)", &tb::two_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 137)), None).unwrap().0, 1);
-    let (b, st, tk, _) = tb::two_leave(&w.lib, &acct, &w.script("KpfTChange2"), SIDE_A, &at(P10 * 105 / 100), T0, w.payer(&w.a, &coin(&w.a, 138))).unwrap();
+    let on = x.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0);
+    note("a step's end answered (KpfTStepLiq2)", &tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 137)), None).unwrap().0, 1);
+    let (b, st, tk, _) = tb::bilateral_close(&w.lib, &pos, &w.script("KpfTChange2"), SIDE_A, &at(P10 * 105 / 100), T0, w.payer(&w.a, &coin(&w.a, 138))).unwrap();
     note("a close alone stated (KpfTChange2)", &b, 1);
-    let s = w.stated(&acct, &st, &tk.said());
-    note("a close alone applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 139))).unwrap(), 1);
+    let s = w.stated(&pos, &st, &tk.said());
+    note("a close alone applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 139))).unwrap(), 1);
     let q = w.pointed(&s, 0);
-    let on = x.bound(KIND_ACCOUNT_LEAVE, SIDE_A, T0);
-    note("a close's end answered (KpfTStepLiq2)", &tb::two_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 140)), None).unwrap().0, 1);
-    note("a point disputed (KpfTPoint)", &tb::two_point(&w.lib, &s, &w.script("KpfTPoint"), xk(&w.w), 0, w.payer(&w.w, &coin(&w.w, 141))).unwrap().0, 1);
-    note("a point lapsed (KpfTPoint)", &tb::two_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 142))).unwrap(), 1);
+    let on = x.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    note("a close's end answered (KpfTStepLiq2)", &tb::bilateral_answer_end(&w.lib, &q, &on, &tk, &w.script("KpfTStepLiq2"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 140)), None).unwrap().0, 1);
+    note("a point disputed (KpfTPoint)", &tb::bilateral_point(&w.lib, &s, &w.script("KpfTPoint"), xk(&w.w), 0, w.payer(&w.w, &coin(&w.w, 141))).unwrap().0, 1);
+    note("a point lapsed (KpfTPoint)", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.f, &coin(&w.f, 142))).unwrap(), 1);
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
-    note("a statement ended as late (KpfTChangeLate)", &tb::two_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 143))).unwrap(), 1);
-    note("a hand-over (KpfTPass2)", &tb::two_pass(&w.lib, &acct, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &coin(&w.n, 144))).unwrap().0, 1);
+    note("a statement ended as late (KpfTChangeLate)", &tb::bilateral_void(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 143))).unwrap(), 1);
+    note("a hand-over (KpfTPass2)", &tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &coin(&w.n, 144))).unwrap().0, 1);
     for (what, size, storage, deepest) in &rows {
         println!("{what}: {size} bytes, storage mass {storage}, stack {deepest} of 244");
     }
-    // An end at the least (review U4): three payments of 0.1 KAS and a bond of 0.2 KAS, of an account of 0.5 KAS.
-    let small = w.live(Two { a_margin: 30_000_000, b_margin: 20_000_000, ..w.two(1, P10 / 100, KAS / 2, KAS / 2) }, 0, 370);
+    // An end at the least (review U4): three payments of 0.1 KAS and a bond of 0.2 KAS, of a position of 0.5 KAS.
+    let small = w.live(Bilateral { a_margin: 30_000_000, b_margin: 20_000_000, ..w.two(1, P10 / 100, KAS / 2, KAS / 2) }, 0, 370);
     let outs = Outs::of(&[Out { key: true, to: small.s.a_key, value: PAY_MIN }, Out { key: true, to: small.s.b_key, value: PAY_MIN }, Out { key: true, to: small.s.b_key, value: PAY_MIN }]).unwrap();
-    let st = Stated { position: small.s.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0).hash(), window: 50, late: 100, kind: KIND_ACCOUNT_LIQ, t0: T0, arg: [9; 32], outs, bond: NOTE_MIN, claimer: small.s.b_key, held: small.value as i64 };
+    let st = Statement { position: small.s.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0).hash(), window: 50, late: 100, kind: KIND_POSITION_LIQUIDATE, t0: T0, arg: [9; 32], outs, bond: NOTE_MIN, stater_key: small.s.b_key, held: small.value as i64 };
     let s = OLive { s: st, value: (small.value as i64 + st.bond) as u64, id: Some(w.oid), op: op(371), daa: LANDED };
-    let sg = ok("an end at the least applied", &tb::two_settle(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 145))).unwrap(), &w.keys);
+    let sg = ok("an end at the least applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 145))).unwrap(), &w.keys);
     println!("an end at the least applied (three payments of 0.1 KAS and a bond of {} KAS): {} bytes, storage mass {} of a block's 500,000", st.bond as f64 / KAS as f64, sg.mass.size, sg.mass.storage);
 }
 
 /// A hazard the paper names as not confirmed (review U2: "additions racing a partly signed hand-over, for fees"),
 /// confirmed at the engine and corrected (review T29-2): a hand-over of A's side and an addition by B to B's own
 /// margin are both taken against the same output; whichever lands first spends it, and the hand-over is signed
-/// again by both. An addition to an account that landed a lateness ago keeps the time at will; a second one, to the
-/// account the first wrote, moves it a lateness on. The hand-over waits for A's own time, which no addition moves: it
-/// lands at once over the account B's second addition wrote, while B's third addition waits for the time at will.
+/// again by both. An addition to a position that landed a max delay ago keeps the position cooldown; a second one, to the
+/// position the first wrote, moves it a max delay on. The hand-over waits for A's own time, which no addition moves: it
+/// lands at once over the position B's second addition wrote, while B's third addition waits for the position cooldown.
 /// What B adds stays B's margin, and moves no bond.
 #[test]
 fn two2_pass_raced() {
     let w = world();
-    let x = Two { at_will: 7_000, ..w.base().s };
-    let acct = at_daa(&w, &x, x.pot(), 6_000, 380);
-    let pass_at = |a: &OLive<Two>, n: u32, daa: u64| tb::two_pass(&w.lib, a, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &vec![fund_at(xk(&w.n), n, daa)]));
-    let add_at = |a: &OLive<Two>, n: u32, daa: u64| tb::two_add(&w.lib, a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), n, daa)]));
-    let (pass, _) = pass_at(&acct, 150, 7_000).expect("a hand-over");
+    let x = Bilateral { at_will: 7_000, ..w.base().s };
+    let pos = at_daa(&w, &x, x.pot(), 6_000, 380);
+    let pass_at = |a: &OLive<Bilateral>, n: u32, daa: u64| tb::bilateral_hand_over(&w.lib, a, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &vec![fund_at(xk(&w.n), n, daa)]));
+    let add_at = |a: &OLive<Bilateral>, n: u32, daa: u64| tb::bilateral_deposit(&w.lib, a, &w.script("KpfTAdd2"), SIDE_B, NOTE_MIN, w.payer(&w.b, &vec![fund_at(xk(&w.b), n, daa)]));
+    let (pass, _) = pass_at(&pos, 150, 7_000).expect("a hand-over");
     ok("the hand-over", &pass, &w.keys);
-    let (add, added) = add_at(&acct, 151, 7_000).expect("an addition");
+    let (add, added) = add_at(&pos, 151, 7_000).expect("an addition");
     ok("B's addition to its own margin, at the same time", &add, &w.keys);
-    assert_eq!(pass.tx.inputs[0].previous_outpoint, add.tx.inputs[0].previous_outpoint, "both spend the account's output");
-    assert_eq!((added.b_margin, added.at_will), (x.b_margin + NOTE_MIN, 7_000), "B's coins stay B's; the account landed a lateness ago: the time stays");
-    // The addition landed at 7,000: the hand-over is signed again over the account it wrote, and races a second
-    // addition, which moves the time at will to 7,100.
+    assert_eq!(pass.tx.inputs[0].previous_outpoint, add.tx.inputs[0].previous_outpoint, "both spend the position's output");
+    assert_eq!((added.b_margin, added.at_will), (x.b_margin + NOTE_MIN, 7_000), "B's coins stay B's; the position landed a max delay ago: the time stays");
+    // The addition landed at 7,000: the hand-over is signed again over the position it wrote, and races a second
+    // addition, which moves the position cooldown to 7,100.
     let next = at_daa(&w, &added, added.pot(), 7_000, 381);
     let (again, _) = pass_at(&next, 152, 7_000).expect("signed again");
     ok("the hand-over signed again", &again, &w.keys);
     let (add2, added2) = add_at(&next, 153, 7_000).expect("a second addition");
     ok("B's second addition", &add2, &w.keys);
     assert_eq!((again.tx.inputs[0].previous_outpoint, added2.at_will), (add2.tx.inputs[0].previous_outpoint, 7_100));
-    // Over the account the second wrote: the hand-over at once, the third addition only at 7,100.
+    // Over the position the second wrote: the hand-over at once, the third addition only at 7,100.
     let third = at_daa(&w, &added2, added2.pot(), 7_000, 382);
     let (now, handed) = pass_at(&third, 154, 7_000).expect("at once");
-    ok("the hand-over at once, in the lateness in which nothing more is added", &now, &w.keys);
+    ok("the hand-over at once, in the max delay in which nothing more is added", &now, &w.keys);
     assert_eq!((handed.at_will, handed.a_time), (7_100, 7_100));
-    assert!(add_at(&third, 155, 7_099).is_err(), "B's third addition waits a lateness");
+    assert!(add_at(&third, 155, 7_099).is_err(), "B's third addition waits a max delay");
     let (add3, _) = add_at(&third, 156, 7_100).expect("at the new time");
     let mut early = add3.clone();
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);

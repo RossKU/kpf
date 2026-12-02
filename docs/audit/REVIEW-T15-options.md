@@ -1,5 +1,7 @@
 # Review T15: the option leg as it is built (17.8i, commit 5e4f519), at the engine
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Tests: `crates/kpf-protocol/tests/auditT15_options.rs`, 15 tests, all pass (332 s, two threads). A test named
 `t15_yN_...` shows the finding YN as it stands: it passes while the finding is open and fails, saying "YN is
 closed", when it is fixed. `t15_held_...` is of what was attacked and held. Below, "engine" was run through the

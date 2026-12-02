@@ -1,4 +1,4 @@
-//! Review 7 (docs/audit/REVIEW-7.md): the oracle-market family after the fresh-id change of review 6
+//! Review 7 (docs/audit/REVIEW-7.md): the legacy oracle-market family after the fresh-id change of review 6
 //! (DESIGN-ORACLE-IMPL 24) and the maker fields that fix R7-F1 (DESIGN-ORACLE-IMPL 25). Every transaction here runs
 //! every input in the real script engine with the covenant context (`common::run`). `exploit_` tests build an attack and
 //! assert that the engine ACCEPTS it; `holds_` tests assert that an attack is refused. Worked numbers use the fixture

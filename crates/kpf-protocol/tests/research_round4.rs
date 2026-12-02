@@ -1,6 +1,6 @@
 //! Research, the fourth round (docs/DESIGN-BILATERAL.md 11; 2 December 2026; a model, no script): how much goes out
 //! of the middle, counted as the third review asked: among the lines that are alive (a line with a side below its
-//! maintenance at the price is stepped, not made few), by the rule that is used (the pot a stayer faces no smaller;
+//! maintenance at the price is liquidated, not made few), by the rule that is used (the pot a stayer faces no smaller;
 //! or `thin::novated`'s: a stayer faces at least what it ASKED of the other side), by what a side asks (its own
 //! margin, as the tool's orders do; the maintenance; nothing), and by how many lines a user has.
 
@@ -74,7 +74,7 @@ fn out(l1: &Line, l2: &Line, rule: Rule) -> Option<Line> {
 }
 
 /// The share (hundredths) of the units a user holds both ways that go out of the middle. `alive`: the lines with a
-/// side below its maintenance at the last price are stepped first and are not counted.
+/// side below its maintenance at the last price are liquidated first and are not counted.
 fn share(users: usize, lines_n: usize, rule: Rule, ask: Ask, alive: bool) -> i64 {
     share_at(users, lines_n, rule, ask, alive, MAINT)
 }

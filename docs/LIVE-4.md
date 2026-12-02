@@ -1,5 +1,7 @@
 # Live run 4: the thin family on testnet-10
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 21 November 2026. The first run of the thin family (`docs/DESIGN-COMMITTEE.md` 8a; `contracts/*.sil`, commands
 `lib-create` and `acct-*`): a library, an account whose state is published in its opening, and two claims, one false
 and one true. Three keys: the account's owner (a), its counterparty (b, the first executor), and a second executor

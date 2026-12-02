@@ -1,7 +1,7 @@
 # KpfTCEnd
 
 The header of `contracts/KpfTCEnd.sil` as it stood before the comments were rewritten to
-`contracts/README.md`. It states the rule of the answer of the point 0 of a take, a leaving and a step.
+`contracts/README.md`. It states the rule of the answer of the point 0 of a withdrawal, a close and a liquidation.
 The trace and the point numbers are those of `docs/spec/scripts/KpfTCRow.md`.
 
 ## The old header
@@ -63,29 +63,29 @@ less those, to the user; the fee; the note, of the account's own chain.
 The comments in the body of the script that named a review, as they stood.
 
 - (Two outputs of less than this fit in no transaction: where a quarter is no payable amount
-  the claimer has half, in one output, and nobody is paid for the answer. Review 50, F77;
+  the stater has half, in one output, and nobody is paid for the answer. Review 50, F77;
   0.1 KAS: docs 17.8h, X1.)
 - (Tokens stand for no premium: the coins hold the premiums. Review T15, Y1.)
-- (What the coins do not pay of it: with no token held the leg does not leave alone then,
-  review T15, Y3; beside tokens the account owes it, Y1.)
+- (What the coins do not pay of it: with no token held the leg does not close alone then,
+  review T15, Y3; beside tokens the position owes it, Y1.)
 - (What stays is at the level of an entry: without the leg it may be asked more. docs 17.4,
   N65.)
-- Due by the prices the rows say (each within the lower rate of its row's): what a step
-  would leave the account is below nothing. What the legs gained to those prices counts less
+- Due by the prices the rows say (each within the lower rate of its row's): what a liquidation
+  would leave the position is below nothing. What the legs gained to those prices counts less
   the band where it is above nothing, and no less than nothing (docs 17.8g, D). (The band of
-  every leg leaving: the entries' part, the tolerance of what the legs are worth (each
-  entered at a price of its own statement); and the leaving's part, the tolerance of the
+  every leg closing: the entries' part, the tolerance of what the legs are worth (each
+  entered at a price of its own statement); and the close's part, the tolerance of the
   net: R by the tolerance over the rate. Review T13, W3; review T14, O1.)
 - A held option is named alone only where every leg that stays is a held option (review T12,
-  E13): else every leg leaves. (Not beside tokens: an account that holds them is not taken
-  whole, and the option leaves alone. Review T15, Y2.)
-- (An account that holds tokens is not taken whole: the leg named leaves alone, and the
-  account owes what the coins do not pay. docs 16.18; review T13, W1.)
+  E13): else every leg closes. (Not beside tokens: a position that holds them is not taken
+  whole, and the option closes alone. Review T15, Y2.)
+- (A position that holds tokens is not taken whole: the leg named closes alone, and the
+  position owes what the coins do not pay. docs 16.18; review T13, W1.)
 - The leg named gained: only where no leg that stays has lost (each alone: review T14, O2).
   Its premium is set against what it gained beyond its band, and the coins pay the rest of
-  it. An account that holds tokens is not taken whole; with none, it leaves alone where the
-  account lacks less after it and the coins hold the premiums that stay (O3), and else every
-  leg leaves.
-- (What the account owes its shard is set against what its legs ask of it: review 64, F112.)
-- (What the account owes its shard is set against what the leg asks of it: the account owes
+  it. A position that holds tokens is not taken whole; with none, it closes alone where the
+  position lacks less after it and the coins hold the premiums that stay (O3), and else every
+  leg closes.
+- (What the position owes its reserve is set against what its legs ask of it: review 64, F112.)
+- (What the position owes its reserve is set against what the leg asks of it: the position owes
   that much less. Review 64, F112.)

@@ -56,7 +56,7 @@ impl H {
 
     fn key(&self, name: &str) -> (String, [u8; 32]) {
         let path = self.p(&format!("{name}.key.json"));
-        self.ok(&["keygen", "--out", &path]);
+        self.ok(&["key", "create", "--out", &path]);
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         (path, kpf_protocol::error::hex32(v["publicKey"].as_str().unwrap()).unwrap())
     }
@@ -132,7 +132,7 @@ fn kob_file(h: &H, name: &str, live: &kpf_protocol::sim::KobLive, custody: Optio
     let op = format!("{}:{}", live.op.transaction_id, live.op.index);
     let (amount, daa, id) = (live.value.to_string(), live.daa.to_string(), kpf_protocol::error::to_hex(&live.id.as_bytes()));
     let redeem = kpf_protocol::error::to_hex(&live.obj.redeem());
-    let mut args = vec!["kob-file", "--redeem", &redeem, "--outpoint", &op, "--amount", &amount, "--daa", &daa, "--covenant-id", &id, "--out", &path];
+    let mut args = vec!["legacy", "kob-file", "--redeem", &redeem, "--outpoint", &op, "--amount", &amount, "--daa", &daa, "--covenant-id", &id, "--out", &path];
     if let Some(c) = custody {
         args.extend(["--custody", c]);
     }
@@ -140,7 +140,7 @@ fn kob_file(h: &H, name: &str, live: &kpf_protocol::sim::KobLive, custody: Optio
     path
 }
 
-/// F2 (High), fixed (DESIGN 4.5g). An honest guarantor runs `kpf guarantee` on a pending-part file someone hands it: a
+/// F2 (High), fixed (DESIGN 4.5g). An honest guarantor runs `kpf legacy guarantee` on a pending-part file someone hands it: a
 /// look-alike KpfPending (a genesis UTXO of the pinned template, its restore, cure and forfeit hashes computed from its
 /// own state, its value at least q(n, bs - bl) + refund) whose market block has mmrBps = -20,000 and gBps = 20,000. Before
 /// the fix the command printed "no quote in 0..=priceMax disputes this claim" and built the guarantee, and any ask above
@@ -181,17 +181,17 @@ fn holds_guarantee_refuses_a_look_alike_part_before_it_says_anything_about_dispu
     h.chain.advance(w.m.grace_daa as u64);
     let fund = h.funding("g", &g);
     let outdir = h.p("out-lookalike");
-    let (ok, out, err) = h.run(&["guarantee", "--pending", &file, "--funder", &gk, "--funding", &fund, "--out-dir", &outdir]);
+    let (ok, out, err) = h.run(&["legacy", "guarantee", "--pending", &file, "--funder", &gk, "--funding", &fund, "--out-dir", &outdir]);
     assert!(!ok, "the guarantee is refused: {out}");
     assert!(err.contains("market block fails the bounds"), "{err}");
     assert!(!out.contains("disputes this claim") && !out.contains("no quote"), "nothing is said about disputes: {out}");
     let built = std::fs::read_dir(&outdir).map(|mut d| d.next().is_some()).unwrap_or(false);
     assert!(!built, "nothing is built");
-    let shown = h.ok(&["inspect", &file]);
+    let shown = h.ok(&["legacy", "inspect", &file]);
     assert!(shown.contains("WARNING: the market block fails the bounds"), "{shown}");
 }
 
-/// F3 (Medium), fixed (DESIGN 4.5g). The loser of a pending liquidation that relies on `kpf watch`. Before the fix, at
+/// F3 (Medium), fixed (DESIGN 4.5g). The loser of a pending liquidation that relies on `kpf legacy watch`. Before the fix, at
 /// P + G `watch` said "finalize from DAA P + W" and offered the cure without a word about the fast path, while a
 /// guarantor could settle the claim at once and remove the cure. Now `watch` states, first, that a guarantor can settle
 /// the claim once the cure grace has passed and when (DAA P + G), then the cure with that deadline, then the slow path;
@@ -218,16 +218,16 @@ fn holds_watch_shows_the_fast_path_first_and_the_cure_before_the_grace_ends() {
     h.chain.mint(&g, 100_000 * KAS);
     let fund = h.funding("f", &f);
     let (_, lo) = h.step(&[
-        "create-order", "--market", &market, "--side", "long", "--size", "2000", "--limit", "10.5", "--rate", "1", "--min-counter-rate", "1.5", "--min-fill", "100",
+        "legacy", "create-order", "--market", &market, "--side", "long", "--size", "2000", "--limit", "10.5", "--rate", "1", "--min-counter-rate", "1.5", "--min-fill", "100",
         "--tip", "0.01", "--expiry", "1000000000", "--owner", &lk, "--funder", &fk, "--funding", &fund,
     ]);
     let fund = h.funding("f", &f);
     let (_, so) = h.step(&[
-        "create-order", "--market", &market, "--side", "short", "--size", "1000", "--limit", "9.5", "--rate", "2", "--min-counter-rate", "0.5", "--min-fill", "100",
+        "legacy", "create-order", "--market", &market, "--side", "short", "--size", "1000", "--limit", "9.5", "--rate", "2", "--min-counter-rate", "0.5", "--min-fill", "100",
         "--tip", "0.01", "--expiry", "1000000000", "--owner", &sk, "--funder", &fk, "--funding", &fund,
     ]);
     let fund = h.funding("f", &f);
-    let (_, opened) = h.step(&["open", "--long", &lo[0], "--short", &so[0], "--n", "1000", "--x", "10", "--funder", &fk, "--funding", &fund]);
+    let (_, opened) = h.step(&["legacy", "open", "--long", &lo[0], "--short", &so[0], "--n", "1000", "--x", "10", "--funder", &fk, "--funding", &fund]);
     let pair = opened.iter().find(|p| object_kind(p) == "pair").cloned().expect("pair");
     // A stale ask at 9.40 and the liquidation proposal on it.
     let now = h.chain.daa;
@@ -238,35 +238,35 @@ fn holds_watch_shows_the_fast_path_first_and_the_cure_before_the_grace_ends() {
     let ask_file = kob_file(&h, "ask.json", &ask, Some(&custody_file));
     h.chain.advance(650);
     let fund = h.funding("f", &f);
-    let (proposed, claimed) = h.step(&["propose-liquidate", "--pair", &pair, "--evidence", &ask_file, "--funder", &fk, "--funding", &fund]);
+    let (proposed, claimed) = h.step(&["legacy", "propose-liquidate", "--pair", &pair, "--evidence", &ask_file, "--funder", &fk, "--funding", &fund]);
     assert!(proposed.contains("it can also be fast-settled") && proposed.contains("no cure"), "{proposed}");
     let pending = claimed.iter().find(|p| object_kind(p) == "pending").cloned().expect("pending");
     let p_daa = h.chain.daa;
     let from = p_daa + m.grace_daa as u64;
     // Right after the proposal: the fast-path deadline first, then the cure with that deadline, then the slow path.
     let now = p_daa + 10;
-    let out = h.ok(&["watch", "--pair", &pair, "--pending", &pending, "--daa", &now.to_string()]);
+    let out = h.ok(&["legacy", "watch", "--pair", &pair, "--pending", &pending, "--daa", &now.to_string()]);
     let fast = out.find(&format!("FAST SETTLEMENT: a guarantor may settle this liquidation once the cure grace has passed: from DAA {from}, {} DAA", from - now));
     let cure = out.find(&format!("CURE before DAA {from}"));
     let slow = out.find("slow path: finalize from DAA");
     let (fast, cure, slow) = (fast.expect(&out), cure.expect(&out), slow.expect(&out));
     assert!(fast < cure && cure < slow, "fast path, then the cure, then the slow path: {out}");
     assert!(out.contains("no cure and no challenge"), "{out}");
-    let v: Value = serde_json::from_str(&h.ok(&["watch", "--pair", &pair, "--pending", &pending, "--daa", &now.to_string(), "--json"])).unwrap();
+    let v: Value = serde_json::from_str(&h.ok(&["legacy", "watch", "--pair", &pair, "--pending", &pending, "--daa", &now.to_string(), "--json"])).unwrap();
     assert_eq!(v["pairs"][0]["pending"][0]["guaranteeFrom"], from);
     assert_eq!(v["pairs"][0]["pending"][0]["guaranteeInDaa"], from - now);
     // At P + G: possible now.
     h.chain.advance(m.grace_daa as u64);
     let now = h.chain.daa;
-    let out = h.ok(&["watch", "--pair", &pair, "--pending", &pending, "--daa", &now.to_string()]);
+    let out = h.ok(&["legacy", "watch", "--pair", &pair, "--pending", &pending, "--daa", &now.to_string()]);
     assert!(out.contains("possible NOW"), "{out}");
     // A guarantor settles it; the lock's headline gives the last DAA to place a new counter order.
     let fund = h.funding("g", &g);
-    let (_, settled) = h.step(&["guarantee", "--pending", &pending, "--funder", &gk, "--funding", &fund]);
+    let (_, settled) = h.step(&["legacy", "guarantee", "--pending", &pending, "--funder", &gk, "--funding", &fund]);
     let lock = settled.iter().find(|p| object_kind(p) == "lock").cloned().expect("the lock");
     assert!(h.chain.entry(&outpoint_of(&pending)).is_none(), "the cure now has nothing to spend");
     let f_daa = h.chain.daa;
     let place_by = f_daa as i64 + m.dispute_daa - 2 * m.min_rest_daa;
-    let out = h.ok(&["watch", "--pair", &pair, "--lock", &lock, "--daa", &f_daa.to_string()]);
+    let out = h.ok(&["legacy", "watch", "--pair", &pair, "--lock", &lock, "--daa", &f_daa.to_string()]);
     assert!(out.contains(&format!("a new counter order must be placed by DAA {place_by}")), "{out}");
 }

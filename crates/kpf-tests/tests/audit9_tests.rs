@@ -1,4 +1,4 @@
-//! Review 9 (docs/audit/REVIEW-9.md): the oracle-market family at commit `7d9024e` (after the fix of review 8). Every
+//! Review 9 (docs/audit/REVIEW-9.md): the legacy oracle-market family at commit `7d9024e` (after the fix of review 8). Every
 //! transaction here runs every input in the real script engine with the covenant context (`common::run`).
 //! Since the fix of review 9 (docs/DESIGN-ORACLE-IMPL.md 27) every former `r9_exploit_` test is an `r9_holds_` test that
 //! builds the same attack and asserts that it is refused, or, for a residual kept by design, an `r9_bounded_` test that

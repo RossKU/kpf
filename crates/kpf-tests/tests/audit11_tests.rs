@@ -1,4 +1,4 @@
-//! Review 11 (docs/audit/REVIEW-11.md): the oracle-market family at commit `b3675fb` (the fix of review 10), and its
+//! Review 11 (docs/audit/REVIEW-11.md): the legacy oracle-market family at commit `b3675fb` (the fix of review 10), and its
 //! fixes (docs/DESIGN-ORACLE-IMPL.md 29: every former `r11_exploit_` and most `r11_bounded_` are now `r11_holds_`). Every
 //! transaction here runs every input in the real script engine with the covenant context (`common::run`), except the
 //! honest life and the live-run replay (`r11_holds_the_honest_life_...`), which build every transaction with the tool's

@@ -12,61 +12,62 @@ its state. A script of the library opens the state it is shown and holds it to t
 
 ## The moving part
 
-171 bytes for a covered account and for a shard: the 138 of a position, then `push(sid)`.
+171 bytes for a reserve-backed position (its user is paid as far as its reserve holds) and for a reserve: the 138
+of a position, then `push(sid)`.
 A number is 8 bytes after `0x08`.
 
-| Bytes | A covered account | A shard |
+| Bytes | A reserve-backed position | A reserve |
 |---|---|---|
 | 0..33 | `push(A key)`: the user | `push(A key)`: the owner |
-| 33..66 | `push(B key)`: the clearing party | 32 zero bytes |
-| 66..75 | A's margin: the coins | what the shard holds |
-| 75..84 | B's margin: what the account owes (negative: is owed) | |
-| 84..93 | the time an action at will is next allowed | |
-| 93..102 | the lateness | the lateness |
+| 33..66 | `push(B key)`: the reserve's holder | 32 zero bytes |
+| 66..75 | A's margin: the coins | what the reserve holds |
+| 75..84 | B's margin: what the position owes (negative: is owed) | |
+| 84..93 | the position cooldown: the time an action at will is next allowed | |
+| 93..102 | the max delay | the max delay |
 | 102..111 | the dispute period | the dispute period |
 | 111..120 | the bond rate | |
 | 120..129 | A's ask: the count | |
-| 129..138 | B's ask: the user's time | |
-| 138..171 | `push(sid)`: the shard that covers it | `push(sid)`: its own id |
+| 129..138 | B's ask: the user's side cooldown | |
+| 138..171 | `push(sid)`: the reserve that backs it | `push(sid)`: its own id |
 
 ### Who states, and the least dispute period (step 1)
 
 `KpfTChange` reads both from the moving part it is shown (`docs/DESIGN-STEP1-HARDENING.md`):
 
 - **The dispute period** (102..111) of the object stated on is 600 DAA or more (`DISPUTE_MIN`), of every form,
-  or no statement is taken. `KpfTShardOpen` opens no shard of less. `KpfTOpenC` holds an account's periods to
-  its shard's id alone, so an account of a shorter period names no shard that can be opened: it takes no leg and
+  or no statement is taken. `KpfTShardOpen` opens no reserve of less. `KpfTOpenC` holds a position's periods to
+  its reserve's id alone, so a position of a shorter period names no reserve that can be opened: it takes no leg and
   no statement, and its user ends it (`KpfTAcctEnd`).
-- **The claimer** is held to the object's keys. On a shard, A (1..33) is the owner: a draw (kind 5) is its
-  alone; a call (11) is anyone's. On a covered account, A is the user: its own kinds (7, 8, 12, 13, 14) are A's
-  alone; a step (9) and a sale (15) are A's or B's (34..66). `KpfTChange` is not shown the shard: B is the
-  owner as `KpfTEnterS` holds it at every entry of a leg (`mv[33..66]` equals the shard's `[0..33]`), which is
+- **The stater** is held to the object's keys. On a reserve, A (1..33) is the owner: a withdrawal (kind 5) is its
+  alone; a call (11) is anyone's. On a reserve-backed position, A is the user: its own kinds (7, 8, 12, 13, 14) are A's
+  alone; a liquidation (9) and a sale (15) are A's or B's (34..66). `KpfTChange` is not shown the reserve: B is the
+  owner as `KpfTEnterS` holds it at every entry of a leg (`mv[33..66]` equals the reserve's `[0..33]`), which is
   the owner's key at that time. The kinds below 5 are held to no key here.
-- **A call's bond** is no less than a hundredth of A's margin (66..75, what the shard holds), after the cap of a
-  hundred keeper's fees: the floor wins.
+- **A call's bond** is no less than a hundredth of A's margin (66..75, what the reserve holds), after the cap of a
+  hundred keeper fees: the floor wins.
 - **The time** `t0` of every statement `KpfTChange` takes is a multiple of 100 DAA (`GRID`; review T31, the stop
-  settled): the members' grid, whose every time they sign, so that a disputed price is answered by a citation of
+  settled): the price grid, every time of which the members sign, so that a disputed price is answered by a citation of
   the statement's own time. An entry (`KpfTEnterS`, kind 10) is not held to it: its time is any up to its coin's
-  landing, and the tool states it at the last time of the grid no later than that.
+  landing, and the tool states it at the last grid time no later than that.
 - **What a statement out of its time and a late dispute lose** (review T31-5): `KpfTChangeLate` pays half of a
-  statement's bond (less what its note would have held, back two before the last) to whoever ends it at the last
+  statement's bond (less what its ledger note would have held, back two before the last) to whoever ends it at the last
   output and the other half to the burn script (P2SH of `OP_RETURN`) at the output before; `KpfTPoint.dismiss`
-  pays the claimer at the last output, whoever dismissed it two before where a quarter is 0.1 KAS or more, and the
+  pays the stater at the last output, whoever dismissed it two before where a quarter is 0.1 KAS or more, and the
   rest of the disputer's bond to the burn script at the output before the last. No copy keeps anything but its
   fee.
 
-## An account of two
+## A bilateral position
 
-Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP1.md`, `-STEP2.md` and
+Of the build with the feature `bilateral` alone (`docs/DESIGN-BILATERAL-STEP1.md`, `-STEP2.md` and
 `docs/DESIGN-STEP2-LEGS.md`): `KpfTMatch2` writes it, `KpfTAdd2`, `KpfTBoth2`, `KpfTChange2`, `KpfTStepEnd2`,
 `KpfTStepLiq2`, `KpfTStepPrice2`, `KpfTPass2`, `KpfTGather2` (two of them) and `KpfTNet2` open it (each by its type,
-`byte[183]`). `KpfTAdd2` writes it again with a margin raised, `KpfTPass2` with a key handed on and that side's time
-written, a take applied (`KpfTChangeSettle`, as `KpfTStepEnd2` holds it, and `KpfTChange2` since review T29-6) with
-margins and entries moved, `KpfTGather2` two of them as one and `KpfTNet2` with two legs set off or merged. No
+`byte[183]`). `KpfTAdd2` writes it again with a margin raised, `KpfTPass2` with a key handed over and that side's cooldown
+written, a withdrawal applied (`KpfTChangeSettle`, as `KpfTStepEnd2` holds it, and `KpfTChange2` since review T29-6) with
+margins and entries moved, `KpfTGather2` two of them as one and `KpfTNet2` with two legs offset or combined. No
 script of the default build's library takes it.
 
-Its moving part is 183 bytes: the 138 of a position (84..93 the time at will, as a covered account
-has it), then the two prices promised, the count of legs and a time a side. The form is the length:
+Its moving part is 183 bytes: the 138 of a position (84..93 the position cooldown, as a reserve-backed position
+has it), then the two prices promised, the count of legs and each side's cooldown. The form is the length:
 138, 171, 180 (171 marked for an entry) and 183 are told apart by it and by nothing else.
 
 | Bytes | At | What | The match writes |
@@ -75,56 +76,56 @@ has it), then the two prices promised, the count of legs and a time a side. The 
 | 33..66 | | `push(B key)`: the short order's owner | |
 | 66..75 | 67 | A's margin | A's share of its order's margin |
 | 75..84 | 76 | B's margin | B's share |
-| 84..93 | 85 | the time before which nothing is added to it (`KpfTAdd2`) | 0 |
-| 93..102 | 94 | the lateness (the terms') | from the template |
+| 84..93 | 85 | the position cooldown: the time before which nothing is added to it (`KpfTAdd2`) | 0 |
+| 93..102 | 94 | the max delay (the terms') | from the template |
 | 102..111 | 103 | the dispute period | from the template |
 | 111..120 | 112 | the bond rate | from the template |
-| 120..129 | 121 | A's ask: the cushion B keeps in a take | A's cushion |
-| 129..138 | 130 | B's ask: the cushion A keeps in a take | B's cushion |
+| 120..129 | 121 | A's ask: the counter margin B keeps in a withdrawal | A's counter margin |
+| 129..138 | 130 | B's ask: the counter margin A keeps in a withdrawal | B's counter margin |
 | 138..147 | 139 | A's price: up to it A was promised that B is not bust (of one leg; nothing promised of several: 0) | A's price |
 | 147..156 | 148 | B's price: down to it B was promised that A is not bust (of several legs: `MARGIN_MAX`) | B's price |
 | 156..165 | 157 | the count of legs, 1 to 6, and 1,000 more with the mark (below) | 1, or 1,001 where both orders carry the mark |
-| 165..174 | 166 | A's time: before it A states nothing and A's side is handed on to nobody | 0 |
-| 174..183 | 175 | B's time | 0 |
+| 165..174 | 166 | A's side cooldown: before it A states nothing and A's side is handed over to nobody | 0 |
+| 174..183 | 175 | B's side cooldown | 0 |
 
-A side's time is written when it states (`KpfTChange2`): the statement binds the account with the stater's
-time set to `t0 + 2 (lateness + 2 dispute periods) + 1`, and every end that gives the account back (wrong, lapsed,
-late) gives that one. The stater is the side said for a take (kind 2) and a close alone (kind 4), the other side
-for a step (kind 3). A hand-over of the side (`KpfTPass2`) waits for it and writes it again: the later of it and
-the account's landing and the lateness (review T29-2), one DAA more where that would change its parity. Only the
-side moves its time; an addition moves the time at will alone (84..93), which holds no hand-over.
+A side's cooldown is written when it states (`KpfTChange2`): the statement binds the position with the stater's
+side cooldown set to `t0 + 2 (max delay + 2 dispute periods) + 1`, and every end that gives the position back (wrong,
+lapsed, void) gives that one. The stater is the side said for a withdrawal (kind 2) and a close (kind 4), the other side
+for a liquidation (kind 3). A hand-over of the side (`KpfTPass2`) waits for it and writes it again: the later of it and
+the position's landing and the max delay (review T29-2), one DAA more where that would change its parity. Only the
+side moves its cooldown; an addition moves the position cooldown alone (84..93), which holds no hand-over.
 
-**The parity** (`docs/DESIGN-STEP2-LEGS.md`, the review's L1). `t0` is a multiple of 100, so a stater's time is odd;
-a match writes 0, and a hand-over keeps the parity it finds, so a side's time is even (or nothing) exactly where it
-has never stated on the account. `KpfTGather2` and `KpfTNet2` by nobody's signature take only accounts whose sides'
-times are both nothing or even; by one side's key alone (review T32-2), accounts where that side's own time is
-nothing or even (in both of a gather), the other side's any; both keys' signatures take any. Unless both sign, each
-shows an input that landed two latenesses after each account it takes that carries a time at will (T32-3, T32-9). A gather writes each side's later
-time, made odd where either was. The odd time is a bound one DAA later than the rule's: the next statement, of the
+**The parity** (`docs/DESIGN-STEP2-LEGS.md`, the review's L1). `t0` is a multiple of 100, so a stater's side cooldown is odd;
+a match writes 0, and a hand-over keeps the parity it finds, so a side's cooldown is even (or nothing) exactly where it
+has never stated on the position. `KpfTGather2` and `KpfTNet2` by nobody's signature take only positions whose sides'
+cooldowns are both nothing or even; by one side's key alone (review T32-2), positions where that side's own cooldown is
+nothing or even (in both of a merge), the other side's any; both keys' signatures take any. Unless both sign, each
+shows an input that landed two max delays after each position it takes that carries a position cooldown (T32-3, T32-9). A merge writes each side's later
+cooldown, made odd where either was. The odd cooldown is a bound one DAA later than the rule's: the next statement, of the
 grid and no earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it
 is on it; a hand-over waits one DAA more.
 
 **The count and the mark.** The count at 157 is `n + 1000 m`: `n` the legs (1 to 6), `m` 1 where every order
-behind the account carried the mark (its way 11 or 12) and 0 otherwise. `KpfTMatch2` writes `1 + 1000 m`, marked
+behind the position carried the mark (its way 11 or 12) and 0 otherwise. `KpfTMatch2` writes `1 + 1000 m`, marked
 only where both orders are; `KpfTGather2` writes the sum of the two counts and the mark (the two marks equal, 0 or
-1); `KpfTNet2` the legs left and the mark as it was; a take, an addition and a hand-over carry it. The readers
+1); `KpfTNet2` the legs left and the mark as it was; a withdrawal, an addition and a hand-over carry it. The readers
 (`KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTGather2`, `KpfTNet2`) take `count % 1000` and `count / 1000`. No script writes
-a mark where none was. Without the mark an account's legs are of one market (each gather by nobody holds the
+a mark where none was. Without the mark a position's legs are of one market (each merge by nobody holds the
 second's legs to the first's last leg's market).
 
-**The prices promised of several legs.** An account a gather writes promises nothing: A's price 0 and B's
+**The prices promised of several legs.** A position a merge writes promises nothing: A's price 0 and B's
 `MARGIN_MAX` (the sentinel). A net that leaves one leg writes the two prices again from that leg's entry and the
-cushions as a match writes them, each on the side of the entry where its side gains (A short: A's below the
-entry), or the sentinel where a cushion's remainder over the leg's size times its scale would pass 64 bits (review
+counter margins as a match writes them, each on the side of the entry where its side gains (A short: A's below the
+entry), or the sentinel where a counter margin's remainder over the leg's size times its scale would pass 64 bits (review
 T32-4); one that leaves several carries them. No script reads them in this step.
 
-"At" is where a number's 8 bytes begin. Its fixed part is a covered account's (below); the match
+"At" is where a number's 8 bytes begin. Its fixed part is a reserve-backed position's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer
 the leg's.
 
-## An order of two
+## A bilateral order
 
-Of the build with the feature `two` alone. `KpfTPlace2` writes it, `KpfTMatch2` and `KpfTOff2` open
+Of the build with the feature `bilateral` alone. `KpfTPlace2` writes it, `KpfTMatch2` and `KpfTOff2` open
 it. Its state is
 
 `blake2b(push8(26) + push(tpl) + push(owner) + push8(way) + push8(left) + push8(limit) + push8(margin) + push8(tip) + push8(ask) + push8(keep) + push8(least) + push8(end))`,
@@ -135,97 +136,97 @@ where `push8(x)` is `0x08` and the 8 bytes of `x`. No other object's state begin
 |---|---|
 | `tpl` | the hash of the template, below |
 | `owner` | the key that placed it and signed |
-| `way` | 1 long, 2 short; 11 a long and 12 a short with the mark: its account may be gathered across markets (the leg's way stays 1 or 2: 3 and 4 are a leg's option codes) |
+| `way` | 1 long, 2 short; 11 a long and 12 a short with the mark: its position may be merged across markets (the leg's way stays 1 or 2: 3 and 4 are a leg's option codes) |
 | `left` | the units left, 1 to 2,000,000,000 |
 | `limit` | a long fills at it or below, a short at it or above |
 | `margin` | what it brings for the units left, in all |
-| `tip` | for whoever moves it (a match, an end), for the units left |
-| `ask` | the cushion asked of the other side, in basis points of the worth at the match's price; 0 asks the maintenance |
-| `keep` | the most cushion its owner is held to, in basis points; below the maintenance, the maintenance |
+| `tip` | for whoever moves it (a match, a refund), for the units left |
+| `ask` | the counter margin asked of the other side, in basis points of the worth at the match's price; 0 asks the maintenance |
+| `keep` | the most counter margin its owner is held to, in basis points; below the maintenance, the maintenance |
 | `least` | the least a match takes of it, unless all that is left |
-| `end` | the DAA from which anyone ends it; 0: none, and it ends once it stood 90 days unchanged |
+| `end` | the DAA from which anyone refunds it; 0: none, and it can be refunded once it stood 90 days unchanged |
 
 The template, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
-the scale (at 157) and the price limit (at 166); the lateness (at 175, the terms' at 73), the
-dispute period (at 184, 600 DAA at the least since several legs) and the bond rate (at 193). Two orders meet only
-where both hashed the same 201 bytes; a marked and an unmarked order of one template meet, and the account is
+the scale (at 157) and the price limit (at 166); the max delay (at 175, the terms' at 73), the
+dispute period (at 184, 600 DAA at the least since several legs) and the bond rate (at 193). Two orders match only
+where both hashed the same 201 bytes; a marked and an unmarked order of one template match, and the position is
 unmarked. The leg a match writes is the template's 90..174, then the units, 1 (long) and the price.
 
-## An anchor of two
+## A bilateral anchor
 
 A slot whose state is `blake2b(push8(28))`. `KpfTPlace2` spends it and writes it again with an order beside
 it; no other script spends one (`KpfTOpenC`, `KpfTShardOpen` and `KpfTBidOpen` ask `blake2b(push8(7))`). A
-registry of two is a genesis that writes anchors of two and nothing else under its id (`two_registry_check`).
+bilateral registry is a genesis that writes bilateral anchors and nothing else under its id (`bilateral_registry_check`).
 
-## A statement on an account of two
+## A statement on a bilateral position
 
-Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP2.md` 2). `KpfTChange2` writes it. Its
-state is a stated change's, as `KpfTChange` writes one:
+Of the build with the feature `bilateral` alone (`docs/DESIGN-BILATERAL-STEP2.md` 2). `KpfTChange2` writes it. Its
+state is a statement's, as `KpfTChange` writes one:
 
 `blake2b(push8(10) + push(position) + push8(kind) + push8(t0) + push(blake2b(said)) + push(blake2b(outs)) + push8(bond) + push(claimer) + push8(window) + push8(late) + push8(held))`,
 
-where `t0` is a multiple of 100 DAA (the members' grid, as `KpfTChange`'s; review T31), `position` is the account's
-state with the stater's time written, `window` and `late` the account's
-dispute period and lateness, and `held` what the account's output held. `bond` is twice the lesser of the two
-margins, and no less than twice the cushion the other side asked of the stater (130 where A states, 121 where B
-does), at the account's bond rate, rounded down, and 0.2 KAS at the least (review T29-1: not the pot's, which
+where `t0` is a multiple of 100 DAA (the price grid, as `KpfTChange`'s; review T31), `position` is the position's
+state with the stater's side cooldown written, `window` and `late` the position's
+dispute period and max delay, and `held` what the position's output held. `bond` is twice the lesser of the two
+margins, and no less than twice the counter margin the other side asked of the stater (130 where A states, 121 where B
+does), at the position's bond rate, rounded down, and 0.2 KAS at the least (review T29-1: not the pot's, which
 either side raises by adding to its own margin; T29-7 and T29-12: not below what the stater agreed to bring); a
-dispute posts the same. A set-off scales the cushions down by the share of worth that cancels. A point of it disputed is
-`blake2b(push8(11) + push(c0) + push(dkey) + push8(point))` (`KpfTPoint`). The kinds are those of an account no
-shard covers, told apart from them by the length of the moving part `position` hashes:
+dispute posts the same. An offset scales the counter margins down by the share of worth that cancels. A point of it disputed is
+`blake2b(push8(11) + push(c0) + push(dkey) + push8(point))` (`KpfTPoint`). The kinds are those of a position no
+reserve backs, told apart from them by the length of the moving part `position` hashes:
 
 | Kind | What | Stated by | Its first entry | Answered at its end by |
 |---|---|---|---|---|
-| 2 | a take of the whole, naming no leg (refused when stated otherwise) | the side said | the account as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the claimer after it | `KpfTStepEnd2` |
-| 3 | a step: every leg leaves, the account ends | the other side | a payment (flag 1) | `KpfTStepLiq2` |
-| 4 | a close alone: the same, no fee | the side said | a payment (flag 1) | `KpfTStepLiq2` |
+| 2 | a withdrawal of the whole, naming no leg (refused when stated otherwise) | the side said | the position as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the stater after it | `KpfTStepEnd2` |
+| 3 | a liquidation: every leg closes, the position ends | the other side | a payment (flag 1) | `KpfTStepLiq2` |
+| 4 | a close: the same, no fee | the side said | a payment (flag 1) | `KpfTStepLiq2` |
 
-`said` is 116 bytes and rows of 112: the side, the amount (the fee of a step) and the leg that leaves (0 for a
-take; for an end 1 where the account has one leg, 0, every leg, where it has several), 8 bytes each; the market of
-the leg that leaves as a leg has it (84 bytes) and side B's units in it (8), all zero for a take and an end of
+`said` is 116 bytes and rows of 112: the side, the amount (the fee of a liquidation) and the leg that closes (0 for a
+withdrawal; for an end 1 where the position has one leg, 0, every leg, where it has several), 8 bytes each; the market of
+the leg that closes as a leg has it (84 bytes) and side B's units in it (8), all zero for a withdrawal and an end of
 several; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
 (8), the worth each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
 `KpfTStepRow` (2i - 1) and `KpfTStepPrice2` (2i, with a citation).
 
-`outs` is one to four entries of 41 bytes: a flag (0 the account as it goes on, 1 a payment), 32 bytes (a state's
-hash, or a key) and the value. An end pays, in this order, A's due, B's due and the stepper's fee, each where it is
+`outs` is one to four entries of 41 bytes: a flag (0 the position as it goes on, 1 a payment), 32 bytes (a state's
+hash, or a key) and the value. An end pays, in this order, A's due, B's due and the liquidator's fee, each where it is
 0.1 KAS or more; a side's due below that is added to the other side's first.
 
 ## The fixed part
 
 | Object | `fixed` |
 |---|---|
-| A covered account | `blake2b(terms(90) + push(root))`. `root` is the chain of its legs, 32 zero bytes with no leg |
-| An account of two | the same |
-| A shard | `blake2b(terms(90) + push(blake2b(rows)))`. `rows` is four rows of 105 bytes |
+| A reserve-backed position | `blake2b(terms(90) + push(root))`. `root` is the chain of its legs, 32 zero bytes with no leg |
+| A bilateral position | the same |
+| A reserve | `blake2b(terms(90) + push(blake2b(rows)))`. `rows` is four rows of 105 bytes |
 
 A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 
 | Bytes of a leg | |
 |---|---|
 | 0..33 | `push(market)` |
-| 33..66 | a 32-byte field; its first 8 bytes are the leg's time. A futures leg of a covered account then says, 8 bytes each: how long before that time its fee for being held is counted from; its fee a unit a day, written as a price; nothing. An option leg: its day, its strike, its premium a unit |
+| 33..66 | a 32-byte field; its first 8 bytes are the leg's time. A futures leg of a reserve-backed position then says, 8 bytes each: how long before that time its fee for being held is counted from; its fee a unit a day, written as a price; nothing. An option leg: its day, its strike, its premium a unit |
 | 66..75 | the scale |
 | 75..84 | the price limit |
 | 84..93 | the size |
 | 93..102 | the way: 1 long, 2 short, 3 to 6 an option, 7 a token |
 | 102..111 | the entry price |
 
-A row of a shard is 105 bytes: `push(market)`, `push(committee)`, the scale, the price limit,
-the clearing party's net units, the sum of the legs' sizes, and what the legs were entered at
+A row of a reserve is 105 bytes: `push(market)`, `push(committee)`, the scale, the price limit,
+the reserve holder's net units, the sum of the legs' sizes, and what the legs were entered at
 (kept in a row with a day; nothing in a futures row).
 
-## A note
+## A ledger note
 
-A note is an object whose state is
+A ledger note is an object whose state is
 
 `blake2b(push8(12) + push(sid) + push8(kind) + head(84) + push8(net) + push8(gross) + push(key) + push8(amount))`.
 
 `head` is a leg's market, committee, scale and price limit as they stand in the leg. For kind 4
 it is `push(side B's key)` and nothing more.
 
-| Kind | The note says |
+| Kind | The ledger note says |
 |---|---|
 | 1 | a leg entered |
 | 2 | a leg left |
@@ -236,5 +237,5 @@ Other kinds are named in the script that writes them.
 
 ## What a script of positions does not open
 
-The scripts of a position are typed for a moving part of 138 bytes. A covered account is
-opened, changed and ended by scripts that write the note of what they did.
+The scripts of a position are typed for a moving part of 138 bytes. A reserve-backed position is
+opened, changed and ended by scripts that write the ledger note of what they did.

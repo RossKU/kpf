@@ -8,7 +8,7 @@ Every H is BLAKE3 keyed with the hasher's name:
 
 ```
 the transaction's id  = H_v1id(payload digest, H_rest(rest))   rest: the transaction without payload and
-                                                                signature scripts; its first output is the note
+                                                                signature scripts; its first output is the price note
 its activity leaf     = H_leaf(id, version, merge index)
 the lane's activity   = a Merkle root over the leaves of the lane's transactions the block accepted
 the lane's tip        = H_tip(parent ref, lane key, activity, context)

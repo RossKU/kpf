@@ -1,4 +1,4 @@
-//! Fixtures and transaction builders for the oracle-market family (`contracts/legacy/KpfOpenO.sil`, `KpfPairO.sil`,
+//! Fixtures and transaction builders for the legacy oracle-market family (`contracts/legacy/KpfOpenO.sil`, `KpfPairO.sil`,
 //! `KpfPendingO.sil`) wired to the real slot (`KpfBond`) and the real judge (`KpfStake`). The templates are compiled
 //! from source once per test binary (`oracle_attack_tests` checks that they equal the pinned artifacts); states and
 //! values come from the library model (`kpf_protocol::oracle`, `bond`, `judge`), so every accepted transaction here is
@@ -397,7 +397,7 @@ pub fn place(outs: &mut [TransactionOutput], j: usize, auth: u16, op: Transactio
     }
 }
 
-/// The UTXO output `j` of `t` becomes at DAA `daa`.
+/// The UTXO output `j` of `t` becomes at DAA `node daa`.
 pub fn live<S: Clone>(t: &T, j: usize, daa: u64, s: &S) -> Live<S> {
     let o = &t.0.outputs[j];
     Live { op: TransactionOutpoint { transaction_id: t.0.id(), index: j as u32 }, value: o.value, daa, id: o.covenant.map(|c| c.covenant_id), s: s.clone() }
@@ -413,13 +413,13 @@ pub fn slot(v: u64) -> LSlot {
     Live { op: outpoint(100), value: v, daa: 0, id: Some(SLOT_ID), s: Bond::new(x(&uw_kp()), omarket().bond_market(), 0) }
 }
 
-/// An order of `kp` on `side`, its UTXO at DAA `daa` under covenant id `id`.
+/// An order of `kp` on `side`, its UTXO at DAA `node daa` under covenant id `id`.
 pub fn order(side: i64, kp: &Keypair, id: u8, daa: u64) -> LOrder {
     let o = sample_order(&omarket(), side, x(kp));
     Live { op: outpoint(id), value: 2_000_000_000_000, daa, id: Some(Hash::from_bytes([id; 32])), s: o }
 }
 
-/// A free judge stake of `seed` worth `v`, accepted at `daa`.
+/// A free judge stake of `seed` worth `v`, accepted at `node daa`.
 pub fn stake(seed: u8, v: u64, daa: u64, op: u8) -> LStake {
     Live { op: outpoint(op), value: v, daa, id: None, s: Js::free(x(&keypair(seed)), omarket().judge_market()) }
 }
@@ -642,7 +642,7 @@ pub fn self_close_tx(lp: &LPair, side: i64, n: i64, p: i64, t0: i64, lock: u64, 
     (build_ext(&ins, outs, lock, &[seq_quiet(lp), 0]), w)
 }
 
-/// Proposes and requires acceptance; the pending part lands at DAA `daa`.
+/// Proposes and requires acceptance; the pending part lands at DAA `node daa`.
 pub fn proposed(lp: &LPair, c: &ClaimSpec, daa: u64) -> LPend {
     let closer = if c.kind == KIND_CLOSE { Some(if c.side == LONG { long_kp() } else { short_kp() }) } else { None };
     let (t, w) = propose_tx(lp, c, &uw_kp(), closer.as_ref());
@@ -835,7 +835,7 @@ pub fn finalize_tx(lw: &LPend, p: i64, seq: u64) -> (T, Settlement) {
     (build_ext(&ins, outs, 0, &[seq, 0]), s)
 }
 
-/// Review 11: lateness no longer voids a claim, so a test that needs a restored part beside its remainder refutes the
+/// Review 11: max delay no longer voids a claim, so a test that needs a restored part beside its remainder refutes the
 /// claim instead: a contest at `at` by stake 70 (NO, unanswered), the dispute resolved and decided one round later, and
 /// the finalize. Returns the finalize, its settlement (a restore: the bond to the defender and the disputer) and the DAA
 /// at which the restored part lands.

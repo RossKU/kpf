@@ -1,5 +1,7 @@
 # Review T19: options under a call (step C) and at their day (step D)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Scope: 17.8j as built in `d14012e..HEAD` (`KpfTCStep`'s option branch, `KpfTLeftDC`, `KpfTLeftAllDC`,
 `KpfTLeftVoidD`, `KpfTDayIn`, `KpfTDayLeg`, `KpfTShardRowD`'s block for an ended day; their models and builders).
 

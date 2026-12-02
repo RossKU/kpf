@@ -1,5 +1,7 @@
 # Live run 24: the loop takes, goes on after its own note, and lapses a dispute (testnet-10, 29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 The three things live run 23 left, under the library of 64 scripts and the registry of that run. Driven by a
 subagent from `run/live24/run.sh` (not in the repository). One loop (`exec-accounts --do all --take-max 200`, a
 round every 10 s, the XAG/KAS feed's price file), 31 rounds, with `--shard` naming the shard's file inside the

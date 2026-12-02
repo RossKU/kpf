@@ -50,10 +50,10 @@ fn paid(sg: &OSigned, key: &[u8; 32]) -> i64 {
 #[test]
 fn c2_fixed_the_tools_builders_refuse_a_claim_and_a_renewal_when_the_spread_exceeds_a_quarter_of_g() {
     // Review C2 (c2_exploit_the_tools_builders_take_a_healthy_side_with_honest_prices_when_the_spread_exceeds_g): with the
-    // signed prices below presented at 9.0909091 the builders built, and `verify` passed, the forfeit of a long with a full
+    // signed prices below presented at 9.0909091 the builders built, and `node verify` passed, the forfeit of a long with a full
     // 10 % of margin, and at 11.1111111 the long's close for 205.56 KAS (a side worth 100 at the feed).
-    // A committee inside `checkParams` with a spread of 10 % (`kpf committee-create --spread-bps 1000`), the testnet market on
-    // it (g 0.5 %; `kpf c-check` prints two OKs for the pair of them: run by hand in review C2). Three members, every one
+    // A committee inside `checkParams` with a spread of 10 % (`kpf committee create --spread-bps 1000`), the testnet market on
+    // it (g 0.5 %; `kpf legacy market check` prints two OKs for the pair of them: run by hand in review C2). Three members, every one
     // honest, sign the feed, 10 KAS, for the time 6,500.
     let rid = Hash::from_bytes([0x52; 32]);
     let rp = CommitteeParams { spread_bps: 1_000, ..CommitteeParams::testnet() };

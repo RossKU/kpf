@@ -1,5 +1,7 @@
 # Live run 20: the rest of the account family on testnet-10 (29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 On the library, the registry and the shard of live run 19, with a release build. Driven by a subagent from the
 script `run/live20/run.sh` (not in the repository): six runs of the script, no defect of the tool found.
 

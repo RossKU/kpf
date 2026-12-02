@@ -6,16 +6,16 @@
 #![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint, TransactionOutput};
 use kaspa_consensus_core::Hash;
-use kpf_protocol::books::{Books, Key, Row, OF_CALLS, OF_DAY, OF_PUTS};
+use kpf_protocol::ledger::{Ledger, Key, Row, OF_CALLS, OF_DAY, OF_PUTS};
 use kpf_protocol::cite;
 use kpf_protocol::cmarket::CMarket;
 use kpf_protocol::committee::*;
-use kpf_protocol::covered::{leg_entered, leg_more, CEnterSaid, Marked, Unentered};
+use kpf_protocol::backed::{leg_entered, leg_more, CEnterSaid, Marked, Unentered};
 use kpf_protocol::cross::{XLeg, XTerms};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
-use kpf_protocol::reserve::{Draw, Left, Rest, RowHead, RowOutBy, Shard, ShardRow, NOTE_LEFT, NOTE_MIN, SHARD_CARRIER};
+use kpf_protocol::reserve::{Draw, Left, Rest, RowHead, RowOutBy, Reserve, ReserveRow, NOTE_LEFT, NOTE_MIN, RESERVE_CARRIER};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::{Account, Out, Outs, Pointed, Stated};
+use kpf_protocol::thin::{Position, Out, Outs, Pointed, Statement};
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{p2pk_spk, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -93,10 +93,10 @@ impl World {
         let m = &self.markets[i];
         RowHead { key: Key::futures(m.id()), scale: m.p.scale, price_max: m.p.price_max }
     }
-    /// A shard of 100 KAS with no leg and no dated row, whose id is what an entry holds it to.
-    fn bare(&self) -> OLive<Shard> {
-        let s = Shard { t: self.terms(), rows: [ShardRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
-        OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
+    /// A reserve of 100 KAS with no leg and no dated row, whose id is what an entry holds it to.
+    fn bare(&self) -> OLive<Reserve> {
+        let s = Reserve { t: self.terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
+        OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
         let market = self.markets[i].id();
@@ -113,7 +113,7 @@ impl World {
         kpf_protocol::verify::set_chain_view(self.chain.borrow().clone());
         Cited::of(&s.tx, &self.lib, note, wit).unwrap()
     }
-    fn pointed(&self, st: &OLive<Stated>, point: i64) -> OLive<Pointed> {
+    fn pointed(&self, st: &OLive<Statement>, point: i64) -> OLive<Pointed> {
         let f = [fund(xk(&self.w), 31)];
         let (b, q) = point_dispute(&self.lib, st, &self.script("KpfTPoint"), xk(&self.w), point, self.payer(&self.w, &f)).unwrap();
         let s = b.sign(&self.keys).expect("pointed");
@@ -122,7 +122,7 @@ impl World {
     }
 }
 
-/// The world of `thin_draw.rs`, with a library of `copies` of each script, each holding `value`.
+/// The world of `thin_withdraw.rs`, with a library of `copies` of each script, each holding `value`.
 fn world_of(copies: usize, value: u64) -> World {
     let (c, w, f) = (kp(2), kp(3), kp(9));
     let members = [kp(101), kp(102), kp(103)];
@@ -191,8 +191,8 @@ fn object_made(b: &mut OBuilt, lib: &[u8; 32], i: usize, h: &[u8; 32]) {
 fn leaf138(r: &Row) -> Vec<u8> {
     r.bytes()[9..].to_vec()
 }
-fn live(base: &OLive<Shard>, s: Shard) -> OLive<Shard> {
-    OLive { s, value: (s.held + SHARD_CARRIER) as u64, ..base.clone() }
+fn live(base: &OLive<Reserve>, s: Reserve) -> OLive<Reserve> {
+    OLive { s, value: (s.held + RESERVE_CARRIER) as u64, ..base.clone() }
 }
 fn pays(sg: &OSigned, key: &[u8; 32], value: i64) -> bool {
     sg.tx.outputs.iter().any(|o| o.script_public_key == p2pk_spk(key) && o.value == value as u64)
@@ -210,53 +210,53 @@ fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
 fn oleg(w: &World, i: usize, way: i64, units: i64, strike: i64, entry: i64, day: i64, premium: i64) -> XLeg {
     XLeg { dir: way, committee: leg_more(6_000, day, strike, premium), ..fleg(w, i, units, LONG, entry) }
 }
-fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
-    OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
+fn cov(w: &World, reserve: &OLive<Reserve>, legs: &[XLeg], coins: i64) -> OLive<Position> {
+    let s = Position { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, reserve: Some(reserve.s.sid) };
+    OLive { s, value: coins as u64, id: reserve.id, op: op(80), daa: 6_100 }
 }
-fn left_note(shard: &OLive<Shard>, n: &Left, k: u8) -> OLive<Left> {
-    OLive { s: n.clone(), value: NOTE_MIN as u64, id: shard.id, op: op(60 + k), daa: 6_200 }
+fn left_note(reserve: &OLive<Reserve>, n: &Left, k: u8) -> OLive<Left> {
+    OLive { s: n.clone(), value: NOTE_MIN as u64, id: reserve.id, op: op(60 + k), daa: 6_200 }
 }
 fn key_of(w: &World, calls: bool, strike: i64, day: i64) -> Key {
     Key { market: w.head(0).key.market, day, of: if calls { OF_CALLS } else { OF_PUTS }, strike }
 }
-/// The series `k` listed in the books of the shard (by the model: `KpfTRowIn` is review T17's).
-fn listed(w: &World, s: Shard, b: &Books, k: Key) -> (Shard, Books) {
+/// The series `k` listed in the books of the reserve (by the model: `KpfTRowIn` is review T17's).
+fn listed(w: &World, s: Reserve, b: &Ledger, k: Key) -> (Reserve, Ledger) {
     let h = w.head(0);
     let free: Vec<usize> = (0..64).filter(|i| b.leaves[*i].is_none()).collect();
     let stands = b.row(&Key::day_of(k.market, k.day)).is_some();
     s.row_in(b, k, h.scale, h.price_max, 0, free[0], (!stands).then_some(free[1])).expect("a series is listed")
 }
-/// The row of `k` written by hand (units of legs that entered before), the shard's root, sum and number with it.
-fn row_set(s: Shard, b: &Books, k: &Key, net: i64, gross: i64, entered: i64) -> (Shard, Books) {
+/// The row of `k` written by hand (units of legs that entered before), the reserve's root, sum and number with it.
+fn row_set(s: Reserve, b: &Ledger, k: &Key, net: i64, gross: i64, entered: i64) -> (Reserve, Ledger) {
     let mut b = b.clone();
     let at = b.place_of(k).expect("the row");
     let r = b.leaves[at].expect("a row");
     b.leaves[at] = Some(Row { net, gross, entered, ..r });
-    (Shard { root: b.root(), dgross: s.dgross - r.gross + gross, basis: s.basis - r.entered + entered, ..s }, b)
+    (Reserve { root: b.root(), dgross: s.dgross - r.gross + gross, basis: s.basis - r.entered + entered, ..s }, b)
 }
 fn rate_up(w: i64, r: i64) -> i64 {
     (w / BPS) * r + ((w % BPS) * r + BPS - 1) / BPS
 }
 /// What a dated row is asked alone at the price `e`, at the upper rate, with the rate on its gross: the row's gate
-/// (docs 17.8j, 7), written here from the paper (`Shard::dated_gate` is not public). The upper rate on the gross is
+/// (docs 17.8j, 7), written here from the paper (`Reserve::dated_gate` is not public). The upper rate on the gross is
 /// the one of docs 17.8f (half of it and the lower rate on the net together, the tolerance more at the least), which
 /// closed S1: it was the rate on the gross and the tolerance.
-fn gate_of(s: &Shard, row: &Row, e: i64) -> i64 {
+fn gate_of(s: &Reserve, row: &Row, e: i64) -> i64 {
     let (_, wg, asked) = s.dated_adds(row, e, false).expect("the row's sums");
     asked + rate_up(wg, kpf_protocol::reserve::gross_rate_up(&s.t))
 }
-/// The shard and its books with the option leg `l` in its row, whatever the gate says: what `KpfTEnterSD` would
+/// The reserve and its books with the option leg `l` in its row, whatever the gate says: what `KpfTEnterSD` would
 /// write were the gate not there.
-fn as_if_entered(s: &Shard, books: &Books, l: &XLeg, t0: i64) -> (Shard, Books) {
-    let (head, units, basis) = Shard::book_of_option(l).expect("an option leg");
-    let nb = books.moved(&head.key, units, l.size, basis).expect("the row takes the leg");
-    (Shard { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, expiry: t0 + s.t.late_daa + 2 * s.dispute_daa, ..*s }, nb)
+fn as_if_entered(s: &Reserve, ledger: &Ledger, l: &XLeg, t0: i64) -> (Reserve, Ledger) {
+    let (head, units, basis) = Reserve::book_of_option(l).expect("an option leg");
+    let nb = ledger.moved(&head.key, units, l.size, basis).expect("the row takes the leg");
+    (Reserve { root: nb.root(), dgross: s.dgross + l.size, basis: s.basis + basis, expiry: t0 + s.t.late_daa + 2 * s.dispute_daa, ..*s }, nb)
 }
 /// The entry `b` (built by `c_enter_state_d_as` of the statement `st`) saying the leg `leg` in place of its own:
-/// what is said, the hash of what is said, and the marked account the statement stands on, all with that leg. So
+/// what is said, the hash of what is said, and the marked position the statement stands on, all with that leg. So
 /// a refusal is of the leg, and of nothing the test left out.
-fn restated(w: &World, b: &OBuilt, st: &Stated, said: &CEnterSaid, marked: &Marked, leg: &XLeg) -> OBuilt {
+fn restated(w: &World, b: &OBuilt, st: &Statement, said: &CEnterSaid, marked: &Marked, leg: &XLeg) -> OBuilt {
     let mut t = b.clone();
     let said2 = CEnterSaid { leg: *leg, ..said.clone() };
     let mut m2 = marked.clone();
@@ -265,7 +265,7 @@ fn restated(w: &World, b: &OBuilt, st: &Stated, said: &CEnterSaid, marked: &Mark
     let want = said.said();
     let at = args_of(&mut t, 1).iter().position(|a| matches!(a, Arg::V(ArtifactValue::Bytes(x)) if *x == want)).expect("what is said, among the arguments");
     args_of(&mut t, 1)[at] = bytes_arg(&said2.said());
-    let st2 = Stated { position: m2.hash(), arg: said2.arg(), ..*st };
+    let st2 = Statement { position: m2.hash(), arg: said2.arg(), ..*st };
     t.tx.outputs[0].script_public_key = hash_spk(&w.lib, &st2.hash());
     t
 }
@@ -273,8 +273,8 @@ fn restated(w: &World, b: &OBuilt, st: &Stated, said: &CEnterSaid, marked: &Mark
 // ================================================================================================================
 // Review T23, part 3: the gaps a reviewer left in 15.21 (what a note of legs or of a mark holds for its user).
 
-use kpf_protocol::covered::{CSaid, CallStep, DIR_SPOT, ALL, KIND_C_ENTER, KIND_C_LEAVE, KIND_C_MARK, KIND_C_SPLIT, KIND_C_STEP, KIND_C_TAKE, KIND_C_TOK_OUT, KIND_C_TOK_SOLD};
-use kpf_protocol::reserve::{back_for, note_back, Called, MarkNote, CALL_HOLD, NOTE_BACK, NOTE_STEP};
+use kpf_protocol::backed::{CSaid, CallClose, DIR_SPOT, ALL, KIND_C_ENTER, KIND_C_LEG_CLOSE, KIND_C_MARK, KIND_C_SPLIT, KIND_C_LIQUIDATE, KIND_C_WITHDRAW, KIND_C_TOK_OUT, KIND_C_TOK_SOLD};
+use kpf_protocol::reserve::{back_for, note_back, Called, MarkNote, CALL_HOLD, NOTE_BACK, NOTE_LIQUIDATE};
 
 fn out_of<'a>(sg: &'a OSigned, spk: &kaspa_consensus_core::tx::ScriptPublicKey) -> (usize, u64) {
     let k = sg.tx.outputs.iter().position(|o| &o.script_public_key == spk).expect("the output");
@@ -284,27 +284,27 @@ fn tleg(w: &World, i: usize, units: i64) -> XLeg {
     let m = &w.markets[i];
     XLeg { market: m.id(), committee: [0x99; 32], scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir: DIR_SPOT, entry: 2_000 }
 }
-/// A statement on the account stated at the engine (landed at 6,510).
-fn acct_stated(w: &World, acct: &OLive<Account>, st: &Stated, said: &[u8]) -> OLive<Stated> {
-    let who = if st.claimer == xk(&w.c) { &w.c } else if st.claimer == xk(&w.f) { &w.f } else { &w.w };
+/// A statement on the position stated at the engine (landed at 6,510).
+fn pos_stated(w: &World, pos: &OLive<Position>, st: &Statement, said: &[u8]) -> OLive<Statement> {
+    let who = if st.stater_key == xk(&w.c) { &w.c } else if st.stater_key == xk(&w.f) { &w.f } else { &w.w };
     let f = [fund(xk(who), 34)];
-    let b = account_state(&w.lib, acct, &w.script("KpfTChange"), st, said, w.payer(who, &f)).unwrap();
+    let b = position_state(&w.lib, pos, &w.script("KpfTChange"), st, said, w.payer(who, &f)).unwrap();
     let sg = b.sign(&w.keys).expect("stated");
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
     nth(&sg, 0, *st, 6_510)
 }
-/// The shard called at `T0` and its call, as objects.
-fn called_objs(shard: &OLive<Shard>, prices: [i64; 4], daa: u64) -> (OLive<Shard>, OLive<Called>) {
-    let (next, call) = shard.s.called_at(&prices, T0, 0);
-    (OLive { s: next, value: shard.value - CALL_HOLD as u64, id: shard.id, op: op(90), daa }, OLive { s: call, value: CALL_HOLD as u64, id: shard.id, op: op(91), daa })
+/// The reserve called at `T0` and its call, as objects.
+fn called_objs(reserve: &OLive<Reserve>, prices: [i64; 4], daa: u64) -> (OLive<Reserve>, OLive<Called>) {
+    let (next, call) = reserve.s.called_at(&prices, T0, 0);
+    (OLive { s: next, value: reserve.value - CALL_HOLD as u64, id: reserve.id, op: op(90), daa }, OLive { s: call, value: CALL_HOLD as u64, id: reserve.id, op: op(91), daa })
 }
 
-/// N1. The kinds of a statement beside the leaving (8) and the mark (13): a take (7), a step stated by a keeper
+/// N1. The kinds of a statement beside the leaving (8) and the mark (13): a withdrawal (7), a step stated by a keeper
 /// (9), a split (12), tokens out (14) and tokens sold (15). Each, one by one at the engine: its bond is the rule's
 /// (what `c_bond_for` says, no 5 KAS in it), and the script of a statement takes no other (the rule's and the 5 KAS
-/// more is refused); settled, the claimer has the whole bond back, in one output (no part of it is a note's); out
-/// of its time, the claimer has nothing back and whoever ends it half of the bond (as it was). A statement the
+/// more is refused); settled, the stater has the whole bond back, in one output (no part of it is a note's); out
+/// of its time, the stater has nothing back and whoever ends it half of the bond (as it was). A statement the
 /// builder does not make for these inputs is said so.
 #[test]
 fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
@@ -314,24 +314,24 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
     let (long10, short4) = (leg_entered(&fleg(&w, 0, 10, LONG, P10), 0), leg_entered(&fleg(&w, 1, 4, SHORT, P10), 0));
     let tok = tleg(&w, 0, 10);
     let a2 = [P10 * 12 / 10, P10 * 11 / 10];
-    // (kind, account, amount, skip, prices, the claimer)
+    // (kind, position, amount, skip, prices, the stater)
     let rich = cov(&w, &base, &[long10, short4], 100 * KAS1);
     let low_legs = [fleg(&w, 0, 10, LONG, P10), fleg(&w, 1, 2, LONG, P10)];
     let low = cov(&w, &base, &low_legs, 99 * KAS1 / 10);
     let with_tok = cov(&w, &base, &[long10, tok], 100 * KAS1);
     let whole = cov(&w, &base, &[tok], NOTE_MIN);
-    let ower = OLive { s: Account { b_margin: 30 * KAS1, ..whole.s.clone() }, ..whole.clone() };
-    let cases: Vec<(&str, i64, OLive<Account>, i64, i64, Vec<i64>, &Keypair)> = vec![
-        ("a take", KIND_C_TAKE, rich.clone(), KAS1, 0, a2.to_vec(), &w.w),
-        ("a step stated by a keeper", KIND_C_STEP, low.clone(), 0, 1, vec![P10 * 95 / 100, P10], &w.f),
+    let ower = OLive { s: Position { b_margin: 30 * KAS1, ..whole.s.clone() }, ..whole.clone() };
+    let cases: Vec<(&str, i64, OLive<Position>, i64, i64, Vec<i64>, &Keypair)> = vec![
+        ("a withdrawal", KIND_C_WITHDRAW, rich.clone(), KAS1, 0, a2.to_vec(), &w.w),
+        ("a step stated by a keeper", KIND_C_LIQUIDATE, low.clone(), 0, 1, vec![P10 * 95 / 100, P10], &w.f),
         ("a split", KIND_C_SPLIT, rich.clone(), 40 * KAS1, 2, a2.to_vec(), &w.w),
         ("tokens out", KIND_C_TOK_OUT, with_tok.clone(), 0, 2, vec![P10, P10], &w.w),
         ("tokens sold", KIND_C_TOK_SOLD, ower.clone(), 0, 1, vec![P10], &w.f),
     ];
     let (mut built, mut not_built) = (0, vec![]);
-    for (what, kind, acct, amount, skip, a, who) in cases {
+    for (what, kind, pos, amount, skip, a, who) in cases {
         let fwho = [fund(xk(who), 43)];
-        let (b, st, s, _o) = match c_state(&w.lib, &acct, &w.script("KpfTChange"), kind, amount, skip, &a, T0, xk(who), w.payer(who, &fwho)) {
+        let (b, st, s, _o) = match c_state(&w.lib, &pos, &w.script("KpfTChange"), kind, amount, skip, &a, T0, xk(who), w.payer(who, &fwho)) {
             Ok(x) => x,
             Err(e) => {
                 println!("T23 N1: {what}: not built: {e}");
@@ -340,27 +340,27 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
             }
         };
         built += 1;
-        let rule = acct.s.c_bond_for(kind, s.amount);
+        let rule = pos.s.c_bond_for(kind, s.amount);
         assert_eq!(st.bond, rule, "{what}: the bond is the rule's");
         assert_eq!(note_back(kind, st.bond), 0, "{what}: no note's part in it");
-        assert!(st.bond < acct.s.c_bond() + NOTE_BACK || kind == KIND_C_TOK_SOLD, "{what}: not 5 KAS more than the floor");
+        assert!(st.bond < pos.s.c_bond() + NOTE_BACK || kind == KIND_C_TOK_SOLD, "{what}: not 5 KAS more than the floor");
         let sg = signed(&format!("{what}: stated"), &b, &w.keys);
-        assert_eq!(sg.tx.outputs[0].value, acct.value + st.bond as u64, "{what}: the object holds the bond");
+        assert_eq!(sg.tx.outputs[0].value, pos.value + st.bond as u64, "{what}: the object holds the bond");
         // The script takes no other bond.
-        let raw = |st: &Stated| state_raw(&w.lib, &acct, &acct.s.fixed_hash(), &acct.s.moving(), st, &s.said(), acct.s.form(), &w.script("KpfTChange"), w.payer(who, &fwho));
+        let raw = |st: &Statement| state_raw(&w.lib, &pos, &pos.s.fixed_hash(), &pos.s.moving(), st, &s.said(), pos.s.form(), &w.script("KpfTChange"), w.payer(who, &fwho));
         assert!(raw(&st).is_ok_and(|b| accepted(&b, &w.keys)), "{what}: control");
-        assert!(raw(&Stated { bond: st.bond + NOTE_BACK, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "{what}: the rule's bond and 5 KAS more");
-        assert!(raw(&Stated { bond: st.bond - 1, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "{what}: a sompi less");
-        // Settled: the claimer has the whole bond, and no payment of 5 KAS is made.
+        assert!(raw(&Statement { bond: st.bond + NOTE_BACK, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "{what}: the rule's bond and 5 KAS more");
+        assert!(raw(&Statement { bond: st.bond - 1, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "{what}: a sompi less");
+        // Settled: the stater has the whole bond, and no payment of 5 KAS is made.
         let live_st = nth(&sg, 0, st, 6_510);
         let settled = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff));
         match settled {
             Ok(b) => {
                 if let Ok(sgs) = b.sign(&w.keys) {
                     if kpf_protocol::verify::verify(&sgs.tx, &sgs.entries).is_ok() {
-                        let claimer_paid: u64 = sgs.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&st.claimer)).map(|o| o.value).sum();
-                        assert!(claimer_paid >= st.bond as u64, "{what}: the claimer has the whole bond back (it has {claimer_paid} of {})", st.bond);
-                        assert!(!pays(&sgs, &st.claimer, st.bond - NOTE_BACK), "{what}: no part of the bond is held back for a note");
+                        let claimer_paid: u64 = sgs.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&st.stater_key)).map(|o| o.value).sum();
+                        assert!(claimer_paid >= st.bond as u64, "{what}: the stater has the whole bond back (it has {claimer_paid} of {})", st.bond);
+                        assert!(!pays(&sgs, &st.stater_key, st.bond - NOTE_BACK), "{what}: no part of the bond is held back for a note");
                     } else {
                         println!("T23 N1: {what}: the settlement is not taken by the engine as built ({:?})", kpf_protocol::verify::verify(&sgs.tx, &sgs.entries).errors());
                     }
@@ -369,13 +369,13 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
             Err(e) => println!("T23 N1: {what}: no settlement built: {e}"),
         }
         // Out of its time: stated ahead, ended as late.
-        if let Ok((st7, s7, _)) = acct.s.c_state(kind, amount, skip, &a, 7_500, acct.value as i64, xk(who)) {
-            let late = acct_stated(&w, &acct, &st7, &s7.said());
+        if let Ok((st7, s7, _)) = pos.s.c_state(kind, amount, skip, &a, 7_500, pos.value as i64, xk(who)) {
+            let late = pos_stated(&w, &pos, &st7, &s7.said());
             let b = stated_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.f), w.payer(&w.f, &ff)).unwrap();
             let sg3 = signed(&format!("{what}: ended as late"), &b, &w.keys);
             assert!(pays(&sg3, &xk(&w.f), st7.bond / 2), "{what}: whoever ends it is paid half of the bond");
-            assert!(!sg3.tx.outputs.iter().any(|o| o.script_public_key == p2pk_spk(&st7.claimer) && o.value == NOTE_BACK as u64), "{what}: the claimer has no 5 KAS back");
-            assert_eq!(sg3.tx.outputs[0].value, acct.value, "{what}: the account again");
+            assert!(!sg3.tx.outputs.iter().any(|o| o.script_public_key == p2pk_spk(&st7.stater_key) && o.value == NOTE_BACK as u64), "{what}: the stater has no 5 KAS back");
+            assert_eq!(sg3.tx.outputs[0].value, pos.value, "{what}: the position again");
         }
     }
     println!("T23 N1: {built} kinds of statement shown unchanged at the engine; not built for these inputs: {not_built:?}");
@@ -383,29 +383,29 @@ fn t23_n1_the_other_kinds_of_statement_are_as_they_were_one_by_one() {
 }
 
 /// N2. A call's step that ends a standing leaving (kind 8, with the 5 KAS in its bond): at the engine, the whole
-/// bond goes to the user with its coins, as it always did (the claimer is the user's key): the step's payment to
+/// bond goes to the user with its coins, as it always did (the stater is the user's key): the step's payment to
 /// the user is the plain step's and the bond, to the sompi, bond included the 5 KAS. Disputed (by another key):
-/// the user has it, and the disputer has its own bond back (the statement's). In an account with a token leg the
-/// whole bond stays in the account as coins.
+/// the user has it, and the disputer has its own bond back (the statement's). In a position with a token leg the
+/// whole bond stays in the position as coins.
 #[test]
-fn t23_n2_a_calls_step_that_ends_a_standing_leaving_returns_the_whole_bond() {
+fn t23_n2_a_call_close_that_ends_a_standing_leaving_returns_the_whole_bond() {
     let w = world();
     let base = w.bare();
     let p = P10 * 12 / 10;
     let (long10, short4) = (leg_entered(&fleg(&w, 0, 10, LONG, P10), 0), leg_entered(&fleg(&w, 1, 4, SHORT, P10), 0));
     let tok = tleg(&w, 0, 10);
-    let shard = {
-        let s = Shard { held: 400 * KAS1, ..base.s.booked(&long10).unwrap().booked(&short4).unwrap() };
-        OLive { s, value: (s.held + SHARD_CARRIER) as u64, ..base.clone() }
+    let reserve = {
+        let s = Reserve { held: 400 * KAS1, ..base.s.booked(&long10).unwrap().booked(&short4).unwrap() };
+        OLive { s, value: (s.held + RESERVE_CARRIER) as u64, ..base.clone() }
     };
-    let (_, call) = called_objs(&shard, [p, p, 0, 0], 6_600);
+    let (_, call) = called_objs(&reserve, [p, p, 0, 0], 6_600);
     let (fw, ff) = ([fund(xk(&w.w), 43)], [KeyUtxo { amount: 100_000 * KAS1 as u64, ..fund(xk(&w.f), 44) }]);
     let a = [p, p];
     let mut shown = 0;
     for (what, legs) in [("two futures legs", vec![long10, short4]), ("a futures leg and a token leg", vec![long10, tok])] {
-        let acct = cov(&w, &shard, &legs, 100 * KAS1);
+        let pos = cov(&w, &reserve, &legs, 100 * KAS1);
         let aa: Vec<i64> = if legs.len() == 2 { vec![p, p] } else { vec![p, P10] };
-        let (b, st, _, _) = match c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_LEAVE, 0, 1, &aa, T0, xk(&w.w), w.payer(&w.w, &fw)) {
+        let (b, st, _, _) = match c_state(&w.lib, &pos, &w.script("KpfTChange"), KIND_C_LEG_CLOSE, 0, 1, &aa, T0, xk(&w.w), w.payer(&w.w, &fw)) {
             Ok(x) => x,
             Err(e) => {
                 println!("T23 N2: {what}: no leaving built: {e}");
@@ -413,15 +413,15 @@ fn t23_n2_a_calls_step_that_ends_a_standing_leaving_returns_the_whole_bond() {
             }
         };
         let sg = signed(&format!("{what}: a leaving stated"), &b, &w.keys);
-        assert_eq!(st.bond, acct.s.c_bond() + NOTE_BACK, "{what}: the leaving's bond has the 5 KAS in it");
+        assert_eq!(st.bond, pos.s.c_bond() + NOTE_BACK, "{what}: the leaving's bond has the 5 KAS in it");
         let live_st = nth(&sg, 0, st, 6_510);
-        let plain = acct.s.call_step_at(&call.s, acct.value as i64, None, 6_100).expect("the plain step");
-        // Standing, stepped over.
-        let (sb, over) = call_step(&w.lib, &live_st, &acct.s, Some((&st, None)), &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let plain = pos.s.call_close_at(&call.s, pos.value as i64, None, 6_100).expect("the plain step");
+        // Standing, liquidated over.
+        let (sb, over) = call_close(&w.lib, &live_st, &pos.s, Some((&st, None)), &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
         let ssg = signed(&format!("{what}: the step ends a standing leaving"), &sb, &w.keys);
         if let Some(after) = &over.after {
             let plain_after = plain.after.as_ref().expect("the plain step goes on");
-            assert_eq!(after.a_margin, plain_after.a_margin + st.bond, "{what}: the whole bond, 5 KAS in it, stays in the account as coins");
+            assert_eq!(after.a_margin, plain_after.a_margin + st.bond, "{what}: the whole bond, 5 KAS in it, stays in the position as coins");
             assert_eq!(over.user, 0);
         } else {
             assert_eq!(over.user, plain.user + st.bond, "{what}: the user is paid the plain step's and the whole bond");
@@ -429,10 +429,10 @@ fn t23_n2_a_calls_step_that_ends_a_standing_leaving_returns_the_whole_bond() {
             assert!(over.user - plain.user >= NOTE_BACK, "the 5 KAS are in it");
         }
         assert_eq!((over.note.clone(), over.young, over.pay, over.gain), (plain.note.clone(), plain.young, plain.pay, plain.gain), "{what}: nothing else of the step moves");
-        // A sompi less to the user (or to the account) is refused.
+        // A sompi less to the user (or to the position) is refused.
         let mut t = sb.clone();
         if over.after.is_some() {
-            let k = t.tx.outputs.iter().position(|o| o.value == over.after.as_ref().unwrap().a_margin.max(100_000_000) as u64).expect("the account's output");
+            let k = t.tx.outputs.iter().position(|o| o.value == over.after.as_ref().unwrap().a_margin.max(100_000_000) as u64).expect("the position's output");
             t.tx.outputs[k].value -= 1;
         } else {
             let k = t.tx.outputs.len() - 1;
@@ -443,17 +443,17 @@ fn t23_n2_a_calls_step_that_ends_a_standing_leaving_returns_the_whole_bond() {
         let (pb, q) = point_dispute(&w.lib, &live_st, &w.script("KpfTPoint"), xk(&w.f), 0, w.payer(&w.f, &[fund(xk(&w.f), 31)])).unwrap();
         let psg = signed(&format!("{what}: disputed"), &pb, &w.keys);
         let qlive = nth(&psg, 0, q, 6_520);
-        let (db, dover) = call_step(&w.lib, &qlive, &acct.s, Some((&st, Some((xk(&w.f), 0)))), &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let (db, dover) = call_close(&w.lib, &qlive, &pos.s, Some((&st, Some((xk(&w.f), 0)))), &call, &w.script("KpfTCStep"), w.payer(&w.f, &ff)).unwrap_or_else(|e| panic!("{what}: {e}"));
         let dsg = signed(&format!("{what}: the step ends a disputed leaving"), &db, &w.keys);
         assert_eq!(dover.disputer_bond, st.bond, "{what}: the disputer's bond is the statement's, 5 KAS in it");
         assert!(pays(&dsg, &xk(&w.f), st.bond), "{what}: the disputer has it back, to the sompi");
         if dover.after.is_none() {
-            assert_eq!(dover.user, plain.user + st.bond, "{what}: the user has the claimer's bond back");
+            assert_eq!(dover.user, plain.user + st.bond, "{what}: the user has the stater's bond back");
             assert!(pays(&dsg, &xk(&w.w), dover.user));
         }
         shown += 1;
     }
-    println!("T23 N2: a step ended a standing and a disputed leaving in {shown} accounts, the whole bond (5 KAS in it) back to the user and to the disputer, to the sompi");
+    println!("T23 N2: a step ended a standing and a disputed leaving in {shown} positions, the whole bond (5 KAS in it) back to the user and to the disputer, to the sompi");
     assert!(shown >= 1);
 }
 
@@ -477,9 +477,9 @@ fn held_for_its_user(what: &str, w: &World, b: &OBuilt, key: &[u8; 32], expect: 
 
 /// N3. The ten scripts that apply a note of legs or of a mark, each by its own assertion: `KpfTLeft`, `KpfTLeftAll`,
 /// `KpfTLeftC`, `KpfTLeftAllC`, `KpfTLeftD`, `KpfTLeftAllD`, `KpfTLeftDC`, `KpfTLeftAllDC`, `KpfTMarkNote`,
-/// `KpfTMarkNoteC`. The note holds a note's least and the 5 KAS (and what its account paid, below zero); a shard that
+/// `KpfTMarkNoteC`. The note holds a note's least and the 5 KAS (and what its position paid, below zero); a reserve that
 /// is not called pays what it is asked (3 KAS here), a called one pays nothing; the note's key is paid what the
-/// shard pays and the 5 KAS, to the sompi, in one output, and a sompi less, or the same to another key, is refused.
+/// reserve pays and the 5 KAS, to the sompi, in one output, and a sompi less, or the same to another key, is refused.
 #[test]
 fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
     let w = world();
@@ -490,11 +490,11 @@ fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
     let (fut0, fut1) = (leg_entered(&fleg(&w, 0, 10, LONG, P10), T0 - 400), leg_entered(&fleg(&w, 1, 4, SHORT, P10), T0 - 400));
     let strike = P10 * 11 / 10;
     let oleg = leg_entered(&oleg_at(&w, 3, 100, strike, P10, DAY, KAS1 / 4), T0 - 400);
-    let note_live = |shard: &OLive<Shard>, legs: Vec<XLeg>, asked: i64, k: u8| OLive { s: Left { sid: shard.s.sid, legs, key, asked }, value: (NOTE_MIN + NOTE_BACK) as u64, id: shard.id, op: op(60 + k), daa: 6_200 };
+    let note_live = |reserve: &OLive<Reserve>, legs: Vec<XLeg>, asked: i64, k: u8| OLive { s: Left { sid: reserve.s.sid, legs, key, asked }, value: (NOTE_MIN + NOTE_BACK) as u64, id: reserve.id, op: op(60 + k), daa: 6_200 };
     let mut shown = vec![];
-    // The shards: not called, futures only; called, futures only.
-    let held = Shard { held: 200 * KAS1, expiry: 0, ..base.s.booked(&fut0).unwrap().booked(&fut1).unwrap() };
-    let plain = OLive { s: held, value: (held.held + SHARD_CARRIER) as u64, ..base.clone() };
+    // The reserves: not called, futures only; called, futures only.
+    let held = Reserve { held: 200 * KAS1, expiry: 0, ..base.s.booked(&fut0).unwrap().booked(&fut1).unwrap() };
+    let plain = OLive { s: held, value: (held.held + RESERVE_CARRIER) as u64, ..base.clone() };
     let (called, _) = called_objs(&plain, [p13, p13, 0, 0], 6_600);
     // 1, 2: KpfTLeft, KpfTLeftAll.
     for (name, legs) in [("KpfTLeft", vec![fut0]), ("KpfTLeftAll", vec![fut0, fut1])] {
@@ -514,18 +514,18 @@ fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
     }
     // 5 to 8: with a dated row: an option leg of a day to come (a call the user holds), alone and with a futures leg.
     let okey = key_of(&w, true, strike, DAY);
-    let (s1, b1) = listed(&w, plain.s, &Books::opened(), okey);
+    let (s1, b1) = listed(&w, plain.s, &Ledger::opened(), okey);
     let (s2, b2) = as_if_entered(&s1, &b1, &oleg, T0);
-    let with_opt = OLive { s: s2, value: (s2.held + SHARD_CARRIER) as u64, ..plain.clone() };
+    let with_opt = OLive { s: s2, value: (s2.held + RESERVE_CARRIER) as u64, ..plain.clone() };
     let (c2, _) = s2.called_at_with(&b2, [p13, p13, 0, 0], T0, 0);
     let called_opt = OLive { s: c2, value: with_opt.value - CALL_HOLD as u64, ..with_opt.clone() };
-    for (name, legs, shard, is_called) in [("KpfTLeftD", vec![oleg], &with_opt, false), ("KpfTLeftAllD", vec![oleg, fut0], &with_opt, false), ("KpfTLeftDC", vec![oleg], &called_opt, true), ("KpfTLeftAllDC", vec![oleg, fut0], &called_opt, true)] {
-        let n = note_live(shard, legs.clone(), 3 * KAS1, 3);
+    for (name, legs, reserve, is_called) in [("KpfTLeftD", vec![oleg], &with_opt, false), ("KpfTLeftAllD", vec![oleg, fut0], &with_opt, false), ("KpfTLeftDC", vec![oleg], &called_opt, true), ("KpfTLeftAllDC", vec![oleg, fut0], &called_opt, true)] {
+        let n = note_live(reserve, legs.clone(), 3 * KAS1, 3);
         let script = w.script(name);
         let built = if is_called {
-            left_apply_dc(&w.lib, shard, &b2, &n, NOTE_LEFT, 0, &script, w.payer(&w.f, &ff)).map(|x| x.0)
+            left_apply_dc(&w.lib, reserve, &b2, &n, NOTE_LEFT, 0, &script, w.payer(&w.f, &ff)).map(|x| x.0)
         } else {
-            left_apply_d(&w.lib, shard, &b2, &n, &script, w.payer(&w.f, &ff)).map(|x| x.0)
+            left_apply_d(&w.lib, reserve, &b2, &n, &script, w.payer(&w.f, &ff)).map(|x| x.0)
         };
         match built {
             Ok(b) => {
@@ -535,16 +535,16 @@ fn t23_n3_each_of_the_ten_appliers_pays_the_note_its_5_kas_to_its_key() {
             Err(e) => println!("T23 N3: {name}: not built for these inputs: {e}"),
         }
     }
-    // 9, 10: the note of a mark: a gain taken out of a leg that stays; paid by a shard that is not called, not by a called one.
-    let acct = cov(&w, &plain, &[fut0, fut1], 40 * KAS1);
+    // 9, 10: the note of a mark: a gain withdrawn of a leg that stays; paid by a reserve that is not called, not by a called one.
+    let pos = cov(&w, &plain, &[fut0, fut1], 40 * KAS1);
     let up12 = [P10 * 12 / 10, P10];
-    let ne = acct.s.mark_entry(&fut0, up12[0]).expect("the new entry");
+    let ne = pos.s.mark_entry(&fut0, up12[0]).expect("the new entry");
     let asked = 10 * ne - 100 * KAS1;
     assert!(asked > 0);
     let mark = MarkNote { sid: plain.s.sid, leg: fut0, entry: ne, key, asked };
-    for (name, shard, expect) in [("KpfTMarkNote", &plain, asked + NOTE_BACK), ("KpfTMarkNoteC", &called, NOTE_BACK)] {
-        let n = OLive { s: mark, value: (NOTE_MIN + NOTE_BACK) as u64, id: shard.id, op: op(70), daa: 6_200 };
-        let (b, _, _) = mark_apply_c(&w.lib, shard, &n, &w.script(mark_script_on(&shard.s)), w.payer(&w.f, &ff)).unwrap();
+    for (name, reserve, expect) in [("KpfTMarkNote", &plain, asked + NOTE_BACK), ("KpfTMarkNoteC", &called, NOTE_BACK)] {
+        let n = OLive { s: mark, value: (NOTE_MIN + NOTE_BACK) as u64, id: reserve.id, op: op(70), daa: 6_200 };
+        let (b, _, _) = mark_apply_c(&w.lib, reserve, &n, &w.script(mark_script_on(&reserve.s)), w.payer(&w.f, &ff)).unwrap();
         held_for_its_user(name, &w, &b, &key, expect);
         shown.push(name);
     }

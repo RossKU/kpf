@@ -4,17 +4,17 @@
 
 use kpf_protocol::cross::{SIDE_A, SIDE_B};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::{marked, samples, Position};
+use kpf_protocol::thin::{marked, samples, ThinPosition};
 
 const KAS1: i64 = 100_000_000;
 
 /// What a side is worth at prices, as every claim counts it: its margin and its gain, within the pot.
-fn worth(x: &Position, side: i64, p: [i64; 2]) -> i64 {
+fn worth(x: &ThinPosition, side: i64, p: [i64; 2]) -> i64 {
     x.x.owed_at(side, p)
 }
 
 /// One leg: A long `units` from `entry`, margins in KAS.
-fn one(units: i64, entry: i64, a: i64, b: i64) -> Position {
+fn one(units: i64, entry: i64, a: i64, b: i64) -> ThinPosition {
     let mut x = samples::position();
     let scale = x.x.legs[0].scale;
     x.x.legs[0].size = units * scale;
@@ -58,7 +58,7 @@ fn a_re_mark_moves_the_gain_into_margin_and_changes_nobodys_worth() {
 #[test]
 fn the_gain_above_the_floor_is_taken_out_and_nothing_more() {
     // A long 4 from 10 with 12 KAS a side; each asked 6 KAS of the other. At 11 the maintenance (5 % of 44) is 2.2.
-    let x = Position { a_min_counter: 6 * KAS1, b_min_counter: 6 * KAS1, ..one(4, 10 * KAS1, 12, 12) };
+    let x = ThinPosition { a_min_counter: 6 * KAS1, b_min_counter: 6 * KAS1, ..one(4, 10 * KAS1, 12, 12) };
     let p = [11 * KAS1, 0];
     // A has 16 and keeps 6 (what B asked of it): 10 are usable. B has 8 and keeps 6: 2 are.
     let m = marked(&x, p, 10 * KAS1, 2 * KAS1).unwrap();

@@ -2,7 +2,7 @@
 //! committee's price for a market and a time is written once under the library's id beside its attest, and any
 //! number of transactions hold, against the commitment of the chain block that accepted that writing, that it was
 //! written. Every transaction is built, signed and run through `verify::verify`; the chain block is one made here
-//! (what a node says of a real one is `probe-cite`'s to test).
+//! (what a node says of a real one is `node probe-cite`'s to test).
 
 use kaspa_consensus_core::tx::{CovenantBinding, TransactionId, TransactionOutpoint, TransactionOutput};
 use kaspa_consensus_core::Hash;

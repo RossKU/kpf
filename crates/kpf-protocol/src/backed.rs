@@ -1,60 +1,60 @@
-//! A covered account in the form of `docs/ARCHITECTURE-CLEARING.md` 13: its user's coins and its legs, and nothing
-//! of the clearing side (the other side is its shard's books). The model of `KpfTCRow` and `KpfTCEnd`, with the
+//! A reserve-backed position in the form of `docs/ARCHITECTURE-CLEARING.md` 13: its user's coins and its legs, and nothing
+//! of the clearing side (the other side is its reserve's books). The model of `KpfTCRow` and `KpfTCEnd`, with the
 //! scripts' integer arithmetic.
 //!
 //! - A leg's entry stays. What the legs gained or lost counts for the user's standing and moves no coin until a leg
 //!   leaves.
 //! - Three kinds of statement: the user takes coins out (7), legs leave by the user's statement (8), a step of the
-//!   user's liquidation (9). Each is stated with a trace, a row a leg, as an account's are; a row has a position's
+//!   user's liquidation (9). Each is stated with a trace, a row a leg, as a position's are; a row has a position's
 //!   length (112 bytes) and other sums.
-//! - A note's least of the user's coins is no coin of the account's in any test: it stays with the user whatever
+//! - A note's least of the user's coins is no coin of the position's in any test: it stays with the user whatever
 //!   happens (review 47, F75).
 //! - Two tests. **Standing** is of the net (the coins and what all the legs gained or lost, against the maintenance
-//!   of what all are worth): it decides a step. **What leaves as coins** (a take; what a leg that gained is asked
-//!   of the shard where it leaves alone) leaves the coins at the maintenance of the legs that stay and at what
+//!   of what all are worth): it decides a step. **What leaves as coins** (a withdrawal; what a leg that gained is asked
+//!   of the reserve where it leaves alone) leaves the coins at the maintenance of the legs that stay and at what
 //!   those have lost, each counted alone: a gain of a leg that stays is no coin.
 //! - Six legs at most, counted in the moving part where a position has its first ask; and, where it has its
-//!   second, the time before which the user states nothing again: a take and a leaving write their own time and
-//!   twice the longest a statement lives, so that between two of them the account is free for a step.
-//! - A leaving is of one leg or of all. Of all, the shard is asked the account's net, once, beyond the band. A leg
+//!   second, the time before which the user states nothing again: a withdrawal and a leaving write their own time and
+//!   twice the longest a statement lives, so that between two of them the position is free for a step.
+//! - A leaving is of one leg or of all. Of all, the reserve is asked the position's net, once, beyond the band. A leg
 //!   that lost leaves alone where the coins pay what it lost.
-//! - A leg enters by a statement of the user and of the shard's owner (kind 10), stated in a transaction that
-//!   spends the shard: the books take the leg there. The statement stands on the account marked (a push more in
+//! - A leg enters by a statement of the user and of the reserve's holder (kind 10), stated in a transaction that
+//!   spends the reserve: the books take the leg there. The statement stands on the position marked (a push more in
 //!   its moving part); ended, the mark is undone and a note takes the leg out of the books again.
-//! - What a leaving writes is one note to the shard ([`Left`]): the legs, the user's key, and what the shard is
-//!   asked; below zero where the account pays the shard, and the note then holds those coins.
+//! - What a leaving writes is one note to the reserve ([`Left`]): the legs, the user's key, and what the reserve is
+//!   asked; below zero where the position pays the reserve, and the note then holds those coins.
 
 use crate::committee::blake2b;
 use crate::cross::XLeg;
-use crate::crow::{crow_after, CHead, CRow, Part, CHEAD_LEN, CROW_LEN};
+use crate::backed_row::{crow_after, CHead, CRow, Part, CHEAD_LEN, CROW_LEN};
 use crate::error::{Error, Result};
 use crate::reserve::{Left, NOTE_MIN};
 use crate::state::{sm8, BPS, LOCK_TIME_THRESHOLD, LONG, SHORT};
-use crate::thin::{leg_bytes, Account, Out, Outs, Row, Stated};
+use crate::thin::{leg_bytes, Position, Out, Outs, Row, Statement};
 
-/// The user takes coins out of a covered account.
-pub const KIND_C_TAKE: i64 = 7;
-/// Legs leave a covered account by its user's statement: one, or all.
-pub const KIND_C_LEAVE: i64 = 8;
-/// A step of the liquidation of a covered account's user.
-pub const KIND_C_STEP: i64 = 9;
-/// One covered account made two: a leg leaves it for an account of its own (`docs/ARCHITECTURE-CLEARING.md` 16.2).
+/// The user takes coins out of a reserve-backed position.
+pub const KIND_C_WITHDRAW: i64 = 7;
+/// Legs leave a reserve-backed position by its user's statement: one, or all.
+pub const KIND_C_LEG_CLOSE: i64 = 8;
+/// A step of the liquidation of a reserve-backed position's user.
+pub const KIND_C_LIQUIDATE: i64 = 9;
+/// One reserve-backed position made two: a leg leaves it for a position of its own (`docs/ARCHITECTURE-CLEARING.md` 16.2).
 pub const KIND_C_SPLIT: i64 = 12;
 
-/// A gain taken out of a leg that stays: the leg is from now entered at a price the user says, and what it gained
-/// up to there is asked of the shard (`docs/ARCHITECTURE-CLEARING.md` 16.3).
+/// A gain withdrawn of a leg that stays: the leg is from now entered at a price the user says, and what it gained
+/// up to there is asked of the reserve (`docs/ARCHITECTURE-CLEARING.md` 16.3).
 pub const KIND_C_MARK: i64 = 13;
 
-/// A token leg leaves a covered account by its user's statement (`docs/ARCHITECTURE-CLEARING.md` 16.12).
+/// A token leg leaves a reserve-backed position by its user's statement (`docs/ARCHITECTURE-CLEARING.md` 16.12).
 pub const KIND_C_TOK_OUT: i64 = 14;
-/// A token leg is sold in a step of its user's liquidation: the claimer pays the account and has the ticket.
+/// A token leg is sold in a step of its user's liquidation: the stater pays the position and has the ticket.
 pub const KIND_C_TOK_SOLD: i64 = 15;
 /// The note that a token leg left: the ticket its vault pays.
-pub const NOTE_TICKET: i64 = 14;
+pub const NOTE_VAULT: i64 = 14;
 
-/// Whether a kind is one of a covered account's own that `KpfTChange` states (7 to 9, 12 to 15).
+/// Whether a kind is one of a reserve-backed position's own that `KpfTChange` states (7 to 9, 12 to 15).
 pub fn c_kind(kind: i64) -> bool {
-    (KIND_C_TAKE..=KIND_C_STEP).contains(&kind) || (KIND_C_SPLIT..=KIND_C_TOK_SOLD).contains(&kind)
+    (KIND_C_WITHDRAW..=KIND_C_LIQUIDATE).contains(&kind) || (KIND_C_SPLIT..=KIND_C_TOK_SOLD).contains(&kind)
 }
 
 /// The tag of a vault's state, and of a token's market's name.
@@ -87,7 +87,7 @@ impl TokenOf {
 }
 
 /// A vault: an object under a covenant id of its own, which is the owner of the tokens held for one token leg of
-/// a covered account. It says the id its account's objects are under, the token, and the amount.
+/// a reserve-backed position. It says the id its position's objects are under, the token, and the amount.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Vault {
     pub rid: [u8; 32],
@@ -103,32 +103,32 @@ impl Vault {
     }
 }
 
-/// A ticket: the note, under the account's id, that the token leg of the chain `chain` (the leg alone) left its
-/// account, to the key `key`. The leg names its vault and the amount; the vault pays the ticket.
+/// A ticket: the note, under the position's id, that the token leg of the chain `chain` (the leg alone) left its
+/// position, to the key `key`. The leg names its vault and the amount; the vault pays the ticket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ticket {
+pub struct VaultNote {
     pub chain: [u8; 32],
     pub key: [u8; 32],
 }
 
-impl Ticket {
+impl VaultNote {
     pub fn hash(&self) -> [u8; 32] {
         let i9 = |v: i64| [&[8u8][..], &sm8(v)].concat();
-        blake2b(&[i9(12), i9(NOTE_TICKET), p33(&self.chain), p33(&self.key)].concat())
+        blake2b(&[i9(12), i9(NOTE_VAULT), p33(&self.chain), p33(&self.key)].concat())
     }
 
     pub fn value(&self) -> i64 {
         NOTE_MIN
     }
 }
-/// The direction of a token leg (`docs/ARCHITECTURE-CLEARING.md` 16.12): a token held for the account, counted as
+/// The direction of a token leg (`docs/ARCHITECTURE-CLEARING.md` 16.12): a token held for the position, counted as
 /// coins at its worth less a discount. Where a futures leg has its committee it names its vault, and where a
 /// futures leg has its entry it says its discount, in basis points.
 pub const DIR_SPOT: i64 = 7;
 
 /// In the place of the leg that leaves: every leg.
 pub const ALL: i64 = -1;
-/// The most legs a covered account has (what one transaction steps under a call, and one note takes out).
+/// The most legs a reserve-backed position has (what one transaction steps under a call, and one note takes out).
 pub const C_LEGS_MAX: usize = 6;
 
 fn p33(h: &[u8; 32]) -> Vec<u8> {
@@ -168,9 +168,9 @@ pub(crate) fn rate_down(w: i64, r: i64) -> Option<i64> {
     add(ck((w / BPS).checked_mul(r))?, ck((w % BPS).checked_mul(r))? / BPS)
 }
 
-/// What a covered account's leg says where a leg of an account no shard covers has its committee (docs 17.2):
+/// What a reserve-backed position's leg says where a leg of a position no reserve covers has its committee (docs 17.2):
 /// the time it entered, and an option's day, strike and premium a unit (nothing, for a futures leg). Its committee
-/// is its shard's, shown apart wherever a price of it is answered. (A token leg names its vault there.)
+/// is its reserve's, shown apart wherever a price of it is answered. (A token leg names its vault there.)
 pub fn leg_more(time: i64, day: i64, strike: i64, premium: i64) -> [u8; 32] {
     let mut b = [0u8; 32];
     for (i, x) in [time, day, strike, premium].iter().enumerate() {
@@ -179,7 +179,7 @@ pub fn leg_more(time: i64, day: i64, strike: i64, premium: i64) -> [u8; 32] {
     b
 }
 
-/// The time a covered account's leg entered, as a script reads the eight bytes.
+/// The time a reserve-backed position's leg entered, as a script reads the eight bytes.
 pub fn leg_time(l: &XLeg) -> i64 {
     let mut b: [u8; 8] = l.committee[..8].try_into().expect("eight bytes");
     let below = b[7] & 0x80 != 0;
@@ -209,7 +209,7 @@ pub fn fee_unit(l: &XLeg) -> i64 {
     leg_number(l, 2)
 }
 
-/// A futures leg that stands in a covered account, with the fee a unit a day `unit` where it had its own.
+/// A futures leg that stands in a reserve-backed position, with the fee a unit a day `unit` where it had its own.
 pub fn leg_with_fee(l: &XLeg, unit: i64) -> XLeg {
     XLeg { committee: leg_more(leg_time(l), fee_back(l), unit, 0), ..*l }
 }
@@ -253,26 +253,26 @@ pub fn fee_size_ok(l: &XLeg) -> bool {
     fee_unit(l) <= 0 || (l.scale > 0 && l.price_max > 0 && l.size / l.scale <= (crate::cross::MARGIN_MAX / l.price_max - 1) / FEE_SIZE_PART)
 }
 
-/// The leg as it stands in a covered account it entered at `t0` (a futures leg: with no fee).
+/// The leg as it stands in a reserve-backed position it entered at `t0` (a futures leg: with no fee).
 pub fn leg_entered(l: &XLeg, t0: i64) -> XLeg {
     leg_entered_with(l, t0, 0)
 }
 
-/// The leg as it stands in a covered account it entered at `t0`, a futures leg with the fee a unit a day `unit`
-/// (docs 15.19). Before it enters a leg says its shard's committee where it then says these: the fee is given
+/// The leg as it stands in a reserve-backed position it entered at `t0`, a futures leg with the fee a unit a day `unit`
+/// (docs 15.19). Before it enters a leg says its reserve's committee where it then says these: the fee is given
 /// apart.
 pub fn leg_entered_with(l: &XLeg, t0: i64, unit: i64) -> XLeg {
     // (An option leg keeps its day, its strike and its premium a unit: docs 17.2.)
-    match crate::crow::option_of(l) {
+    match crate::backed_row::option_of(l) {
         Some(o) => XLeg { committee: leg_more(t0, o.day, o.strike, o.premium), ..*l },
         None if l.dir == LONG || l.dir == SHORT => XLeg { committee: leg_more(t0, 0, unit, 0), ..*l },
         None => XLeg { committee: leg_more(t0, 0, 0, 0), ..*l },
     }
 }
 
-/// (The row before docs 17.8h, kept as what the row of `crow.rs` is held against in `tests/crow_model.rs`: its seven
+/// (The row before docs 17.8h, kept as what the row of `backed_row.rs` is held against in `tests/crow_model.rs`: its seven
 /// numbers and two chains are in that row as they are here.)
-/// A row of a covered account's trace. It has a position's row's bytes, and these sums over the legs up to it at
+/// A row of a reserve-backed position's trace. It has a position's row's bytes, and these sums over the legs up to it at
 /// the prices stated: `gain`, what all gained or lost; `wa`, what all are worth; `wb`, what the legs that stay are
 /// worth; `ea`, what the legs that stay have lost, each counted alone; `eb`, what the legs that leave gained or
 /// lost. `g` is the chain of the legs, `h` the chain of the legs that stay (their entries as they are).
@@ -313,7 +313,7 @@ pub fn chain_of_one(l: &XLeg) -> [u8; 32] {
     Left::chain(&[*l])
 }
 
-/// What a statement on a covered account shows: the amount (a take's; a step's fee), the leg that leaves (0 none,
+/// What a statement on a reserve-backed position shows: the amount (a withdrawal's; a step's fee), the leg that leaves (0 none,
 /// [`ALL`] every leg), the chain of the leg that leaves alone, the head its rows compute with (the rate, the
 /// tolerance, T and the lines: docs 17.8h), and the trace.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -357,13 +357,13 @@ impl CSaid {
 /// market closes the group, a leg of the same market says the same prices. The row is wrong where `prev` is not
 /// the chain of the row before it, where the leg is no futures or token leg, where a price is out of its range,
 /// where the leg leaves alone and is not the one the statement names by its chain; and else right exactly when it
-/// is the row of `crow::crow_after`.
+/// is the row of `backed_row::crow_after`.
 pub fn c_row_judged(prev: &[u8; 32], leg_before: Option<&XLeg>, l: &XLeg, before: &CRow, row: &CRow, i: i64, s: &CSaid) -> Option<bool> {
-    c_row_judged_of(KIND_C_LEAVE, prev, leg_before, l, before, row, i, s)
+    c_row_judged_of(KIND_C_LEG_CLOSE, prev, leg_before, l, before, row, i, s)
 }
 
 /// As `c_row_judged`, of a statement of `kind`: of a mark (13) the leg named stays, at the entry the statement
-/// says where a take has its amount, and the other legs add nothing to the first sum; of a step (9) a row says a
+/// says where a withdrawal has its amount, and the other legs add nothing to the first sum; of a step (9) a row says a
 /// second price, within the lower rate of its first.
 #[allow(clippy::too_many_arguments)]
 pub fn c_row_judged_of(kind: i64, prev: &[u8; 32], leg_before: Option<&XLeg>, l: &XLeg, before: &CRow, row: &CRow, i: i64, s: &CSaid) -> Option<bool> {
@@ -416,31 +416,31 @@ fn c_row_judged_with(kind: i64, t0: i64, head: &CHead, amount: i64, skip: i64, l
     Some(crow_after(kind, head, t0, usize::try_from(i - 1).ok()?, before, leg_before.filter(|_| i > 1), l, row.a, row.q, part)? == Some(*row))
 }
 
-/// What a statement on a covered account makes of it.
+/// What a statement on a reserve-backed position makes of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct COutcome {
-    /// The account as it goes on; `None` where every leg left and it is ended.
-    pub after: Option<Account>,
-    /// What goes to the user's key (a take's amount; what an ended account held, less what it paid).
+    /// The position as it goes on; `None` where every leg left and it is ended.
+    pub after: Option<Position>,
+    /// What goes to the user's key (a withdrawal's amount; what an ended position held, less what it paid).
     pub paid: i64,
     /// The fee of a step, to whoever stated it.
     pub fee: i64,
-    /// The note to the shard that legs left.
+    /// The note to the reserve that legs left.
     pub note: Option<Left>,
-    /// The account of the leg that left for an account of its own (a split).
-    pub split: Option<Account>,
-    /// The note to the shard that a leg was marked.
+    /// The position of the leg that left for a position of its own (a split).
+    pub split: Option<Position>,
+    /// The note to the reserve that a leg was marked.
     pub mark: Option<crate::reserve::MarkNote>,
     /// The ticket of a token leg that left.
-    pub ticket: Option<Ticket>,
-    /// The note of what a sale paid the shard of what the account owed.
+    pub vault_note: Option<VaultNote>,
+    /// The note of what a sale paid the reserve of what the position owed.
     pub owed: Option<crate::reserve::Owed>,
     pub outs: Outs,
 }
 
-impl Account {
-    /// What this account's statements say for their rows to compute with: its terms' rate (the maintenance and the
-    /// tolerance) and tolerance, and T, twice its lateness and its dispute period (docs 17.8h).
+impl Position {
+    /// What this position's statements say for their rows to compute with: its terms' rate (the maintenance and the
+    /// tolerance) and tolerance, and T, twice its max delay and its dispute period (docs 17.8h).
     pub fn c_head(&self) -> CHead {
         CHead { rate: self.t.mmr_bps + self.t.g_bps, tolerance: self.t.g_bps, t: 2 * (self.t.late_daa + self.dispute_daa), lines: 0 }
     }
@@ -450,7 +450,7 @@ impl Account {
     /// one another are stated at one price).
     pub fn c_trace_of(&self, kind: i64, a: &[i64], q: &[i64], part: impl Fn(usize, &XLeg) -> Part) -> Option<Vec<CRow>> {
         // (An option leg's row is of the statement's time: its trace is written with one, `c_trace_at`.)
-        if self.legs.iter().any(|l| crate::crow::option_of(l).is_some()) {
+        if self.legs.iter().any(|l| crate::backed_row::option_of(l).is_some()) {
             return None;
         }
         self.c_trace_at(kind, 0, &self.c_head(), a, q, part)
@@ -461,20 +461,20 @@ impl Account {
         if a.len() != self.legs.len() || q.len() != self.legs.len() {
             return None;
         }
-        crate::crow::ctrace(kind, head, t0, &self.legs, a, q, |i| part(i, &self.legs[i]))
+        crate::backed_row::ctrace(kind, head, t0, &self.legs, a, q, |i| part(i, &self.legs[i]))
     }
 
-    /// The trace of a statement on this covered account at the prices `a`, one a leg; `skip`: the leg that leaves
+    /// The trace of a statement on this reserve-backed position at the prices `a`, one a leg; `skip`: the leg that leaves
     /// (0 none, [`ALL`] every leg). `None` where a sum does not fit or no right trace is.
     pub fn c_trace(&self, a: &[i64], skip: i64) -> Option<Vec<CRow>> {
         // (A token leg is named by no statement but of its own kinds: here it stays, its row is wrong where it is
         // named, and the end sees what it counts.)
-        self.c_trace_of(KIND_C_LEAVE, a, a, |i, l| if (skip == ALL || skip == i as i64 + 1) && l.dir != DIR_SPOT { Part::Leaves } else { Part::Stays })
+        self.c_trace_of(KIND_C_LEG_CLOSE, a, a, |i, l| if (skip == ALL || skip == i as i64 + 1) && l.dir != DIR_SPOT { Part::Leaves } else { Part::Stays })
     }
 
     /// The trace of a step that names the leg `skip` (or [`ALL`]) at the prices `a`, due by the prices `q`.
     pub fn c_trace_step(&self, a: &[i64], q: &[i64], skip: i64) -> Option<Vec<CRow>> {
-        self.c_trace_of(KIND_C_STEP, a, q, |i, l| if (skip == ALL || skip == i as i64 + 1) && l.dir != DIR_SPOT { Part::Leaves } else { Part::Stays })
+        self.c_trace_of(KIND_C_LIQUIDATE, a, q, |i, l| if (skip == ALL || skip == i as i64 + 1) && l.dir != DIR_SPOT { Part::Leaves } else { Part::Stays })
     }
 
     /// The prices a step is due by if it is due by any: for each group (legs of one market next to one another),
@@ -487,7 +487,7 @@ impl Account {
     /// strike within them with the price either side, the one at which the group gains least (an option within
     /// T of its day counted only where it loses). Review T15, Y6.
     pub fn c_step_prices_at(&self, t0: i64, a: &[i64]) -> Option<Vec<i64>> {
-        if self.legs.iter().all(|l| crate::crow::option_of(l).is_none()) {
+        if self.legs.iter().all(|l| crate::backed_row::option_of(l).is_none()) {
             return self.c_step_prices_plain(a);
         }
         let head = self.c_head();
@@ -503,14 +503,14 @@ impl Account {
             let (lo, hi) = (sub(p, d)?.max(0), add(p, d)?);
             let mut tries = vec![lo, hi, p];
             for l in &self.legs[i..j] {
-                if let Some(o) = crate::crow::option_of(l) {
+                if let Some(o) = crate::backed_row::option_of(l) {
                     tries.extend([o.strike - 1, o.strike, o.strike + 1].into_iter().filter(|x| *x >= lo && *x <= hi));
                 }
             }
             // (What the group gains to a price: the row's own sum, of a trace of the group alone.)
             let group: Vec<XLeg> = self.legs[i..j].to_vec();
             let moved = |x: i64| -> Option<i64> {
-                let rows = crate::crow::ctrace(KIND_C_STEP, &head, t0, &group, &vec![p; group.len()], &vec![x; group.len()], |_| Part::Stays)?;
+                let rows = crate::backed_row::ctrace(KIND_C_LIQUIDATE, &head, t0, &group, &vec![p; group.len()], &vec![x; group.len()], |_| Part::Stays)?;
                 rows.last().map(|r| r.m)
             };
             let mut best = (moved(tries[0])?, tries[0]);
@@ -591,30 +591,30 @@ impl Account {
         None
     }
 
-    /// The hash of this account with other coins of its user's and another chain of legs.
+    /// The hash of this position with other coins of its user's and another chain of legs.
     pub fn c_hash(&self, coins: i64, chain: &[u8; 32]) -> [u8; 32] {
         self.c_next(coins, chain, self.a_min_counter, self.b_min_counter)
     }
 
     /// The same, with another count of legs and another time (where a position has its asks: `docs` 14.2).
     pub fn c_next(&self, coins: i64, chain: &[u8; 32], count: i64, time: i64) -> [u8; 32] {
-        let next = Account { a_margin: coins, a_min_counter: count, b_min_counter: time, ..self.clone() };
+        let next = Position { a_margin: coins, a_min_counter: count, b_min_counter: time, ..self.clone() };
         blake2b(&[p33(&blake2b(&[self.terms(), p33(chain)].concat())), next.moving()].concat())
     }
 
-    /// As `c_next`, of an account that owes `owes`.
+    /// As `c_next`, of a position that owes `owes`.
     pub fn c_next_owing(&self, coins: i64, chain: &[u8; 32], count: i64, time: i64, owes: i64) -> [u8; 32] {
-        Account { b_margin: owes, ..self.clone() }.c_next(coins, chain, count, time)
+        Position { b_margin: owes, ..self.clone() }.c_next(coins, chain, count, time)
     }
 
-    /// `KpfTAddSpot`: this covered account with the token leg `leg` appended, done on an output that landed at
-    /// `landed`: a leg more counted, and the time before which nothing is done on it at will. The account owes
+    /// `KpfTAddSpot`: this reserve-backed position with the token leg `leg` appended, done on an output that landed at
+    /// `landed`: a leg more counted, and the time before which nothing is done on it at will. The position owes
     /// nothing and has room for a leg; the leg is a token leg of the token `token` (its market is the token's
     /// name), with an amount, and a discount of the liquidation fee's rate and the tolerance twice at the least.
-    pub fn spot_added(&self, leg: &XLeg, token: &TokenOf, landed: i64) -> Result<Account> {
+    pub fn spot_added(&self, leg: &XLeg, token: &TokenOf, landed: i64) -> Result<Position> {
         self.c_check()?;
         self.owes_nothing()?;
-        let no = |why: &str| Err(Error::Invalid(format!("no tokens enter this account: {why}")));
+        let no = |why: &str| Err(Error::Invalid(format!("no tokens enter this position: {why}")));
         if self.legs.len() >= C_LEGS_MAX {
             return no("it has six legs");
         }
@@ -630,58 +630,58 @@ impl Account {
         }
         let mut legs = self.legs.clone();
         legs.push(*leg);
-        let next = Account { legs, a_min_counter: self.a_min_counter + 1, expiry: self.at_will(landed), ..self.clone() };
+        let next = Position { legs, a_min_counter: self.a_min_counter + 1, expiry: self.at_will(landed), ..self.clone() };
         next.c_check()?;
         Ok(next)
     }
 
-    /// Whether this covered account owes its shard nothing: what every script but a step, a sale and a payment
+    /// Whether this reserve-backed position owes its reserve nothing: what every script but a step, a sale and a payment
     /// asks of it.
     pub fn owes_nothing(&self) -> Result<()> {
         if self.b_margin != 0 {
-            return Err(Error::Invalid("the account owes its shard: until that is paid it is stepped, a token leg of it is sold, or it is paid for, and nothing else".into()));
+            return Err(Error::Invalid("the position owes its reserve: until that is paid it is liquidated, a token leg of it is sold, or it is paid for, and nothing else".into()));
         }
         Ok(())
     }
 
-    /// `KpfTOwed.pay`: anyone pays `amount` of what this account owes its shard (all of it, or a KAS or more):
-    /// the account that owes that much less, and the note that holds the coins.
-    pub fn owed_paid(&self, amount: i64) -> Result<(Account, crate::reserve::Owed)> {
-        let Some(sid) = self.shard else { return Err(Error::Invalid("an account no shard covers owes no shard".into())) };
+    /// `KpfTOwed.pay`: anyone pays `amount` of what this position owes its reserve (all of it, or a KAS or more):
+    /// the position that owes that much less, and the note that holds the coins.
+    pub fn owed_paid(&self, amount: i64) -> Result<(Position, crate::reserve::Owed)> {
+        let Some(sid) = self.reserve else { return Err(Error::Invalid("a position no reserve covers owes no reserve".into())) };
         let owes = self.b_margin;
         if owes <= 0 || amount <= 0 || amount > owes || (amount != owes && amount < 100_000_000) {
-            return Err(Error::Invalid("what is paid is of what the account owes: all of it, or a KAS or more".into()));
+            return Err(Error::Invalid("what is paid is of what the position owes: all of it, or a KAS or more".into()));
         }
-        Ok((Account { b_margin: owes - amount, ..self.clone() }, crate::reserve::Owed { sid, amount }))
+        Ok((Position { b_margin: owes - amount, ..self.clone() }, crate::reserve::Owed { sid, amount }))
     }
 
-    /// The bond of a statement of `kind` on this covered account that says `amount` where a take has its
+    /// The bond of a statement of `kind` on this reserve-backed position that says `amount` where a withdrawal has its
     /// amount: a sale's (15) is no less than a hundredth of what it pays (review 63, F111).
     /// Of a statement that legs leave (8) or that a leg is marked (13) it is `NOTE_BACK` more: what the one note
     /// such a statement writes holds for its user (docs 15.21).
     pub fn c_bond_for(&self, kind: i64, amount: i64) -> i64 {
         if kind == KIND_C_TOK_SOLD {
             self.c_bond().max(amount / 100)
-        } else if kind == KIND_C_LEAVE || kind == KIND_C_MARK {
+        } else if kind == KIND_C_LEG_CLOSE || kind == KIND_C_MARK {
             self.c_bond().saturating_add(crate::reserve::NOTE_BACK)
         } else {
             self.c_bond()
         }
     }
 
-    /// A covered account of this form: under a shard, of no more than six legs, each a leg, counted; nothing of
+    /// A reserve-backed position of this form: under a reserve, of no more than six legs, each a leg, counted; nothing of
     /// a second party's; a bond.
     pub fn c_check(&self) -> Result<()> {
-        // (Its futures legs as an account's are; a token leg has a size, a scale and a discount.)
+        // (Its futures legs as a position's are; a token leg has a size, a scale and a discount.)
         let (spot, rest): (Vec<XLeg>, Vec<XLeg>) = self.legs.iter().partition(|l| l.dir == DIR_SPOT);
         // (An option leg, docs 17.2, 17.8i: a size and an entry as a futures leg's; a strike within its market's
         // limit; a day after the time it entered; a premium not below nothing, whose worth is counted.)
-        let (options, futures): (Vec<XLeg>, Vec<XLeg>) = rest.into_iter().partition(|l| crate::crow::option_of(l).is_some());
+        let (options, futures): (Vec<XLeg>, Vec<XLeg>) = rest.into_iter().partition(|l| crate::backed_row::option_of(l).is_some());
         if !futures.is_empty() {
-            Account { legs: futures, ..self.clone() }.check()?;
+            Position { legs: futures, ..self.clone() }.check()?;
         }
         if options.iter().any(|l| {
-            let o = crate::crow::option_of(l).expect("an option leg");
+            let o = crate::backed_row::option_of(l).expect("an option leg");
             !crate::thin::leg_size_ok(l) || l.entry <= 0 || l.entry > l.price_max || o.strike <= 0 || o.strike > l.price_max || o.premium < 0 || o.premium > l.price_max || o.day <= leg_time(l) || worth(l.size, l.scale, o.premium).is_none()
         }) {
             return Err(Error::Invalid("an option leg has a size and an entry as a futures leg's, a strike within its market's limit, a day after the time it entered, and a premium not below nothing".into()));
@@ -689,44 +689,44 @@ impl Account {
         if spot.iter().any(|l| l.size <= 0 || l.scale <= 0 || !(1..=BPS).contains(&l.entry) || l.price_max <= 0 || worth(l.size, l.scale, l.price_max).is_none()) {
             return Err(Error::Invalid("a token leg has an amount, a scale, a price limit its worth is counted at, and a discount of 1 to 10000 basis points".into()));
         }
-        // (Where a position has side B's margin a covered account says what it owes its shard: docs 16.18.)
-        if self.shard.is_none() || self.legs.len() > C_LEGS_MAX || self.a_min_counter != self.legs.len() as i64 || self.b_margin < 0 {
-            return Err(Error::Invalid("not a covered account of this form: under a shard, six legs at most and counted, nothing of a second party's, coins enough for a bond".into()));
+        // (Where a position has side B's margin a reserve-backed position says what it owes its reserve: docs 16.18.)
+        if self.reserve.is_none() || self.legs.len() > C_LEGS_MAX || self.a_min_counter != self.legs.len() as i64 || self.b_margin < 0 {
+            return Err(Error::Invalid("not a reserve-backed position of this form: under a reserve, six legs at most and counted, nothing of a second party's, coins enough for a bond".into()));
         }
         Ok(())
     }
 
-    /// `KpfTCEnd`: what the end of a statement's trace makes of this account holding `held`, by the last row's
+    /// `KpfTCEnd`: what the end of a statement's trace makes of this position holding `held`, by the last row's
     /// sums. `None`: the script takes neither verdict (a sum does not fit). `Some(None)`: the statement is not the
-    /// rule's. Else what the account becomes and the outputs that say so.
-    pub fn c_end(&self, kind: i64, s: &CSaid, claimer: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
-        self.c_end_as(kind, s, claimer, held, t0, true)
+    /// rule's. Else what the position becomes and the outputs that say so.
+    pub fn c_end(&self, kind: i64, s: &CSaid, stater_key: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
+        self.c_end_as(kind, s, stater_key, held, t0, true)
     }
 
     /// As `c_end`; `strict`: a step's statement says the rule's fee (else whatever it says, the outcome has the
     /// rule's: how a step is stated).
-    fn c_end_as(&self, kind: i64, s: &CSaid, claimer: &[u8; 32], held: i64, t0: i64, strict: bool) -> Option<Option<COutcome>> {
+    fn c_end_as(&self, kind: i64, s: &CSaid, stater_key: &[u8; 32], held: i64, t0: i64, strict: bool) -> Option<Option<COutcome>> {
         if kind == KIND_C_SPLIT {
-            return self.c_split_end(s, claimer, held, t0);
+            return self.c_split_end(s, stater_key, held, t0);
         }
         if kind == KIND_C_MARK {
-            return self.c_mark_end(s, claimer, held, t0);
+            return self.c_mark_end(s, stater_key, held, t0);
         }
         if kind == KIND_C_TOK_OUT || kind == KIND_C_TOK_SOLD {
-            return self.c_tok_end(kind, s, claimer, held, t0);
+            return self.c_tok_end(kind, s, stater_key, held, t0);
         }
-        let Some(sid) = self.shard else { return Some(None) };
+        let Some(sid) = self.reserve else { return Some(None) };
         let n = s.rows.len() as i64;
-        // (An account of no leg takes a take, stated with no row.)
-        if n < 1 && kind != KIND_C_TAKE {
+        // (A position of no leg takes a withdrawal, stated with no row.)
+        if n < 1 && kind != KIND_C_WITHDRAW {
             return Some(None);
         }
         let zero = CRow::ZERO;
         let row = s.rows.last().unwrap_or(&zero);
         let (gain, w, ws, ls, gl, tk) = (row.gain, row.w, row.ws, row.ls, row.gl, row.tk);
-        // (An account that owes takes a step, and nothing else of these kinds.)
+        // (A position that owes takes a step, and nothing else of these kinds.)
         let owes = self.b_margin;
-        if !(KIND_C_TAKE..=KIND_C_STEP).contains(&kind) || row.g != self.legs_root() || w < 0 || ws < 0 || ws > w || ls < 0 || tk < 0 || owes < 0 || (owes != 0 && kind != KIND_C_STEP) || !self.c_head_held(s) {
+        if !(KIND_C_WITHDRAW..=KIND_C_LIQUIDATE).contains(&kind) || row.g != self.legs_root() || w < 0 || ws < 0 || ws > w || ls < 0 || tk < 0 || owes < 0 || (owes != 0 && kind != KIND_C_LIQUIDATE) || !self.c_head_held(s) {
             return Some(None);
         }
         // What is asked: R with the last group closed, of all the legs and of those that stay (docs 17.4, 17.8h).
@@ -738,8 +738,8 @@ impl Account {
             return Some(None);
         }
         let pl = sub(pa, ps)?;
-        let (ns_stay, held_leaves) = (row.ns % crate::crow::NS_HELD_LEAVES, row.ns / crate::crow::NS_HELD_LEAVES > 0);
-        // (A note's least is no coin of the account's: it stays with the user where every leg leaves.)
+        let (ns_stay, held_leaves) = (row.ns % crate::backed_row::NS_HELD_LEAVES, row.ns / crate::backed_row::NS_HELD_LEAVES > 0);
+        // (A note's least is no coin of the position's: it stays with the user where every leg leaves.)
         let coins = self.a_margin;
         let m = sub(coins, NOTE_MIN)?;
         let g = self.t.g_bps;
@@ -748,13 +748,13 @@ impl Account {
         let (count, quiet) = (self.a_min_counter, self.b_min_counter);
         let life = add(self.t.late_daa, ck(self.dispute_daa.checked_mul(2))?)?;
         let next = add(t0, ck(life.checked_mul(2))?)?;
-        let when = if kind == KIND_C_STEP { quiet } else { next };
-        if kind != KIND_C_STEP && t0 < quiet {
+        let when = if kind == KIND_C_LIQUIDATE { quiet } else { next };
+        if kind != KIND_C_LIQUIDATE && t0 < quiet {
             return Some(None);
         }
-        let out = |v: Vec<(Out, bool)>, after: Option<Account>, paid: i64, fee: i64, note: Option<Left>| Outs::with_notes(&v).map(|outs| COutcome { after, paid, fee, note, split: None, mark: None, ticket: None, owed: None, outs });
-        if kind == KIND_C_TAKE {
-            if s.skip != 0 || *claimer != self.a_key || s.amount <= 0 {
+        let out = |v: Vec<(Out, bool)>, after: Option<Position>, paid: i64, fee: i64, note: Option<Left>| Outs::with_notes(&v).map(|outs| COutcome { after, paid, fee, note, split: None, mark: None, vault_note: None, owed: None, outs });
+        if kind == KIND_C_WITHDRAW {
+            if s.skip != 0 || *stater_key != self.a_key || s.amount <= 0 {
                 return Some(None);
             }
             // (No more than the coins: what a token leg counts leaves no coin that is not there.)
@@ -764,12 +764,12 @@ impl Account {
                 return Some(None);
             }
             let left = sub(coins, s.amount)?;
-            let after = Account { a_margin: left, b_min_counter: when, ..self.clone() };
-            let v = vec![(Out { key: false, to: self.c_next(left, &self.legs_root(), count, when), value: sub(held, s.amount)? }, false), (Out { key: true, to: *claimer, value: s.amount }, false)];
+            let after = Position { a_margin: left, b_min_counter: when, ..self.clone() };
+            let v = vec![(Out { key: false, to: self.c_next(left, &self.legs_root(), count, when), value: sub(held, s.amount)? }, false), (Out { key: true, to: *stater_key, value: s.amount }, false)];
             return Some(out(v, Some(after), s.amount, 0, None));
         }
         let mut all = s.skip == ALL;
-        if s.skip == 0 || s.skip < ALL || s.skip > n || (kind == KIND_C_LEAVE && *claimer != self.a_key) || (kind == KIND_C_STEP && s.skip < 1) {
+        if s.skip == 0 || s.skip < ALL || s.skip > n || (kind == KIND_C_LEG_CLOSE && *stater_key != self.a_key) || (kind == KIND_C_LIQUIDATE && s.skip < 1) {
             return Some(None);
         }
         let wl = sub(w, ws)?;
@@ -778,9 +778,9 @@ impl Account {
         // (Of the premiums the legs that leave pay: what the coins pay, and what is set against what they gained.)
         let (mut prem, mut set) = (0i64, 0i64);
         // (What the coins do not pay of the premium of the leg named: with no token held it does not leave alone
-        // then, review T15, Y3; beside tokens the account owes it, Y1.)
+        // then, review T15, Y3; beside tokens the position owes it, Y1.)
         let mut unpaid = 0i64;
-        if kind == KIND_C_LEAVE {
+        if kind == KIND_C_LEG_CLOSE {
             if !all {
                 // (A leg that lost: the coins pay it, and what stays is at the level of an entry: N65.)
                 let stands = if gl >= 0 { add(m, tk)? >= add(add(rs, ps)?, ls)? && m >= ps } else { add(m, gl)? >= 0 && add(add(m, gain)?, tk)? >= add(rs, ps)? && add(m, gl)? >= ps };
@@ -789,7 +789,7 @@ impl Account {
                 }
             }
         } else {
-            // Due by the prices the rows say: what a step would leave the account is below nothing. What the legs
+            // Due by the prices the rows say: what a step would leave the position is below nothing. What the legs
             // gained to those prices counts less the band where it is above nothing, and no less than nothing
             // (docs 17.8g, D).
             // (The fee of a step of every leg is of what is asked, the net: R by the fee's rate over the rate.
@@ -817,14 +817,14 @@ impl Account {
                 // (What the leg named pays of its premium where it leaves alone: an option's premium is PA less PS;
                 // a holder's whole, a writer's less what it lost. `po` is of every option leg.)
                 let pol = if wl != 0 { 0 } else if held_leaves { pl } else { add(pl, gl.min(0))?.max(0) };
-                // (Not beside tokens: an account that holds them is not taken whole. Review T15, Y2.)
+                // (Not beside tokens: a position that holds them is not taken whole. Review T15, Y2.)
                 if held_leaves && ns_stay != 0 && tk == 0 {
                     // A held option is named alone only where every leg that stays is a held option (review
                     // T12, E13): else every leg leaves.
                     all = true;
                 } else if gl < 0 {
                     // The leg named lost: the coins pay what it lost, then of its premium what they can; it
-                    // leaves alone where the account lacks less after it than before (docs 17.4; counted before
+                    // leaves alone where the position lacks less after it than before (docs 17.4; counted before
                     // the fee), its fee no more than the coins hold beyond those, what the legs that stay lost
                     // and the premiums that stay (review 47, F73; review T14, O4).
                     let pay = sub(0, gl)?;
@@ -834,8 +834,8 @@ impl Account {
                     let after = sub(add(rs, ps)?, sub(add(e, gain)?, prem)?)?.max(0);
                     unpaid = sub(pol, prem)?;
                     if tk != 0 {
-                        // (An account that holds tokens is not taken whole: the leg named leaves alone, and the
-                        // account owes what the coins do not pay. Review T13, W1.)
+                        // (A position that holds tokens is not taken whole: the leg named leaves alone, and the
+                        // position owes what the coins do not pay. Review T13, W1.)
                         owing = m < pay || unpaid > 0;
                     } else if after >= before || m < pay || unpaid > 0 {
                         all = true;
@@ -843,8 +843,8 @@ impl Account {
                 } else {
                     // The leg named gained: only where no leg that stays has lost (each alone: review T14,
                     // O2). Its premium is set against what it gained beyond its band, and the coins pay the
-                    // rest of it. An account that holds tokens is not taken whole; with none, it leaves alone
-                    // where the account lacks less after it and the coins hold the premiums that stay (O3),
+                    // rest of it. A position that holds tokens is not taken whole; with none, it leaves alone
+                    // where the position lacks less after it and the coins hold the premiums that stay (O3),
                     // and else every leg leaves.
                     if ls != 0 {
                         return Some(None);
@@ -869,7 +869,7 @@ impl Account {
                 fee = fee_all;
             }
         }
-        // (Not every leg while the account holds a token leg: its tokens leave, or are sold, first.)
+        // (Not every leg while the position holds a token leg: its tokens leave, or are sold, first.)
         if all && tk != 0 {
             return Some(None);
         }
@@ -891,7 +891,7 @@ impl Account {
             }
             set = po.min(x);
             prem = sub(po, set)?.min(sub(room, pay)?);
-            // (What the account owes its shard is set against what its legs ask of it: review 64, F112. What is
+            // (What the position owes its reserve is set against what its legs ask of it: review 64, F112. What is
             // asked is below nothing by what the coins pay, of loss and of premium.)
             asked = sub(x, set)?;
             asked = sub(sub(sub(asked, asked.min(owes))?, pay)?, prem)?;
@@ -901,7 +901,7 @@ impl Account {
             let note = Left { sid, legs: self.legs.clone(), key: self.a_key, asked };
             let mut o = vec![(Out { key: true, to: self.a_key, value: paid }, false)];
             if fee > 0 {
-                o.push((Out { key: true, to: *claimer, value: fee }, false));
+                o.push((Out { key: true, to: *stater_key, value: fee }, false));
             }
             o.push((Out { key: false, to: note.hash_of(&self.legs_root()), value: add(NOTE_MIN, pay)? }, true));
             v = o;
@@ -915,12 +915,12 @@ impl Account {
                 // (The band of a leg that leaves alone: the row's. Its premium is set against what it gained
                 // beyond that.)
                 asked = sub(sub(gl, row.bl)?.max(0), set)?;
-                // (And the account owes that much less.)
+                // (And the position owes that much less.)
                 setoff = asked.min(owes);
                 asked = sub(asked, setoff)?;
             }
-            // An account that holds tokens and whose coins do not pay the leg: the coins pay what they can of what
-            // it lost, then of the fee, and the account owes the rest. It writes the account's time.
+            // A position that holds tokens and whose coins do not pay the leg: the coins pay what they can of what
+            // it lost, then of the fee, and the position owes the rest. It writes the position's time.
             let room1 = m.max(0);
             let (mut more, mut when) = (sub(0, setoff)?, when);
             if owing {
@@ -930,7 +930,7 @@ impl Account {
                 asked = sub(0, pay)?;
                 when = when.max(add(add(t0, self.t.late_daa)?, self.dispute_daa)?);
             }
-            // (Beside tokens the account owes what the coins do not pay of the leg's premium.)
+            // (Beside tokens the position owes what the coins do not pay of the leg's premium.)
             more = add(more, unpaid)?;
             // (The coins pay of the leg's premium what the rule found: with what it lost, in the note.)
             asked = sub(asked, prem)?;
@@ -941,12 +941,12 @@ impl Account {
             let k = s.skip as usize - 1;
             let leg = self.legs.get(k).copied();
             let legs: Vec<XLeg> = self.legs.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, l)| *l).collect();
-            let after = Account { legs, a_margin: left, b_margin: owes, a_min_counter: sub(count, 1)?, b_min_counter: when, ..self.clone() };
+            let after = Position { legs, a_margin: left, b_margin: owes, a_min_counter: sub(count, 1)?, b_min_counter: when, ..self.clone() };
             // (The note names the leg by the chain the statement says: its row holds that to the leg.)
             let note = leg.map(|l| Left { sid, legs: vec![l], key: self.a_key, asked });
             let mut o = vec![(Out { key: false, to: self.c_next_owing(left, &row.h, sub(count, 1)?, when, owes), value: sub(sub(held, pay)?, fee)? }, false)];
             if fee > 0 {
-                o.push((Out { key: true, to: *claimer, value: fee }, false));
+                o.push((Out { key: true, to: *stater_key, value: fee }, false));
             }
             o.push((Out { key: false, to: Left { sid, legs: vec![], key: self.a_key, asked }.hash_of(&s.lc), value: add(NOTE_MIN, pay)? }, true));
             v = o;
@@ -958,23 +958,23 @@ impl Account {
         Some(out(v, outcome.0, outcome.1, fee, outcome.2))
     }
 
-    /// Whether the head of a statement is this account's (the lines are not held: nothing reads them yet).
+    /// Whether the head of a statement is this position's (the lines are not held: nothing reads them yet).
     fn c_head_held(&self, s: &CSaid) -> bool {
         let mine = self.c_head();
         (s.head.rate, s.head.tolerance, s.head.t) == (mine.rate, mine.tolerance, mine.t)
     }
 
-    /// `KpfTCSplit`: what the end of a split makes of this account holding `held`: leg `s.skip` leaves it for an
-    /// account of its own with `s.amount` of the coins. Each of the two stands by itself at the prices stated,
-    /// every leg counted as badly as it can be: the one that stays by the test of a take with what stays; the new
-    /// one by its own leg. No note: the shard's books are as they were. `None`, `Some(None)`: as `c_end`.
-    pub fn c_split_end(&self, s: &CSaid, claimer: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
-        if self.shard.is_none() {
+    /// `KpfTCSplit`: what the end of a split makes of this position holding `held`: leg `s.skip` leaves it for an
+    /// position of its own with `s.amount` of the coins. Each of the two stands by itself at the prices stated,
+    /// every leg counted as badly as it can be: the one that stays by the test of a withdrawal with what stays; the new
+    /// one by its own leg. No note: the reserve's books are as they were. `None`, `Some(None)`: as `c_end`.
+    pub fn c_split_end(&self, s: &CSaid, stater_key: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
+        if self.reserve.is_none() {
             return Some(None);
         }
         let n = s.rows.len() as i64;
         let zero = CRow::ZERO;
-        // (A leg of two or more: the last leg of an account does not leave it for another.)
+        // (A leg of two or more: the last leg of a position does not leave it for another.)
         let mut ok = n >= 2;
         let row = if ok { s.rows.last().unwrap_or(&zero) } else { &zero };
         let (w, ws, ls, gl) = (row.w, row.ws, row.ls, row.gl);
@@ -983,7 +983,7 @@ impl Account {
         let coins = self.a_margin;
         let (count, quiet) = (self.a_min_counter, self.b_min_counter);
         let when = add(t0, ck(add(self.t.late_daa, ck(self.dispute_daa.checked_mul(2))?)?.checked_mul(2))?)?;
-        ok = ok && *claimer == self.a_key && t0 >= quiet && s.skip >= 1 && s.skip <= n && s.amount > 0 && s.amount <= coins;
+        ok = ok && *stater_key == self.a_key && t0 >= quiet && s.skip >= 1 && s.skip <= n && s.amount > 0 && s.amount <= coins;
         if !ok {
             return Some(None);
         }
@@ -1002,23 +1002,23 @@ impl Account {
         let Some(leg) = self.legs.get(k).copied() else { return Some(None) };
         let left = sub(coins, s.amount)?;
         let legs: Vec<XLeg> = self.legs.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, l)| *l).collect();
-        let stays = Account { legs, a_margin: left, a_min_counter: sub(count, 1)?, b_min_counter: when, ..self.clone() };
-        let new = Account { legs: vec![leg], a_margin: s.amount, a_min_counter: 1, b_min_counter: when, ..self.clone() };
+        let stays = Position { legs, a_margin: left, a_min_counter: sub(count, 1)?, b_min_counter: when, ..self.clone() };
+        let new = Position { legs: vec![leg], a_margin: s.amount, a_min_counter: 1, b_min_counter: when, ..self.clone() };
         // (The two are named by the chains the statement says: its rows hold those to the legs.)
         let v = vec![
             (Out { key: false, to: self.c_next(left, &row.h, sub(count, 1)?, when), value: sub(held, s.amount)? }, false),
             (Out { key: false, to: self.c_next(s.amount, &s.lc, 1, when), value: s.amount }, true),
         ];
-        Some(Outs::with_notes(&v).map(|outs| COutcome { after: Some(stays), paid: 0, fee: 0, note: None, split: Some(new), mark: None, ticket: None, owed: None, outs }))
+        Some(Outs::with_notes(&v).map(|outs| COutcome { after: Some(stays), paid: 0, fee: 0, note: None, split: Some(new), mark: None, vault_note: None, owed: None, outs }))
     }
 
-    /// `KpfTCMark`: what the end of a mark makes of this account holding `held`: leg `s.skip` is from now entered
-    /// at `s.amount`, and what it gained up to there is asked of the shard. The user's, at or after the account's
+    /// `KpfTCMark`: what the end of a mark makes of this position holding `held`: leg `s.skip` is from now entered
+    /// at `s.amount`, and what it gained up to there is asked of the reserve. The user's, at or after the position's
     /// time, which it writes; what the leg has unrealized beyond its new entry is the tolerance twice of its worth
-    /// at the least (the band a leaving takes: taken once over the mark and the leaving); and the account stands
-    /// as after a take. `None`, `Some(None)`: as `c_end`.
-    pub fn c_mark_end(&self, s: &CSaid, claimer: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
-        let Some(sid) = self.shard else { return Some(None) };
+    /// at the least (the band a leaving takes: taken once over the mark and the leaving); and the position stands
+    /// as after a withdrawal. `None`, `Some(None)`: as `c_end`.
+    pub fn c_mark_end(&self, s: &CSaid, stater_key: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
+        let Some(sid) = self.reserve else { return Some(None) };
         let n = s.rows.len() as i64;
         let zero = CRow::ZERO;
         let row = s.rows.last().unwrap_or(&zero);
@@ -1028,7 +1028,7 @@ impl Account {
         let coins = self.a_margin;
         let quiet = self.b_min_counter;
         let when = add(t0, ck(add(self.t.late_daa, ck(self.dispute_daa.checked_mul(2))?)?.checked_mul(2))?)?;
-        ok = ok && *claimer == self.a_key && t0 >= quiet && s.amount > 0 && s.skip >= 1 && s.skip <= n && gl > 0;
+        ok = ok && *stater_key == self.a_key && t0 >= quiet && s.amount > 0 && s.skip >= 1 && s.skip <= n && gl > 0;
         if !ok {
             return Some(None);
         }
@@ -1040,20 +1040,20 @@ impl Account {
         let Some(leg) = self.legs.get(k).copied() else { return Some(None) };
         let mut legs = self.legs.clone();
         legs[k].entry = s.amount;
-        let after = Account { legs, b_min_counter: when, ..self.clone() };
+        let after = Position { legs, b_min_counter: when, ..self.clone() };
         let note = crate::reserve::MarkNote { sid, leg, entry: s.amount, key: self.a_key, asked: gl };
-        // (The account and the note are named by the chains the statement says: its rows hold those to the legs.)
+        // (The position and the note are named by the chains the statement says: its rows hold those to the legs.)
         let v = vec![(Out { key: false, to: self.c_next(coins, &row.h, self.a_min_counter, when), value: held }, false), (Out { key: false, to: note.hash_of(&s.lc), value: NOTE_MIN }, true)];
-        Some(Outs::with_notes(&v).map(|outs| COutcome { after: Some(after), paid: 0, fee: 0, note: None, split: None, mark: Some(note), ticket: None, owed: None, outs }))
+        Some(Outs::with_notes(&v).map(|outs| COutcome { after: Some(after), paid: 0, fee: 0, note: None, split: None, mark: Some(note), vault_note: None, owed: None, outs }))
     }
 
     /// `KpfTCTok`: what the end of a statement that a token leg leaves (14) or is sold in a step (15) makes of
-    /// this account holding `held`. 14: the user's, at or after the account's time, which it writes; the account
-    /// passes the test of a take without the leg. 15: anyone's, where a step is due and no step on a futures leg
-    /// is; the claimer pays `s.amount`, at least the leg's worth less the liquidation fee's rate, and the coins
-    /// grow by it. Either writes the account without the leg, and a ticket. `None`, `Some(None)`: as `c_end`.
-    pub fn c_tok_end(&self, kind: i64, s: &CSaid, claimer: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
-        if self.shard.is_none() {
+    /// this position holding `held`. 14: the user's, at or after the position's time, which it writes; the position
+    /// passes the test of a withdrawal without the leg. 15: anyone's, where a step is due and no step on a futures leg
+    /// is; the stater pays `s.amount`, at least the leg's worth less the liquidation fee's rate, and the coins
+    /// grow by it. Either writes the position without the leg, and a ticket. `None`, `Some(None)`: as `c_end`.
+    pub fn c_tok_end(&self, kind: i64, s: &CSaid, stater_key: &[u8; 32], held: i64, t0: i64) -> Option<Option<COutcome>> {
+        if self.reserve.is_none() {
             return Some(None);
         }
         let n = s.rows.len() as i64;
@@ -1072,22 +1072,22 @@ impl Account {
         let (count, quiet) = (self.a_min_counter, self.b_min_counter);
         let when = add(t0, ck(add(self.t.late_daa, ck(self.dispute_daa.checked_mul(2))?)?.checked_mul(2))?)?;
         ok = ok && s.skip >= 1 && s.skip <= n;
-        let (mut after, mut time, mut key, mut to_shard) = (coins, quiet, self.a_key, 0);
+        let (mut after, mut time, mut key, mut to_reserve) = (coins, quiet, self.a_key, 0);
         if kind == KIND_C_TOK_OUT {
-            ok = ok && *claimer == self.a_key && t0 >= quiet && s.amount == 0 && owes == 0;
+            ok = ok && *stater_key == self.a_key && t0 >= quiet && s.amount == 0 && owes == 0;
             time = when;
             if ok && (add(m, tk)? < add(add(rs, row.ps)?, ls)? || m < row.ps) {
                 ok = false;
             }
         } else {
-            // A sale: of an account that owes, at or after its time. The shard is paid first, as far as the account
-            // owes; the rest is the account's coins.
-            key = *claimer;
+            // A sale: of a position that owes, at or after its time. The reserve is paid first, as far as the position
+            // owes; the rest is the position's coins.
+            key = *stater_key;
             ok = ok && owes > 0 && t0 >= quiet && s.amount > 0;
             if ok {
                 let enough = s.amount >= sub(tw, rate_down(tw, liq)?)?;
-                to_shard = s.amount.min(owes);
-                after = sub(add(coins, s.amount)?, to_shard)?;
+                to_reserve = s.amount.min(owes);
+                after = sub(add(coins, s.amount)?, to_reserve)?;
                 ok = enough;
             }
         }
@@ -1096,19 +1096,19 @@ impl Account {
             return Some(None);
         }
         let legs: Vec<XLeg> = self.legs.iter().enumerate().filter(|(i, _)| *i != k - 1).map(|(_, l)| *l).collect();
-        let left_owing = sub(owes, to_shard)?;
-        let acct = Account { legs, a_margin: after, b_margin: left_owing, a_min_counter: sub(count, 1)?, b_min_counter: time, ..self.clone() };
-        let owed = (to_shard > 0).then_some(crate::reserve::Owed { sid: self.shard?, amount: to_shard });
-        let ticket = Ticket { chain: s.lc, key };
-        // (The account and the ticket are named by the chains the statement says: its rows hold those to the legs.)
-        let mut v = vec![(Out { key: false, to: self.c_next_owing(after, &row.h, sub(count, 1)?, time, left_owing), value: add(held, sub(after, coins)?)? }, false), (Out { key: false, to: ticket.hash(), value: NOTE_MIN }, true)];
+        let left_owing = sub(owes, to_reserve)?;
+        let pos = Position { legs, a_margin: after, b_margin: left_owing, a_min_counter: sub(count, 1)?, b_min_counter: time, ..self.clone() };
+        let owed = (to_reserve > 0).then_some(crate::reserve::Owed { sid: self.reserve?, amount: to_reserve });
+        let vault_note = VaultNote { chain: s.lc, key };
+        // (The position and the ticket are named by the chains the statement says: its rows hold those to the legs.)
+        let mut v = vec![(Out { key: false, to: self.c_next_owing(after, &row.h, sub(count, 1)?, time, left_owing), value: add(held, sub(after, coins)?)? }, false), (Out { key: false, to: vault_note.hash(), value: NOTE_MIN }, true)];
         if let Some(n) = &owed {
             v.push((Out { key: false, to: n.hash(), value: n.value() }, true));
         }
-        Some(Outs::with_notes(&v).map(|outs| COutcome { after: Some(acct), paid: 0, fee: 0, note: None, split: None, mark: None, ticket: Some(ticket), owed, outs }))
+        Some(Outs::with_notes(&v).map(|outs| COutcome { after: Some(pos), paid: 0, fee: 0, note: None, split: None, mark: None, vault_note: Some(vault_note), owed, outs }))
     }
 
-    /// What a claimer pays at the least for the token leg `l` sold in a step at the price `a`: its worth less the
+    /// What a stater pays at the least for the token leg `l` sold in a step at the price `a`: its worth less the
     /// liquidation fee's rate.
     pub fn tok_price(&self, l: &XLeg, a: i64) -> Option<i64> {
         let w = worth(l.size, l.scale, a)?;
@@ -1116,20 +1116,20 @@ impl Account {
     }
 
     /// `KpfTCEnd`'s verdict on the end of a statement with the outputs `outs` (`None`: neither).
-    pub fn c_end_judged(&self, kind: i64, s: &CSaid, claimer: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> Option<bool> {
-        Some(self.c_end(kind, s, claimer, held, t0)?.is_some_and(|o| o.outs == *outs))
+    pub fn c_end_judged(&self, kind: i64, s: &CSaid, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> Option<bool> {
+        Some(self.c_end(kind, s, stater_key, held, t0)?.is_some_and(|o| o.outs == *outs))
     }
 
-    /// The first point of a statement on this covered account that is wrong at the committee's prices `c` (one a
+    /// The first point of a statement on this reserve-backed position that is wrong at the committee's prices `c` (one a
     /// leg), for whoever disputes: 0 the end, 2i - 1 row i, 2i the price of row i. `None`: it is the rule's.
-    pub fn c_wrong_point(&self, kind: i64, s: &CSaid, claimer: &[u8; 32], outs: &Outs, held: i64, t0: i64, c: &[i64]) -> Option<i64> {
-        if self.c_end_judged(kind, s, claimer, outs, held, t0) == Some(false) {
+    pub fn c_wrong_point(&self, kind: i64, s: &CSaid, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64, c: &[i64]) -> Option<i64> {
+        if self.c_end_judged(kind, s, stater_key, outs, held, t0) == Some(false) {
             return Some(0);
         }
         self.c_rows_wrong_point_by(&s.rows, c, &|i, l, before, row| c_row_judged_at(kind, t0, &before.g, i.checked_sub(1).map(|k| &self.legs[k]), l, before, row, i as i64 + 1, s))
     }
 
-    /// As `Account::rows_wrong_point_by`, of a covered account's rows: the first row that does not carry the chain
+    /// As `Position::rows_wrong_point_by`, of a reserve-backed position's rows: the first row that does not carry the chain
     /// of its leg, or that `judge` does not find right, or whose price is not within the tolerance of the
     /// committee's. (A step's second price is its stater's, held to the first by the row: no point of its own.)
     pub fn c_rows_wrong_point_by(&self, rows: &[CRow], c: &[i64], judge: &dyn Fn(usize, &XLeg, &CRow, &CRow) -> Option<bool>) -> Option<i64> {
@@ -1144,7 +1144,7 @@ impl Account {
         }
         for (i, l) in self.legs.iter().enumerate() {
             // (A trace of fewer rows than legs, which `KpfTChange` takes, is wrong at the first row it does not have:
-            // nobody shows that row, and its point lapses at the claimer's cost. Review T31-7.)
+            // nobody shows that row, and its point lapses at the stater's cost. Review T31-7.)
             let Some(row) = rows.get(i) else { return Some(2 * i as i64 + 1) };
             let before = if i == 0 { CRow::ZERO } else { rows[i - 1] };
             if judge(i, l, &before, row) != Some(true) {
@@ -1158,24 +1158,24 @@ impl Account {
         None
     }
 
-    /// The statement of `kind` on this covered account holding `held`, at the prices `a` (one a leg) and the time
-    /// `t0`: a take of `amount` (7), a leaving of the leg `skip` or of [`ALL`] (8), a step that names the leg
+    /// The statement of `kind` on this reserve-backed position holding `held`, at the prices `a` (one a leg) and the time
+    /// `t0`: a withdrawal of `amount` (7), a leaving of the leg `skip` or of [`ALL`] (8), a step that names the leg
     /// `skip` (9, by `claimer`).
     #[allow(clippy::too_many_arguments)]
-    pub fn c_state(&self, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, held: i64, claimer: [u8; 32]) -> Result<(Stated, CSaid, COutcome)> {
+    pub fn c_state(&self, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, CSaid, COutcome)> {
         self.c_check()?;
-        let no = |why: &str| Error::Invalid(format!("no statement on this covered account: {why}"));
+        let no = |why: &str| Error::Invalid(format!("no statement on this reserve-backed position: {why}"));
         if a.len() != self.legs.len() || !crate::thin::statable_time(t0) || a.iter().zip(&self.legs).any(|(p, l)| *p <= 0 || *p > l.price_max) {
             return Err(no("it is stated with one price a leg, within its market's limit, and a time of the members' grid"));
         }
-        // (A mark says the leg's new entry where a take has its amount; with none given, the nearest the rule allows.)
+        // (A mark says the leg's new entry where a withdrawal has its amount; with none given, the nearest the rule allows.)
         let amount = if kind == KIND_C_MARK && amount == 0 {
             let leg = usize::try_from(skip - 1).ok().and_then(|k| self.legs.get(k)).ok_or_else(|| no("a mark names one leg"))?;
             self.mark_entry(leg, a[skip as usize - 1]).ok_or_else(|| no("the leg has no entry to be marked at within its limits"))?
         } else {
             amount
         };
-        // (Tokens sold in a step: with nothing said, the claimer pays the least the rule allows.)
+        // (Tokens sold in a step: with nothing said, the stater pays the least the rule allows.)
         let tok = kind == KIND_C_TOK_OUT || kind == KIND_C_TOK_SOLD;
         let amount = if kind == KIND_C_TOK_SOLD && amount == 0 {
             let leg = usize::try_from(skip - 1).ok().and_then(|k| self.legs.get(k)).ok_or_else(|| no("tokens sold are one leg's"))?;
@@ -1187,7 +1187,7 @@ impl Account {
         // leg's row reads it; and with the lines of its held options that ask its user least.)
         let named = |i: usize, l: &XLeg| (skip == ALL || skip == i as i64 + 1) && (l.dir != DIR_SPOT) == !tok;
         let part = |i: usize, l: &XLeg| if !named(i, l) { Part::Stays } else if kind == KIND_C_MARK { Part::Marked(amount) } else { Part::Leaves };
-        let q = if kind == KIND_C_STEP { self.c_step_prices_at(t0, a) } else { Some(a.to_vec()) };
+        let q = if kind == KIND_C_LIQUIDATE { self.c_step_prices_at(t0, a) } else { Some(a.to_vec()) };
         let head = self.c_head_for(kind, t0, a, &part);
         // (No statement names a leg of the other sort: a token leg by a kind that is not of tokens, or the
         // reverse. Its row would be wrong. Review T15, Y6.)
@@ -1196,20 +1196,20 @@ impl Account {
         let lc = if skip >= 1 { self.legs.get(skip as usize - 1).map(chain_of_one).unwrap_or([0; 32]) } else { [0; 32] };
         let mut s = CSaid { amount, skip, lc, head, rows };
         // (A step states its fee: the rule's.)
-        if kind == KIND_C_STEP {
-            if let Some(Some(o)) = self.c_end_as(kind, &s, &claimer, held, t0, false) {
+        if kind == KIND_C_LIQUIDATE {
+            if let Some(Some(o)) = self.c_end_as(kind, &s, &stater_key, held, t0, false) {
                 s.amount = o.fee;
-                if let Some(Some(o)) = self.c_end(kind, &s, &claimer, held, t0) {
-                    return Ok((self.c_stated(kind, &s, &o, t0, held, claimer), s, o));
+                if let Some(Some(o)) = self.c_end(kind, &s, &stater_key, held, t0) {
+                    return Ok((self.c_stated(kind, &s, &o, t0, held, stater_key), s, o));
                 }
             }
             return Err(no("the user is not below its maintenance at these prices, or the leg named gained while another lost"));
         }
-        let o = self.c_end(kind, &s, &claimer, held, t0).flatten().ok_or_else(|| no("the rule does not allow it at these prices and this time (a take, or what a leg that gained is asked, leaves the coins at the maintenance of the legs that stay and at what they have lost; a leg that lost leaves alone where the coins pay what it lost; the user states it, and not before the time its account says)"))?;
-        Ok((self.c_stated(kind, &s, &o, t0, held, claimer), s, o))
+        let o = self.c_end(kind, &s, &stater_key, held, t0).flatten().ok_or_else(|| no("the rule does not allow it at these prices and this time (a withdrawal, or what a leg that gained is asked, leaves the coins at the maintenance of the legs that stay and at what they have lost; a leg that lost leaves alone where the coins pay what it lost; the user states it, and not before the time its position says)"))?;
+        Ok((self.c_stated(kind, &s, &o, t0, held, stater_key), s, o))
     }
 
-    /// The head of a statement of `kind` at the time `t0` and the prices `a`: this account's, with the lines of its
+    /// The head of a statement of `kind` at the time `t0` and the prices `a`: this position's, with the lines of its
     /// held options that ask least (a bit a leg; in a step the lines are of nothing whatever is said). Docs 17.8i.
     pub fn c_head_least(&self, kind: i64, t0: i64, a: &[i64]) -> CHead {
         self.c_head_for(kind, t0, a, &|_, _| Part::Stays)
@@ -1219,8 +1219,8 @@ impl Account {
     /// (what is asked of all the legs, of those that stay, and of the leg that moves alone, together).
     pub fn c_head_for(&self, kind: i64, t0: i64, a: &[i64], part: &dyn Fn(usize, &XLeg) -> Part) -> CHead {
         let head = self.c_head();
-        let held: Vec<usize> = self.legs.iter().enumerate().filter(|(_, l)| crate::crow::option_of(l).is_some_and(|o| o.held)).map(|(i, _)| i).collect();
-        if kind == KIND_C_STEP || held.is_empty() {
+        let held: Vec<usize> = self.legs.iter().enumerate().filter(|(_, l)| crate::backed_row::option_of(l).is_some_and(|o| o.held)).map(|(i, _)| i).collect();
+        if kind == KIND_C_LIQUIDATE || held.is_empty() {
             return head;
         }
         let asked = |lines: i64| self.c_trace_at(kind, t0, &CHead { lines, ..head }, a, a, |i, l| part(i, l)).and_then(|r| r.last().and_then(|x| Some(add(add(x.closed()?.0, x.closed()?.1)?, x.rl)?)));
@@ -1235,74 +1235,74 @@ impl Account {
         CHead { lines: best.1, ..head }
     }
 
-    fn c_stated(&self, kind: i64, s: &CSaid, o: &COutcome, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-        Stated { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: s.arg(), outs: o.outs, bond: self.c_bond_for(kind, s.amount), claimer, held }
+    fn c_stated(&self, kind: i64, s: &CSaid, o: &COutcome, t0: i64, held: i64, stater_key: [u8; 32]) -> Statement {
+        Statement { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind, t0, arg: s.arg(), outs: o.outs, bond: self.c_bond_for(kind, s.amount), stater_key, held }
     }
 }
 
 // ---------------------------------------------------------------- an entry (kind 10; docs 14.3)
 
-impl Account {
-    /// The bond of a statement on a covered account (kinds 7 to 10): the account's, and a note's least at the
+impl Position {
+    /// The bond of a statement on a reserve-backed position (kinds 7 to 10): the position's, and a note's least at the
     /// least (`KpfTChange`, `KpfTEnterS`: where no age can be asked the bond is the price. Review 56, F100).
     pub fn c_bond(&self) -> i64 {
-        // (Of its coins: what a covered account owes its shard, where a position has side B's margin, is no coin
+        // (Of its coins: what a reserve-backed position owes its reserve, where a position has side B's margin, is no coin
         // of its pot. docs 16.18.)
         let pot = self.a_margin;
         ((pot / BPS) * self.bond_bps + ((pot % BPS) * self.bond_bps) / BPS).max(NOTE_MIN)
     }
 
-    /// `KpfTOffer.offer` (docs 15.13): this covered account offered by its user for `price`, in a transaction whose
-    /// account's output landed at `landed`: the account again, its time a lateness after, and the note of the
+    /// `KpfTOffer.offer` (docs 15.13): this reserve-backed position offered by its user for `price`, in a transaction whose
+    /// position's output landed at `landed`: the position again, its time a max delay after, and the note of the
     /// offer, which is of that state.
-    pub fn offered(&self, price: i64, landed: i64) -> Result<(Account, Offer)> {
+    pub fn offered(&self, price: i64, landed: i64) -> Result<(Position, Offer)> {
         self.c_check()?;
         self.owes_nothing()?;
-        let sid = self.shard.ok_or_else(|| Error::Invalid("an account no shard covers is not offered".into()))?;
+        let sid = self.reserve.ok_or_else(|| Error::Invalid("a position no reserve covers is not offered".into()))?;
         if !(NOTE_MIN..=crate::cross::MARGIN_MAX).contains(&price) {
             return Err(Error::Invalid("an offer's price is paid in an output a block takes: a note's least, at the least".into()));
         }
-        let next = Account { expiry: self.at_will(landed), ..self.clone() };
-        let offer = Offer { sid, account: next.hash(), key: self.a_key, price };
+        let next = Position { expiry: self.at_will(landed), ..self.clone() };
+        let offer = Offer { sid, position: next.hash(), key: self.a_key, price };
         Ok((next, offer))
     }
 
-    /// `KpfTOfferTake.take`: this account, which `offer` is of, in the hands of `to`.
-    pub fn taken_by(&self, offer: &Offer, to: [u8; 32], landed: i64) -> Result<Account> {
-        if offer.account != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.shard {
-            return Err(Error::Invalid("the offer is not of this account as it stands: the account changed since, and the note is spent by its key (off)".into()));
+    /// `KpfTOfferTake.take`: this position, which `offer` is of, in the hands of `to`.
+    pub fn taken_by(&self, offer: &Offer, to: [u8; 32], landed: i64) -> Result<Position> {
+        if offer.position != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.reserve {
+            return Err(Error::Invalid("the offer is not of this position as it stands: the position changed since, and the note is spent by its key (off)".into()));
         }
         self.passed(to, landed)
     }
 
-    /// `KpfTMeet.meet` and `KpfTHit.hit` (docs 15.24): this account, which `offer` is of, meets `bid`, which holds `held`.
+    /// `KpfTMeet.meet` and `KpfTHit.hit` (docs 15.24): this position, which `offer` is of, meets `bid`, which holds `held`.
     /// Nobody signs a meeting (`own` false): the bid is its bidder's leave and the offer's note the user's. The
-    /// account's user is paid what it asked; whoever sends has a fee out of what is between the two limits, no
+    /// position's user is paid what it asked; whoever sends has a fee out of what is between the two limits, no
     /// more than the terms' least fee of a keeper and than a note's least, and none where the bid's key is the
-    /// user's; the bidder keeps the rest. Where the user signs (`own`: `hit`) it is paid what the bid pays, and
-    /// there is no fee. The account and the bid after are a fill's.
+    /// user's; the bidder keeps the rest. Where the user signs (`own`: `bid hit`) it is paid what the bid pays, and
+    /// there is no fee. The position and the bid after are a fill's.
     pub fn met(&self, bid: &Bid, held: i64, offer: &Offer, landed: i64, own: bool) -> Result<Met> {
         self.taken_by(offer, bid.key, landed)?;
         let (next, after, pay) = self.filled(bid, held, landed)?;
         if offer.price < NOTE_MIN || offer.price > pay {
-            return Err(Error::Invalid(format!("the two do not cross: the offer asks {} and the bid pays {pay} for this account", offer.price)));
+            return Err(Error::Invalid(format!("the two do not cross: the offer asks {} and the bid pays {pay} for this position", offer.price)));
         }
         let fee = if own || bid.key == self.a_key { 0 } else { self.t.keeper_fee_min.max(0).min(NOTE_MIN).min(pay - offer.price) };
         Ok(Met { next, after, pay, ask: offer.price, fee, own })
     }
 
-    /// `KpfTMeetPart.part` (docs 15.24): what `bid`, which holds `held`, still takes is fewer units than this account,
+    /// `KpfTMeetPart.part` (docs 15.24): what `bid`, which holds `held`, still takes is fewer units than this position,
     /// which `offer` is of, has: those units go to the bidder with their part of the coins, the rest stays its
     /// user's and is offered for the rest of the price. Nobody signs, and whoever sends chooses nothing: the units
     /// are the bid's. The user is paid the part of what it asked, rounded up; the fee of whoever sends is a
     /// meeting's (the terms' least fee of a keeper, a note's least at the most, no more than what is between; none
     /// where the bid's key is the user's): a part of the fee by the units left a bid of few units to no sender,
-    /// and was no bound on what the meetings of one account pay in all (review T25, P1 and P2).
+    /// and was no bound on what the meetings of one position pay in all (review T25, P1 and P2).
     pub fn met_part(&self, bid: &Bid, held: i64, offer: &Offer, landed: i64) -> Result<MetPart> {
         let units = bid.left;
         let (_, _, note, ask) = self.taken_part(offer, units, bid.key, landed)?;
         let (part, rest, after, pay) = self.filled_part(bid, held, units, landed)?;
-        if note.account != rest.hash() {
+        if note.position != rest.hash() {
             return Err(Error::Invalid("the rest of a part taken is not the rest of a part filled".into()));
         }
         if ask > pay {
@@ -1312,14 +1312,14 @@ impl Account {
         Ok(MetPart { part, rest, after, note, pay, ask, fee })
     }
 
-    /// `KpfTBidFill.fill` (docs 15.14): this covered account of one futures leg handed to the bid's key, the bid
-    /// holding `held`: the account in the bidder's hands, the bid after, and what the account's user is paid: the
-    /// account's coins and what its leg gained at the bid's price.
-    pub fn filled(&self, bid: &Bid, held: i64, landed: i64) -> Result<(Account, Bid, i64)> {
-        let no = |why: &str| Err(Error::Invalid(format!("the bid does not take this account: {why}")));
-        let [l] = self.legs.as_slice() else { return no("a bid takes an account of one leg") };
-        if Some(bid.sid) != self.shard || self.b_margin != 0 {
-            return no("it is of another shard, or it owes or is owed");
+    /// `KpfTBidFill.fill` (docs 15.14): this reserve-backed position of one futures leg handed to the bid's key, the bid
+    /// holding `held`: the position in the bidder's hands, the bid after, and what the position's user is paid: the
+    /// position's coins and what its leg gained at the bid's price.
+    pub fn filled(&self, bid: &Bid, held: i64, landed: i64) -> Result<(Position, Bid, i64)> {
+        let no = |why: &str| Err(Error::Invalid(format!("the bid does not take this position: {why}")));
+        let [l] = self.legs.as_slice() else { return no("a bid takes a position of one leg") };
+        if Some(bid.sid) != self.reserve || self.b_margin != 0 {
+            return no("it is of another reserve, or it owes or is owed");
         }
         if (l.dir != LONG && l.dir != SHORT) || l.dir != bid.way || Bid::template(&self.terms(), l) != bid.tpl {
             return no("its leg is not a futures leg of the bid's way, market, scale and limit, or its terms are not the bid's");
@@ -1345,20 +1345,20 @@ impl Account {
             return no("at the bid's price it is worth less than the bid's floor, or than an output a block takes");
         }
         if pay > held - NOTE_MIN {
-            return no("the bid does not hold what the account is worth at its price");
+            return no("the bid does not hold what the position is worth at its price");
         }
         let next = self.passed(bid.key, landed)?;
         Ok((next, Bid { left: bid.left - l.size, ..*bid }, pay))
     }
 
-    /// A part of this covered account of one futures leg (docs 15.14): `units` of its leg, whole units and fewer
-    /// than all, with its coins in their proportion (rounded down); and the rest. Both as the account is in
+    /// A part of this reserve-backed position of one futures leg (docs 15.14): `units` of its leg, whole units and fewer
+    /// than all, with its coins in their proportion (rounded down); and the rest. Both as the position is in
     /// everything else. No price is read: a whole number of units is worth the same in two parts as in one.
-    pub fn parted(&self, units: i64) -> Result<(Account, Account)> {
-        let no = |why: &str| Err(Error::Invalid(format!("no part of this account: {why}")));
+    pub fn parted(&self, units: i64) -> Result<(Position, Position)> {
+        let no = |why: &str| Err(Error::Invalid(format!("no part of this position: {why}")));
         self.c_check()?;
-        let [l] = self.legs.as_slice() else { return no("it is not an account of one leg") };
-        if (l.dir != LONG && l.dir != SHORT) || self.b_margin != 0 || self.shard.is_none() {
+        let [l] = self.legs.as_slice() else { return no("it is not a position of one leg") };
+        if (l.dir != LONG && l.dir != SHORT) || self.b_margin != 0 || self.reserve.is_none() {
             return no("its leg is no futures leg, or it owes or is owed");
         }
         if units <= 0 || units >= l.size || units % l.scale != 0 {
@@ -1368,15 +1368,15 @@ impl Account {
         if c1 < NOTE_MIN || self.a_margin - c1 < NOTE_MIN {
             return no("a part and the rest each hold a note's least of coins");
         }
-        let of = |size: i64, coins: i64| Account { legs: vec![XLeg { size, ..*l }], a_margin: coins, ..self.clone() };
+        let of = |size: i64, coins: i64| Position { legs: vec![XLeg { size, ..*l }], a_margin: coins, ..self.clone() };
         Ok((of(units, c1), of(l.size - units, self.a_margin - c1)))
     }
 
-    /// `KpfTOfferPart.part`: `units` of this offered account in the hands of `to`, for the price's part (rounded up);
+    /// `KpfTOfferPart.part`: `units` of this offered position in the hands of `to`, for the price's part (rounded up);
     /// the rest its user's, offered for the rest of the price. The part, the rest, the rest's note, what is paid.
-    pub fn taken_part(&self, offer: &Offer, units: i64, to: [u8; 32], landed: i64) -> Result<(Account, Account, Offer, i64)> {
-        if offer.account != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.shard {
-            return Err(Error::Invalid("the offer is not of this account as it stands".into()));
+    pub fn taken_part(&self, offer: &Offer, units: i64, to: [u8; 32], landed: i64) -> Result<(Position, Position, Offer, i64)> {
+        if offer.position != self.hash() || offer.key != self.a_key || Some(offer.sid) != self.reserve {
+            return Err(Error::Invalid("the offer is not of this position as it stands".into()));
         }
         let (part, rest) = self.parted(units)?;
         let size = self.legs[0].size as i128;
@@ -1385,32 +1385,32 @@ impl Account {
             return Err(Error::Invalid("the part's price and the rest's are each paid in an output a block takes".into()));
         }
         let time = self.at_will(landed);
-        let part = Account { a_key: to, expiry: time, ..part };
-        let rest = Account { expiry: time, ..rest };
-        let note = Offer { account: rest.hash(), price: offer.price - p1, ..*offer };
+        let part = Position { a_key: to, expiry: time, ..part };
+        let rest = Position { expiry: time, ..rest };
+        let note = Offer { position: rest.hash(), price: offer.price - p1, ..*offer };
         Ok((part, rest, note, p1))
     }
 
-    /// `KpfTBidPart.part`: `units` of this account handed to the bid's key. The part, the rest, the bid after, what
-    /// the account's user is paid: the part's coins and what its units gained at the bid's price.
-    pub fn filled_part(&self, bid: &Bid, held: i64, units: i64, landed: i64) -> Result<(Account, Account, Bid, i64)> {
+    /// `KpfTBidPart.part`: `units` of this position handed to the bid's key. The part, the rest, the bid after, what
+    /// the position's user is paid: the part's coins and what its units gained at the bid's price.
+    pub fn filled_part(&self, bid: &Bid, held: i64, units: i64, landed: i64) -> Result<(Position, Position, Bid, i64)> {
         let (part, rest) = self.parted(units)?;
-        // (The part is an account the bid takes whole: the same rule, of its units and its coins.)
+        // (The part is a position the bid takes whole: the same rule, of its units and its coins.)
         let (taken, after, pay) = part.filled(bid, held, landed)?;
-        Ok((taken, Account { expiry: self.at_will(landed), ..rest }, after, pay))
+        Ok((taken, Position { expiry: self.at_will(landed), ..rest }, after, pay))
     }
 
-    /// `KpfTLegMerge.merge` (docs 15.15): the futures legs `i` < `k` of this account, the same in market, scale, limit
+    /// `KpfTLegMerge.merge` (docs 15.15): the futures legs `i` < `k` of this position, the same in market, scale, limit
     /// and way, made one where the first was: the units summed; the entry the price at which the sum is worth what
     /// the two were worth at theirs, rounded against the user (for a long the least such price, for a short the
-    /// greatest); the time the later of the two. Nothing else of the account changes but its time.
-    pub fn merged(&self, i: usize, k: usize, landed: i64) -> Result<Account> {
+    /// greatest); the time the later of the two. Nothing else of the position changes but its time.
+    pub fn merged(&self, i: usize, k: usize, landed: i64) -> Result<Position> {
         let no = |why: &str| Err(Error::Invalid(format!("the legs are not made one: {why}")));
         self.c_check()?;
-        if self.shard.is_none() || self.b_margin != 0 {
-            return no("the account is covered by no shard, or it owes or is owed");
+        if self.reserve.is_none() || self.b_margin != 0 {
+            return no("the position is covered by no reserve, or it owes or is owed");
         }
-        let (Some(a), Some(b)) = (self.legs.get(i), self.legs.get(k)) else { return no("the account has no such legs") };
+        let (Some(a), Some(b)) = (self.legs.get(i), self.legs.get(k)) else { return no("the position has no such legs") };
         if i >= k || a.market != b.market || a.scale != b.scale || a.price_max != b.price_max || a.dir != b.dir || (a.dir != LONG && a.dir != SHORT) {
             return no("two futures legs of one market, scale, limit and way, the first named first");
         }
@@ -1466,37 +1466,37 @@ impl Account {
         let mut legs = self.legs.clone();
         legs[i] = leg;
         legs.remove(k);
-        Ok(Account { legs, a_min_counter: self.a_min_counter - 1, expiry: self.at_will(landed), ..self.clone() })
+        Ok(Position { legs, a_min_counter: self.a_min_counter - 1, expiry: self.at_will(landed), ..self.clone() })
     }
 
-    /// `KpfTPass`: this covered account in another user's hands: the key `to` where its user's was, and nothing
-    /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its shard's books are as they were.
-    pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Account> {
+    /// `KpfTPass`: this reserve-backed position in another user's hands: the key `to` where its user's was, and nothing
+    /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its reserve's books are as they were.
+    pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Position> {
         self.c_check()?;
         self.owes_nothing()?;
-        Ok(Account { a_key: to, expiry: self.at_will(landed), ..self.clone() })
+        Ok(Position { a_key: to, expiry: self.at_will(landed), ..self.clone() })
     }
 
-    /// The time before which nothing is done on a covered account at will (an addition, a hand-over), where a
+    /// The time before which nothing is done on a reserve-backed position at will (an addition, a hand-over), where a
     /// position has its lease: after such a thing done on an output that landed at `landed`, that time and a
-    /// lateness, or the time it had where that is later (review 57, F104).
+    /// max delay, or the time it had where that is later (review 57, F104).
     pub fn at_will(&self, landed: i64) -> i64 {
         self.expiry.max(landed.saturating_add(self.t.late_daa))
     }
 
-    /// `KpfTJoinC`: this covered account and `other`, of one user under one shard that is not called, as one: the
+    /// `KpfTJoinC`: this reserve-backed position and `other`, of one user under one reserve that is not called, as one: the
     /// legs of this then of the other (six at most), the coins of both, the later of the two times (15.2).
-    pub fn joined(&self, other: &Account, shard: &crate::reserve::Shard) -> Result<Account> {
+    pub fn joined(&self, other: &Position, reserve: &crate::reserve::Reserve) -> Result<Position> {
         self.c_check()?;
         other.c_check()?;
         self.owes_nothing()?;
         other.owes_nothing()?;
-        let same = self.a_key == other.a_key && self.b_key == other.b_key && self.t == other.t && self.dispute_daa == other.dispute_daa && self.bond_bps == other.bond_bps && self.shard == other.shard;
-        if !same || self.shard != Some(shard.sid) || self.b_key != shard.owner || shard.called != 0 || self.legs.len() + other.legs.len() > C_LEGS_MAX {
-            return Err(Error::Invalid("two accounts are joined where they are one user's under one shard, the same but for their legs, coins and time; the shard is not called; and they have six legs at most between them".into()));
+        let same = self.a_key == other.a_key && self.b_key == other.b_key && self.t == other.t && self.dispute_daa == other.dispute_daa && self.bond_bps == other.bond_bps && self.reserve == other.reserve;
+        if !same || self.reserve != Some(reserve.sid) || self.b_key != reserve.owner || reserve.called != 0 || self.legs.len() + other.legs.len() > C_LEGS_MAX {
+            return Err(Error::Invalid("two positions are joined where they are one user's under one reserve, the same but for their legs, coins and time; the reserve is not called; and they have six legs at most between them".into()));
         }
         let coins = add(self.a_margin, other.a_margin).ok_or_else(|| Error::Invalid("the coins of the two are beyond what is counted".into()))?;
-        Ok(Account { legs: [self.legs.clone(), other.legs.clone()].concat(), a_margin: coins, a_min_counter: (self.legs.len() + other.legs.len()) as i64, b_min_counter: self.b_min_counter.max(other.b_min_counter), expiry: self.expiry.max(other.expiry), ..self.clone() })
+        Ok(Position { legs: [self.legs.clone(), other.legs.clone()].concat(), a_margin: coins, a_min_counter: (self.legs.len() + other.legs.len()) as i64, b_min_counter: self.b_min_counter.max(other.b_min_counter), expiry: self.expiry.max(other.expiry), ..self.clone() })
     }
 }
 
@@ -1504,14 +1504,14 @@ impl Account {
 /// a note and the call a block takes no smaller payment. It is whoever steps's.
 pub const PAY_MIN: i64 = NOTE_MIN;
 
-/// What a step under a call makes of a covered account (`KpfTCStep`; `docs/ARCHITECTURE-CLEARING.md` 14.6): the
-/// call's row of each leg; what the legs gained or lost at the call's prices; what the account pays the shard for
+/// What a step under a call makes of a reserve-backed position (`KpfTCStep`; `docs/ARCHITECTURE-CLEARING.md` 14.6): the
+/// call's row of each leg; what the legs gained or lost at the call's prices; what the position pays the reserve for
 /// it (out of its coins, a note's least staying, which is then the note's own least); the terms' fee of whoever
 /// steps (no output: what the transaction leaves is its funder's); what the user is paid (with the bond of a statement it stated, where the
 /// step ends one); the bonds of a statement another stated and of its disputer; and the note that the legs left
 /// (what it asks is the gain, or below zero what was paid). A payment of less than [`PAY_MIN`] is nothing here.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CallStep {
+pub struct CallClose {
     pub at: Vec<usize>,
     pub gain: i64,
     pub pay: i64,
@@ -1523,63 +1523,63 @@ pub struct CallStep {
     /// What the young legs gained together, less their band (docs 17.8c): a claim of the second class, which the
     /// step's note says beside what it asks (`Left::hash_step`).
     pub young: i64,
-    /// The account that goes on, where it holds token legs: with them, what is left of its coins, and what it owes.
-    pub after: Option<Account>,
+    /// The position that goes on, where it holds token legs: with them, what is left of its coins, and what it owes.
+    pub after: Option<Position>,
 }
 
-impl CallStep {
+impl CallClose {
     /// The hash of the note the step writes: of a kind of its own (tag 9).
     pub fn note_hash(&self) -> [u8; 32] {
         self.note.hash_step(self.young)
     }
 }
 
-impl Account {
-    /// `KpfTCStep`: this covered account, whose output holds `v` (the bonds of a statement on it apart), stepped
-    /// under the call `call` of its shard. `None`: no step of it under this call (another shard's; no leg; a leg
+impl Position {
+    /// `KpfTCStep`: this reserve-backed position, whose output holds `v` (the bonds of a statement on it apart), liquidated
+    /// under the call `call` of its reserve. `None`: no step of it under this call (another reserve's; no leg; a leg
     /// of no row of the call; a sum that does not fit).
-    pub fn call_step(&self, call: &crate::reserve::Called, v: i64) -> Option<CallStep> {
-        self.call_step_over(call, v, None)
+    pub fn call_close(&self, call: &crate::reserve::Called, v: i64) -> Option<CallClose> {
+        self.call_close_over(call, v, None)
     }
 
-    /// As `call_step`, over a statement that is ended: (its bond, its claimer, whether it is disputed).
-    pub fn call_step_over(&self, call: &crate::reserve::Called, v: i64, stood: Option<(i64, [u8; 32], bool)>) -> Option<CallStep> {
-        self.call_step_at(call, v, stood, 0)
+    /// As `call_close`, over a statement that is ended: (its bond, its stater, whether it is disputed).
+    pub fn call_close_over(&self, call: &crate::reserve::Called, v: i64, stood: Option<(i64, [u8; 32], bool)>) -> Option<CallClose> {
+        self.call_close_at(call, v, stood, 0)
     }
 
-    /// As `call_step_over`, of an output that landed at `landed`: an account that holds token legs goes on with
-    /// them, and where the step makes it owe it says the time of that landing, a lateness and a dispute period.
-    pub fn call_step_at(&self, call: &crate::reserve::Called, v: i64, stood: Option<(i64, [u8; 32], bool)>, landed: i64) -> Option<CallStep> {
-        let sid = self.shard.filter(|s| *s == call.sid)?;
+    /// As `call_close_over`, of an output that landed at `landed`: a position that holds token legs goes on with
+    /// them, and where the step makes it owe it says the time of that landing, a max delay and a dispute period.
+    pub fn call_close_at(&self, call: &crate::reserve::Called, v: i64, stood: Option<(i64, [u8; 32], bool)>, landed: i64) -> Option<CallClose> {
+        let sid = self.reserve.filter(|s| *s == call.sid)?;
         if self.legs.is_empty() || self.legs.len() > C_LEGS_MAX || self.a_min_counter != self.legs.len() as i64 {
             return None;
         }
         let (mut gain, mut at) = (0i64, vec![]);
-        // (17.9: a leg that entered less than T before the call's time, T twice a lateness and a dispute period,
-        // is young. The young legs of an account are counted together: nothing where they gained, paid where
+        // (17.9: a leg that entered less than T before the call's time, T twice a max delay and a dispute period,
+        // is young. The young legs of a position are counted together: nothing where they gained, paid where
         // they lost.)
         let mut young = 0i64;
         // (The sum of the young legs' larger worths, at the entry or at the call's price: their band's base.)
         let mut ymax = 0i64;
         let ywin = ck(2i64.checked_mul(add(self.t.late_daa, self.dispute_daa)?))?;
         // (The legs that stay: a token leg, and an option leg whose day is at or before the call's time, which has
-        // ended and leaves at its day's price once the account is stepped. Review T19, second round.)
-        let stays = |l: &XLeg| l.dir == DIR_SPOT || crate::crow::option_of(l).is_some_and(|o| o.day <= call.time);
+        // ended and leaves at its day's price once the position is liquidated. Review T19, second round.)
+        let stays = |l: &XLeg| l.dir == DIR_SPOT || crate::backed_row::option_of(l).is_some_and(|o| o.day <= call.time);
         let tokens: Vec<XLeg> = self.legs.iter().filter(|l| stays(l)).copied().collect();
         let futures: Vec<XLeg> = self.legs.iter().filter(|l| !stays(l)).copied().collect();
         if futures.is_empty() || self.b_margin < 0 {
             return None;
         }
         for l in &self.legs {
-            // (A token leg is in no row of the call: it stays with the account. Its place among the rows named
+            // (A token leg is in no row of the call: it stays with the position. Its place among the rows named
             // is read by nothing.)
             if stays(l) {
                 at.push(0);
                 continue;
             }
             // (A futures leg, or an option leg of a day after the call's time: one whose day has come has ended, and
-            // its account is stepped once it has left. Docs 17.8j, 11.)
-            let o = crate::crow::option_of(l);
+            // its position is liquidated once it has left. Docs 17.8j, 11.)
+            let o = crate::backed_row::option_of(l);
             if (l.dir != LONG && l.dir != SHORT && o.is_none()) || l.scale <= 0 || l.size <= 0 || l.entry <= 0 {
                 return None;
             }
@@ -1616,9 +1616,9 @@ impl Account {
             gain = add(gain, young)?;
         }
         // (Where the young gained: a claim of the second class, less their band: the tolerance twice of the sum
-        // of their larger worths, rounded up once. Nothing of it is set off, paid by or to the account.)
+        // of their larger worths, rounded up once. Nothing of it is set off, paid by or to the position.)
         let yask = if young > 0 { sub(young, rate_up(ymax, ck(2i64.checked_mul(self.t.g_bps))?)?)?.max(0) } else { 0 };
-        // (An account that holds token legs goes on: it keeps a KAS of its coins back. Review 64, F113.)
+        // (A position that holds token legs goes on: it keeps a KAS of its coins back. Review 64, F113.)
         let keep = if tokens.is_empty() { 0 } else { crate::reserve::OWING_KEEP };
         let room = sub(sub(self.a_margin, NOTE_MIN)?, keep)?.max(0);
         let (pay, asked) = if gain < 0 {
@@ -1627,20 +1627,20 @@ impl Account {
         } else {
             (0, gain)
         };
-        // (An output that holds less than its account says pays what it holds: review 54, F89.)
+        // (An output that holds less than its position says pays what it holds: review 54, F89.)
         let (pay, asked) = if pay > v { (v, sub(0, v)?) } else { (pay, asked) };
         if v < 0 {
             return None;
         }
-        // (The note's least is the account's own, the one that stays in it while it has a leg: whoever steps adds
+        // (The note's least is the position's own, the one that stays in it while it has a leg: whoever steps adds
         // nothing, but where the output holds less. Review 54, F93.)
         let rest = v - pay;
         let rest = rest - NOTE_MIN.min(rest);
         let fee = self.t.keeper_fee_min.clamp(0, NOTE_MIN).min(rest).min(if keep > 0 { (rest - keep).max(0) } else { rest });
         let mut user = rest - fee;
         let (mut cb, mut db) = (0, 0);
-        if let Some((bond, claimer, disputed)) = stood {
-            if claimer == self.a_key {
+        if let Some((bond, stater_key, disputed)) = stood {
+            if stater_key == self.a_key {
                 user = add(user, bond)?;
             } else {
                 cb = bond;
@@ -1649,34 +1649,34 @@ impl Account {
                 db = bond;
             }
         }
-        // (What the account owes its shard is set against what its legs ask of it: review 64, F112.)
+        // (What the position owes its reserve is set against what its legs ask of it: review 64, F112.)
         let setoff = asked.max(0).min(self.b_margin);
         let asked = sub(asked, setoff)?;
         let least = |x: i64| if x < PAY_MIN { 0 } else { x };
-        // An account that holds token legs goes on with them: what is left of its coins stays in it, and what its
-        // futures legs lost beyond what the coins paid, it owes its shard.
+        // A position that holds token legs goes on with them: what is left of its coins stays in it, and what its
+        // futures legs lost beyond what the coins paid, it owes its reserve.
         let after = if tokens.is_empty() {
             None
         } else {
             let more = if gain < 0 { sub(sub(0, gain)?, pay)? } else { sub(0, setoff)? };
             let quiet = if more > 0 { self.b_min_counter.max(add(add(landed, self.t.late_daa)?, self.dispute_daa)?) } else { self.b_min_counter };
-            Some(Account { a_margin: user, b_margin: add(self.b_margin, more)?, a_min_counter: tokens.len() as i64, b_min_counter: quiet, legs: tokens, ..self.clone() })
+            Some(Position { a_margin: user, b_margin: add(self.b_margin, more)?, a_min_counter: tokens.len() as i64, b_min_counter: quiet, legs: tokens, ..self.clone() })
         };
         let user = if after.is_some() { 0 } else { user };
-        Some(CallStep { at, gain, pay, fee, user: least(user), claimer_bond: least(cb), disputer_bond: least(db), note: Left { sid, legs: futures, key: self.a_key, asked }, young: yask, after })
+        Some(CallClose { at, gain, pay, fee, user: least(user), claimer_bond: least(cb), disputer_bond: least(db), note: Left { sid, legs: futures, key: self.a_key, asked }, young: yask, after })
     }
 }
 
-/// A leg enters a covered account by a statement of its user and of its shard's owner, stated with the shard.
+/// A leg enters a reserve-backed position by a statement of its user and of its reserve's holder, stated with the reserve.
 pub const KIND_C_ENTER: i64 = 10;
-/// The mark of an account under an entry that is not settled: a push more at the end of its moving part (180
-/// bytes: no script that takes an account takes it).
+/// The mark of a position under an entry that is not settled: a push more at the end of its moving part (180
+/// bytes: no script that takes a position takes it).
 pub const MARK: [u8; 9] = [0x08, 1, 0, 0, 0, 0, 0, 0, 0];
 /// The note that a leg did not enter (a note that a leg left, asking nothing, of a kind of its own).
 pub const NOTE_UNENTERED: i64 = 8;
 
-/// What an entry says: the coins the user adds, the shard's row the leg takes, the leg whole, the head its rows
-/// compute with, the place the leg takes among the legs (the last: docs 17.8h, review T12, E2), and the account's
+/// What an entry says: the coins the user adds, the reserve's row the leg takes, the leg whole, the head its rows
+/// compute with, the place the leg takes among the legs (the last: docs 17.8h, review T12, E2), and the position's
 /// trace with the leg as its last row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CEnterSaid {
@@ -1710,10 +1710,10 @@ impl CEnterSaid {
     }
 }
 
-/// An account under an entry that is not settled: the account as the entry makes it (the leg at the end of its
+/// A position under an entry that is not settled: the position as the entry makes it (the leg at the end of its
 /// chain, the coins added, a leg more counted), with the mark.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Marked(pub Account);
+pub struct Marked(pub Position);
 
 impl Marked {
     pub fn moving(&self) -> Vec<u8> {
@@ -1730,26 +1730,26 @@ impl Marked {
         Some((*l, Left::chain(before)))
     }
 
-    /// `KpfTEnterOff`: the account without the leg, unmarked, a leg fewer counted, the coins added staying, less
+    /// `KpfTEnterOff`: the position without the leg, unmarked, a leg fewer counted, the coins added staying, less
     /// the terms' least fee of a keeper (as far as the coins go above a note's least); the fee; and the note that
     /// the leg did not enter.
-    pub fn undone(&self) -> Option<(Account, i64, Unentered)> {
+    pub fn undone(&self) -> Option<(Position, i64, Unentered)> {
         self.undone_back().map(|(after, fee, note, _)| (after, fee, note))
     }
 
     /// The premium an entry added, where the leg it says is an option the user writes: the premium a unit by the
     /// units (`KpfTEnterSD` holds what such an entry adds to it). Nothing for any other leg.
     pub fn premium_added(l: &XLeg) -> Option<i64> {
-        match crate::crow::option_of(l) {
+        match crate::backed_row::option_of(l) {
             Some(o) if !o.held => worth(l.size, l.scale, o.premium),
             _ => Some(0),
         }
     }
 
-    /// `undone`, and what returns to the shard's owner (the account's second key) of a written option's premium,
+    /// `undone`, and what returns to the reserve's holder (the position's second key) of a written option's premium,
     /// before the keeper's fee: all of it, as far as the coins go above a note's least; nothing where that is
-    /// less than a note's least (it stays in the account). Docs 17.8j, B2.
-    pub fn undone_back(&self) -> Option<(Account, i64, Unentered, i64)> {
+    /// less than a note's least (it stays in the position). Docs 17.8j, B2.
+    pub fn undone_back(&self) -> Option<(Position, i64, Unentered, i64)> {
         let a = &self.0;
         let (l, _) = self.leg()?;
         let mut back = Marked::premium_added(&l)?.min(sub(a.a_margin, NOTE_MIN)?);
@@ -1759,41 +1759,41 @@ impl Marked {
         let coins = sub(a.a_margin, back)?;
         let fee = a.t.keeper_fee_min.min(sub(coins, NOTE_MIN)?).max(0);
         let legs = a.legs[..a.legs.len() - 1].to_vec();
-        let after = Account { legs, a_margin: sub(coins, fee)?, a_min_counter: sub(a.a_min_counter, 1)?, ..a.clone() };
-        Some((after, fee, Unentered { sid: a.shard?, leg: l, key: a.a_key }, back))
+        let after = Position { legs, a_margin: sub(coins, fee)?, a_min_counter: sub(a.a_min_counter, 1)?, ..a.clone() };
+        Some((after, fee, Unentered { sid: a.reserve?, leg: l, key: a.a_key }, back))
     }
 }
 
 /// The kind of a bid.
 pub const NOTE_BID: i64 = 25;
 
-/// What a meeting makes of an offered account and a bid (`Account::met`; docs 15.24).
+/// What a meeting makes of an offered position and a bid (`Position::met`; docs 15.24).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Met {
-    /// The account in the bidder's hands.
-    pub next: Account,
+    /// The position in the bidder's hands.
+    pub next: Position,
     /// The bid after: the units less.
     pub after: Bid,
-    /// What the bid pays for the account by its own rule.
+    /// What the bid pays for the position by its own rule.
     pub pay: i64,
     /// What the offer asks.
     pub ask: i64,
     /// What whoever sends has.
     pub fee: i64,
-    /// The user signed (`hit`).
+    /// The user signed (`bid hit`).
     pub own: bool,
 }
 
-/// What a meeting of a part makes (`Account::met_part`; docs 15.24).
+/// What a meeting of a part makes (`Position::met_part`; docs 15.24).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetPart {
     /// The part, in the bidder's hands.
-    pub part: Account,
+    pub part: Position,
     /// The rest, its user's.
-    pub rest: Account,
+    pub rest: Position,
     /// The bid after: no unit left.
     pub after: Bid,
-    /// The note of the rest: the rest of the price.
+    /// The IOU: the rest of the price.
     pub note: Offer,
     /// What the bid pays for the part by its own rule.
     pub pay: i64,
@@ -1804,7 +1804,7 @@ pub struct MetPart {
 }
 
 impl Met {
-    /// What the account's user is paid, beside what its note held.
+    /// What the position's user is paid, beside what its note held.
     pub fn paid(&self) -> i64 {
         if self.own { self.pay } else { self.ask }
     }
@@ -1815,10 +1815,10 @@ impl Met {
     }
 }
 
-/// A bid (docs 15.14): coins that wait for an account of one futures leg of the shard `sid`, of the template `tpl`
-/// (an account's terms, its leg's market, scale and limit) and the way `way`. `key`, the bidder, has the account;
+/// A bid (docs 15.14): coins that wait for a position of one futures leg of the reserve `sid`, of the template `tpl`
+/// (a position's terms, its leg's market, scale and limit) and the way `way`. `key`, the bidder, has the position;
 /// its user is paid its coins and what the leg gained at `price`. `left`: the units it still takes. `cmax`: the
-/// most coins a unit an account may hold. `floor`: the least an account must be worth a unit at the price.
+/// most coins a unit a position may hold. `floor`: the least a position must be worth a unit at the price.
 /// `fmax`: the most a leg's fee a unit a day (docs 15.19). `upto`: the time a fill counts the leg's fee to (what
 /// is paid is less by it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1840,7 +1840,7 @@ impl Bid {
         blake2b(&[i9(12), p33(&self.sid), i9(NOTE_BID), p33(&self.key), p33(&self.tpl), i9(self.way), i9(self.price), i9(self.left), i9(self.cmax), i9(self.floor), i9(self.fmax), i9(self.upto)].concat())
     }
 
-    /// The template of an account's terms and a leg: the terms, the leg's market, its scale and its limit.
+    /// The template of a position's terms and a leg: the terms, the leg's market, its scale and its limit.
     pub fn template(terms: &[u8], l: &XLeg) -> [u8; 32] {
         let b = crate::thin::leg_bytes(l);
         blake2b(&[terms, &b[0..33], &b[66..84]].concat())
@@ -1861,19 +1861,19 @@ impl Bid {
 /// The kind of the note of an offer.
 pub const NOTE_OFFER: i64 = 24;
 
-/// The note of an offer (docs 15.13): the account of the state `account`, of the shard `sid`, is taken by whoever
+/// The note of an offer (docs 15.13): the position of the state `account`, of the reserve `sid`, is taken by whoever
 /// pays `price` to `key`, its user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub sid: [u8; 32],
-    pub account: [u8; 32],
+    pub position: [u8; 32],
     pub key: [u8; 32],
     pub price: i64,
 }
 
 impl Offer {
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[i9(12), p33(&self.sid), i9(NOTE_OFFER), p33(&self.account), p33(&self.key), i9(self.price)].concat())
+        blake2b(&[i9(12), p33(&self.sid), i9(NOTE_OFFER), p33(&self.position), p33(&self.key), i9(self.price)].concat())
     }
 
     pub fn value(&self) -> i64 {
@@ -1881,7 +1881,7 @@ impl Offer {
     }
 }
 
-/// The note that a leg did not enter: applied to its shard as a note that the leg left, asking nothing.
+/// The note that a leg did not enter: applied to its reserve as a note that the leg left, asking nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unentered {
     pub sid: [u8; 32],
@@ -1908,19 +1908,19 @@ fn i9(v: i64) -> Vec<u8> {
     [&[0x08][..], &sm8(v)].concat()
 }
 
-/// `KpfTCRow` on a row of an entry: as a row of a covered account's statement in which nothing leaves; and the
+/// `KpfTCRow` on a row of an entry: as a row of a reserve-backed position's statement in which nothing leaves; and the
 /// last row is of the leg said, at its entry.
 pub fn c_enter_row_judged(prev: &[u8; 32], leg_before: Option<&XLeg>, l: &XLeg, before: &CRow, row: &CRow, i: i64, s: &CEnterSaid) -> Option<bool> {
     c_enter_row_judged_at(0, prev, leg_before, l, before, row, i, s)
 }
 
-/// As `c_enter_row_judged`, of an entry stated at the time `t0` (an option leg the account holds reads it; an
+/// As `c_enter_row_judged`, of an entry stated at the time `t0` (an option leg the position holds reads it; an
 /// option is not the leg an entry says: it enters by 17.8's seventh step).
 #[allow(clippy::too_many_arguments)]
 pub fn c_enter_row_judged_at(t0: i64, prev: &[u8; 32], leg_before: Option<&XLeg>, l: &XLeg, before: &CRow, row: &CRow, i: i64, s: &CEnterSaid) -> Option<bool> {
     // (A token leg enters by no entry: the last row of one is wrong whatever it sums.)
     // (An option enters where its time is the statement's and its day is more than T after it: docs 17.8j, 8.)
-    if i == s.rows.len() as i64 && (l.dir == DIR_SPOT || crate::crow::option_of(l).is_some_and(|o| leg_time(l) != t0 || o.day.checked_sub(t0).is_none_or(|x| x <= s.head.t))) {
+    if i == s.rows.len() as i64 && (l.dir == DIR_SPOT || crate::backed_row::option_of(l).is_some_and(|o| leg_time(l) != t0 || o.day.checked_sub(t0).is_none_or(|x| x <= s.head.t))) {
         return if row.g != [0; 32] && blake2b(&[&prev[..], &leg_bytes(l)].concat()) != row.g { None } else { Some(false) };
     }
     // (The script finds the row of another leg than the one said wrong before it computes: so does this.)
@@ -1933,12 +1933,12 @@ pub fn c_enter_row_judged_at(t0: i64, prev: &[u8; 32], leg_before: Option<&XLeg>
     c_row_judged_with(KIND_C_ENTER, t0, &s.head, 0, 0, &[0; 32], prev, &g2, leg_before, l, before, row, i)
 }
 
-impl Account {
-    /// `KpfTEnterS`: what stating the entry of `leg` with `add` coins more makes of this account, at the time `t0`:
-    /// the marked account. `None` where the script refuses (a statement on it stands elsewhere: the object is then
-    /// not the account).
+impl Position {
+    /// `KpfTEnterS`: what stating the entry of `leg` with `add` coins more makes of this position, at the time `t0`:
+    /// the marked position. `None` where the script refuses (a statement on it stands elsewhere: the object is then
+    /// not the position).
     pub fn c_marked(&self, leg: &XLeg, more: i64, t0: i64) -> Option<Marked> {
-        let ok = self.shard.is_some()
+        let ok = self.reserve.is_some()
             && self.b_margin == 0
             && (0..LOCK_TIME_THRESHOLD).contains(&t0)
             && t0 >= self.b_min_counter
@@ -1949,7 +1949,7 @@ impl Account {
             // (A futures leg says the entry's time, nothing, its fee a unit a day and nothing; the fee not below
             // nothing, its entry over FEE_CAP at the most, and the leg then within a fee's size. Docs 15.19.)
             && ((leg.dir != LONG && leg.dir != SHORT) || (leg.committee == leg_more(t0, 0, fee_unit(leg), 0) && fee_unit(leg) >= 0 && fee_unit(leg) <= leg.entry / FEE_CAP && fee_size_ok(leg)))
-            && (leg.dir == LONG || leg.dir == SHORT || crate::crow::option_of(leg).is_some_and(|o| o.strike > 0 && o.strike <= leg.price_max && o.premium >= 0 && o.premium <= leg.price_max && o.day.checked_sub(t0).is_some_and(|x| x > self.c_head().t) && (o.held || Marked::premium_added(leg) == Some(more))))
+            && (leg.dir == LONG || leg.dir == SHORT || crate::backed_row::option_of(leg).is_some_and(|o| o.strike > 0 && o.strike <= leg.price_max && o.premium >= 0 && o.premium <= leg.price_max && o.day.checked_sub(t0).is_some_and(|x| x > self.c_head().t) && (o.held || Marked::premium_added(leg) == Some(more))))
             && leg.scale > 0
             && leg.scale <= 1_000_000_000
             && leg.size > 0
@@ -1964,17 +1964,17 @@ impl Account {
         }
         let mut legs = self.legs.clone();
         legs.push(*leg);
-        Some(Marked(Account { legs, a_margin: coins, a_min_counter: self.a_min_counter + 1, ..self.clone() }))
+        Some(Marked(Position { legs, a_margin: coins, a_min_counter: self.a_min_counter + 1, ..self.clone() }))
     }
 
-    /// `KpfTCEnter`: whether the end of an entry's trace is right for the marked account holding `held`: the user
-    /// stands, of the net, with the leg; and the one output is the account with the leg, unmarked, with its time.
+    /// `KpfTCEnter`: whether the end of an entry's trace is right for the marked position holding `held`: the user
+    /// stands, of the net, with the leg; and the one output is the position with the leg, unmarked, with its time.
     /// `None`: a sum does not fit.
-    pub fn c_enter_end(marked: &Marked, s: &CEnterSaid, claimer: &[u8; 32], held: i64, t0: i64) -> Option<Option<(Account, Outs)>> {
+    pub fn c_enter_end(marked: &Marked, s: &CEnterSaid, stater_key: &[u8; 32], held: i64, t0: i64) -> Option<Option<(Position, Outs)>> {
         let a = &marked.0;
         let Some(row) = s.rows.last() else { return Some(None) };
         let mine = a.c_head();
-        if row.g != a.legs_root() || row.w < 0 || row.ls < 0 || row.tk < 0 || a.b_margin != 0 || *claimer != a.a_key || (s.head.rate, s.head.tolerance, s.head.t) != (mine.rate, mine.tolerance, mine.t) || s.place != s.rows.len() as i64 {
+        if row.g != a.legs_root() || row.w < 0 || row.ls < 0 || row.tk < 0 || a.b_margin != 0 || *stater_key != a.a_key || (s.head.rate, s.head.tolerance, s.head.t) != (mine.rate, mine.tolerance, mine.t) || s.place != s.rows.len() as i64 {
             return Some(None);
         }
         let (ra, _) = row.closed()?;
@@ -1983,54 +1983,54 @@ impl Account {
         if add(add(sub(a.a_margin, NOTE_MIN)?, row.gain)?, row.tk)? < add(ra, row.pa)? || add(sub(a.a_margin, NOTE_MIN)?, row.gain)? < row.pa {
             return Some(None);
         }
-        let after = Account { b_min_counter: next, ..a.clone() };
+        let after = Position { b_min_counter: next, ..a.clone() };
         let outs = Outs::of(&[Out { key: false, to: after.hash(), value: held }]);
         Some(outs.map(|o| (after, o)))
     }
 
     /// The first point of a stated entry that is wrong at the committee's prices `c` (one a leg of the marked
-    /// account): 0 the end, 2i - 1 row i, 2i the price of row i.
-    pub fn c_enter_wrong_point(marked: &Marked, s: &CEnterSaid, claimer: &[u8; 32], outs: &Outs, held: i64, t0: i64, c: &[i64]) -> Option<i64> {
-        if Account::c_enter_end(marked, s, claimer, held, t0).is_some_and(|o| !o.is_some_and(|(_, x)| x == *outs)) {
+    /// position): 0 the end, 2i - 1 row i, 2i the price of row i.
+    pub fn c_enter_wrong_point(marked: &Marked, s: &CEnterSaid, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64, c: &[i64]) -> Option<i64> {
+        if Position::c_enter_end(marked, s, stater_key, held, t0).is_some_and(|o| !o.is_some_and(|(_, x)| x == *outs)) {
             return Some(0);
         }
         marked.0.c_rows_wrong_point_by(&s.rows, c, &|i, l, before, row| c_enter_row_judged_at(t0, &before.g, i.checked_sub(1).map(|k| &marked.0.legs[k]), l, before, row, i as i64 + 1, s))
     }
 
-    /// The statement of the entry of `leg` (its entry its price) into this covered account holding `held`, with
-    /// `add` coins more, taking the shard's row `r`, at the prices `a` of the legs it has (one each) and the time
-    /// `t0`: the statement, what it says, the marked account, and the account it becomes.
-    pub fn c_enter(&self, leg: XLeg, more: i64, r: i64, a: &[i64], t0: i64, held: i64) -> Result<(Stated, CEnterSaid, Marked, Account)> {
+    /// The statement of the entry of `leg` (its entry its price) into this reserve-backed position holding `held`, with
+    /// `add` coins more, taking the reserve's row `r`, at the prices `a` of the legs it has (one each) and the time
+    /// `t0`: the statement, what it says, the marked position, and the position it becomes.
+    pub fn c_enter(&self, leg: XLeg, more: i64, r: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, CEnterSaid, Marked, Position)> {
         self.c_enter_fee(leg, 0, more, r, a, t0, held)
     }
 
     /// As `c_enter`, a futures leg with the fee a unit a day `unit` (docs 15.19).
     #[allow(clippy::too_many_arguments)]
-    pub fn c_enter_fee(&self, leg: XLeg, unit: i64, more: i64, r: i64, a: &[i64], t0: i64, held: i64) -> Result<(Stated, CEnterSaid, Marked, Account)> {
+    pub fn c_enter_fee(&self, leg: XLeg, unit: i64, more: i64, r: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, CEnterSaid, Marked, Position)> {
         self.c_check()?;
         self.owes_nothing()?;
-        // (The leg as it stands in the account: it says the time it entered where it had its committee. 17.2.)
+        // (The leg as it stands in the position: it says the time it entered where it had its committee. 17.2.)
         let leg = leg_entered_with(&leg, t0, unit);
-        let no = |why: &str| Error::Invalid(format!("no entry into this covered account: {why}"));
-        if crate::crow::option_of(&leg).is_some_and(|o| o.day.checked_sub(t0).is_none_or(|x| x <= self.c_head().t)) {
-            return Err(no("an option enters more than T before its day (T: twice a lateness and a dispute period): its row would be answered wrong"));
+        let no = |why: &str| Error::Invalid(format!("no entry into this reserve-backed position: {why}"));
+        if crate::backed_row::option_of(&leg).is_some_and(|o| o.day.checked_sub(t0).is_none_or(|x| x <= self.c_head().t)) {
+            return Err(no("an option enters more than T before its day (T: twice a max delay and a dispute period): its row would be answered wrong"));
         }
         // (An option the user writes: what its entry adds is its premium, exactly. Docs 17.8j, B2.)
-        if crate::crow::option_of(&leg).is_some_and(|o| !o.held) && Marked::premium_added(&leg) != Some(more) {
+        if crate::backed_row::option_of(&leg).is_some_and(|o| !o.held) && Marked::premium_added(&leg) != Some(more) {
             return Err(no("the entry of an option the user writes adds its premium exactly (the premium a unit by the units): coins of the user's own are added apart"));
         }
         if a.len() != self.legs.len() || a.iter().zip(&self.legs).any(|(p, l)| *p <= 0 || *p > l.price_max) {
-            return Err(no("it is stated with one price a leg the account has, within its market's limit"));
+            return Err(no("it is stated with one price a leg the position has, within its market's limit"));
         }
-        let marked = self.c_marked(&leg, more, t0).ok_or_else(|| no("the account is at six legs or before its time, or the leg is no futures leg within its bounds, or the coins are beyond what is counted"))?;
+        let marked = self.c_marked(&leg, more, t0).ok_or_else(|| no("the position is at six legs or before its time, or the leg is no futures leg within its bounds, or the coins are beyond what is counted"))?;
         let prices: Vec<i64> = a.iter().copied().chain([leg.entry]).collect();
-        // (Stated at its time, with the lines of the account's held options that ask its user least.)
+        // (Stated at its time, with the lines of the position's held options that ask its user least.)
         let head = marked.0.c_head_least(KIND_C_ENTER, t0, &prices);
         let rows = marked.0.c_trace_at(KIND_C_ENTER, t0, &head, &prices, &prices, |_, _| Part::Stays).ok_or_else(|| no("a sum of its trace is beyond what is counted, or two legs of one market next to one another are stated at two prices (a leg that enters next to a leg of its market enters at that leg's price)"))?;
         let s = CEnterSaid { add: more, r, leg, head, place: rows.len() as i64, rows };
         let held = held.checked_add(more).ok_or_else(|| no("what it holds is beyond what is counted"))?;
-        let (after, outs) = Account::c_enter_end(&marked, &s, &self.a_key, held, t0).flatten().ok_or_else(|| no("the user does not stand at its maintenance with the leg, at these prices"))?;
-        let st = Stated { position: marked.hash(), window: self.dispute_daa, late: self.t.late_daa, kind: KIND_C_ENTER, t0, arg: s.arg(), outs, bond: marked.0.c_bond(), claimer: self.a_key, held };
+        let (after, outs) = Position::c_enter_end(&marked, &s, &self.a_key, held, t0).flatten().ok_or_else(|| no("the user does not stand at its maintenance with the leg, at these prices"))?;
+        let st = Statement { position: marked.hash(), window: self.dispute_daa, late: self.t.late_daa, kind: KIND_C_ENTER, t0, arg: s.arg(), outs, bond: marked.0.c_bond(), stater_key: self.a_key, held };
         Ok((st, s, marked, after))
     }
 }

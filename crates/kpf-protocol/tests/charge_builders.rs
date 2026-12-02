@@ -71,7 +71,7 @@ fn world() -> World {
     World { rid, members, me, judge1, judge2, keys, jm, committee }
 }
 
-/// A free judge stake of `owner`, accepted at `daa`.
+/// A free judge stake of `owner`, accepted at `node daa`.
 fn stake(w: &World, owner: &Keypair, kas: i64, n: u8, daa: u64) -> OLive<Js> {
     let b = judge_stake(&w.jm, xk(owner), (kas * KAS1) as u64, &[fund(xk(&w.me), n)], &xk(&w.me), MIN_FEE_RATE).expect("a judge stake");
     let sg = signed("judge stake", &b, &w.keys);
@@ -101,7 +101,7 @@ fn a_member_whose_price_the_judge_refutes_is_slashed() {
     // exit: the exit carries the hold.
     assert!(charge_settle(&Staked::Member(&committee, 1), &ch, &NO_HOLD, &NO_LATER, 6_700, &[fund(mek, 61)], &mek, MIN_FEE_RATE).is_err());
     let (b, _, e) = leave(&committee, 1, &[fund(mek, 61)], &mek, MIN_FEE_RATE).expect("a held member leaves");
-    let lsg = signed("committee-leave of a held member", &b, &w.keys);
+    let lsg = signed("member leave of a held member", &b, &w.keys);
     assert_eq!(e.hold, committee.s.holds[1]);
     assert!(withdraw(&nth(&lsg, 1, e, 6_700), &[fund(mek, 62)], &mek, MIN_FEE_RATE).is_err(), "a held exit is not withdrawn");
 
@@ -223,7 +223,7 @@ fn a_stake_on_its_way_out_is_charged_held_and_slashed() {
     let held = nth(&sg, 0, exit.s.charged(&cid.as_bytes()).unwrap(), 6_600);
     let ch = nth(&sg, 1, c, 6_600);
     let (b, c2, dsp) = charge_contest(&ch, &opener, 10_000_000, &[fund(mek, 66)], &mek, MIN_FEE_RATE).expect("a late contest is still a contest");
-    let sg = signed("charge-contest, late", &b, &w.keys);
+    let sg = signed("charge contest, late", &b, &w.keys);
     let (contested, dispute) = (nth(&sg, 0, c2, 6_900), nth(&sg, 2, dsp, 6_900));
     let (b, c3, _) = charge_decide(&dispute, &contested, &[fund(mek, 67)], &mek, MIN_FEE_RATE).expect("the verdict");
     let sg = signed("charge-decide", &b, &w.keys);
@@ -289,7 +289,7 @@ fn a_charged_member_shown_two_prices_keeps_a_tenth_under_its_holds_and_the_charg
     let (a1, a2) = (sign_price(&w.members[1], &rid, &MARKET, 6_400, 10 * KAS1), sign_price(&w.members[1], &rid, &MARKET, 6_400, 11 * KAS1));
     let member1 = xk(&w.members[1]);
     let (b, after) = forfeit_member(&committee, 1, &MARKET, &a1, &a2, &[fund(member1, 61)], &member1, MIN_FEE_RATE).expect("the forfeit of a held member");
-    let sg = signed("member-forfeit of a held member", &b, &w.keys);
+    let sg = signed("member forfeit of a held member", &b, &w.keys);
     assert_eq!((after.members[1].weight, after.holds[1]), (22 * KAS1 / 10, committee.s.holds[1]));
     assert_eq!(sg.tx.outputs[0].value as i64, committee.value as i64 - (22 * KAS1 - 22 * KAS1 / 10));
     assert_eq!(sg.tx.outputs.last().unwrap().value as i64, 22 * KAS1 - 22 * KAS1 / 10);

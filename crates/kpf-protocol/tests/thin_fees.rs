@@ -1,5 +1,5 @@
 //! The oracle fees of the thin family (`KpfTSweep`, `KpfTPay`, `KpfFeePool`): every operation leaves a fixed amount in the
-//! copy of the script it used, anyone moves what gathered there to the library's fee pool, and anyone pays the fee pool to
+//! copy of the script it used, anyone moves what merged there to the library's fee pool, and anyone pays the fee pool to
 //! the members of the committee it is for, by weight. Every transaction is built, signed and run through `verify::verify`.
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
@@ -161,7 +161,7 @@ fn used(c: &LibScript, uses: i64) -> LibScript {
 }
 
 #[test]
-fn what_gathered_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
+fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
     let w = world();
     let funds = vec![fund(xk(&w.f), 30)];
     // 250 operations left 0.5 KAS in a copy of KpfTAdd.
@@ -444,7 +444,7 @@ fn two_sweeps_do_not_share_the_fee_pools_growth() {
 }
 
 /// Docs 15.20, engine. More copies of a script of the library are written by `KpfTCopy`, by whoever pays what they
-/// hold: three of a script whose copy gathered fees (each holds what that copy holds), eight at the most, and of
+/// hold: three of a script whose copy merged fees (each holds what that copy holds), eight at the most, and of
 /// `KpfTCopy` itself. Refused: a copy that holds a sompi less, or pays to another script; the copied copy left
 /// holding less; this script without its fee; a count told that is not the count written. And no object is copied:
 /// the fee pool named where the copy is, in a transaction that is right in everything else, is refused (the same

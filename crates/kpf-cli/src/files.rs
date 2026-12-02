@@ -59,7 +59,7 @@ impl ObjFile {
             amount: g("amount")?.as_u64().ok_or("`amount` is not an integer")?,
             daa: match v.get("daa") {
                 None | Some(Value::Null) => None,
-                Some(d) => Some(d.as_u64().ok_or("`daa` is not a non-negative integer")?),
+                Some(d) => Some(d.as_u64().ok_or("`node daa` is not a non-negative integer")?),
             },
             covenant_id: Hash::from_bytes(hex32(g("covenantId")?.as_str().unwrap_or("")).map_err(|e| format!("covenantId: {e}"))?),
             redeem: from_hex(g("redeem")?.as_str().unwrap_or("")).map_err(|e| format!("redeem: {e}"))?,
@@ -70,7 +70,7 @@ impl ObjFile {
     pub fn known_daa(&self) -> Result<u64, String> {
         self.daa.ok_or_else(|| {
             format!(
-                "the file of UTXO {}:{} has no `daa` (its DAA score is unknown, e.g. it was written before the transaction was accepted): pass --node <ws-url> (the command then reads the DAA from the node itself), or run `kpf status --object FILE --node URL --update` once it is accepted. It is not read as 0: the evidence rest, the evidence clock and the hand-over limit depend on it",
+                "the file of UTXO {}:{} has no `node daa` (its DAA score is unknown, e.g. it was written before the transaction was accepted): pass --node <ws-url> (the command then reads the DAA from the node itself), or run `kpf node status --object FILE --node URL --update` once it is accepted. It is not read as 0: the evidence rest, the evidence clock and the hand-over limit depend on it",
                 self.op.transaction_id, self.op.index
             )
         })
@@ -84,7 +84,7 @@ impl ObjFile {
         match self.decoded()? {
             Decoded::Pair(p) => Ok(LivePair { p, value: self.amount, id: self.covenant_id, op: self.op, daa: self.known_daa()? }),
             Decoded::Open(_) => Err("this object is an order, not a pair".into()),
-            Decoded::Pending(_) => Err("this object is a pending part (a claim on it awaits its challenge window, DESIGN 4.5d), not a pair: use challenge, cure, finalize or guarantee".into()),
+            Decoded::Pending(_) => Err("this object is a pending part (a claim on it awaits its challenge dispute period, DESIGN 4.5d), not a pair: use challenge, cure, finalize or guarantee".into()),
             Decoded::Lock(_) => Err("this object is a guarantor's lock (DESIGN 4.5f), not a pair: use dispute or release".into()),
         }
     }
@@ -141,7 +141,7 @@ impl ObjFile {
 
 /// A KOB order file (an evidence order, an executor's token UTXO): the UTXO as for a pair or an order, and for an ask
 /// the custody UTXO that holds its tokens. The redeem script of a KOB order is not on chain until it is spent: take it
-/// from KOB's indexer (or build it with `kpf kob-file`), and let `--node` refresh the UTXO facts.
+/// from KOB's indexer (or build it with `kpf legacy kob-file`), and let `--node` refresh the UTXO facts.
 #[derive(Clone, Debug)]
 pub struct KobFile {
     pub obj: ObjFile,
@@ -231,7 +231,7 @@ pub fn parse_utxos(v: &Value) -> Result<Vec<ListedUtxo>, String> {
                     covenant_id: cov,
                 });
             }
-            // The simple shape (what `kpf utxos --out` writes) keeps the covenant flag and, when present, the script, so a
+            // The simple shape (what `kpf node utxos --out` writes) keeps the covenant flag and, when present, the script, so a
             // covenant-bound UTXO read back from the tool's own file is never funding (review 3 T3).
             let spk = e.get("scriptPublicKey").filter(|v| !v.is_null()).map(spk_value).transpose().map_err(|e| ctx(e.to_string()))?;
             let cov = match e.get("covenantId") {

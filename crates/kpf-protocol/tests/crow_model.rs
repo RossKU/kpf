@@ -1,10 +1,10 @@
-//! The row of 17.8h (`crow.rs`) against the row that is built (`covered::c_row_after`, `c_row_marked`) and against
+//! The row of 17.8h (`backed_row.rs`) against the row that is built (`backed::c_row_after`, `c_row_marked`) and against
 //! what a group can lose: the seven numbers and the two chains of today's row are in it as they are; what is asked
-//! is the model's (`research_account_rows.rs`). No script.
+//! is the model's (`research_position_rows.rs`). No script.
 
-use kpf_protocol::covered::{c_row_after, c_row_marked, leg_more, DIR_SPOT, KIND_C_LEAVE, KIND_C_MARK, KIND_C_STEP, KIND_C_TAKE};
+use kpf_protocol::backed::{c_row_after, c_row_marked, leg_more, DIR_SPOT, KIND_C_LEG_CLOSE, KIND_C_MARK, KIND_C_LIQUIDATE, KIND_C_WITHDRAW};
 use kpf_protocol::cross::XLeg;
-use kpf_protocol::crow::*;
+use kpf_protocol::backed_row::*;
 use kpf_protocol::state::{LONG, SHORT};
 use kpf_protocol::thin::Row;
 
@@ -69,7 +69,7 @@ fn the_row_holds_what_todays_row_holds_and_asks_what_its_groups_can_lose() {
         let a: Vec<i64> = legs.iter().map(|l| if l.dir == DIR_SPOT { 5 * KAS1 } else { price(l.market[0] - 1) }).collect();
         let named = rng.below(legs.len() as i64) as usize;
         // A take (nothing leaves), a leaving of one leg, of every leg, and a mark of one.
-        for (kind, which) in [(KIND_C_TAKE, 0), (KIND_C_LEAVE, 1), (KIND_C_LEAVE, 2), (KIND_C_MARK, 3)] {
+        for (kind, which) in [(KIND_C_WITHDRAW, 0), (KIND_C_LEG_CLOSE, 1), (KIND_C_LEG_CLOSE, 2), (KIND_C_MARK, 3)] {
             let ne = a[named] - a[named] / 100;
             let part = |i: usize| -> Part {
                 match which {
@@ -126,7 +126,7 @@ fn the_row_holds_what_todays_row_holds_and_asks_what_its_groups_can_lose() {
             let today = (last.w / 10_000) * HEAD.rate + ((last.w % 10_000) * HEAD.rate + 9_999) / 10_000;
             // (The rounding: a step of the price on each leg's units, and a sompi. Review T12, E10.)
             let slack: i64 = legs.iter().map(|l| l.size / l.scale + 2).sum();
-            assert!(last.closed().unwrap().0 <= today + slack, "no account is asked more than today's rate on its worth (to the rounding)");
+            assert!(last.closed().unwrap().0 <= today + slack, "no position is asked more than today's rate on its worth (to the rounding)");
             netted += (last.closed().unwrap().0 < today - 1_000) as i64;
             // The bands: of all, and of what leaves (a marked leg's as well).
             let band = |i: usize| -> i64 {
@@ -149,36 +149,36 @@ fn the_row_holds_what_todays_row_holds_and_asks_what_its_groups_can_lose() {
             assert_eq!(last.m, 0, "no step: nothing moves to a second price");
         }
     }
-    println!("the row of 17.8h: 80,000 traces hold today's seven numbers and chains; {netted} ask less than today's rate (legs of one market next to one another), {marks} marks, {with_token} accounts with a token leg");
+    println!("the row of 17.8h: 80,000 traces hold today's seven numbers and chains; {netted} ask less than today's rate (legs of one market next to one another), {marks} marks, {with_token} positions with a token leg");
     assert!(netted > 5_000 && with_token > 3_000);
 }
 
 #[test]
-fn a_steps_price_is_within_the_lower_rate_and_one_in_a_group() {
+fn a_liquidations_price_is_within_the_lower_rate_and_one_in_a_group() {
     let l = |market: u8, dir: i64| XLeg { market: [market; 32], committee: leg_more(6_000, 0, 0, 0), scale: 100_000_000, price_max: 100 * KAS1, size: 1_000 * KAS1, dir, entry: KAS1 };
     let (long, short, other) = (l(1, LONG), l(1, SHORT), l(2, LONG));
     let a = KAS1;
     let edge = a * 450 / 10_000;
     // A step's price: within the lower rate of the row's, either way; any other statement says the row's.
-    for (q, kind, fine) in [(a - edge, KIND_C_STEP, true), (a + edge, KIND_C_STEP, true), (a - edge - 1, KIND_C_STEP, false), (a + edge + 1, KIND_C_STEP, false), (a, KIND_C_TAKE, true), (a - 1, KIND_C_TAKE, false), (a + 1, KIND_C_LEAVE, false)] {
+    for (q, kind, fine) in [(a - edge, KIND_C_LIQUIDATE, true), (a + edge, KIND_C_LIQUIDATE, true), (a - edge - 1, KIND_C_LIQUIDATE, false), (a + edge + 1, KIND_C_LIQUIDATE, false), (a, KIND_C_WITHDRAW, true), (a - 1, KIND_C_WITHDRAW, false), (a + 1, KIND_C_LEG_CLOSE, false)] {
         assert_eq!(crow_after(kind, &HEAD, 0, 0, &CRow::ZERO, None, &long, a, q, Part::Stays).unwrap().is_some(), fine, "{q} of kind {kind}");
     }
     // What a long gains to it: its worth there less its worth at the row's price.
-    let down = crow_after(KIND_C_STEP, &HEAD, 0, 0, &CRow::ZERO, None, &long, a, a - edge, Part::Stays).unwrap().unwrap();
+    let down = crow_after(KIND_C_LIQUIDATE, &HEAD, 0, 0, &CRow::ZERO, None, &long, a, a - edge, Part::Stays).unwrap().unwrap();
     assert_eq!((down.m, down.w, down.dda, down.dua), (-1_000 * edge, 1_000 * a, -1_000 * (a * 550 / 10_000), 1_000 * (a * 550 / 10_000)));
     // The short next to it, of the same market: the same two prices, or no right row; the pair moves nothing.
-    let pair = crow_after(KIND_C_STEP, &HEAD, 0, 0, &down, Some(&long), &short, a, a - edge, Part::Stays).unwrap().unwrap();
+    let pair = crow_after(KIND_C_LIQUIDATE, &HEAD, 0, 0, &down, Some(&long), &short, a, a - edge, Part::Stays).unwrap().unwrap();
     assert_eq!((pair.m, pair.dda, pair.dua, pair.closed()), (0, 0, 0, Some((0, 0))));
-    assert!(crow_after(KIND_C_STEP, &HEAD, 0, 0, &down, Some(&long), &short, a, a + edge, Part::Stays).unwrap().is_none(), "two prices of a step in one group");
-    assert!(crow_after(KIND_C_STEP, &HEAD, 0, 0, &down, Some(&long), &short, a + 1, a - edge, Part::Stays).unwrap().is_none(), "two prices in one group");
+    assert!(crow_after(KIND_C_LIQUIDATE, &HEAD, 0, 0, &down, Some(&long), &short, a, a + edge, Part::Stays).unwrap().is_none(), "two prices of a step in one group");
+    assert!(crow_after(KIND_C_LIQUIDATE, &HEAD, 0, 0, &down, Some(&long), &short, a + 1, a - edge, Part::Stays).unwrap().is_none(), "two prices in one group");
     // A leg of another market closes the group and says its own.
-    let next = crow_after(KIND_C_STEP, &HEAD, 0, 0, &down, Some(&long), &other, 2 * a, 2 * a + 2 * edge, Part::Leaves).unwrap().unwrap();
+    let next = crow_after(KIND_C_LIQUIDATE, &HEAD, 0, 0, &down, Some(&long), &other, 2 * a, 2 * a + 2 * edge, Part::Leaves).unwrap().unwrap();
     assert_eq!((next.ra, next.rs, next.dda, next.dds), (1_000 * (a * 550 / 10_000), 1_000 * (a * 550 / 10_000), -1_000 * (2 * a * 550 / 10_000), 0));
     assert_eq!((next.rl, next.gl, next.m), (1_000 * (2 * a * 550 / 10_000), 1_000 * a, -1_000 * edge + 1_000 * 2 * edge));
     assert_eq!(next.closed(), Some((3_000 * (a * 550 / 10_000), 1_000 * (a * 550 / 10_000))));
     // A price out of the leg's range, a mark's entry out of range, a token leg marked: no right row.
-    assert!(crow_after(KIND_C_TAKE, &HEAD, 0, 0, &CRow::ZERO, None, &long, 0, 0, Part::Stays).unwrap().is_none());
-    assert!(crow_after(KIND_C_TAKE, &HEAD, 0, 0, &CRow::ZERO, None, &long, 100 * KAS1 + 1, 100 * KAS1 + 1, Part::Stays).unwrap().is_none());
+    assert!(crow_after(KIND_C_WITHDRAW, &HEAD, 0, 0, &CRow::ZERO, None, &long, 0, 0, Part::Stays).unwrap().is_none());
+    assert!(crow_after(KIND_C_WITHDRAW, &HEAD, 0, 0, &CRow::ZERO, None, &long, 100 * KAS1 + 1, 100 * KAS1 + 1, Part::Stays).unwrap().is_none());
     assert!(crow_after(KIND_C_MARK, &HEAD, 0, 0, &CRow::ZERO, None, &long, a, a, Part::Marked(0)).unwrap().is_none());
     assert!(crow_after(KIND_C_MARK, &HEAD, 0, 0, &CRow::ZERO, None, &token(0), a, a, Part::Marked(a)).unwrap().is_none());
 }
@@ -223,9 +223,9 @@ fn an_option_legs_row_is_what_the_rule_says_and_asks_no_less_than_a_move_of_the_
         let lines = rng.below(64);
         let head = CHead { lines, ..HEAD };
         let named = rng.below(n as i64) as usize;
-        for (kind, leaves) in [(KIND_C_TAKE, false), (KIND_C_STEP, true)] {
+        for (kind, leaves) in [(KIND_C_WITHDRAW, false), (KIND_C_LIQUIDATE, true)] {
             let part = |i: usize| if leaves && i == named { Part::Leaves } else { Part::Stays };
-            let q: Vec<i64> = a.iter().map(|p| if kind == KIND_C_STEP { p - p * 450 / 10_000 } else { *p }).collect();
+            let q: Vec<i64> = a.iter().map(|p| if kind == KIND_C_LIQUIDATE { p - p * 450 / 10_000 } else { *p }).collect();
             let rows = ctrace(kind, &head, t0, &legs, &a, &q, part).expect("a trace");
             let last = *rows.last().unwrap();
             // The premiums; what a leaving pays of them; the legs that stay that are not held options.
@@ -254,7 +254,7 @@ fn an_option_legs_row_is_what_the_rule_says_and_asks_no_less_than_a_move_of_the_
             assert_eq!(last.gl, if leaves { gained(&legs[named], a[named]) } else { 0 });
             // An option adds nothing to the legs' worth.
             assert_eq!(last.w, legs.iter().enumerate().filter(|(_, l)| option_of(l).is_none()).map(|(i, l)| (l.size as i128 * a[i] as i128 / l.scale as i128) as i64).sum::<i64>());
-            if kind == KIND_C_STEP {
+            if kind == KIND_C_LIQUIDATE {
                 continue;
             }
             // What is asked is no less than what the legs lose at any price a move of the rate reaches, the legs
@@ -330,7 +330,7 @@ fn an_option_legs_row_is_what_the_rule_says_and_asks_no_less_than_a_move_of_the_
             assert!(last.band().unwrap() + slack >= off, "the band {} against {off}: {legs:?}", last.band().unwrap());
         }
     }
-    println!("the option leg's row: 40,000 accounts of futures and options; what is asked is exactly what a move of the rate loses on {exact} (no held option between the ends, none near its day), no less on the others ({with_between} with a held option between the ends, {near_n} with one near its day; more on {more})");
+    println!("the option leg's row: 40,000 positions of futures and options; what is asked is exactly what a move of the rate loses on {exact} (no held option between the ends, none near its day), no less on the others ({with_between} with a held option between the ends, {near_n} with one near its day; more on {more})");
     assert!(exact > 5_000 && with_between > 5_000 && near_n > 5_000);
 }
 
@@ -339,28 +339,28 @@ fn an_option_is_named_by_no_leaving_and_no_mark_and_an_ended_leg_has_no_row() {
     let p = price(0);
     let call = opt(0, 3, 10, p, p, 9_000, p / 50);
     let row = |kind: i64, t0: i64, part: Part| crow_after(kind, &HEAD, t0, 0, &CRow::ZERO, None, &call, p, p, part).unwrap();
-    assert!(row(KIND_C_TAKE, 7_000, Part::Stays).is_some() && row(KIND_C_STEP, 7_000, Part::Leaves).is_some());
-    assert!(row(KIND_C_LEAVE, 7_000, Part::Leaves).is_none(), "an option leaves by no statement of its user's (nobody exercises before the day)");
-    assert!(row(KIND_C_LEAVE, 7_000, Part::Stays).is_some(), "it stays where a futures leg beside it leaves");
+    assert!(row(KIND_C_WITHDRAW, 7_000, Part::Stays).is_some() && row(KIND_C_LIQUIDATE, 7_000, Part::Leaves).is_some());
+    assert!(row(KIND_C_LEG_CLOSE, 7_000, Part::Leaves).is_none(), "an option leaves by no statement of its user's (nobody exercises before the day)");
+    assert!(row(KIND_C_LEG_CLOSE, 7_000, Part::Stays).is_some(), "it stays where a futures leg beside it leaves");
     assert!(row(KIND_C_MARK, 7_000, Part::Marked(p)).is_none(), "a mark names no option");
-    assert!(row(KIND_C_TAKE, 9_000, Part::Stays).is_none() && row(KIND_C_TAKE, 8_999, Part::Stays).is_some(), "an ended leg has no row: it leaves by the day's transaction");
+    assert!(row(KIND_C_WITHDRAW, 9_000, Part::Stays).is_none() && row(KIND_C_WITHDRAW, 8_999, Part::Stays).is_some(), "an ended leg has no row: it leaves by the day's transaction");
     // A held call at the money, far from its day: asked nothing but its premium (its line of nothing loses what
     // it is worth exercised: nothing); near its day the same. Written: what it loses at the upper end.
-    let far = row(KIND_C_TAKE, 7_000, Part::Stays).unwrap();
+    let far = row(KIND_C_WITHDRAW, 7_000, Part::Stays).unwrap();
     assert_eq!((far.closed(), far.pa, far.ns, far.w), (Some((0, 0)), 10 * (p / 50), 0, 0));
-    let written = crow_after(KIND_C_TAKE, &HEAD, 7_000, 0, &CRow::ZERO, None, &XLeg { dir: 4, ..call }, p, p, Part::Stays).unwrap().unwrap();
+    let written = crow_after(KIND_C_WITHDRAW, &HEAD, 7_000, 0, &CRow::ZERO, None, &XLeg { dir: 4, ..call }, p, p, Part::Stays).unwrap().unwrap();
     assert_eq!((written.closed(), written.ns), (Some((10 * (p * 550 / 10_000), 10 * (p * 550 / 10_000))), 1));
     // A long of the same units next to the written call: a covered call, asked what the long loses below.
     let long = XLeg { market: call.market, committee: leg_more(6_000, 0, 0, 0), scale: call.scale, price_max: call.price_max, size: call.size, dir: LONG, entry: p };
-    let first = crow_after(KIND_C_TAKE, &HEAD, 7_000, 0, &CRow::ZERO, None, &long, p, p, Part::Stays).unwrap().unwrap();
-    let covered = crow_after(KIND_C_TAKE, &HEAD, 7_000, 1, &first, Some(&long), &XLeg { dir: 4, ..call }, p, p, Part::Stays).unwrap().unwrap();
-    assert_eq!(covered.closed().unwrap().0, 10 * (p * 550 / 10_000), "a long and a call written at the money: the long's loss below, nothing above");
+    let first = crow_after(KIND_C_WITHDRAW, &HEAD, 7_000, 0, &CRow::ZERO, None, &long, p, p, Part::Stays).unwrap().unwrap();
+    let backed = crow_after(KIND_C_WITHDRAW, &HEAD, 7_000, 1, &first, Some(&long), &XLeg { dir: 4, ..call }, p, p, Part::Stays).unwrap().unwrap();
+    assert_eq!(backed.closed().unwrap().0, 10 * (p * 550 / 10_000), "a long and a call written at the money: the long's loss below, nothing above");
     // A put held at the money beside the long, on its line of being exercised: asked nothing below (the put pays
     // what the long loses) and nothing above; on its line of nothing, the long's loss.
     let put = XLeg { dir: 5, ..call };
-    let protected = |lines: i64| crow_after(KIND_C_TAKE, &CHead { lines, ..HEAD }, 7_000, 1, &first, Some(&long), &put, p, p, Part::Stays).unwrap().unwrap().closed().unwrap().0;
+    let protected = |lines: i64| crow_after(KIND_C_WITHDRAW, &CHead { lines, ..HEAD }, 7_000, 1, &first, Some(&long), &put, p, p, Part::Stays).unwrap().unwrap().closed().unwrap().0;
     assert_eq!((protected(0b10), protected(0)), (0, 10 * (p * 550 / 10_000)));
     // In a step the line is of nothing whatever the head says.
-    let stepped = crow_after(KIND_C_STEP, &CHead { lines: 0b10, ..HEAD }, 7_000, 1, &first, Some(&long), &put, p, p, Part::Stays).unwrap().unwrap();
-    assert_eq!(stepped.closed().unwrap().0, 10 * (p * 550 / 10_000));
+    let liquidated = crow_after(KIND_C_LIQUIDATE, &CHead { lines: 0b10, ..HEAD }, 7_000, 1, &first, Some(&long), &put, p, p, Part::Stays).unwrap().unwrap();
+    assert_eq!(liquidated.closed().unwrap().0, 10 * (p * 550 / 10_000));
 }

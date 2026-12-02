@@ -70,7 +70,7 @@ fn c4_holds_the_forfeits_and_a_epoch_table_of_fifteen_signers_pass_the_nodes_cou
     assert!(equivocation(&a, &b, &rid.as_bytes(), &m.id()));
     let (built, after) = forfeit_member(&committee, 3, &m.id(), &a, &b, &[fund(mek, 60)], &mek, MIN_FEE_RATE).expect("the forfeit of a member");
     let sg = signed("member-forfeit", &built, &keys);
-    // (3 since the judged slash: the committee's `charge` checks one more data signature.)
+    // (3 since the judged slash: the committee's `charge create` checks one more data signature.)
     assert_eq!(data_sig_ops(&sg.tx.inputs[0].signature_script), 3);
     let last = sg.tx.outputs.last().unwrap();
     assert_eq!((last.value as i64, last.script_public_key.clone()), (9 * KAS1, p2sh_spk(&[0x6a])));
@@ -107,7 +107,7 @@ fn c4_holds_the_forfeits_and_a_epoch_table_of_fifteen_signers_pass_the_nodes_cou
     let p = CPair { m, size: 100 * m.p.scale, bl: 900_000_000, bs: 1_200_000_000, entry: FEED, long_key: xk(&members[0]), short_key: xk(&members[1]), expiry: 4_000_000, long_ask: 0, long_min: 0, long_tip: 0, short_bid: 0, short_min: 0, short_tip: 0, mk: Makers::default() };
     let pair = OLive { value: p.floor() as u64, id: Some(Hash::from_bytes([0x50; 32])), op: op(10), daa: 6_100, s: p };
     let (built, _) = keep_alive(&pair, &epoch_table, &att, &[fund(mek, 64)], &mek, MIN_FEE_RATE).expect("a renewal");
-    let sg = signed("c-keep-alive with fifteen signed members", &built, &keys);
+    let sg = signed("legacy c-keep-alive with fifteen signed members", &built, &keys);
     assert_eq!(data_sig_ops(&sg.tx.inputs[1].signature_script), 15);
     let built = retire(&epoch_table, &[fund(mek, 65)], &mek, MIN_FEE_RATE).expect("the retire");
     let sg = signed("epoch-table-retire", &built, &keys);

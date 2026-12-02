@@ -24,9 +24,9 @@ silverscript-lang.workspace = true
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
-# Accounts of two users, step 1: so that `--workspace --features two` builds every member alike (its tests are in
+# Bilateral positions: so that `--workspace --features bilateral` builds every member alike (its tests are in
 # kpf-protocol and kpf-cli).
-two = ["kpf-protocol/two"]
+bilateral = ["kpf-protocol/bilateral"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -305,8 +305,8 @@ path = "tests/oracle_tests.rs"
 required-features = ["legacy"]
 
 [[test]]
-name = "roster_tests"
-path = "tests/roster_tests.rs"
+name = "committee_members_tests"
+path = "tests/committee_members_tests.rs"
 
 [[test]]
 name = "thin_probe_tests"

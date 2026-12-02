@@ -1,8 +1,10 @@
-# The account of two, step 1: its layout, an order, the match, margin added, closed by both (on paper)
+# The bilateral position, step 1: its layout, an order, the match, margin added, closed by both (on paper)
+
+> The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 Status: the first step of `DESIGN-BILATERAL.md` 13's order of building, and only that, on paper; read by no
 reviewer, nothing built. It follows 13's decisions as written: an order asks the maintenance of the other side
-unless it says more; a side carries two numbers, a cushion and a price; no cover; nothing of the covered form
+unless it says more; a side carries two numbers, a counter margin and a price; no cover; nothing of the reserve-backed form
 changes. A choice the documents leave open is made here, marked **CHOSEN HERE** with its reason.
 
 ## 0. What step 1 is
@@ -15,14 +17,14 @@ engine." Five new scripts; no script of the library changes:
 | Script | Its one operation | Carries over |
 |---|---|---|
 | `KpfTPlace2` | an order enters the registry | `KpfTPlace` (legacy) |
-| `KpfTMatch2` | two crossing orders become an account of two of one futures leg | `KpfTMatch` (legacy) |
+| `KpfTMatch2` | two crossing orders become a bilateral position of one futures leg | `KpfTMatch` (legacy) |
 | `KpfTOff2` | an order leaves: taken off by its owner, or ended after its time by anyone | `KpfTCancel` (legacy) |
 | `KpfTAdd2` | coins added to either side's margin | `KpfTAddC` (its time), `KpfTAdd` (either side) |
-| `KpfTBoth2` | the account ended as both sign | `KpfTBoth` (legacy) |
+| `KpfTBoth2` | the position ended as both sign | `KpfTBoth` (legacy) |
 
-**CHOSEN HERE: names with a `2`**, as `C` marks a covered account's (`KpfTOpenC`, `KpfTAddC`, `KpfTLeftC`). The
+**CHOSEN HERE: names with a `2`**, as `C` marks a reserve-backed position's (`KpfTOpenC`, `KpfTAddC`, `KpfTLeftC`). The
 frozen names are still files in `contracts/legacy/positions/` and in `contracts/artifacts/`, and in the list
-`POSITIONS` of `thin_artifacts.rs`. Everything is written under the registry's id, as all of the account family
+`POSITIONS` of `thin_artifacts.rs`. Everything is written under the registry's id, as all of the position family
 is (`KpfTOpenC.enters`, `KpfTBidOpen.open`; `DESIGN-COMMITTEE.md` 8a, "The book").
 
 ## 1. The layout (a)
@@ -37,91 +39,91 @@ A number is 8 bytes after `0x08`; "at" is where the number begins, as the script
 | 33..66 | | `push(B's key)` | the short order's owner |
 | 66..75 | 67 | A's margin | `am` (3.2) |
 | 75..84 | 76 | B's margin | `bm` |
-| 84..93 | 85 | the time before which nothing is done on the account at will | 0 |
-| 93..102 | 94 | the lateness (the terms' own) | from the template |
+| 84..93 | 85 | the position cooldown: the time before which nothing is done on the position at will | 0 |
+| 93..102 | 94 | the max delay (the terms' own) | from the template |
 | 102..111 | 103 | the dispute period | from the template |
 | 111..120 | 112 | the bond rate | from the template |
-| 120..129 | 121 | A's ask: the cushion B keeps in a take (what A asked of B's margin) | `cA` |
-| 129..138 | 130 | B's ask: the cushion A keeps in a take | `cB` |
+| 120..129 | 121 | A's ask: the counter margin B keeps in a withdrawal (what A asked of B's margin) | `cA` |
+| 129..138 | 130 | B's ask: the counter margin A keeps in a withdrawal | `cB` |
 | 138..147 | 139 | A's price: up to it, A was promised, B is not bust | `PA` |
 | 147..156 | 148 | B's price: down to it, B was promised, A is not bust | `PB` |
 | 156..165 | 157 | the count of legs | 1 |
-| 165..174 | 166 | A's time: before it A states nothing again (12.1) | 0 |
-| 174..183 | 175 | B's time | 0 |
+| 165..174 | 166 | A's side cooldown: before it A states nothing again (12.1) | 0 |
+| 174..183 | 175 | B's side cooldown | 0 |
 
-- **0..120 are the 138-byte form's places** (`thin.rs` `Position::moving`; `docs/spec/forms.md`), but for 84..93:
-  there the 138 form has the exit time (`Position::exit_daa`; the exit claim is the frozen `KpfTExit`'s), and a
-  covered account the time at will (15.10; `KpfTAddC` lines 95-123). An account of two has no exit claim, and its
-  addition (section 4) needs the time at will: it has the covered account's meaning.
-- **120..138 are the 138 form's two asks, read as the cushions.** `KpfTStepEnd` reads the ask at 130 as A's floor
-  and the one at 121 as B's (lines 236-254; `thin.rs` `Account::floor`). Kept there, a take's floor reads them
+- **0..120 are the 138-byte form's places** (`thin.rs` `ThinPosition::moving`; `docs/spec/forms.md`), but for 84..93:
+  there the 138 form has the exit time (`ThinPosition::exit_daa`; the exit claim is the frozen `KpfTExit`'s), and a
+  reserve-backed position the position cooldown (15.10; `KpfTAddC` lines 95-123). A bilateral position has no exit claim, and its
+  addition (section 4) needs the position cooldown: it has the reserve-backed position's meaning.
+- **120..138 are the 138 form's two asks, read as the counter margins.** `KpfTStepEnd` reads the ask at 130 as A's floor
+  and the one at 121 as B's (lines 236-254; `thin.rs` `Position::floor`). Kept there, a withdrawal's floor reads them
   unchanged when a later step lets `KpfTStepEnd` take 183 bytes.
 - **138..156 are the prices promised** (11.1's `Rule::Rebased`; decision 1's second number): written at the match,
   read by no script of step 1, carried unchanged by an addition.
-- **156..183**: the count (14.2 counts a covered account's legs) and a time a side (12.1), as a covered account has
-  its count and its user's time at 121 and 130. Zero times at the match, as `KpfTOpenC` writes zeros there (lines
+- **156..183**: the count (14.2 counts a reserve-backed position's legs) and a side cooldown for each side (12.1), as a reserve-backed position has
+  its count and its user's side cooldown at 121 and 130. Zero times at the match, as `KpfTOpenC` writes zeros there (lines
   139-144; 14.2: "the opening holds the bytes of both places").
 
 **CHOSEN HERE: a length of its own, 183, the 138 form's 138 bytes and 45 more**, in this order: the two prices,
-the count, the two times. Reason: the cushions and every number a take or a step reads stay where `KpfTStepEnd` and
-`KpfTStepLiq` read them; what is new is after byte 138, where only a covered account has anything (a shard's id),
-and that is told apart by the length (1.2). The other way, the covered account's places (count at 121, time at
-130) with the cushions moved, would make each of the 138 form's readers read new places.
+the count, the two side cooldowns. Reason: the counter margins and every number a withdrawal or a liquidation reads stay where `KpfTStepEnd` and
+`KpfTStepLiq` read them; what is new is after byte 138, where only a reserve-backed position has anything (a reserve's id),
+and that is told apart by the length (1.2). The other way, the reserve-backed position's places (count at 121, side cooldown at
+130) with the counter margins moved, would make each of the 138 form's readers read new places.
 
 ### 1.2 The rule that keeps the forms apart
 
 | Length | Form | 120..138 | 138.. |
 |---|---|---|---|
-| 138 | an account no shard covers (the form before; no script opens one: `ARCHITECTURE-CLEARING.md` 6b) | two asks | none |
-| 171 | a covered account; a shard where 33..66 is 32 zero bytes (`KpfTChange` lines 228-232) | a count and the user's time | `push(sid)` |
-| 180 | a covered account marked for an entry (`KpfTStepPrice` lines 140-145) | a count and a time | `push(sid)`, a push |
-| 183 | an account of two | two cushions | two prices, a count, two times |
+| 138 | a position no reserve covers (the form before; no script opens one: `ARCHITECTURE-CLEARING.md` 6b) | two asks | none |
+| 171 | a reserve-backed position; a reserve where 33..66 is 32 zero bytes (`KpfTChange` lines 228-232) | a count and the user's side cooldown | `push(sid)` |
+| 180 | a reserve-backed position marked for an entry (`KpfTStepPrice` lines 140-145) | a count and a side cooldown | `push(sid)`, a push |
+| 183 | a bilateral position | two counter margins | two prices, a count, two side cooldowns |
 
 1. **The form is the length, and nothing else.** A state is `blake2b(push(fixed) + moving)` (forms.md): its
    preimage is 33 bytes and the moving part, so a state of one form is no state of a form of another length.
-   No script tells a form by a zero key, a flag or a push byte, except the one rule that exists (a shard is a 171 of
+   No script tells a form by a zero key, a flag or a push byte, except the one rule that exists (a reserve is a 171 of
    no second key).
 2. A script that takes one form types it (`byte[183] moving`). A script that takes `byte[] moving` holds its length
    to a list and reads each place by the length it was shown (`KpfTChange` line 136, `KpfTStepPrice` 145).
-3. Bytes 120..138 are read as cushions only of 138 and 183, as a count and a time only of 171 and 180. Bytes from
-   138 on are read as a shard's id only of 171 and 180.
+3. Bytes 120..138 are read as counter margins only of 138 and 183, as a count and a side cooldown only of 171 and 180. Bytes from
+   138 on are read as a reserve's id only of 171 and 180.
 4. The five scripts of step 1 take 183 alone, by type.
 
 ### 1.3 What each script that takes a moving part does with 183
 
 | Script | Takes (line) | Shown 183 in step 1 | What it is to read of 183 when a later step lets it |
 |---|---|---|---|
-| `KpfTChange` | `byte[]`, 138 or 171 (136); kinds 2-4 of 138 alone (293-295) | refused | as of 138: the margins at 67 and 76, lateness 94, dispute period 103, bond rate 112; and the claimer's own time at 166 or 175 (12.1; step 2) |
-| `KpfTStepEnd` | 138 (144) | refused | keys at 1 and 34, margins, the cushions at 121 and 130 (240-246); its output carries the tail `mv.slice(84, mv.length)` (269), so the prices, the count and the times go on unchanged, and the claimer's time is to be written (step 2) |
+| `KpfTChange` | `byte[]`, 138 or 171 (136); kinds 2-4 of 138 alone (293-295) | refused | as of 138: the margins at 67 and 76, max delay 94, dispute period 103, bond rate 112; and the stater's own side cooldown at 166 or 175 (12.1; step 2) |
+| `KpfTStepEnd` | 138 (144) | refused | keys at 1 and 34, margins, the counter margins at 121 and 130 (240-246); its output carries the tail `mv.slice(84, mv.length)` (269), so the prices, the count and the side cooldowns go on unchanged, and the stater's side cooldown is to be written (step 2) |
 | `KpfTStepLiq` | 138 (146) | refused | the same places (250, 314-315, 336): steps 2 and 5 |
 | `KpfTStepPrice` | 138, 171, 180 (145) | refused | for kinds 2 to 4 nothing of the moving part but its hash, and the committee of the leg (260) |
-| `KpfTKind` | `byte[138]` (87) | refused by its type | the lateness at 94 and the dispute period at 103 (103) |
-| `KpfTTake` | `byte[138]` (113) | refused | nothing: it answers kind 1, a position's take |
-| `KpfTAddC`, `KpfTPass`, `KpfTOffer`, `KpfTMeet`, `KpfTHit`, `KpfTBidFill`, `KpfTBidPart`, `KpfTOpenC`, `KpfTAcctEnd`, `KpfTJoinC`, `KpfTLegMerge`, `KpfTEnterS`, `KpfTEnterSD`, `KpfTRest`, `KpfTRowIn`, `KpfTRowOut`, `KpfTOwed`, `KpfTMarkNote`, `KpfTMarkNoteC`, `KpfTAddSpot`, `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit` | `byte[171]` | refused by type | never: they read 120..138 as a count and a time and 138..171 as a shard's id |
+| `KpfTKind` | `byte[138]` (87) | refused by its type | the max delay at 94 and the dispute period at 103 (103) |
+| `KpfTTake` | `byte[138]` (113) | refused | nothing: it answers kind 1, a position's withdrawal |
+| `KpfTAddC`, `KpfTPass`, `KpfTOffer`, `KpfTMeet`, `KpfTHit`, `KpfTBidFill`, `KpfTBidPart`, `KpfTOpenC`, `KpfTAcctEnd`, `KpfTJoinC`, `KpfTLegMerge`, `KpfTEnterS`, `KpfTEnterSD`, `KpfTRest`, `KpfTRowIn`, `KpfTRowOut`, `KpfTOwed`, `KpfTMarkNote`, `KpfTMarkNoteC`, `KpfTAddSpot`, `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit` | `byte[171]` | refused by type | never: they read 120..138 as a count and a side cooldown and 138..171 as a reserve's id |
 | `KpfTStepRow`, `KpfTPoint`, `KpfTChangeSettle`, `KpfTChangeDispute`, `KpfTChangeLate` | the position as a hash | never meet one: no statement on 183 can be made | serve it as they are once `KpfTChange` takes 183 |
 
-**CHOSEN HERE: no statement on an account of two in step 1.** Kinds 2 to 4 on 183 come with M1 in step 2. Reason:
-a statement on 183 without the time a side would be M1 again ("a statement that stands keeps every other change
-off the account": `DESIGN-BILATERAL.md` 2), and the time a side is what step 2 writes. So in step 1 an account of
-two is ended by both signatures and by nothing else (section 8).
+**CHOSEN HERE: no statement on a bilateral position in step 1.** Kinds 2 to 4 on 183 come with M1 in step 2. Reason:
+a statement on 183 without the side cooldown would be M1 again ("a statement that stands keeps every other change
+off the account": `DESIGN-BILATERAL.md` 2), and the side cooldown is what step 2 writes. So in step 1 a bilateral position
+is ended by both signatures and by nothing else (section 8).
 
 ### 1.4 The fixed part, and what an order binds
 
 `fixed = blake2b(terms(90) + push(root))`, `root = blake2b(32 zero bytes + leg(111))` for one leg (`thin.rs`
-`Account::fixed_hash`, `legs_root`, `leg_bytes`; forms.md). The terms are `XTerms`' ten numbers (`cross.rs`), each
+`Position::fixed_hash`, `legs_root`, `leg_bytes`; forms.md). The terms are `XTerms`' ten numbers (`cross.rs`), each
 9 bytes; at: term 1, **maintenance rate 10** (`MMR_AT` of `KpfTStepEnd`), **tolerance g 19** (`G_AT`),
 **liquidation fee 28**, **a keeper's least fee 37** (`KEEPER_AT` of `KpfTMeet`), carrier 46, idle 55, grace 64,
-**lateness 73**, quiet 82. **The committee is the leg's second push**, whose prices answer a row's price
-(`KpfTStepPrice` line 260: "An account has the committee and the market of the leg"). A holding fee is a covered
-leg's (15.19): an account of two has none. The dispute period and the bond rate are in the moving part (93..120:
-`Account::periods`), not in `fixed`.
+**max delay 73**, quiet 82. **The committee is the leg's second push**, whose prices answer a row's price
+(`KpfTStepPrice` line 260: "An account has the committee and the market of the leg"). A holding fee is a reserve-backed
+leg's (15.19): a bilateral position has none. The dispute period and the bond rate are in the moving part (93..120:
+`Position::periods`), not in `fixed`.
 
 **The template, 201 bytes**: the terms (0..90); the leg's head (90..174: `push(market)`, `push(committee)`, the
-scale at 157, the price limit at 166); the periods (174..201: lateness at 175, dispute period at 184, bond rate at
+scale at 157, the price limit at 166); the periods (174..201: max delay at 175, dispute period at 184, bond rate at
 193). It is `KpfTMatch`'s 321 bytes without the empty second leg and the exit time. An order carries
 `blake2b(template)`; the match is shown the 201 bytes, holds both orders to that hash, and writes `fixed` and the
-moving part's 93..120 from them. So two orders meet only where both owners signed the same terms, market,
-committee, scale, price limit, lateness, dispute period and bond rate.
+moving part's 93..120 from them. So two orders match only where both owners signed the same terms, market,
+committee, scale, price limit, max delay, dispute period and bond rate.
 
 ## 2. An order (b)
 
@@ -136,7 +138,7 @@ committee, scale, price limit, lateness, dispute period and bond rate.
 | `limit` | a long fills at it or below, a short at it or above | above 0 | `KpfTPlace` |
 | `margin` | what it brings for what is left, in all | above 0 | `KpfTPlace` |
 | `tip` | for whoever moves it, for what is left | 0 or more | `KpfTMatch`; KOB's `refundTip` |
-| `ask` | the cushion asked of the other side, in basis points of the worth at the match's price; 0 asks the maintenance | 0 to 10,000 | decision 1 |
+| `ask` | the counter margin asked of the other side, in basis points of the worth at the match's price; 0 asks the maintenance | 0 to 10,000 | decision 1 |
 | `least` | the least a match takes of it, unless it takes all that is left | 0 to 2,000,000,000 | `KpfTPlace`; KOB's `minFill`; F8 |
 | `end` | the DAA from which anyone ends it; 0: none (good till cancelled) | 0 to below 500,000,000,000 | `KpfTPlace`'s expiry; KOB; 15.24a |
 
@@ -144,8 +146,8 @@ State: `blake2b(i9(26) + push(tpl) + push(owner) + i9(way) + i9(left) + i9(limit
 + i9(least) + i9(end))`.
 
 - **CHOSEN HERE: a first tag of its own, 26.** No object's state begins with it (anchors `blake2b(i9(7))`, a
-  price's note 9, changes 10, points 11, notes 12 with a kind, days 22 and 23); a note's form (12, a shard's id, a
-  kind) has a shard where an order of two has none; the frozen order's 3 would mean another field list.
+  price note 9, changes 10, points 11, ledger notes 12 with a kind, days 22 and 23); a ledger note's form (12, a reserve's id, a
+  kind) has a reserve where a bilateral order has none; the frozen order's 3 would mean another field list.
 - **CHOSEN HERE: the margin in all**, shared by the units matched and rounded down (`KpfTMatch.share`), the
   reviewed pattern. A margin a unit loses its precision where a unit is small: at a scale of 10^8 and a price of
   100 KAS a unit is worth 100 sompi.
@@ -162,11 +164,11 @@ State: `blake2b(i9(26) + push(tpl) + push(owner) + i9(way) + i9(left) + i9(limit
 one input of its id, and two outputs stand under it, the order first and the anchor again holding no less. The
 owner signs the whole transaction. The order's output holds at least `margin + tip` and at least a note's least,
 0.2 KAS (`NOTE_MIN`); the tool's floor is 5 KAS (15.21). What it holds beyond `margin + tip` is its owner's (2.4).
-**CHOSEN HERE: the scripts' floors are a note's least** (an order, a rest, and `am + bm` for the account: 3.2 rows
+**CHOSEN HERE: the scripts' floors are a note's least** (an order, a rest, and `am + bm` for the position: 3.2 rows
 10 and 15), as `KpfTMatch`'s `ORDER_MIN`; 15.21's 5 KAS is the tool's, as it is for every output under the id.
 
 **CHOSEN HERE: the owner signs the placement**, as `KpfTPlace` and not as `KpfTBidOpen` (no signature): an order
-is a promise in its key's name, to stand in an account within its limit against a cushion it names (`KpfTPlace`'s
+is a promise in its key's name, to stand in a position within its limit against a counter margin it names (`KpfTPlace`'s
 header: "an order or a position in somebody's name that its owner did not sign is under another id").
 
 ### 2.3 Taken off, or ended after its time
@@ -178,10 +180,10 @@ header: "an order or a position in somebody's name that its owner did not sign i
 
 - **Soft**, as KOB's ("refundable by anyone from its expiry; until the refund lands a fill at the order's own limit
   is still possible": `order-types.md`, common semantics): until somebody ends it, an order past its end is matched.
-  The tool refuses to send such a match unless `--past-end` (F7).
+  The tool refuses to send such a match unless `--past-expiry` (F7).
 - **CHOSEN HERE: the end shown by an input that landed at or after it** (15.24a: "the proof (an input that landed at
   or after the time) is sound"; `KpfTAddC` line 117), not by the lock time as `KpfTCancel.expire` (line 129); the
-  account family proves times by an input's score.
+  position family proves times by an input's score.
 - **CHOSEN HERE: an order of no end ends after 90 days that it stood unchanged** (KOB: "GTC = refundable after 90
   days without activity"; 77,760,000 DAA is 90 days at ten blocks a second, `TERM_MAX` of `cmarket.rs`). A part
   filled writes the order anew, so "unchanged" is since its last fill.
@@ -190,7 +192,7 @@ header: "an order or a position in somebody's name that its owner did not sign i
   the least a payment is"). KOB keeps a refund tip of its own; one field is less state.
 - **CHOSEN HERE: an order pays its owner at its own index**, as `KpfTCancel` does: one of the three places
   `ARCHITECTURE-CLEARING.md` (the list of "the place of what is paid a key") finds to collide with none (below the
-  inputs' count). Not at `outputs.length - 1 - 4 * j` (every script of accounts: 15.13, Y1): a match pays two owners,
+  inputs' count). Not at `outputs.length - 1 - 4 * j` (every script of positions: 15.13, Y1): a match pays two owners,
   and the order at input 1 would be paid at the last output less four, which asks five outputs more than inputs.
 
 ### 2.4 What stays of it after a match
@@ -215,7 +217,7 @@ price `x`. Nobody signs; the sender's coins are its own inputs.
 | Inputs | Outputs |
 |---|---|
 | the long order at `who[0]` (`j1`) | the copy of `KpfTMatch2` at its own index, 0.002 KAS more (`goesOn`) |
-| the short order at `who[1] = who[2]` (`j2`) | under the registry's id, in order: the account; the long's rest if any; the short's rest if any |
+| the short order at `who[1] = who[2]` (`j2`) | under the registry's id, in order: the position; the long's rest if any; the short's rest if any |
 | a copy of `KpfTMatch2` | at `j1`, `j2`: an owner's surplus where 2.4 asks one |
 | the sender's coins | the sender's change, which has the tips |
 
@@ -229,29 +231,29 @@ price `x`. Nobody signs; the sender's coins are its own inputs.
 | 4 | the two are of one id, and it has exactly two inputs | `KpfTMatch` 149-151; the book; F10, F11 |
 | 5 | `0 < n <= ll`, `n <= sl`, both lefts at most 2,000,000,000; `n >= least` or `n = left`, of each | `KpfTMatch` 118-126; F8; KOB `minFill` |
 | 6 | `0 < x <= lp`, `x >= sp`, `x <=` the price limit (template 166) | `KpfTMatch` 127-130 |
-| 7 | the leg within its bound: `0 < scale <= SCALE_MAX`, a limit above 0, `n / scale <= MARGIN_MAX / limit - 1` | `thin.rs` `leg_size_ok`, which `KpfTEnterS` asks of a covered leg; F56 |
-| 8 | the template's lateness is the terms' (175 against 73), at or above 0 and below 499,999,999,999; the dispute period 1 to 864,000; the bond rate 1 to 10,000 | `Position::from_parts`, `Account::check`; `KpfTChange` lines 169-174 |
+| 7 | the leg within its bound: `0 < scale <= SCALE_MAX`, a limit above 0, `n / scale <= MARGIN_MAX / limit - 1` | `thin.rs` `leg_size_ok`, which `KpfTEnterS` asks of a reserve-backed leg; F56 |
+| 8 | the template's max delay is the terms' (175 against 73), at or above 0 and below 499,999,999,999; the dispute period 1 to 864,000; the bond rate 1 to 10,000 | `ThinPosition::from_parts`, `Position::check`; `KpfTChange` lines 169-174 |
 | 9 | `am = share(lm, n, ll)`, `bm = share(sm, n, sl)`, `lf`, `sf` the same of the tips: rounded down, whole at `n = left` | `KpfTMatch` 98-102, 131-135 |
 | 10 | `am > 0`, `bm > 0`, `am + bm >= NOTE_MIN` | `KpfTMatch` 136-137; 15.21 |
 | 11 | `w = worth(n, x)`; `cA = rate_up(w, max(la, mmr))`, `cB = rate_up(w, max(sa, mmr))`; `bm >= cA`, `am >= cB` | F6; decision 1; `rate_up` as `KpfTStepEnd` line 234 |
 | 12 | `lv = value(j1) - am - lf >= 0`, `sv` the same | `KpfTMatch` 153-156 |
-| 13 | `1 + lkeep + skeep` outputs under the id; the account at its first, each rest after it | `KpfTMatch` 157-177 |
-| 14 | the account's state as 3.3, holding at least `am + bm` | `KpfTMatch` 163-165 |
+| 13 | `1 + lkeep + skeep` outputs under the id; the position at its first, each rest after it | `KpfTMatch` 157-177 |
+| 14 | the position's state as 3.3, holding at least `am + bm` | `KpfTMatch` 163-165 |
 | 15 | each rest's state as 2.4, holding at least `lv` (`sv`), and `lv >= NOTE_MIN` | `KpfTMatch` 166-177 (`ORDER_MIN`) |
 | 16 | a used-up order with `lv >= 10,000,000`: `outputs[j1]` pays `lk` at least `lv` (the short's the same) | 2.4 |
 | 17 | version 1, `ageb >= 0`; the copy goes on with its fee | every script |
 
 `worth(n, x)` is `KpfTMeet`'s split product (`(n / sc) * x + (n % sc) * (x / sc) + ((n % sc) * (x % sc)) / sc`,
-line 170), the floor of `n x / scale`. Row 11 holds each margin to the maintenance at `x` as well: a cushion is
+line 170), the floor of `n x / scale`. Row 11 holds each margin to the maintenance at `x` as well: a counter margin is
 the maintenance or more.
 
 **CHOSEN HERE: the maintenance at the match is `rate_up(worth, mmr)`, with no tolerance**, decision 1's words. A
-take's floor adds the tolerance (`KpfTStepEnd` line 233) and a step subtracts it (`thin.rs` `stepped`,
-`rate_lo`): an account entered at the maintenance has no take and is not stepped at its own entry's price.
+withdrawal's floor adds the tolerance (`KpfTStepEnd` line 233) and a liquidation subtracts it (`thin.rs` `stepped`,
+`rate_lo`): a position entered at the maintenance has no withdrawal and is not liquidated at its own entry's price.
 
 **CHOSEN HERE: row 8 and row 7 in the script; the terms' ranges (`Cross::check`: maintenance below 50 %, a
-tolerance above 0, ...) in the tool.** Both owners signed the template; the script holds what would leave an account
-nobody can state on (no bond, no dispute period, a lateness `KpfTChange` refuses, a leg whose worth overflows).
+tolerance above 0, ...) in the tool.** Both owners signed the template; the script holds what would leave a position
+nobody can state on (no bond, no dispute period, a max delay `KpfTChange` refuses, a leg whose worth overflows).
 
 ### 3.3 What is written
 
@@ -266,8 +268,8 @@ nobody can state on (no bond, no dispute period, a lateness `KpfTChange` refuses
   to the end of the market".
 
 **CHOSEN HERE: that rounding.** At `d = floor(c scale / n)` the loss is at most `ceil(n d / scale) <= c`, so the
-price promised is one the cushion covers. A price one step further may be covered too (`worth` floors) and is not
-promised: the promise falls short of the cushion by less than a price unit. Rounded up, the counterparty of the
+price promised is one the counter margin covers. A price one step further may be covered too (`worth` floors) and is not
+promised: the promise falls short of the counter margin by less than a price unit. Rounded up, the counterparty of the
 match itself could be bust a step before the price it was said to cover.
 
 ### 3.4 What a sender chooses, and whom it could hurt
@@ -275,8 +277,8 @@ match itself could be bust a step before the price it was said to cover.
 | Choice | Bound | What it moves |
 |---|---|---|
 | which two orders | one template, crossing | no price or time priority (15.24: "Whoever sends takes any pair that crosses"); nobody goes beyond its limit |
-| `n` | least fills, lefts, the rests' floor | more accounts out of one order, at most `ceil(left / least)` (F8; KOB: "minFill bounds the number of fills"). A margin's share rounded down leaves under a sompi a fill with the rest, not the sender; a tip's rounded down is the sender's loss (KOB, rounding argument 2: "rounding cannot be farmed") |
-| `x` | both limits, the market's | the entry, within what each owner agreed; whether row 11 passes; the cushions, the prices promised and the bond grow with `x`. An owner that sends gives itself the other's limit, as a taker has the maker's |
+| `n` | least fills, lefts, the rests' floor | more positions out of one order, at most `ceil(left / least)` (F8; KOB: "minFill bounds the number of fills"). A margin's share rounded down leaves under a sompi a fill with the rest, not the sender; a tip's rounded down is the sender's loss (KOB, rounding argument 2: "rounding cannot be farmed") |
+| `x` | both limits, the market's | the entry, within what each owner agreed; whether row 11 passes; the counter margins, the prices promised and the bond grow with `x`. An owner that sends gives itself the other's limit, as a taker has the maker's |
 | its coins, the copy, its change | | nobody's but its own |
 
 No key, amount or place of a payment is an argument (`DESIGN-COMMITTEE.md` 8a, "Sizes": the tips' output went
@@ -284,34 +286,34 @@ because "the key they were paid to was an argument nobody signed"). **CHOSEN HER
 as `KpfTMatch`'s. The other ways, and why not: the limit of the order that landed first (a part writes an order
 anew, and an owner makes its own the younger by a small fill with a second key: `DESIGN-COMMITTEE.md` 8a,
 "Limits"); the middle of the two limits (gives the maker's surplus to the taker, and still moves value between two
-that both agreed to the band). The tool sends at the limit of the order whose output landed first, as `exec-run`.
+that both agreed to the band). The tool sends at the limit of the order whose output landed first, as `legacy exec-run`.
 
 ## 4. Margin added (d)
 
 `KpfTAdd2.add(who, ageb, slotLen, fixed, moving, side, delta, f)`: the one object at `who`, its moving part 183
 bytes and its state the slot's; `side` 1 or 2; `delta > 0`; the margin of that side plus `delta` at most
 `MARGIN_MAX`; input `f` landed at or after the time at 85, and the time written is the later of that time and the
-account's input's landing plus the lateness (`KpfTAddC` lines 113-122; `covered.rs` `Account::at_will`); one input
+position's input's landing plus the max delay (`KpfTAddC` lines 113-122; `backed.rs` `Position::at_will`); one input
 and one output under the id, the output the state with that margin and that time and nothing else changed (`KpfTAdd`:
 "nothing else changes"), holding at least what the input held and `delta`; the copy goes on.
 
-**CHOSEN HERE: anyone adds, to either side, with no signature on the account** (`DESIGN-BILATERAL.md` 2: "Margin
+**CHOSEN HERE: anyone adds, to either side, with no signature on the position** (`DESIGN-BILATERAL.md` 2: "Margin
 added ... whoever adds"). An addition only adds to a pot ("an operation that only ADDS to a pot needs no
 signature": `DESIGN-COMMITTEE.md` 8a, after F18), and an Executor or a friend may keep a side above its
 maintenance. What the other side is due cannot fall: due to A is `clamp(am + gain, 0, pot)`, and `delta` to A
 raises the pot and A's raw number by the same, so B's due is the same or more; to B, the same the other way. **Why
-the time at will**: `KpfTAdd` asked the side's signature "so that nobody else can keep the position moving under its
-parties"; with anyone adding, the time at will is that guard (two additions in a row, then a lateness between two:
-15.10). What it costs: a third party's addition takes a slot, and a side's own addition may wait up to a lateness.
-Not in step 1: an addition that cures a step that is stated (13, step 4).
+the position cooldown**: `KpfTAdd` asked the side's signature "so that nobody else can keep the position moving under its
+parties"; with anyone adding, the position cooldown is that guard (two additions in a row, then a max delay between two:
+15.10). What it costs: a third party's addition takes a slot, and a side's own addition may wait up to a max delay.
+Not in step 1: an addition that cures a liquidation that is stated (13, step 4).
 
 ## 5. Closed by both (e)
 
 `KpfTBoth2.both(who, ageb, slotLen, fixed, moving, sa, sb)`: the one object, 183 bytes, its state the slot's; A's
 and B's signatures, each of the whole transaction; the id has that one input and no output: whatever the outputs
 are, the two signed them (`KpfTBoth` lines 68-93; the book: "two parties that sign do not write what they like
-there"). An account under a statement holds another state and is refused; none exists in step 1. Any number of legs
-(the fixed part is a hash). It is step 1's only end of an account, and its price is the two's (11.1's condition
+there"). A position under a statement holds another state and is refused; none exists in step 1. Any number of legs
+(the fixed part is a hash). It is step 1's only end of a position, and its price is the two's (11.1's condition
 "every end has a price" holds of it).
 
 ## 6. The scripts (f)
@@ -322,7 +324,7 @@ step 1 adds; to be measured.
 | Script | Entries | Pattern | Estimate |
 |---|---|---|---|
 | `KpfTPlace2` | `place(who, ageb, slotLen, tpl, owner, way, left, limit, margin, tip, ask, least, end, s)`, `release(l, k)` | `KpfTPlace` 768 | 800 |
-| `KpfTMatch2` | `match(...)` as 3.1, `release` | `KpfTMatch` 2,134 | 2,900 (cushions, prices, the leg's bound, the periods, two surpluses) |
+| `KpfTMatch2` | `match(...)` as 3.1, `release` | `KpfTMatch` 2,134 | 2,900 (counter margins, prices, the leg's bound, the periods, two surpluses) |
 | `KpfTOff2` | `off(who, ageb, slotLen, tpl, owner, way, left, limit, margin, tip, ask, least, end, s)`, `end(... , f)`, `release` | `KpfTCancel` 1,156 | 1,250 |
 | `KpfTAdd2` | `add(who, ageb, slotLen, fixed, moving, side, delta, f)`, `release` | `KpfTAddC` 630 | 650 |
 | `KpfTBoth2` | `both(who, ageb, slotLen, fixed, moving, sa, sb)`, `release` | `KpfTBoth` 416 | 420 |
@@ -357,97 +359,97 @@ they were written out in its entry (8a): the match's may have to be. A match's t
 
 ## 7. The Rust side (g)
 
-### 7.1 The model first: `crates/kpf-protocol/src/two.rs`
+### 7.1 The model first: `crates/kpf-protocol/src/bilateral.rs`
 
-**CHOSEN HERE: a module of its own, and nothing in `thin.rs`, `covered.rs` or `aobj.rs`' readers of 138 and 171
-changes.** `Account::moving` chooses its form by `shard` (`thin.rs` lines 1390-1395) and every covered builder uses
-`Account`; a third length there reaches all of them. `aobj.rs` `moving_of` refuses any length but 138 and 171
+**CHOSEN HERE: a module of its own, and nothing in `thin.rs`, `backed.rs` or `posobj.rs`' readers of 138 and 171
+changes.** `Position::moving` chooses its form by `shard` (`thin.rs` lines 1390-1395) and every reserve-backed builder uses
+`Position`; a third length there reaches all of them. `posobj.rs` `moving_of` refuses any length but 138 and 171
 (lines 248-252) and keeps refusing 183.
 
-- Constants: `TWO_MOVING_LEN = 183`, `TWO_TEMPLATE_LEN = 201`, `ORDER_TAG = 26`, `IDLE_DAA = 77_760_000`,
+- Constants: `BILATERAL_MOVING_LEN = 183`, `BILATERAL_TEMPLATE_LEN = 201`, `ORDER_TAG = 26`, `IDLE_DAA = 77_760_000`,
   `PAY_MIN = 10_000_000`; `ORDER_SIZE_MAX` and `NOTE_MIN` as they are.
-- `TwoTemplate { t, market, committee, scale, price_max, dispute_daa, bond_bps }` (its lateness is `t.late_daa`):
+- `BilateralTerms { t, market, committee, scale, price_max, dispute_daa, bond_bps }` (its max delay is `t.late_daa`):
   `bytes`, `hash`, `from_bytes` (refuses what is not exactly a template, as `Template::from_bytes`), `leg(n, x)`.
-- `TwoOrder { tpl, owner, way, left, limit, margin, tip, ask, least, end }`: `hash`, `value`, `check` (2.2's
-  rows), `share`, `filled(value, n) -> (am, tip share, TwoRest)`, `ended(value, landed, age) -> (owner, ender)`.
-- `TwoRest::{Nothing, Back(i64), Order(TwoOrder, i64)}`.
-- `Two { t, legs, a_key, b_key, a_margin, b_margin, at_will, dispute_daa, bond_bps, a_cushion, b_cushion, a_price,
+- `BilateralOrder { tpl, owner, way, left, limit, margin, tip, ask, least, end }`: `hash`, `value`, `check` (2.2's
+  rows), `share`, `filled(value, n) -> (am, tip share, BilateralRest)`, `ended(value, landed, age) -> (owner, ender)`.
+- `BilateralRest::{Nothing, Back(i64), Order(BilateralOrder, i64)}`.
+- `Bilateral { t, legs, a_key, b_key, a_margin, b_margin, at_will, dispute_daa, bond_bps, a_counter_margin, b_counter_margin, a_price,
   b_price, count, a_time, b_time }`: `moving` (183), `terms`, `legs_root`, `fixed_hash`, `hash`, `pot`, `bond`,
-  `check` (`Account::check`'s rows, the count the legs', two keys that differ), `from_parts(terms, legs, moving)`
+  `check` (`Position::check`'s rows, the count the legs', two keys that differ), `from_parts(terms, legs, moving)`
   refusing any other length, `added(side, delta, landed, f_landed)`.
-- `cushion(w, ask, mmr)`, `promised(long_side, x, c, n, scale, price_max)`, `worth(n, x, scale)`.
-- `two_match(tpl, long, long_value, short, short_value, n, x) -> Result<TwoMatched { account, tips, long, short }>`,
+- `counter_margin(w, ask, mmr)`, `promised(long_side, x, c, n, scale, price_max)`, `worth(n, x, scale)`.
+- `bilateral_match(tpl, long, long_value, short, short_value, n, x) -> Result<BilateralMatched { position, tips, long, short }>`,
   refusing what 3.2 refuses, row by row.
 
-### 7.2 Builders: `crates/kpf-protocol/src/two_build.rs`
+### 7.2 Builders: `crates/kpf-protocol/src/bilateral_build.rs`
 
-As `thin_build.rs` `order_place`, `order_match`, `order_cancel`, `order_expire`, `both_close`: `two_place(lib,
-anchor, script, o, p)`, `two_match(lib, tpl, long, short, script, n, x, p)`, `two_off(lib, order, script, p)`,
-`two_end(lib, order, script, p)`, `two_add(lib, account, script, side, delta, p)`, `two_both(lib, account, script,
-to_a, to_b, p)`; each builds one transaction, verifies it in the engine, and returns what it wrote. `aobj.rs` gains
-two kinds of object (an order of two, an account of two), read by their own functions. The five scripts join
+As `thin_build.rs` `order_place`, `order_match`, `order_cancel`, `order_expire`, `both_close`: `bilateral_place(lib,
+anchor, script, o, p)`, `bilateral_match(lib, tpl, long, short, script, n, x, p)`, `bilateral_cancel(lib, order, script, p)`,
+`bilateral_refund(lib, order, script, p)`, `bilateral_deposit(lib, position, script, side, delta, p)`, `bilateral_close_both(lib, position, script,
+to_a, to_b, p)`; each builds one transaction, verifies it in the engine, and returns what it wrote. `posobj.rs` gains
+two kinds of object (a bilateral order, a bilateral position), read by their own functions. The five scripts join
 `thin_artifacts.rs` `SCRIPTS` (75 to 80): a new library (`KpfSlot`: "a new operation ... is a new library").
 
-### 7.3 Commands (`crates/kpf-cli/src/twocmds.rs`; HELP, after the board's lines)
+### 7.3 Commands (`crates/kpf-cli/src/bilateral_cmds.rs`; HELP, after the book's lines)
 
-**CHOSEN HERE: `two-` before each name.** `order-place`, `order-match`, `order-cancel`, `order-expire` are the
+**CHOSEN HERE: `two-` before each name.** `legacy order-place`, `legacy order-match`, `legacy order-cancel`, `legacy order-expire` are the
 frozen family's commands (`lib.rs` lines 760-763); `pair` is the oracle family's flag.
 
 ```
-Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, and -STEP1)
+Bilateral positions (no reserve: docs/DESIGN-BILATERAL.md 13, and -STEP1)
   Every command below takes --funder KEY, --node URL or --funding FILE, [--submit] [--out-dir DIR] [--script FILE].
-  two-order        --market M.json --way long|short --units N --limit KAS --margin KAS [--ask-bps N] [--tip KAS]
-                   [--least N] [--end DAA | --days N] [--dispute-daa 600] [--bond-bps 1000]
-                   --anchor FILE | --registry R-tx.json   an order for an account of two; it says before it is placed
-                   the most the account can pay its owner: the other side's margin, at least the cushion asked
-  two-match        --long FILE --short FILE [--units N] [--price KAS] [--past-end]   anyone: two crossing orders
-                   become an account of two; the tips are the sender's (default: all both allow, at the limit of
+  order place        --market M.json --direction long|short --units N --price KAS --margin KAS [--counter-margin-bps N] [--tip KAS]
+                   [--min-fill N] [--expiry DAA | --days N] [--dispute-period 600] [--bond-bps 1000]
+                   --anchor FILE | --registry R-tx.json   an order for a bilateral position; it says before it is placed
+                   the most the position can pay its owner: the other side's margin, at least the counter margin asked
+  order match        --long FILE --short FILE [--units N] [--price KAS] [--past-expiry]   anyone: two crossing orders
+                   become a bilateral position; the tips are the sender's (default: all both allow, at the limit of
                    the order that landed first)
-  two-off | two-end   --order FILE   its owner takes it off; anyone ends it after its end, for the tip left
-  two-add          --account FILE --side a|b --amount KAS   anyone adds to a side's margin
-  two-close        --account FILE --to-a KAS --to-b KAS --key A --key B [--partial FILE]   both sign
+  order cancel | order refund   --order FILE   its owner cancels it; anyone refunds it after its expiry, for the tip left
+  position deposit          --position FILE --side a|b --amount KAS   anyone adds to a side's margin
+  position close --both        --position FILE --to-a KAS --to-b KAS --key A --key B [--partial FILE]   both sign
 ```
 
-`acct-show` and `acct-read` read the two new kinds. The tool's defaults: an ask of 0 (the maintenance); a least fill
+`show` and `registry read` read the two new kinds. The tool's defaults: an ask of 0 (the maintenance); a min fill
 of the units whose share of the order's margin is 5 KAS, at least 1 and at most the units (**CHOSEN HERE**, so that
-every account and every rest the tool writes holds 15.21's 5 KAS; KOB's default is 10 KAS worth at the limit, F8's a
+every position and every rest the tool writes holds 15.21's 5 KAS; KOB's default is 10 KAS worth at the limit, F8's a
 tenth); no part or rest below 5 KAS unless `--small`; a match whose tips do not pay its fees is not sent (F21).
-Not in step 1: the loop (`exec-accounts --do`), `book`, `buy` and `sell` over orders of two (step 3).
+Not in step 1: the loop (`executor run --jobs`), `book`, `buy` and `sell` over bilateral orders (step 3).
 
-### 7.4 Tests at the engine (`crates/kpf-protocol/tests/two_step1.rs`; the command line in `kpf-cli/tests/two_cli.rs`)
+### 7.4 Tests at the engine (`crates/kpf-protocol/tests/bilateral_step1.rs`; the command line in `kpf-cli/tests/bilateral_cli.rs`)
 
 | Test | Shows | Refuses |
 |---|---|---|
-| `two_layout` | a `Two`'s 183 bytes hold each number at 1.1's place and read back whole | 138, 171, 180, 182, 184 bytes; a lateness not the terms' |
-| `two_forms_apart` | `aobj` and `Account` refuse 183; every script of 1.3 that takes a moving part, shown an account of two by a signature script built by hand, fails | each of the five new scripts shown a 138 or a 171 |
-| `two_place` | an order placed through an anchor by its owner, holding `margin + tip` | each field out of range, unsigned, another key, a sompi short, below `NOTE_MIN`, the anchor not written again, a third output |
-| `two_off` | the owner takes it off and has all at its index | another key, a sompi less, another place, an output under the id |
-| `two_end` | after `end` anyone ends it, the owner paid all but the tip, the ender the tip; a no-end order after 90 days | an input landed a block before `end`; `ageb` a DAA short; `k` a sompi above its cap |
-| `two_end_soft` | an order past its end and not ended is matched | the tool's match without `--past-end` |
-| `two_match_whole` | two orders matched whole: A long, the margins, the cushions at `max(ask, mmr)`, the prices, a count of 1, zero times; the tips the sender's; model and script agree to the sompi | the account a sompi short, any byte of its state off |
-| `two_match_parts` | parts down to the last: each order's margin and tip, summed over its accounts and what the sender had, are what it held, to the sompi | a rest a sompi short, below `NOTE_MIN`, a field off |
-| `two_match_price` | `x` at each limit and the market's | `x` a unit outside each, `x = 0` |
-| `two_match_margin` | a side at exactly the other's cushion; an ask of 0 at the maintenance | a sompi less of either |
-| `two_match_units` | `n` at a least fill, at all that is left | below a least and not all, above a left, a left above 2,000,000,000 |
-| `two_match_template` | | two templates, a byte off, a lateness not the terms', dispute 0, bond 0, a leg beyond its bound |
-| `two_match_self` | | two orders of one key (script and model) |
-| `two_match_shape` | | two longs, the short first, `who[2] != who[1]`, one order twice, a third input under the id, an output more or fewer |
-| `two_match_back` | a used-up order's surplus of 0.1 KAS or more paid to its owner at its index; below, the sender's | paid to the sender's key, a sompi less |
-| `two_match_beside` | | a match beside an addition, an `off`, a second match or a `meet` of the same id |
-| `two_match_random` | 500 random pairs at scales 1, 100 and 10^8: the script takes what the model takes, and each accepted one a sompi off is refused; the loss from `x` to each price promised is at most its cushion, and one price unit further `n (d + 1) / scale` passes it | |
-| `two_match_edges` | sizes at 2,000,000,000, scale 10^9, `x` at the limit, an ask of 100 %: no overflow where the model takes it | what the model refuses |
-| `two_add` | anyone adds to A or to B; the time written; a second at once, a third after a lateness | `delta` 0, above `MARGIN_MAX`, side 3, `f` a block early, the time a block off, a cushion or a price touched |
-| `two_add_harmless` | at 2,000 random prices each side's due after a third party's addition is no less than before | |
-| `two_both` | both signatures end it as they signed | one signature, a third key's, not of the whole, an output under the id |
-| `two_story` | placed, a part matched, added to by a third key, closed by both, the rest ended: coins in are coins out less the fees and 0.002 KAS a copy | |
-| `two_library` | the library of 80 passes `lib_check`; `KpfTCopy` copies each new script | |
+| `bilateral_layout` | a `Bilateral`'s 183 bytes hold each number at 1.1's place and read back whole | 138, 171, 180, 182, 184 bytes; a max delay not the terms' |
+| `two_forms_apart` | `posobj` and `Position` refuse 183; every script of 1.3 that takes a moving part, shown a bilateral position by a signature script built by hand, fails | each of the five new scripts shown a 138 or a 171 |
+| `bilateral_place` | an order placed through an anchor by its owner, holding `margin + tip` | each field out of range, unsigned, another key, a sompi short, below `NOTE_MIN`, the anchor not written again, a third output |
+| `bilateral_cancel` | the owner takes it off and has all at its index | another key, a sompi less, another place, an output under the id |
+| `bilateral_refund` | after `end` anyone ends it, the owner paid all but the tip, the ender the tip; a no-end order after 90 days | an input landed a block before `end`; `ageb` a DAA short; `k` a sompi above its cap |
+| `bilateral_refund_soft` | an order past its end and not ended is matched | the tool's match without `--past-expiry` |
+| `bilateral_match_whole` | two orders matched whole: A long, the margins, the counter margins at `max(ask, mmr)`, the prices, a count of 1, zero side cooldowns; the tips the sender's; model and script agree to the sompi | the position a sompi short, any byte of its state off |
+| `bilateral_match_parts` | parts down to the last: each order's margin and tip, summed over its positions and what the sender had, are what it held, to the sompi | a rest a sompi short, below `NOTE_MIN`, a field off |
+| `bilateral_match_price` | `x` at each limit and the market's | `x` a unit outside each, `x = 0` |
+| `bilateral_match_margin` | a side at exactly the other's counter margin; an ask of 0 at the maintenance | a sompi less of either |
+| `bilateral_match_units` | `n` at a min fill, at all that is left | below a least and not all, above a left, a left above 2,000,000,000 |
+| `bilateral_match_template` | | two templates, a byte off, a max delay not the terms', dispute 0, bond 0, a leg beyond its bound |
+| `bilateral_match_self` | | two orders of one key (script and model) |
+| `bilateral_match_shape` | | two longs, the short first, `who[2] != who[1]`, one order twice, a third input under the id, an output more or fewer |
+| `bilateral_match_back` | a used-up order's surplus of 0.1 KAS or more paid to its owner at its index; below, the sender's | paid to the sender's key, a sompi less |
+| `bilateral_match_beside` | | a match beside an addition, an `off`, a second match or a `meet` of the same id |
+| `bilateral_match_random` | 500 random pairs at scales 1, 100 and 10^8: the script takes what the model takes, and each accepted one a sompi off is refused; the loss from `x` to each price promised is at most its counter margin, and one price unit further `n (d + 1) / scale` passes it | |
+| `bilateral_match_edges` | sizes at 2,000,000,000, scale 10^9, `x` at the limit, an ask of 100 %: no overflow where the model takes it | what the model refuses |
+| `bilateral_deposit` | anyone adds to A or to B; the time written; a second at once, a third after a max delay | `delta` 0, above `MARGIN_MAX`, side 3, `f` a block early, the time a block off, a counter margin or a price touched |
+| `bilateral_deposit_harmless` | at 2,000 random prices each side's due after a third party's addition is no less than before | |
+| `bilateral_close_both` | both signatures end it as they signed | one signature, a third key's, not of the whole, an output under the id |
+| `bilateral_story` | placed, a part matched, added to by a third key, closed by both, the rest ended: coins in are coins out less the fees and 0.002 KAS a copy | |
+| `bilateral_library` | the library of 80 passes `lib_check`; `KpfTCopy` copies each new script | |
 
 ## 8. What step 1 does not do, and where a reviewer should look first (h)
 
-**Not done, by 13**: no hand-over of a side and no step over a statement (step 2); no statement of any kind on an
-account of two (1.3); the board over both forms and a shard's owner taking an order (step 3); no going out of the
-middle (step 4); no step that hands a side on (step 5); no node (step 6); no cover (decision 5); one futures leg,
-no option; no shard's side to a user (decision 6). So in step 1 **an account of two ends by both signatures alone**:
+**Not done, by 13**: no hand-over of a side and no liquidation over a statement (step 2); no statement of any kind on a
+bilateral position (1.3); the book over both forms and a reserve's holder taking an order (step 3); no going out of the
+middle (step 4); no liquidation that hands a side on (step 5); no node (step 6); no cover (decision 5); one futures leg,
+no option; no reserve's side to a user (decision 6). So in step 1 **a bilateral position ends by both signatures alone**:
 a side that will not sign holds the other's margin. That is a fact of the engine, not of a node, until step 2.
 
 **Hazards, the first to look at.**
@@ -457,44 +459,44 @@ a side that will not sign holds the other's margin. That is a fact of the engine
    `KpfTStepLiq`, `KpfTKind`, `KpfTTake`) stay in the library with nothing to read (`docs/spec/scripts/README.md`,
    "for the last phase").
 2. **A 183 state that no match wrote.** `KpfTChangeSettle` writes under the id any state a statement says, flag 0
-   and notes (lines 129-181), once nobody disputed it in its period. A false statement on a covered account nobody
+   and ledger notes (lines 129-181), once nobody disputed it in its period. A false statement on a reserve-backed position nobody
    disputed can leave an "account of two" under the id that no owner signed (`DESIGN-BILATERAL.md` 10.3: "a false
-   statement nobody disputes: the gain is taken"). In step 1 nothing reads two accounts of two together, so such an
+   statement nobody disputes: the gain is taken"). In step 1 nothing reads two bilateral positions together, so such an
    object holds only what was put in it; step 4 must not rest on "whatever is under the id was matched" (F11).
 3. **Unsigned division of a pot.** None in step 1: a match puts each order's coins in its own side only, an addition
    adds, the end is signed by both. The line stands for what follows: what splits a pot needs a price or both
    signatures (F15, F16), and what moves between two margins is added to an ask (F18).
-4. **An order's coins.** At placement `margin + tip` and anything more; at a match the shares go to the account and
+4. **An order's coins.** At placement `margin + tip` and anything more; at a match the shares go to the position and
    the sender, the rest with the order; at a full fill the surplus to its owner from 0.1 KAS, the sender's below;
    at an end the tip left to the ender, at most the value less a note's least. Every sompi has an owner (2.3, 2.4).
 5. **A self-match. CHOSEN HERE: refused by key in the script** (3.2, row 3), as `match_orders` refuses it and
-   `KpfTMatch` did not; `KpfTMeet` meets one key with itself for no fee instead (15.24, M4): an account of one owner
-   is no account of two. Two keys of one user are not seen (15.24, K5): such an account is its owner's own margins.
-6. **Rounding of parts.** Margins and tips by share rounded down, whole at the last part (no drift); a cushion
-   rounded up and a price promised rounded down, a part at a time, nothing carried. `two_match_parts` asserts it.
+   `KpfTMatch` did not; `KpfTMeet` matches one key with itself for no fee instead (15.24, M4): a position of one owner
+   is no bilateral position. Two keys of one user are not seen (15.24, K5): such a position is its owner's own margins.
+6. **Rounding of parts.** Margins and tips by share rounded down, whole at the last part (no drift); a counter margin
+   rounded up and a price promised rounded down, a part at a time, nothing carried. `bilateral_match_parts` asserts it.
 7. **Storage mass.** The scripts' floor is 0.2 KAS (200,000 of a block's 500,000 for an output under an id: 15.21);
    a match writes up to three such outputs and two plain ones. At the scripts' least a match does not fit a block;
    at the tool's 5 KAS each it does.
-8. **Anyone adds.** A third party can use the time at will so that a side's own addition waits a lateness (4).
+8. **Anyone adds.** A third party can use the position cooldown so that a side's own addition waits a max delay (4).
 
 ## 9. Open for the reviewer
 
 1. Is a length of its own with no statement on it the right cut for step 1, or should kinds 2 to 4 on 183, with the
-   time a side, move here from step 2?
+   two side cooldowns, move here from step 2?
 2. Is the ask as a rate (with `max(ask, mmr)` at the match) right against F6, which was closed with an ask in coins
    shared across parts?
 3. Should the price promised round toward the one promised (the counterparty of the match then not quite covering
-   it) rather than toward the cushion?
-4. Is the time at will enough when anyone adds, or should an addition be signed by a side, as `KpfTAdd` and
+   it) rather than toward the counter margin?
+4. Is the position cooldown enough when anyone adds, or should an addition be signed by a side, as `KpfTAdd` and
    `KpfTAddC` asked?
-5. Is the price the sender's to choose within both limits still right where the account is two users' and no
+5. Is the price the sender's to choose within both limits still right where the position is two users' and no
    intermediary's?
 6. Payments at an order's own index: can any script that runs beside a match, under another id, ask the same
    output?
-7. Should the scripts' floors (orders, rests, the account) rise to 15.21's 5 KAS, so that what a script allows is
+7. Should the scripts' floors (orders, rests, the position) rise to 15.21's 5 KAS, so that what a script allows is
    what a block takes?
 8. What must step 4 hold so that a 183 state written by an undisputed statement (hazard 2) takes nothing from
-   accounts that were matched?
+   positions that were matched?
 9. One tip for a match and an end: is a whole tip at the end, larger than a part's share, what a user means?
 10. Are the template's checks in the match (the periods, the leg's bound) enough, with the terms' ranges left to the
     tool?
@@ -535,9 +537,9 @@ arguments, the storage mass of each transaction's outputs.
 
 ## 11. Built at the engine (2 December 2026; read by no reviewer at the engine yet)
 
-Behind the cargo feature `two`: five scripts, pinned under `contracts/artifacts/two/`; `two.rs`, `two_build.rs`,
-`two_artifacts.rs`; the commands `two-*`; 26 tests at the engine (`two_step1.rs`) and one at the command line
-(`two_cli.rs`). The default build is as it was: 859 tests passed and none failed, and with `--features two`
+Behind the cargo feature `bilateral`: five scripts, pinned under `contracts/artifacts/two/`; `bilateral.rs`, `bilateral_build.rs`,
+`bilateral_artifacts.rs`; the bilateral commands; 26 tests at the engine (`bilateral_step1.rs`) and one at the command line
+(`bilateral_cli.rs`). The default build is as it was: 859 tests passed and none failed, and with `--features bilateral`
 886 (run by the author after the builder).
 
 | | compiled | its transaction |
@@ -550,14 +552,14 @@ Behind the cargo feature `two`: five scripts, pinned under `contracts/artifacts/
 
 Found while building: the match first asked 245 of the 244 places of a script's stack and was written again
 with no check dropped (there is no place to spare for a check more); a match at the scripts' least (0.2 KAS)
-is refused for storage mass, an account needing 0.41 KAS at the least; a library of the 80 needs 8 KAS a copy.
+is refused for storage mass, a position needing 0.41 KAS at the least; a library of the 80 needs 8 KAS a copy.
 A match is 4.5 kB, above what the paper expected.
 
-Not built as the paper said: `aobj.rs` does not know the two kinds (an existing file; the objects of two are
-read by `two.rs`); the builders do not verify at the engine themselves (the tests and the commands do).
+Not built as the paper said: `posobj.rs` does not know the two kinds (an existing file; the bilateral objects are
+read by `bilateral.rs`); the builders do not verify at the engine themselves (the tests and the commands do).
 
 **S1, as the founder amended it the same day** ("it may be used on the testnet"): once this is read at the
-engine, the `two-*` commands take `--node` and `--submit` on testnet-10, with a library of the 80 that a build
+engine, the bilateral commands take `--node` and `--submit` on testnet-10, with a library of the 80 that a build
 with the feature writes. The default library stays the 75. Not the mainnet.
 
 ## 12. Read at the engine (review T28; 2 December 2026; one reviewer; its ten tests in `auditT28_two.rs`)

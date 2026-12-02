@@ -133,7 +133,7 @@ impl World {
         id[1] = n as u8;
         vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: TransactionId::from_bytes(id), index: 0 }, amount: 1_000 * KAS1 as u64, daa: 0, key }]
     }
-    /// A free judge stake of `owner`, accepted at `daa`.
+    /// A free judge stake of `owner`, accepted at `node daa`.
     fn stake(&self, owner: &Keypair, kas: i64, daa: u64) -> OLive<Js> {
         self.stake_of(&self.jm, owner, kas, daa)
     }
@@ -275,7 +275,7 @@ fn rebirth(b: &mut OBuilt, r: &OLive<Committee>, i: usize) {
     b.tx.outputs[0].script_public_key = CObj::Committee(r.s.charged(i, &id.as_bytes()).unwrap()).spk();
 }
 
-/// (a) A stake is slashed or cleared only by a charge its own `charge` wrote: the bond, the state and the fresh id are
+/// (a) A stake is slashed or cleared only by a charge its own `charge create` wrote: the bond, the state and the fresh id are
 /// the committee's rule at the charge's birth, and the id is what the witness must fold into the member's holds.
 #[test]
 fn c5_holds_only_a_charge_its_stake_wrote_is_among_its_holds() {
@@ -420,7 +420,7 @@ fn c5_holds_a_charge_leaves_only_with_its_own_stake() {
     t.tx.lock_time = 6_919;
     refused("a pending charge cleared a DAA early", &t, &w.keys, 0);
     let (lb, _, e) = leave(&held2, 2, &w.fu(mek), &mek, RATE).expect("a held member leaves");
-    let exit = nth(&signed("committee-leave of a held member", &lb, &w.keys), 1, e, 6_700);
+    let exit = nth(&signed("member leave of a held member", &lb, &w.keys), 1, e, 6_700);
     let (xclear, _) = charge_settle(&Staked::Exit(&exit), &ch2, &NO_HOLD, &NO_LATER, 6_920, &w.fu(mek), &mek, RATE).expect("the lapse, of an exit");
     let xclear_sg = signed("control: the same through the exit", &xclear, &w.keys);
     let mut t = xclear.clone();
@@ -638,7 +638,7 @@ fn c5_bounded_a_held_stake_keeps_its_hold_wherever_it_goes_and_the_heaviest_shap
     let topped = nth(&sg, 0, r3, 9_100);
     // An outbid: the exit carries the hold and the 11 KAS; the member's new holder has none.
     let (b, r4, x) = join(&topped, 14, thief, 12 * KAS1, &w.fu(thief), &thief, RATE).expect("the outbid of a held member");
-    let sg = signed("committee-join over a held member", &b, &w.keys);
+    let sg = signed("member join over a held member", &b, &w.keys);
     assert_eq!(b.tx.inputs[0].sequence, 20, "a join waits for the committee's rest");
     report("join over a taken member", &sg);
     let x = x.expect("the outbid holder's exit");
@@ -664,7 +664,7 @@ fn c5_bounded_a_held_stake_keeps_its_hold_wherever_it_goes_and_the_heaviest_shap
     refused("the old holder's charge against the member's new holder", &t, &w.keys, 0);
     // The heaviest signature script: a held member leaves (the committee's script and the exit's template).
     let (b, _, e) = leave(&held, 14, &w.fu(mek), &mek, RATE).expect("a held member leaves");
-    let sg = signed("committee-leave of a held member", &b, &w.keys);
+    let sg = signed("member leave of a held member", &b, &w.keys);
     let heaviest = report("leave of a held member", &sg);
     assert_eq!(e.hold, hold);
     assert!(sg.tx.inputs[0].signature_script.len() > 19_000);

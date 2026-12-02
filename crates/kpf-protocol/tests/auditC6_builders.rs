@@ -135,7 +135,7 @@ impl World {
         id[1] = n as u8;
         vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: TransactionId::from_bytes(id), index: 0 }, amount: 1_000 * KAS1 as u64, daa: 0, key }]
     }
-    /// A free judge stake of `owner`, accepted at `daa`.
+    /// A free judge stake of `owner`, accepted at `node daa`.
     fn stake(&self, owner: &Keypair, kas: i64, daa: u64) -> OLive<Js> {
         self.stake_of(&self.jm, owner, kas, daa)
     }
@@ -255,11 +255,11 @@ fn c6_holds_a_member_left_with_one_kas_leaves_and_is_withdrawn() {
     t.tx.outputs[0].script_public_key = CObj::Committee(Committee { members: w.committee.s.members, holds: NO_HOLDS, ..r2 }.forfeit(0).unwrap().0).spk();
     refused("a slash of 29 KAS that empties a member of 30", &t, &w.keys, 0);
     let (b, _, e) = leave(&small, 0, &w.fu(mek), &mek, RATE).expect("a member of 1 KAS leaves");
-    let sg = signed("committee-leave of a member of 1 KAS", &b, &w.keys);
+    let sg = signed("member leave of a member of 1 KAS", &b, &w.keys);
     assert_eq!((e.amount, sg.tx.outputs[1].value as i64), (KAS1, KAS1));
     println!("C6 (b) the leave of a member of 1 KAS: storage mass {}, compute {}", sg.mass.storage, sg.mass.compute);
-    let b = withdraw(&nth(&sg, 1, e, 6_900), &w.fu(mek), &mek, RATE).expect("the withdraw of 1 KAS");
-    signed("exit-withdraw of 1 KAS", &b, &w.keys);
+    let b = withdraw(&nth(&sg, 1, e, 6_900), &w.fu(mek), &mek, RATE).expect("the withdrawal of 1 KAS");
+    signed("member withdraw of 1 KAS", &b, &w.keys);
     // A top-up of 1 KAS is accepted on it, and a roll counts it as it is.
     signed("committee-top-up of a member of 1 KAS", &top_up(&small, 0, KAS1, &w.fu(mek), &mek, RATE).expect("the top-up").0, &w.keys);
     let (b, _, epoch_table) = roll(&small, 1, &w.fu(mek), &mek, RATE).expect("the roll");
@@ -442,13 +442,13 @@ fn c6_holds_an_exit_slashed_in_part_continues_with_what_is_left_and_its_other_ho
     assert!(sg.tx.outputs.iter().all(|o| o.covenant.is_none()));
     // Had the second hold ended otherwise, what is left is withdrawn at the release.
     let free = OLive { s: Exit { hold: NO_HOLD, ..rest }, ..x3.clone() };
-    let b = withdraw(&free, &w.fu(mek), &mek, RATE).expect("the withdraw of what a slash left");
+    let b = withdraw(&free, &w.fu(mek), &mek, RATE).expect("the withdrawal of what a slash left");
     let sg = signed("exit-withdraw", &b, &w.keys);
     assert_eq!((sg.tx.outputs[0].value as i64, sg.tx.lock_time as i64), (10 * KAS1, rest.release));
     // A held exit shown two prices keeps a tenth under its hold, as a member does.
     let (p1, p2) = (sign_price(&w.members[0], &rid, &MARKET, 6_700, 10 * KAS1), sign_price(&w.members[0], &rid, &MARKET, 6_700, 11 * KAS1));
     let fb = forfeit_exit(&x2, &MARKET, &p1, &p2, &w.fu(mek), &mek, RATE).expect("a held exit is shown two prices");
-    let sg = signed("exit-forfeit of a held exit", &fb, &w.keys);
+    let sg = signed("member forfeit of a held exit", &fb, &w.keys);
     let kept = x2.s.forfeit_rest().unwrap().expect("a held exit continues");
     assert_eq!((kept.amount, kept.hold), (3 * KAS1, x2.s.hold));
     assert!(sg.tx.outputs.iter().any(|o| o.script_public_key == CObj::Exit(kept).spk() && o.value as i64 == 3 * KAS1));

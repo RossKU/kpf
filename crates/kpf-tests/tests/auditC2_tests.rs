@@ -301,7 +301,7 @@ fn c2_bounded_a_listed_side_with_less_than_half_a_term_left_is_renewed_before_a_
     // A signing taker is not held back, nor is an order that rested since 10,000.
     must("a transfer to a key", &transfer_tx(&listed, LONG, SIZE, FEED, 900_000_000, 20, |_| {}));
     must("an order accepted at 10,000", &take_tx(&listed, &order(LONG, &keypair(43), 13, 10_000), SIZE, FEED, 10_600, 20, |_| {}));
-    // Anyone renews the pair with a signed price of the present (it is inside its renewal window whenever the order refuses
+    // Anyone renews the pair with a signed price of the present (it is inside its renewal dispute period whenever the order refuses
     // it); the order takes it once the renewed UTXO is quietDaa old.
     let lt = epoch_table_for(10_600);
     let renew = keep_alive_tx(&listed, &lt, &att(&lt.s, 10_600, FEED), 10_600, |_| {});
@@ -406,7 +406,7 @@ fn c2_bounded_a_roll_costs_its_roller_the_epoch_tables_and_whoever_retires_them_
 // ---------------------------------------------------------------- an order's expiry
 
 #[test]
-fn c2_bounded_an_orders_expiry_stops_neither_a_fill_nor_a_take() {
+fn c2_bounded_an_orders_expiry_stops_neither_a_fill_nor_a_withdrawal() {
     // The note (section 4): an order that rested longer than its least lease allows can be entered into a pair about
     // to lapse, and "an order's expiry is its owner's bound on that". The order's script reads its expiry in `refund`
     // only: until someone spends it by `refund` (anyone may, nobody is paid to), an expired order is filled and taken
@@ -440,7 +440,7 @@ fn c2_bounded_an_orders_expiry_stops_neither_a_fill_nor_a_take() {
         let args = vec![iv(1), iv(SIZE), iv(FEED), iv(FEED), iv(1_200_000_000), bv(&me), bv(&[0u8; 32]), iv(0), iv(0), iv(0), iv(14_000), bv(&k.pair.prefix), bv(&k.pair.suffix)];
         build_ext(&[order_in(&lo, "take", args), exec_in(60)], outs, 15_100, &[])
     };
-    must("the take of an order 3,100 DAA after its expiry", &take);
+    must("the withdrawal of an order 3,100 DAA after its expiry", &take);
     let lpart = live(&take, 1, 15_100, &part);
     must("its lapse settle in the next block", &lapse_tx(&lpart, 15_100, |_| {}));
     let (_, short) = part.lapse_out(lpart.value);

@@ -1,5 +1,7 @@
 # Review T22: the tool since T21 (the loop's house, an entry in one command, the indexer, the feed)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 29 November 2026. One round, a reviewer of its own, over `git diff 9172779..HEAD -- crates tools web`. Read:
 `exec_accounts_cmd`, `exec_keep`, `shard_as_in`, `enter_cmd`, `t0_auto`, `chain_apply`, `trade_of`, `candles_cmd`
 (`crates/kpf-cli/src/acmds.rs`), the gating of the position family (`thin_artifacts.rs`, the `Cargo.toml`s,

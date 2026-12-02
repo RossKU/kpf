@@ -162,40 +162,40 @@ and a lie lasts thirteen hours at the least.
 
 ## 3. What is the same here and what differs
 
-The committee is this design's DVM: what 67 % of fifteen seats sign is the price, with no appeal. The judge is a
+The committee is this design's DVM: what 67 % of fifteen members sign is the price, with no appeal. The judge is a
 second line that decides afterwards what a lie costs (`DESIGN-COMMITTEE.md` 0, 5a). So UMA's lessons about a vote
-apply first to the seats and then to the judge.
+apply first to the members and then to the judge.
 
 | | The lesson | Here | State |
 |---|---|---|---|
-| 1 | The cost to corrupt must exceed what it decides, and be enforced | no script sums the gross under a committee; the tool shows it (`board-risk`, 15.27); allotments rejected as written (STAKE S1). An account of two names any committee unregistered: UMA's "parasitic usage" by construction | **open: CJ16, X-5, S1**; lack on chain |
+| 1 | The cost to corrupt must exceed what it decides, and be enforced | no script sums the gross under a committee; the tool shows it (`market risk`, 15.27); allotments rejected as written (STAKE S1). A bilateral position names any committee unregistered: UMA's "parasitic usage" by construction | **open: CJ16, X-5, S1**; lack on chain |
 | 2 | A question of meaning invites the vote's own reading | a number at a DAA score against a tolerance `g` of at least four spreads, by a hashed feed definition; "a closed session has no true price" | **have, better**; open D11 (a lie within the tolerance is never charged, CJ2) |
 | 3 | Prices by signatures, the vote only for faults (Polymarket, September 2025) | the committee signs; the judge only slashes | **have, better** |
 | 4 | Aggregation that a few bad signers cannot move (Pyth) | 67 % of weight within 10 bp, or nothing; the weighted median dropped after C1-F1 | **have, better** |
-| 5 | Equivocation proven without a vote | `forfeit`: two prices for one tick, nine tenths burned (CJ7) | **have**; no case had it |
-| 6 | Who may propose (MOOV2) | step 1: draws by the owner, the user's kinds by the user, steps and sales by the user or the owner (decided 5) | **have, built**; the same cost: Executors no longer compete for covered steps |
-| 7 | The proposer's bond against what it moves | 10 % of a margin, 0.2 KAS at the least; a call a hundredth of the shard (step 1); a fifth (step 4) | **open: X13, step 4** |
-| 8 | Voters who are parties (WSJ; Kleros' Doge; JELLY) | judge stakers may be seats, shard owners or counterparties; a bar binds an id, not an owner; custodians net +16,787 to +72,273 | **open: S6, S9, CJ10**: the same; worse if members are made the judge |
-| 9 | Concentration, one owner in many accounts | a weight cap stops one seat, not one owner; eleven seats only while all fifteen sit at the cap | **open: S3**; on paper |
+| 5 | Equivocation proven without a vote | `member forfeit`: two prices for one grid time, nine tenths burned (CJ7) | **have**; no case had it |
+| 6 | Who may propose (MOOV2) | step 1: withdraws by the owner, the user's kinds by the user, liquidations and sales by the user or the owner (decided 5) | **have, built**; the same cost: Executors no longer compete for reserve-backed liquidations |
+| 7 | The proposer's bond against what it moves | 10 % of a margin, 0.2 KAS at the least; a call a hundredth of the reserve (step 1); a fifth (step 4) | **open: X13, step 4** |
+| 8 | Voters who are parties (WSJ; Kleros' Doge; JELLY) | judge stakers may be members, reserve holders or counterparties; a bar binds an id, not an owner; custodians net +16,787 to +72,273 | **open: S6, S9, CJ10**: the same; worse if members are made the judge |
+| 9 | Concentration, one owner in many positions | a weight cap stops one member, not one owner; eleven members only while all fifteen sit at the cap | **open: S3**; on paper |
 | 10 | Voters follow the expected winner | open totals, losers' stake to the winners, "whoever holds most of a judge block's aged stake wins every dispute" (5a) | **open: CJ10**: the same |
 | 11 | P+ε and bribes | nothing; an undefended NO wins nothing (C5-F1), so honest stake is cheap to outbid | **lack** |
 | 12 | Standing honest stake must be paid | UMA pays emissions and fines absence; here nobody pays: 0.95 of every lie in a week, about 21,000 KAS a lie, once a week | **open: S2**; decision 8 "nobody now" |
 | 13 | A deterrent in the voting token's value | UMA, Augur, Kleros: a false vote devalues the voter's own token. Here stake is KAS, which a false verdict does not devalue | **lack, by design** (no token; also no thin token to pump, as Mango's) |
 | 14 | A line above the vote (fork, General Court, arbitrator, the venue's override) | none: the judge's majority is final; the miners' price is not established | **lack**, said (COMM 7) |
 | 15 | Victims repaid | a slash is burned; no script reads a verdict (STAKE 3.1); the pot designed, paid by allotment not loss (S7) | **lack; open S7** |
-| 16 | How long a wrong price stands | 13 h at the least, no upper bound (CJ3, D8); about 13 h if a refuted charge empties the seat (STAKE 3.3) | **open: CJ3** |
-| 17 | Loss bounded per period (open-interest and borrow caps) | the allowance, 5 % at once and 2 % an hour (decided 7); an account of two by its pot | **decided, not built (step 5)** |
+| 16 | How long a wrong price stands | 13 h at the least, no upper bound (CJ3, D8); about 13 h if a refuted charge empties the member (STAKE 3.3) | **open: CJ3** |
+| 17 | Loss bounded per period (open-interest and borrow caps) | the payout limit, 5 % at once and 2 % an hour (decided 7); a bilateral position by its pot | **decided, not built (step 5)** |
 | 18 | A frozen price is an exploit (LUNA) | fail closed: no price, nothing happens; but "no price since S" pays the last strike after a day | **open: K6** |
 | 19 | Silence aimed at chosen times | UMA rolls a vote without quorum; no aimed refusal found in any case. Here a third refuses chosen times, uncharged | **open: K2, CJ5**; a limit |
 
 **Where this design is better.** It rules on a number against a tolerance, not on what "suit", "permanent" or
 "within the time frame" mean, which is what three of Polymarket's five disputes of 2025 and 2026 turned on. A corrupt judge
-cannot make a false price; it can only spare liars or slash an honest seat (STAKE 4.4). Two prices for one tick are
+cannot make a false price; it can only spare liars or slash an honest member (STAKE 4.4). Two prices for one grid time are
 slashed with no vote. The spread rule fails closed where Pyth's median failed open. Judge stake must be aged seven
 days before the charge, so it cannot be bought after the lie.
 
 **Where it is the same or worse.** The committee and the judge are drawn from the same few parties that stand
-behind shards and accounts (STAKE 5), as UMA's voters are Polymarket's bettors. The honest side of the judge is
+behind reserves and positions (STAKE 5), as UMA's voters are Polymarket's bettors. The honest side of the judge is
 idle, unpaid and usable once a week (S2), where UMA pays its voters. A verdict reaches nobody (STAKE 3.1), as the
 minerals vote reached nobody. A lie lasts hours where pausable venues cut theirs in minutes. Nothing stands above
 the judge. And the scale is smaller: Polymarket's vote draws on 6,400 accounts and still nine decide; on the testnet
@@ -205,33 +205,33 @@ the judge is the one committee's own stakers (STAKE 4.5).
 
 | | Measure | Whose | Cost | Moves |
 |---|---|---|---|---|
-| M1 | Before a user signs, print **what stands against what is at stake**: the least stake of a quorum under the cap rule; the judge block's aged stake held by keys that are not this committee's seats; the gross the tool can see under the committee; the gross above which a lie of 13 h pays (the stake over 1.42 % under honest owners, over 6.92 % under accomplices: STAKE 1.5); "on an account of two a lie takes the pot at any size". **Refuse by default** where the visible gross exceeds half that line (UMA's 200 %), unless forced | the tool alone | no script; blind to accounts of two outside the registry, as UMA is to "parasitic usage" (said in the print) | CJ16 and 15.27 from shown to refused by default; the two-thirds row said in numbers |
-| M2 | **A refuted charge empties the seat; an exit time of a day** (STAKE 3.3) | scripts (a new committee); the founder's question 3 | an honest seat that misses a round loses its seat (S3) | CJ3, D8: a lie of about 13 h where the honest side opens with 0.8 of the liars' stake |
-| M3 | **The allowance before anything of worth**, and "no price since S" paid through it: on a covered account a2's leaving notes count against the allowance; on an account of two its pot | scripts (step 5, decided) | waits of hours on honest payouts (decided 7) | the two-thirds row (bounded); K6 bounded as LUNA's floor was not |
+| M1 | Before a user signs, print **what stands against what is at stake**: the least stake of a quorum under the cap rule; the judge block's aged stake held by keys that are not this committee's members; the gross the tool can see under the committee; the gross above which a lie of 13 h pays (the stake over 1.42 % under honest owners, over 6.92 % under accomplices: STAKE 1.5); "on an account of two a lie takes the pot at any size". **Refuse by default** where the visible gross exceeds half that line (UMA's 200 %), unless forced | the tool alone | no script; blind to bilateral positions outside the registry, as UMA is to "parasitic usage" (said in the print) | CJ16 and 15.27 from shown to refused by default; the two-thirds row said in numbers |
+| M2 | **A refuted charge empties the member; an unbonding time of a day** (STAKE 3.3) | scripts (a new committee); the founder's question 3 | an honest member that misses a round loses its member (S3) | CJ3, D8: a lie of about 13 h where the honest side opens with 0.8 of the liars' stake |
+| M3 | **The payout limit before anything of worth**, and "no price since S" paid through it: on a reserve-backed position a2's closing notes count against the payout limit; on a bilateral position its pot | scripts (step 5, decided) | waits of hours on honest payouts (decided 7) | the two-thirds row (bounded); K6 bounded as LUNA's floor was not |
 | M4 | **A slashed stake that a script can read**: the pot, paid by loss where it can be and by allotment otherwise (STAKE 3.2 with S7) | scripts; the founder's question 6 | about 2,650 bytes of scripts (STAKE 3.4); a custodian repaid its own share (S6) | STAKE 3.1 "nothing a script can read"; the only repayment open to a design with no treasury |
 | M5 | **Pay the judge's standing stake**: a share of the fee pool to aged judge stake that names a home committee, from three committees; until then, say that its strength is unpaid | the founder (decision 8); scripts later (`KpfStakeH`) | a rent on users; paid stake draws the parties (the WSJ's 60 %) | S2 from a hope to a priced condition |
-| M6 | **A conflict register**: for each charge, the tool lists judge stakes whose keys, or coins within a few hops, trace to a seat, a shard's owner, the charged key or the user's counterparty, and the share of the lead they make | the tool alone | catches the careless, not the careful (keys are cheap); the WSJ found its 60 % by such tracing | S6, CJ10: shown, not held |
-| M7 | **Keep the judge's question replayable**: the feed definition names at least three venues, a median and an outlier rule; members publish their per-venue readings with each grid signature; `charge` and `charge-answer` print the replay | the founder (definitions; market ids change); the tool | market ids rehashed; storage off chain; venue licences (`ARCHITECTURE-CLEARING.md` 2459: open before mainnet) | D11 narrowed in practice; a false majority (CJ10) must contradict a public file |
-| M8 | **The weight cap per seat** (STAKE 1), with the tool printing the fewest seats that make a quorum and "nothing shows that two seats are not one party" | scripts (a new committee); the founder's question 1 | a large honest deposit adds nothing | one key never decides; S3 shown |
+| M6 | **A conflict register**: for each charge, the tool lists judge stakes whose keys, or coins within a few hops, trace to a member, a reserve's holder, the charged key or the user's counterparty, and the share of the lead they make | the tool alone | catches the careless, not the careful (keys are cheap); the WSJ found its 60 % by such tracing | S6, CJ10: shown, not held |
+| M7 | **Keep the judge's question replayable**: the feed definition names at least three venues, a median and an outlier rule; members publish their per-venue readings with each grid signature; `charge` and `charge answer` print the replay | the founder (definitions; market ids change); the tool | market ids rehashed; storage off chain; venue licences (`ARCHITECTURE-CLEARING.md` 2459: open before mainnet) | D11 narrowed in practice; a false majority (CJ10) must contradict a public file |
+| M8 | **The weight cap per member** (STAKE 1), with the tool printing the fewest members that make a quorum and "nothing shows that two seats are not one party" | scripts (a new committee); the founder's question 1 | a large honest deposit adds nothing | one key never decides; S3 shown |
 
 **One principle above the eight.** Polymarket's users lost where the vote was the only line. Here the judge must stay
-the second line: no exit's safety should rest on a verdict, and the allowance (M3) and the pot of an account of two
+the second line: no exit's safety should rest on a verdict, and the payout limit (M3) and the pot of a bilateral position
 should bound the loss before any verdict comes. Where that holds, a bought judge costs a lie's price, not users'
-coins; where it does not (accounts of two whose liar is a side; a custodian's own shards) it is a limit to say.
+coins; where it does not (bilateral positions whose liar is a side; a custodian's own reserves) it is a limit to say.
 
 **The founder's three proposals of today, against the cases.**
-- *A seat's weight capped, its deposit not*: **supported.** Every vote case turned on concentration (a quarter of a
+- *A member's weight capped, its deposit not*: **supported.** Every vote case turned on concentration (a quarter of a
   vote; nine wallets; a Foundation's majority). **Warned**: the minerals vote came through three accounts of one
-  holder, so a cap per seat bounds keys, not owners (S3).
+  holder, so a cap per member bounds keys, not owners (S3).
 - *A committee decides nothing larger than its deposit*: **supported in principle**: it is UMA's and Augur's own
   condition. **Warned**: neither enforced it automatically (UMA's docs: manual; unregistered users raise the true
-  value), and as designed here it lets anyone freeze payouts (S1). Take it now as M1, on chain for shards only after
+  value), and as designed here it lets anyone freeze payouts (S1). Take it now as M1, on chain for reserves only after
   S1.
 - *The judge fed by other committees' members*: **warned against as the main source.** The WSJ's bettors-as-voters,
   Kleros' court ruling for its operator and Hyperliquid's validators settling for their vault are the same shape: a
   judge drawn from the parties decides for the parties. **Supported only** in that the stake must come from
   somewhere and members have it (S2), with the home bar, M5's pay and M6's register; never as the only judge. (The
-  review adopted it as members' own judge stakes beside their seats; the cases add that it must not be all of it.)
+  review adopted it as members' own judge stakes beside their members; the cases add that it must not be all of it.)
 
 ## 5. Not confirmed
 

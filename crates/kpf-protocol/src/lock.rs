@@ -234,7 +234,7 @@ impl Lock {
         lock_daa.saturating_add(self.m.dispute_daa.max(0) as u64)
     }
 
-    /// Whether this lock is the one a guarantee of the pending part `w` (covenant id `id`, DAA score `daa`, value
+    /// Whether this lock is the one a guarantee of the pending part `w` (covenant id `id`, DAA score `node daa`, value
     /// `value`) writes for its owner.
     pub fn is_lock_of(&self, w: &Pending, id: Hash, daa: u64, value: u64) -> bool {
         *self == w.lock_of(self.owner, id, daa, value)

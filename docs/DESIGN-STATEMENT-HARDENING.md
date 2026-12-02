@@ -1,116 +1,118 @@
-# What a statement nobody disputes can take from a shard, bounded (on paper; a model; nothing built)
+# What a statement nobody disputes can take from a reserve, bounded (on paper; a model; nothing built)
+
+> The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 2 December 2026. Asked after an outside reader's note on X13 (`ARCHITECTURE-CLEARING.md`, the open rows X11 to X13,
-lines 7359-7361) and the founder's direction of the day: the main path is an account of two; a shard supports
-pairs and serves whoever wants everything netted, so **a shard must be safe to fund by somebody who does not watch
-every second**. This paper answers X13 with X12 and X11 (all three are of statements on covered accounts). The
+lines 7359-7361) and the founder's direction of the day: the main path is a bilateral position; a reserve supports
+bilateral positions and serves whoever wants everything netted, so **a reserve must be safe to fund by somebody who does not watch
+every second**. This paper answers X13 with X12 and X11 (all three are of statements on reserve-backed positions). The
 model is `crates/kpf-protocol/tests/research_statement_stakes.rs` (standard library alone; nine tests, all pass:
 `rustc --edition 2021 --test -O FILE -o OUT && OUT --nocapture`). Read by no reviewer. No script, builder or
 command is changed by it.
 
 **In one paragraph.** Today a false statement nobody disputes within its period is applied as it says, and
-`KpfTChangeSettle` writes **any state under the registry's id** for it: a note that **any** shard of the registry
-pays, a shard rewritten, an account with legs nobody entered. A shard is therefore as safe as the watching of every
-account of its registry, and the cheapest lie costs 0.2 KAS. Five changes break that: who states (c); every object
-a statement writes held, when stated, to the object's own shard and user, so that what it takes from the shard is
-said in clear (b); a bond of a tenth of that (a); a least dispute period (e); and an allowance on what a shard pays
-out (d). **The bound reached: with nobody disputing at all, a shard loses to false statements no more than 10 % of
+`KpfTChangeSettle` writes **any state under the registry's id** for it: a ledger note that **any** reserve of the registry
+pays, a reserve rewritten, a position with legs nobody entered. A reserve is therefore as safe as the watching of every
+position of its registry, and the cheapest lie costs 0.2 KAS. Five changes break that: who states (c); every object
+a statement writes held, when stated, to the object's own reserve and user, so that what it takes from the reserve is
+said in clear (b); a bond of a tenth of that (a); a least dispute period (e); and a payout limit on what a reserve pays
+out (d). **The bound reached: with nobody disputing at all, a reserve loses to false statements no more than 10 % of
 what it holds at once and 2 % an hour after (the model: 11.6 % in an hour, 23.2 % in eight, 44.2 % in a day;
 today all of it in one dispute period); and where its own watchers dispute ten statements in eleven in time, no
 lie pays its maker.**
 
 ## 1. What a statement nobody disputes writes today (read from the scripts)
 
-`KpfTChange` (`state`, 123-330) checks the claimer's signature (163-167), the kind, the lengths of what is said and
+`KpfTChange` (`state`, 123-330) checks the stater's signature (163-167), the kind, the lengths of what is said and
 the flags of `outs` (310-323), and computes the bond (176-224). `KpfTChangeSettle` (88-195) applies it after a
 dispute period (107-117): its first entry is any state at the object's place (129-144), each other entry a payment
-to any key or **an object of any state under the object's id** (163-177), and the claimer has its bond back
+to any key or **an object of any state under the object's id** (163-177), and the stater has its bond back
 (189-194). Nothing of the rule is read in either.
 
 | Kind | On | Who may state it today | Bond | Its rule checks the stater | An undisputed lie writes |
 |---|---|---|---|---|---|
-| 5, a draw | a shard | any key | held at the rate, 1 KAS at the least | only when disputed (`KpfTShardEnd` 184-188) | the shard as it likes, every coin paid where it likes |
-| 11, a call | a shard | any key (14.6) | held at the rate, at most 100 keeper's fees, 0.2 at the least | anyone's by design | the shard called at its prices, every account stepped at them |
-| 7, 8, 12 to 14 | a covered account | any key | the pot at the rate, 0.2 at the least, 5 KAS more for 8 and 13 | only when disputed (`KpfTCEnd` 311-312, 337-340) | the account's coins to any key; notes; any objects |
-| 9, 15 | a covered account | any key (by design) | the same; a sale's a hundredth of what it pays | anyone's | the same |
+| 5, a withdrawal | a reserve | any key | held at the rate, 1 KAS at the least | only when disputed (`KpfTShardEnd` 184-188) | the reserve as it likes, every coin paid where it likes |
+| 11, a call | a reserve | any key (14.6) | held at the rate, at most 100 keeper's fees, 0.2 at the least | anyone's by design | the reserve called at its prices, every position liquidated at them |
+| 7, 8, 12 to 14 | a reserve-backed position | any key | the pot at the rate, 0.2 at the least, 5 KAS more for 8 and 13 | only when disputed (`KpfTCEnd` 311-312, 337-340) | the position's coins to any key; ledger notes; any objects |
+| 9, 15 | a reserve-backed position | any key (by design) | the same; a sale's a hundredth of what it pays | anyone's | the same |
 
 Beyond X13's row, four things follow, each read from the scripts and none run:
 
-- **H1, the registry, not the shard.** Every account, shard and note of a library is under one registry's id
-  (4028; 4162: "every object of the library is under it"). `KpfTLeft` asks of a note only that it names the shard
-  that applies it (117) and that the leg's row keeps its gross above nothing (158). So a lie on an account of shard
-  S1 writes a note that shard S2 pays, and S2's watcher, told its own shard (Z5, 2300), need not see it. A note of
-  the rest minted so takes nothing (`KpfTRest` 109-121 pays no note above what the shard owes): the channel is the
-  note of legs and of a mark.
-- **H2, a draw by any key.** Kind 5 has no claimer check where it is stated; undisputed, it is the whole shard for
+- **H1, the registry, not the reserve.** Every position, reserve and ledger note of a library is under one registry's id
+  (4028; 4162: "every object of the library is under it"). `KpfTLeft` asks of a ledger note only that it names the reserve
+  that applies it (117) and that the leg's row keeps its gross above nothing (158). So a lie on a position of reserve
+  S1 writes a ledger note that reserve S2 pays, and S2's watcher, told its own reserve (Z5, 2300), need not see it. An IOU
+  minted so takes nothing (`KpfTRest` 109-121 pays no ledger note above what the reserve owes): the channel is the
+  ledger note of legs and of a mark.
+- **H2, a withdrawal by any key.** Kind 5 has no stater check where it is stated; undisputed, it is the whole reserve for
   max(1 KAS, held x rate).
-- **H3, laundering through the account.** The account a statement writes (flag 0) is any state: a lie that asks
+- **H3, laundering through the position.** The position a statement writes (flag 0) is any state: a lie that asks
   nothing can write legs nobody entered (a root of its choosing) or a debt below nothing (X9 gives a debt below
-  nothing a meaning). The leaving that later takes them out is right by the rule and is answered right. **So no
+  nothing a meaning). The close that later takes them out is right by the rule and is answered right. **So no
   rule that reads only what a statement says it takes bounds a lie**: it is gone round in two statements.
-- **H4, the cheapest lie.** A step (kind 9) is anyone's on any covered account at a bond of 0.2 KAS.
+- **H4, the cheapest lie.** A liquidation (kind 9) is anyone's on any reserve-backed position at a bond of 0.2 KAS.
 
 The reader's sum, in the model (`the_readers_sum_and_the_cheapest_lie_today`): a lie of a reserve of 60 against a
-bond of 0.5 pays unless disputed in time with a probability above **0.9917**; by a step at 0.2, **0.9967**; of a
+bond of 0.5 pays unless disputed in time with a probability above **0.9917**; by a liquidation at 0.2, **0.9967**; of a
 reserve of 600, **0.99967**. Live run 27 disputed 1 lie of 3 at a period of 20 s (15.18).
 
 ## 2. Bounding what one lie takes: the candidates
 
 The question is what makes "a shard is as safe as the watching of every account" untrue. Two quantities: `p`, the
 chance that a lie is disputed in time, and what a lie takes where it is not. A lie pays its maker where
-`(1 - p) T > p B` (T taken, B its bond; a price point that lapses costs the claimer its bond less the note's part,
+`(1 - p) T > p B` (T taken, B its bond; a price point that lapses costs the stater its bond less the ledger note's part,
 half to the disputer, `KpfTPoint` 178-200).
 
 ### 2.1 (c) Who states
 
 | Option | Change | What remains |
 |---|---|---|
-| as today | none | H2, and a stranger's lie on any account |
-| **the object's A key for its own kinds** | `KpfTChange`: kind 5 by the shard's owner (`mv` 1..33, as `KpfTShardEnd` 188 asks); kinds 7, 8, 12, 13, 14 by the account's user (as `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit`, `KpfTCTok` ask when disputed) | 9, 11, 15 stay anyone's |
-| steps by the owner alone | kind 9 by the user or the shard's owner | an owner that is gone leaves losers unstepped: the shard's loss |
+| as today | none | H2, and a stranger's lie on any position |
+| **the object's A key for its own kinds** | `KpfTChange`: kind 5 by the reserve's holder (`mv` 1..33, as `KpfTShardEnd` 188 asks); kinds 7, 8, 12, 13, 14 by the position's user (as `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit`, `KpfTCTok` ask when disputed) | 9, 11, 15 stay anyone's |
+| liquidations by the owner alone | kind 9 by the user or the reserve's holder | an owner that is gone leaves losers unliquidated: the reserve's loss |
 
-CHOSEN HERE: kind 5 by the shard's owner; kinds 7, 8, 12, 13 and 14 by the account's user; kinds 9, 11 and 15
-stay anyone's (whoever steps when the owner is away is the reason a step is anyone's). A comparison and two
-`require`s, some 20 bytes. What remains: a stranger's step or sale on any account, and the user's own lies.
+CHOSEN HERE: kind 5 by the reserve's holder; kinds 7, 8, 12, 13 and 14 by the position's user; kinds 9, 11 and 15
+stay anyone's (whoever liquidates when the owner is away is the reason a liquidation is anyone's). A comparison and two
+`require`s, some 20 bytes. What remains: a stranger's liquidation or sale on any position, and the user's own lies.
 
 ### 2.2 (b) What a statement writes, held when stated
 
-`KpfTChange2` shows the way (168-179: the stater's key; 236-252: a take's outputs held to its own last row). On a
-covered account the end that computes what is due is `KpfTCEnd` (5,871 bytes) and its rows `KpfTCRow` (8,061): the
+`KpfTChange2` shows the way (168-179: the stater's key; 236-252: a withdrawal's outputs held to its own last row). On a
+reserve-backed position the end that computes what is due is `KpfTCEnd` (5,871 bytes) and its rows `KpfTCRow` (8,061): the
 rule cannot be moved into the stating script. What can be held without the rows is the **shape** of every object
 written, and that closes H1, H3 and the stranger's profit from H4:
 
 | Kinds | Held when stated |
 |---|---|
-| 1 to 5 (objects of 138 bytes, which no shard covers; a draw) | **no entry of flag 2**: their rules write no note (`KpfTShardEnd` 264-267 writes the shard and a payment; to be confirmed for `KpfTStepEnd`, `KpfTStepLiq`) |
-| 11, a call | the shard as it goes on (its fixed part and moving part but the call's time and what it pays) and the call's object of the shard's own id, as `KpfTCallEnd` writes them: a false call lies of its prices alone |
-| 7 to 9, 12 to 15 (a covered account) | the account as it goes on keeps its keys, its shard, its terms, its periods, its rate and its time at will; **its legs are its legs folded from the legs shown**, less those that leave, the marked one at the price said, the split one alone in the new account, and its count of legs the fold's; its coins no more than before; its debt not below nothing; the note (kinds 8, 9, 13) of the account's own shard, kind and user, rebuilt with what it asks **shown in clear** |
+| 1 to 5 (objects of 138 bytes, which no reserve covers; a withdrawal) | **no entry of flag 2**: their rules write no ledger note (`KpfTShardEnd` 264-267 writes the reserve and a payment; to be confirmed for `KpfTStepEnd`, `KpfTStepLiq`) |
+| 11, a call | the reserve as it goes on (its fixed part and moving part but the call's time and what it pays) and the call's object of the reserve's own id, as `KpfTCallEnd` writes them: a false call lies of its prices alone |
+| 7 to 9, 12 to 15 (a reserve-backed position) | the position as it goes on keeps its keys, its reserve, its terms, its periods, its rate and its position cooldown; **its legs are its legs folded from the legs shown**, less those that close, the marked one at the price said, the split one alone in the new position, and its count of legs the fold's; its coins no more than before; its debt not below nothing; the ledger note (kinds 8, 9, 13) of the position's own reserve, kind and user, rebuilt with what it asks **shown in clear** |
 
-With it, what a covered statement can take from its shard is one number in clear, **T = what its note asks above
-nothing + what it lowers the account's debt by + a take's amount** (a take that leaves the account short of its
-margin puts its legs' later loss on the shard). A lie is of its prices and of T; its payee is the user, so a
-stranger's false step gains it the fee it states at most, out of that account's coins (the user's loss, bounded by
-its pot). And a shard's own watcher need watch only its own accounts and itself.
+With it, what a reserve-backed statement can take from its reserve is one number in clear, **T = what its ledger note asks above
+nothing + what it lowers the position's debt by + a withdrawal's amount** (a withdrawal that leaves the position short of its
+margin puts its legs' later loss on the reserve). A lie is of its prices and of T; its payee is the user, so a
+stranger's false liquidation gains it the fee it states at most, out of that position's coins (the user's loss, bounded by
+its pot). And a reserve's own watcher need watch only its own positions and itself.
 
 Where: in `KpfTChange`, the kinds 1 to 5 refusal (a line) and the call's two objects (some 150 bytes, estimate).
-For the covered kinds, **a twin, `KpfTChangeC`**, as the account of two has `KpfTChange2`: `KpfTChange` then
+For the reserve-backed kinds, **a twin, `KpfTChangeC`**, as the bilateral position has `KpfTChange2`: `KpfTChange` then
 refuses kinds 7 to 9 and 12 to 15 and loses their branch. The twin writes the same change hash (`KpfTChange` 65-67),
 so `KpfTChangeSettle`, `KpfTPoint`, `KpfTChangeLate`, `KpfTCEnd` and `KpfTCRow` read it as they read
-`KpfTChange`'s. Its size: 1,907 bytes (`KpfTChange` today) less some 300 of the shard kinds, the fold of six legs
-unrolled (some 500), the account and the note rebuilt (some 250), the bond and the time (some 100): **about 2.4 to
+`KpfTChange`'s. Its size: 1,907 bytes (`KpfTChange` today) less some 300 of the reserve kinds, the fold of six legs
+unrolled (some 500), the position and the ledger note rebuilt (some 250), the bond and the time (some 100): **about 2.4 to
 2.6 kB, an estimate**. Arguments: `KpfTChange`'s twelve and the legs, the next moving part (171 bytes) and the
 amount asked: fifteen. **Its stack is not known**: no document records `KpfTChange`'s; `KpfTChange2`, twelve
 arguments and a loop of four, asked 106 of 244 (`DESIGN-BILATERAL-STEP2.md` 11); the twin is to be compiled and
-measured before anything else of this paper. A statement shows its legs (111 bytes each) and the account it
+measured before anything else of this paper. A statement shows its legs (111 bytes each) and the position it
 writes: some 0.3 to 0.9 kB more, and the twin's script 0.6 kB more (estimates).
 
-Not chosen: one registry a shard (the engine would keep a lie under its own shard's id, as the account of two has
+Not chosen: one registry a reserve (the engine would keep a lie under its own reserve's id, as the bilateral position has
 a registry of its own, `DESIGN-BILATERAL-STEP2.md` 1) closes H1 without a twin but not H3 or H4, and parts the
-board by shard.
+book by reserve.
 
-CHOSEN HERE: every object a statement writes is held, when stated, to the object's own shard and user: in
-`KpfTChange` no note for kinds 1 to 5 and a call's objects held; in a twin `KpfTChangeC` for a covered account's
-kinds, the account folded from its legs shown and the note rebuilt with T in clear.
+CHOSEN HERE: every object a statement writes is held, when stated, to the object's own reserve and user: in
+`KpfTChange` no ledger note for kinds 1 to 5 and a call's objects held; in a twin `KpfTChangeC` for a reserve-backed position's
+kinds, the position folded from its legs shown and the ledger note rebuilt with T in clear.
 
 ### 2.3 (a) The bond against what is taken
 
@@ -124,14 +126,14 @@ A bond of a share `s` of T makes a lie lose for `p > 1 / (1 + s)`, whatever T (`
 
 CHOSEN HERE: **a statement's bond is no less than a tenth of T** (the rule's bond and `NOTE_BACK` beside it); a
 lie then loses where more than ten in eleven are disputed in time (`under_the_paper_no_lie_pays_...`, asserted for
-pots of 0.5 to 500 KAS and T up to 100,000). On an account of 5 KAS a leaving that takes 1, 10 or 100 KAS posts
-5.5, 6.0 or 15.0 KAS (today 5.5), all of it back at the settlement, some 90 s after it lands (15.18). It is the
+pots of 0.5 to 500 KAS and T up to 100,000). On a position of 5 KAS a close that takes 1, 10 or 100 KAS posts
+5.5, 6.0 or 15.0 KAS (today 5.5), all of it back at the application, some 90 s after it lands (15.18). It is the
 twin's alone and is **meaningless without (b)** (H3 goes round it). A dispute posts the same bond (`KpfTPoint`
 140-143), so a watcher holds T/10 free for each lie it disputes; whoever disputes a lie that lapses is paid T/20.
 
 ### 2.4 (e) The dispute period
 
-A dispute must land by `t0 + lateness + period` (`KpfTPoint` 132-138). The model's watcher: a round of 17 to 35
+A dispute must land by `t0 + max delay + period` (`KpfTPoint` 132-138). The model's watcher: a round of 17 to 35
 s at a time the statement does not know, a statement seen 6 s into it, its dispute landing 4 to 10 s after it is
 sent (15.18; live run 26) (`a_watcher_against_the_dispute_period`):
 
@@ -140,36 +142,36 @@ sent (15.18; live run 26) (`a_watcher_against_the_dispute_period`):
 | one watcher that runs, disputes in time | 0.28 | 0.68 | 0.94 | 1.00 | 1.00 |
 
 (Live run 27: 1 of 3 at 20 s, 3 of 3 at 60.) At 60 s, `p` is what watchers are up: one up 90 % of the time 0.90;
-two such, apart, 0.99. The tick (ticks of 20 DAA, 15.23) asks nothing of the period.
+two such, apart, 0.99. The feed reading (one every 20 DAA, 15.23) asks nothing of the period.
 
 | Option | What it costs an honest user | What it does |
 |---|---|---|
-| **a least period of 600 DAA**, held in `KpfTShardOpen` (an id hashes the periods, 140; every account under the shard has them, `KpfTEnterS` 204) | at most 40 s more a statement where an opener chose 20 | makes `p` a matter of whether a watcher runs, not of its round |
-| a period that grows with T (the twin alone: the change hash binds the period it states, and every later script reads it there) | a large statement exit waits (the board does not) | a single large lie waits for a look; the twin sees no number of the shard, so the threshold would be of the account's coins |
+| **a least period of 600 DAA**, held in `KpfTShardOpen` (an id hashes the periods, 140; every position under the reserve has them, `KpfTEnterS` 204) | at most 40 s more a statement where an opener chose 20 | makes `p` a matter of whether a watcher runs, not of its round |
+| a period that grows with T (the twin alone: the change hash binds the period it states, and every later script reads it there) | a large statement exit waits (the book does not) | a single large lie waits for a look; the twin sees no number of the reserve, so the threshold would be of the position's coins |
 
 CHOSEN HERE: a least dispute period of 600 DAA in `KpfTShardOpen` (some 40 bytes), and in the tool first. A
-period that grows with T is not chosen: (d) bounds what a large lie takes in an hour, and the board is the way
+period that grows with T is not chosen: (d) bounds what a large lie takes in an hour, and the book is the way
 out that waits for nothing.
 
-### 2.5 (d) An allowance on what a shard pays
+### 2.5 (d) A payout limit on what a reserve pays
 
-Every coin a lie takes leaves through a script that pays out of a shard and spends it already (15.29): the ten that
-apply a note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`, `KpfTLeftAll`, `C`, `D`, `DC`, `KpfTMarkNote`,
-`C`), `KpfTRest`, `KpfTCallPay`, and `KpfTDayLeg` (an ended option's gain paid into its account). 15.29's bucket,
-built for a lying quorum, is built here a shard: two numbers, the level and the time it was counted at. A payment is
+Every coin a lie takes leaves through a script that pays out of a reserve and spends it already (15.29): the ten that
+apply a ledger note of legs or of a mark (`KpfTLeft`, `C`, `D`, `DC`, `KpfTLeftAll`, `C`, `D`, `DC`, `KpfTMarkNote`,
+`C`), `KpfTRest`, `KpfTCallPay`, and `KpfTDayLeg` (an ended option's gain paid into its position). 15.29's bucket,
+built for a lying quorum, is built here a reserve: two numbers, the level and the time it was counted at. A payment is
 no more than the level filled again by the time since (shown by an input that landed at or after it, 15.10); what
-it does not pay is a note of the rest, as what a shard does not hold is today (`KpfTLeft` 225-235). What a note pays
-in fills it again, up to the burst: a maker that pays in to take out gains nothing.
+it does not pay is an IOU, as what a reserve does not hold is today (`KpfTLeft` 225-235). What a ledger note pays
+in fills it again, up to the burst: a maker that pays in to withdraw gains nothing.
 
-The shard's moving part has no place free (`forms.md` 18-30, `reserve.rs` 244-268: owner, owed, time, periods,
-rate, basis, called, id). The two numbers go in the books beside the claims' three (`reserve.rs` 270-285): the 27
+The reserve's moving part has no place free (`forms.md` 18-30, `reserve.rs` 244-268: owner, owed, time, periods,
+rate, basis, called, id). The two numbers go in the ledger beside the claims' three (`reserve.rs` 270-285): the 27
 bytes that 21 scripts show in `gbook` (9..36) become 45. Those 21 change a constant (the payers among them more);
 `KpfTEnterS` a constant and no name (its stack has no place to spare: 5716, 7033-7036), to be compiled to confirm;
-`KpfTMarkNote` and `C` open the books' parts where they take their hash. Some 80 bytes a payer (estimate). Not a
-separate object: an object under the registry's id is what a lie wrote before (b); in the books it is the shard's.
+`KpfTMarkNote` and `C` open the ledger's parts where they take their hash. Some 80 bytes a payer (estimate). Not a
+separate object: an object under the registry's id is what a lie wrote before (b); in the ledger it is the reserve's.
 
 On the feed's 56.7 hours (`run/feedlog`, 680 epochs of 300 s, a range of 8.2 %; the worst way: every gain taken
-out in its epoch; the shard at its requirement; `the_allowance_against_honest_payouts_on_the_feed`):
+out in its epoch; the reserve at its requirement; `the_allowance_against_honest_payouts_on_the_feed`):
 
 | Burst, a hour | A lie nobody disputes takes at most, 1 / 8 / 24 h | Honest payouts wait (epochs; longest): all one way, users long / short | Set off by half, long / short |
 |---|---|---|---|
@@ -179,27 +181,27 @@ out in its epoch; the shard at its requirement; `the_allowance_against_honest_pa
 | 15 %, 3 % | 18 / 39 / 87 % | 1 %, 0.4 h / 35 %, 5.3 h | 0 % / 12 %, 2.8 h |
 | 25 %, 5 % | 30 / 65 / 100 % | 0 % / 9 %, 2.8 h | 0 % / 1 %, 0.2 h |
 
-The path fell 5.3 % in its worst day: a shard all one way with its users short paid 70 % of its reserve. No
-allowance tells an honest payment from a false one: what an owner away for a day lets out is what its honest users
+The path fell 5.3 % in its worst day: a reserve all one way with its users short paid 70 % of its reserve. No
+payout limit tells an honest payment from a false one: what an owner away for a day lets out is what its honest users
 could take in a day, and on such a day that is most of a reserve. The dial is the owner's risk against its winners'
-wait; a winner that will not wait sells its account on the board, where the shard pays nothing.
+wait; a winner that will not wait sells its position on the book, where the reserve pays nothing.
 
-CHOSEN HERE: an allowance a shard of **10 % of what it holds at once and 2 % an hour**, filled again by what notes
-pay in, library constants, in the books beside the claims, checked in the thirteen payers.
+CHOSEN HERE: a payout limit a reserve of **10 % of what it holds at once and 2 % an hour**, filled again by what ledger notes
+pay in, library constants, in the ledger beside the claims, checked in the thirteen payers.
 
 ### 2.6 The set, and the bound reached
 
 (c), (b), (a), (e) and (d), all chosen. Each buys a different thing: (d) the bound where nobody watches; (b) that a
-shard's own watcher is enough, and that T is the lie's size; (a) that a watcher that disputes ten in eleven makes
-lies lose, and is paid for it; (e) that a watcher that runs disputes in time; (c) that no stranger draws a shard or
+reserve's own watcher is enough, and that T is the lie's size; (a) that a watcher that disputes ten in eleven makes
+lies lose, and is paid for it; (e) that a watcher that runs disputes in time; (c) that no stranger withdraws a reserve or
 states for a user.
 
 A liar nobody disputes, asking everything every epoch (`a_liar_nobody_disputes_...`; asserted under the burst and
-the hours' refills, of what the shard held, for every hour of a day): **11.6 % in the first hour, 23.2 % in eight, 44.2 % in a day; today
-100 % in one dispute period.** A day of ten accounts of 5 KAS each lying once in two lives (260 s), the mean of 200
+the hours' refills, of what the reserve held, for every hour of a day): **11.6 % in the first hour, 23.2 % in eight, 44.2 % in a day; today
+100 % in one dispute period.** A day of ten positions of 5 KAS each lying once in two lives (260 s), the mean of 200
 days (`a_day_of_an_attacker`; under the paper no lie is stated at `p` of 0.95 and above, asserted):
 
-| p | Reserve 60: today, the attacker's net / the shard's loss | Under the paper | Reserve 600: today | Under the paper |
+| p | Reserve 60: today, the attacker's net / the reserve's loss | Under the paper | Reserve 600: today | Under the paper |
 |---|---|---|---|---|
 | 0 | 60.0 / 60.0 | 26.5 / 26.5 | 600 / 600 | 265 / 265 |
 | 0.5 | 59.5 / 60.0 | 6.6 / 26.4 | 600 / 600 | 116 / 265 |
@@ -207,145 +209,145 @@ days (`a_day_of_an_attacker`; under the paper no lie is stated at `p` of 0.95 an
 | 0.95 | 50.9 / 60.0 | 0 / 0 | 591 / 600 | 0 / 0 |
 | 0.99 | 7.3 / 60.0 | 0 / 0 | 551 / 600 | 0 / 0 |
 
-What remains: the user's own lies within (d); a stranger's step taking its stated fee from an account's coins; a
-false call stepping every user of a shard at its prices (what moves into the shard is bounded by nothing, what
-leaves it by (d)); an owner's false draw against its users (by its own key); a token's ticket (kinds 14, 15), paid
-by a vault and not by the shard; and every lie of a lying committee (below).
+What remains: the user's own lies within (d); a stranger's liquidation taking its stated fee from a position's coins; a
+false call liquidating every user of a reserve at its prices (what moves into the reserve is bounded by nothing, what
+leaves it by (d)); an owner's false withdrawal against its users (by its own key); a token's vault note (kinds 14, 15), paid
+by a vault and not by the reserve; and every lie of a lying committee (below).
 
 ## 3. X12: a leaving's price
 
-A leaving is checked on both sides (`KpfTStepPrice` 277-293: within the tolerance of the committee's price either
-way): a loser states its loss the tolerance less the safety in its favour, and a user that chooses when it leaves
+A close is checked on both sides (`KpfTStepPrice` 277-293: within the tolerance of the committee's price either
+way): a loser states its loss the tolerance less the safety in its favour, and a user that chooses when it closes
 gains 23.8 basis points a leg at the runs' terms, 8.0 at a hundred times (`RESEARCH-PASSIVE-SHARD.md`, W1).
 
 | Option | What an honest user pays | What is left of the edge |
 |---|---|---|
-| **a losing leg's price checked on one side**: of a leaving (kind 8), a leg that leaves at a loss at its price is right only at or below the committee's price for a long, at or above it for a short | its price the safety worse than its reading: **7.4 basis points (the 99th of a hundred, 15.23) to 15.5 (the most of two processes)**, on losing leavings alone: 0.074 to 0.155 KAS a leaving of a leg of 100 KAS; 3.7 to 7.8 a leg where half the leavings lose | the better of the ticks within a lateness: some 1.35 basis points a leaving at 10 s (`RESEARCH-PASSIVE-SHARD.md` 106) |
-| a holding fee (15.19) | by the day, from every leg | the edge is a leaving's, not a day's: a fee by the day prices a leg held an hour at a twenty-fourth of it |
+| **a losing leg's price checked on one side**: of a close (kind 8), a leg that closes at a loss at its price is right only at or below the committee's price for a long, at or above it for a short | its price the safety worse than its reading: **7.4 basis points (the 99th of a hundred, 15.23) to 15.5 (the most of two processes)**, on losing closes alone: 0.074 to 0.155 KAS a close of a leg of 100 KAS; 3.7 to 7.8 a leg where half the closes lose | the better of the feed readings within a max delay: some 1.35 basis points a close at 10 s (`RESEARCH-PASSIVE-SHARD.md` 106) |
+| a holding fee (15.19) | by the day, from every leg | the edge is a close's, not a day's: a fee by the day prices a leg held an hour at a twenty-fourth of it |
 | a spread at entry above 24 | 24 basis points on every entry, winners' and losers' | none |
 
 CHOSEN HERE: a losing leg's price checked on one side, in `KpfTStepPrice` for kind 8 (it is shown the leg, its
 way and entry, and `said` with the leg named; some 60 bytes, estimate), the model's `price_right_at` the same, and
 the tool's watch disputing a loser's price above the committee's. A winner keeps paying the band (14.9). Until it is
-built an owner prices it (`--fee-bps`, the spread of `exec-accounts --do take`), as X12's row says.
+built an owner prices it (`--fee-bps`, the spread of `executor run --jobs take`), as X12's row says.
 
-## 4. X11: the account's time written when stated
+## 4. X11: the position's time written when stated
 
-`KpfTCEnd` checks the user's time and writes it only where a statement is applied (291-303); one answered wrong or
-lapsed writes none, so the user states again at once and holds its own step off for half a bond a round. Today
-an account of 5 KAS held off all day costs 240 KAS, of 30 KAS 1,440 (`a_user_that_holds_off_its_own_step`).
+`KpfTCEnd` checks the user's side cooldown and writes it only where a statement is applied (291-303); one answered wrong or
+lapsed writes none, so the user states again at once and holds its own liquidation off for half a bond a round. Today
+a position of 5 KAS held off all day costs 240 KAS, of 30 KAS 1,440 (`a_user_that_holds_off_its_own_liquidation`).
 
-CHOSEN HERE: **the twin binds the statement to the account with the user's time already written** (`t0` and twice
+CHOSEN HERE: **the twin binds the statement to the position with the user's side cooldown already written** (`t0` and twice
 the longest a statement lives), for the user's kinds 7, 8, 12, 13 and 14, as `KpfTChange2` does (224-228); it
 checks `t0` against the time there. `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit` and `KpfTCTok` (for kind 14) stop
-checking the time and carry the bound account's as it is: a check at the end would read a lateness above its mark
+checking the time and carry the bound position's as it is: a check at the end would read a max delay above its mark
 once a point was answered right, and answer a right statement wrong (`DESIGN-BILATERAL-STEP2.md` 11, departure 1).
-Kept: a step (9) and a sale (15) are anyone's and held to no time written by the user; a call's step goes over
-statements (14.6). Then a user holds its account at most half the time (one statement in two lives: 130 s of 260 at
-these periods), and a step lands in the other half.
+Kept: a liquidation (9) and a sale (15) are anyone's and held to no cooldown written by the user; a call close goes over
+statements (14.6). Then a user holds its position at most half the time (one statement in two lives: 130 s of 260 at
+these periods), and a liquidation lands in the other half.
 
 What a user loses: after a statement that ended without being applied (wrong, lapsed, late), 260 s before its next
-statement at a period of 60 s and a lateness of 10 (100 at 20 s), where today it states again at once. A griefed
+statement at a period of 60 s and a max delay of 10 (100 at 20 s), where today it states again at once. A griefed
 honest statement costs that wait.
 
 ## 5. The watch as a paid service
 
 | Who | Is paid today | Under the paper |
 |---|---|---|
-| disputes a price that nobody answers (it lapses) | its bond back and half the claimer's, the note's part aside (`KpfTPoint` 178-200): 0.1 KAS at the least bond, 0.25 on the reader's account | half the claimer's: T/20 where T is above ten times the rule's bond |
-| answers an end that is wrong | half the claimer's bond to whoever answers (`KpfTCEnd` 123-133): anyone, a race | the same |
+| disputes a price that nobody answers (it lapses) | its bond back and half the stater's, the ledger note's part aside (`KpfTPoint` 178-200): 0.1 KAS at the least bond, 0.25 on the reader's position | half the stater's: T/20 where T is above ten times the rule's bond |
+| answers an end that is wrong | half the stater's bond to whoever answers (`KpfTCEnd` 123-133): anyone, a race | the same |
 | keeps watch where nobody lies | nothing | nothing |
 
-A catch pays for itself (a point disputed weighs 4,607 of storage mass, 3,658 bytes in the two-form's
+A catch pays for itself (a point disputed weighs 4,607 of storage mass, 3,658 bytes in the bilateral form's
 measures, `DESIGN-BILATERAL-STEP2.md` 11: some thousandths of a KAS); keeping watch does not: where lies lose, none
 is stated, and a watcher that is paid by catches is paid nothing. A standing reward in a script is not chosen: no
 script can tell a watcher that was there from one that was not (a watcher shows itself by a dispute, and there is
-none). CHOSEN HERE: no script; a shard's owner runs or hires two watchers on two machines (two up 90 % of the
+none). CHOSEN HERE: no script; a reserve's holder runs or hires two watchers on two machines (two up 90 % of the
 time: `p` 0.99); the scaled bond pays each catch; (d) bounds what a day with none costs.
 
 What a user asleep for a day loses, at worst:
 
 | | Today | Under the paper |
 |---|---|---|
-| a covered account | all its coins and its legs' gains, by any key's take or leaving (a bond of its pot's rate, 0.2 KAS at the least); its gains unpaid where any account of the registry drains its shard | its coins at the most, by a stranger's false step (its fee and a loss at a false price); its gains wait where its shard's allowance is spent (a day of lies: 44 % of the shard) |
-| an account of two | its margin, by the other side's false step or take (`KpfTChange2`: only the two keys state; a take's outputs held) | not changed |
+| a reserve-backed position | all its coins and its legs' gains, by any key's withdrawal or close (a bond of its pot's rate, 0.2 KAS at the least); its gains unpaid where any position of the registry drains its reserve | its coins at the most, by a stranger's false liquidation (its fee and a loss at a false price); its gains wait where its reserve's payout limit is spent (a day of lies: 44 % of the reserve) |
+| a bilateral position | its margin, by the other side's false liquidation or withdrawal (`KpfTChange2`: only the two keys state; a withdrawal's outputs held) | not changed |
 
 ## 6. What changes, and what an honest user pays
 
 | Script (of the 75, and one new) | Change | Size (estimates) |
 |---|---|---|
-| `KpfTChange` | (c) kind 5 by the owner; (b) no note for kinds 1 to 5, a call's objects held; the covered kinds go to the twin | 1,907 bytes today; less some 300, more some 170 |
-| **`KpfTChangeC`** (new) | the covered kinds: (c), (b) with the fold, (a), X11 | about 2.4 to 2.6 kB; stack to be measured |
+| `KpfTChange` | (c) kind 5 by the owner; (b) no ledger note for kinds 1 to 5, a call's objects held; the reserve-backed kinds go to the twin | 1,907 bytes today; less some 300, more some 170 |
+| **`KpfTChangeC`** (new) | the reserve-backed kinds: (c), (b) with the fold, (a), X11 | about 2.4 to 2.6 kB; stack to be measured |
 | `KpfTCEnd`, `KpfTCMark`, `KpfTCSplit`, `KpfTCTok` | X11: the time is not checked at the end | smaller |
-| `KpfTStepPrice` | X12: a losing leg of a leaving on one side | some 60 more |
-| `KpfTShardOpen` | (e) a period of 600 DAA at the least; (d) the allowance written full | some 100 more |
-| the 13 payers (2.5) | (d) the allowance | some 80 more each |
-| 10 more that open the books (`KpfTEnterS`, `KpfTEnterSD`, `KpfTShardRow`, `D`, `KpfTShardPrice`, `KpfTRowIn`, `KpfTRowOut`, `KpfTLeftVoid`, `D`, `KpfTDayIn`) | (d) the claims' bytes 27 to 45: a constant | none |
+| `KpfTStepPrice` | X12: a losing leg of a close on one side | some 60 more |
+| `KpfTShardOpen` | (e) a period of 600 DAA at the least; (d) the payout limit written full | some 100 more |
+| the 13 payers (2.5) | (d) the payout limit | some 80 more each |
+| 10 more that open the ledger (`KpfTEnterS`, `KpfTEnterSD`, `KpfTShardRow`, `D`, `KpfTShardPrice`, `KpfTRowIn`, `KpfTRowOut`, `KpfTLeftVoid`, `D`, `KpfTDayIn`) | (d) the claims' bytes 27 to 45: a constant | none |
 
 Not changed: `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTPoint`, `KpfTCRow` (they read the bond and the period from
-the change hash), `KpfTEnterS`'s logic, the notes' forms, the account of two. A library of 76. Beside them the
-model (`covered.rs`: `c_bond_for`, the account and note a statement writes; `price_right_at`), the builders and the
+the change hash), `KpfTEnterS`'s logic, the ledger notes' forms, the bilateral position. A library of 76. Beside them the
+model (`backed.rs`: `c_bond_for`, the position and ledger note a statement writes; `price_right_at`), the builders and the
 commands.
 
 | Rule | An honest user pays, in KAS | In seconds |
 |---|---|---|
 | (c) | nothing | none |
 | (b) | a statement 1 to 1.5 kB larger, its fee by its size (a leaving cost 0.011 KAS in all in live run 29, 15.21) | none |
-| (a) | posts the larger of the rule's bond and T/10, back at the settlement: 0.5, 1.0, 10 KAS for a gain of 1, 10, 100 on an account of 5 (and 5 KAS of `NOTE_BACK`, as today) | the period and a round, some 90 s, as today |
+| (a) | posts the larger of the rule's bond and T/10, back at the application: 0.5, 1.0, 10 KAS for a gain of 1, 10, 100 on a position of 5 (and 5 KAS of `NOTE_BACK`, as today) | the period and a round, some 90 s, as today |
 | (e) | nothing | up to 40 s a statement, where an opener chose 20 s |
-| (d) | nothing while the allowance holds | waits on days like the path's worst: the table of 2.5 |
-| X12 | 7.4 to 15.5 basis points of a losing leg's worth, a leaving | none |
+| (d) | nothing while the payout limit holds | waits on days like the path's worst: the table of 2.5 |
+| X12 | 7.4 to 15.5 basis points of a losing leg's worth, a close | none |
 | X11 | nothing | 260 s after a statement that was not applied |
 
 ## 7. Order and migration
 
 **The tool alone, first** (any library; on the testnet's objects as they are):
-1. `shard-open` refuses a dispute period below 600 DAA; `acct-open` and `acct-enter` refuse such a shard and say
+1. `reserve open` refuses a dispute period below 600 DAA; `position open` and `leg open` refuse such a reserve and say
    why; the loop's round and 10 s to land are held inside the period (15.18).
-2. The loop disputes, on **every** covered account and shard of the registry and not its own shard's alone (H1):
-   any statement whose objects it cannot rebuild, a take, leaving, mark, split or tokens' leaving of a key that is
-   not the user's (answered wrong, `KpfTCEnd` 312, 339), and a draw of a key that is not the owner's
+2. The loop disputes, on **every** reserve-backed position and reserve of the registry and not its own reserve's alone (H1):
+   any statement whose objects it cannot rebuild, a withdrawal, close, mark, split or tokens' leaving of a key that is
+   not the user's (answered wrong, `KpfTCEnd` 312, 339), and a withdrawal of a key that is not the owner's
    (`KpfTShardEnd` 188). Each wins half a bond.
-3. Every command that shows a shard says what it can lose in one period where nobody watches: today all it holds.
+3. Every command that shows a reserve says what it can lose in one period where nobody watches: today all it holds.
 4. X12 stays priced by the owner meanwhile; X11 and (d) wait for scripts.
 
 **Then one new library of 76**, built in this order, each at the engine: the twin first, compiled and its stack
-measured, with (c), (b), (a) and X11 (it closes the stranger, the registry-wide note, laundering and the hold); then
-X12's line and (e)'s; then (d), the largest (thirteen payers and the books of ten more). One review at the engine of
+measured, with (c), (b), (a) and X11 (it closes the stranger, the registry-wide ledger note, laundering and the hold); then
+X12's line and (e)'s; then (d), the largest (thirteen payers and the ledger of ten more). One review at the engine of
 the whole, then a live run. **One library, so the testnet's objects end once**: no object of the 75 is carried
-over; owners close their shards, users leave by a hand-over or a statement, and open again under the new library.
+over; owners close their reserves, users leave by a hand-over or a statement, and open again under the new library.
 
 CHOSEN HERE: the tool's four first; then the one library in the order above.
 
 ## Open for the reviewer
 
-1. H1: does any script bind a note to the account that wrote it, or a shard to accept notes of its own accounts
+1. H1: does any script bind a ledger note to the position that wrote it, or a reserve to accept ledger notes of its own positions
    alone? This paper found none (`KpfTLeft` 117, `KpfTChangeSettle` 163-177).
-2. Do the rules of kinds 1 to 5 write no note (so that refusing flag 2 there breaks nothing)?
-3. Is T (a note's ask above nothing, a debt lowered, a take's amount) all a covered statement takes from its shard
+2. Do the rules of kinds 1 to 5 write no ledger note (so that refusing flag 2 there breaks nothing)?
+3. Is T (a ledger note's ask above nothing, a debt lowered, a withdrawal's amount) all a reserve-backed statement takes from its reserve
    once (b) holds, with the coins no more than before and the debt not below nothing?
 4. Does the twin fit the stack with six legs folded and fifteen arguments?
-5. Is a call held enough by its two objects, given that its prices step every account?
-6. The allowance as shares of what a shard holds, filled by what notes pay in: can anything fill it without paying
-   in? Is a draw to be under it too (15.29 counted a draw; here a draw is the owner's alone)?
+5. Is a call held enough by its two objects, given that its prices liquidate every position?
+6. The payout limit as shares of what a reserve holds, filled by what ledger notes pay in: can anything fill it without paying
+   in? Is a withdrawal to be under it too (15.29 counted a withdrawal; here a withdrawal is the owner's alone)?
 7. Does a longer `gbook` cost `KpfTEnterS` no place of its stack?
 8. The one-sided check against a day of news: the safety of 7.4 to 15.5 was measured over three hours (one machine)
    and twenty minutes (two processes) of an ordinary day (15.23).
-9. Should a step's T (a step that asks the shard) carry the tenth, or does it make a step costly where it is due?
+9. Should a liquidation's T (a liquidation that asks the reserve) carry the tenth, or does it make a liquidation costly where it is due?
 10. A period that grows with T: is (d) alone enough against one large lie?
 
 ## What this does not answer
 
 **A lying committee.** A statement at a false price that a quorum signed is answered right: (a), (b) and (c) do
-nothing to it. (d) does: it is 15.29's bucket built a shard, without its cap object, its seasons, its rent or its
-pot, so a lie that lasts the thirteen hours 15.29 corrected to takes at most some 30 % of each shard's holding
-(the model's liar: 23.2 % in eight hours, 44.2 % in a day), and the sum over shards is held against no quorum's
+nothing to it. (d) does: it is 15.29's bucket built a reserve, without its cap object, its seasons, its rent or its
+pot, so a lie that lasts the thirteen hours 15.29 corrected to takes at most some 30 % of each reserve's holding
+(the model's liar: 23.2 % in eight hours, 44.2 % in a day), and the sum over reserves is held against no quorum's
 stake. Those who did not lie are not made whole.
 
 **A silent committee.** (a) raises what silence costs an honest user: a price point nobody answers lapses at the
-claimer's cost (`KpfTPoint` 178-200), so a griefer is paid T/20 of an honest winner's statement for each round the
-committee is silent (0.1 to 0.25 KAS today), and X11 makes the winner wait two lives between rounds. The board asks
-no committee. Losers left unstepped under a silent committee (`RESEARCH-PASSIVE-SHARD.md` 11) are not touched.
+stater's cost (`KpfTPoint` 178-200), so a griefer is paid T/20 of an honest winner's statement for each round the
+committee is silent (0.1 to 0.25 KAS today), and X11 makes the winner wait two lives between rounds. The book asks
+no committee. Losers left unliquidated under a silent committee (`RESEARCH-PASSIVE-SHARD.md` 11) are not touched.
 
 **Not measured**: the twin's size and stack; a statement's bytes; a day of news (the log's 56.7 hours have none,
 and moved 2.2 % at the most in an hour); the honest flow is the worst one (every gain out in its epoch), what users do is not known; the

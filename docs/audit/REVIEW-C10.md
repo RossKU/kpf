@@ -1,5 +1,7 @@
 # KPF review C10 (the fixes of review C9 on the cross-margin account, and the close that is planned)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `contracts/KpfCrossC.sil` `propose` kind 2 as changed for review C9 (a side is liquidated only while the

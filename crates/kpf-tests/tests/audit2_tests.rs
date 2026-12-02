@@ -304,7 +304,7 @@ fn holds_expired_bid_cannot_close_the_long_at_the_whole_range() {
     refused(&ev_draft(&[close(&l, N, LONG, lk())], &e, &lk(), 1), 0);
 }
 
-/// The end of the rest window in the fixtures (the order and its custody are DAA `daa`, interval 0, activeFrom 0),
+/// The end of the rest window in the fixtures (the order and its custody are DAA `node daa`, interval 0, activeFrom 0),
 /// plus the market's evidence life L (DESIGN 4.5d): the order must stay fillable through it.
 fn live_end(e: &Evidence) -> i64 {
     e.daa as i64 + rest_daa() as i64 + market().min_evidence_life

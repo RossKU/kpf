@@ -84,7 +84,7 @@ fn listed() -> Pair {
     p
 }
 
-/// A live pair UTXO of DAA score `daa`.
+/// A live pair UTXO of DAA score `node daa`.
 fn at(p: &Pair, tag: u8, daa: u64) -> Live {
     live(p, tag).at(daa)
 }
@@ -117,7 +117,7 @@ fn life() -> u64 {
 }
 
 /// The forfeited part a finalized liquidation of the loser `side` of `l` leaves (both sides the winner's), as a
-/// live UTXO of DAA `daa`.
+/// live UTXO of DAA `node daa`.
 fn forfeited(l: &Live, side: i64, quote: i64, daa: u64) -> Live {
     let g = liq(l, l.p.size, side);
     let w = pend(&g, quote);
@@ -144,7 +144,7 @@ fn own_bid(price: i64, fill: i64, who: &Keypair) -> Evidence {
     e
 }
 
-/// The evidence order and its custody placed at DAA `daa` (GTC unless changed).
+/// The evidence order and its custody placed at DAA `node daa` (GTC unless changed).
 fn placed(mut e: Evidence, daa: u64) -> Evidence {
     (e.daa, e.tok_daa) = (daa, daa);
     e
@@ -223,7 +223,7 @@ fn kept_and_moved(d: &Draft, src: &Pair) -> (Vec<(usize, Pair)>, Vec<(usize, Pai
 /// What 4.5c leaves possible (residual, documented): a GTC order that is still inside its 90 days when the pair's clock
 /// starts did rest R on the pair's clock as a live quote, so it counts even if it is used much later (barrier
 /// semantics; DESIGN 4.5c "Residual risk"). The tool refuses it as dead once its 90 days are over (the library test
-/// `the_rest_window_is_reported_against_the_daa_asked_about` and `kpf evidence`); the covenant cannot. A pair whose
+/// `the_rest_window_is_reported_against_the_daa_asked_about` and `kpf legacy evidence`); the covenant cannot. A pair whose
 /// clock starts after the 90 days is refused.
 #[test]
 fn holds_stale_ask_cannot_liquidate_a_pair_opened_after_it_died() {
@@ -739,7 +739,7 @@ fn holds_r3_f3_check_binds_the_sale_of_a_forfeited_side() {
 /// R3-F4 after the fix. The fixture long order (limit 10.5, rate 1) filled at its limit is healthy at its own entry
 /// price (bl 9.5, trigger 10.0 < 10.5), so KpfOpen accepts it. The review's immediate liquidation used an ask that
 /// rested before the pair existed: refused by the clock. What 4.5c leaves possible (documented; the order epoch table of
-/// `kpf create-order` warns): if the market really is below the trigger for R after the open, a live ask liquidates the
+/// `kpf legacy create-order` warns): if the market really is below the trigger for R after the open, a live ask liquidates the
 /// long and it forfeits its margin (limit slippage under forfeiture). An order whose own rate is below the maintenance
 /// of its limit (0.5 KAS at 10.5) is refused at its limit and accepted at a lower price.
 #[test]

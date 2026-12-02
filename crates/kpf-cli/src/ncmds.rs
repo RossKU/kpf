@@ -1,12 +1,12 @@
-//! The commands of price notes, their citation, and stated changes of a position (docs/ARCHITECTURE-CLEARING.md 3
+//! The commands of price notes, their citation, and statements of a position (docs/ARCHITECTURE-CLEARING.md 3
 //! and 4a). As every other command: offline unless `--node` is given, nothing submitted without `--submit`, every
 //! transaction verified locally first.
 //!
-//! A note is the committee's price for a market and a time, written once under the library's id (`note-write`). A
+//! A note is the committee's price for a market and a time, written once under the library's id (`price write`). A
 //! citation holds, against the commitment of the chain block that accepted that writing, that it was written
-//! (`note-cite`, alone; `take-answer`, beside the answer of a take). A take is stated (`pos-take`), applied after the
-//! position's dispute period (`change-settle`), disputed (`change-dispute`), answered with citations (`take-answer`,
-//! disputed or not), or ended (`change-lapse`, `change-late`).
+//! (`price cite`, alone; `legacy take-answer`, beside the answer of a withdrawal). A take is stated (`legacy pos-take`), applied after the
+//! position's dispute period (`legacy change-settle`), disputed (`legacy change-dispute`), answered with citations (`legacy take-answer`,
+//! disputed or not), or ended (`legacy change-lapse`, `legacy change-late`).
 
 use kaspa_consensus_core::tx::Transaction;
 use kaspa_consensus_core::Hash;
@@ -106,7 +106,7 @@ fn g_of(v: &Value, k: &str) -> R<Hash> {
     v.get(k).and_then(Value::as_str).ok_or(format!("no {k}")).and_then(|x| hex32(x).map(Hash::from_bytes).map_err(e))
 }
 
-/// A note's file (`note-write` writes it): the note, its library, the transaction that wrote it and a chain block
+/// A note's file (`price write` writes it): the note, its library, the transaction that wrote it and a chain block
 /// from which that transaction is looked for.
 struct NoteFile {
     note: Note,
@@ -142,20 +142,20 @@ pub(crate) fn copy_at(lib: &[u8; 32], name: &'static str, node: &mut N, net: Net
     Err(format!("the library has no second copy of {name} at the node: a position of two legs is answered with two citations"))
 }
 
-/// `note-write`: the committee's price for the market of `--leg` (1 or 2) of `--position` at a time, written once as
+/// `price write`: the committee's price for the market of `--leg` (1 or 2) of `--position` at a time, written once as
 /// a note under the library's id, from the members' signed prices (`--epoch-tableN`, `--signed-priceN` of that leg,
-/// as a proof takes them). What the note holds returns to the funder (`note-reclaim`). Writes the note's file.
-/// `--stated FILE` in place of `--position`: the price of a statement on an account, at the statement's time, for
-/// the market of the account's leg `--leg` or of `--market FILE` (`--epoch-table1`, `--signed-price1`): what
-/// `stated-answer --note` cites where the statement's prices are disputed.
+/// as a proof takes them). What the note holds returns to the funder (`price reclaim`). Writes the note's file.
+/// `--statement FILE` in place of `--position`: the price of a statement on a position, at the statement's time, for
+/// the market of the position's leg `--leg` or of `--market FILE` (`--epoch-table1`, `--signed-price1`): what
+/// `statement answer --price-note` cites where the statement's prices are disputed.
 pub fn note_write_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "change", "stated", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
+    only(a, &["position", "change", "statement", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    // The market is a leg's: of an account a statement is on, of a position, or of the position a stated change is
+    // The market is a leg's: of a position a statement is on, of a position, or of the position a statement is
     // of.
-    let (lib, t) = if a.has("stated") {
-        let (lib, g, t0) = crate::acmds::stated_leg(a, &mut node, net)?;
+    let (lib, t) = if a.has("statement") {
+        let (lib, g, t0) = crate::reserve_cmds::stated_leg(a, &mut node, net)?;
         let mut at = a.clone();
         if !a.has("t0") {
             at.set("t0", &t0.to_string());
@@ -194,7 +194,7 @@ pub fn note_write_cmd(a: &Args) -> R<()> {
     let sg = b.sign(&keys).map_err(e)?;
     println!("note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points); what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
     let submit = a.has("submit");
-    let r = finish_signed(a, "note-write", &sg, net, &mut node, submit);
+    let r = finish_signed(a, "price write", &sg, net, &mut node, submit);
     if !a.has("no-save") {
         let dir = out_dir(a, !(submit && r.is_ok()));
         let tag: String = sg.tx.id().to_string().chars().take(8).collect();
@@ -207,47 +207,47 @@ pub fn note_write_cmd(a: &Args) -> R<()> {
     r
 }
 
-/// `note-cite`: a citation of `--note` and nothing else: the script recomputes the commitment of the chain block
+/// `price cite`: a citation of `--price-note` and nothing else: the script recomputes the commitment of the chain block
 /// that accepted the note's writing and holds it to the engine's. What a node charges for one, and whether it agrees.
 pub fn note_cite_cmd(a: &Args) -> R<()> {
-    only(a, &["note"])?;
+    only(a, &["price-note"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let f = note_file(a.need("note")?)?;
-    let (c, commit) = cited_of(a.need("note")?, node.as_mut().ok_or("--node URL: a citation is read at the node")?)?;
+    let f = note_file(a.need("price-note")?)?;
+    let (c, commit) = cited_of(a.need("price-note")?, node.as_mut().ok_or("--node URL: a citation is read at the node")?)?;
     kpf_protocol::verify::set_chain_view(vec![(c.witness.block, commit)]);
     let s = copy_at(&f.lib, "KpfTCite", &mut node, net, &[])?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::cite(&f.lib, &s, &c, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("cites: the committee's price of the market {} at DAA {} is {} KAS", to_hex(&f.note.market), f.note.t0, fmt_kas(f.note.price as i128));
-    done(a, "note-cite", &b, &keys, net, &mut node, &f.lib, &[Made::Script(0, "KpfTCite")])
+    done(a, "price cite", &b, &keys, net, &mut node, &f.lib, &[Made::Script(0, "KpfTCite")])
 }
 
-/// `note-reclaim`: what `--note` holds returns to its writer's key (a citation is of the note's writing, not of its
+/// `price reclaim`: what `--price-note` holds returns to its writer's key (a citation is of the note's writing, not of its
 /// output).
 pub fn note_reclaim_cmd(a: &Args) -> R<()> {
-    only(a, &["note"])?;
+    only(a, &["price-note"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let f = note_file(a.need("note")?)?;
+    let f = note_file(a.need("price-note")?)?;
     let o = found(&mut node, net, pinned::kit().note(&f.note.hash(), &f.note.owner), &f.lib, "price note", "node")?;
     let live = OLive { s: f.note, value: o.amount, id: Some(o.covenant_id), op: o.op, daa: o.daa.unwrap_or(0) };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::note_reclaim(&live, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("returns {} KAS to {}", fmt_kas(o.amount as i128), p2pk_address(&f.note.owner, net));
-    done(a, "note-reclaim", &b, &keys, net, &mut node, &f.lib, &[])
+    done(a, "price reclaim", &b, &keys, net, &mut node, &f.lib, &[])
 }
 
 /// The take the flags state: `--side`, the prices (as a close states them) and `--amount` (default: the most the
 /// side takes whatever the committee's prices within the tolerance of those stated, with `--keep` KAS more left in).
-fn take_of(a: &Args, x: &kpf_protocol::thin::Position, node: &mut N, net: Network) -> R<(i64, Take)> {
+fn take_of(a: &Args, x: &kpf_protocol::thin::ThinPosition, node: &mut N, net: Network) -> R<(i64, Take)> {
     let side = side_of(a.need("side")?)?;
     let (t0, prices) = stated_price(a, x, node, net)?;
     let amount = if a.has("amount") { price(a, "amount")? } else { (x.take_safe(side, prices) - if a.has("keep") { price(a, "keep")? } else { 0 }).max(0) };
     Ok((t0, Take { side, a: prices, amount }))
 }
 
-/// `pos-take`: the owner of `--side` states that the position's entries move to the prices `--p1` `--p2` of the time
+/// `legacy pos-take`: the owner of `--side` states that the position's entries move to the prices `--p1` `--p2` of the time
 /// `--t0` (its own; or the members' signed prices, as a close takes them), so that what it gained since is margin of
 /// its own, and that it takes `--amount` out (default: all it has above its floor there). It posts the bond; nothing
 /// is computed on the chain.
@@ -260,21 +260,21 @@ pub fn take_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (t0, tk) = take_of(a, &x, &mut node, net)?;
     let (b, c) = tb::take(&l.lib, &live(&l, x, false)?, &s, tk, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let after = x.taken(&tk).ok_or("the take cannot be applied at its prices")?;
+    let after = x.taken(&tk).ok_or("the withdrawal cannot be applied at its prices")?;
     println!("stated: side {} takes {} KAS at the prices {} / {} of DAA {t0}; the position goes on from those prices with a {} KAS, b {} KAS", crate::tcmds::word(tk.side), fmt_kas(tk.amount as i128), fmt_kas(tk.a[0] as i128), fmt_kas(tk.a[1] as i128), fmt_kas(after.x.a_margin as i128), fmt_kas(after.x.b_margin as i128));
     show(&TObj::Change(c), &l.lib, None, net);
-    done(a, "pos-take", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Change(c)), Made::Script(1, "KpfTChange")])
+    done(a, "legacy pos-take", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Change(c)), Made::Script(1, "KpfTChange")])
 }
 
 fn change_of(a: &Args, node: &mut N, net: Network) -> R<(crate::tcmds::Loaded, kpf_protocol::thin::Change)> {
     let l = load(a, "change", node, net)?;
     match l.obj {
         TObj::Change(c) => Ok((l, c)),
-        o => Err(format!("--change is a {}, not a stated change", o.kind())),
+        o => Err(format!("--change is a {}, not a statement", o.kind())),
     }
 }
 
-/// `change-settle`: anyone applies a stated change nobody disputed, once it is a dispute period old.
+/// `legacy change-settle`: anyone applies a statement nobody disputed, once it is a dispute period old.
 pub fn change_settle_cmd(a: &Args) -> R<()> {
     only(a, &["change", "script"])?;
     let net = network(a)?;
@@ -284,15 +284,15 @@ pub fn change_settle_cmd(a: &Args) -> R<()> {
     let after = c.position.taken(&c.take).filter(|p| c.becomes(p));
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::change_settle(&l.lib, &live(&l, c, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("applied as stated: the bond of {} KAS returns to the claimer", fmt_kas(c.bond as i128));
+    println!("applied as stated: the bond of {} KAS returns to the stater", fmt_kas(c.bond as i128));
     let mut made = vec![Made::Script(1, "KpfTChangeSettle")];
     if let Some(p) = after {
-        made.push(Made::Obj(0, TObj::Position(p)));
+        made.push(Made::Obj(0, TObj::ThinPosition(p)));
     }
-    done(a, "change-settle", &b, &keys, net, &mut node, &l.lib, &made)
+    done(a, "legacy change-settle", &b, &keys, net, &mut node, &l.lib, &made)
 }
 
-/// `change-dispute`: the funder asks for the proof of a stated change, with a bond as large as the claimer's.
+/// `legacy change-dispute`: the funder asks for the proof of a statement, with a bond as large as the stater's.
 pub fn change_dispute_cmd(a: &Args) -> R<()> {
     only(a, &["change", "script"])?;
     let net = network(a)?;
@@ -302,10 +302,10 @@ pub fn change_dispute_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, next) = tb::change_dispute(&l.lib, &live(&l, c, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&TObj::Change(next), &l.lib, None, net);
-    done(a, "change-dispute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Change(next)), Made::Script(1, "KpfTChangeDispute")])
+    done(a, "legacy change-dispute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Change(next)), Made::Script(1, "KpfTChangeDispute")])
 }
 
-/// `change-lapse`: a disputed change nobody answered within the dispute period: the position again, both bonds back.
+/// `legacy change-lapse`: a disputed change nobody answered within the dispute period: the position again, both bonds back.
 pub fn change_lapse_cmd(a: &Args) -> R<()> {
     only(a, &["change", "script"])?;
     let net = network(a)?;
@@ -315,10 +315,10 @@ pub fn change_lapse_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, again) = tb::change_lapse(&l.lib, &live(&l, c, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("lapsed: the position again, and both bonds return");
-    done(a, "change-lapse", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(again)), Made::Script(1, "KpfTChangeDispute")])
+    done(a, "legacy change-lapse", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(again)), Made::Script(1, "KpfTChangeDispute")])
 }
 
-/// `change-late`: the funder ends a statement that landed outside the position's lateness of its time, and has
+/// `legacy change-late`: the funder ends a statement that landed outside the position's max delay of its time, and has
 /// half its bond (the other half stays in the script's copy).
 pub fn change_late_cmd(a: &Args) -> R<()> {
     only(a, &["change", "script"])?;
@@ -329,13 +329,13 @@ pub fn change_late_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, again) = tb::change_late(&l.lib, &live(&l, c, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("ended as late: the position again; half the bond, {} KAS, to the funder", fmt_kas((c.bond / 2) as i128));
-    done(a, "change-late", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(again)), Made::Script(1, "KpfTChangeLate")])
+    done(a, "legacy change-late", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(again)), Made::Script(1, "KpfTChangeLate")])
 }
 
-/// `take-answer`: a stated take (`--change`) is answered by the committee's prices for its time, read in the
+/// `legacy take-answer`: a stated withdrawal (`--change`) is answered by the committee's prices for its time, read in the
 /// citations of `--note1` (and `--note2` for a second leg). The
-/// verdict is the rule's: within, the take is applied and the claimer has its amount and its bond (and half of a
-/// disputer's); not within, the position again, and half of the claimer's bond to the funder. A statement nobody
+/// verdict is the rule's: within, the withdrawal is applied and the stater has its amount and its bond (and half of a
+/// disputer's); not within, the position again, and half of the stater's bond to the funder. A statement nobody
 /// disputed is answered the same way: at once.
 pub fn take_answer_cmd(a: &Args) -> R<()> {
     only(a, &["change", "script", "note1", "note2"])?;
@@ -360,13 +360,13 @@ pub fn take_answer_cmd(a: &Args) -> R<()> {
     let (b, within, after) = tb::take_answer(&l.lib, &live(&l, c, true)?, &s, &pairs, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let prices: Vec<String> = cites.iter().map(|x| fmt_kas(x.note.price as i128)).collect();
     if within {
-        println!("answered: WITHIN the rule at the committee's prices {} of DAA {}: the take is applied, and the claimer has its {} KAS and its bond", prices.join(" / "), c.t0, fmt_kas(tk.amount as i128));
+        println!("answered: WITHIN the rule at the committee's prices {} of DAA {}: the withdrawal is applied, and the stater has its {} KAS and its bond", prices.join(" / "), c.t0, fmt_kas(tk.amount as i128));
     } else {
-        println!("answered: NOT WITHIN the rule at the committee's prices {} of DAA {}: the position again; half of the claimer's bond, {} KAS, to the funder", prices.join(" / "), c.t0, fmt_kas((c.bond / 2) as i128));
+        println!("answered: NOT WITHIN the rule at the committee's prices {} of DAA {}: the position again; half of the stater's bond, {} KAS, to the funder", prices.join(" / "), c.t0, fmt_kas((c.bond / 2) as i128));
     }
-    let mut made = vec![Made::Obj(0, TObj::Position(after)), Made::Script(1, "KpfTTake"), Made::Script(2, "KpfTCite")];
+    let mut made = vec![Made::Obj(0, TObj::ThinPosition(after)), Made::Script(1, "KpfTTake"), Made::Script(2, "KpfTCite")];
     if two {
         made.push(Made::Script(3, "KpfTCite"));
     }
-    done(a, "take-answer", &b, &keys, net, &mut node, &l.lib, &made)
+    done(a, "legacy take-answer", &b, &keys, net, &mut node, &l.lib, &made)
 }

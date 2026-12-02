@@ -1,4 +1,4 @@
-//! Review C8 (docs/audit/REVIEW-C8.md): cross margin on the library's model. What `c-account` and `c-cross-run`
+//! Review C8 (docs/audit/REVIEW-C8.md): cross margin on the library's model. What `legacy c-position` and `c-cross-run`
 //! compute (the liquidation line; the free margin) against the model's own rules, and what the lapse pays a side that
 //! was trimmed past its entry.
 //!
@@ -10,7 +10,7 @@ use kpf_protocol::state::{LONG, SHORT};
 
 const KAS1: i64 = 100_000_000;
 
-/// `ccmds::liq_line`, as `c-account`, `c-cross-run` and `c-trim` print it.
+/// `ccmds::liq_line`, as `legacy c-position`, `c-cross-run` and `legacy c-trim` print it.
 fn liq_line(p: &CPair, sd: i64) -> i64 {
     let (b, g, m) = (10_000i128, p.m.p.g_bps as i128, p.m.p.mmr_bps as i128);
     if sd == LONG {
@@ -59,7 +59,7 @@ fn c8_bounded_the_liquidation_line_the_commands_print_is_the_models_within_two_s
     assert!(worst_long <= 2 && worst_short <= 2, "{worst_long} {worst_short}");
 }
 
-/// The free margin `c-account` shows is the model's limit, and the model's limit is the contract's rule: at the
+/// The free margin `legacy c-position` shows is the model's limit, and the model's limit is the contract's rule: at the
 /// nearest bound the side may close at the same price, a sompi nearer it may not, and the range rule is kept.
 #[test]
 fn c8_holds_the_free_margin_is_the_trim_the_model_accepts_and_no_more() {

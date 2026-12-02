@@ -1,5 +1,5 @@
 //! Review T1b, round 2, the command line (`lib-*`, `pos-*`): a library's genesis file that is not a sound library
-//! is refused by `lib-check` and by `pos-open`; what round 2 measured in the engine and through the builders (a claim
+//! is refused by `library check` and by `legacy pos-open`; what round 2 measured in the engine and through the builders (a claim
 //! of a signed price long past loses its bond; a side that liquidates and disputes itself has both bonds back) is what the
 //! tool builds and verifies. Offline: every transaction is a dry run on files. A test named `t1b_finding_...` asserts
 //! an acceptance and documents it (docs/audit/REVIEW-T1b.md).
@@ -45,7 +45,7 @@ impl H {
     }
     fn key(&self, name: &str) -> String {
         let path = self.p(&format!("{name}.key.json"));
-        self.ok(&["keygen", "--out", &path]);
+        self.ok(&["key", "create", "--out", &path]);
         path
     }
     fn funding(&mut self, kas: u64) -> String {
@@ -74,7 +74,7 @@ impl H {
         a.extend(["--funder", funder, "--funding", &fund]);
         self.fail(&a)
     }
-    /// The object file of `dir` whose name ends with `kind`, its DAA set to `daa`.
+    /// The object file of `dir` whose name ends with `kind`, its DAA set to `node daa`.
     fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
         let want = format!("-{}.json", kind.replace(' ', "-"));
         let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
@@ -136,18 +136,18 @@ fn setup(tag: &str) -> Setup {
     let funder = h.key("funder");
     let (me, exec) = (h.key("me"), h.key("exec"));
     let committee_file = h.p("committee.json");
-    h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee_file]);
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
-    let lib_dir = h.build(&funder, &["lib-create", "--copies", "1"]);
+    h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let lib_dir = h.build(&funder, &["library", "create", "--copies", "1"]);
     let genesis = tx_file(&lib_dir);
-    let bd = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let bd = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "2"]);
     let (registry, anchor) = (tx_file(&bd), h.obj(&bd, "anchor", 33_060));
     let place_s = h.obj(&lib_dir, "script-KpfTPlace", 33_050);
     let open_s = h.obj(&lib_dir, "script-KpfTOpen", 33_050);
-    let d = h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
     let position = h.obj(&d, "position", 33_100);
     Setup { h, me, exec, market, lib_dir, genesis, position, registry, anchor, place: place_s, open: open_s }
 }
@@ -157,13 +157,13 @@ impl Setup {
     }
 }
 
-/// Round 1, F4, at the command line: `lib-check` and `pos-open` read the genesis file and refuse one that writes
+/// Round 1, F4, at the command line: `library check` and `legacy pos-open` read the genesis file and refuse one that writes
 /// anything but the family's scripts under the id, in whatever way the file is changed.
 #[test]
 fn t1b_fixed_the_command_line_opens_no_position_in_a_library_it_cannot_check() {
     let mut s = setup("lib");
     let (me, exec, market, genesis) = (s.me.clone(), s.exec.clone(), s.market.clone(), s.genesis.clone());
-    let good = s.h.ok(&["lib-check", "--lib", &genesis]);
+    let good = s.h.ok(&["library", "check", "--lib", &genesis]);
     assert!(good.contains("its genesis writes the family's scripts and nothing else"), "{good}");
     let base = read(&genesis);
     let mut v = base.clone();
@@ -206,22 +206,22 @@ fn t1b_fixed_the_command_line_opens_no_position_in_a_library_it_cannot_check() {
     for (i, (what, v)) in cases.iter().enumerate() {
         let f = s.h.p(&format!("bad-genesis-{i}.json"));
         std::fs::write(&f, serde_json::to_string(v).unwrap()).unwrap();
-        let (ok, out, err) = s.h.run(&["lib-check", "--lib", &f]);
-        assert!(!ok, "lib-check takes {what}:\n{out}");
+        let (ok, out, err) = s.h.run(&["library", "check", "--lib", &f]);
+        assert!(!ok, "library check takes {what}:\n{out}");
         assert!(!out.contains("nothing else"), "{what}: {out}");
-        let err2 = s.h.refused(&me, &["pos-open", "--lib", &f, "--anchor", &s.anchor.clone(), "--script", &s.open.clone(), "--registry", &s.registry.clone(), "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--daa", "33100"]);
+        let err2 = s.h.refused(&me, &["legacy", "pos-open", "--lib", &f, "--anchor", &s.anchor.clone(), "--script", &s.open.clone(), "--registry", &s.registry.clone(), "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--daa", "33100"]);
         println!("T1b F4 cli: {what}: {}", err.lines().next().unwrap_or("").chars().take(150).collect::<String>());
         assert!(!err2.is_empty());
     }
     // An operation's transaction (it writes a script of the library back beside the position) is not a library.
     let s_add = s.script("KpfTAdd");
-    let d = s.h.build(&me, &["pos-add-margin", "--position", &s.position, "--script", &s_add, "--side", "a", "--amount", "5"]);
-    s.h.fail(&["lib-check", "--lib", &tx_file(&d)]);
+    let d = s.h.build(&me, &["legacy", "pos-add-margin", "--position", &s.position, "--script", &s_add, "--side", "a", "--amount", "5"]);
+    s.h.fail(&["library", "check", "--lib", &tx_file(&d)]);
     // A file that is no transaction.
     let junk = s.h.p("junk.json");
     std::fs::write(&junk, "{}").unwrap();
-    s.h.fail(&["lib-check", "--lib", &junk]);
-    println!("T1b F4 cli: {} genesis files that are not a library refused by lib-check and by pos-open", cases.len());
+    s.h.fail(&["library", "check", "--lib", &junk]);
+    println!("T1b F4 cli: {} genesis files that are not a library refused by library check and by legacy pos-open", cases.len());
 }
 
 /// Round 1, F3, at the command line: a liquidation and a claim of a signed price long past are ended by a third key, which
@@ -234,21 +234,21 @@ fn t1b_fixed_the_command_line_shares_the_bond_of_a_claim_not_in_time() {
     let (liquidator, ender) = (s.h.key("liquidator"), s.h.key("ender"));
     let bond = 10 * KAS;
     // A liquidation of the time 100, landing at 33,510.
-    let d = s.h.build(&liquidator, &["pos-liquidate", "--position", &position, "--script", &s.script("KpfTLiq"), "--side", "a", "--t0", "100", "--p1", "10", "--fee", "1", "--add", "5"]);
+    let d = s.h.build(&liquidator, &["legacy", "pos-liquidate", "--position", &position, "--script", &s.script("KpfTLiq"), "--side", "a", "--t0", "100", "--p1", "10", "--fee", "1", "--add", "5"]);
     let lq = s.h.obj(&d, "liquidation", 33_510);
-    assert!(s.h.refused(&ender, &["pos-settle", "--claim", &lq, "--script", &s.script("KpfTLiqSettle")]).contains("late"));
-    assert!(s.h.refused(&ender, &["pos-dispute", "--claim", &lq, "--script", &s.script("KpfTLiqDispute")]).contains("late"));
-    let d = s.h.build(&ender, &["pos-late", "--claim", &lq, "--script", &s.h.obj(&d, "script-KpfTLiq", 33_510)]);
+    assert!(s.h.refused(&ender, &["legacy", "pos-settle", "--claim", &lq, "--script", &s.script("KpfTLiqSettle")]).contains("late"));
+    assert!(s.h.refused(&ender, &["legacy", "pos-dispute", "--claim", &lq, "--script", &s.script("KpfTLiqDispute")]).contains("late"));
+    let d = s.h.build(&ender, &["legacy", "pos-late", "--claim", &lq, "--script", &s.h.obj(&d, "script-KpfTLiq", 33_510)]);
     assert_eq!(paid(&d, &liquidator), 0, "nothing back to the liquidator");
     assert_eq!(paid(&d, &me), 0, "nothing to the side named (round 3: that half stays in the script)");
     assert_eq!(paid(&d, &exec), 0);
     let to_ender = paid(&d, &ender);
     assert!(to_ender > 100_000 * KAS && to_ender < 100_000 * KAS + bond / 2, "the ender: its funding less the fee, and half the bond: {to_ender}");
     // A declared claim of the time 100 by the user.
-    let d = s.h.build(&me, &["pos-close", "--position", &position, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "100", "--p1", "10"]);
+    let d = s.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "100", "--p1", "10"]);
     let claim = s.h.obj(&d, "claim", 33_510);
-    assert!(s.h.refused(&ender, &["pos-settle", "--claim", &claim, "--script", &s.script("KpfTSettle")]).contains("late"));
-    let d = s.h.build(&ender, &["pos-late", "--claim", &claim, "--script", &s.script("KpfTLate")]);
+    assert!(s.h.refused(&ender, &["legacy", "pos-settle", "--claim", &claim, "--script", &s.script("KpfTSettle")]).contains("late"));
+    let d = s.h.build(&ender, &["legacy", "pos-late", "--claim", &claim, "--script", &s.script("KpfTLate")]);
     assert_eq!(paid(&d, &me), 0, "nothing back to the claimer");
     assert_eq!(paid(&d, &exec), bond / 2, "half to the party the claim was made against");
     println!("T1b F3 cli: {}", s.h.last.lines().filter(|l| l.contains("bond") || l.contains("pays")).collect::<Vec<_>>().join(" | "));
@@ -264,29 +264,29 @@ fn t1b_finding_f32_the_command_line_self_liquidation_and_self_dispute_costs_the_
     let (me, exec, position) = (s.me.clone(), s.exec.clone(), s.position.clone());
     let (second, third, watcher) = (s.h.key("second"), s.h.key("third"), s.h.key("watcher"));
     let bond = 10 * KAS;
-    let d = s.h.build(&second, &["pos-liquidate", "--position", &position, "--script", &s.script("KpfTLiq"), "--side", "a", "--t0", "33500", "--p1", "10", "--fee", "1", "--add", "5"]);
+    let d = s.h.build(&second, &["legacy", "pos-liquidate", "--position", &position, "--script", &s.script("KpfTLiq"), "--side", "a", "--t0", "33500", "--p1", "10", "--fee", "1", "--add", "5"]);
     assert!(s.h.last.contains("CHECK: FALSE"), "{}", s.h.last);
     let lq = s.h.obj(&d, "liquidation", 33_510);
-    let d = s.h.build(&third, &["pos-dispute", "--claim", &lq, "--script", &s.script("KpfTLiqDispute")]);
+    let d = s.h.build(&third, &["legacy", "pos-dispute", "--claim", &lq, "--script", &s.script("KpfTLiqDispute")]);
     let (dl, s_ldis) = (s.h.obj(&d, "disputed liquidation", 33_510), s.h.obj(&d, "script-KpfTLiqDispute", 33_510));
     // Nothing else is built on it: no second dispute, no cure, no settlement, no end as late; and nothing on the
     // position, which is not there.
-    s.h.refused(&watcher, &["pos-dispute", "--claim", &dl, "--script", &s_ldis]);
-    assert!(s.h.refused(&me, &["pos-cure", "--claim", &dl, "--script", &s.script("KpfTCure")]).contains("disputed"));
-    s.h.refused(&watcher, &["pos-settle", "--claim", &dl, "--script", &s.script("KpfTLiqSettle")]);
-    s.h.refused(&watcher, &["pos-late", "--claim", &dl, "--script", &s.script("KpfTLiq")]);
-    s.h.refused(&exec, &["pos-close", "--position", &dl, "--script", &s.script("KpfTClose"), "--side", "b", "--t0", "33500", "--p1", "10"]);
-    s.h.refused(&watcher, &["pos-liquidate", "--position", &dl, "--script", &s.script("KpfTLiq"), "--side", "a", "--t0", "33500", "--p1", "5.5"]);
+    s.h.refused(&watcher, &["legacy", "pos-dispute", "--claim", &dl, "--script", &s_ldis]);
+    assert!(s.h.refused(&me, &["legacy", "pos-cure", "--claim", &dl, "--script", &s.script("KpfTCure")]).contains("disputed"));
+    s.h.refused(&watcher, &["legacy", "pos-settle", "--claim", &dl, "--script", &s.script("KpfTLiqSettle")]);
+    s.h.refused(&watcher, &["legacy", "pos-late", "--claim", &dl, "--script", &s.script("KpfTLiq")]);
+    s.h.refused(&exec, &["legacy", "pos-close", "--position", &dl, "--script", &s.script("KpfTClose"), "--side", "b", "--t0", "33500", "--p1", "10"]);
+    s.h.refused(&watcher, &["legacy", "pos-liquidate", "--position", &dl, "--script", &s.script("KpfTLiq"), "--side", "a", "--t0", "33500", "--p1", "5.5"]);
     // A dispute period later, anyone runs the lapse.
-    let d = s.h.build(&watcher, &["pos-lapse", "--claim", &dl, "--script", &s_ldis]);
+    let d = s.h.build(&watcher, &["legacy", "pos-lapse", "--claim", &dl, "--script", &s_ldis]);
     assert!(s.h.last.contains("the position again"), "{}", s.h.last);
     assert_eq!((paid(&d, &third), paid(&d, &second)), (bond, bond), "FINDING F32 (if this fails the finding is fixed): both bonds back");
     assert_eq!(paid(&d, &me) + paid(&d, &exec), 0);
     println!("T1b FINDING F32 cli: self-liquidation and self-dispute: bonds posted 2 x {bond}, back {}: nothing lost but the fees", paid(&d, &third) + paid(&d, &second));
 }
 
-/// Round 3: the commands round 2 did not reach that need no signed price (`pos-exit`, its settlement and its early
-/// end, `pos-close --mutual`), and the tool's refusal of an object file whose UTXO holds less than its state says.
+/// Round 3: the commands round 2 did not reach that need no signed price (`legacy pos-exit`, its settlement and its early
+/// end, `legacy pos-close --mutual`), and the tool's refusal of an object file whose UTXO holds less than its state says.
 #[test]
 fn t1b_r3_the_command_line_exit_close_both_and_an_object_that_holds_too_little() {
     let mut s = setup("exit");
@@ -294,20 +294,20 @@ fn t1b_r3_the_command_line_exit_close_both_and_an_object_that_holds_too_little()
     let (second, watcher) = (s.h.key("second"), s.h.key("watcher"));
     let bond = 10 * KAS;
     // "No price since 33,600", landing at 33,650: settled at the entries after the exit time by anyone.
-    let d = s.h.build(&me, &["pos-exit", "--position", &position, "--script", &s.script("KpfTExit"), "--side", "a", "--since", "33600"]);
+    let d = s.h.build(&me, &["legacy", "pos-exit", "--position", &position, "--script", &s.script("KpfTExit"), "--side", "a", "--since", "33600"]);
     let q = s.h.obj(&d, "exit claim", 33_650);
-    let d = s.h.build(&watcher, &["pos-settle", "--claim", &q, "--script", &s.script("KpfTExitEnd")]);
+    let d = s.h.build(&watcher, &["legacy", "pos-settle", "--claim", &q, "--script", &s.script("KpfTExitEnd")]);
     assert_eq!(paid(&d, &me), 40 * KAS + bond, "the claimer: its margin and its bond");
     assert!(paid(&d, &exec) >= 60 * KAS, "the other party: its margin");
     // The same claim landing before its own `since`: ended by the user's second key, half the bond to the other party.
     let early = s.h.obj(&d_of(&q), "exit claim", 33_550);
-    s.h.refused(&watcher, &["pos-settle", "--claim", &early, "--script", &s.script("KpfTExitEnd")]);
-    let d = s.h.build(&second, &["pos-late", "--claim", &early, "--script", &s.script("KpfTExit")]);
+    s.h.refused(&watcher, &["legacy", "pos-settle", "--claim", &early, "--script", &s.script("KpfTExitEnd")]);
+    let d = s.h.build(&second, &["legacy", "pos-late", "--claim", &early, "--script", &s.script("KpfTExit")]);
     assert_eq!(paid(&d, &exec), bond / 2, "half to the party held");
     assert_eq!(paid(&d, &me), 0);
     // The two parties close together, paid by a third key; one signature is not enough.
-    s.h.refused(&watcher, &["pos-close", "--mutual", "--position", &position, "--script", &s.script("KpfTBoth"), "--to-a", "45", "--key", &me]);
-    let d = s.h.build(&watcher, &["pos-close", "--mutual", "--position", &position, "--script", &s.script("KpfTBoth"), "--to-a", "45", "--key", &me, "--key", &exec]);
+    s.h.refused(&watcher, &["legacy", "pos-close", "--mutual", "--position", &position, "--script", &s.script("KpfTBoth"), "--to-a", "45", "--key", &me]);
+    let d = s.h.build(&watcher, &["legacy", "pos-close", "--mutual", "--position", &position, "--script", &s.script("KpfTBoth"), "--to-a", "45", "--key", &me, "--key", &exec]);
     assert_eq!(paid(&d, &me), 45 * KAS);
     assert!(paid(&d, &exec) >= 55 * KAS);
     // A position file whose UTXO holds less than the two margins: refused on read (round 2's note).
@@ -317,11 +317,11 @@ fn t1b_r3_the_command_line_exit_close_both_and_an_object_that_holds_too_little()
     v["amount"] = json!(100 * KAS - 1);
     let poor = s.h.p("poor-position.json");
     std::fs::write(&poor, serde_json::to_string(&v).unwrap()).unwrap();
-    let err = s.h.fail(&["pos-show", "--object", &poor]);
-    s.h.refused(&me, &["pos-close", "--position", &poor, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "33500", "--p1", "10"]);
+    let err = s.h.fail(&["legacy", "pos-show", "--object", &poor]);
+    s.h.refused(&me, &["legacy", "pos-close", "--position", &poor, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "33500", "--p1", "10"]);
     v["amount"] = json!(100 * KAS);
     std::fs::write(&poor, serde_json::to_string(&v).unwrap()).unwrap();
-    s.h.ok(&["pos-show", "--object", &poor]);
+    s.h.ok(&["legacy", "pos-show", "--object", &poor]);
     println!("T1b R3 cli: a position holding a sompi less than its two margins: {}", err.lines().next().unwrap_or("").chars().take(200).collect::<String>());
 }
 
@@ -330,7 +330,7 @@ fn d_of(file: &str) -> String {
     PathBuf::from(file).parent().unwrap().display().to_string()
 }
 
-/// Every object file of `dir` whose name ends with `kind`, its DAA set to `daa`.
+/// Every object file of `dir` whose name ends with `kind`, its DAA set to `node daa`.
 fn objs(dir: &str, kind: &str, daa: u64) -> Vec<String> {
     let want = format!("-{}.json", kind.replace(' ', "-"));
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
@@ -368,17 +368,17 @@ fn t1b_o7_orders_at_the_command_line() {
     let (anchor, place_s, registry) = (s.anchor.clone(), s.place.clone(), s.registry.clone());
     let open_s = s.open.clone();
     let place = |s: &mut Setup, who: &str, side: &str, size: &str, limit: &str, margin: &str, expiry: &str, daa: u64, more: &[&str]| -> String {
-        let mut a = vec!["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", size, "--limit", limit, "--margin", margin, "--tip", "1", "--expiry", expiry];
+        let mut a = vec!["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", size, "--limit", limit, "--margin", margin, "--tip", "1", "--expiry", expiry];
         a.extend(more);
         let d = s.h.build(who, &a);
         s.h.obj(&d, "order", daa)
     };
     let sell = place(&mut s, &exec, "short", "10", "10", "200", "40000", 33_900, &[]);
     let buy = place(&mut s, &me, "long", "4", "10.1", "80", "40000", 33_900, &[]);
-    let shown = s.h.ok(&["pos-show", "--object", &sell]);
+    let shown = s.h.ok(&["legacy", "pos-show", "--object", &sell]);
     assert!(shown.to_lowercase().contains("order"), "{shown}");
     // 3 of the buy's 4 against the sell's 10: a position, and two orders that rest, each file naming its output.
-    let d = s.h.build(&matcher, &["order-match", "--long", &buy, "--short", &sell, "--script", &s.script("KpfTMatch"), "--size", "3", "--price", "10"]);
+    let d = s.h.build(&matcher, &["legacy", "order-match", "--long", &buy, "--short", &sell, "--script", &s.script("KpfTMatch"), "--size", "3", "--price", "10"]);
     let position = s.h.obj(&d, "position", 33_950);
     let rests = objs(&d, "order", 33_950);
     assert_eq!(rests.len(), 2, "what rests of each order");
@@ -397,50 +397,50 @@ fn t1b_o7_orders_at_the_command_line() {
     assert_eq!(read(&short_rest)["amount"].as_u64(), Some(140 * KAS + 7 * KAS / 10));
     assert_eq!((paid(&d, &me), paid(&d, &exec)), (0, 0), "both orders rest: nothing back to their owners");
     for f in [&position, &long_rest, &short_rest] {
-        s.h.ok(&["pos-show", "--object", f]);
+        s.h.ok(&["legacy", "pos-show", "--object", f]);
     }
     // The position of a match is a position: its owner adds margin to it while the order of the same id rests.
-    let d2 = s.h.build(&me, &["pos-add-margin", "--position", &position, "--script", &s.script("KpfTAdd"), "--side", "a", "--amount", "5"]);
+    let d2 = s.h.build(&me, &["legacy", "pos-add-margin", "--position", &position, "--script", &s.script("KpfTAdd"), "--side", "a", "--amount", "5"]);
     assert_eq!(read(&s.h.obj(&d2, "position", 34_000))["covenantId"], long_id);
     // What rests of the buy is matched whole against what rests of the sell: the buy is gone, the sell rests on.
     let s_match = s.h.obj(&d, "script-KpfTMatch", 33_950);
-    let d3 = s.h.build(&matcher, &["order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "1", "--price", "10"]);
+    let d3 = s.h.build(&matcher, &["legacy", "order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "1", "--price", "10"]);
     let rests3 = objs(&d3, "order", 34_000);
     assert_eq!(rests3.len(), 1);
     output_of(&d3, &rests3[0]);
     assert_eq!(read(&rests3[0])["covenantId"], read(&sell)["covenantId"]);
     // More than is left, a price beyond a limit, the two orders in each other's place: refused.
-    s.h.refused(&matcher, &["order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "2", "--price", "10"]);
-    s.h.refused(&matcher, &["order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "1", "--price", "10.2"]);
-    s.h.refused(&matcher, &["order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "1", "--price", "9.9"]);
-    s.h.refused(&matcher, &["order-match", "--long", &short_rest, "--short", &long_rest, "--script", &s_match, "--size", "1", "--price", "10"]);
+    s.h.refused(&matcher, &["legacy", "order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "2", "--price", "10"]);
+    s.h.refused(&matcher, &["legacy", "order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "1", "--price", "10.2"]);
+    s.h.refused(&matcher, &["legacy", "order-match", "--long", &long_rest, "--short", &short_rest, "--script", &s_match, "--size", "1", "--price", "9.9"]);
+    s.h.refused(&matcher, &["legacy", "order-match", "--long", &short_rest, "--short", &long_rest, "--script", &s_match, "--size", "1", "--price", "10"]);
     // Taken back by its owner (paid by another key: the whole value to the owner), by nobody else; returned by anyone.
     let s_cancel = s.script("KpfTCancel");
     let left = read(&rests3[0])["amount"].as_u64().unwrap();
-    s.h.refused(&matcher, &["order-cancel", "--order", &rests3[0], "--script", &s_cancel]);
-    let d4 = s.h.build(&matcher, &["order-cancel", "--order", &rests3[0], "--script", &s_cancel, "--key", &exec]);
+    s.h.refused(&matcher, &["legacy", "order-cancel", "--order", &rests3[0], "--script", &s_cancel]);
+    let d4 = s.h.build(&matcher, &["legacy", "order-cancel", "--order", &rests3[0], "--script", &s_cancel, "--key", &exec]);
     assert_eq!(paid(&d4, &exec), left, "the order's whole value to its owner");
-    let d5 = s.h.build(&matcher, &["order-expire", "--order", &rests3[0], "--script", &s_cancel]);
+    let d5 = s.h.build(&matcher, &["legacy", "order-expire", "--order", &rests3[0], "--script", &s_cancel]);
     assert_eq!(paid(&d5, &exec), left);
     // An order file whose state is another order's, or holds less than its margin and tip: refused on read.
     let mut v = read(&long_rest);
     v["thin"] = read(&short_rest)["thin"].clone();
     let forged = s.h.p("forged-order.json");
     std::fs::write(&forged, serde_json::to_string(&v).unwrap()).unwrap();
-    s.h.fail(&["pos-show", "--object", &forged]);
+    s.h.fail(&["legacy", "pos-show", "--object", &forged]);
     let mut v = read(&short_rest);
     v["amount"] = json!(v["amount"].as_u64().unwrap() - 1);
     std::fs::write(&forged, serde_json::to_string(&v).unwrap()).unwrap();
-    let poor = s.h.run(&["pos-show", "--object", &forged]);
+    let poor = s.h.run(&["legacy", "pos-show", "--object", &forged]);
     println!("T1b O7 cli: an order file holding a sompi less than its margin and tip is {}", if poor.0 { "read" } else { "refused" });
-    // Round 4, F7, fixed (the tool): order-match refuses two orders past their expiry when it knows the time (--daa),
+    // Round 4, F7, fixed (the tool): legacy order-match refuses two orders past their expiry when it knows the time (--daa),
     // unless --past-expiry; without --daa (offline, the time unknown) it still matches, which is the design note.
     let old_sell = place(&mut s, &exec, "short", "2", "10", "40", "100", 33_900, &[]);
     let old_buy = place(&mut s, &me, "long", "2", "10.1", "40", "100", 33_900, &[]);
-    let base: Vec<&str> = vec!["order-match", "--long", &old_buy, "--short", &old_sell, "--script", &s_match, "--size", "2", "--price", "10.1"];
+    let base: Vec<&str> = vec!["legacy", "order-match", "--long", &old_buy, "--short", &old_sell, "--script", &s_match, "--size", "2", "--price", "10.1"];
     let mut with_daa = base.clone();
     with_daa.extend(["--daa", "33900"]);
-    assert!(s.h.refused(&matcher, &with_daa).to_lowercase().contains("expir"), "order-match past the expiry with --daa is refused");
+    assert!(s.h.refused(&matcher, &with_daa).to_lowercase().contains("expir"), "legacy order-match past the expiry with --daa is refused");
     let mut forced = with_daa.clone();
     forced.push("--past-expiry");
     let df = s.h.build(&matcher, &forced);
@@ -452,29 +452,29 @@ fn t1b_o7_orders_at_the_command_line() {
     // Offline (no --daa), the time is unknown and it still matches.
     let d6 = s.h.build(&matcher, &base);
     assert_eq!(read(&s.h.obj(&d6, "position", 34_100))["amount"].as_u64(), Some(80 * KAS));
-    println!("T1b F7 fixed (cli): past the expiry, order-match refuses with --daa and builds with --past-expiry; offline it matches");
+    println!("T1b F7 fixed (cli): past the expiry, legacy order-match refuses with --daa and builds with --past-expiry; offline it matches");
     // Round 4, F6, fixed (the tool): an order asks the owner's own margin of the other side by default, so a buy of a
     // sompi of margin is refused against a sell that asks 40 KAS.
     let ask_sell = place(&mut s, &exec, "short", "2", "10", "40", "40000", 33_900, &[]);
     // A sompi of margin needs a 0.2 KAS tip to meet the order minimum, so place it directly.
     let thin_buy = {
-        let d = s.h.build(&me, &["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", "long", "--size", "2", "--limit", "10.1", "--margin", "0.00000001", "--tip", "0.2", "--expiry", "40000"]);
+        let d = s.h.build(&me, &["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", "long", "--size", "2", "--limit", "10.1", "--margin", "0.00000001", "--tip", "0.2", "--expiry", "40000"]);
         s.h.obj(&d, "order", 33_900)
     };
-    assert!(s.h.refused(&matcher, &["order-match", "--long", &thin_buy, "--short", &ask_sell, "--script", &s_match, "--size", "2", "--price", "10"]).to_lowercase().contains("ask") || s.h.last.to_lowercase().contains("margin"), "a sompi of margin against an ask of 40 KAS is refused");
+    assert!(s.h.refused(&matcher, &["legacy", "order-match", "--long", &thin_buy, "--short", &ask_sell, "--script", &s_match, "--size", "2", "--price", "10"]).to_lowercase().contains("ask") || s.h.last.to_lowercase().contains("margin"), "a sompi of margin against an ask of 40 KAS is refused");
     // An order placed with --min-counter-margin 0 asks nothing: a sompi of margin is let in (the owner's choice).
     let open_sell = place(&mut s, &exec, "short", "2", "10", "40", "40000", 33_900, &["--min-counter-margin", "0"]);
-    s.h.build(&matcher, &["order-match", "--long", &thin_buy, "--short", &open_sell, "--script", &s_match, "--size", "2", "--price", "10"]);
+    s.h.build(&matcher, &["legacy", "order-match", "--long", &thin_buy, "--short", &open_sell, "--script", &s_match, "--size", "2", "--price", "10"]);
     println!("T1b F6 fixed (cli): a buy of a sompi is refused against a sell asking 40 KAS, let in against one asking 0");
-    // Round 4, F8, fixed (the tool): order-place defaults --min-fill to a tenth of the size for a resting order and to the
+    // Round 4, F8, fixed (the tool): legacy order-place defaults --min-fill to a tenth of the size for a resting order and to the
     // whole size for --no-rest. A match below the default least is refused.
     let rest20 = place(&mut s, &me, "long", "20", "10.1", "400", "40000", 33_900, &[]);
     let sell20 = place(&mut s, &exec, "short", "20", "10", "400", "40000", 33_900, &["--min-counter-margin", "0"]);
     // The tenth is 2 units; a fill of 1 unit is below it. (A matcher asking 0 of its own side is fine.)
-    assert!(s.h.refused(&matcher, &["order-match", "--long", &rest20, "--short", &sell20, "--script", &s_match, "--size", "1", "--price", "10", "--past-expiry"]).to_lowercase().contains("least") || s.h.last.to_lowercase().contains("at least"), "a fill below the defaulted least is refused");
+    assert!(s.h.refused(&matcher, &["legacy", "order-match", "--long", &rest20, "--short", &sell20, "--script", &s_match, "--size", "1", "--price", "10", "--past-expiry"]).to_lowercase().contains("least") || s.h.last.to_lowercase().contains("at least"), "a fill below the defaulted least is refused");
     let norest = place(&mut s, &me, "long", "4", "10.1", "80", "40000", 33_900, &["--no-rest"]);
-    assert!(s.h.refused(&matcher, &["order-match", "--long", &norest, "--short", &sell20, "--script", &s_match, "--size", "3", "--price", "10", "--past-expiry"]).to_lowercase().contains("least") || s.h.last.to_lowercase().contains("at least"), "a --no-rest order defaults least to the whole size");
-    println!("T1b F8 fixed (cli): order-place defaults the least fill, so a one-unit fill of a resting order and a part fill of a --no-rest order are refused");
+    assert!(s.h.refused(&matcher, &["legacy", "order-match", "--long", &norest, "--short", &sell20, "--script", &s_match, "--size", "3", "--price", "10", "--past-expiry"]).to_lowercase().contains("least") || s.h.last.to_lowercase().contains("at least"), "a --no-rest order defaults least to the whole size");
+    println!("T1b F8 fixed (cli): legacy order-place defaults the least fill, so a one-unit fill of a resting order and a part fill of a --no-rest order are refused");
 }
 
 /// The merge at the command line (round 5), in the registry of round 8: two positions of the same two parties and of one
@@ -490,7 +490,7 @@ fn t1b_m_the_merge_at_the_command_line() {
     let third = s.h.key("third");
     let tip = 1_000_000u64; // MERGE_TIP
     let open = |s: &mut Setup, anchor: &str, registry: &str, x1: &str, am: &str, bm: &str, daa: u64| -> String {
-        let d = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", anchor, "--script", &open_s, "--registry", registry, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", x1, "--a", &me, "--b", &exec, "--a-margin", am, "--b-margin", bm, "--dispute-daa", "50", "--daa", &daa.to_string()]);
+        let d = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", anchor, "--script", &open_s, "--registry", registry, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", x1, "--a", &me, "--b", &exec, "--a-margin", am, "--b-margin", bm, "--dispute-daa", "50", "--daa", &daa.to_string()]);
         s.h.obj(&d, "position", daa)
     };
     let a1 = open(&mut s, &anchor, &registry, "10", "40", "60", 33_200);
@@ -498,34 +498,34 @@ fn t1b_m_the_merge_at_the_command_line() {
     assert_eq!(read(&a1)["covenantId"], read(&a2)["covenantId"], "two positions entered through one anchor are of one registry");
     let (p1, p2) = (read(&a1)["amount"].as_u64().unwrap(), read(&a2)["amount"].as_u64().unwrap());
     // Anyone merges them: a third key funds and signs, with no key of either party.
-    let d = s.h.build(&third, &["pos-merge", "--position", &a1, "--with", &a2, "--script", &s.script("KpfTMerge")]);
+    let d = s.h.build(&third, &["legacy", "pos-merge", "--position", &a1, "--with", &a2, "--script", &s.script("KpfTMerge")]);
     let one = s.h.obj(&d, "position", 33_300);
     assert_eq!(read(&one)["amount"].as_u64(), Some(p1 + p2 - tip), "the merged pot is the two less MERGE_TIP");
     assert_eq!(read(&one)["covenantId"], read(&a1)["covenantId"], "the merged position is of the same registry");
     assert_eq!(paid(&d, &me) + paid(&d, &exec), 0, "neither party is paid by a merge");
     // A position is not merged with itself; a claim is not merged.
     let f = s.h.funding(1_000);
-    assert!(s.h.fail(&["pos-merge", "--position", &a1, "--with", &a1, "--script", &s.script("KpfTMerge"), "--funder", &exec, "--funding", &f]).to_lowercase().contains("itself"));
+    assert!(s.h.fail(&["legacy", "pos-merge", "--position", &a1, "--with", &a1, "--script", &s.script("KpfTMerge"), "--funder", &exec, "--funding", &f]).to_lowercase().contains("itself"));
     let claim = {
-        let d = s.h.build(&me, &["pos-close", "--position", &a1, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "33250", "--p1", "10"]);
+        let d = s.h.build(&me, &["legacy", "pos-close", "--position", &a1, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "33250", "--p1", "10"]);
         s.h.obj(&d, "claim", 33_260)
     };
     let f = s.h.funding(1_000);
-    s.h.fail(&["pos-merge", "--position", &claim, "--with", &a2, "--script", &s.script("KpfTMerge"), "--funder", &exec, "--funding", &f]);
+    s.h.fail(&["legacy", "pos-merge", "--position", &claim, "--with", &a2, "--script", &s.script("KpfTMerge"), "--funder", &exec, "--funding", &f]);
     // Another registry of the same library: a position entered there is not merged with one of the first, and its anchor
     // is not passed for one of the first registry.
-    let bd2 = s.h.build(&third, &["registry-create", "--lib", &genesis, "--copies", "1"]);
+    let bd2 = s.h.build(&third, &["registry", "create", "--lib", &genesis, "--copies", "1"]);
     let (registry2, anchor2) = (tx_file(&bd2), s.h.obj(&bd2, "anchor", 33_060));
     let b2 = open(&mut s, &anchor2, &registry2, "11", "50", "50", 33_200);
     assert_ne!(read(&b2)["covenantId"], read(&a1)["covenantId"]);
-    let refused = s.h.refused(&third, &["pos-merge", "--position", &a1, "--with", &b2, "--script", &s.script("KpfTMerge")]);
+    let refused = s.h.refused(&third, &["legacy", "pos-merge", "--position", &a1, "--with", &b2, "--script", &s.script("KpfTMerge")]);
     assert!(refused.to_lowercase().contains("registry"), "{refused}");
-    let wrong = s.h.refused(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor2, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"]);
+    let wrong = s.h.refused(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor2, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"]);
     assert!(wrong.contains("not of the registry"), "{wrong}");
     // F11 at the command line: a party alone writes no position of itself and the other from a quarter of the price.
-    let alone = s.h.refused(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "2.5", "--a", &me, "--b", &exec, "--a-margin", "1", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"]);
+    let alone = s.h.refused(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "2.5", "--a", &me, "--b", &exec, "--a-margin", "1", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"]);
     assert!(alone.to_lowercase().contains("signature") || alone.to_lowercase().contains("key"), "{alone}");
-    let other_key = s.h.refused(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &third, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "2.5", "--a", &me, "--b", &exec, "--a-margin", "1", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"]);
+    let other_key = s.h.refused(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &third, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "2.5", "--a", &me, "--b", &exec, "--a-margin", "1", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"]);
     assert!(!other_key.is_empty());
     println!("T1b M cli: two positions of one registry merge to their pots less MERGE_TIP = {tip}, sent by a third key; of two registries, with itself, with a claim: refused; a position at a false entry is not opened by one party alone: {}", alone.lines().next().unwrap_or("").chars().take(140).collect::<String>());
 }
@@ -541,7 +541,7 @@ fn t1b_fixed_the_command_line_opens_no_mirror_position_without_the_users_key() {
     let third = s.h.key("third");
     // The mirror, by the counterparty, in the user's name, at an entry of nothing: with its own key only, and with a
     // third key beside its own.
-    let mirror = ["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--market1", &market, "--size1", "5", "--dir1", "long", "--x1", "0", "--a", &exec, "--b", &me, "--a-margin", "100", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"];
+    let mirror = ["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--market1", &market, "--size1", "5", "--dir1", "long", "--x1", "0", "--a", &exec, "--b", &me, "--a-margin", "100", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"];
     let refused = s.h.refused(&exec, &mirror);
     assert!(refused.to_lowercase().contains("signature") || refused.to_lowercase().contains("key"), "{refused}");
     let mut with_third = mirror.to_vec();
@@ -564,22 +564,22 @@ fn t1b_n_a_novation_of_honest_positions_at_the_command_line() {
     let open_s = s.open.clone();
     let (third, anyone) = (s.h.key("third"), s.h.key("anyone"));
     // U = me long against S = exec (X); L = third long against U (Y), both at 10, so the transfer is near zero.
-    let dx = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "60", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"]);
+    let dx = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "60", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"]);
     let x = s.h.obj(&dx, "position", 33_300);
-    let dy = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &third, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &third, "--b", &me, "--a-margin", "60", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"]);
+    let dy = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &third, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &third, "--b", &me, "--a-margin", "60", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"]);
     let y = s.h.obj(&dy, "position", 33_300);
-    let d = s.h.build(&me, &["pos-novate", "--position", &x, "--with", &y, "--script", &s.script("KpfTNovate")]);
+    let d = s.h.build(&me, &["legacy", "pos-novate", "--position", &x, "--with", &y, "--script", &s.script("KpfTNovate")]);
     assert_eq!(objs(&d, "position", 33_400).len(), 1, "one position of the two that stay");
-    let d = s.h.build(&anyone, &["pos-novate", "--position", &x, "--with", &y, "--script", &s.script("KpfTNovate")]);
+    let d = s.h.build(&anyone, &["legacy", "pos-novate", "--position", &x, "--with", &y, "--script", &s.script("KpfTNovate")]);
     assert_eq!(objs(&d, "position", 33_400).len(), 1);
     assert!(paid(&d, &me) > 119 * KAS, "the user is paid its two margins, less the sender's share");
     // X and Y the same file is refused.
     let f = s.h.funding(1_000);
-    s.h.fail(&["pos-novate", "--position", &x, "--with", &x, "--script", &s.script("KpfTNovate"), "--funder", &me, "--funding", &f]);
+    s.h.fail(&["legacy", "pos-novate", "--position", &x, "--with", &x, "--script", &s.script("KpfTNovate"), "--funder", &me, "--funding", &f]);
     println!("T1b N cli: a novation builds for the user and for anyone, with no key of the user; X and Y the same position is refused");
 }
 
-/// F12 (Medium in round 7), fixed in the tool: `pos-open` asks of whoever takes a party's place what that party
+/// F12 (Medium in round 7), fixed in the tool: `legacy pos-open` asks of whoever takes a party's place what that party
 /// posts now, unless told otherwise. The user's counterparty is not left facing a KAS where it faced 100: the
 /// novation is refused. Opened with `--b-min-counter-margin 0` (the counterparty asks nothing), the same novation builds: at the
 /// script an ask of nothing protects nothing, by design.
@@ -590,13 +590,13 @@ fn t1b_fixed_the_command_line_opens_an_position_that_asks_what_the_other_posts()
     let (anchor, place_s, registry) = (s.anchor.clone(), s.place.clone(), s.registry.clone());
     let open_s = s.open.clone();
     let second = s.h.key("second");
-    let x_args = ["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "5", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "100", "--b-margin", "100", "--dispute-daa", "50", "--daa", "33200"];
+    let x_args = ["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "5", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "100", "--b-margin", "100", "--dispute-daa", "50", "--daa", "33200"];
     let dx = s.h.build(&me, &x_args);
     let x = s.h.obj(&dx, "position", 33_300);
     // The user's second key long against the user at the same entry, a KAS each: both keys are the user's.
-    let dy = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &second, "--market1", &market, "--size1", "5", "--dir1", "long", "--x1", "10", "--a", &second, "--b", &me, "--a-margin", "1", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"]);
+    let dy = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &second, "--market1", &market, "--size1", "5", "--dir1", "long", "--x1", "10", "--a", &second, "--b", &me, "--a-margin", "1", "--b-margin", "1", "--dispute-daa", "50", "--daa", "33200"]);
     let y = s.h.obj(&dy, "position", 33_300);
-    let refused = s.h.refused(&me, &["pos-novate", "--position", &x, "--with", &y, "--script", &s.script("KpfTNovate")]);
+    let refused = s.h.refused(&me, &["legacy", "pos-novate", "--position", &x, "--with", &y, "--script", &s.script("KpfTNovate")]);
     assert!(refused.contains("asked"), "{refused}");
     // The same position opened asking nothing for the counterparty: the user takes its 100 KAS out, and the
     // counterparty faces the second key's one KAS.
@@ -604,12 +604,12 @@ fn t1b_fixed_the_command_line_opens_an_position_that_asks_what_the_other_posts()
     x0_args.extend(["--b-min-counter-margin", "0"]);
     let dx0 = s.h.build(&me, &x0_args);
     let x0 = s.h.obj(&dx0, "position", 33_300);
-    let d = s.h.build(&me, &["pos-novate", "--position", &x0, "--with", &y, "--script", &s.script("KpfTNovate")]);
+    let d = s.h.build(&me, &["legacy", "pos-novate", "--position", &x0, "--with", &y, "--script", &s.script("KpfTNovate")]);
     assert!(paid(&d, &me) > 100 * KAS, "the user has its margins back");
     println!("T1b F12 fixed (cli): by default the novation that leaves the counterparty facing 1 KAS is refused: {}", refused.lines().next().unwrap_or("").chars().take(200).collect::<String>());
 }
 
-/// FINDING (Medium, F14). `lib-check --registry` and `--registry` on `pos-open` / `order-place` check a registry's genesis and
+/// FINDING (Medium, F14). `library check --registry` and `--registry` on `legacy pos-open` / `legacy order-place` check a registry's genesis and
 /// refuse what is not one; but `--registry` is optional, and without it both commands build with a WARNING on standard
 /// output. A user handed an anchor of a registry whose genesis also wrote a position in its name (the engine side:
 /// `t1b_b2_a_registry_whose_genesis_wrote_an_position_is_the_false_merge_again` in auditT1_builders.rs) enters it. The
@@ -621,8 +621,8 @@ fn t1b_fixed_the_command_line_enters_no_registry_it_did_not_check() {
     let (anchor, place_s, registry) = (s.anchor.clone(), s.place.clone(), s.registry.clone());
     let open_s = s.open.clone();
     // The check itself.
-    assert!(s.h.ok(&["lib-check", "--lib", &genesis, "--registry", &registry]).contains("its genesis writes anchors of this library and nothing else"));
-    assert!(s.h.fail(&["lib-check", "--lib", &genesis, "--registry", &genesis]).contains("not an anchor"), "a library's genesis is not a registry's");
+    assert!(s.h.ok(&["library", "check", "--lib", &genesis, "--registry", &registry]).contains("its genesis writes anchors of this library and nothing else"));
+    assert!(s.h.fail(&["library", "check", "--lib", &genesis, "--registry", &genesis]).contains("not an anchor"), "a library's genesis is not a registry's");
     let base = read(&registry);
     let mut v = base.clone();
     let outs = outputs(&mut v).clone();
@@ -649,13 +649,13 @@ fn t1b_fixed_the_command_line_enters_no_registry_it_did_not_check() {
     case("another id on one anchor", &|o| o[anchors[1]]["covenant"]["covenantId"] = json!(other));
     case("an anchor of another value", &|o| o[anchors[0]]["value"] = json!(o[anchors[0]]["value"].as_u64().unwrap() + 1));
     case("nothing under an id", &|o| o.iter_mut().for_each(|x| x["covenant"] = Value::Null));
-    let order = ["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--market1", &market, "--dispute-daa", "50", "--side", "long", "--size", "2", "--limit", "10", "--margin", "40", "--tip", "1", "--expiry", "40000"];
-    let open = ["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"];
+    let order = ["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--market1", &market, "--dispute-daa", "50", "--side", "long", "--size", "2", "--limit", "10", "--margin", "40", "--tip", "1", "--expiry", "40000"];
+    let open = ["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--key", &exec, "--market1", &market, "--size1", "3", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33200"];
     for (i, (what, v)) in cases.iter().enumerate() {
         let f = s.h.p(&format!("bad-registry-{i}.json"));
         std::fs::write(&f, serde_json::to_string(v).unwrap()).unwrap();
-        let (ok, out, _) = s.h.run(&["lib-check", "--lib", &genesis, "--registry", &f]);
-        assert!(!ok, "lib-check --registry takes {what}:\n{out}");
+        let (ok, out, _) = s.h.run(&["library", "check", "--lib", &genesis, "--registry", &f]);
+        assert!(!ok, "library check --registry takes {what}:\n{out}");
         for cmd in [&order[..], &open[..]] {
             let mut a = cmd.to_vec();
             a.extend(["--registry", &f]);
@@ -677,7 +677,7 @@ fn t1b_fixed_the_command_line_enters_no_registry_it_did_not_check() {
         s.h.build(&me, &a);
         assert!(s.h.last.contains("WARNING") && s.h.last.contains("NOT checked"), "{}", s.h.last);
     }
-    println!("T1b F14 fixed (cli): {} files that are not this library's registry refused with --registry; without --registry order-place and pos-open are refused unless --registry-unchecked", cases.len());
+    println!("T1b F14 fixed (cli): {} files that are not this library's registry refused with --registry; without --registry legacy order-place and legacy pos-open are refused unless --registry-unchecked", cases.len());
 }
 
 /// The join at the command line (round 9): two positions of the same two users in two markets become one position of
@@ -694,11 +694,11 @@ fn t1b_j_the_join_at_the_command_line() {
     let feed2 = s.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
     let market2 = s.h.p("market2.json");
-    s.h.ok(&["c-market", "--committee", &s.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
+    s.h.ok(&["market", "create", "--committee", &s.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
     // A position of `a` long against `b`, funded by `me`, the other key given.
     let open = |s: &mut Setup, market: &str, a: &str, b: &str, size: &str, margin: &str| -> String {
         let other = if a == me { b } else { a };
-        let d = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", other, "--market1", market, "--size1", size, "--dir1", "long", "--x1", "10", "--a", a, "--b", b, "--a-margin", margin, "--b-margin", margin, "--dispute-daa", "50", "--daa", "33200"]);
+        let d = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", other, "--market1", market, "--size1", size, "--dir1", "long", "--x1", "10", "--a", a, "--b", b, "--a-margin", margin, "--b-margin", margin, "--dispute-daa", "50", "--daa", "33200"]);
         s.h.obj(&d, "position", 33_200)
     };
     let x = open(&mut s, &market, &me, &exec, "5", "100");
@@ -707,39 +707,39 @@ fn t1b_j_the_join_at_the_command_line() {
     let (p1, p2) = (read(&x)["amount"].as_u64().unwrap(), read(&y)["amount"].as_u64().unwrap());
     let s_join = s.script("KpfTJoin");
     // Round 10: a join carries both users' signatures. A third key alone, or with one user's key, builds nothing.
-    let alone = s.h.refused(&third, &["pos-join", "--position", &x, "--with", &y, "--script", &s_join]);
+    let alone = s.h.refused(&third, &["legacy", "pos-join", "--position", &x, "--with", &y, "--script", &s_join]);
     assert!(alone.to_lowercase().contains("signature") || alone.to_lowercase().contains("key"), "{alone}");
-    s.h.refused(&third, &["pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &me]);
-    s.h.refused(&third, &["pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &exec]);
-    s.h.refused(&me, &["pos-join", "--position", &x, "--with", &y, "--script", &s_join]);
-    let d = s.h.build(&third, &["pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &me, "--key", &exec]);
+    s.h.refused(&third, &["legacy", "pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &me]);
+    s.h.refused(&third, &["legacy", "pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &exec]);
+    s.h.refused(&me, &["legacy", "pos-join", "--position", &x, "--with", &y, "--script", &s_join]);
+    let d = s.h.build(&third, &["legacy", "pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &me, "--key", &exec]);
     let one = s.h.obj(&d, "position", 33_300);
     assert_eq!(read(&one)["amount"].as_u64(), Some(p1 + p2 - tip), "the joined position holds the two less the sender's share");
     assert_eq!(read(&one)["covenantId"], read(&x)["covenantId"], "of the same registry");
     assert_eq!(paid(&d, &me) + paid(&d, &exec), 0, "neither party is paid by a join");
-    let shown = s.h.ok(&["pos-show", "--object", &one]);
-    s.h.build(&third, &["pos-join", "--position", &x, "--with", &yt, "--script", &s_join, "--key", &me, "--key", &exec]);
+    let shown = s.h.ok(&["legacy", "pos-show", "--object", &one]);
+    s.h.build(&third, &["legacy", "pos-join", "--position", &x, "--with", &yt, "--script", &s_join, "--key", &me, "--key", &exec]);
     // One of the two pays for it itself, with the other's key.
-    s.h.build(&me, &["pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &exec]);
+    s.h.build(&me, &["legacy", "pos-join", "--position", &x, "--with", &y, "--script", &s_join, "--key", &exec]);
     // Not joined: two positions of one market, a position with itself, and a joined position with anything.
     let x2 = open(&mut s, &market, &me, &exec, "2", "40");
     let y2 = open(&mut s, &market2, &me, &exec, "2", "40");
-    assert!(s.h.refused(&third, &["pos-join", "--position", &x, "--with", &x2, "--script", &s_join, "--key", &me, "--key", &exec]).contains("one market"));
-    s.h.refused(&third, &["pos-join", "--position", &x, "--with", &x, "--script", &s_join, "--key", &me, "--key", &exec]);
-    let again = s.h.refused(&third, &["pos-join", "--position", &one, "--with", &y2, "--script", &s_join, "--key", &me, "--key", &exec]);
+    assert!(s.h.refused(&third, &["legacy", "pos-join", "--position", &x, "--with", &x2, "--script", &s_join, "--key", &me, "--key", &exec]).contains("one market"));
+    s.h.refused(&third, &["legacy", "pos-join", "--position", &x, "--with", &x, "--script", &s_join, "--key", &me, "--key", &exec]);
+    let again = s.h.refused(&third, &["legacy", "pos-join", "--position", &one, "--with", &y2, "--script", &s_join, "--key", &me, "--key", &exec]);
     assert!(again.contains("two legs already"), "{again}");
-    s.h.refused(&third, &["pos-join", "--position", &x2, "--with", &one, "--script", &s_join, "--key", &me, "--key", &exec]);
+    s.h.refused(&third, &["legacy", "pos-join", "--position", &x2, "--with", &one, "--script", &s_join, "--key", &me, "--key", &exec]);
     // The joined position is not merged with a position of either market, and its user is not taken out of it.
-    s.h.refused(&third, &["pos-merge", "--position", &one, "--with", &x2, "--script", &s.script("KpfTMerge")]);
-    s.h.refused(&third, &["pos-merge", "--position", &x2, "--with", &one, "--script", &s.script("KpfTMerge")]);
+    s.h.refused(&third, &["legacy", "pos-merge", "--position", &one, "--with", &x2, "--script", &s.script("KpfTMerge")]);
+    s.h.refused(&third, &["legacy", "pos-merge", "--position", &x2, "--with", &one, "--script", &s.script("KpfTMerge")]);
     let sold = open(&mut s, &market, &third, &me, "5", "100");
-    let out = s.h.build(&third, &["pos-novate", "--position", &x, "--with", &sold, "--script", &s.script("KpfTNovate")]);
+    let out = s.h.build(&third, &["legacy", "pos-novate", "--position", &x, "--with", &sold, "--script", &s.script("KpfTNovate")]);
     assert!(paid(&out, &me) > 199 * KAS, "before the join the user leaves market 1 by a sale, with its margins");
-    s.h.refused(&third, &["pos-novate", "--position", &one, "--with", &sold, "--script", &s.script("KpfTNovate")]);
+    s.h.refused(&third, &["legacy", "pos-novate", "--position", &one, "--with", &sold, "--script", &s.script("KpfTNovate")]);
     // What is left: margin is added to it, and a close of the whole is declared at two prices.
-    s.h.build(&me, &["pos-add-margin", "--position", &one, "--script", &s.script("KpfTAdd"), "--side", "a", "--amount", "5"]);
-    s.h.build(&me, &["pos-close", "--position", &one, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "33250", "--p1", "10", "--p2", "10"]);
-    println!("T1b J cli: two positions of two markets (the second's keys either way) are joined with both users' keys into one holding the two less {tip}; a third key alone or with one user's key builds nothing; the joined position is not joined again, not merged, not novated; margin is added and a close declared on it. pos-show: {}", shown.lines().next().unwrap_or("").chars().take(160).collect::<String>());
+    s.h.build(&me, &["legacy", "pos-add-margin", "--position", &one, "--script", &s.script("KpfTAdd"), "--side", "a", "--amount", "5"]);
+    s.h.build(&me, &["legacy", "pos-close", "--position", &one, "--script", &s.script("KpfTClose"), "--side", "a", "--t0", "33250", "--p1", "10", "--p2", "10"]);
+    println!("T1b J cli: two positions of two markets (the second's keys either way) are joined with both users' keys into one holding the two less {tip}; a third key alone or with one user's key builds nothing; the joined position is not joined again, not merged, not novated; margin is added and a close declared on it. legacy pos-show: {}", shown.lines().next().unwrap_or("").chars().take(160).collect::<String>());
 }
 
 /// Round 11 at the command line: a cross position is written the other way round (users, legs) by a third key; an
@@ -757,49 +757,49 @@ fn t1b_l_turn_fold_leave_at_the_command_line() {
     let feed2 = s.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
     let market2 = s.h.p("market2.json");
-    s.h.ok(&["c-market", "--committee", &s.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
+    s.h.ok(&["market", "create", "--committee", &s.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
     // A position of `a` long against `b` from `x1`, funded by `me`, the other key given.
     let open = |s: &mut Setup, market: &str, a: &str, b: &str, x1: &str, am: &str, bm: &str| -> String {
         let other = if a == me { b } else { a };
-        let d = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", other, "--market1", market, "--size1", "10", "--dir1", "long", "--x1", x1, "--a", a, "--b", b, "--a-margin", am, "--b-margin", bm, "--dispute-daa", "50", "--daa", "33200"]);
+        let d = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", other, "--market1", market, "--size1", "10", "--dir1", "long", "--x1", x1, "--a", a, "--b", b, "--a-margin", am, "--b-margin", bm, "--dispute-daa", "50", "--daa", "33200"]);
         s.h.obj(&d, "position", 33_200)
     };
     // `me` long 10 units of each market against `exec`, 20 KAS each a leg; joined by both.
     let x1 = open(&mut s, &market, &me, &exec, "10", "20", "20");
     let x2 = open(&mut s, &market2, &me, &exec, "10", "20", "20");
-    let dj = s.h.build(&third, &["pos-join", "--position", &x1, "--with", &x2, "--script", &s.script("KpfTJoin"), "--key", &me, "--key", &exec]);
+    let dj = s.h.build(&third, &["legacy", "pos-join", "--position", &x1, "--with", &x2, "--script", &s.script("KpfTJoin"), "--key", &me, "--key", &exec]);
     let cross = s.h.obj(&dj, "position", 33_300);
     let held = read(&cross)["amount"].as_u64().unwrap();
     // The turn, by a third key: the same value, the same registry.
     for mode in ["legs", "users"] {
-        let d = s.h.build(&third, &["pos-turn", "--position", &cross, "--script", &s.script("KpfTTurn"), "--mode", mode]);
+        let d = s.h.build(&third, &["legacy", "pos-turn", "--position", &cross, "--script", &s.script("KpfTTurn"), "--mode", mode]);
         let t = s.h.obj(&d, "position", 33_500);
         assert_eq!((read(&t)["amount"].as_u64(), read(&t)["covenantId"].clone()), (Some(held), read(&cross)["covenantId"].clone()), "a turn of the {mode}");
         assert_eq!(paid(&d, &me) + paid(&d, &exec), 0);
     }
-    s.h.refused(&third, &["pos-turn", "--position", &cross, "--script", &s.script("KpfTTurn"), "--mode", "both"]);
-    s.h.refused(&third, &["pos-turn", "--position", &x1, "--script", &s.script("KpfTTurn"), "--mode", "legs"]);
+    s.h.refused(&third, &["legacy", "pos-turn", "--position", &cross, "--script", &s.script("KpfTTurn"), "--mode", "both"]);
+    s.h.refused(&third, &["legacy", "pos-turn", "--position", &x1, "--script", &s.script("KpfTTurn"), "--mode", "legs"]);
     // The fold, by a third key: a position of the same two users in the first leg's market.
     let more = open(&mut s, &market, &me, &exec, "10.4", "8", "8");
-    let d = s.h.build(&third, &["pos-fold", "--position", &cross, "--with", &more, "--script", &s.script("KpfTFold")]);
+    let d = s.h.build(&third, &["legacy", "pos-fold", "--position", &cross, "--with", &more, "--script", &s.script("KpfTFold")]);
     let folded = s.h.obj(&d, "position", 33_400);
     assert_eq!(read(&folded)["amount"].as_u64(), Some(held + read(&more)["amount"].as_u64().unwrap() - 1_000_000), "the folded position holds the two less the sender's share");
     // Not folded: a position of the second leg's market (the legs are turned first), a position with a third user.
     let other_market = open(&mut s, &market2, &me, &exec, "10", "8", "8");
-    s.h.refused(&third, &["pos-fold", "--position", &cross, "--with", &other_market, "--script", &s.script("KpfTFold")]);
+    s.h.refused(&third, &["legacy", "pos-fold", "--position", &cross, "--with", &other_market, "--script", &s.script("KpfTFold")]);
     let with_third = open(&mut s, &market, &third, &me, "10", "20", "1");
-    s.h.refused(&third, &["pos-fold", "--position", &cross, "--with", &with_third, "--script", &s.script("KpfTFold")]);
+    s.h.refused(&third, &["legacy", "pos-fold", "--position", &cross, "--with", &with_third, "--script", &s.script("KpfTFold")]);
     // F16 at the command line. `me`'s second key long against `me` in market 1 from the leg's own entry (10), posting
     // 20 KAS: the share of the 40 KAS `exec` asked of whoever takes `me`'s place. Opened by `me`'s two keys alone.
     let mine = open(&mut s, &market, &second, &me, "10", "20", "1");
     // Round 12: a leave carries the signatures of the position's two users. A third key alone, with the user's key
     // only (F16: the one that stays did not sign), or with the other's only (F17) builds nothing.
-    let alone = s.h.refused(&third, &["pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave")]);
+    let alone = s.h.refused(&third, &["legacy", "pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave")]);
     assert!(alone.to_lowercase().contains("signature") || alone.to_lowercase().contains("key"), "{alone}");
-    s.h.refused(&third, &["pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &second]);
-    s.h.refused(&third, &["pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &exec, "--key", &second]);
-    s.h.refused(&me, &["pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave")]);
-    let d = s.h.build(&third, &["pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &exec]);
+    s.h.refused(&third, &["legacy", "pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &second]);
+    s.h.refused(&third, &["legacy", "pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &exec, "--key", &second]);
+    s.h.refused(&me, &["legacy", "pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave")]);
+    let d = s.h.build(&third, &["legacy", "pos-leave", "--position", &cross, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &exec]);
     let positions = objs(&d, "position", 33_400);
     assert_eq!(positions.len(), 2, "what stays and the position of the second key against the one that stays");
     assert!(paid(&d, &me) > 0 && paid(&d, &me) < KAS, "the user is paid its own margin in the second position, less the sender's share: {}", paid(&d, &me));
@@ -808,16 +808,16 @@ fn t1b_l_turn_fold_leave_at_the_command_line() {
     assert_eq!(total + paid(&d, &me) + 1_500_000, held + read(&mine)["amount"].as_u64().unwrap(), "nothing is made or lost but the sender's share");
     // With a KAS less than the share behind it the rule refuses; a position of one leg is not left.
     let thin = open(&mut s, &market, &second, &me, "10", "19", "1");
-    let refused = s.h.refused(&third, &["pos-leave", "--position", &cross, "--with", &thin, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &exec]);
+    let refused = s.h.refused(&third, &["legacy", "pos-leave", "--position", &cross, "--with", &thin, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &exec]);
     assert!(refused.contains("asked"), "{refused}");
-    assert!(s.h.refused(&third, &["pos-leave", "--position", &x1, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &exec]).contains("one leg"));
+    assert!(s.h.refused(&third, &["legacy", "pos-leave", "--position", &x1, "--with", &mine, "--script", &s.script("KpfTLeave"), "--key", &me, "--key", &exec]).contains("one leg"));
     println!("T1b L cli: a third key turns a cross position (legs, users) and folds a position of the same two users into it; a leave builds with both users' keys and not without the one that stays or without the user; one KAS less behind it: {}", refused.lines().next().unwrap_or("").chars().take(200).collect::<String>());
 }
 
 // ================================================================ round 14: signing on two machines
 
 fn address_of(h: &H, key: &str) -> String {
-    h.ok(&["address", "--key", key]).split_whitespace().find(|w| w.starts_with("kaspatest:")).expect("an address").to_string()
+    h.ok(&["key", "address", "--key", key]).split_whitespace().find(|w| w.starts_with("kaspatest:")).expect("an address").to_string()
 }
 fn txid_line(out: &str) -> String {
     out.lines().find(|l| l.starts_with("txid ")).expect("a txid").split_whitespace().nth(1).unwrap().to_string()
@@ -839,10 +839,10 @@ fn t1b_fixed_f19_the_co_signer_signs_no_coin_the_file_does_not_call_left_to_it()
     let you_at = address_of(&s.h, &you);
     let (fa, fb) = (s.h.funding(1_000), s.h.funding(61));
     let (p1, out_a, out_b) = (s.h.p("open.partial.json"), s.h.p("machine-a"), s.h.p("machine-b"));
-    let out = s.h.ok(&["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &me, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &you_at, "--a-margin", "40", "--b-margin", "60", "--b-funding", &fb, "--dispute-daa", "50", "--daa", "33100", "--funder", &me, "--funding", &fa, "--out-dir", &out_a, "--partial", &p1]);
+    let out = s.h.ok(&["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &me, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &you_at, "--a-margin", "40", "--b-margin", "60", "--b-funding", &fb, "--dispute-daa", "50", "--daa", "33100", "--funder", &me, "--funding", &fa, "--out-dir", &out_a, "--partial", &p1]);
     assert!(out.contains("WAITS FOR THE SIGNATURE OF") && out.contains("LEFT TO SIGN"), "{out}");
     assert!(out.contains("whichever lands first stands") && out.contains("an anchor is not yours to move, so for an opening it is your coin"), "the NOTE: {out}");
-    let cosign = |file: &str| -> Vec<String> { ["cosign", "--tx", file, "--lib", &genesis, "--registry", &registry, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b].iter().map(|x| x.to_string()).collect() };
+    let cosign = |file: &str| -> Vec<String> { ["key", "sign", "--tx", file, "--lib", &genesis, "--registry", &registry, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b].iter().map(|x| x.to_string()).collect() };
     let run = |h: &H, args: &[String]| h.run(&args.iter().map(|x| x.as_str()).collect::<Vec<_>>());
     // The honest file.
     let (ok, honest, err) = run(&s.h, &cosign(&p1));
@@ -887,7 +887,7 @@ fn t1b_fixed_f19_the_co_signer_signs_no_coin_the_file_does_not_call_left_to_it()
 
 /// Round 14, (b): the holder of a file with the last signature sends it when it likes. The NOTE's way to take a
 /// signature back is sound: the close by both that the counterparty signed and passed on spends the position's
-/// outpoint, and the counterparty's own `pos-add-margin` spends the same outpoint: whichever lands first voids the
+/// outpoint, and the counterparty's own `legacy pos-add-margin` spends the same outpoint: whichever lands first voids the
 /// other. (It is a race, not a recall: if the holder sends first, the close stands.)
 #[test]
 fn t1b_r14_a_signature_passed_on_is_taken_back_by_spending_the_position() {
@@ -899,27 +899,27 @@ fn t1b_r14_a_signature_passed_on_is_taken_back_by_spending_the_position() {
     let (fe, p2, p3) = (s.h.funding(1_000), s.h.p("close.partial.json"), s.h.p("close.partial2.json"));
     let (out_a, out_b) = (s.h.p("machine-a"), s.h.p("machine-b"));
     let position = s.position.clone();
-    let out = s.h.ok(&["pos-close", "--mutual", "--position", &position, "--script", &s.script("KpfTBoth"), "--to-a", "45", "--key", &me, "--funder", &payer_at, "--funding", &fe, "--out-dir", &out_a, "--partial", &p2]);
+    let out = s.h.ok(&["legacy", "pos-close", "--mutual", "--position", &position, "--script", &s.script("KpfTBoth"), "--to-a", "45", "--key", &me, "--funder", &payer_at, "--funding", &fe, "--out-dir", &out_a, "--partial", &p2]);
     assert!(out.contains("To take your signature back, spend one of its inputs"), "{out}");
-    let out = s.h.ok(&["cosign", "--tx", &p2, "--lib", &genesis, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b, "--out", &p3]);
+    let out = s.h.ok(&["key", "sign", "--tx", &p2, "--lib", &genesis, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b, "--out", &p3]);
     assert!(out.contains("still to be signed by") && out.contains(&payer_at) && out.contains("To take your signature back"), "{out}");
     // The counterparty's own way out: add a sompi... a KAS to its margin; the position is written anew.
-    let d = s.h.build(&you, &["pos-add-margin", "--position", &position, "--script", &s.script("KpfTAdd"), "--side", "b", "--amount", "1"]);
+    let d = s.h.build(&you, &["legacy", "pos-add-margin", "--position", &position, "--script", &s.script("KpfTAdd"), "--side", "b", "--amount", "1"]);
     let outpoint = read(&position)["outpoint"].clone();
     let txid = outpoint["txid"].as_str().or(outpoint["transactionId"].as_str()).or(outpoint.as_str()).map(|x| x.split(':').next().unwrap().to_string()).unwrap_or_else(|| panic!("the position's outpoint: {outpoint}"));
     let (held, add) = (std::fs::read_to_string(&p3).unwrap(), std::fs::read_to_string(tx_file(&d)).unwrap());
     assert!(held.contains(&txid) && add.contains(&txid), "the file held and the added margin spend the same position");
     // The executor signs last: the transaction is whole and would be sent. So until then the position is the
     // counterparty's to move.
-    let last = s.h.ok(&["cosign", "--tx", &p3, "--lib", &genesis, "--key", &payer, "--inputs-unchecked", "--out-dir", &out_b]);
+    let last = s.h.ok(&["key", "sign", "--tx", &p3, "--lib", &genesis, "--key", &payer, "--inputs-unchecked", "--out-dir", &out_b]);
     assert!(last.contains("YOU SIGN THIS") && last.contains("not submitted: a dry run") && !last.contains("FAILED"), "{last}");
     // Signing again what is signed: nothing waits for that key.
-    assert!(s.h.fail(&["cosign", "--tx", &p3, "--lib", &genesis, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b]).contains("nothing in this transaction waits for a key given"));
-    println!("T1b R14 (b): the close the counterparty signed and passed on, and its own pos-add-margin, spend the same position ({txid}): the first to land voids the other");
+    assert!(s.h.fail(&["key", "sign", "--tx", &p3, "--lib", &genesis, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b]).contains("nothing in this transaction waits for a key given"));
+    println!("T1b R14 (b): the close the counterparty signed and passed on, and its own legacy pos-add-margin, spend the same position ({txid}): the first to land voids the other");
 }
 
 /// Round 15: the join and the leave from two machines at the command line (offline). One user writes the file with
-/// its own key (`--partial`), the other reads it and signs (`cosign`): no registry is asked (nothing enters one), each
+/// its own key (`--partial`), the other reads it and signs (`key sign`): no registry is asked (nothing enters one), each
 /// object is shown with "yours in it", the co-signer signs once (the script's signature), and what it sends is the
 /// transaction one machine with both keys makes (the same txid). A key that is no signer's is asked nothing; the
 /// third user of a leave does not sign.
@@ -932,10 +932,10 @@ fn t1b_r15_a_join_and_a_leave_from_two_machines_at_the_command_line() {
     let feed2 = s.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
     let market2 = s.h.p("market2.json");
-    s.h.ok(&["c-market", "--committee", &s.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
+    s.h.ok(&["market", "create", "--committee", &s.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
     let open = |s: &mut Setup, market: &str, a: &str, b: &str, x1: &str, am: &str, bm: &str| -> String {
         let other = if a == me { b } else { a };
-        let d = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", other, "--market1", market, "--size1", "10", "--dir1", "long", "--x1", x1, "--a", a, "--b", b, "--a-margin", am, "--b-margin", bm, "--dispute-daa", "50", "--daa", "33200"]);
+        let d = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", other, "--market1", market, "--size1", "10", "--dir1", "long", "--x1", x1, "--a", a, "--b", b, "--a-margin", am, "--b-margin", bm, "--dispute-daa", "50", "--daa", "33200"]);
         s.h.obj(&d, "position", 33_200)
     };
     let x1 = open(&mut s, &market, &me, &you, "10", "20", "20");
@@ -944,13 +944,13 @@ fn t1b_r15_a_join_and_a_leave_from_two_machines_at_the_command_line() {
     let (out_a, out_b, out_1) = (s.h.p("machine-a"), s.h.p("machine-b"), s.h.p("one-machine"));
     // ---- the join: `me` writes, `you` signs.
     let (fj, pj) = (s.h.funding(1_000), s.h.p("join.partial.json"));
-    let join = ["pos-join", "--position", &x1, "--with", &x2, "--script", &s_join, "--funder", &me, "--funding", &fj];
+    let join = ["legacy", "pos-join", "--position", &x1, "--with", &x2, "--script", &s_join, "--funder", &me, "--funding", &fj];
     // (With `--partial` a key file given as `--funder` only names the payer: what signs here is `--key`.)
     let mut write: Vec<&str> = join.to_vec();
     write.extend(["--key", &me, "--out-dir", &out_a, "--partial", &pj]);
     let out = s.h.ok(&write);
     assert!(out.contains("(partly signed)") && out.contains("WAITS FOR THE SIGNATURE OF") && !out.contains("LEFT TO SIGN"), "{out}");
-    let signed = s.h.ok(&["cosign", "--tx", &pj, "--lib", &genesis, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b]);
+    let signed = s.h.ok(&["key", "sign", "--tx", &pj, "--lib", &genesis, "--key", &you, "--inputs-unchecked", "--out-dir", &out_b]);
     assert_eq!(signed.matches("YOU SIGN THIS").count(), 1, "the script's signature and nothing else: {signed}");
     assert!(signed.matches("yours in it").count() >= 3 && !signed.contains("NONE OF THIS OBJECT'S KEYS IS YOURS") && signed.contains("not submitted: a dry run") && !signed.contains("FAILED"), "{signed}");
     assert!(signed.contains("in plain coins you put in 0 KAS and are paid 0 KAS"), "{signed}");
@@ -959,20 +959,20 @@ fn t1b_r15_a_join_and_a_leave_from_two_machines_at_the_command_line() {
     let one = s.h.ok(&whole);
     assert_eq!(txid_line(&signed), txid_line(&one), "the join of two machines is the join of one");
     // A key that is no signer's is asked nothing; the writer's own key has nothing left to sign.
-    assert!(s.h.fail(&["cosign", "--tx", &pj, "--lib", &genesis, "--key", &third, "--inputs-unchecked", "--out-dir", &out_b]).contains("nothing in this transaction waits for a key given"));
-    assert!(s.h.fail(&["cosign", "--tx", &pj, "--lib", &genesis, "--key", &me, "--inputs-unchecked", "--out-dir", &out_b]).contains("nothing in this transaction waits for a key given"));
+    assert!(s.h.fail(&["key", "sign", "--tx", &pj, "--lib", &genesis, "--key", &third, "--inputs-unchecked", "--out-dir", &out_b]).contains("nothing in this transaction waits for a key given"));
+    assert!(s.h.fail(&["key", "sign", "--tx", &pj, "--lib", &genesis, "--key", &me, "--inputs-unchecked", "--out-dir", &out_b]).contains("nothing in this transaction waits for a key given"));
     // ---- the leave: `me` sold its first leg to `third`; `you` (the one that stays) writes, `me` signs.
     let cross = s.h.obj(&format!("{out_1}/dry-run"), "position", 33_300);
     let sold = open(&mut s, &market, &third, &me, "10.2", "25", "12");
     let (fl, pl) = (s.h.funding(1_000), s.h.p("leave.partial.json"));
-    let leave = ["pos-leave", "--position", &cross, "--with", &sold, "--script", &s_leave, "--funder", &you, "--funding", &fl];
+    let leave = ["legacy", "pos-leave", "--position", &cross, "--with", &sold, "--script", &s_leave, "--funder", &you, "--funding", &fl];
     let mut write: Vec<&str> = leave.to_vec();
     write.extend(["--key", &you, "--out-dir", &out_b, "--partial", &pl]);
     let out = s.h.ok(&write);
     assert!(out.contains("(partly signed)") && out.contains("WAITS FOR THE SIGNATURE OF"), "{out}");
     // The third user does not sign a leave.
-    assert!(s.h.fail(&["cosign", "--tx", &pl, "--lib", &genesis, "--key", &third, "--inputs-unchecked", "--out-dir", &out_a]).contains("nothing in this transaction waits for a key given"));
-    let signed = s.h.ok(&["cosign", "--tx", &pl, "--lib", &genesis, "--key", &me, "--inputs-unchecked", "--out-dir", &out_a]);
+    assert!(s.h.fail(&["key", "sign", "--tx", &pl, "--lib", &genesis, "--key", &third, "--inputs-unchecked", "--out-dir", &out_a]).contains("nothing in this transaction waits for a key given"));
+    let signed = s.h.ok(&["key", "sign", "--tx", &pl, "--lib", &genesis, "--key", &me, "--inputs-unchecked", "--out-dir", &out_a]);
     assert_eq!(signed.matches("YOU SIGN THIS").count(), 1, "{signed}");
     assert!(signed.contains("yours in it") && signed.contains("NONE OF THIS OBJECT'S KEYS IS YOURS") && signed.contains("not submitted: a dry run") && !signed.contains("FAILED"), "the position of the third user and the one that stays is not the seller's: {signed}");
     assert!(signed.contains("(you)"), "the seller is paid its margin in the second position: {signed}");
@@ -985,9 +985,9 @@ fn t1b_r15_a_join_and_a_leave_from_two_machines_at_the_command_line() {
 
 // ================================================================ round 16: the executor's loop, offline
 
-/// A folder for `exec-run`, and a run of one round over it without a node (a trial: nothing is sent).
+/// A folder for `legacy exec-run`, and a run of one round over it without a node (a trial: nothing is sent).
 fn exec_round(h: &H, folder: &str, genesis: &str, registry: &str, funder: &str, funding: &str, daa: &str, extra: &[&str]) -> String {
-    let mut a = vec!["exec-run", "--dir", folder, "--lib", genesis, "--registry", registry, "--funder", funder, "--funding", funding, "--daa", daa];
+    let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", genesis, "--registry", registry, "--funder", funder, "--funding", funding, "--daa", daa];
     a.extend(extra);
     h.ok(&a)
 }
@@ -1016,7 +1016,7 @@ fn t1b_design_the_executors_price_is_the_limit_of_the_order_that_was_not_renewed
     let (anchor, place_s, registry) = (s.anchor.clone(), s.place.clone(), s.registry.clone());
     let payer = s.h.key("payer");
     let place = |s: &mut Setup, who: &str, side: &str, limit: &str, tip: &str, daa: u64| -> String {
-        let d = s.h.build(who, &["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", "3", "--limit", limit, "--margin", "12", "--tip", tip, "--expiry", "40000"]);
+        let d = s.h.build(who, &["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", "3", "--limit", limit, "--margin", "12", "--tip", tip, "--expiry", "40000"]);
         s.h.obj(&d, "order", daa)
     };
     let folder = s.h.p("folder");
@@ -1046,7 +1046,7 @@ fn t1b_design_the_executors_price_is_the_limit_of_the_order_that_was_not_renewed
 /// are built once and left alone (that they are not built again in a later round of the same run needs a node: read
 /// in `Round::send`, not run). Round 18: the pre-check counts what an order holds beyond its margin and tip. A pair
 /// without tips in which an order used up holds 5 KAS more is matched, and the sender is left the 5 KAS less the fee.
-/// The same excess in an order that is NOT used up stays in what rests of it (`order-match`: the resting order holds
+/// The same excess in an order that is NOT used up stays in what rests of it (`legacy order-match`: the resting order holds
 /// it, the sender is paid nothing): there the pre-check is above what the match pays, the round builds it once and
 /// leaves it alone.
 #[test]
@@ -1056,7 +1056,7 @@ fn t1b_fixed_f21_a_round_builds_no_match_whose_tips_are_not_above_the_gain_asked
     let (anchor, place_s, registry) = (s.anchor.clone(), s.place.clone(), s.registry.clone());
     let (payer, third, fourth) = (s.h.key("payer"), s.h.key("third"), s.h.key("fourth"));
     let place = |s: &mut Setup, who: &str, side: &str, limit: &str, tip: &str, daa: u64| -> String {
-        let d = s.h.build(who, &["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", "3", "--limit", limit, "--margin", "12", "--tip", tip, "--expiry", "40000"]);
+        let d = s.h.build(who, &["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", "3", "--limit", limit, "--margin", "12", "--tip", tip, "--expiry", "40000"]);
         s.h.obj(&d, "order", daa)
     };
     let f = s.h.funding(50);
@@ -1110,9 +1110,9 @@ fn t1b_fixed_f21_a_round_builds_no_match_whose_tips_are_not_above_the_gain_asked
     let out = exec_round(&s.h, &folder2, &genesis, &registry, &payer, &f, "34000", &["--min-gain", "0.001"]);
     assert_eq!(out.matches("left alone").count(), 0, "{out}");
     // ---- round 18, the excess of an order that is not used up: a buy of 3 units holding 5 KAS more, a sell of 2.
-    let d = s.h.build(&me, &["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", "long", "--size", "3", "--limit", "20", "--margin", "12", "--tip", "0", "--expiry", "40000"]);
+    let d = s.h.build(&me, &["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", "long", "--size", "3", "--limit", "20", "--margin", "12", "--tip", "0", "--expiry", "40000"]);
     let big = s.h.obj(&d, "order", 33_900);
-    let d = s.h.build(&you, &["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", "short", "--size", "2", "--limit", "5", "--margin", "8", "--tip", "0", "--expiry", "40000"]);
+    let d = s.h.build(&you, &["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", "short", "--size", "2", "--limit", "5", "--margin", "8", "--tip", "0", "--expiry", "40000"]);
     let small = s.h.obj(&d, "order", 33_920);
     let mut v = read(&big);
     let held = v["amount"].as_u64().unwrap();
@@ -1122,7 +1122,7 @@ fn t1b_fixed_f21_a_round_builds_no_match_whose_tips_are_not_above_the_gain_asked
     // The match itself: what rests of the buy holds the excess (a third of its margin and the 5 KAS), and the sender
     // is paid nothing (its coin comes back less the fee).
     let matcher = s.h.key("matcher");
-    let dm = s.h.build(&matcher, &["order-match", "--long", &big, "--short", &small, "--script", &s.script("KpfTMatch"), "--size", "2", "--price", "5"]);
+    let dm = s.h.build(&matcher, &["legacy", "order-match", "--long", &big, "--short", &small, "--script", &s.script("KpfTMatch"), "--size", "2", "--price", "5"]);
     let rest = s.h.obj(&dm, "order", 34_000);
     assert_eq!(read(&rest)["amount"].as_u64(), Some(4 * KAS + 5 * KAS), "the excess stays in what rests of the order");
     let back = paid(&dm, &matcher) as i64 - 100_000 * KAS as i64;
@@ -1157,7 +1157,7 @@ fn t1b_fixed_a_novation_left_alone_does_not_hide_the_fold_of_the_same_two_positi
     let (anchor, open_s, registry) = (s.anchor.clone(), s.open.clone(), s.registry.clone());
     let payer = s.h.key("payer");
     // The position of the setup: `me` long 10 against `exec`. Its mirror: `exec` long 4 against `me`.
-    let d = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "4", "--dir1", "long", "--x1", "10", "--a", &exec, "--b", &me, "--a-margin", "30", "--b-margin", "30", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "4", "--dir1", "long", "--x1", "10", "--a", &exec, "--b", &me, "--a-margin", "30", "--b-margin", "30", "--dispute-daa", "50", "--daa", "33100"]);
     let y = s.h.obj(&d, "position", 33_110);
     let folder = s.h.p("folder");
     std::fs::create_dir_all(&folder).unwrap();
@@ -1189,20 +1189,20 @@ fn t1b_fixed_a_novation_left_alone_does_not_hide_the_fold_of_the_same_two_positi
     println!("T1b R18 alone fixed: a novation left alone ({gn} KAS to the sender) does not hide the fold of the same two positions ({gf} KAS): both are built, each left alone once");
 }
 
-/// Round 19, the oracle fees at the command line. A library made with `--committee` has a fee pool, and `lib-check` says whose the
+/// Round 19, the oracle fees at the command line. A library made with `--committee` has a fee pool, and `library check` says whose the
 /// oracle fees are and what a copy keeps; a genesis file whose payload names another committee or another floor than its
 /// fee pool's, or none, or that has a second fee pool, a key's output or nothing in the fee pool's place, is refused (and no
 /// position is opened in it). In the library as made, an operation leaves 0.002 KAS in the copy it used, and an
-/// executor's round with nothing to sweep sends nothing. `fee-sweep` and `fee-pay` read the node: not run here.
+/// executor's round with nothing to sweep sends nothing. `fees sweep` and `fees pay` read the node: not run here.
 #[test]
 fn t1b_r19_a_library_with_a_fee_pool_at_the_command_line() {
     let mut s = setup("fee pool");
     let (me, exec, market) = (s.me.clone(), s.exec.clone(), s.market.clone());
     let funder = s.h.key("funder2");
     let committee = "52".repeat(32);
-    let ld = s.h.build(&funder, &["lib-create", "--copies", "1", "--value", "14", "--committee", &committee]);
+    let ld = s.h.build(&funder, &["library", "create", "--copies", "1", "--carrier", "14", "--committee", &committee]);
     let genesis = tx_file(&ld);
-    let good = s.h.ok(&["lib-check", "--lib", &genesis]);
+    let good = s.h.ok(&["library", "check", "--lib", &genesis]);
     assert!(good.contains("its genesis writes the family's scripts and nothing else") && good.contains(&format!("for the committee {committee} (a copy keeps 14 KAS)")), "{good}");
     let base = read(&genesis);
     let text = serde_json::to_string(&base).unwrap();
@@ -1238,22 +1238,22 @@ fn t1b_r19_a_library_with_a_fee_pool_at_the_command_line() {
         assert_ne!(*t, text, "{what}: the file is changed");
         let f = s.h.p(&format!("bad-fee pool-{i}.json"));
         std::fs::write(&f, t).unwrap();
-        let (ok, out, err) = s.h.run(&["lib-check", "--lib", &f]);
-        assert!(!ok && !out.contains("nothing else"), "lib-check takes {what}:\n{out}");
+        let (ok, out, err) = s.h.run(&["library", "check", "--lib", &f]);
+        assert!(!ok && !out.contains("nothing else"), "library check takes {what}:\n{out}");
         println!("T1b R19 cli: {what}: {}", err.lines().next().unwrap_or("").chars().take(140).collect::<String>());
     }
     // ---- the library as made: a registry of it, a position, a margin added. The copy used goes on with 0.002 KAS more.
-    let bd = s.h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "1"]);
+    let bd = s.h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "1"]);
     let (registry, anchor) = (tx_file(&bd), s.h.obj(&bd, "anchor", 33_060));
     let open_s = s.h.obj(&ld, "script-KpfTOpen", 33_050);
-    let d = s.h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = s.h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
     let position = s.h.obj(&d, "position", 33_100);
     // What a dry run's transaction writes under the library's id: the copy it used, going on.
     let lib_id = outs[bound[0]]["covenant"]["covenantId"].clone();
     let copy_value = |dir: &str| -> Vec<u64> { outputs(&mut read(&tx_file(dir))).iter().filter(|o| o["covenant"]["covenantId"] == lib_id).map(|o| o["value"].as_u64().unwrap()).collect() };
     assert_eq!(copy_value(&d), vec![14 * KAS + 200_000], "the opening left its oracle fees in the copy of KpfTOpen");
     let add_s = s.h.obj(&ld, "script-KpfTAdd", 33_050);
-    let d = s.h.build(&me, &["pos-add-margin", "--position", &position, "--script", &add_s, "--side", "a", "--amount", "5"]);
+    let d = s.h.build(&me, &["legacy", "pos-add-margin", "--position", &position, "--script", &add_s, "--side", "a", "--amount", "5"]);
     assert_eq!(copy_value(&d), vec![14 * KAS + 200_000], "the margin added left its oracle fees in the copy of KpfTAdd");
     // The copy as it then stands, used again: another 0.002 KAS (the copy's file with what it now holds).
     let position2 = s.h.obj(&d, "position", 33_200);
@@ -1261,7 +1261,7 @@ fn t1b_r19_a_library_with_a_fee_pool_at_the_command_line() {
     c["amount"] = json!(14 * KAS + 200_000);
     let again = s.h.p("script-again.json");
     std::fs::write(&again, serde_json::to_string_pretty(&c).unwrap()).unwrap();
-    let d = s.h.build(&me, &["pos-add-margin", "--position", &position2, "--script", &again, "--side", "a", "--amount", "5"]);
+    let d = s.h.build(&me, &["legacy", "pos-add-margin", "--position", &position2, "--script", &again, "--side", "a", "--amount", "5"]);
     assert_eq!(copy_value(&d), vec![14 * KAS + 400_000]);
     // ---- an executor's round over a folder of that library, offline: the copies are the genesis' (nothing gathered).
     let folder = s.h.p("folder");
@@ -1274,13 +1274,13 @@ fn t1b_r19_a_library_with_a_fee_pool_at_the_command_line() {
         assert!(out.contains("0 sent") && !out.contains("swept"), "nothing to sweep at the genesis' values: {out}");
     }
     // Without a node the two commands of the oracle fees say so.
-    for cmd in ["fee-sweep", "fee-pay"] {
+    for cmd in ["fees sweep", "fees pay"] {
         assert!(s.h.fail(&[cmd, "--lib", &genesis, "--funder", &payer, "--funding", &f]).contains("read at the node"));
     }
-    println!("T1b R19 cli: {n} genesis files whose fee pool is not the one their payload names refused by lib-check; an opening and two added margins leave 0.002 KAS each in the copy used; an executor's round with nothing gathered sweeps nothing");
+    println!("T1b R19 cli: {n} genesis files whose fee pool is not the one their payload names refused by library check; an opening and two added margins leave 0.002 KAS each in the copy used; an executor's round with nothing gathered sweeps nothing");
 }
 
-// ---------------------------------------------------------------- round 21: the watchtower of exec-run, and what stands under a committee
+// ---------------------------------------------------------------- round 21: the watchtower of legacy exec-run, and what stands under a committee
 
 /// A committee of three members (30, 22 and 15 KAS: member 0 is in every quorum of 67 %), rolled into the epoch
 /// [33,000, 36,000), a market of it (a claim lands within 100 DAA of its time), a library, a registry, and a position of
@@ -1306,25 +1306,25 @@ fn gsetup(tag: &str, copies: &str) -> GW {
     let (me, exec) = (h.key("me"), h.key("exec"));
     let members: Vec<String> = (0..3).map(|i| h.key(&format!("member{i}"))).collect();
     let committee_file = h.p("committee.json");
-    let d = h.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee_file]);
+    let d = h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee_file]);
     let mut committee = h.obj(&d, "committee", 30_000);
     for (i, kas) in [(0usize, "30"), (1, "22"), (2, "15")] {
-        let d = h.build(&funder, &["committee-join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]]);
+        let d = h.build(&funder, &["member", "join", "--committee", &committee, "--genesis", &committee_file, "--member", &i.to_string(), "--amount", kas, "--owner", &members[i]]);
         committee = h.obj(&d, "committee", 30_100 + i as u64);
     }
-    let d = h.build(&funder, &["committee-roll", "--committee", &committee, "--daa", "33000"]);
+    let d = h.build(&funder, &["committee", "roll", "--committee", &committee, "--daa", "33000"]);
     let epoch_table = h.obj(&d, "epoch table", 33_000);
     let committee = h.obj(&d, "committee", 33_000);
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    h.ok(&["c-market", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
-    let lib_dir = h.build(&funder, &["lib-create", "--copies", copies]);
+    h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
+    let lib_dir = h.build(&funder, &["library", "create", "--copies", copies]);
     let genesis = tx_file(&lib_dir);
-    let bd = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
+    let bd = h.build(&funder, &["registry", "create", "--lib", &genesis, "--copies", "2"]);
     let (registry, anchor) = (tx_file(&bd), h.obj(&bd, "anchor", 33_060));
     let open_s = h.obj(&lib_dir, "script-KpfTOpen", 33_050);
-    let d = h.build(&me, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = h.build(&me, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &open_s, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &me, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
     let position = h.obj(&d, "position", 33_100);
     GW { h, me, exec, members, epoch_table, market, genesis, registry, lib_dir, anchor, position, committee }
 }
@@ -1340,22 +1340,22 @@ impl GW {
             Some(n) => format!("{into}/{n}"),
             None => format!("{into}/price-{t0}-member{i}.json"),
         };
-        self.h.ok(&["price-sign", "--market", &self.market, "--t0", &t0.to_string(), "--price", price, "--key", &self.members[i], "--out", &f]);
+        self.h.ok(&["price", "sign", "--market", &self.market, "--t0", &t0.to_string(), "--price", price, "--key", &self.members[i], "--out", &f]);
         f
     }
     fn all(&self, into: &str, t0: u64, price: &str) -> Vec<String> {
         (0..3).map(|i| self.signed_price(into, i, t0, price, None)).collect()
     }
-    /// A round of the watchtower for `me` over `folder`, with the signed prices of `signed prices`, at `daa`.
+    /// A round of the watchtower for `me` over `folder`, with the signed prices of `signed prices`, at `node daa`.
     fn guard(&self, folder: &str, signed_prices: &str, funding: &str, daa: &str, extra: &[&str]) -> String {
-        let mut a = vec!["exec-run", "--dir", folder, "--lib", &self.genesis, "--registry", &self.registry, "--funder", &self.me, "--funding", funding, "--daa", daa, "--do", "watch", "--signed-prices", signed_prices, "--epoch-table", &self.epoch_table];
+        let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", &self.genesis, "--registry", &self.registry, "--funder", &self.me, "--funding", funding, "--daa", daa, "--do", "watch", "--signed-prices", signed_prices, "--epoch-table", &self.epoch_table];
         a.extend(extra);
         self.h.ok(&a)
     }
     fn script(&self, name: &str) -> String {
         self.h.obj(&self.lib_dir, &format!("script-{name}"), 33_050)
     }
-    /// Member `i` signs without the tool's own record of what it signed (`price-sign` refuses a second price for one
+    /// Member `i` signs without the tool's own record of what it signed (`price sign` refuses a second price for one
     /// signed price from the key's record; a member that means to sign two keeps none).
     fn forget(&self, i: usize) {
         let _ = std::fs::remove_file(format!("{}.signed.jsonl", self.members[i]));
@@ -1371,7 +1371,7 @@ fn unhex(s: &str) -> Vec<u8> {
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
-/// A signed price as `price-sign` writes one, signed with a member's key file for the committee of the time file `like`, and for
+/// A signed price as `price sign` writes one, signed with a member's key file for the committee of the time file `like`, and for
 /// its market or the one given: what a member that does not use the tool's own record can sign (sompi a unit).
 fn craft(key_file: &str, like: &str, market: Option<[u8; 32]>, t0: i64, price: i64) -> String {
     let secret = unhex(read(key_file)["secretKey"].as_str().expect("a key file's secret"));
@@ -1435,9 +1435,9 @@ fn t1b_fixed_f26_the_guard_proves_its_claim_at_the_price_it_states() {
     let f = g.h.funding(50);
     assert!(g.guard(&folder, &two, &f, "33450", &[]).contains(CLAIMED));
     let (s_decl, s_disp) = (g.script("KpfTClose"), g.script("KpfTDispute"));
-    let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table, "--signed-price1", &files[0], "--signed-price1", &files[1]]);
+    let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table, "--signed-price1", &files[0], "--signed-price1", &files[1]]);
     let claim = g.h.obj(&d, "claim", 33_410);
-    let d = g.h.build(&exec, &["pos-dispute", "--claim", &claim, "--script", &s_disp]);
+    let d = g.h.build(&exec, &["legacy", "pos-dispute", "--claim", &claim, "--script", &s_disp]);
     let dis = g.h.obj(&d, "disputed claim", 33_420);
     // The third member's price is there before the watchtower ever reads the signed price for this claim (a folder of its own:
     // nothing kept from another round).
@@ -1454,13 +1454,13 @@ fn t1b_fixed_f26_the_guard_proves_its_claim_at_the_price_it_states() {
     // too, and so is the claim at 11 with only the third member's price beside ONE of the two (15 and 30 of 67 KAS
     // are a quorum, and 11.008 is within the spread of 11).
     let all: Vec<String> = (0..3).map(|i| format!("{three}/price-33400-member{i}.json")).collect();
-    let mut args = vec!["pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table];
     for t in &all {
         args.extend(["--signed-price1", t.as_str()]);
     }
     let d = g.h.build(&me, &args);
     let by_hand = g.h.obj(&d, "claim", 33_410);
-    let d = g.h.build(&exec, &["pos-dispute", "--claim", &by_hand, "--script", &s_disp]);
+    let d = g.h.build(&exec, &["legacy", "pos-dispute", "--claim", &by_hand, "--script", &s_disp]);
     let folder3 = g.dir("folder3");
     put_in(&folder3, &g.h.obj(&d, "disputed claim", 33_420));
     assert!(g.guard(&folder3, &three, &f, "33440", &[]).contains("proved with the committee's signatures"), "a claim declared by hand from the three");
@@ -1500,13 +1500,13 @@ fn t1b_fixed_f27_a_members_second_signed_price_takes_nothing_away() {
     let out = g.guard(&folder, &signed_prices, &f, "33450", &[]);
     assert!(out.contains(CLAIMED) && !out.contains(TWICE), "{out}");
     let (s_decl, s_disp) = (g.script("KpfTClose"), g.script("KpfTDispute"));
-    let mut args = vec!["pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table];
     for t in &last {
         args.extend(["--signed-price1", t.as_str()]);
     }
     let d = g.h.build(&me, &args);
     let claim = g.h.obj(&d, "claim", 33_410);
-    let d = g.h.build(&exec, &["pos-dispute", "--claim", &claim, "--script", &s_disp]);
+    let d = g.h.build(&exec, &["legacy", "pos-dispute", "--claim", &claim, "--script", &s_disp]);
     let dis = g.h.obj(&d, "disputed claim", 33_420);
     let folder2 = g.dir("folder2");
     put_in(&folder2, &dis);
@@ -1559,11 +1559,11 @@ fn t1b_fixed_f28_a_price_of_an_epoch_no_epoch_table_covers_is_said_and_the_new_e
     // The committee rolls; the new epoch's epoch table lands in the folder of epoch tables.
     let funder = g.h.key("roller");
     let committee = g.committee.clone();
-    let d = g.h.build(&funder, &["committee-roll", "--committee", &committee, "--daa", "36000"]);
+    let d = g.h.build(&funder, &["committee", "roll", "--committee", &committee, "--daa", "36000"]);
     let epoch_table2 = g.h.obj(&d, "epoch table", 36_000);
     let epoch_tables = g.dir("epoch tables");
     put_in(&epoch_tables, &g.epoch_table);
-    let run = |g: &GW, daa: &str| g.h.ok(&["exec-run", "--dir", &folder2, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.me, "--funding", &f, "--daa", daa, "--do", "watch", "--signed-prices", &next, "--epoch-tables", &epoch_tables]);
+    let run = |g: &GW, daa: &str| g.h.ok(&["legacy", "exec-run", "--dir", &folder2, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.me, "--funding", &f, "--daa", daa, "--do", "watch", "--signed-prices", &next, "--epoch-tables", &epoch_tables]);
     assert!(run(&g, "36150").contains("no epoch table given covers"));
     put_in(&epoch_tables, &epoch_table2);
     let out = run(&g, "36150");
@@ -1582,12 +1582,12 @@ fn t1b_fixed_f29_the_limit_under_a_committee_counts_what_the_round_has_matched()
     let place_s = g.script("KpfTPlace");
     let folder = g.dir("folder");
     for (who, side, limit, daa) in [(&me, "long", "10.1", 33_900u64), (&exec, "short", "10", 33_910), (&third, "long", "10.2", 33_920), (&fourth, "short", "9.9", 33_930)] {
-        let d = g.h.build(who, &["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", "3", "--limit", limit, "--margin", "12", "--tip", "1", "--expiry", "40000"]);
+        let d = g.h.build(who, &["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--dispute-daa", "50", "--side", side, "--size", "3", "--limit", limit, "--margin", "12", "--tip", "1", "--expiry", "40000"]);
         put_in(&folder, &g.h.obj(&d, "order", daa));
     }
     let coins = g.h.p("two-coins.json");
     std::fs::write(&coins, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_aa01u64), "index": 0, "amount": 50 * KAS, "daa": 0 }, { "txid": format!("{:064x}", 0x5eed_aa02u64), "index": 0, "amount": 50 * KAS, "daa": 0 }])).unwrap()).unwrap();
-    let run = |g: &GW, max: &str| g.h.ok(&["exec-run", "--dir", &folder, "--lib", &genesis, "--registry", &registry, "--funder", &payer, "--funding", &coins, "--daa", "34000", "--do", "match", "--epoch-table", &epoch_table, "--max-exposure", max]);
+    let run = |g: &GW, max: &str| g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &genesis, "--registry", &registry, "--funder", &payer, "--funding", &coins, "--daa", "34000", "--do", "match", "--epoch-table", &epoch_table, "--max-exposure", max]);
     let out = run(&g, "0.3");
     assert!(out.contains("0 sent") && out.contains("left unmatched"), "{out}");
     let out = run(&g, "0.5");
@@ -1626,7 +1626,7 @@ fn t1b_r22_the_guard_states_the_best_signed_price_and_proves_what_it_states() {
     let claim = g.h.obj(&format!("{folder}/dry-run"), "claim", 33_455);
     assert_eq!(read(&claim)["amount"].as_u64().is_some(), true);
     let s_disp = g.script("KpfTDispute");
-    let d = g.h.build(&exec, &["pos-dispute", "--claim", &claim, "--script", &s_disp]);
+    let d = g.h.build(&exec, &["legacy", "pos-dispute", "--claim", &claim, "--script", &s_disp]);
     let dis = g.h.obj(&d, "disputed claim", 33_460);
     // (The same folder: the round above kept what it read.)
     std::fs::remove_file(format!("{folder}/{}", std::path::Path::new(&position).file_name().unwrap().to_string_lossy())).unwrap();
@@ -1718,7 +1718,7 @@ fn t1b_r21_the_guard_counts_only_what_members_signed_for_this_market_and_this_pr
     std::fs::copy(&s1, format!("{signed_prices}/price-33400-member0.json")).unwrap();
     assert!(!quorum_at_400(&g.guard(&folder, &signed_prices, &f, "33450", &[])), "member 1's signed price twice");
     let stranger = g.h.key("stranger");
-    g.h.ok(&["price-sign", "--market", &g.market, "--t0", "33400", "--price", "11", "--key", &stranger, "--out", &format!("{signed_prices}/price-33400-member0.json")]);
+    g.h.ok(&["price", "sign", "--market", &g.market, "--t0", "33400", "--price", "11", "--key", &stranger, "--out", &format!("{signed_prices}/price-33400-member0.json")]);
     assert!(!quorum_at_400(&g.guard(&folder, &signed_prices, &f, "33450", &[])), "a key that is no member");
     g.signed_price(&signed_prices, 0, 33_390, "11", Some("price-33400-member0.json"));
     assert!(!quorum_at_400(&g.guard(&folder, &signed_prices, &f, "33450", &[])), "member 0's signed price of another time under this signed price's name");
@@ -1738,7 +1738,7 @@ fn t1b_r21_the_guard_counts_only_what_members_signed_for_this_market_and_this_pr
     // ---- a claim of the key past its dispute period: the watchtower's settle and the round's settle send one transaction.
     let s_decl = g.script("KpfTClose");
     let all: Vec<String> = (0..3).map(|i| format!("{signed_prices}/price-33400-member{i}.json")).collect();
-    let mut args = vec!["pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position, "--script", &s_decl, "--side", "a", "--epoch-table1", &epoch_table];
     for t in &all {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -1746,14 +1746,14 @@ fn t1b_r21_the_guard_counts_only_what_members_signed_for_this_market_and_this_pr
     let claim = g.h.obj(&d, "claim", 33_410);
     let folder2 = g.dir("folder2");
     put_in(&folder2, &claim);
-    let out = g.h.ok(&["exec-run", "--dir", &folder2, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33470", "--do", "watch,settle", "--signed-prices", &signed_prices, "--epoch-table", &epoch_table]);
+    let out = g.h.ok(&["legacy", "exec-run", "--dir", &folder2, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33470", "--do", "watch,settle", "--signed-prices", &signed_prices, "--epoch-table", &epoch_table]);
     assert!(out.contains("watchtower: claim") && out.contains("1 sent") && !out.contains("no copy of KpfTSettle"), "{out}");
     // ---- `--do all` without signed prices runs without the guard; with signed prices it guards; the default round is as it was.
-    let out = g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33450", "--do", "all"]);
+    let out = g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33450", "--do", "all"]);
     assert!(out.contains("0 sent") && !out.contains("watch"), "{out}");
-    let out = g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33450", "--do", "all", "--signed-prices", &signed_prices, "--epoch-table", &epoch_table]);
+    let out = g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33450", "--do", "all", "--signed-prices", &signed_prices, "--epoch-table", &epoch_table]);
     assert!(out.contains(CLAIMED) && out.contains("1 sent"), "{out}");
-    let out = g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33450"]);
+    let out = g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &me, "--funding", &f, "--daa", "33450"]);
     assert!(out.contains("0 sent") && !out.contains("watch"), "{out}");
     println!("T1b R21: six files in a member's place that are not its signature of this market's price at this signed price add nothing to a quorum (the price forged in the file tried: {}); the watchtower's settle and the round's are one transaction; `--do all` guards only with signed prices", price_key.is_some());
 }
@@ -1801,7 +1801,7 @@ fn t1b_fixed_f31_a_bad_file_among_the_epoch_tables_is_passed_over() {
     let tables = g.dir("tables");
     put_in(&tables, &g.epoch_table);
     let f = g.h.funding(50);
-    let args: Vec<String> = ["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.me, "--funding", &f, "--daa", "33450", "--epoch-tables", &tables, "--do", "match,settle"].iter().map(|s| s.to_string()).collect();
+    let args: Vec<String> = ["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.me, "--funding", &f, "--daa", "33450", "--epoch-tables", &tables, "--do", "match,settle"].iter().map(|s| s.to_string()).collect();
     let run = |g: &GW| g.h.run(&args.iter().map(|s| s.as_str()).collect::<Vec<_>>());
     let (ok, out, _) = run(&g);
     assert!(ok && out.contains("0 sent"), "{out}");
@@ -1816,9 +1816,9 @@ fn t1b_fixed_f31_a_bad_file_among_the_epoch_tables_is_passed_over() {
     println!("T1b F31 fixed: a half-written file among the epoch tables is passed over and said; the round runs with the tables that read");
 }
 
-/// A round of `exec-run --do dispute` for the key `who` over `folder`, 20 DAA after the claims' time.
+/// A round of `legacy exec-run --do dispute` for the key `who` over `folder`, 20 DAA after the claims' time.
 fn dispute_round(g: &GW, folder: &str, who: &str, funding: &str, extra: &[&str]) -> String {
-    let mut a = vec!["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", "33420", "--do", "dispute", "--expiry-guard", "5"];
+    let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", "33420", "--do", "dispute", "--expiry-guard", "5"];
     a.extend(extra);
     g.h.ok(&a)
 }
@@ -1827,7 +1827,7 @@ fn dispute_round(g: &GW, folder: &str, who: &str, funding: &str, extra: &[&str])
 /// the first round judges nothing, and what is returned is the second round's output.
 fn own_rounds(g: &GW, folder: &str, who: &str, funding: &str, market: &str, p1: &str, p2: &str, extra: &[&str]) -> String {
     let run = |daa: &str, p: &str| -> String {
-        let mut a = vec!["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", daa, "--do", "dispute", "--expiry-guard", "5", "--market1", market, "--price", p];
+        let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", daa, "--do", "dispute", "--expiry-guard", "5", "--market1", market, "--price", p];
         a.extend(extra);
         g.h.ok(&a)
     };
@@ -1838,7 +1838,7 @@ fn own_rounds(g: &GW, folder: &str, who: &str, funding: &str, market: &str, p1: 
 const BY_OWN: &str = "disputed (not within the rule at any price near this executor's own)";
 const BY_SIGNED: &str = "disputed (not within the rule at the prices the committee signed for its time)";
 
-/// F33 (High in round 23), fixed in round 24; the control brought to round 25. `exec-run --do dispute` judged a claim
+/// F33 (High in round 23), fixed in round 24; the control brought to round 25. `legacy exec-run --do dispute` judged a claim
 /// by the prices it states. It now judges by the committee's signed prices or by readings of a price of its own
 /// around the claim's time, and with neither disputes nothing. The bait as it was built (a close stating 10.1 and
 /// 44 KAS, which 10.5 gives): not disputed without a price, nor with readings of 10.5 each side of its time. THE
@@ -1850,9 +1850,9 @@ fn t1b_fixed_f33_exec_run_disputes_no_claim_by_the_price_it_states() {
     let (me, position, market) = (g.me.clone(), g.position.clone(), g.market.clone());
     let exec = g.h.key("keeper");
     let s_close = g.script("KpfTClose");
-    let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "10.1", "--amount", "44"]);
+    let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "10.1", "--amount", "44"]);
     let bait = g.h.obj(&d, "claim", 33_410);
-    let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "11", "--amount", "50"]);
+    let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "11", "--amount", "50"]);
     let false_claim = g.h.obj(&d, "claim", 33_410);
     let f = g.h.funding(50);
     let folder_of = |g: &GW, name: &str, claim: &str| -> String {
@@ -1886,7 +1886,7 @@ fn t1b_fixed_f33_exec_run_disputes_no_claim_by_the_price_it_states() {
     // the file says 10.5 again, and the claim is disputed.
     let pf = g.h.p("price.txt");
     let filed = folder_of(&g, "false-file", &false_claim);
-    let round = |g: &GW, daa: &str| g.h.ok(&["exec-run", "--dir", &filed, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", daa, "--do", "dispute", "--expiry-guard", "5", "--market1", &market, "--price-file", &pf]);
+    let round = |g: &GW, daa: &str| g.h.ok(&["legacy", "exec-run", "--dir", &filed, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", daa, "--do", "dispute", "--expiry-guard", "5", "--market1", &market, "--price-file", &pf]);
     std::fs::write(&pf, "10.5\n").unwrap();
     assert!(round(&g, "33390").contains("0 sent"));
     for junk in ["", "ten", "-3", "0"] {
@@ -1898,7 +1898,7 @@ fn t1b_fixed_f33_exec_run_disputes_no_claim_by_the_price_it_states() {
     assert!(round(&g, "33420").contains(BY_OWN));
     // A margin that is no whole number of basis points is refused at the start.
     for bad in ["wide", "-5", "1.5"] {
-        assert!(g.h.fail(&["exec-run", "--dir", &single, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", "33420", "--do", "dispute", "--dispute-margin-bps", bad]).contains("--dispute-margin-bps"), "{bad}");
+        assert!(g.h.fail(&["legacy", "exec-run", "--dir", &single, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", "33420", "--do", "dispute", "--dispute-margin-bps", bad]).contains("--dispute-margin-bps"), "{bad}");
     }
     println!("T1b F33 fixed: a close stating 10.1 and what 10.5 gives is not disputed without a price nor with readings of 10.5; a close of 50 KAS is disputed by readings of 10.5 each side of its time, and not by one reading, by none, by a price without its market, or after a price file that said nothing");
 }
@@ -1921,7 +1921,7 @@ fn t1b_fixed_f34_f38_exec_run_does_not_dispute_what_an_attestable_price_proves()
     let s_close = g.script("KpfTClose");
     let f = g.h.funding(50);
     let round = |g: &mut GW, amount: &str| -> String {
-        let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "10.51", "--amount", amount]);
+        let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "10.51", "--amount", amount]);
         let folder = g.dir(&format!("folder-{amount}"));
         put_in(&folder, &g.h.obj(&d, "claim", 33_410));
         dispute_round(g, &folder, &exec, &f, &["--signed-prices", &prices, "--epoch-table", &table])
@@ -1950,20 +1950,20 @@ fn t1b_fixed_f35_the_executors_price_judges_the_claims_of_its_market_only() {
     let feed2 = g.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
     let market2 = g.h.p("market2.json");
-    g.h.ok(&["c-market", "--committee", &g.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
+    g.h.ok(&["market", "create", "--committee", &g.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
     let open_s = g.script("KpfTOpen");
-    let d = g.h.build(&me, &["pos-open", "--lib", &g.genesis.clone(), "--anchor", &g.anchor.clone(), "--script", &open_s, "--registry", &g.registry.clone(), "--key", &exec, "--market1", &market2, "--size1", "10", "--dir1", "long", "--x1", "50", "--a", &me, "--b", &exec, "--a-margin", "400", "--b-margin", "600", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = g.h.build(&me, &["legacy", "pos-open", "--lib", &g.genesis.clone(), "--anchor", &g.anchor.clone(), "--script", &open_s, "--registry", &g.registry.clone(), "--key", &exec, "--market1", &market2, "--size1", "10", "--dir1", "long", "--x1", "50", "--a", &me, "--b", &exec, "--a-margin", "400", "--b-margin", "600", "--dispute-daa", "50", "--daa", "33100"]);
     let position2 = g.h.obj(&d, "position", 33_100);
     let prices = g.dir("prices2");
     let signed: Vec<String> = (0..3)
         .map(|i| {
             let f = format!("{prices}/price-33400-member{i}.json");
-            g.h.ok(&["price-sign", "--market", &market2, "--t0", "33400", "--price", "50.5", "--key", &g.members[i], "--out", &f]);
+            g.h.ok(&["price", "sign", "--market", &market2, "--t0", "33400", "--price", "50.5", "--key", &g.members[i], "--out", &f]);
             f
         })
         .collect();
     let s_close = g.script("KpfTClose");
-    let mut args = vec!["pos-close", "--position", &position2, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position2, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -1994,7 +1994,7 @@ fn t1b_fixed_f36_a_claim_is_judged_by_the_readings_around_its_time() {
     let prices = g.dir("prices");
     let signed = g.all(&prices, 33_400, "10.5");
     let s_close = g.script("KpfTClose");
-    let mut args = vec!["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -2027,7 +2027,7 @@ fn t1b_design_f39_a_source_of_one_number_does_not_see_a_move_between_two_reading
     let prices = g.dir("prices");
     let signed = g.all(&prices, 33_400, "10.5");
     let s_close = g.script("KpfTClose");
-    let mut args = vec!["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -2040,7 +2040,7 @@ fn t1b_design_f39_a_source_of_one_number_does_not_see_a_move_between_two_reading
     assert!(out.contains(BY_OWN) && out.contains("1 sent"), "a source of one number: the move between two readings is not seen: {out}");
     let dis = g.h.obj(&format!("{folder}/dry-run"), "disputed claim", 33_425);
     let s_prove = g.script("KpfTProve");
-    let mut args = vec!["pos-prove", "--claim", &dis, "--script", &s_prove, "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-prove", "--claim", &dis, "--script", &s_prove, "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -2067,7 +2067,7 @@ fn t1b_fixed_f37_a_wide_margin_does_not_step_over_the_band_a_liquidation_is_with
     let prices = g.dir("prices");
     let signed = g.all(&prices, 33_400, "6");
     let s_liq = g.script("KpfTLiq");
-    let mut args = vec!["pos-liquidate", "--position", &position, "--script", &s_liq, "--side", "a", "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-liquidate", "--position", &position, "--script", &s_liq, "--side", "a", "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -2094,10 +2094,10 @@ fn t1b_fixed_f37_a_wide_margin_does_not_step_over_the_band_a_liquidation_is_with
     println!("T1b F37 fixed: with a margin of 2,000 or 500 bps an executor whose readings are 6.075 does not dispute the rule's liquidation at the committee's 6; with readings of 10 it disputes it");
 }
 
-/// A round of `exec-run --do dispute` at `daa` with the executor's own price of `market` from `source` (a flag and
+/// A round of `legacy exec-run --do dispute` at `node daa` with the executor's own price of `market` from `source` (a flag and
 /// its value: `--price`, `--price-file` or `--price-cmd`).
 fn sourced_round(g: &GW, folder: &str, who: &str, funding: &str, market: &str, daa: &str, source: (&str, &str)) -> String {
-    g.h.ok(&["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", daa, "--do", "dispute", "--expiry-guard", "5", "--market1", market, source.0, source.1])
+    g.h.ok(&["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", daa, "--do", "dispute", "--expiry-guard", "5", "--market1", market, source.0, source.1])
 }
 
 /// F39 (Medium in round 25), with the first of its directions in round 26. A price source may say three numbers:
@@ -2117,13 +2117,13 @@ fn t1b_fixed_f39_a_source_that_says_low_and_high_covers_a_move_between_two_readi
     let prices = g.dir("prices");
     let signed = g.all(&prices, 33_400, "10.5");
     let s_close = g.script("KpfTClose");
-    let mut args = vec!["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
     let d = g.h.build(&me, &args);
     let truth = g.h.obj(&d, "claim", 33_410);
-    let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "11", "--amount", "50"]);
+    let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "11", "--amount", "50"]);
     let false_claim = g.h.obj(&d, "claim", 33_410);
     let f = g.h.funding(50);
     let pf = g.h.p("price.txt");
@@ -2178,20 +2178,20 @@ fn t1b_fixed_f40_a_reading_is_of_the_market_it_was_read_for() {
     let feed2 = g.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
     let market2 = g.h.p("market2.json");
-    g.h.ok(&["c-market", "--committee", &g.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
+    g.h.ok(&["market", "create", "--committee", &g.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
     let open_s = g.script("KpfTOpen");
-    let d = g.h.build(&me, &["pos-open", "--lib", &g.genesis.clone(), "--anchor", &g.anchor.clone(), "--script", &open_s, "--registry", &g.registry.clone(), "--key", &exec, "--market1", &market2, "--size1", "10", "--dir1", "long", "--x1", "50", "--a", &me, "--b", &exec, "--a-margin", "400", "--b-margin", "600", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = g.h.build(&me, &["legacy", "pos-open", "--lib", &g.genesis.clone(), "--anchor", &g.anchor.clone(), "--script", &open_s, "--registry", &g.registry.clone(), "--key", &exec, "--market1", &market2, "--size1", "10", "--dir1", "long", "--x1", "50", "--a", &me, "--b", &exec, "--a-margin", "400", "--b-margin", "600", "--dispute-daa", "50", "--daa", "33100"]);
     let position2 = g.h.obj(&d, "position", 33_100);
     let prices = g.dir("prices2");
     let signed: Vec<String> = (0..3)
         .map(|i| {
             let f = format!("{prices}/price-33400-member{i}.json");
-            g.h.ok(&["price-sign", "--market", &market2, "--t0", "33400", "--price", "50.5", "--key", &g.members[i], "--out", &f]);
+            g.h.ok(&["price", "sign", "--market", &market2, "--t0", "33400", "--price", "50.5", "--key", &g.members[i], "--out", &f]);
             f
         })
         .collect();
     let s_close = g.script("KpfTClose");
-    let mut args = vec!["pos-close", "--position", &position2, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
+    let mut args = vec!["legacy", "pos-close", "--position", &position2, "--script", &s_close, "--side", "a", "--epoch-table1", &table];
     for t in &signed {
         args.extend(["--signed-price1", t.as_str()]);
     }
@@ -2227,13 +2227,13 @@ fn t1b_fixed_f40_a_reading_is_of_the_market_it_was_read_for() {
     println!("T1b F40 fixed: readings of one market do not judge another market's claim after the executor is started with it in the same folder; lines of the old form or of another market's tag are not read; lines in the file's own form with the market's tag are believed, by design");
 }
 
-// ---------------------------------------------------------------- round 27: exec-run's take and answer
+// ---------------------------------------------------------------- round 27: legacy exec-run's take and answer
 
 /// An order of `who` in the registry of `g`, for the market of `g`: `side`, `size` units at `limit`, a tip of 1 KAS.
 fn bait(g: &mut GW, who: &str, side: &str, size: &str, limit: &str, margin: &str, extra: &[&str]) -> String {
     let (genesis, anchor, registry, market) = (g.genesis.clone(), g.anchor.clone(), g.registry.clone(), g.market.clone());
     let place_s = g.script("KpfTPlace");
-    let mut a = vec!["order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--side", side, "--size", size, "--limit", limit, "--margin", margin, "--tip", "1", "--expiry", "40000"];
+    let mut a = vec!["legacy", "order-place", "--lib", &genesis, "--anchor", &anchor, "--script", &place_s, "--registry", &registry, "--market1", &market, "--side", side, "--size", size, "--limit", limit, "--margin", margin, "--tip", "1", "--expiry", "40000"];
     if !extra.contains(&"--dispute-daa") {
         a.extend(["--dispute-daa", "50"]);
     }
@@ -2241,9 +2241,9 @@ fn bait(g: &mut GW, who: &str, side: &str, size: &str, limit: &str, margin: &str
     let d = g.h.build(who, &a);
     g.h.obj(&d, "order", 33_900)
 }
-/// A round of `exec-run --do take` for `who` at DAA 34,000 with its own price `price` of the market of `g`.
+/// A round of `legacy exec-run --do take` for `who` at DAA 34,000 with its own price `price` of the market of `g`.
 fn take_round(g: &GW, folder: &str, who: &str, funding: &str, price: (&str, &str), max: &str, extra: &[&str]) -> String {
-    let mut a = vec!["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", "34000", "--do", "take", "--market1", &g.market, "--dispute-daa", "50", "--take-max", max, price.0, price.1];
+    let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", funding, "--daa", "34000", "--do", "take", "--market1", &g.market, "--dispute-daa", "50", "--take-max", max, price.0, price.1];
     a.extend(extra);
     g.h.ok(&a)
 }
@@ -2253,7 +2253,7 @@ fn take_round(g: &GW, folder: &str, who: &str, funding: &str, price: (&str, &str
 const TAKEN: &str = "take: no anchor to place an order through";
 const LEFT_BY_CAP: &str = "is left: this executor's own margin stands at";
 
-/// Round 27, `exec-run --do take` offline: the control, and what holds. A buy order of somebody else that rests 2 %
+/// Round 27, `legacy exec-run --do take` offline: the control, and what holds. A buy order of somebody else that rests 2 %
 /// above the executor's own price is answered (the round goes to place its own order the other way); one inside the
 /// spread, one of its own key, one without the executor's price, and one when its margin is at the cap are not.
 /// Without `--take-max` the action is refused.
@@ -2293,7 +2293,7 @@ fn t1b_r27_take_answers_an_order_the_spread_better_than_its_own_price_and_no_oth
     let out = take_round(&g, &folder_of(&g, "capped", &[&good, &g.position.clone()]), &exec, &f, ("--price", "10"), "60", &[]);
     assert!(quiet(&out) && out.contains(LEFT_BY_CAP), "{out}");
     // Asked for without a cap: refused.
-    assert!(g.h.fail(&["exec-run", "--dir", &folder_of(&g, "nocap", &[&good]), "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "34000", "--do", "take", "--market1", &g.market, "--price", "10"]).contains("--take-max"));
+    assert!(g.h.fail(&["legacy", "exec-run", "--dir", &folder_of(&g, "nocap", &[&good]), "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "34000", "--do", "take", "--market1", &g.market, "--price", "10"]).contains("--take-max"));
     println!("T1b R27 take: a buy 2 % above and a sell 2 % below the executor's price are answered; an order inside the spread, its own, one seen without a price, and one at the cap are left; without --take-max the action is refused");
 }
 
@@ -2308,9 +2308,9 @@ fn t1b_fixed_f42_the_cap_of_take_counts_margin_in_a_claimed_position() {
     let third = g.h.key("third");
     let good = bait(&mut g, &third, "long", "3", "10.2", "12", &[]);
     let (s_close, s_exit) = (g.script("KpfTClose"), g.script("KpfTExit"));
-    let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33950", "--p1", "10"]);
+    let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33950", "--p1", "10"]);
     let claim = g.h.obj(&d, "claim", 33_960);
-    let d = g.h.build(&me, &["pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33900"]);
+    let d = g.h.build(&me, &["legacy", "pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33900"]);
     let exit = g.h.obj(&d, "exit claim", 33_960);
     let f = g.h.funding(1_000);
     for (n, (what, file)) in [("the position", &position), ("the position under a declared close", &claim), ("the position under an exit claim", &exit)].into_iter().enumerate() {
@@ -2380,7 +2380,7 @@ fn t1b_fixed_f43_f44_take_leaves_what_is_no_way_out_and_what_its_source_saw_abov
     println!("T1b F43 and F44 fixed: an order of another template is no way out (left at the price, under the cap, answered by the spread within it); a buy inside what the source saw is left and one above it answered; an order that asks more of its counterparty than it posts is left");
 }
 
-/// Rounds 27 and 28, `exec-run --do answer` offline: the control, and F45 (Medium in round 27), fixed in round 28. A
+/// Rounds 27 and 28, `legacy exec-run --do answer` offline: the control, and F45 (Medium in round 27), fixed in round 28. A
 /// member signs for a disputed claim's time only with a reading of its own price each side of the time, within a
 /// round, and only if those readings (their lows and highs counted) are no further apart than the committee's spread;
 /// once. The control: readings of 10.5 ten DAA before and twenty after: it signs 10.5 for the time, one file, and
@@ -2393,15 +2393,15 @@ fn t1b_fixed_f45_a_member_signs_where_its_readings_around_the_time_agree() {
     let (me, exec, position, table, market) = (g.me.clone(), g.exec.clone(), g.position.clone(), g.epoch_table.clone(), g.market.clone());
     let member = g.members[0].clone();
     let (s_close, s_disp) = (g.script("KpfTClose"), g.script("KpfTDispute"));
-    let d = g.h.build(&me, &["pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "10.5", "--amount", "44"]);
+    let d = g.h.build(&me, &["legacy", "pos-close", "--position", &position, "--script", &s_close, "--side", "a", "--t0", "33400", "--p1", "10.5", "--amount", "44"]);
     let claim = g.h.obj(&d, "claim", 33_410);
-    let d = g.h.build(&exec, &["pos-dispute", "--claim", &claim, "--script", &s_disp]);
+    let d = g.h.build(&exec, &["legacy", "pos-dispute", "--claim", &claim, "--script", &s_disp]);
     let dis = g.h.obj(&d, "disputed claim", 33_415);
     let f = g.h.funding(50);
     let pf = g.h.p("price.txt");
     let round = |g: &GW, folder: &str, prices: &str, daa: &str, says: &str, key: bool| -> String {
         std::fs::write(&pf, says).unwrap();
-        let mut a = vec!["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &member, "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price-file", &pf, "--signed-prices", prices];
+        let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &member, "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price-file", &pf, "--signed-prices", prices];
         a.extend(["--epoch-table", table.as_str()]);
         if key {
             a.extend(["--member-key", member.as_str()]);
@@ -2445,7 +2445,7 @@ fn t1b_fixed_f45_a_member_signs_where_its_readings_around_the_time_agree() {
     assert!(round(&g, &folder, &prices, "33900", "10.5", true).contains("no reading of its own price within a round of it on both sides") && signed_in(&prices).is_empty());
     let (folder, prices) = pair(&g, "notable", &dis);
     std::fs::write(&pf, "10.5").unwrap();
-    let out = g.h.fail(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &member, "--funding", &f, "--daa", "33420", "--do", "answer", "--market1", &market, "--price-file", &pf, "--signed-prices", &prices, "--member-key", &member]);
+    let out = g.h.fail(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &member, "--funding", &f, "--daa", "33420", "--do", "answer", "--market1", &market, "--price-file", &pf, "--signed-prices", &prices, "--member-key", &member]);
     assert!(out.contains("--epoch-table") && signed_in(&prices).is_empty(), "without an epoch table the round is refused: {out}");
     let (folder, prices) = pair(&g, "nokey", &dis);
     round(&g, &folder, &prices, "33390", "10.5", false);
@@ -2466,7 +2466,7 @@ fn t1b_fixed_f46_an_exit_claim_is_answered_and_ended() {
     let (me, exec, position, table, market) = (g.me.clone(), g.exec.clone(), g.position.clone(), g.epoch_table.clone(), g.market.clone());
     let keeper = g.h.key("keeper");
     let s_exit = g.script("KpfTExit");
-    let d = g.h.build(&me, &["pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
+    let d = g.h.build(&me, &["legacy", "pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
     let exit = g.h.obj(&d, "exit claim", 33_400);
     let f = g.h.funding(50);
     let prices = g.dir("prices");
@@ -2474,13 +2474,13 @@ fn t1b_fixed_f46_an_exit_claim_is_answered_and_ended() {
     let member_round = |g: &GW, i: usize, daa: &str, price: &str| -> String {
         let folder = g.dir(&format!("member{i}"));
         put_in(&folder, &exit);
-        g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", price, "--signed-prices", &prices, "--epoch-table", &table, "--member-key", &g.members[i]])
+        g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", price, "--signed-prices", &prices, "--epoch-table", &table, "--member-key", &g.members[i]])
     };
     let files = |dir: &str| std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("price-33600-")).count();
     let end_round = |g: &GW, name: &str, who: &str, does: &str| -> (String, String) {
         let folder = g.dir(name);
         put_in(&folder, &exit);
-        (g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", &f, "--daa", "33750", "--do", does, "--signed-prices", &prices, "--epoch-table", &table]), format!("{folder}/dry-run"))
+        (g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", who, "--funding", &f, "--daa", "33750", "--do", does, "--signed-prices", &prices, "--epoch-table", &table]), format!("{folder}/dry-run"))
     };
     const ENDED: &str = "ended: the committee signed after DAA 33380";
     // Nothing signed yet: the claim is left.
@@ -2523,9 +2523,9 @@ fn t1b_design_a_member_that_is_a_party_answers_its_own_exit_claim_or_is_silent()
     let m0 = g.members[0].clone();
     let keeper = g.h.key("keeper");
     let (s_open, s_exit) = (g.script("KpfTOpen"), g.script("KpfTExit"));
-    let d = g.h.build(&m0, &["pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &s_open, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &m0, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
+    let d = g.h.build(&m0, &["legacy", "pos-open", "--lib", &genesis, "--anchor", &anchor, "--script", &s_open, "--registry", &registry, "--key", &exec, "--market1", &market, "--size1", "10", "--dir1", "long", "--x1", "10", "--a", &m0, "--b", &exec, "--a-margin", "40", "--b-margin", "60", "--dispute-daa", "50", "--daa", "33100"]);
     let position = g.h.obj(&d, "position", 33_100);
-    let d = g.h.build(&m0, &["pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
+    let d = g.h.build(&m0, &["legacy", "pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
     let exit = g.h.obj(&d, "exit claim", 33_400);
     let f = g.h.funding(50);
     let prices = g.dir("prices");
@@ -2534,14 +2534,14 @@ fn t1b_design_a_member_that_is_a_party_answers_its_own_exit_claim_or_is_silent()
         put_in(&folder, &exit);
         let mut out = String::new();
         for daa in ["33500", "33700"] {
-            out = g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11", "--signed-prices", &prices, "--epoch-table", &table, "--member-key", &g.members[i]]);
+            out = g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11", "--signed-prices", &prices, "--epoch-table", &table, "--member-key", &g.members[i]]);
         }
         out
     };
     let end = |g: &GW, name: &str| -> String {
         let folder = g.dir(name);
         put_in(&folder, &exit);
-        g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "33750", "--do", "dispute", "--signed-prices", &prices, "--epoch-table", &table])
+        g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "33750", "--do", "dispute", "--signed-prices", &prices, "--epoch-table", &table])
     };
     for i in [1usize, 2] {
         assert!(member(&g, i).contains("answer: signed 11 KAS for DAA 33600"));
@@ -2565,13 +2565,13 @@ fn t1b_fixed_f47_an_exit_claim_is_asked_every_grid_time_while_it_stands() {
     let (me, position, table, market) = (g.me.clone(), g.position.clone(), g.epoch_table.clone(), g.market.clone());
     let keeper = g.h.key("keeper");
     let s_exit = g.script("KpfTExit");
-    let d = g.h.build(&me, &["pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
+    let d = g.h.build(&me, &["legacy", "pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
     let exit = g.h.obj(&d, "exit claim", 33_400);
     let f = g.h.funding(50);
     let pf = g.h.p("price.txt");
     let round = |g: &GW, i: usize, folder: &str, prices: &str, daa: &str, says: &str| -> String {
         std::fs::write(&pf, says).unwrap();
-        g.h.ok(&["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price-file", &pf, "--signed-prices", prices, "--epoch-table", &table, "--member-key", &g.members[i]])
+        g.h.ok(&["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price-file", &pf, "--signed-prices", prices, "--epoch-table", &table, "--member-key", &g.members[i]])
     };
     let times = |dir: &str| -> Vec<String> {
         let mut t: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("price-")).map(|n| n.split('-').nth(1).unwrap().to_string()).collect();
@@ -2596,7 +2596,7 @@ fn t1b_fixed_f47_an_exit_claim_is_asked_every_grid_time_while_it_stands() {
     let end = |g: &GW, name: &str| -> String {
         let folder = g.dir(name);
         put_in(&folder, &exit);
-        g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "34400", "--do", "dispute", "--signed-prices", &prices, "--epoch-table", &table])
+        g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "34400", "--do", "dispute", "--signed-prices", &prices, "--epoch-table", &table])
     };
     for (i, wide_at) in [(0usize, "33700"), (1, "34000"), (2, "34300")] {
         let folder = g.dir(&format!("member{i}"));
@@ -2626,21 +2626,21 @@ fn t1b_fixed_f48_an_exit_claim_that_landed_before_its_since_is_ended_by_a_price_
     let mut g = gsetup("exitearly", "1");
     let (me, exec, position, table, market) = (g.me.clone(), g.exec.clone(), g.position.clone(), g.epoch_table.clone(), g.market.clone());
     let s_exit = g.script("KpfTExit");
-    let d = g.h.build(&me, &["pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "34200"]);
+    let d = g.h.build(&me, &["legacy", "pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "34200"]);
     let exit = g.h.obj(&d, "exit claim", 33_400);
     let f = g.h.funding(50);
     let (prices, none) = (g.dir("prices"), g.dir("none"));
     let round = |g: &GW, name: &str, does: &str, prices: &str| -> String {
         let folder = g.dir(name);
         put_in(&folder, &exit);
-        g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", "34400", "--do", does, "--signed-prices", prices, "--epoch-table", &table])
+        g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", "34400", "--do", does, "--signed-prices", prices, "--epoch-table", &table])
     };
     for i in 0..3 {
         let folder = g.dir(&format!("member{i}"));
         put_in(&folder, &exit);
         let mut out = String::new();
         for daa in ["33900", "34100", "34300"] {
-            out = g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11", "--signed-prices", &prices, "--epoch-table", &table, "--member-key", &g.members[i]]);
+            out = g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11", "--signed-prices", &prices, "--epoch-table", &table, "--member-key", &g.members[i]]);
             // No time before the claim's since (34,200) is ever asked. Members 0 and 1 sign 34,200; by the time
             // member 2 runs, 34,200 holds a quorum (52 of 67 KAS) and the F50 fix of round 29 stops it signing any
             // further time of the claim, so it signs nothing at all.
@@ -2648,7 +2648,7 @@ fn t1b_fixed_f48_an_exit_claim_that_landed_before_its_since_is_ended_by_a_price_
         }
         assert_eq!(out.contains("answer: signed 11 KAS for DAA 34200"), i < 2, "members 0 and 1 sign 34,200; member 2 is skipped by the F50 fix: {out}");
     }
-    for does in ["watch", "dispute"] {
+    for does in ["legacy", "watch", "dispute"] {
         let out = round(&g, &format!("n-{does}"), does, &none);
         assert!(out.contains("0 sent") && !out.contains("ended"), "with no price nothing is sent: --do {does}: {out}");
         let out = round(&g, &format!("p-{does}"), does, &prices);
@@ -2679,7 +2679,7 @@ fn t1b_fixed_f49_take_answers_only_orders_of_the_templates_it_was_started_with()
     };
     // A round of take started with exactly these terms (no flag twice).
     let started = |g: &GW, folder: &str, terms: &[&str]| -> (bool, String, String) {
-        let mut a = vec!["exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "34000", "--do", "take", "--take-max", "500", "--price", "10"];
+        let mut a = vec!["legacy", "exec-run", "--dir", folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &keeper, "--funding", &f, "--daa", "34000", "--do", "take", "--take-max", "500", "--price", "10"];
         if !terms.contains(&"--market1") {
             a.extend(["--market1", g.market.as_str()]);
         }
@@ -2707,7 +2707,7 @@ fn t1b_fixed_f49_take_answers_only_orders_of_the_templates_it_was_started_with()
     let feed2 = g.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
     let market2 = g.h.p("market2.json");
-    g.h.ok(&["c-market", "--committee", &g.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
+    g.h.ok(&["market", "create", "--committee", &g.h.p("committee.json"), "--feed", &feed2, "--out", &market2]);
     let two = started(&g, &one(&g, &own), &["--dispute-daa", "50", "--market1", &g.market, "--market1", &market2]);
     assert!(twice.0 && !twice.1.contains(TAKEN), "a flag given twice: the later one counts, and the order of 50 is left");
     assert!(started(&g, &one(&g, &own), &["--dispute-daa", "1", "--dispute-daa", "50"]).1.contains(TAKEN), "and the other way about it is answered");
@@ -2732,14 +2732,14 @@ fn t1b_fixed_f50_a_member_signs_no_grid_time_once_a_quorum_of_one_stands() {
     let mut g = gsetup("answermany", "1");
     let (me, exec, position, table, market) = (g.me.clone(), g.exec.clone(), g.position.clone(), g.epoch_table.clone(), g.market.clone());
     let s_exit = g.script("KpfTExit");
-    let d = g.h.build(&me, &["pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
+    let d = g.h.build(&me, &["legacy", "pos-exit", "--position", &position, "--script", &s_exit, "--side", "a", "--since", "33380"]);
     let exit = g.h.obj(&d, "exit claim", 33_400);
     let f = g.h.funding(50);
     let prices = g.dir("prices");
     let round = |g: &GW, i: usize, daa: &str, into: &str| -> String {
         let folder = g.dir(&format!("member{i}"));
         put_in(&folder, &exit);
-        g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11", "--signed-prices", into, "--epoch-table", &table, "--member-key", &g.members[i]])
+        g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[i], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11", "--signed-prices", into, "--epoch-table", &table, "--member-key", &g.members[i]])
     };
     let files = |dir: &str| std::fs::read_dir(dir).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("price-")).count();
     for i in 0..3 {
@@ -2756,14 +2756,14 @@ fn t1b_fixed_f50_a_member_signs_no_grid_time_once_a_quorum_of_one_stands() {
     // The 33,600 quorum ends the claim.
     let folder = g.dir("ender");
     put_in(&folder, &exit);
-    let out = g.h.ok(&["exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", "34900", "--do", "dispute", "--signed-prices", &prices, "--epoch-table", &table]);
+    let out = g.h.ok(&["legacy", "exec-run", "--dir", &folder, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &exec, "--funding", &f, "--daa", "34900", "--do", "dispute", "--signed-prices", &prices, "--epoch-table", &table]);
     assert!(out.contains("ended: the committee signed after DAA 33380") && out.contains("1 sent"), "the 33,600 quorum ends the claim: {out}");
     // The same key run from a second folder with other readings (11.005) is refused the time it signed at 11.
     let (second, third) = (g.dir("second"), g.dir("third"));
     put_in(&second, &exit);
     let mut out = String::new();
     for daa in ["33500", "33700"] {
-        out = g.h.ok(&["exec-run", "--dir", &second, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[0], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11.005", "--signed-prices", &third, "--epoch-table", &table, "--member-key", &g.members[0]]);
+        out = g.h.ok(&["legacy", "exec-run", "--dir", &second, "--lib", &g.genesis, "--registry", &g.registry, "--funder", &g.members[0], "--funding", &f, "--daa", daa, "--do", "answer", "--market1", &market, "--price", "11.005", "--signed-prices", &third, "--epoch-table", &table, "--member-key", &g.members[0]]);
     }
     assert!(out.contains("answer: not signed for DAA 33600") && files(&third) == 0, "the key's journal refuses another price for a time it signed: {out}");
     println!("T1b F50 fixed: members 0 and 1 give 33,600 a quorum; member 2 and then member 0 (run on to 34,900) sign no further time of the claim, and the 33,600 quorum ends it; from a second folder with another reading member 0 is refused 33,600 by its key's journal");
@@ -2771,8 +2771,8 @@ fn t1b_fixed_f50_a_member_signs_no_grid_time_once_a_quorum_of_one_stands() {
 
 /// Round 53. The old form of a covered account, at the command line. A library the command creates has 57
 /// scripts and none of the seven that went; `acct-leg` and `acct-out` are no commands. On a covered account
-/// opened by the command: `--b-margin` at its opening and `acct-add --side b` are refused; `acct-take`,
-/// `acct-leave` and `acct-liq` state nothing (by either side); and the clearing party ends a user's account of no
+/// opened by the command: `--b-margin` at its opening and `position deposit --side b` are refused; `position withdraw`,
+/// `leg close` and `position liquidate` state nothing (by either side); and the clearing party ends a user's account of no
 /// leg by its own key, the coins to the user.
 #[test]
 fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
@@ -2803,35 +2803,35 @@ fn t1b_r53_the_old_form_of_a_covered_account_is_gone_from_the_command_line() {
     assert!(names.iter().any(|n| n == "KpfTShardRow"), "{names:?}");
     assert!(gone.iter().all(|g| !names.iter().any(|n| n == g)), "{names:?}");
     for cmd in ["acct-leg", "acct-out"] {
-        let (ok, out, err) = s.h.run(&[cmd, "--account", "nothing.json"]);
+        let (ok, out, err) = s.h.run(&[cmd, "--position", "nothing.json"]);
         assert!(!ok && (err.contains("unknown") || err.contains(cmd)), "{cmd}: {out} {err}");
     }
     // A shard of 50 KAS and a covered account of 20 against it.
     let (shard_s, open_c, add_c, change, end_s) = (s.script("KpfTShardOpen"), s.script("KpfTOpenC"), s.script("KpfTAddC"), s.script("KpfTChange"), s.script("KpfTAcctEnd"));
-    let d = s.h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchor, "--script", &shard_s, "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let d = s.h.build(&exec, &["reserve", "open", "--lib", &genesis, "--anchor", &anchor, "--script", &shard_s, "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "50"]);
     let shard = s.h.obj(&d, "shard", 33_100);
     let seed = s.h.last.split("seed ").nth(1).and_then(|x| x.get(..64)).expect("the shard's seed").to_string();
-    let open = ["acct-open", "--shard", &shard, "--anchor", &anchor, "--script", &open_c, "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"];
+    let open = ["position", "open", "--reserve", &shard, "--anchor", &anchor, "--script", &open_c, "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "50"];
     let mut with_b = open.to_vec();
     with_b.extend(["--b-margin", "2"]);
     let err = s.h.refused(&me, &with_b);
     assert!(err.contains("b-margin"), "{err}");
     let d = s.h.build(&me, &open);
     let account = s.h.obj(&d, "covered account", 33_110);
-    let err = s.h.refused(&exec, &["acct-add", "--account", &account, "--script", &add_c, "--side", "b", "--amount", "3"]);
+    let err = s.h.refused(&exec, &["position", "deposit", "--position", &account, "--script", &add_c, "--side", "b", "--amount", "3"]);
     assert!(err.contains("nothing of a second party's"), "{err}");
     let mut refused = 2;
-    for (cmd, who, side) in [("acct-take", &me, "a"), ("acct-take", &exec, "b"), ("acct-leave", &me, "a"), ("acct-leave", &exec, "b"), ("acct-liq", &exec, "a"), ("acct-liq", &me, "b")] {
-        let mut args = vec![cmd, "--account", &account, "--script", &change, "--side", side, "--prices", "13", "--t0", "33150"];
-        args.extend(if cmd == "acct-take" { ["--amount", "1"] } else { ["--leg", "1"] });
+    for (cmd, who, side) in [("position withdraw", &me, "a"), ("position withdraw", &exec, "b"), ("leg close", &me, "a"), ("leg close", &exec, "b"), ("position liquidate", &exec, "a"), ("position liquidate", &me, "b")] {
+        let mut args = vec![cmd, "--position", &account, "--script", &change, "--side", side, "--prices", "13", "--t0", "33150"];
+        args.extend(if cmd == "position withdraw" { ["--amount", "1"] } else { ["--leg", "1"] });
         let err = s.h.refused(who, &args);
-        // (Steps E1 and E3: `acct-take`, `acct-leave` and `acct-liq` make a covered account's own kinds now, and
+        // (Steps E1 and E3: `position withdraw`, `leg close` and `position liquidate` make a covered account's own kinds now, and
         // none of the old form: of an account of no leg they are refused for want of a leg.)
         assert!(!err.is_empty(), "{cmd} --side {side}");
         refused += 1;
     }
     // The clearing party ends the user's account of no leg: the coins are the user's.
-    let d = s.h.build(&exec, &["acct-end", "--account", &account, "--script", &end_s, "--side", "b"]);
+    let d = s.h.build(&exec, &["position", "close", "--position", &account, "--script", &end_s, "--side", "b"]);
     assert_eq!(paid(&d, &me), 20 * KAS, "the user's 20 KAS, whoever ended it");
     println!("T1b R53 the command line: a library of 63 scripts and none of the seven; acct-leg and acct-out are no commands; {refused} commands of the old form refused on a covered account; the clearing party ends a user's account of no leg and the user is paid its 20 KAS");
 }

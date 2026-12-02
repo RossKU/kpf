@@ -1,0 +1,286 @@
+The position family (the thin form, docs/DESIGN-COMMITTEE.md 8a; legacy since 25 November 2026: its scripts are in no library)
+  exec-run         --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL --funder KEY [--submit]
+                   [--do match,novate,merge,late,lapse,sweep | all (adds dispute,settle,expire) | guard]
+                   (guard, for a user's own positions: --signed-prices DIR --epoch-table FILE [--silence DAA] [--only KEY]: when the
+                   committee stops signing, a position worth more than its margin is claimed at the last signed
+                   price; a disputed claim of the key is proved; --max-exposure R: no match above R x the stake) [--every 20] [--rounds N]
+                   [--max-tx 4] [--min-gain KAS] [--expiry-guard 100] [--market1 M.json ...]
+                   an executor's loop over the registry: each round it asks the node three small things (the present, one
+                   list of UTXOs), fetches the registry's transactions only if a script's copy or an anchor moved (somebody
+                   traded), and sends what leaves it --min-gain richer after the fee: orders that cross matched at the limit of the
+                   one that stood first, a user taken out of two positions that cancel, two positions of the same users
+                   merged, a late claim ended. One coin of --funder a transaction: keep several. Without --submit a
+                   round shows what it would send; without --node (--daa N --funding FILE) one round runs on DIR as it is
+  pos-open        --lib GENESIS-tx.json (checked; or --lib ID --lib-unchecked) --market1 M.json --size1 N --dir1 long|short --x1 P [--market2 ... --x2 P] --a A --b B
+                   [--a-min-counter-margin KAS --b-min-counter-margin KAS]: what each asks of whoever takes the other's place (default: what the other posts)
+                   --a-margin KAS --b-margin KAS [--dispute-daa 600] [--bond-bps 1000] [--exit-daa 864000]
+                   [--b-funding UTXOS.json] [--private]
+  pos-show        --object FILE [--node URL] [--lib GENESIS-tx.json --registry REGISTRY-tx.json]   a position or a claim; for a
+                   claim, whether its amount is the rule's. A file somebody else gave you (the position a match made of
+                   your order): with --node it is read at the node, and with --registry it is refused unless it is in
+                   that registry
+  pos-add-margin  --position FILE --script FILE --side a|b --amount KAS
+  pos-close     --position FILE --script FILE --side a|b --t0 DAA --p1 P [--p2 P] [--amount KAS]
+  pos-settle      --claim FILE --script FILE              anyone, once the claim is a dispute period old and nobody disputed it
+  pos-dispute     --claim FILE --script FILE [--disputer KEY]   a bond as large as the claim's: its claimer must prove it
+  pos-lapse       --claim FILE --script FILE              anyone, once a disputed claim is a dispute period old and unproved
+  pos-late        --claim FILE --script FILE              a claim that landed later than lateDaa after its time, or
+                   before it: the position again, its bond shared by the funder and the party it was made against
+  pos-close --mutual  --position FILE --script FILE --to-a KAS [--to-b KAS] --key A --key B
+  pos-liquidate   --position FILE --script FILE --side a|b --t0 DAA --p1 P [--p2 P] [--fee KAS --add KAS] [--liquidator KEY]
+  pos-cure        --claim FILE --script FILE              the side a liquidation names adds what it asks (its key signs)
+  (pos-settle, pos-dispute, pos-lapse and pos-late take a liquidation as --claim too, each with its own script)
+  pos-prove       --claim FILE --script FILE --epoch-table1 T.json --signed-price1 TICK.json... [--epoch-table2 T.json --signed-price2 ...]
+                   the claimer of a disputed claim or liquidation answers with the committee's signatures
+  (pos-close and pos-liquidate take --epoch-table1 --signed-price1 ... in place of --t0 --p1 --p2: the committee's signed price)
+  order-place      --lib GENESIS-tx.json --market1 M.json --side long|short --size N --limit P --margin KAS
+                   [--tip KAS] --expiry DAA [--min-fill N] [--min-counter-margin KAS] [--dispute-daa 600] [--bond-bps 1000] [--exit-daa 864000] [--no-rest]
+  order-match      --long FILE --short FILE --script FILE --size N --price P   two orders of one
+                   market and the same values become a position between their owners; what is left of an order
+                   rests (`--no-rest` at its placing: taken whole or not at all); the tips' shares are the sender's
+  order-cancel     --order FILE --script FILE              the owner takes its order back
+  order-expire     --order FILE --script FILE              anyone, from the order's expiry on
+  pos-merge       --position FILE --with FILE --script FILE   anyone: two positions of the same two parties (same
+                   market, terms, sides and registry) become one; the sender keeps 0.01 KAS of what they held
+  pos-novate      --position FILE --with FILE --script FILE   anyone: a user long in one position and short in the
+                   other (one registry) leaves; the two it faced face each other; no price, no signature; it is paid its
+                   margins and what the price moved between the two entries (less 0.015 KAS, the sender's)
+  pos-join        --position FILE --with FILE --script FILE --key A --key B   two positions of the same two users in
+                   two markets (one registry) become one position of two legs, one pot of margin for both; both sign
+                   (it is not left through a sale afterwards: it ends by a close of both markets, or by both)
+  pos-fold        --position FILE --with FILE --script FILE   anyone: a position of the same two users (one leg) is
+                   folded into the first leg of --position (one leg or two): added, or set against it
+  pos-leave       --position FILE --with FILE --script FILE --key A --key B   the first leg of a position of two
+                   legs goes to the third user of --with (the position's A sold it there); the position's two users
+                   sign, the third does not; the seller's margin in the position stays behind the leg it keeps
+  pos-turn        --position FILE --script FILE --mode users|legs   anyone: the same position written the other way
+                   round (for pos-leave and pos-fold, which read the first leg and the position's A)
+  pos-exit       --position FILE --script FILE --side a|b [--since DAA]   the committee signed no price since:
+                   settled at the entries after the position's exit time (pos-settle), unless ended by
+  pos-refute      --claim FILE --script FILE --epoch-table1 T.json --signed-price1 TICK.json... [--epoch-table2 ... --signed-price2 ...]
+  pos-take        --position FILE --script FILE --side a|b (--t0 DAA --p1 P [--p2 P] | --epoch-table1 T.json --signed-price1 F...)
+                   [--amount KAS | --keep KAS]   a side takes out its gain above its floor (stated: a change)
+  change-settle | change-dispute | change-lapse | change-late   --change FILE --script FILE   a stated change applied,
+                   disputed, lapsed or ended as late
+  take-answer     --change FILE --script FILE [--note1 FILE --note2 FILE]   the claimer answers a take with citations
+  (--script: a copy of the command's script in the object's library, a file `kpf library create` or the last use of it wrote.
+   With --node it may be left out: a live copy is found at the node, as is an anchor when --anchor is left out and
+   --registry is given. Another machine has no file of the copy somebody else's transaction wrote last.
+   Two machines: what two users sign (pos-open, pos-close --mutual, pos-join, pos-leave) is written with
+   `--partial FILE` by whoever has one of the keys (its own with --key; --funder may be another party's address, with
+   its coin from the node or --funding), and signed by each of the others in turn:
+     `kpf key sign --tx FILE --lib GENESIS-tx.json [--registry REGISTRY-tx.json] --key YOURS --node URL (--submit | --out NEXT-FILE)`
+   which prints what the transaction does as read from the transaction, looks its inputs up at the node, signs, and
+   sends it when nothing is left open (else writes the file for the next signer).
+   Everything below is the three earlier families.)
+
+Keys and inspection
+  inspect  OBJECT.json | --redeem HEX [--json]            decode any object, registry market or oracle market
+  quote    --pair OBJECT.json [--prices 9,10,11 | --from P --to P --steps N] [--n TOKENS] [--json]
+  market   [--idle-daa N] [--carrier KAS] [--scale N] [--min-size N] | --check FILE   example market block / validate one
+
+Builders (common: --funder KEY --funding UTXOS.json | --node URL, [--key KEY]... --fee-rate N --priority
+          --out-dir DIR --brief --no-save --submit)
+  create-order  --market M.json --side long|short --size T --limit P --rate P --expiry DAA
+                [--owner KEY|HEX|ADDR] [--min-counter-rate P] [--min-fill T] [--tip P] [--active-from DAA]
+  cancel        --order O.json --key OWNER [--to ADDR]
+  refund        --order O.json
+  open          --long O.json --short O.json --n T --x P            order x order
+  open-taker    --order O.json --n T --x P --rate P                 order x signing taker (the funder)
+  amend         --pair P.json --side long|short (--price P [--min-part T] [--tip P] | --unlist) --key OWNER
+  add-margin    --pair P.json --side long|short --delta P --key OWNER
+  transfer      --pair P.json --side long|short --n T --x P (--entrant-order O.json | --rate P) [--k 0|1] [--daa N]
+                allowed from DAA S + 4 * minRestDaa (S: the pair's evidence clock start, shown by the command)
+  close-vs-close --host P.json --donor P.json --n T --x P [--e3 P] [--daa N]   (both pairs' hand-over limits apply)
+  mutual-close  --pair P.json --n T --x P
+  coop-close    --pair P.json --long-pay KAS [--fee-from long|short] --key LONG --key SHORT [--funder KEY]
+  idle-settle   --pair P.json
+
+Price-evidence paths, two steps (DESIGN 4.5d: a claim is proposed with a bond, challenged, cured or finalized; a real KOB
+order is filled in every evidence transaction; the funder is the executor: it BUYS the evidence ask's tokens with its own
+KAS, or SELLS its own tokens into the evidence bid. common flags as the builders)
+  evidence  --order ORDER.json (--pair P.json | --pending W.json) [--daa N | --node URL] [--json]
+            can this KOB order serve as evidence for a pair, or refute a pending claim, and why not
+  propose-close --pair P.json --side long|short [--n T] --evidence ORDER.json [--seller TOKEN.json] [--evidence-fill T] --key OWNER [--offer KAS]
+            P5 unilateral close (a long at a resting bid, a short at a resting ask; the owner's key signs); settles at finalize
+  propose-liquidate --pair P.json [--pair P.json]... [--n T]... --evidence ORDER.json [--seller TOKEN.json] [--proposer KEY|HEX|ADDR] [--offer KAS]
+            P6, up to 8 pairs on one evidence (an ask: longs, a bid: shorts); at finalize the winner keeps both sides
+            (forfeit and keep) and the proposer (default the funder) receives the bond and the fee
+            (--offer: what the proposer gives up from its own payout to a guarantor that fast-settles the claim, at most
+             the bond less 0.02 KAS; it rides in the guarantor's lock)
+  challenge --pending W.json [--pending W.json]... --evidence ORDER.json [--seller TOKEN.json] [--pair P.json]...
+            refute pending claims with a counter order of the opposite kind beyond the claim by the margin g, rested from
+            the proposal's DAA; the parts return to their pairs (unlisted, the clock kept) and the bonds go to the funder
+  cure      --pending W.json --key LOSER [--pair P.json] the threatened side of a pending liquidation adds the margin it
+                                                         needs (bound past the claim by g) and repays the proposer
+  finalize  --pending W.json [--daa N] [--pair P.json]   anyone, once the pending part is challengeDaa old: settle the claim
+            (--pair: the pair the part was cut from; the part must carry its covenant id and keys. Every pending part
+             must hold its range and refund, or it is refused as a look-alike)
+  watch     --pair P.json [--pair ...] (--pending W.json | --lock L.json | --scan DIR)... [--order ORDER.json]... [--node URL | --daa N] [--json]
+            pending claims against these pairs, the time left before they can be finalized, which of the given resting
+            orders refute them, and the exact command to do so; and the fast-settled claims against them that can still be
+            disputed, the time left in the dispute period, which orders dispute them, and the exact command
+  kob-file  --redeem HEX --outpoint TXID:INDEX (--node URL | --amount SOMPI --daa N --covenant-id HEX) [--custody FILE] [--out FILE]
+            an ORDER.json / TOKEN.json from a KOB order's or a token holder's redeem script
+  (--daa N: the DAA the time checks use when there is no --node; a transaction whose lock time is ahead of the node's DAA
+   is not submitted. Evidence counts only from the pair's evidence clock start S (counter-evidence from the proposal's DAA)
+   and must stay fillable for the market's evidence life after its rest; a dead (soft-expired) order is refused;
+   --allow-dead-evidence accepts one, for sweeping tests only)
+
+Guaranteed fast settlement (DESIGN 4.5f; optional, the slow path above stays the default. common flags as the builders)
+  guarantee --pending W.json [--owner KEY|HEX|ADDR] [--pair P.json] [--daa N]
+            settle a pending claim now, exactly as finalize would, by locking lambda x its cover plus the proposer's offer
+            (owner: default the funder; a liquidation once its pending part is graceDaa old, the loser's cure grace)
+  dispute   --lock L.json [--lock L.json]... --evidence ORDER.json [--seller TOKEN.json]
+            refute a fast-settled claim with the counter-evidence a challenge would have needed (rested from the claim's
+            DAA, done resting within the dispute period): the wronged party is paid the whole cover, the funder keeps the reward
+            (lambda - 1) x cover, the rest is burned
+  release   --lock L.json [--daa N]                      anyone, once the lock is disputeDaa old: the lock to its owner
+
+Oracle-only markets (docs/DESIGN-ORACLE-IMPL.md, third slice; runbook docs/TESTNET.md. Prices come only from each pair's
+underwriter; a false price stands unless contested within the dispute period. common flags as the builders; --daa N or --node
+gives the present the lock time proves)
+  oracle-market --feed-template FEED.txt    writes a feed definition template (the judge's two-moment rule in it)
+  oracle-market --feed FEED.txt [--out M.json] [--rho-bps N] [--window-daa N] [--quiet-daa N] [--late-daa N]
+                [--sigma-bps N] [--beta-bps N] [--bond-min KAS] [--mmr-bps N] [--g-bps N] [--idle-daa N] ...
+            a market block from a feed definition (testnet defaults, each overridable): its id and the worst cases
+  oracle-check  --market M.json --feed FEED.txt [--size T --x P --long-rate P --short-rate P --cover-rate P [--premium P]]
+            the wallet's check: the feed text's hash and the id are the block's, the bounds hold, the text renders
+            plainly; the parameters and the worst-case loss in words. Refuses a market that fails
+  bond          --market M.json --value KAS [--owner KEY|HEX|ADDR]   a new underwriting slot (rho x value of cover)
+  unbond        --slot S.json --key OWNER                            once every cover's liability has ended
+  withdraw-bond --slot S.json --key OWNER [--to ADDR]                an unbonding slot, U old
+  stake         --market M.json --value KAS [--owner KEY|HEX|ADDR]   a judge stake (counts on claims made M_age later)
+  oracle-order  --market M.json --side long|short --size T --limit P --rate P --expiry DAA [--prem-max P]
+                (--slot SLOT_ID | --any-slot) [--min-counter-rate P] [--min-fill T] [--tip P] [--active-from DAA] [--escrow KAS]
+                --any-slot lets any slot of the market fill it (prints the consequence); --min-fill defaults to the whole
+                size; every part must hold at least 0.2 KAS of the order's margin (as must what it leaves), and only the
+                part that empties the order pays a carrier; an order resting longer than a term can be filled into a
+                lapsed cover (margin back at the entry; tip, one carrier and the first premium half lost, whole order)
+  oracle-open   --long O.json --short O.json --slot S.json --n T --x P --cover-rate P [--premium P] [--expiry DAA] --key UW
+                [--uw-utxo UTXO.json]   the premium joins the funder's change when the funder is the underwriter, else one
+                output with that underwriter UTXO; a premium too small for an output of its own is refused otherwise
+  vouch         --pair P.json --kind liquidate --side long|short --price P [--t0 DAA] [--n T] --vouch UTXO.json --key UW
+                [--dry-run]   the underwriter's liquidation claim: t0 is the node's DAA (a --t0 older than lateDaa is
+                refused), signed and submitted in one step with --node; the vouch UTXO funds the bond (and the new part's
+                carrier when --n < size); refused when the claim would land later than the dispute period and one step before
+                the expiry (void: the bond comes back) unless --void-ok. Keep the vouch funds on a key of their own
+  oracle-close  --pair P.json --side long|short --price P [--n T] [--t0 DAA] --key PARTY [--dry-run]
+                a party's own close at the feed: its own bond, no underwriter and no counterparty; settles W after it
+                lands at the price moved g against the closer; refused below the closer's maintenance; any time
+  contest       --pending W.json --stake ST.json --key STAKER [--base KAS]   within the dispute period, with aged stake on NO
+                with --node: --claim-tx TX.json (the claim's birth, traced to a KpfPairO.propose); without: --accept-untraced
+                contest a claim whose price is not within g of the feed at its t0 or at P (the DAA it landed at)
+  deposit       --dispute D.json --side yes|no --stake ST.json... --key OWNER...   join the trailing side
+                with --node: --opening TX.json --claim-tx TX.json (the dispute traced to its opening and its claim
+                to a propose; refused if the trace fails); without --node: --accept-untraced (prints what is unchecked)
+                vote YES only for a claim within g of the feed at both t0 and P, NO otherwise
+  resolve       --dispute D.json --pending W.json                    after the round: the verdict reaches the part
+  oracle-cure   --pending W.json --key LOSER                         the loser clears a pending liquidation
+  oracle-finalize --pending W.json                                   settle, or restore a refuted or void claim
+  renew         --pair P.json... --slot S.json --key UW [--uw-utxo UTXO.json]   up to 7 pairs, from one step before expiry; only
+                a pair UTXO accepted no later than its expiry (a pair a party touched after it lapses)
+  lapse-settle  --pair P.json                                        a lapsed, idle pair at its entry price
+  settle-pool   --pool D.json [--receipt R.json]...                  pay the winners (no receipt: close the pool)
+                forfeits the losers: give the loser's receipt together with the winner's
+  stake-unbond  --stake ST.json --key OWNER                          a free stake (e.g. returned by settle-pool) starts leaving
+  stake-withdraw --stake ST.json --key OWNER [--to ADDR]             an unbonding stake, unbondDaa old, to its owner
+  oracle-amend  --pair P.json --side long|short (--price P [--min-part T] [--tip P] | --unlist) --key OWNER
+            list (or unlist) a side for a hand-over; the pair's UTXO must be quietDaa old
+  oracle-transfer --pair P.json --side long|short --x P --nb P [--entrant KEY|HEX|ADDR]   a listed side changes hands
+            (the whole side, at x within its listing; the entrant, default the funder, posts the bound nb: a long's at
+             most the leaver's bl, a short's at least its bs, healthy at x, within the cover rate, leaving the stayer its half of the cover from the entry; checked before building)
+  oracle-mutual-close --pair P.json --x P                            both sides listed and crossing: anyone closes at x
+  oracle-coop-close --pair P.json --long-pay KAS --key LONG --key SHORT   both owners sign; the short's output pays the fee
+  (a dry run writes its files under OUT-DIR/dry-run/; only submitted transactions write at the top of OUT-DIR.
+   With --node, every object file's UTXO and DAA score are read from the node, whatever the file says.
+   A transaction with a relative lock or a lock time prints `usable from DAA X`; with --node, --submit before X is
+   refused locally)
+  oracle-watch  --me KEY|HEX|ADDR (--object FILE | --scan DIR)... [--daa N | --node URL] [--json]
+                [--feed-price P [--feed-at-t0 P]]
+            claims against you and the time left to contest, your underwriter's cover expiry, the disputes you have
+            stake in. With --feed-price (the feed now) it is an automated watcher's check: a pending claim within its
+            dispute period that is not within g of the feed (at t0 and now) is marked CONTEST NOW with its deadline
+            (--json: contestNow, contestUntil) and the command exits with code 3. With a dispute period of minutes only such
+            a watcher can contest: run one (your own or a service)
+
+Committee markets (docs/DESIGN-COMMITTEE.md 3: pairs at a price an epoch table attests. The committee itself is
+current: `kpf committee`, `kpf member`, `kpf price`, `kpf charge`, `kpf market create`)
+  c-order       --market M.json --side long|short --size T --limit P --rate P --expiry DAA [--owner KEY|HEX|ADDR]
+                [--min-counter-rate P] [--min-fill T] [--tip P] [--active-from DAA] [--escrow KAS]
+  c-open        --long O.json --short O.json --n T --x P [--lease DAA] [--market M.json]   order x order
+  c-open-taker  --order O.json --n T --x P --rate P [--lease DAA] [--market M.json]   order x signing taker (the funder)
+                (--market, here and on c-assign, c-transfer, c-take: the market file you checked; an object of
+                 another market is refused)
+  c-cancel      --order O.json --key OWNER
+  c-refund      --order O.json                               anyone, once the order has expired; the sender keeps
+                keeperFeeMin of the escrow. An expiry does not stop a fill: it binds when a refund lands
+ Claims (the price is the one the signed prices attest on an epoch table of the market's committee; a claim must land within lateDaa
+ of its time or it is void and the part is restored)
+  c-close       --pair P.json --side long|short --epoch-table T.json --signed-price TICK.json... [--n T] --key OWNER
+                a party's exit at the attested price moved by g against it; settles at once with c-finalize
+  c-liquidate   --pair P.json --side long|short --epoch-table T.json --signed-price TICK.json... [--n T] [--proposer KEY|HEX|ADDR]
+                anyone: the side the attested price puts below its maintenance; the fee goes to the proposer
+  c-trim        --pair P.json --side long|short --epoch-table T.json --signed-price TICK.json... (--bound P | --take KAS | --max)
+                --key OWNER   cross margin: a side takes out the margin it has above maintenance at the attested
+                price; its bound moves inward, the size and the other side's bound stay. A claim like a close:
+                c-finalize pays it at once, and it is void if it landed more than lateDaa after its time. Then
+                c-add-margin on another pair
+  c-position     --me KEY (--object F.json... | --scan DIR...) (--price P | --price-of MARKET=P...) [--alert-bps N]
+                [--target-bps N] [--node URL]   the key's positions as one position: worth, liquidation line, the
+                margin c-trim frees; names a position near its liquidation and the positions whose free margin covers
+                it (exit code 3)
+  c-margin-run   --key YOU --dir POSITIONS --node URL --submit [--signed-prices DIR] [--epoch-tables DIR] [--alert-bps N]
+                [--target-bps N] [--every-secs S] [--count N | --once]
+                cross margin, unattended: the positions of the key in --dir are watched at the newest attested signed price;
+                one near its liquidation gets margin from the wallet or, by c-trim, from the positions that have it
+                to spare; a pending liquidation is cured, a pending trim finalized. One query per position a round
+                (default every 30 s). While it runs the positions are linked; when it stops each stands alone
+  c-finalize    --pending W.json                             anyone: settle (a liquidation after graceDaa), or restore
+  x-swap        --pair1 P.json --side1 long|short --x1 P [--pair2 P.json --side2 long|short --x2 P] --b-margin KAS
+                [--a-margin KAS] --key OWNER --funder EXECUTOR
+                cross margin: the owner's side of one or two pairs becomes one position against the executor, in one
+                transaction. The executor takes each pair over as it is and funds the position; in it the owner holds
+                both positions and one margin, and is liquidated on their total. --x1/--x2: the agreed prices
+  (signing on two machines: any builder with `--partial FILE --funder <the other party's address>` (and
+   `--node` or `--funding` for its UTXOs) writes the transaction signed by the keys at hand and leaves the
+   other party's plain inputs open; that party runs `kpf key sign --tx PARTIAL.json --key YOURS [--market M.json...]
+   [--node URL --submit]`, which prints what the transaction does as read from the transaction itself, signs its
+   inputs and sends it. The last signer decides)
+  x-open        --market1 M.json --size1 N --dir1 long|short --x1 P [--market2 .. --size2 .. --dir2 .. --x2 ..]
+                --a KEY --b KEY --a-margin KAS --b-margin KAS      a new position (no pairs before it)
+  x-show        --account X.json [--price1 P --price2 P]     what each party is owed, who can be liquidated, what a
+                close pays
+  x-close       --account X.json --side a|b --epoch-table1 T --signed-price1 F... [--epoch-table2 T --signed-price2 F...] --key OWNER
+                a party's exit at the attested prices of both legs for one time; x-finalize settles at once
+  x-liquidate   --account X.json --side a|b --epoch-table1 T --signed-price1 F... [--epoch-table2 T --signed-price2 F...] [--proposer K]
+                anyone: the side is below the maintenance on the total of its legs
+  x-finalize    --pending W.json        anyone: settle (a liquidation after graceDaa), or restore a void claim
+  x-cure        --pending W.json --key LOSER                 the loser of a pending liquidation adds the margin it needs
+  x-add-margin  --account X.json --side a|b --amount KAS --key OWNER
+  x-keep-alive  --account X.json [--leg 1|2] --epoch-table1 T --signed-price1 F... [--epoch-table2 T --signed-price2 F...]   renew the lease with a signed price of a leg's market
+  x-lapse-settle --account X.json       anyone, after the lease and idleDaa: the entries
+  x-coop-close  --account X.json --a-pay KAS --key A --key B --node URL --submit   both parties, any split
+  c-cure        --pending W.json --key LOSER                 the loser clears a pending liquidation
+ The lease and the exits without a price
+  c-keep-alive  --pair P.json --epoch-table T.json --signed-price TICK.json...   anyone: any attested signed price renews the pair's lease
+  c-lapse-settle --pair P.json                               anyone: a pair nobody kept alive, at its entry price
+  c-assign      --pair P.json --side long|short --x P [--n T] [--nb P] [--entrant KEY|HEX|ADDR] --key LEAVER
+                the leaver signs its side over to the entrant (default the funder) and is paid in the same
+                transaction: an executor's instant exit
+  c-amend       --pair P.json --side long|short (--price P [--min-part T] [--tip P] | --unlist) --key OWNER
+  c-transfer    --pair P.json --side long|short --x P [--n T] [--nb P] [--entrant KEY|HEX|ADDR]   a listed side
+  c-take        --pair P.json --order O.json --x P [--n T]   a resting order takes a listed side
+  c-add-margin  --pair P.json --side long|short --delta P --key OWNER
+  c-mutual-close --pair P.json --x P                         both sides listed and crossing
+  c-coop-close  --pair P.json --long-pay KAS --key LONG --key SHORT
+ Reading
+  c-watch       [--me KEY|HEX|ADDR] (--object FILE | --scan DIR)... [--daa N | --node URL] [--price P]
+                pairs with their lease and, with --price (the feed now), each side's value and whether it can be
+                liquidated; pending claims and when they can be finalized; exits, epoch tables and the committee's epoch.
+                Exit code 3 when something needs an action now
+  c-quote       --pair P.json [--prices 9,10,11]             each side's value at given prices
+  (inspect FILE decodes every object of this family too)
+
+Units: prices, rates and KAS amounts are decimal KAS (or <n>s for exact sompi); sizes are decimal whole tokens of the
+market's scale (or <n>s for base units). Object files are written by every builder (--out-dir, default ./kpf-out).

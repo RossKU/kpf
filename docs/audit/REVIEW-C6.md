@@ -1,5 +1,7 @@
 # KPF review C6 (the judged slash after the fixes of review C5)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: what changed for review C5 in `contracts/KpfCharge.sil` (`atStake`, `decide` writing the dispute's NO total

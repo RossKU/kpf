@@ -1,5 +1,7 @@
 # Live run 1: an oracle-only market on testnet-10
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Date 2026-11-19. Network testnet-10, node `ws://<tn10-node>:18210` (JSON wRPC; the node the KOB soak uses; one
 connection at a time, no bulk queries). Code at commit `9ebfbcd` (after review 7). This is the first time any KPF
 transaction was sent to a real network. Every transaction below was built by `kpf`, verified locally in the script

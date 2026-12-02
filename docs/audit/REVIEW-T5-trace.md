@@ -1,5 +1,7 @@
 # Review T5: a draw and a call as traces, on four rows (17.8b), at the script engine
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 27 November 2026. Under review: the uncommitted change on `5281d25` (the second of the four commits of 17.8a):
 `KpfTShardEnd`, `KpfTCallEnd`, `KpfTShardPrice`, `KpfTCStep`, `KpfTChange`, the new `KpfTShardRow`; `Traced` and
 the trace's functions in `reserve.rs`; `call_step_at`; the builders `shard_end(_t)`, `call_end(_t)`,

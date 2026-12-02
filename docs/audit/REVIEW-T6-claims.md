@@ -1,5 +1,7 @@
 # Review T6: what a called shard has paid (17.8c, piece (a)), at the script engine
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 27 November 2026. Under review: the uncommitted change on `563ef01` (the third of the four commits of 17.8a, its
 first piece): `KpfTCallPay` (`claim`, `off`, rewritten), `KpfTLeft` (`apply`, `rest`), `KpfTLeftAll`,
 `KpfTMarkNote`, `KpfTDrawNote` (kind 7), and the 36 bytes for 41 in `KpfTEnterS`, `KpfTLeftVoid`, `KpfTShardPrice`,

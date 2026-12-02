@@ -1,5 +1,7 @@
 # Review T2: options under a shard, and the books in a tree (section 17, on paper)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 27 November 2026. A review on paper of `docs/ARCHITECTURE-CLEARING.md` section 17 (17.1 to 17.8), which is not
 built. Nothing was run: no cargo, no test, no node. Findings continue the numbering of `REVIEW-T1b.md` (N42 was
 its last).

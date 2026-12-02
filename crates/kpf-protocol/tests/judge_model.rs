@@ -1,5 +1,5 @@
 //! Property tests of the stake judge (`kpf_protocol::judge`; docs/DESIGN-ORACLE-IMPL.md, second slice), played on the
-//! model's whole transactions: every step is a `JTx` that `verify` accepts or refuses input by input, exactly as the
+//! model's whole transactions: every step is a `JTx` that `node verify` accepts or refuses input by input, exactly as the
 //! contracts do (the engine replay holds the two together).
 //!
 //! - `judge_games_conserve_terminate_and_never_take_more_than_was_staked`: seeded random games (many stakers, uneven
@@ -81,7 +81,7 @@ impl Table {
     fn d(&self) -> Js {
         self.a.js(self.dispute.expect("open"))
     }
-    /// Runs `tx` at DAA `daa`: applies it if every input accepts.
+    /// Runs `tx` at DAA `node daa`: applies it if every input accepts.
     fn run(&mut self, tx: &JTx, daa: i64) -> Option<Vec<u64>> {
         match accepted(tx, &ENV) {
             Ok(()) => {

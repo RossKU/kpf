@@ -35,7 +35,7 @@ pub fn rest_daa() -> u64 {
     market().min_rest_daa as u64
 }
 
-/// The window W of the test market (DESIGN 4.5d): the sequence a finalize needs.
+/// The dispute period W of the test market (DESIGN 4.5d): the sequence a finalize needs.
 pub fn window() -> u64 {
     market().challenge_daa as u64
 }
@@ -151,7 +151,7 @@ impl Evidence {
         self
     }
 
-    /// The order and its token input placed at DAA `daa`.
+    /// The order and its token input placed at DAA `node daa`.
     pub fn placed(mut self, daa: u64) -> Evidence {
         self.daa = daa;
         self.tok_daa = daa;
@@ -465,7 +465,7 @@ pub fn live(p: &Pair, tag: u8) -> Live {
     Live { p: p.clone(), value: p.floor() as u64, id: Hash::from_bytes([tag; 32]), op: outpoint(tag), daa: 0 }
 }
 
-/// The pending part a proposal leg creates, as a live UTXO of DAA score `daa` (the clock P of its challenges).
+/// The pending part a proposal leg creates, as a live UTXO of DAA score `node daa` (the clock P of its challenges).
 pub fn pend_of(g: &PairLeg, quote: i64, daa: u64) -> LivePend {
     let po = propose_of(g, quote);
     LivePend { w: po.pending, value: po.pending_value as u64, id: g.l.id, op: outpoint(g.l.op.index as u8 ^ 0x80), daa }
@@ -533,7 +533,7 @@ pub fn grace() -> u64 {
     market().grace_daa as u64
 }
 
-/// The dispute window D of the test market: the sequence a release needs.
+/// The dispute period D of the test market: the sequence a release needs.
 pub fn dispute_window() -> u64 {
     market().dispute_daa as u64
 }
@@ -593,7 +593,7 @@ pub fn release_draft(l: &LiveLk, f: &Keypair, fn_: u32) -> Draft {
     d
 }
 
-/// The lock a guarantee of `w` writes, as a live UTXO of DAA score `daa` (F).
+/// The lock a guarantee of `w` writes, as a live UTXO of DAA score `node daa` (F).
 pub fn lock_of(w: &LivePend, gk: &[u8; 32], daa: u64) -> LiveLk {
     LiveLk { l: w.w.lock_of(*gk, w.id, w.daa, w.value), value: w.w.lock_min(w.value) as u64, op: outpoint(w.op.index as u8 ^ 0x40), daa }
 }

@@ -1,5 +1,7 @@
 # KPF design (draft 1)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Kaspa Perpetual Futures: a perpetual on the KAS price of a KCC-20 token, settled in KAS, enforced by covenants on L1.
 Testnet-only research prototype. No operator, no admin key, no upgrade path. Threats: `THREAT_MODEL.md`.
 

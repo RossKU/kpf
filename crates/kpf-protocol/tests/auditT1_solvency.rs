@@ -2,7 +2,7 @@
 //! 12), copied and extended to attack its claim in its own terms. The model's rules are as they are there (books,
 //! gate, call; the same rates); what is added is what an owner or a stranger may do that the model's `run` does
 //! not let them:
-//!   - an account its owner keeps under statements, which nobody steps (M1 of review 38): `held_by_owner`;
+//!   - a position its owner keeps under statements, which nobody steps (M1 of review 38): `held_by_owner`;
 //!   - whoever watches coming every second tick;
 //!   - a user's claim that is not paid when it is made waiting for what comes in (a note goes on with the rest),
 //!     so that "unpaid" is what is unpaid at the end and not what waited;
@@ -20,7 +20,7 @@ fn rate(w: i64, r: i64) -> i64 {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Acct {
+struct Pos {
     own: bool,
     /// Its owner keeps it under statements: nobody steps it, by its own numbers or at a call.
     held_by_owner: bool,
@@ -29,7 +29,7 @@ struct Acct {
     margin: i64,
 }
 
-impl Acct {
+impl Pos {
     fn worth(&self, p: i64) -> i64 {
         self.units.abs() * p
     }
@@ -41,7 +41,7 @@ impl Acct {
 #[derive(Clone, Debug, Default)]
 struct World {
     held: i64,
-    accts: Vec<Acct>,
+    pos_list: Vec<Pos>,
     /// What users are owed and not yet paid (their notes go on with the rest, and are paid as coins come in).
     waiting: i64,
     /// The most that waited at once.
@@ -53,14 +53,14 @@ struct World {
 
 impl World {
     fn net(&self) -> i64 {
-        -self.accts.iter().map(|a| a.units).sum::<i64>()
+        -self.pos_list.iter().map(|a| a.units).sum::<i64>()
     }
     fn gross(&self) -> i64 {
-        self.accts.iter().map(|a| a.units.abs()).sum()
+        self.pos_list.iter().map(|a| a.units.abs()).sum()
     }
-    /// The books' equity, as in the model: every account's gain or loss whole.
+    /// The books' equity, as in the model: every position's gain or loss whole.
     fn equity(&self, p: i64) -> i64 {
-        self.held - self.waiting - self.accts.iter().map(|a| a.gain(p)).sum::<i64>()
+        self.held - self.waiting - self.pos_list.iter().map(|a| a.gain(p)).sum::<i64>()
     }
     fn requirement(&self, p: i64) -> i64 {
         rate(self.net().abs() * p, MMR + G) + rate(self.gross() * p, LIQ)
@@ -71,12 +71,12 @@ impl World {
         self.waiting -= paid;
     }
     fn leave(&mut self, i: usize, p: i64) {
-        let a = self.accts.remove(i);
+        let a = self.pos_list.remove(i);
         let gain = a.gain(p);
         if gain >= 0 {
             let asked = (gain - rate(a.worth(p), 2 * G)).max(0);
             if a.own {
-                // (The owner's own account is paid what is there, after what users wait for.)
+                // (The owner's own position is paid what is there, after what users wait for.)
                 let paid = asked.min((self.held - self.waiting).max(0));
                 self.held -= paid;
                 self.owner_took += paid;
@@ -94,16 +94,16 @@ impl World {
             self.pay_waiting();
         }
     }
-    /// Whoever watches, at the price: accounts below their maintenance are stepped; with `call`, a shard whose
-    /// equity is below its requirement at `at` (the price the call is stated at) is stepped, the owner's own
-    /// first. An account its owner holds under statements is stepped by neither.
+    /// Whoever watches, at the price: positions below their maintenance are liquidated; with `call`, a reserve whose
+    /// equity is below its requirement at `at` (the price the call is stated at) is liquidated, the owner's own
+    /// first. A position its owner holds under statements is liquidated by neither.
     fn watch(&mut self, p: i64, call: bool) {
         let mut i = 0;
-        while i < self.accts.len() {
-            let a = self.accts[i];
+        while i < self.pos_list.len() {
+            let a = self.pos_list[i];
             if !a.held_by_owner && a.margin + a.gain(p) < rate(a.worth(p), MMR - G) {
                 let fee = rate(a.worth(p), LIQ).min((a.margin + a.gain(p)).max(0));
-                self.accts[i].margin -= fee;
+                self.pos_list[i].margin -= fee;
                 self.fees += fee;
                 self.leave(i, p);
             } else {
@@ -116,19 +116,19 @@ impl World {
     }
     fn call(&mut self, p: i64) {
         self.calls += 1;
-        self.accts.sort_by_key(|a| (a.held_by_owner, !a.own));
-        while self.accts.first().is_some_and(|a| !a.held_by_owner) {
-            let fee = rate(self.accts[0].worth(p), LIQ).min((self.held - self.waiting).max(0));
+        self.pos_list.sort_by_key(|a| (a.held_by_owner, !a.own));
+        while self.pos_list.first().is_some_and(|a| !a.held_by_owner) {
+            let fee = rate(self.pos_list[0].worth(p), LIQ).min((self.held - self.waiting).max(0));
             self.held -= fee;
             self.fees += fee;
             self.leave(0, p);
         }
     }
     fn enter(&mut self, own: bool, held_by_owner: bool, units: i64, p: i64, gate: bool) -> bool {
-        let a = Acct { own, held_by_owner, units, entry: p, margin: rate(units.abs() * p, MMR + G) };
-        self.accts.push(a);
+        let a = Pos { own, held_by_owner, units, entry: p, margin: rate(units.abs() * p, MMR + G) };
+        self.pos_list.push(a);
         if gate && self.equity(p) < self.requirement(p) {
-            self.accts.pop();
+            self.pos_list.pop();
             return false;
         }
         true
@@ -138,15 +138,15 @@ impl World {
         self.held -= amount;
         self.owner_took += amount;
     }
-    /// The end: every leg that can be stepped leaves at the last price, those that lose first (so that what waits
-    /// is what could not be paid at all). An account its owner holds under statements stays: returns what users
-    /// still wait for, and what such accounts owe the shard (their loss, as far as their margin goes).
+    /// The end: every leg that can be liquidated leaves at the last price, those that lose first (so that what waits
+    /// is what could not be paid at all). A position its owner holds under statements stays: returns what users
+    /// still wait for, and what such positions owe the reserve (their loss, as far as their margin goes).
     fn end(&mut self, p: i64) -> (i64, i64) {
-        self.accts.sort_by_key(|a| (a.held_by_owner, a.gain(p) > 0));
-        while self.accts.first().is_some_and(|a| !a.held_by_owner) {
+        self.pos_list.sort_by_key(|a| (a.held_by_owner, a.gain(p) > 0));
+        while self.pos_list.first().is_some_and(|a| !a.held_by_owner) {
             self.leave(0, p);
         }
-        (self.waiting, self.accts.iter().map(|a| (-a.gain(p)).clamp(0, a.margin)).sum())
+        (self.waiting, self.pos_list.iter().map(|a| (-a.gain(p)).clamp(0, a.margin)).sum())
     }
 }
 
@@ -168,16 +168,16 @@ fn users(w: &mut World, r: &mut Rng, p: i64) {
         let units = r.range(1, 40) * if r.range(0, 1) == 0 { 1 } else { -1 };
         w.enter(false, false, units, p, true);
     }
-    if r.range(0, 5) == 0 && !w.accts.is_empty() {
-        let i = r.range(0, w.accts.len() as i64 - 1) as usize;
-        if !w.accts[i].own && w.accts[i].margin + w.accts[i].gain(p) >= 0 {
+    if r.range(0, 5) == 0 && !w.pos_list.is_empty() {
+        let i = r.range(0, w.pos_list.len() as i64 - 1) as usize;
+        if !w.pos_list[i].own && w.pos_list[i].margin + w.pos_list[i].gain(p) >= 0 {
             w.leave(i, p);
         }
     }
 }
 
-/// The model's own owner (an account the way the next tick goes, out of the ones that would lose, all it may
-/// draw), with what is added: the owner acting again after the price moved and before whoever watches (`after`),
+/// The model's own owner (a position the way the next tick goes, out of the ones that would lose, all it may
+/// withdraw), with what is added: the owner acting again after the price moved and before whoever watches (`after`),
 /// and whoever watches coming every `every` ticks.
 fn run(seed: u64, tick: i64, after: bool, every: usize) -> (World, i64) {
     let mut r = Rng(seed);
@@ -188,8 +188,8 @@ fn run(seed: u64, tick: i64, after: bool, every: usize) -> (World, i64) {
         users(&mut w, &mut r, p);
         let up = next > p;
         let mut i = 0;
-        while i < w.accts.len() {
-            if w.accts[i].own && (w.accts[i].units > 0) != up {
+        while i < w.pos_list.len() {
+            if w.pos_list[i].own && (w.pos_list[i].units > 0) != up {
                 w.leave(i, p);
             } else {
                 i += 1;
@@ -203,10 +203,10 @@ fn run(seed: u64, tick: i64, after: bool, every: usize) -> (World, i64) {
         w.draw(p);
         p = next;
         if after {
-            // The owner first: out of its accounts that won, and all it may draw.
+            // The owner first: out of its positions that won, and all it may withdraw.
             let mut i = 0;
-            while i < w.accts.len() {
-                if w.accts[i].own && w.accts[i].gain(p) > 0 {
+            while i < w.pos_list.len() {
+                if w.pos_list[i].own && w.pos_list[i].gain(p) > 0 {
                     w.leave(i, p);
                 } else {
                     i += 1;
@@ -223,10 +223,10 @@ fn run(seed: u64, tick: i64, after: bool, every: usize) -> (World, i64) {
 }
 
 /// The claim as the model makes it, with what is added and nothing of the owner's new: it holds. A user's claim may
-/// wait (the owner's draws and its own accounts' winnings left the shard without coins while what the losing
-/// accounts owe was still in their margins), and is paid when that comes in.
+/// wait (the owner's withdrawals and its own positions' winnings left the reserve without coins while what the losing
+/// positions owe was still in their margins), and is paid when that comes in.
 #[test]
-fn the_claim_holds_in_the_models_terms_where_every_account_is_stepped_in_time() {
+fn the_claim_holds_in_the_models_terms_where_every_position_is_liquidated_in_time() {
     for tick in [50, 200, MMR - G] {
         for after in [false, true] {
             let (mut unpaid, mut waited, mut calls) = (0, 0i64, 0i64);
@@ -244,7 +244,7 @@ fn the_claim_holds_in_the_models_terms_where_every_account_is_stepped_in_time() 
 
 /// Whoever watches coming less often: the bound is on the move between its visits, not on a tick. With visits
 /// every second tick and ticks of half the bound the claim holds; what happens beyond is printed (the model's
-/// users are small beside what the shard holds, so it takes a long absence to leave one unpaid).
+/// users are small beside what the reserve holds, so it takes a long absence to leave one unpaid).
 #[test]
 fn the_bound_is_on_the_move_between_two_visits_of_whoever_watches() {
     let unpaid = |tick: i64, every: usize| (1..=500u64).filter(|seed| run(seed * 7_919 + tick as u64, tick, true, every).1 > 0).count();
@@ -254,16 +254,16 @@ fn the_bound_is_on_the_move_between_two_visits_of_whoever_watches() {
     assert!(late.iter().any(|(_, u)| *u > 0), "{late:?}");
 }
 
-/// H1. The books count an account's loss whole; the shard has it only when somebody steps the account, and nobody
-/// steps an account its owner keeps under statements (a statement that changes nothing is right, and an account
-/// carries one statement at a time: M1). The owner: two accounts of its own, one each way, as large as the gate
+/// H1. The books count a position's loss whole; the reserve has it only when somebody steps the position, and nobody
+/// steps a position its owner keeps under statements (a statement that changes nothing is right, and a position
+/// carries one statement at a time: M1). The owner: two positions of its own, one each way, as large as the gate
 /// lets a pair in (a pair is asked the rate on the gross alone), both kept under statements. As the price goes,
 /// the one that wins leaves and is paid in coins; the one that loses stays, and its loss stands in the books as
-/// equity, against which the owner draws and no call is made. With ticks of 2 % (within the bound), users are
-/// unpaid on many paths for as long as the owner holds that account (what it would pay if it were stepped is
+/// equity, against which the owner withdraws and no call is made. With ticks of 2 % (within the bound), users are
+/// unpaid on many paths for as long as the owner holds that position (what it would pay if it were liquidated is
 /// its margin, the owner's to give up), and the owner is ahead after giving it up.
 #[test]
-fn an_account_its_owner_keeps_from_being_stepped_breaks_the_claim() {
+fn a_position_its_owner_keeps_from_being_liquidated_breaks_the_claim() {
     let (mut unpaid, mut short, mut took, mut no_call) = (0, 0i64, 0i64, 0);
     let paths = 500u64;
     for seed in 1..=paths {
@@ -275,7 +275,7 @@ fn an_account_its_owner_keeps_from_being_stepped_breaks_the_claim() {
         while size >= 1 {
             if w.enter(true, true, size, p, true) {
                 if !w.enter(true, true, -size, p, true) {
-                    w.accts.pop();
+                    w.pos_list.pop();
                 } else {
                     break;
                 }
@@ -287,7 +287,7 @@ fn an_account_its_owner_keeps_from_being_stepped_breaks_the_claim() {
             w.draw(p);
             p += p / BPS * r.range(-200, 200);
             // The one of the pair that has won 8 % leaves; the other stays where nobody steps it.
-            if let Some(i) = w.accts.iter().position(|a| a.own && a.gain(p) > rate(a.worth(p), 800)) {
+            if let Some(i) = w.pos_list.iter().position(|a| a.own && a.gain(p) > rate(a.worth(p), 800)) {
                 w.leave(i, p);
                 w.draw(p);
             }
@@ -298,25 +298,25 @@ fn an_account_its_owner_keeps_from_being_stepped_breaks_the_claim() {
         if s > 0 {
             unpaid += 1;
             short += s;
-            // The books said the shard was sound to the end.
+            // The books said the reserve was sound to the end.
             no_call += (before.0 >= before.1) as i32;
         }
-        // What the owner has: what its accounts and draws took, less the margin it leaves in the account it holds.
-        took += w.owner_took - w.accts.iter().map(|a| a.margin).sum::<i64>();
+        // What the owner has: what its positions and withdraws took, less the margin it leaves in the position it holds.
+        took += w.owner_took - w.pos_list.iter().map(|a| a.margin).sum::<i64>();
         let _ = left_behind;
     }
-    println!("an own pair kept from being stepped, ticks of 200 bps, the rules on: users unpaid on {unpaid} of {paths} paths ({} KAS a path that is), on {no_call} of them with the books' equity at or above the requirement at the end; the owner ahead by {} KAS a path", if unpaid > 0 { short / unpaid as i64 / KAS } else { 0 }, took / paths as i64 / KAS);
+    println!("an own pair kept from being liquidated, ticks of 200 bps, the rules on: users unpaid on {unpaid} of {paths} paths ({} KAS a path that is), on {no_call} of them with the books' equity at or above the requirement at the end; the owner ahead by {} KAS a path", if unpaid > 0 { short / unpaid as i64 / KAS } else { 0 }, took / paths as i64 / KAS);
     assert!(unpaid > paths as i32 / 10 && took > 0, "{unpaid} unpaid, the owner took {took}");
 }
 
-/// H2. A call stated at the edge of the tolerance, and its fee. A shard whose owner has drawn all it may stands at
+/// H2. A call stated at the edge of the tolerance, and its fee. A reserve whose owner has withdrawn all it may stands at
 /// its requirement exactly. (a) With a book that is set off (two users, one each way), the price need not move
 /// against it: the requirement is of worth, so a rise of a hundredth of a percent puts the equity below it. The
-/// call is right; every leg leaves; the fees, the liquidation rate of the gross, are all the shard has. (b) With
-/// a book that is not set off, a call stated at the end of the tolerance that is against the shard is right
+/// call is right; every leg leaves; the fees, the liquidation rate of the gross, are all the reserve has. (b) With
+/// a book that is not set off, a call stated at the end of the tolerance that is against the reserve is right
 /// while its equity at the committee's price is above its requirement by less than the tolerance of its net.
 #[test]
-fn a_call_at_a_hair_closes_every_user_of_a_shard_at_its_requirement_and_its_fees_are_all_it_has() {
+fn a_call_at_a_hair_closes_every_user_of_a_reserve_at_its_requirement_and_its_fees_are_all_it_has() {
     // (a)
     let p = 10 * KAS;
     let mut w = World { held: 5_000 * KAS, ..World::default() };
@@ -327,8 +327,8 @@ fn a_call_at_a_hair_closes_every_user_of_a_shard_at_its_requirement_and_its_fees
     let up = p + p / BPS;
     assert!(w.equity(up) < w.requirement(up), "a hundredth of a percent");
     w.watch(up, true);
-    assert_eq!((w.calls, w.accts.len()), (1, 0), "called, and every leg left");
-    println!("(a) a shard at its requirement over two users of 1,000 units each way, the price up 0.01 %: called; it held {} KAS and whoever stepped has {} KAS; users wait for {} sompi at the end", had / KAS, w.fees / KAS, w.waiting);
+    assert_eq!((w.calls, w.pos_list.len()), (1, 0), "called, and every leg left");
+    println!("(a) a reserve at its requirement over two users of 1,000 units each way, the price up 0.01 %: called; it held {} KAS and whoever liquidated has {} KAS; users wait for {} sompi at the end", had / KAS, w.fees / KAS, w.waiting);
     assert!(w.fees * 100 >= had * 99, "the fees are what it held");
     // (b)
     let mut w = World { held: 5_000 * KAS, ..World::default() };
@@ -339,7 +339,7 @@ fn a_call_at_a_hair_closes_every_user_of_a_shard_at_its_requirement_and_its_fees
     assert!(w.equity(p) > w.requirement(p));
     let edge = p + rate(p, G);
     assert!(w.equity(edge) < w.requirement(edge), "below at the end of the tolerance that is against it");
-    println!("(b) a shard above its requirement by 0.25 % of its net at the committee's price is below it at the price 0.5 % higher: a call stated there is within the tolerance");
+    println!("(b) a reserve above its requirement by 0.25 % of its net at the committee's price is below it at the price 0.5 % higher: a call stated there is within the tolerance");
 }
 
 /// Review 43: the second model (`research_solvency_notes.rs`, after review 42), copied, with the rate on the gross
@@ -387,7 +387,7 @@ mod second {
         fees: i64,
         calls: i64,
         /// What users' legs that were never booked had gained when they left (paid by nobody), and what such legs
-        /// paid the shard when they lost.
+        /// paid the reserve when they lost.
         forfeited: i64,
         taken_unbooked: i64,
     }
@@ -450,7 +450,7 @@ mod second {
             }
             true
         }
-        /// A leg is booked at the price: the gate is the shard's equity, counting what the leg has gained since it
+        /// A leg is booked at the price: the gate is the reserve's equity, counting what the leg has gained since it
         /// entered, at least the requirement with it.
         fn book(&mut self, i: usize, p: i64) -> bool {
             self.legs[i].booked = true;
@@ -559,9 +559,9 @@ mod second {
         }
     }
 
-    /// The owner that sets its users off and leaves them: each tick it enters an account of its own against its
-    /// users' net (the book is then set off, and asked the rate on the gross alone), draws all it may, and, where
-    /// the next tick goes its users' way, leaves that account before the price moves.
+    /// The owner that sets its users off and leaves them: each tick it enters a position of its own against its
+    /// users' net (the book is then set off, and asked the rate on the gross alone), withdraws all it may, and, where
+    /// the next tick goes its users' way, leaves that position before the price moves.
     fn set_off_and_leave(seed: u64, tick: i64, gross_rate: i64) -> World {
         let mut g = Rng(seed);
         let mut w = World::new(500 * KAS, gross_rate);
@@ -585,9 +585,9 @@ mod second {
         w
     }
 
-    /// The owner that books late: it enters accounts of its own of every size the way the price goes next, none
+    /// The owner that books late: it enters positions of its own of every size the way the price goes next, none
     /// booked; after the tick it books the largest the gate lets in (the gate counting what the leg gained), has
-    /// it leave, and draws; and it acts again after the price moved and before whoever watches.
+    /// it leave, and withdraws; and it acts again after the price moved and before whoever watches.
     fn book_late(seed: u64, tick: i64) -> World {
         let mut g = Rng(seed);
         let mut w = World::new(500 * KAS, LIQ);
@@ -602,7 +602,7 @@ mod second {
             }
             w.draw(p);
             p = next;
-            // After the price: book what the gate takes, largest first; out of everything of its own; draw.
+            // After the price: book what the gate takes, largest first; out of everything of its own; withdraw.
             let mut i = 0;
             while i < w.legs.len() {
                 if w.legs[i].own && !w.legs[i].booked {
@@ -631,9 +631,9 @@ mod second {
         (n, short / paths as i64 / KAS, took / paths as i64 / KAS)
     }
 
-    /// N3. The bound of a set-off book is the bound of every book, at the owner's choice: an account of its own
-    /// against its users' net makes any book set off (and lets the owner draw what a one-way book was asked), and
-    /// leaving it before a tick that goes its users' way makes that side stand against a shard that holds the rate
+    /// N3. The bound of a set-off book is the bound of every book, at the owner's choice: a position of its own
+    /// against its users' net makes any book set off (and lets the owner withdraw what a one-way book was asked), and
+    /// leaving it before a tick that goes its users' way makes that side stand against a reserve that holds the rate
     /// on the gross. With the rules on: no user unpaid at ticks of 1.5 %; users unpaid at ticks of 3 % and of 4.5 %,
     /// which the claim's bound (the maintenance rate less the tolerance) includes.
     #[test]
@@ -659,8 +659,8 @@ mod second {
     }
 
     /// Booking late, the gate counting what the leg gained since it entered: could not be broken. An owner with
-    /// accounts of its own of every size, entered the way of the next tick and booked after it, takes no more
-    /// than the room above the requirement, which was its to draw.
+    /// positions of its own of every size, entered the way of the next tick and booked after it, takes no more
+    /// than the room above the requirement, which was its to withdraw.
     #[test]
     fn a_leg_booked_after_it_gained_takes_no_more_than_the_room_the_gate_counts() {
         for tick in [50, 200, MMR - G] {
@@ -671,8 +671,8 @@ mod second {
     }
 
     /// N1. A leg that is not booked: what it loses is taken and what it gains is paid by nobody. The model has a
-    /// leg that lost pay the shard from its margin whether it was booked or not, and a leg that gained be paid only
-    /// where it was booked. For the owner's own unbooked account that is the point (review 42, H2). For a user
+    /// leg that lost pay the reserve from its margin whether it was booked or not, and a leg that gained be paid only
+    /// where it was booked. For the owner's own unbooked position that is the point (review 42, H2). For a user
     /// whose entry is settled and whose booking is late or refused it is a bet it can only lose: here 100 users of
     /// 100 units, half each way, entered and not booked; the price moves 2 % and all leave. The claim's measure, users unpaid of what they are owed, is nothing.
     #[test]
@@ -680,7 +680,7 @@ mod second {
         let p = 10 * KAS;
         let mut w = World::new(100 * KAS, LIQ);
         for i in 0..100 {
-            assert!(w.enter(false, if i % 2 == 0 { 100 } else { -100 }, p, false), "the leg is in its account, not booked");
+            assert!(w.enter(false, if i % 2 == 0 { 100 } else { -100 }, p, false), "the leg is in its position, not booked");
         }
         let p = p + p / BPS * 200;
         let had = w.coins;
@@ -688,12 +688,12 @@ mod second {
             w.leave(0, p);
         }
         w.pay();
-        println!("100 users of 100 units, half each way, entered and never booked, a move of 2 %: the half that gained is paid nothing of {} KAS (beyond the band), the half that lost pays the shard {} KAS; the shard held {} KAS and holds {}; users unpaid of what they are owed: {}", w.forfeited / KAS, w.taken_unbooked / KAS, had / KAS, w.coins / KAS, w.short);
+        println!("100 users of 100 units, half each way, entered and never booked, a move of 2 %: the half that gained is paid nothing of {} KAS (beyond the band), the half that lost pays the reserve {} KAS; the reserve held {} KAS and holds {}; users unpaid of what they are owed: {}", w.forfeited / KAS, w.taken_unbooked / KAS, had / KAS, w.coins / KAS, w.short);
         assert!(w.forfeited > 400 * KAS && w.taken_unbooked > 900 * KAS && w.short == 0 && w.owed.is_empty());
     }
 
-    /// N2. The two levels are one for a book that is set off: they differ by the tolerance of the **net**. A shard
-    /// drawn to its upper level over two users, one each way, is below its lower level after a rise of a
+    /// N2. The two levels are one for a book that is set off: they differ by the tolerance of the **net**. A reserve
+    /// withdrawn to its upper level over two users, one each way, is below its lower level after a rise of a
     /// hundredth of a percent (the gross is counted at the price); it is called, every user is closed, and the
     /// fee, capped at the rate on the gross, is all it held.
     #[test]
@@ -705,18 +705,18 @@ mod second {
         let had = w.coins;
         assert_eq!((had, w.requirement(p, MMR + G), w.requirement(p, MMR - G)), (100 * KAS, 100 * KAS, 100 * KAS), "the two levels are one where the net is nothing");
         w.watch(p + p / BPS);
-        println!("a set-off book at its requirement, the price up 0.01 %: called {} time, {} legs standing, whoever called has {} KAS of the {} it held, the shard {} sompi", w.calls, w.legs.len(), w.fees / KAS, had / KAS, w.coins);
+        println!("a set-off book at its requirement, the price up 0.01 %: called {} time, {} legs standing, whoever called has {} KAS of the {} it held, the reserve {} sompi", w.calls, w.legs.len(), w.fees / KAS, had / KAS, w.coins);
         assert!(w.calls == 1 && w.legs.is_empty() && w.fees * 100 >= had * 99 && w.short == 0);
     }
 
     /// The share of a call, and the owner's own notes in it: could not be turned against the users. At a gap of
-    /// 10 % a user long 1,000 units alone over a shard at its upper level is paid 600 KAS of the 890 it is owed.
-    /// With a pair of the owner's own accounts of 100,000 units each way beside it (booked: the gate asked the rate
-    /// on their gross of the shard), the one that lost pays in what its margin holds, the one that won shares with
-    /// the user, and the user is paid more, not less: the owner's accounts brought more to the call than their
-    /// share takes. An account of the owner's own on the user's side, booked, brings what the user's brought.
+    /// 10 % a user long 1,000 units alone over a reserve at its upper level is paid 600 KAS of the 890 it is owed.
+    /// With a pair of the owner's own positions of 100,000 units each way beside it (booked: the gate asked the rate
+    /// on their gross of the reserve), the one that lost pays in what its margin holds, the one that won shares with
+    /// the user, and the user is paid more, not less: the owner's positions brought more to the call than their
+    /// share takes. A position of the owner's own on the user's side, booked, brings what the user's brought.
     #[test]
-    fn the_owners_own_notes_take_no_more_of_a_failing_shard_than_they_brought() {
+    fn the_owners_own_notes_take_no_more_of_a_failing_reserve_than_they_brought() {
         let p = 10 * KAS;
         let gap = p + p / BPS * 1_000;
         let run = |own: &[i64]| {
@@ -734,27 +734,27 @@ mod second {
         let alone = run(&[]);
         let pair = run(&[100_000, -100_000]);
         let beside = run(&[100_000]);
-        println!("a gap of 10 %, a user long 1,000 units owed 890 KAS: (the shard held, the user is short, the owner's accounts and draws took) alone {alone:?}; with an own pair of 100,000 each way {pair:?}; with an own account of 100,000 the user's way {beside:?}");
+        println!("a gap of 10 %, a user long 1,000 units owed 890 KAS: (the reserve held, the user is short, the owner's positions and withdraws took) alone {alone:?}; with an own pair of 100,000 each way {pair:?}; with an own position of 100,000 the user's way {beside:?}");
         assert!(pair.1 <= alone.1 && beside.1 <= alone.1 + 1, "the owner's own notes took from the user's share");
     }
 
     /// Review 44, S2 (section 13: "a leaving settles the leg alone from its entry", "what its legs gained or lost
-    /// counts for the user's standing"). An account of the owner's keys with two legs of one market, 10,000 units
+    /// counts for the user's standing"). A position of the owner's keys with two legs of one market, 10,000 units
     /// each way, and the maintenance of both as its coins (kept at its floor as the legs' worth grows). Whatever
     /// the price does its standing is its coins: no step of it is ever due. In the books the two legs are a net of nothing. The price drifts up 2 % a tick for
-    /// 15 ticks (within the bound, a visit every tick); the owner tops its shard up to the upper level every tick,
-    /// so no call is due either. Then its long leaves, settled alone: the shard is asked what it gained and pays
-    /// all it holds. Its short is left with the account's coins, which are less than half of what it lost. A user long
-    /// 1,000 units beside it, owed 3,324 KAS, is paid nothing; the owner has back every coin it put into the shard.
+    /// 15 ticks (within the bound, a visit every tick); the owner tops its reserve up to the upper level every tick,
+    /// so no call is due either. Then its long leaves, settled alone: the reserve is asked what it gained and pays
+    /// all it holds. Its short is left with the position's coins, which are less than half of what it lost. A user long
+    /// 1,000 units beside it, owed 3,324 KAS, is paid nothing; the owner has back every coin it put into the reserve.
     #[test]
-    fn an_account_whose_legs_are_settled_alone_is_paid_for_the_one_that_won_and_pays_its_coins_for_the_one_that_lost() {
+    fn a_position_whose_legs_are_settled_alone_is_paid_for_the_one_that_won_and_pays_its_coins_for_the_one_that_lost() {
         let gr = (MMR - 3 * G) / 2;
         let upper = |w: &World, p: i64| rate(w.net().abs() * p, MMR + G) + rate(w.gross() * p, gr + G);
         let lower = |w: &World, p: i64| rate(w.net().abs() * p, MMR - G) + rate(w.gross() * p, gr);
         let p0 = 10 * KAS;
         let mut w = World::new(0, gr);
         w.legs.push(Leg { own: false, units: 1_000, entry: p0, margin: rate(1_000 * p0, MMR + G), booked: true });
-        // The owner's account: its coins (the maintenance of both legs) stand here with the short leg.
+        // The owner's position: its coins (the maintenance of both legs) stand here with the short leg.
         w.legs.push(Leg { own: true, units: 10_000, entry: p0, margin: 0, booked: true });
         w.legs.push(Leg { own: true, units: -10_000, entry: p0, margin: rate(2 * 10_000 * p0, MMR + G), booked: true });
         w.coins = upper(&w, p0);
@@ -763,12 +763,12 @@ mod second {
         let mut p = p0;
         for tick in 0..15 {
             p += p / BPS * 200;
-            // (The owner keeps its account at its floor as the legs' worth grows: coins of its own, into the account.)
+            // (The owner keeps its position at its floor as the legs' worth grows: coins of its own, into the position.)
             let floor = rate(w.legs[1].worth(p) + w.legs[2].worth(p), MMR + G);
             own_coins += (floor - w.legs[2].margin).max(0);
             w.legs[2].margin = w.legs[2].margin.max(floor);
             let (long, short) = (w.legs[1], w.legs[2]);
-            assert!(short.margin + long.gain(p) + short.gain(p) >= rate(long.worth(p) + short.worth(p), MMR - G), "tick {tick}: a step of the owner's account is due");
+            assert!(short.margin + long.gain(p) + short.gain(p) >= rate(long.worth(p) + short.worth(p), MMR - G), "tick {tick}: a step of the owner's position is due");
             let need = upper(&w, p) - w.equity(p);
             if need > 0 {
                 w.coins += need;
@@ -781,8 +781,8 @@ mod second {
         w.leave(1, p);
         let asked = w.owed[0].1;
         w.pay();
-        assert_eq!((w.coins, w.owner_took), (0, held), "the shard pays its owner's account all it holds");
-        // The short is alone with the account's coins: it pays what they are.
+        assert_eq!((w.coins, w.owner_took), (0, held), "the reserve pays its owner's position all it holds");
+        // The short is alone with the position's coins: it pays what they are.
         let lost = -w.legs[1].gain(p);
         let coins = w.legs[1].margin;
         w.leave(1, p);
@@ -791,7 +791,7 @@ mod second {
         w.leave(0, p);
         w.pay();
         let unpaid: i64 = w.owed.iter().filter(|o| !o.0).map(|o| o.1).sum();
-        println!("an own account of 10,000 units each way, the price up {} % in ticks of 2 %: no step and no call was due; its long is asked {} KAS and paid; its short lost {} KAS and pays {} KAS; the shard held {} KAS, of which the owner had put in {} KAS; the owner's account took {} KAS net of what its short paid; a user owed {} KAS is paid {}", (p - p0) * 100 / p0, asked / KAS, lost / KAS, coins / KAS, held / KAS, put_in / KAS, w.owner_took / KAS, unpaid / KAS, 0);
+        println!("an own position of 10,000 units each way, the price up {} % in ticks of 2 %: no step and no call was due; its long is asked {} KAS and paid; its short lost {} KAS and pays {} KAS; the reserve held {} KAS, of which the owner had put in {} KAS; the owner's position took {} KAS net of what its short paid; a user owed {} KAS is paid {}", (p - p0) * 100 / p0, asked / KAS, lost / KAS, coins / KAS, held / KAS, put_in / KAS, w.owner_took / KAS, unpaid / KAS, 0);
         assert!(unpaid > 3_000 * KAS && w.owner_took >= put_in - KAS && lost > 2 * coins && coins == own_coins, "the user is short {unpaid}");
     }
 }

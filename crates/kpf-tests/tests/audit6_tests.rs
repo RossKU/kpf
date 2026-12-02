@@ -1,4 +1,4 @@
-//! Review 6 (docs/audit/REVIEW-6.md): the oracle-market family (`KpfOpenO`, `KpfPairO`, `KpfPendingO`, `KpfBond`,
+//! Review 6 (docs/audit/REVIEW-6.md): the legacy oracle-market family (`KpfOpenO`, `KpfPairO`, `KpfPendingO`, `KpfBond`,
 //! `KpfStake`), after the fixes (DESIGN-ORACLE-IMPL 24, "Changes after review 6"). Every transaction here runs every
 //! input in the real script engine with the covenant context (`common::run`). `holds_` tests assert that an attack is
 //! refused or harmless; the review's `exploit_` tests are kept as `holds_` tests of the same transactions. Worked numbers
@@ -81,7 +81,7 @@ fn handle_at(t: &T, j: usize) -> Handle {
 }
 
 /// The attacker uses its handle on its id to write any KpfStake state under that id (here: a dispute or a resolved
-/// pool); out 0 the forged UTXO, out 1 the handle again. Returns the forged UTXO (at `daa`) and the next handle.
+/// pool); out 0 the forged UTXO, out 1 the handle again. Returns the forged UTXO (at `node daa`) and the next handle.
 fn forge(h: &Handle, s: &Js, value: u64, daa: u64) -> (LStake, Handle) {
     let id = h.id();
     let ins = vec![h.input(), key_in(outpoint(0x31), 50_000_000_000, 0, &attacker())];

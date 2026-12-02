@@ -9,7 +9,7 @@ use kpf_protocol::committee::*;
 use kpf_protocol::cross::{Cross, XLeg, XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::Position;
+use kpf_protocol::thin::ThinPosition;
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -85,13 +85,13 @@ impl World {
         Attestation::collect(&self.epoch_tables[i].s, &self.rid.as_bytes(), &self.markets[i].id(), T0, &signed_prices).expect("a quorum")
     }
     /// A position of A against B: long 10 units of market 0 at 10, and with `two` short 5 units of market 1 at 10.
-    fn position(&self, two: bool) -> OLive<Position> {
+    fn position(&self, two: bool) -> OLive<ThinPosition> {
         let (m, n) = (&self.markets[0], &self.markets[1]);
         let leg = |m: &CMarket, size: i64, dir: i64| XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: size * m.p.scale, dir, entry: P10 };
         let p = &m.p;
         let t = XTerms { term: p.term, mmr_bps: p.mmr_bps, g_bps: p.g_bps, liq_fee_bps: p.liq_fee_bps, keeper_fee_min: p.keeper_fee_min, carrier: p.carrier, idle_daa: p.idle_daa, grace_daa: p.grace_daa, late_daa: p.late_daa, quiet_daa: p.quiet_daa };
         let x = Cross { t, legs: [leg(m, 10, LONG), if two { leg(n, 5, SHORT) } else { XLeg::none() }], a_key: xk(&self.a), b_key: xk(&self.b), a_margin: 40 * KAS1, b_margin: 60 * KAS1, expiry: 6_000 + p.term };
-        let position = Position { x, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0 };
+        let position = ThinPosition { x, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0 };
         position.check().unwrap();
         OLive { s: position, value: x.floor() as u64, id: Some(Hash::from_bytes([0x71; 32])), op: op(10), daa: 6_100 }
     }
@@ -119,7 +119,7 @@ fn world() -> World {
 }
 
 /// A's true claim at `prices`, declared and disputed by the second executor: the disputed claim, live.
-fn disputed(w: &World, position: &OLive<Position>, side: i64, prices: [i64; 2], amount: Option<i64>) -> OLive<kpf_protocol::thin::Disputed> {
+fn disputed(w: &World, position: &OLive<ThinPosition>, side: i64, prices: [i64; 2], amount: Option<i64>) -> OLive<kpf_protocol::thin::Disputed> {
     let who = if side == SIDE_A { &w.a } else { &w.b };
     let f = [fund(xk(who), 30)];
     let (b, claim) = close(&w.lib, position, &w.script("KpfTClose"), side, T0, prices, amount, Payer { funds: &f, change_to: xk(who), rate: MIN_FEE_RATE }).unwrap();
@@ -418,7 +418,7 @@ fn the_scripts_themselves_refuse_the_proof_of_what_the_rule_does_not_give() {
     let lp = [97 * P10 / 100, 0];
     let latt = w.attest(0, lp[0]);
     let rule = thin.s.liquidation(SIDE_A, T0, lp, xk(&w.w)).unwrap();
-    let go = |stated: Option<(i64, i64)>, position: &OLive<Position>, side: i64, prices: [i64; 2], att: &Attestation| -> bool {
+    let go = |stated: Option<(i64, i64)>, position: &OLive<ThinPosition>, side: i64, prices: [i64; 2], att: &Attestation| -> bool {
         let (b, lq) = liquidate(&w.lib, position, &w.script("KpfTLiq"), side, T0, prices, stated, xk(&w.w), payer).unwrap();
         let s = b.sign(&w.keys).unwrap();
         let (b, dl) = liq_dispute(&w.lib, &nth(&s, 0, lq, 6_510), &w.script("KpfTLiqDispute"), xk(&w.a), payer).unwrap();

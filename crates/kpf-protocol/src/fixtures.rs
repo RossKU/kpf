@@ -31,7 +31,7 @@ pub fn keyset(seeds: &[u8]) -> KeySet {
 }
 
 /// The worked-example market of DESIGN 5 (arbitrary fixed token identity; evidence is not exercised here) with the
-/// testnet defaults: rest `minRestDaa` 50 DAA (5 s), window `challengeDaa` 600 DAA (60 s), `minEvidenceLife` 864,000
+/// testnet defaults: rest `minRestDaa` 50 DAA (5 s), dispute period `challengeDaa` 600 DAA (60 s), `minEvidenceLife` 864,000
 /// DAA, `gBps` 200, `bondBps` 300 with `bondMin` 5 KAS; the hand-over limit `S + 4R` is then 200 DAA. Guaranteed fast
 /// settlement (DESIGN 4.5f): `lockBps` 11,000 (lambda 1.1), `disputeDaa` 650 (W + R), `graceDaa` 100 (2R).
 pub fn market() -> Market {

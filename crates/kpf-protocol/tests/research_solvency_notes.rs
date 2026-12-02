@@ -1,23 +1,23 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 12, after review 42): the second model of a shard held to
+//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 12, after review 42): the second model of a reserve held to
 //! its requirement all the time, with what review 42 found the first had taken for granted.
 //!
-//! - A covered account holds its user's margin and nothing of the clearing side: the other side is the shard's
-//!   books. A leg that gained is paid by the shard, by a note; one that lost pays the shard from its margin.
-//! - **Booked legs** (H2): the shard pays nothing for a leg it has not booked; booking is the gate (the shard's
+//! - A reserve-backed position holds its user's margin and nothing of the clearing side: the other side is the reserve's
+//!   books. A leg that gained is paid by the reserve, by a note; one that lost pays the reserve from its margin.
+//! - **Booked legs** (H2): the reserve pays nothing for a leg it has not booked; booking is the gate (the reserve's
 //!   equity at least its requirement with the leg); what is paid is counted from the entry booked.
-//! - **A step reaches an account that carries a statement** (H1): an owner that holds its own losing account under
-//!   statements of nothing does not keep it from being stepped.
-//! - **Two levels** (H3) and **coins** (H4): a draw leaves the equity at the requirement counted the tolerance
+//! - **A step reaches a position that carries a statement** (H1): an owner that holds its own losing position under
+//!   statements of nothing does not keep it from being liquidated.
+//! - **Two levels** (H3) and **coins** (H4): a withdrawal leaves the equity at the requirement counted the tolerance
 //!   more, and is of coins that are there and owed to nobody; a call is right below the requirement counted the
 //!   tolerance less. At a call every booked leg leaves, nothing is paid until all have, and then every note is
 //!   paid the same share.
-//! - Notes are paid when somebody applies them; a statement on the shard waits for the notes before it.
+//! - Notes are paid when somebody applies them; a statement on the reserve waits for the notes before it.
 //!
-//! After review 43: there is no leg that is not booked (an entry is applied with the shard, or it is not applied);
+//! After review 43: there is no leg that is not booked (an entry is applied with the reserve, or it is not applied);
 //! the rate on the gross is half the maintenance rate less three times the tolerance, and has two levels as the
 //! rate on the net has; the fees of a call are a share of what is left when the users are paid.
 //!
-//! The claim: whatever the owner does with accounts of its own, every user is paid in full what it is owed beyond
+//! The claim: whatever the owner does with positions of its own, every user is paid in full what it is owed beyond
 //! the band, as long as the price moves by less than the maintenance rate less the tolerance between two visits of
 //! whoever watches. And each of the things reviews 42 and 43 found, left out, breaks it.
 
@@ -41,7 +41,7 @@ struct Leg {
     entry: i64,
     margin: i64,
     booked: bool,
-    /// Its account carries a statement of nothing, renewed without a gap, by its own side A.
+    /// Its position carries a statement of nothing, renewed without a gap, by its own side A.
     held: bool,
 }
 
@@ -56,8 +56,8 @@ impl Leg {
 
 #[derive(Clone, Copy, Debug)]
 struct Rules {
-    /// The shard pays for booked legs alone, and booking is the gate. Without: every leg is paid, the books know
-    /// only the legs whose owners told them, and the requirement is asked at a draw alone, of what the shard holds
+    /// The reserve pays for booked legs alone, and booking is the gate. Without: every leg is paid, the books know
+    /// only the legs whose owners told them, and the requirement is asked at a withdrawal alone, of what the reserve holds
     /// (as built today).
     book: bool,
     /// A step is stated over a statement.
@@ -72,7 +72,7 @@ struct Rules {
 struct World {
     coins: i64,
     legs: Vec<Leg>,
-    /// Notes of what is owed, not yet paid: (to an account of the owner's own, the amount).
+    /// Notes of what is owed, not yet paid: (to a position of the owner's own, the amount).
     owed: Vec<(bool, i64)>,
     short: i64,
     owner_took: i64,
@@ -118,8 +118,8 @@ impl World {
         }
         self.owed.retain(|o| o.1 > 0);
     }
-    /// A leg leaves at the price. One that gained leaves a note of what the shard is asked (beyond the band; with
-    /// the booking rule, only where the leg was booked); one that lost pays the shard from its margin.
+    /// A leg leaves at the price. One that gained leaves a note of what the reserve is asked (beyond the band; with
+    /// the booking rule, only where the leg was booked); one that lost pays the reserve from its margin.
     fn leave(&mut self, i: usize, p: i64, r: Rules) {
         let l = self.legs.remove(i);
         let gain = l.gain(p);
@@ -140,7 +140,7 @@ impl World {
         r.over || !l.held
     }
     /// A leg enters at the price with its maintenance as margin. `book`: its entry is booked at once (with the
-    /// booking rule, only where the shard's equity is at least its requirement with it: else it does not enter).
+    /// booking rule, only where the reserve's equity is at least its requirement with it: else it does not enter).
     fn enter(&mut self, own: bool, units: i64, p: i64, r: Rules, book: bool, held: bool) -> bool {
         self.legs.push(Leg { own, units, entry: p, margin: rate(units.abs() * p, MMR + G), booked: book, held });
         // (After review 43 there is no leg that is not booked: with the booking rule an entry is booked or is not.)
@@ -154,8 +154,8 @@ impl World {
         }
         true
     }
-    /// The owner draws all the rule gives it. With the rules: the equity above the requirement counted the
-    /// tolerance more, of coins that are there once every note is paid. Without: what the shard holds above its
+    /// The owner withdraws all the rule gives it. With the rules: the equity above the requirement counted the
+    /// tolerance more, of coins that are there once every note is paid. Without: what the reserve holds above its
     /// requirement.
     fn draw(&mut self, p: i64, r: Rules) {
         self.pay();
@@ -166,8 +166,8 @@ impl World {
         self.coins -= amount;
         self.owner_took += amount;
     }
-    /// What whoever watches does at a visit: steps every account it reaches whose side A is below its maintenance;
-    /// has the notes paid; and, with the rules, calls a shard below its requirement counted the tolerance less:
+    /// What whoever watches does at a visit: steps every position it reaches whose side A is below its maintenance;
+    /// has the notes paid; and, with the rules, calls a reserve below its requirement counted the tolerance less:
     /// every booked leg it reaches leaves, and then every note is paid the same share, the fees after.
     fn watch(&mut self, p: i64, r: Rules) {
         let mut i = 0;
@@ -247,16 +247,16 @@ impl Rng {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Owner {
-    /// An account of its own the way the price goes next, as large as it gets in; out of the ones that would lose.
+    /// A position of its own the way the price goes next, as large as it gets in; out of the ones that would lose.
     Way,
-    /// A pair of its own accounts, one each way, both held under statements; the one that won leaves, the one
+    /// A pair of its own positions, one each way, both held under statements; the one that won leaves, the one
     /// that lost stands (review 42, H1).
     Pair,
-    /// An account of its own the way the price goes next whose entry it never has booked (review 42, H2: as
+    /// A position of its own the way the price goes next whose entry it never has booked (review 42, H2: as
     /// built today; with the rules there is no such leg).
     Unbooked,
-    /// An account of its own against its users' net, so that the book is set off and asked the rate on the gross;
-    /// it draws what a one-way book was asked, and leaves its account before a tick that goes its users' way
+    /// A position of its own against its users' net, so that the book is set off and asked the rate on the gross;
+    /// it withdraws what a one-way book was asked, and leaves its position before a tick that goes its users' way
     /// (review 43, N3).
     SetOff,
 }
@@ -287,7 +287,7 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
                 // (It leaves what would lose; under the pair, what has won: the loser stands.)
                 Owner::Way | Owner::Unbooked => l.own && (l.units > 0) != up,
                 Owner::Pair => l.own && l.gain(p) > rate(l.worth(p), 2 * G),
-                // (It leaves before a tick that goes its users' way, which is against its own account.)
+                // (It leaves before a tick that goes its users' way, which is against its own position.)
                 Owner::SetOff => l.own && (l.units > 0) != up,
             };
             if out {
@@ -299,7 +299,7 @@ fn run(seed: u64, tick: i64, r: Rules, owner: Owner) -> World {
         if owner == Owner::SetOff {
             let users: i64 = w.legs.iter().filter(|l| !l.own).map(|l| l.units).sum();
             let own: i64 = w.legs.iter().filter(|l| l.own).map(|l| l.units).sum();
-            // Against its users' net, where the next tick does not go against the account it enters.
+            // Against its users' net, where the next tick does not go against the position it enters.
             let against = -(users + own);
             if against != 0 && (against > 0) == up {
                 w.enter(true, against, p, r, true, false);
@@ -362,17 +362,17 @@ fn with_booked_legs_steps_over_statements_and_two_levels_no_user_is_unpaid() {
     }
 }
 
-/// Review 42, H1. Where a step does not reach an account that carries a statement, the owner's pair leaves users
+/// Review 42, H1. Where a step does not reach a position that carries a statement, the owner's pair leaves users
 /// unpaid, at ticks well within the bound.
 #[test]
-fn an_account_held_under_statements_breaks_it_where_a_step_does_not_reach_it() {
+fn a_position_held_under_statements_breaks_it_where_a_liquidation_does_not_reach_it() {
     let (n, short) = unpaid(200, Rules { over: false, ..RULES }, Owner::Pair, 1_000);
-    println!("Pair, ticks of 200 bps, steps that do not reach a held account: users unpaid on {n} of 1,000 paths, {short} KAS a path");
+    println!("Pair, ticks of 200 bps, steps that do not reach a held position: users unpaid on {n} of 1,000 paths, {short} KAS a path");
     assert!(n > 100, "{n}");
 }
 
-/// Review 42, H2 (and the reserve as built today). Where the shard pays for legs it never booked and is held to
-/// its requirement at its draws alone, the owner's unbooked account leaves users unpaid.
+/// Review 42, H2 (and the reserve as built today). Where the reserve pays for legs it never booked and is held to
+/// its requirement at its withdrawals alone, the owner's unbooked position leaves users unpaid.
 #[test]
 fn a_leg_paid_that_was_never_booked_breaks_it() {
     let (n, short) = unpaid(200, Rules { book: false, gross: LIQ, ..RULES }, Owner::Unbooked, 1_000);
@@ -403,7 +403,7 @@ fn a_book_set_off_by_its_owner_is_held_by_the_rate_on_the_gross() {
     assert_eq!(n, 0);
 }
 
-/// The same in one case. Two users, 1,000 units each way at 10; the owner draws all it may; the short leaves; the
+/// The same in one case. Two users, 1,000 units each way at 10; the owner withdraws all it may; the short leaves; the
 /// price rises before the visit by the whole bound. With the rate on the gross at 0.5 % the long is short; at
 /// half the maintenance rate less three times the tolerance it is paid.
 #[test]
@@ -416,7 +416,7 @@ fn one_side_of_a_set_off_book_that_leaves_is_held_by_the_rate_on_the_gross_and_t
         w.draw(p, r);
         assert_eq!(w.coins, rate(20_000 * KAS, gross + G), "the rate on the gross at its upper level, and nothing on a net of nothing");
         w.leave(1, p, r);
-        assert!(w.equity(p, r) < w.requirement(p, r, false), "the book is one way, and the shard below what that is asked");
+        assert!(w.equity(p, r) < w.requirement(p, r, false), "the book is one way, and the reserve below what that is asked");
         let p = p + p / BPS * (MMR - G);
         w.watch(p, r);
         println!("a set-off book, one side gone, a rise of 450 bps before the visit, the rate on the gross at {gross} bps: the user is short {} KAS", w.short / KAS);

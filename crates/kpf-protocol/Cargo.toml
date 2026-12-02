@@ -28,9 +28,9 @@ thiserror.workspace = true
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = []
-# Accounts of two users, step 1 (docs/DESIGN-BILATERAL-STEP1.md): the modules `two`, `two_artifacts`, `two_build`
+# Bilateral positions (docs/DESIGN-BILATERAL-STEP1.md and after): the modules `bilateral`, `bilateral_artifacts`, `bilateral_build`
 # and their tests, at the engine only. Not in the default build (review S1).
-two = []
+bilateral = []
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -178,8 +178,8 @@ name = "fee_model"
 path = "tests/fee_model.rs"
 
 [[test]]
-name = "research_account_rows"
-path = "tests/research_account_rows.rs"
+name = "research_position_rows"
+path = "tests/research_position_rows.rs"
 
 [[test]]
 name = "research_option_spot"
@@ -202,16 +202,16 @@ name = "research_solvency"
 path = "tests/research_solvency.rs"
 
 [[test]]
-name = "research_solvency_accounts"
-path = "tests/research_solvency_accounts.rs"
+name = "research_solvency_positions"
+path = "tests/research_solvency_positions.rs"
 
 [[test]]
 name = "research_solvency_notes"
 path = "tests/research_solvency_notes.rs"
 
 [[test]]
-name = "thin_account"
-path = "tests/thin_account.rs"
+name = "thin_position"
+path = "tests/thin_position.rs"
 
 [[test]]
 name = "thin_builders"
@@ -219,20 +219,20 @@ path = "tests/thin_builders.rs"
 required-features = ["legacy"]
 
 [[test]]
-name = "thin_change"
-path = "tests/thin_change.rs"
+name = "thin_statement"
+path = "tests/thin_statement.rs"
 
 [[test]]
-name = "thin_day"
-path = "tests/thin_day.rs"
+name = "thin_expiry"
+path = "tests/thin_expiry.rs"
 
 [[test]]
 name = "thin_rows"
 path = "tests/thin_rows.rs"
 
 [[test]]
-name = "thin_draw"
-path = "tests/thin_draw.rs"
+name = "thin_withdraw"
+path = "tests/thin_withdraw.rs"
 
 [[test]]
 name = "thin_fees"
@@ -268,8 +268,8 @@ name = "auditT20_offer"
 path = "tests/auditT20_offer.rs"
 
 [[test]]
-name = "auditT21_board"
-path = "tests/auditT21_board.rs"
+name = "auditT21_book"
+path = "tests/auditT21_book.rs"
 
 [[test]]
 name = "auditT23_rate"
@@ -284,12 +284,12 @@ name = "auditT23_notes"
 path = "tests/auditT23_notes.rs"
 
 [[test]]
-name = "auditT24_meet"
-path = "tests/auditT24_meet.rs"
+name = "auditT24_match"
+path = "tests/auditT24_match.rs"
 
 [[test]]
-name = "auditT25_meetpart"
-path = "tests/auditT25_meetpart.rs"
+name = "auditT25_matchpart"
+path = "tests/auditT25_matchpart.rs"
 
 [[test]]
 name = "auditT27_open"
@@ -332,8 +332,8 @@ name = "research_cover2"
 path = "tests/research_cover2.rs"
 
 [[test]]
-name = "research_passive_shard"
-path = "tests/research_passive_shard.rs"
+name = "research_passive_reserve"
+path = "tests/research_passive_reserve.rs"
 
 [[test]]
 name = "research_statement_stakes"
@@ -356,35 +356,35 @@ name = "research_committee_stake"
 path = "tests/research_committee_stake.rs"
 
 [[test]]
-name = "research_judge_from_seats"
-path = "tests/research_judge_from_seats.rs"
+name = "research_judge_from_members"
+path = "tests/research_judge_from_members.rs"
 
 [[test]]
-name = "two_step1"
-path = "tests/two_step1.rs"
-required-features = ["two"]
+name = "bilateral_step1"
+path = "tests/bilateral_step1.rs"
+required-features = ["bilateral"]
 
 [[test]]
-name = "auditT28_two"
-path = "tests/auditT28_two.rs"
-required-features = ["two"]
+name = "auditT28_bilateral"
+path = "tests/auditT28_bilateral.rs"
+required-features = ["bilateral"]
 
 [[test]]
-name = "two_step2"
-path = "tests/two_step2.rs"
-required-features = ["two"]
+name = "bilateral_step2"
+path = "tests/bilateral_step2.rs"
+required-features = ["bilateral"]
 
 [[test]]
-name = "auditT29_two"
-path = "tests/auditT29_two.rs"
-required-features = ["two"]
+name = "auditT29_bilateral"
+path = "tests/auditT29_bilateral.rs"
+required-features = ["bilateral"]
 
 [[test]]
-name = "two_legs"
-path = "tests/two_legs.rs"
-required-features = ["two"]
+name = "bilateral_legs"
+path = "tests/bilateral_legs.rs"
+required-features = ["bilateral"]
 
 [[test]]
 name = "auditT32_legs"
 path = "tests/auditT32_legs.rs"
-required-features = ["two"]
+required-features = ["bilateral"]

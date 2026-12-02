@@ -1,4 +1,4 @@
-//! The pinned compiled artifacts of the oracle-market family (`contracts/legacy/artifacts/oracle/`): the slot `KpfBond`, the
+//! The pinned compiled artifacts of the legacy oracle-market family (`contracts/legacy/artifacts/oracle/`): the slot `KpfBond`, the
 //! judge `KpfStake`, and `KpfOpenO`, `KpfPairO`, `KpfPendingO` (docs/DESIGN-ORACLE-IMPL.md, third slice), with their own
 //! manifest and `SHA256SUMS` beside the book market's. `kpf-artifacts check` (and its test) recompiles them and fails on
 //! any difference; regenerate with `CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write`.

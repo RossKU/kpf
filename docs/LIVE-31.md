@@ -1,5 +1,7 @@
 # Live run 31: an offer and a bid met by a loop, on a node; a mark and a point nobody answers (testnet-10, 30 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live31/` (not in the repository), with the release build of `613b9f7`: a new
 library of 67 scripts (the upper rate on the gross of 17.8f, `KpfTCStep1`, `KpfTMeet`), a registry of 16 anchors,
 a shard of 60 KAS (dispute period 200 DAA) on the XAG/KAS market of run 27, a loop of the shard's owner

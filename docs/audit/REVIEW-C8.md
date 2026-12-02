@@ -1,5 +1,7 @@
 # KPF review C8 (cross margin: the trim, and the unattended commands)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `contracts/KpfPairC.sil` `propose` kind 3 (trim), `contracts/KpfPendingC.sil` (`settle` for a trim, `cure`

@@ -1,8 +1,8 @@
-//! Research (docs/DESIGN-BILATERAL.md; 2 December 2026; models, no script): two users in one account, each with its
-//! margin, as the main path; a shard where nobody is on the other side, and as the seller of a cover.
+//! Research (docs/DESIGN-BILATERAL.md; 2 December 2026; models, no script): two users in one position, each with its
+//! margin, as the main path; a reserve where nobody is on the other side, and as the seller of a cover.
 //!
-//! 1. What a winner is not paid (its counterparty's margin is the most it gets), by how early a loser is stepped,
-//!    and what a cover bought of a shard pays of it: the founder's "100 % なら 〇〇 % 払う".
+//! 1. What a winner is not paid (its counterparty's margin is the most it gets), by how early a loser is liquidated,
+//!    and what a cover bought of a reserve pays of it: the founder's "100 % なら 〇〇 % 払う".
 //! 2. Positions among many users made few by sorting and three rules (the same two users: one position; the two
 //!    ways between two users: the difference; a user long with one and short with another: out of the middle), with
 //!    every user's exposure and worth as they were.
@@ -28,17 +28,17 @@ impl Rng {
     }
 }
 
-/// A jump of `jump` (millionths of the price) at a time of the day nobody chose, on an account of margins `m` a
-/// side that steps a side once it lost `m - left`: of 20,000 accounts, how many were still open at the jump, on how
-/// many of those the winner was short, and the mean of what it was short of (millionths of the account's worth,
-/// over the accounts open at the jump), whole and beyond each cover's cap.
+/// A jump of `jump` (millionths of the price) at a time of the day nobody chose, on a position of margins `m` a
+/// side that liquidates a side once it lost `m - left`: of 20,000 positions, how many were still open at the jump, on how
+/// many of those the winner was short, and the mean of what it was short of (millionths of the position's worth,
+/// over the positions open at the jump), whole and beyond each cover's cap.
 fn shortfall(seed: u64, m: i64, left: i64, jump: i64, caps: &[i64]) -> (i64, i64, i64, Vec<i64>) {
     let mut g = Rng(seed);
     let (mut open, mut short, mut sum) = (0, 0, 0i64);
     let mut beyond = vec![0i64; caps.len()];
     for _ in 0..20_000 {
         // The price walks as the feed did, an epoch of 300 s a step, until the jump; a side that lost its margin
-        // less what is left is stepped at that visit, and the account is over before the jump.
+        // less what is left is liquidated at that visit, and the position is over before the jump.
         let (mut x, mut over) = (0i64, false);
         for _ in 0..g.range(0, 288) {
             x += g.moved();
@@ -68,14 +68,14 @@ fn shortfall(seed: u64, m: i64, left: i64, jump: i64, caps: &[i64]) -> (i64, i64
 /// millionths of the worth: 55,000 is 5.5 %.
 #[test]
 fn what_a_winner_is_short_of_at_a_jump_and_what_a_cover_pays() {
-    // (terms: a side's margin, what is left of it when it is stepped)
-    let terms = [("18 times, stepped at 18 % lost", 55_000, 45_000), ("100 times, stepped at 50 % lost", 10_000, 5_000), ("100 times, stepped at 20 % lost", 10_000, 8_000), ("50 times, stepped at 20 % lost", 20_000, 16_000)];
+    // (terms: a side's margin, what is left of it when it is liquidated)
+    let terms = [("18 times, liquidated at 18 % lost", 55_000, 45_000), ("100 times, liquidated at 50 % lost", 10_000, 5_000), ("100 times, liquidated at 20 % lost", 10_000, 8_000), ("50 times, liquidated at 20 % lost", 20_000, 16_000)];
     let caps = [10_000, 20_000, 50_000];
     for (name, m, left) in terms {
         for jump in [20_000, 50_000, 100_000] {
             let (open, short, mean, beyond) = shortfall(11, m, left, jump, &caps);
             println!(
-                "{name}; a jump of {} %: of {open} accounts open, the winner short on {} %; short {:.2} % of the worth at the mean; a cover of 1 % of the worth pays {:.2}, of 2 % {:.2}, of 5 % {:.2}, whole {:.2}",
+                "{name}; a jump of {} %: of {open} positions open, the winner short on {} %; short {:.2} % of the worth at the mean; a cover of 1 % of the worth pays {:.2}, of 2 % {:.2}, of 5 % {:.2}, whole {:.2}",
                 jump / 10_000,
                 100 * short / open.max(1),
                 mean as f64 / 10_000.0,
@@ -93,7 +93,7 @@ fn what_a_winner_is_short_of_at_a_jump_and_what_a_cover_pays() {
         }
     }
     // The stop's depth alone: at 100 times a jump of 2 % leaves the winner short whatever the stop; what the depth
-    // changes is how often an account is still open (a shallow stop ends more accounts before the jump).
+    // changes is how often a position is still open (a shallow stop ends more positions before the jump).
     let (deep, shallow) = (shortfall(11, 10_000, 5_000, 20_000, &caps), shortfall(11, 10_000, 8_000, 20_000, &caps));
     assert!(shallow.0 < deep.0 && shallow.2 < deep.2 + 2_000);
 }
@@ -380,7 +380,7 @@ fn settle(gain: i64, false_price: bool, disputed: bool, quorum_lies: bool, charg
     }
 }
 
-/// Where somebody disputes and somebody charges, a quorum that lies takes nothing of an account of two; an honest
+/// Where somebody disputes and somebody charges, a quorum that lies takes nothing of a bilateral position; an honest
 /// winner waits only where its statement was disputed.
 #[test]
 fn a_payment_on_a_signed_price_waits_and_a_lie_that_is_charged_takes_nothing() {

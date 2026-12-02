@@ -1,49 +1,49 @@
-//! Research, numbers only (docs/RESEARCH-PASSIVE-SHARD.md): a shard that asks nothing of its owner after it is
-//! opened. No entry is signed by its owner: a leg enters by a rule the shard said when it was opened (a spread on
-//! the price a statement says, a lean against the shard's own net, caps), and whoever comes is taken or refused.
+//! Research, numbers only (docs/RESEARCH-PASSIVE-SHARD.md): a reserve that asks nothing of its owner after it is
+//! opened. No entry is signed by its owner: a leg enters by a rule the reserve said when it was opened (a spread on
+//! the price a statement says, a lean against the reserve's own net, caps), and whoever comes is taken or refused.
 //!
 //! Every assumption, in one place (nothing here is a script; the scripts count sompi, this model f64 KAS):
 //!
-//! - **The shard** opens with `C0` = 100,000 KAS; its owner never adds, draws or hedges. One market. Its books are
+//! - **The reserve** opens with `C0` = 100,000 KAS; its owner never adds, withdraws or hedges. One market. Its books are
 //!   exact (net units, gross units, what the legs were entered at), as section 12 of ARCHITECTURE-CLEARING has
 //!   them. The upper and lower requirement are 17.8f's (`gross_rate_up`): the maintenance rate and the tolerance of
 //!   the net's worth, and the rate on the gross of the gross's.
-//! - **The gate** (17.8c): a leg enters where what the shard holds, less what it owes, is at least its upper
+//! - **The gate** (17.8c): a leg enters where what the reserve holds, less what it owes, is at least its upper
 //!   requirement with the leg, or where the leg does not raise it. **The call** (14.6): where the books' equity at
-//!   the price moved the tolerance in the shard's favour is below the lower level, every leg leaves at the price,
-//!   no band; what accounts that lost owe comes in as far as their coins go; winners and notes of the rest are paid
-//!   at one share. The owner adds nothing, so a called shard goes on with what is left.
-//! - **The price** moves every step of ten seconds by a draw from what the XAG/KAS feed moved over ten seconds
+//!   the price moved the tolerance in the reserve's favour is below the lower level, every leg leaves at the price,
+//!   no band; what positions that lost owe comes in as far as their coins go; winners and IOUs are paid
+//!   at one share. The owner adds nothing, so a called reserve goes on with what is left.
+//! - **The price** moves every step of ten seconds by a withdrawal from what the XAG/KAS feed moved over ten seconds
 //!   (`run/feedlog/oracle.jsonl`, 17,813 pairs, 29 November 09:10 to 1 December 11:58 UTC, a range of 8.2 %;
-//!   `MOVED_10S`, millionths of the price at 25 points, straight between them). Steps are drawn apart: on that log
-//!   the variance over 300 s is 1.02 times thirty of 10 s, so a drawn day moves as the log's did (3.6 % a day).
-//!   No momentum and no drift: the draws are centred (the log fell 3.2 % in its 51 hours: `drift`), so a price a
+//!   `MOVED_10S`, millionths of the price at 25 points, straight between them). Steps are withdrawn apart: on that log
+//!   the variance over 300 s is 1.02 times thirty of 10 s, so a withdrawn day moves as the log's did (3.6 % a day).
+//!   No momentum and no drift: the withdrawals are centred (the log fell 3.2 % in its 51 hours: `drift`), so a price a
 //!   step on is the price now, on average. A **jump**, where a test says one: once a day,
-//!   at a step drawn at random, the price moves by it, up or down.
-//! - **A tick is a step, and a lateness is one tick**: a statement says the price of the tick it lands in or of
-//!   the one before (15.23 has ticks of 2 s and a lateness of 10 s: five ticks to choose from, not two; the
-//!   replay's table of the best reading within a lateness says what that adds).
+//!   at a step withdrawn at random, the price moves by it, up or down.
+//! - **A tick is a step, and a max delay is one tick**: a statement says the price of the tick it lands in or of
+//!   the one before (15.23 has ticks of 2 s and a max delay of 10 s: five ticks to choose from, not two; the
+//!   replay's table of the best reading within a max delay says what that adds).
 //! - **A stated price** may be off the committee's by the tolerance and stand. A user's tool leaves a safety of
 //!   16 bp (two readers of one tick were 15.5 bp apart at the most: 15.23) and takes the rest in its favour, at its
 //!   entry and its leaving, where the check is two-sided. Where it is one-sided (the rule holds the price on the
-//!   shard's side of the committee's, and nothing on the user's) it takes nothing.
+//!   reserve's side of the committee's, and nothing on the user's) it takes nothing.
 //! - **The band** (14.9): a leg that leaves at a gain is paid the gain less twice the tolerance of its worth, and
 //!   nothing below nothing; one that lost pays its loss whole. Taken where the leaving's check is two-sided, and
 //!   not where it is one-sided (its reason, prices stated the tolerance off, is gone there).
 //! - **An entry's price**, for a long `d = 1` or a short `d = -1`: the stated price times `1 + d spread + lean n`,
-//!   where `n` is the users' net worth after the leg over what the shard holds (above nothing: users long). The
+//!   where `n` is the users' net worth after the leg over what the reserve holds (above nothing: users long). The
 //!   holding fee a day (15.19) is `fee + max(0, d fee_lean n)` of the leg's worth, fixed at the entry, never paid
 //!   to a user. **Next tick**: the user sends a request; it is priced at the tick after it lands (one step on),
 //!   which the user did not see; it is filled only within the most the user said it pays.
-//! - **Caps of the rule**: an entry at most `one_cap` of what the shard holds; the users' net at most `net_cap`
+//! - **Caps of the rule**: an entry at most `one_cap` of what the reserve holds; the users' net at most `net_cap`
 //!   times it, unless the leg lessens it; at most `tick_cap` of it entered at one tick. A hundred entries a step at
-//!   most (one a block: every entry spends the shard, 17.8e).
+//!   most (one a block: every entry spends the reserve, 17.8e).
 //! - **Ordinary users** arrive one at most a step (`rate`), long with the chance `longs`, worth 100 to 500 KAS
-//!   evenly, hold a time drawn with the mean `hold` (24 h), and enter where what the entry costs them (against the
-//!   price now, with the fee for the mean hold) is at most what they would pay, drawn evenly from nothing to
+//!   evenly, hold a time withdrawn with the mean `hold` (24 h), and enter where what the entry costs them (against the
+//!   price now, with the fee for the mean hold) is at most what they would pay, withdrawn evenly from nothing to
 //!   `reserve` (40 bp). With a stale tick allowed they state whichever of the two ticks costs them less. They post
-//!   twice what an entry asks (the maintenance rate and the tolerance), are stepped at the maintenance at the
-//!   price of the step (whoever watches comes every step; the fee of a step is the stepper's, out of the user's
+//!   twice what an entry asks (the maintenance rate and the tolerance), are liquidated at the maintenance at the
+//!   price of the step (whoever watches comes every step; the fee of a step is the liquidator's, out of the user's
 //!   coins), and leave at the end of their time, stating whichever of the two ticks pays them more.
 //! - **Arbitrageurs** come with the chance `arb_rate` a step and take the way that lessens the users' net where
 //!   the entry pays them at least `arb_need` (they hedge elsewhere; what that costs them is in `arb_need`), a
@@ -54,8 +54,8 @@
 //!   not come.
 //! - Not in it: what the user pays to send (fees of the chain, a keeper's fee), the committee (honest and
 //!   answering), a dispute (every price is right within its check), more than one market, notes waiting for a
-//!   block (paid at once as far as the shard holds; the rest waits as a note of the rest and is paid first from
-//!   what comes in), an account of more than one leg.
+//!   block (paid at once as far as the reserve holds; the rest waits as an IOU and is paid first from
+//!   what comes in), a position of more than one leg.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -93,8 +93,8 @@ impl Rng {
     }
 }
 
-/// The mean of the 25 points' draw, in millionths: the log fell 3.2 % in its 51 hours, which the points carry
-/// (1.6 % a day drawn); a drift is not what is asked, so every draw is less by it.
+/// The mean of the 25 points' withdraw, in millionths: the log fell 3.2 % in its 51 hours, which the points carry
+/// (1.6 % a day withdrawn); a drift is not what is asked, so every withdrawal is less by it.
 fn drift() -> f64 {
     static D: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *D.get_or_init(|| (0..QS.len() - 1).map(|k| (MOVED_10S[k] + MOVED_10S[k + 1]) / 2.0 * (QS[k + 1] - QS[k]) / 10_000.0).sum())
@@ -181,7 +181,7 @@ fn base() -> World {
     }
 }
 /// The form this research recommends (the paper's "A first form"): a request priced at the next tick, checked on
-/// the shard's side only, at entry and at leaving, so no band.
+/// the reserve's side only, at entry and at leaving, so no band.
 fn first_form() -> World {
     let mut w = base();
     w.r.next_tick = true;
@@ -279,12 +279,12 @@ impl Out {
         self.result += o.result;
         self.coins_low = self.coins_low.min(o.coins_low);
     }
-    /// The shard's result a day, of its capital (mean over path-days).
+    /// The reserve's result a day, of its capital (mean over path-days).
     fn a_day(&self) -> f64 {
         self.result / C0 / self.path_days
     }
     /// What the rule takes and gives a day, of the capital: the result less what the price did to the books' net,
-    /// which is nothing on average (the price is drawn with no drift and nothing lets a user see the steps to come
+    /// which is nothing on average (the price is withdrawn with no drift and nothing lets a user see the steps to come
     /// once its leg is in).
     fn edge(&self) -> f64 {
         (self.written + self.stale + self.band + self.exit_edge + self.fees - self.short + self.unpaid_call) / C0 / self.path_days
@@ -373,14 +373,14 @@ impl<'a> Sim<'a> {
             (t.mmr - t.tol) * net_u.abs() * p + t.gross_lo() * gross_u * p
         }
     }
-    /// Coins in: notes of the rest are paid first.
+    /// Coins in: IOUs are paid first.
     fn receive(&mut self, x: f64) {
         self.coins += x;
         let pay = self.owed.min(self.coins);
         self.coins -= pay;
         self.owed -= pay;
     }
-    /// Coins out to a user: as far as the shard holds; the rest is a note of the rest.
+    /// Coins out to a user: as far as the reserve holds; the rest is an IOU.
     fn pay(&mut self, x: f64) {
         if self.coins >= x {
             self.coins -= x;
@@ -728,7 +728,7 @@ fn show(name: &str, o: &Out) {
         bp(book)
     );
     println!(
-        "    users' net over what the shard holds: {:.2} on average, {:.2} at the most; gross {:.2}; its upper requirement {:.1} % of what it holds on average, {:.1} % at the most",
+        "    users' net over what the reserve holds: {:.2} on average, {:.2} at the most; gross {:.2}; its upper requirement {:.1} % of what it holds on average, {:.1} % at the most",
         o.net_mean(),
         o.net_max,
         o.gross_sum / o.samples.max(1.0),
@@ -745,7 +745,7 @@ fn show(name: &str, o: &Out) {
         worth / pd / C0
     );
     println!(
-        "    calls: {:.0} in {:.0} path-days; users unpaid on {:.0} of {:.0} paths, {:.3} % of the capital in all; shards left with less than a tenth: {:.0}; the least it held: {:.0} KAS",
+        "    calls: {:.0} in {:.0} path-days; users unpaid on {:.0} of {:.0} paths, {:.3} % of the capital in all; reserves left with less than a tenth: {:.0}; the least it held: {:.0} KAS",
         o.calls,
         pd,
         o.unpaid_paths,
@@ -756,7 +756,7 @@ fn show(name: &str, o: &Out) {
     );
 }
 
-/// E[(|X| - s)+] in bp, X the move over `steps` drawn steps of ten seconds, scaled by `scale`; and the share of
+/// E[(|X| - s)+] in bp, X the move over `steps` withdrawn steps of ten seconds, scaled by `scale`; and the share of
 /// looks that enter.
 fn option_by_draws(steps: usize, scale: f64, s_bp: f64, n: usize) -> (f64, f64) {
     let mut g = Rng::new(99);
@@ -771,20 +771,20 @@ fn option_by_draws(steps: usize, scale: f64, s_bp: f64, n: usize) -> (f64, f64) 
     (loss / n as f64, enters / n as f64)
 }
 
-/// Topic 1: the stale-price option, by the model's own draws (a check of the table against the replay of the
-/// log, docs 5), and the shard's result where it takes legs by a rule against users who choose.
+/// Topic 1: the stale-price option, by the model's own withdraws (a check of the table against the replay of the
+/// log, docs 5), and the reserve's result where it takes legs by a rule against users who choose.
 #[test]
 fn the_stale_price_option_and_the_spread() {
-    println!("The stale-price option by the model's draws (bp; the replay of the log in brackets):");
+    println!("The stale-price option by the model's withdraws (bp; the replay of the log in brackets):");
     let replay = [(1, 1.0, 5.0, 0.4396), (1, 1.0, 10.0, 0.0962), (2, 1.0, 5.0, 1.0960), (2, 1.0, 10.0, 0.3287), (1, 0.2f64.sqrt(), 5.0, 0.0316), (1, 0.5f64.sqrt(), 5.0, 0.1585)];
     for (steps, scale, s, log) in replay {
         let (loss, enters) = option_by_draws(steps, scale, s, 400_000);
         println!("    L = {:>2} s, spread {s}: loss a look {loss:.4} ({log:.4}), enters at {:.2} %", (steps as f64 * 10.0 * scale * scale).round(), enters * 100.0);
         // The 25 points carry the log's moves within a fifth where the spread is below the 99th of a hundred.
-        assert!((loss - log).abs() < 0.2 * log, "the draws are not the log's");
+        assert!((loss - log).abs() < 0.2 * log, "the withdrawals are not the log's");
     }
 
-    println!("\nA shard that takes legs by a rule; users of both ways alike; choosers look at every tick:");
+    println!("\nA reserve that takes legs by a rule; users of both ways alike; choosers look at every tick:");
     let mut rows = vec![];
     for (form, ns) in [
         ("stale tick, two-sided, the band", 0),
@@ -827,10 +827,10 @@ fn the_stale_price_option_and_the_spread() {
         show(&format!("stale tick, one-sided, no band; spread 5 bp; at most {cap} of the coins a tick, a lean of {} bp", lean * 1e4), &run(&w));
     }
 
-    // What holds over the paths drawn: with the next tick no chooser has anything to see, and what the rule takes
-    // is above nothing at every spread here; with a stale tick and no band, choosers gain and the shard loses at
+    // What holds over the paths withdrawn: with the next tick no chooser has anything to see, and what the rule takes
+    // is above nothing at every spread here; with a stale tick and no band, choosers gain and the reserve loses at
     // every spread below 50 bp; with a two-sided check, a spread below the tolerance less the safety (34 bp) pays
-    // whoever enters (arbitrageurs come with no lean) and the shard loses.
+    // whoever enters (arbitrageurs come with no lean) and the reserve loses.
     for (ns, s, o) in &rows {
         assert!(o.unpaid < 1.0, "a user unpaid with no jump: form {ns}, spread {s}");
         if *ns == 2 {
@@ -848,7 +848,7 @@ fn the_stale_price_option_and_the_spread() {
 }
 
 /// Topic 2: users of one way arrive more often; the skew with and without a lean (of the entry's price, or of the
-/// holding fee), what it asks of the shard's capital, and its result.
+/// holding fee), what it asks of the reserve's capital, and its result.
 #[test]
 fn a_lean_against_the_books_skew() {
     println!("Next tick, one-sided, spread 5 bp; ordinary users long with the chance said:");
@@ -860,12 +860,12 @@ fn a_lean_against_the_books_skew() {
             w.r.lean = lean;
             w.r.fee_lean = fee_lean;
             let o = run(&w);
-            show(&format!("longs {longs}; {name} (for a net of the shard's holding)"), &o);
+            show(&format!("longs {longs}; {name} (for a net of the reserve's holding)"), &o);
             seen.push((longs, lean, fee_lean, o));
         }
     }
     let at = |l: f64, a: f64, f: f64| &seen.iter().find(|x| x.0 == l && x.1 == a && x.2 == f).unwrap().3;
-    // What holds: a crowd of one way leaves the shard a larger net with no lean than with users of both ways alike;
+    // What holds: a crowd of one way leaves the reserve a larger net with no lean than with users of both ways alike;
     // a lean of the price of 25 bp makes it smaller, and the worst day less bad.
     assert!(at(0.65, 0.0, 0.0).net_mean() > 2.0 * at(0.5, 0.0, 0.0).net_mean());
     for l in [0.65, 0.8] {

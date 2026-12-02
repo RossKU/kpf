@@ -1,4 +1,4 @@
-//! Attacks on the oracle-market integration (docs/DESIGN-ORACLE-IMPL.md, third slice, "Attacks"), in the manner of the
+//! Attacks on the legacy oracle-market integration (docs/DESIGN-ORACLE-IMPL.md, third slice, "Attacks"), in the manner of the
 //! reviews: every way an underwriter can take from the parties it underwrites, every way the parties can take from the
 //! underwriter, a stuck pair, bond, stake or dispute, twins and look-alikes across the three templates, a hostile
 //! market block; and the shared texts that keep the families from drifting. Each test is `holds_` (the attack fails, or

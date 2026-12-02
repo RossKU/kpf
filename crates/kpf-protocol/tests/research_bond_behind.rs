@@ -1,15 +1,15 @@
-//! The model of `docs/DESIGN-BOND-BEHIND.md`: one reserve behind many accounts, with every payment out of it a
-//! CLAIM that matures after a window W, sold at once to whoever fronts it. Research only: no script, no builder, no
+//! The model of `docs/DESIGN-BOND-BEHIND.md`: one reserve behind many positions, with every payment out of it a
+//! CLAIM that matures after a dispute period W, sold at once to whoever fronts it. Research only: no script, no builder, no
 //! crate of the workspace is used. Standard library alone; compiled and run by itself:
 //! `rustc --edition 2021 --test -O research_bond_behind.rs -o OUT.exe && OUT.exe --nocapture`.
 //!
-//! The forms compared, on one shard of forty users of 1,000 KAS (gross 40,000; 28 one way and 12 the other, the
+//! The forms compared, on one reserve of forty users of 1,000 KAS (gross 40,000; 28 one way and 12 the other, the
 //! runs' terms; its requirement 2,132 KAS):
-//! - (A) the allowance as decided on 3 December 2026 (decision 7): what a shard pays leaves at once up to 5 % of what
+//! - (A) the payout limit as decided on 3 December 2026 (decision 7): what a reserve pays leaves at once up to 5 % of what
 //!   it holds and 2 % an hour after, refilled by time and by coins received (`DESIGN-WHOLE.md`, "Decided");
-//! - (B) a window: every payment is first a claim that matures W after it is written and is paid then as far as the
-//!   shard holds; whoever wants coins at once sells the claim to a fronter;
-//! - (C) both: the window, and the allowance applied when claims mature (in the one script that pays them).
+//! - (B) a dispute period: every payment is first a claim that matures W after it is written and is paid then as far as the
+//!   reserve holds; whoever wants coins at once sells the claim to a fronter;
+//! - (C) both: the dispute period, and the payout limit applied when claims mature (in the one script that pays them).
 //! And two ways for a false price to be found: (o) "optimistic": a claim is paid unless a citation of its time
 //! voids it within W; (k) "kept": a claim is paid only once the committee's price of its time has been kept on
 //! chain (a citation made into a 32-byte object, as `KpfTDay` does) and its price is within the tolerance.
@@ -109,11 +109,11 @@ struct Terms {
 const RUNS: Terms = Terms { name: "the runs' terms", req_net: 0.055, req_gross: 0.0313, ask: 0.055, low_net: 0.045, low_gross: 0.0175 };
 const HUNDRED: Terms = Terms { name: "a hundred times", req_net: 0.010, req_gross: 0.0025, ask: 0.010, low_net: 0.005, low_gross: 0.0 };
 
-/// The allowance as decided (decision 7), and `research_whole.rs`'s chosen size, to anchor the two models.
+/// The payout limit as decided (decision 7), and `research_whole.rs`'s chosen size, to anchor the two models.
 const DECIDED: (f64, f64) = (0.05, 0.02);
 const WHOLE: (f64, f64) = (0.10, 0.02);
 const WINDOWS_H: [usize; 4] = [1, 6, 13, 24];
-/// The window this paper chooses: a day.
+/// The dispute period this paper chooses: a day.
 const W_CHOSEN_H: usize = 24;
 
 #[derive(Clone, Copy)]
@@ -134,7 +134,7 @@ impl Book {
     }
 }
 
-/// The worked shard: forty users of 1,000 KAS, 70 % one way. The many are SHORT so that the path's worst day (a fall
+/// The worked reserve: forty users of 1,000 KAS, 70 % one way. The many are SHORT so that the path's worst day (a fall
 /// of 5.4 %) is theirs to win, as `research_whole.rs` puts "a shard all one way with its users short".
 const FORTY: Book = Book { longs: 12.0, shorts: 28.0, worth: 1000.0, margin: 0.055, terms: RUNS };
 
@@ -152,7 +152,7 @@ fn prices() -> Vec<f64> {
     p
 }
 
-/// The largest move over a window of `epochs`, either way, and the median of the absolute moves (`research_whole.rs`).
+/// The largest move over a dispute period of `epochs`, either way, and the median of the absolute moves (`research_whole.rs`).
 fn window_moves(epochs: usize) -> (f64, f64, f64) {
     let mut v = Vec::new();
     let (mut most_up, mut most_down) = (0.0f64, 0.0f64);
@@ -169,7 +169,7 @@ fn window_moves(epochs: usize) -> (f64, f64, f64) {
 // ================= Flows of honest payments =================
 
 /// `research_whole.rs` `honest`, copied to anchor: a gross of 1, the net `net`, users long (1) or short (-1), every
-/// gain out in its epoch, the shard at `k` times its requirement. The share of epochs that wait, the longest wait.
+/// gain out in its epoch, the reserve at `k` times its requirement. The share of epochs that wait, the longest wait.
 fn honest_whole(net: f64, way: f64, burst: f64, refill_h: f64, k: f64) -> (f64, f64) {
     let h0 = k * (net * RUNS.req_net + RUNS.req_gross);
     let mut held = h0;
@@ -203,7 +203,7 @@ fn honest_whole(net: f64, way: f64, burst: f64, refill_h: f64, k: f64) -> (f64, 
 }
 
 /// Honest flow of the worked book: user i enters at epoch `i * hold / 40`, leaves every `hold` epochs with what its
-/// leg gained since it entered, and enters again at once. A gain is a payment out of the shard (under the window, a
+/// leg gained since it entered, and enters again at once. A gain is a payment out of the reserve (under the dispute period, a
 /// claim); a loss is paid in, no more than its margin. A `hold` of one epoch is the worst flow `research_whole.rs`
 /// uses (every gain out in its epoch), counted gross: winners paid, losers paying in, in the same epoch.
 /// Per epoch: (paid out, paid in).
@@ -237,7 +237,7 @@ struct Wait {
     longest_h: f64,
 }
 
-/// (A): payments through the allowance, coins paid in first in each epoch (notes in turn: the best order).
+/// (A): payments through the payout limit, coins paid in first in each epoch (notes in turn: the best order).
 fn under_allowance(flow: &[(f64, f64)], h0: f64, a: (f64, f64)) -> Wait {
     let (burst, refill_h) = a;
     let mut held = h0;
@@ -266,7 +266,7 @@ fn under_allowance(flow: &[(f64, f64)], h0: f64, a: (f64, f64)) -> Wait {
     Wait { share: waited as f64 / flow.len() as f64, longest_h: longest as f64 / HOUR as f64 }
 }
 
-/// The least reserve at which no payment of `flow` waits under the allowance `a`.
+/// The least reserve at which no payment of `flow` waits under the payout limit `a`.
 fn reserve_for_no_wait(flow: &[(f64, f64)], a: (f64, f64)) -> f64 {
     let (mut lo, mut hi) = (0.0f64, 1.0e7f64);
     if under_allowance(flow, hi, a).share > 0.0 {
@@ -284,17 +284,17 @@ fn reserve_for_no_wait(flow: &[(f64, f64)], a: (f64, f64)) -> f64 {
 }
 
 struct Front {
-    /// The most fronters hold at once: claims bought and not yet paid by the shard.
+    /// The most fronters hold at once: claims bought and not yet paid by the reserve.
     capital: f64,
-    /// What the shard never paid within sixty days (it did not hold it).
+    /// What the reserve never paid within sixty days (it did not hold it).
     unpaid: f64,
-    /// The longest a fronter waits past a claim's maturity (the allowance's queue at maturity), in hours.
+    /// The longest a fronter waits past a claim's maturity (the payout limit's queue at maturity), in hours.
     after_h: f64,
 }
 
 /// (B) and (C): every payment is a claim that matures `w` epochs after it is written and is bought by a fronter at
-/// once; coins paid in reach the shard at once. At maturity claims are paid in the order they matured, as far as the
-/// shard holds (B) or through the allowance (C).
+/// once; coins paid in reach the reserve at once. At maturity claims are paid in the order they matured, as far as the
+/// reserve holds (B) or through the payout limit (C).
 fn under_window(flow: &[(f64, f64)], h0: f64, w: usize, rate: Option<(f64, f64)>) -> Front {
     let n = flow.len();
     let (burst, refill_h) = rate.unwrap_or((1.0, 1.0));
@@ -359,7 +359,7 @@ struct Jump {
     never: f64,
 }
 
-/// `research_whole.rs` `jump` (notes in turn), with the allowance `a` beginning `after_h` hours late (the window) and
+/// `research_whole.rs` `jump` (notes in turn), with the payout limit `a` beginning `after_h` hours late (the dispute period) and
 /// the level full by then. A jump of `j` against the smaller side in one tick; losers pay in at once.
 fn jump(b: &Book, j: f64, h0: f64, a: (f64, f64)) -> Jump {
     let (burst, refill_h) = a;
@@ -406,7 +406,7 @@ fn hours(x: Option<f64>) -> String {
 
 // ================= A quorum that lies =================
 
-/// `research_whole.rs` `lie_of_hours`, copied: what leaves a shard in `hours` through an allowance, the accomplice
+/// `research_whole.rs` `lie_of_hours`, copied: what leaves a reserve in `hours` through a payout limit, the accomplice
 /// asking everything, of what it held.
 fn lie_of_hours(hours: usize, burst: f64, refill_h: f64) -> f64 {
     let mut held = 1.0f64;
@@ -422,12 +422,12 @@ fn lie_of_hours(hours: usize, burst: f64, refill_h: f64) -> f64 {
     1.0 - held
 }
 
-/// A quorum lies for `lie_h` hours, and the verdict comes as it ends. The owner of the shard is its accomplice: it
+/// A quorum lies for `lie_h` hours, and the verdict comes as it ends. The holder of the reserve is its accomplice: it
 /// steps each of its users (decision 5: steps are the user's or the owner's alone) at the false price in an epoch of
-/// `when`, which pays the user's margin INTO the shard, and it asks each epoch everything the shard lets out (a draw
-/// at the false price, or a leaving of its own). (A): paid at once through the allowance. (B)/(C): a payment is a
-/// claim, paid only once it matured (`w_h` hours), as far as the shard holds or through the allowance; at the verdict
-/// every claim not yet paid is voided. What leaves the shard, and what came in; of the reserve `h0`.
+/// `when`, which pays the user's margin INTO the reserve, and it asks each epoch everything the reserve lets out (a withdrawal
+/// at the false price, or a leaving of its own). (A): paid at once through the payout limit. (B)/(C): a payment is a
+/// claim, paid only once it matured (`w_h` hours), as far as the reserve holds or through the payout limit; at the verdict
+/// every claim not yet paid is voided. What leaves the reserve, and what came in; of the reserve `h0`.
 fn quorum(h0: f64, margins: &[f64], when: &[usize], lie_h: usize, w_h: Option<usize>, rate: Option<(f64, f64)>) -> (f64, f64) {
     let (burst, refill_h) = rate.unwrap_or((1.0, 1.0));
     let mut held = h0;
@@ -461,14 +461,14 @@ fn quorum(h0: f64, margins: &[f64], when: &[usize], lie_h: usize, w_h: Option<us
 // ================= A liar of a price, against a watch with gaps =================
 
 /// A liar of users' kinds that probes (as `research_whole.rs` `prober`, with a committee that speaks and none of a
-/// probe's bond back), against a watch that is down once a day for `gap_s`. A day's take of the shard `h0`, by form:
-/// (A) the hardened rules and the allowance: a lie needs two dispute periods of gap, and takes the burst and the
+/// probe's bond back), against a watch that is down once a day for `gap_s`. A day's take of the reserve `h0`, by form:
+/// (A) the hardened rules and the payout limit: a lie needs two dispute periods of gap, and takes the burst and the
 ///     refill for the rest of the gap;
-/// (Bo) the window with the price found by a citation: a lie is lost for good if no note of its time is written
+/// (Bo) the dispute period with the price found by a citation: a lie is lost for good if no note of its time is written
 ///     within two epochs; a probe shows a gap only when that time has passed, so the lie follows the probe and needs
 ///     as much again; an unprovable claim then matures W later and takes all it asked (no rate) or drains at the
-///     allowance's pace for as long as it is owed (with the rate: counted over ten days);
-/// (Bk) the window with the price kept: a claim is paid only once its time's price is kept and within the
+///     payout limit's pace for as long as it is owed (with the rate: counted over ten days);
+/// (Bk) the dispute period with the price kept: a claim is paid only once its time's price is kept and within the
 ///     tolerance, so a false price is never paid, whatever the watch.
 fn gap_take(h0: f64, gap_s: f64) -> (f64, f64, f64, f64) {
     let probes = DAY_S / LIVES_S;
@@ -538,21 +538,21 @@ fn the_two_models_are_one_and_the_decided_allowance() {
     assert!((one.0 - 0.61).abs() < 0.02 && (one.1 - 11.3).abs() < 0.3, "{} {}", one.0, one.1);
     assert!((two.0 - 0.10).abs() < 0.03 && (two.1 - 2.8).abs() < 0.5, "{} {}", two.0, two.1);
     println!("anchor (research_whole, 10 % and 2 %): at the requirement {:.0} % of epochs wait, {:.1} h; at twice {:.0} %, {:.1} h", 100.0 * one.0, one.1, 100.0 * two.0, two.1);
-    // The allowance as decided (5 % and 2 %): Z9's "waits of 4.4 h in place of 2.8" at twice the requirement.
+    // The payout limit as decided (5 % and 2 %): Z9's "waits of 4.4 h in place of 2.8" at twice the requirement.
     for k in [1.0, 2.0] {
         let d = honest_whole(1.0, -1.0, DECIDED.0, DECIDED.1, k);
         println!("decided (5 % and 2 %), {} times the requirement: {:.0} % of epochs wait, the longest {:.1} h", k, 100.0 * d.0, d.1);
     }
     let d2 = honest_whole(1.0, -1.0, DECIDED.0, DECIDED.1, 2.0);
     assert!((d2.1 - 4.4).abs() < 0.5, "Z9's 4.4 h is not reproduced: {}", d2.1);
-    println!("a lying quorum through the decided allowance, of the reserve: 13 h {:.1} %, 24 h {:.1} %, 48 h {:.1} %", 100.0 * lie_of_hours(13, DECIDED.0, DECIDED.1), 100.0 * lie_of_hours(24, DECIDED.0, DECIDED.1), 100.0 * lie_of_hours(48, DECIDED.0, DECIDED.1));
+    println!("a lying quorum through the decided payout limit, of the reserve: 13 h {:.1} %, 24 h {:.1} %, 48 h {:.1} %", 100.0 * lie_of_hours(13, DECIDED.0, DECIDED.1), 100.0 * lie_of_hours(24, DECIDED.0, DECIDED.1), 100.0 * lie_of_hours(48, DECIDED.0, DECIDED.1));
 }
 
 #[test]
 fn evidence_perishes_so_the_window_helps_a_watch_only_if_the_price_is_kept() {
     let h0 = FORTY.requirement();
-    println!("a liar of a price against a watch down once a day; the shard at its requirement ({:.0} KAS); the liar's net a day", h0);
-    println!("  gap | (A) hardened + allowance 5 %/2 % | (Bo) window, price by citation: no rate / the rate at maturity (ten days) | (Bk) window, price kept");
+    println!("a liar of a price against a watch down once a day; the reserve at its requirement ({:.0} KAS); the liar's net a day", h0);
+    println!("  gap | (A) hardened + payout limit 5 %/2 % | (Bo) dispute period, price by citation: no rate / the rate at maturity (ten days) | (Bk) dispute period, price kept");
     let mut rows = Vec::new();
     for gap_min in [2.0, 5.0, 10.0, 19.0, 30.0, 60.0, 360.0] {
         let (a, bo, bor, bk) = gap_take(h0, gap_min * 60.0);
@@ -564,10 +564,10 @@ fn evidence_perishes_so_the_window_helps_a_watch_only_if_the_price_is_kept() {
         assert!(r.4 <= 0.0);
     }
     // By citation, a gap of ten minutes is not enough (a note can still be written), where it already pays against
-    // the allowance: the window lengthens the gap a watch may have, to about twenty minutes, not to W.
+    // the payout limit: the dispute period lengthens the gap a watch may have, to about twenty minutes, not to W.
     let ten = rows.iter().find(|r| r.0 == 10.0).unwrap();
     assert!(ten.1 > 0.0 && ten.2 < 0.0, "{} {}", ten.1, ten.2);
-    // And a gap of an hour lets an unprovable claim through that takes more than the allowance lets out in the gap.
+    // And a gap of an hour lets an unprovable claim through that takes more than the payout limit lets out in the gap.
     let hour = rows.iter().find(|r| r.0 == 60.0).unwrap();
     assert!(hour.2 > hour.1 && hour.3 > hour.1, "{} {} {}", hour.1, hour.2, hour.3);
     println!("  what perishes: a price of a time is attested within {} s at the most; a citation reads a block for {} h; W does not lengthen either", ATTEST_S, CITE_DEPTH_H);
@@ -584,10 +584,10 @@ fn a_lying_quorum_against_the_window() {
     println!("  form | lie of 13 h | lie of 48 h");
     let runs = 200;
     let mut table: Vec<(String, f64, f64)> = Vec::new();
-    let mut forms: Vec<(String, Option<usize>, Option<(f64, f64)>)> = vec![("(A) allowance 5 %/2 %, no window".to_string(), None, Some(DECIDED))];
+    let mut forms: Vec<(String, Option<usize>, Option<(f64, f64)>)> = vec![("(A) payout limit 5 %/2 %, no dispute period".to_string(), None, Some(DECIDED))];
     for w in WINDOWS_H {
-        forms.push((format!("(B) window {} h, no rate", w), Some(w), None));
-        forms.push((format!("(C) window {} h, the rate at maturity", w), Some(w), Some(DECIDED)));
+        forms.push((format!("(B) dispute period {} h, no rate", w), Some(w), None));
+        forms.push((format!("(C) dispute period {} h, the rate at maturity", w), Some(w), Some(DECIDED)));
     }
     for (name, w, rate) in &forms {
         let mut worst = [0.0f64; 2];
@@ -602,18 +602,18 @@ fn a_lying_quorum_against_the_window() {
         table.push((name.clone(), worst[0], worst[1]));
     }
     let get = |n: &str| table.iter().find(|t| t.0 == n).unwrap().clone();
-    let a = get("(A) allowance 5 %/2 %, no window");
-    // A window that outlasts the verdict lets nothing out, whatever is stepped in: the users' margins stay in the shard.
-    let c24 = get("(C) window 24 h, the rate at maturity");
-    let b24 = get("(B) window 24 h, no rate");
-    assert!(c24.1 == 0.0 && b24.1 == 0.0, "a lie of 13 h passes a window of a day");
-    // The allowance alone lets out more than a third in 13 h once stepped margins pass through it.
+    let a = get("(A) payout limit 5 %/2 %, no dispute period");
+    // A dispute period that outlasts the verdict lets nothing out, whatever is liquidated in: the users' margins stay in the reserve.
+    let c24 = get("(C) dispute period 24 h, the rate at maturity");
+    let b24 = get("(B) dispute period 24 h, no rate");
+    assert!(c24.1 == 0.0 && b24.1 == 0.0, "a lie of 13 h passes a dispute period of a day");
+    // The payout limit alone lets out more than a third in 13 h once liquidated margins pass through it.
     assert!(a.1 > 0.3, "{}", a.1);
-    // A verdict later than the window: with no rate the first claim that matures takes everything; with the rate
-    // at maturity less than the allowance alone. Why the rate stays beside the window.
+    // A verdict later than the dispute period: with no rate the first claim that matures takes everything; with the rate
+    // at maturity less than the payout limit alone. Why the rate stays beside the dispute period.
     assert!(b24.2 > 0.99 && c24.2 < a.2, "{} {} {}", b24.2, c24.2, a.2);
-    println!("  stepped in at the false price: {:.0} KAS of the users' margins; under a window that outlasts the verdict they stay in the shard, to be given back", margins.iter().sum::<f64>());
-    println!("  restitution of a stepped user needs the TRUE price of the false tick, which nobody can have attested after two epochs unless it was kept then");
+    println!("  liquidated in at the false price: {:.0} KAS of the users' margins; under a dispute period that outlasts the verdict they stay in the reserve, to be given back", margins.iter().sum::<f64>());
+    println!("  restitution of a liquidated user needs the TRUE price of the false tick, which nobody can have attested after two epochs unless it was kept then");
 }
 
 #[test]
@@ -621,7 +621,7 @@ fn honest_winners_fronters_and_the_reserve_on_the_worst_day() {
     let book = FORTY;
     let req = book.requirement();
     let (_, down24, _) = window_moves(DAY);
-    println!("the worst day: {:.2} %; the worked shard, 28 short and 12 long, its requirement {:.0} KAS", 100.0 * down24, req);
+    println!("the worst day: {:.2} %; the worked reserve, 28 short and 12 long, its requirement {:.0} KAS", 100.0 * down24, req);
     println!("  each user leaves every `hold` and enters again; gains out, losses in");
     println!("  hold | paid out on the path | (A) at 1x: epochs waiting, longest | (A) the reserve at which none waits | (B) fronting held at the most, W = 1 / 6 / 13 / 24 h | (A) at 1x with the 24-h fronting added to the reserve | (C) W 24 h: fronting held at the most, a fronter's longest wait past maturity");
     let mut kept = Vec::new();
@@ -640,23 +640,23 @@ fn honest_winners_fronters_and_the_reserve_on_the_worst_day() {
         );
         kept.push((hold, total, need, fr[1].capital, fr[2].capital, k24, fr[3].unpaid + c.unpaid));
     }
-    // Capital in all for no honest wait: the requirement and the fronting (B), against the reserve the allowance
-    // needs (A). Neither wins everywhere: the window's coins wait W whatever the flow, the allowance's pass coins
-    // received straight through. Every gain out in its epoch (the worst flow): a day's window asks MORE in all.
+    // Capital in all for no honest wait: the requirement and the fronting (B), against the reserve the payout limit
+    // needs (A). Neither wins everywhere: the dispute period's coins wait W whatever the flow, the payout limit's pass coins
+    // received straight through. Every gain out in its epoch (the worst flow): a day's dispute period asks MORE in all.
     let ep = &kept[0];
-    assert!(req + ep.5 > ep.2, "fronting a day of the worst flow asks less in all than the allowance's reserve");
-    // Users that leave every four hours: the window of a day asks less in all.
+    assert!(req + ep.5 > ep.2, "fronting a day of the worst flow asks less in all than the payout limit's reserve");
+    // Users that leave every four hours: the dispute period of a day asks less in all.
     let four = &kept[2];
     assert!(req + four.5 < four.2, "{} {}", req + four.5, four.2);
-    // Users that hold a day: the allowance at 1.3 times the requirement pays every winner at once, and is the cheaper.
+    // Users that hold a day: the payout limit at 1.3 times the requirement pays every winner at once, and is the cheaper.
     let day = &kept[3];
     assert!(day.2 < req + day.5, "{} {}", day.2, req + day.5);
-    // A shorter window asks less fronting: thirteen hours is about the allowance's reserve on the worst flow.
+    // A shorter dispute period asks less fronting: thirteen hours is about the payout limit's reserve on the worst flow.
     println!("  in all, for no wait: (A) the reserve / (B) requirement + fronting at W 6, 13, 24 h");
     for k in &kept {
         println!("    hold {} epochs: {:.0} / {:.0}, {:.0}, {:.0}", k.0, k.2, req + k.3, req + k.4, req + k.5);
     }
-    // Fronting never leaves a claim unpaid where the shard holds what it owes (losers pay in at once).
+    // Fronting never leaves a claim unpaid where the reserve holds what it owes (losers pay in at once).
     for k in &kept {
         assert!(k.6 < 1e-6, "a claim was not paid on the path");
     }
@@ -682,11 +682,11 @@ fn a_jump_fronted_against_a_jump_through_the_allowance() {
                     terms.name, name, k, h0, 100.0 * a.at_once, hours(a.half), hours(a.all), 100.0 * a.never, at_once_reserve, at_once_reserve / b.requirement(), fronting, 100.0 * paid_at_maturity, 100.0 * added.at_once, hours(added.half), hours(added.all), hours(c.half), hours(c.all)
                 );
                 if terms.name == RUNS.name && shorts == 28.0 && k == 1.0 {
-                    // The same coins, two ways: the allowance with the fronting's coins added to its reserve still
-                    // pays the last winner more than a day late; the window with fronters pays every winner at once.
+                    // The same coins, two ways: the payout limit with the fronting's coins added to its reserve still
+                    // pays the last winner more than a day late; the dispute period with fronters pays every winner at once.
                     // The gate is a buyer's check, not a rate: a rate releases honest and false coins at one pace.
                     assert!(added.all.map_or(true, |h| h > 24.0), "{:?}", added.all);
-                    // To pay at once by the allowance alone the reserve must be many times the requirement; fronting
+                    // To pay at once by the payout limit alone the reserve must be many times the requirement; fronting
                     // asks the requirement and the due.
                     assert!(at_once_reserve > 5.0 * (h0 + fronting), "{} {}", at_once_reserve, h0 + fronting);
                 }
@@ -697,7 +697,7 @@ fn a_jump_fronted_against_a_jump_through_the_allowance() {
 
 #[test]
 fn the_discount_a_fronter_asks() {
-    println!("the discount: the fronter's capital for the window and the queue, a sale and a kept price; a claim of 10 / 100 / 1,000 KAS");
+    println!("the discount: the fronter's capital for the dispute period and the queue, a sale and a kept price; a claim of 10 / 100 / 1,000 KAS");
     println!("  W | at 10 % a year | at 30 % a year");
     for w in WINDOWS_H {
         let line = |r: f64| -> String {
@@ -715,7 +715,7 @@ fn the_discount_a_fronter_asks() {
     // A day at 30 % a year is under a tenth of a percent of the claim, before the fixed costs.
     let day_rate = 0.30 * W_CHOSEN_H as f64 / (365.0 * 24.0);
     assert!(day_rate < 0.001, "{}", day_rate);
-    // A jump's claims wait past maturity in the allowance's queue: at twice the requirement, 70 % one way.
+    // A jump's claims wait past maturity in the payout limit's queue: at twice the requirement, 70 % one way.
     let b = Book { longs: 12.0, shorts: 28.0, worth: 1000.0, margin: RUNS.ask, terms: RUNS };
     let c = jump(&b, 0.10, 2.0 * b.requirement(), DECIDED);
     let held_h = W_CHOSEN_H as f64 + c.all.unwrap_or(60.0 * 24.0);
@@ -728,7 +728,7 @@ fn the_discount_a_fronter_asks() {
 fn a_silent_quorum_and_the_kept_price() {
     // Under a silence a claim's price cannot be kept. CHOSEN in the paper: it may be kept by a note of any time within
     // an epoch after its own, and is then paid the LESSER of what it states and what its legs gained at that price;
-    // with none, after a day (Q) at its account's last strike. The liar's edge is the best of an epoch's move.
+    // with none, after a day (Q) at its position's last strike. The liar's edge is the best of an epoch's move.
     let mut abs: Vec<f64> = MOVES.iter().map(|m| (*m as f64 / 100_000.0).abs()).collect();
     abs.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let p99 = abs[abs.len() * 99 / 100];
@@ -744,7 +744,7 @@ fn a_silent_quorum_and_the_kept_price() {
 
 #[test]
 fn a_party_behind_and_its_requirement() {
-    // A party behind: one reserve under its own books (a shard of its own). As built, the gross's rate is asked on the
+    // A party behind: one reserve under its own books (a reserve of its own). As built, the gross's rate is asked on the
     // whole gross, so a book one way is asked 8.63 % where the box asks 5.5 %; with the gross's rate on the part that
     // is set off alone, one way is 5.5 % and two sides of one market 6.26 % of one side.
     let t = RUNS;
@@ -771,10 +771,10 @@ fn a_party_behind_and_its_requirement() {
         assert!(up >= low - 1e-9, "S1 fails for the narrower rule: long {} short {} leaving {} {}", long, short, leave_long, leave_short);
     }
     println!("  S1 holds for the narrower rule over 200,000 books and leavings (least room {:.3} units of worth)", worst);
-    // The worked shard under the narrower rule: what its owner saves.
+    // The worked reserve under the narrower rule: what its owner saves.
     let b = FORTY;
     let narrow = need_up(b.longs * b.worth, b.shorts * b.worth, &t, true);
-    println!("  the worked shard (12 long, 28 short): {:.0} KAS as built, {:.0} on the part set off", b.requirement(), narrow);
+    println!("  the worked reserve (12 long, 28 short): {:.0} KAS as built, {:.0} on the part set off", b.requirement(), narrow);
     assert!(narrow < b.requirement());
 }
 
@@ -791,9 +791,9 @@ fn the_capital_row() {
     let fh = under_window(&hour, req, W_CHOSEN_H * HOUR, None).capital;
     println!("THE ROW (forty users of 1,000 KAS, 70 % one way, the runs' terms; W a day; the rate at maturity 5 %/2 %):");
     println!("  the clearing party holds its requirement, {:.0} KAS; fronters hold, outside it: {:.0} to {:.0} KAS on the path (users holding a day / an hour), {:.0} at a jump of 5 % and {:.0} at 10 %", req, fd, fh, j05.due, j10.due);
-    println!("  a winner at a jump: paid at once by a fronter for the discount; without one, after a day, then in the allowance's queue: of 10 %, half after {} more, all {}; never {:.1} %", hours(j10.half), hours(j10.all), 100.0 * j10.never);
-    println!("  a false price nobody disputes: no payout; a lying quorum of 13 h: no payout (stepped margins stay in the shard); of 48 h: {:.1} % of the reserve", 100.0 * lie_of_hours(48 - W_CHOSEN_H, DECIDED.0, DECIDED.1));
-    // The allowance at the requirement against the same jump: the last winner never paid in full (it asks all).
+    println!("  a winner at a jump: paid at once by a fronter for the discount; without one, after a day, then in the payout limit's queue: of 10 %, half after {} more, all {}; never {:.1} %", hours(j10.half), hours(j10.all), 100.0 * j10.never);
+    println!("  a false price nobody disputes: no payout; a lying quorum of 13 h: no payout (liquidated margins stay in the reserve); of 48 h: {:.1} % of the reserve", 100.0 * lie_of_hours(48 - W_CHOSEN_H, DECIDED.0, DECIDED.1));
+    // The payout limit at the requirement against the same jump: the last winner never paid in full (it asks all).
     let a = jump(&b, 0.10, req, DECIDED);
     assert!(a.all.is_none() || a.all.unwrap() > 24.0);
 }

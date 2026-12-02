@@ -185,11 +185,11 @@ fn h_exit(position: &[u8; 32], side: i64, since: i64, bond: i64) -> [u8; 32] {
     blake2b(&[push9(2), push33(position), push9(side), push9(since), push9(bond)].concat())
 }
 
-use kpf_protocol::thin::{match_orders, Position, LiqObj, LiqState, Order, Rest, TObj, Template};
+use kpf_protocol::thin::{match_orders, ThinPosition, LiqObj, LiqState, Order, Rest, TObj, Template};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum K {
-    Position,
+    ThinPosition,
     Claim,
     Disputed,
     Liq,
@@ -201,12 +201,12 @@ enum K {
     /// Round 8: an anchor of the registry (the way in).
     Anchor,
 }
-const KINDS: [K; 9] = [K::Position, K::Claim, K::Disputed, K::Liq, K::LiqDisputed, K::LiqProved, K::ExitClaim, K::Order, K::Anchor];
+const KINDS: [K; 9] = [K::ThinPosition, K::Claim, K::Disputed, K::Liq, K::LiqDisputed, K::LiqProved, K::ExitClaim, K::Order, K::Anchor];
 
 /// One position and everything stated about it; the byte strings are free in width.
 #[derive(Clone)]
 struct W {
-    a: Position,
+    a: ThinPosition,
     f: Vec<u8>,
     mv: Vec<u8>,
     dkey: Vec<u8>,
@@ -224,7 +224,7 @@ struct W {
     order: Order,
 }
 fn world() -> W {
-    let a = Position { x: position(), dispute_daa: DISPUTE_DAA, bond_bps: BOND_BPS, a_min_counter: 0, b_min_counter: 0 };
+    let a = ThinPosition { x: position(), dispute_daa: DISPUTE_DAA, bond_bps: BOND_BPS, a_min_counter: 0, b_min_counter: 0 };
     a.check().expect("the sample position");
     W { a, f: a.fixed_hash().to_vec(), mv: a.moving(), dkey: xkey(&keypair(40)).to_vec(), lkey: xkey(&keypair(41)).to_vec(), rkey: xkey(&keypair(42)).to_vec(), t0: T0, since: 6_000, fee: KAS, add: 10 * KAS, amt: None, b_signer: other(), order: Order { tpl: Template::of(&a).hash(), owner: a.x.a_key, dir: LONG, size: 10_000_000, limit: 1_100_000_000, margin: 40 * KAS, tip: KAS / 2, expiry: 6_000, min_fill: 0, min_counter: 40 * KAS } }
 }
@@ -258,7 +258,7 @@ impl W {
         let position = self.position();
         let (c, l) = (h_claim(&position, &self.said()), h_liq(&position, &self.lsaid(), &self.lkey));
         match k {
-            K::Position => position,
+            K::ThinPosition => position,
             K::Claim => c,
             K::Disputed => h_disp(&c, &self.dkey),
             K::Liq => l,
@@ -279,7 +279,7 @@ impl W {
         self.v0()
             + self.bond()
                 * match k {
-                    K::Position => 0,
+                    K::ThinPosition => 0,
                     K::Disputed | K::LiqDisputed => 2,
                     _ => 1,
                 }
@@ -479,14 +479,14 @@ fn scenes(w: &W) -> Vec<Sc> {
     let delta = 100 * KAS;
     let cured = h_position(&w.f, &w.mv_plus(w.add));
     let mut v = vec![
-        scene(w, "add", "KpfTAdd", "add", K::Position, None, vec![A::I(SIDE_A), A::I(delta), A::S(owner())], slot_out(h_position(&w.f, &w.mv_plus(delta)), v0 + delta), vec![]),
-        scene(w, "both", "KpfTBoth", "both", K::Position, None, vec![A::S(owner()), A::S(w.b_signer)], out(v0 as u64, p2pk_spk(&keypair(61)), None), vec![]),
-        scene(w, "close", "KpfTClose", "close", K::Position, None, cat(&six[..5], vec![A::S(owner())]), slot_out(w.hash(K::Claim), v0 + bond), vec![]),
+        scene(w, "add", "KpfTAdd", "add", K::ThinPosition, None, vec![A::I(SIDE_A), A::I(delta), A::S(owner())], slot_out(h_position(&w.f, &w.mv_plus(delta)), v0 + delta), vec![]),
+        scene(w, "both", "KpfTBoth", "both", K::ThinPosition, None, vec![A::S(owner()), A::S(w.b_signer)], out(v0 as u64, p2pk_spk(&keypair(61)), None), vec![]),
+        scene(w, "close", "KpfTClose", "close", K::ThinPosition, None, cat(&six[..5], vec![A::S(owner())]), slot_out(w.hash(K::Claim), v0 + bond), vec![]),
         scene(w, "settle", "KpfTSettle", "settle", K::Claim, win, six.clone(), pay(&a, amount + bond), vec![pay(&b, v0 - amount)]),
         scene(w, "late", "KpfTLate", "late", K::Claim, None, cat(&six, vec![rk.clone()]), slot_out(position, v0), vec![pay(&b, half), pay_raw(&w.rkey, bond - half)]),
         scene(w, "dispute", "KpfTDispute", "dispute", K::Claim, None, cat(&six, vec![dk.clone()]), slot_out(w.hash(K::Disputed), v0 + 2 * bond), vec![]),
         scene(w, "lapse", "KpfTDispute", "lapse", K::Disputed, win, cat(&six, vec![dk.clone()]), slot_out(position, v0), vec![pay(&a, bond), pay_raw(&w.dkey, bond)]),
-        scene(w, "liquidate", "KpfTLiq", "liquidate", K::Position, None, cat(&seven[..6], vec![lk.clone()]), slot_out(w.hash(K::Liq), v0 + bond), vec![]),
+        scene(w, "liquidate", "KpfTLiq", "liquidate", K::ThinPosition, None, cat(&seven[..6], vec![lk.clone()]), slot_out(w.hash(K::Liq), v0 + bond), vec![]),
         scene(w, "liq-late", "KpfTLiq", "late", K::Liq, None, cat(&seven, vec![lk.clone(), rk.clone()]), slot_out(position, v0), vec![pay_raw(&w.rkey, bond - half)]),
         scene(w, "liq-settle", "KpfTLiqSettle", "settle", K::Liq, win, cat(&seven, vec![lk.clone(), A::I(0)]), pay_raw(&w.lkey, w.fee + bond), vec![pay(&b, v0 - w.fee)]),
         scene(w, "liq-settle-proved", "KpfTLiqSettle", "settle", K::LiqProved, win, cat(&seven, vec![lk.clone(), A::I(1)]), pay_raw(&w.lkey, w.fee + bond), vec![pay(&b, v0 - w.fee)]),
@@ -495,7 +495,7 @@ fn scenes(w: &W) -> Vec<Sc> {
         scene(w, "cure-proved", "KpfTCure", "cure", K::LiqProved, None, cat(&seven, vec![lk.clone(), A::I(2), A::S(owner())]), slot_out(cured, v0 + w.add), vec![pay_raw(&w.lkey, bond)]),
         scene(w, "liq-dispute", "KpfTLiqDispute", "dispute", K::Liq, None, cat(&seven, vec![lk.clone(), dk.clone()]), slot_out(w.hash(K::LiqDisputed), v0 + 2 * bond), vec![]),
         scene(w, "liq-lapse", "KpfTLiqDispute", "lapse", K::LiqDisputed, win, cat(&seven, vec![lk.clone(), dk.clone()]), slot_out(position, v0), vec![pay_raw(&w.lkey, bond), pay_raw(&w.dkey, bond)]),
-        scene(w, "exit", "KpfTExit", "exit", K::Position, None, vec![A::I(SIDE_A), A::I(w.since), A::S(owner())], slot_out(w.hash(K::ExitClaim), v0 + bond), vec![]),
+        scene(w, "exit", "KpfTExit", "exit", K::ThinPosition, None, vec![A::I(SIDE_A), A::I(w.since), A::S(owner())], slot_out(w.hash(K::ExitClaim), v0 + bond), vec![]),
         scene(w, "quiet-early", "KpfTExit", "early", K::ExitClaim, None, vec![A::I(SIDE_A), A::I(w.since), A::I(bond), rk.clone()], slot_out(position, v0), vec![pay(&b, half), pay_raw(&w.rkey, bond - half)]),
         scene(w, "quiet-end", "KpfTExitEnd", "settle", K::ExitClaim, Some(w.a.exit_daa()), vec![A::I(SIDE_A), A::I(w.since), A::I(bond)], pay(&a, w.a.x.a_margin + bond), vec![pay(&b, v0 - w.a.x.a_margin)]),
     ];
@@ -515,8 +515,8 @@ fn scenes(w: &W) -> Vec<Sc> {
     }
     // Round 11: the same position the other way round (KpfTTurn), by anyone once it is 100 DAA old. The entry is
     // shown the fixed part whole (312 bytes).
-    v.push(scene(w, "turn-users", "KpfTTurn", "turn", K::Position, Some(100), vec![A::I(1)], slot_out(kpf_protocol::thin::turned_users(&w.a).hash(), v0), vec![]));
-    v.push(scene(w, "turn-legs", "KpfTTurn", "turn", K::Position, Some(100), vec![A::I(2)], slot_out(kpf_protocol::thin::turned_legs(&w.a).map(|a| a.hash()).unwrap_or(w.a.hash()), v0), vec![]));
+    v.push(scene(w, "turn-users", "KpfTTurn", "turn", K::ThinPosition, Some(100), vec![A::I(1)], slot_out(kpf_protocol::thin::turned_users(&w.a).hash(), v0), vec![]));
+    v.push(scene(w, "turn-legs", "KpfTTurn", "turn", K::ThinPosition, Some(100), vec![A::I(2)], slot_out(kpf_protocol::thin::turned_legs(&w.a).map(|a| a.hash()).unwrap_or(w.a.hash()), v0), vec![]));
     for sc in v.iter_mut().filter(|s| s.name.starts_with("turn-")) {
         sc.s.fixed = w.a.fixed();
         sc.s.ph = (312, 138);
@@ -556,8 +556,8 @@ fn t1b_a0_every_scene_is_accepted_and_the_model_agrees() {
     let c = w.a.true_claim(SIDE_A, T0, w.p()).unwrap();
     let l = w.a.liq_stated(SIDE_A, T0, w.p(), w.fee, w.add, w.lkey.clone().try_into().unwrap()).unwrap();
     let dk: [u8; 32] = w.dkey.clone().try_into().unwrap();
-    assert_eq!(w.hash(K::Position), w.a.hash());
-    assert_eq!(w.hash(K::Position), hash_of(&position()));
+    assert_eq!(w.hash(K::ThinPosition), w.a.hash());
+    assert_eq!(w.hash(K::ThinPosition), hash_of(&position()));
     assert_eq!(w.hash(K::Claim), c.hash());
     assert_eq!(w.hash(K::Claim), claim_hash(&w.a.hash(), w.said()));
     assert_eq!(w.hash(K::Disputed), c.disputed(dk).hash());
@@ -629,7 +629,7 @@ const RELEASE: [&str; 6] = [
     "require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));",
     "require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));",
 ];
-// (Review T5, docs 17.8b: 71, with `KpfTShardRow`, the answer of a row of a draw's or a call's trace.)
+// (Review T5, docs 17.8b: 71, with `KpfTShardRow`, the answer of a row of a withdrawal's or a call's trace.)
 const SCRIPTS: [&str; 101] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfTNote", "KpfTDay", "KpfTCite", "KpfTChange", "KpfTChangeSettle", "KpfTChangeDispute", "KpfTChangeLate", "KpfTTake", "KpfTKind", "KpfTPoint", "KpfTStepRow", "KpfTStepPrice", "KpfTStepEnd", "KpfTStepLiq", "KpfTShardOpen", "KpfTOpenC", "KpfTAddC", "KpfTPass", "KpfTJoinC", "KpfTAcctEnd", "KpfTShardEnd", "KpfTShardRow", "KpfTCallEnd", "KpfTCStep", "KpfTCallPay", "KpfTCallEnter", "KpfTShardPrice", "KpfTDrawNote", "KpfTLeft", "KpfTLeftC", "KpfTRest", "KpfTCRow", "KpfTCEnd", "KpfTCSplit", "KpfTCMark", "KpfTMarkNote", "KpfTMarkNoteC", "KpfTCTok", "KpfTOwed", "KpfTAddSpot", "KpfTVaultPay", "KpfTLeftAll", "KpfTLeftAllC", "KpfTLeftVoid", "KpfTEnterS", "KpfTCEnter", "KpfTEnterOff", "KpfTDrawEntry", "KpfTRowIn", "KpfTRowOut", "KpfTShardRowD", "KpfTEnterSD", "KpfTLeftD", "KpfTLeftAllD", "KpfTLeftDC", "KpfTLeftAllDC", "KpfTLeftVoidD", "KpfTDayIn", "KpfTDayLeg", "KpfTOffer", "KpfTBidOpen", "KpfTLegMerge", "KpfTCopy", "KpfTSweep", "KpfTPay", "KpfTCStep1", "KpfTMeet", "KpfTMeetPart", "KpfTOfferTake", "KpfTOfferPart", "KpfTOfferOff", "KpfTBidFill", "KpfTBidPart", "KpfTBidOff", "KpfTHit"];
 /// Round 30. The two services of the library are spent not to move an object named by `who` but to write or cite a
 /// price note: their first argument is not the 24 bytes of the places, and their "going on" is their own (a note
@@ -740,7 +740,7 @@ fn t1b_a2_who_at_the_script_itself_a_funding_input_or_no_input() {
 fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
     // Round 30: the lint now covers all 41 scripts. The "going on" of every entry is read from the union of its own
     // body and the two functions that may hold it (`goesOn`, the change family; `ends`, the answers of a point and
-    // of a take, which keep half a bond). The four conditions it must contain:
+    // of a withdrawal, which keep half a bond). The four conditions it must contain:
     //  - the copy's own script goes on, under the library's id, at its index;
     //  - its value is at least what it held plus the oracle fee (a copy that keeps half a bond asks for more);
     //  - the library's input and output counts are tied, EXCEPT the note writer, which writes two outputs under the
@@ -758,7 +758,7 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
         assert_eq!(code.contains("int constant ORACLE_FEE = 200000;"), !collector, "{name}: the oracle fees are a constant of every script but the two that collect");
         // ORACLE_FEE is read once for the constant and once where the copy goes on; KpfTLiq and KpfTKind read it a
         // third time (a liquidation beside a vouch, a kind that keeps half a bond).
-        // (Round 39: KpfTPoint too, where the lapse of a point of an entry keeps half of the claimers' bond in the
+        // (Round 39: KpfTPoint too, where the lapse of a point of an entry keeps half of the staters' bond in the
         // copy: the copy holds at least what it held, the fee and that half.)
         // (Round 50: and a fourth time, where a dispute that landed after the last time is dismissed: the copy holds
         // the fee and what is left of the disputer's bond after the two quarters.)
@@ -787,7 +787,7 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
             if name == "KpfTNote" || name == "KpfTDay" {
                 blob.contains("require(OpCovInputCount(lib) == 1);") && blob.contains("require(OpCovOutputCount(lib) == 2);")
             } else if name == "KpfTDayIn" {
-                // (17.8j, D1: it writes the shard's note of the day, an output more: beside the committee's note,
+                // (17.8j, D1: it writes the reserve's note of the day, an output more: beside the committee's note,
                 // two inputs and three outputs; with none, one and two. The going-on is written in each entry.)
                 (blob.contains("require(OpCovInputCount(lib) == 2);") && blob.contains("require(OpCovOutputCount(lib) == 3);")) || (blob.contains("require(OpCovInputCount(lib) == 1);") && blob.contains("require(OpCovOutputCount(lib) == 2);"))
             } else if name == "KpfTCopy" {
@@ -837,17 +837,17 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
     println!("T1b A3: {entries} entries of {} scripts, each ending by going on (the copy kept, the fee held, the counts tied); {releases} entries `release`, the same six lines, which do not", SCRIPTS.len());
     let mut sorted = SCRIPTS.to_vec();
     sorted.sort();
-    // (The position family's sources are read here whether or not the build has them in its library: E6.)
+    // (The thin position family's sources are read here whether or not the build has them in its library: E6.)
     let mut pinned = kpf_protocol::thin_artifacts::SCRIPTS.to_vec();
     if !cfg!(feature = "legacy") {
         pinned.extend(kpf_protocol::thin_artifacts::POSITIONS);
     }
     pinned.sort();
-    assert_eq!(sorted, pinned, "every script of the library, and the position family's");
+    assert_eq!(sorted, pinned, "every script of the library, and the thin position family's");
     assert_eq!(COLLECTORS, kpf_protocol::thin_artifacts::COLLECTORS);
     // (Review T5: 83 and 69, with `KpfTShardRow.answer` and its `release`.)
     // (17.8e: 83 and 70: `KpfTLeft.rest` is `KpfTRest.rest`, a script of its own with its `release`.)
-    // (17.8e, 2: 86 and 73 with the three twins of a called shard, each an `apply` and its `release`.)
+    // (17.8e, 2: 86 and 73 with the three twins of a called reserve, each an `apply` and its `release`.)
     // (17.8g, A: 87 and 74 with `KpfTDay.write` and its `release`.)
     // (17.8j, A2: 89 and 76 with `KpfTRowIn.put`, `KpfTRowOut.out` and their `release`.)
     // (17.8j, A3: 90 and 77 with `KpfTShardRowD.answer` and its `release`.)
@@ -945,7 +945,7 @@ fn t1b_r19_every_place_of_every_entry_is_read_or_held_to_one_that_is() {
                 let var = body.lines().find_map(|l| l.trim().strip_prefix("int ").filter(|l| l.ends_with(&format!("= int(byte[8]({}));", cut(k)))).map(|l| l.split(' ').next().unwrap().to_string()));
                 let read = match &var {
                     Some(v) if body.contains(&format!("slotOf({v}, slotLen)")) => Some("an object"),
-                    // (The proofs and the take's answer read their object in the entry itself: the same lines as `slotOf`.)
+                    // (The proofs and the withdrawal's answer read their object in the entry itself: the same lines as `slotOf`.)
                     Some(v) if body.contains(&format!("byte[] rs = OpTxInputScriptSigSubstr({v}, OpTxInputScriptSigLen({v}) - slotLen, OpTxInputScriptSigLen({v}));")) && body.contains(&format!("require(tx.inputs[{v}].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));")) && (body.contains(&format!("require({v} != self);")) || body.contains(&format!("require({v} != this.activeInputIndex);"))) => Some("an object"),
                     Some(v) if body.contains(&format!("feePool({v}, slotLen, rid, floor);")) => Some("the fee pool"),
                     // (Round 30: a citation copy of KpfTCite, held to its script and read for its price. KpfTStepPrice
@@ -1229,7 +1229,7 @@ fn t1b_b_no_object_is_an_position_by_another_cut_of_its_preimage() {
         x.f = f;
         x.mv = mv;
         assert_eq!(x.position(), w.hash(k), "{what}: the cut is that object's preimage");
-        for sc in scenes(&x).iter().filter(|s| s.kind == K::Position) {
+        for sc in scenes(&x).iter().filter(|s| s.kind == K::ThinPosition) {
             bad.must_fail(sc.name, what, &sc.s.with(|s| s.obj_value = w.value(k) as u64), Some(1));
         }
     }
@@ -1485,10 +1485,10 @@ fn lay(x: &Sc, y: &Sc, jx: usize, jy: usize, len: usize, coef: usize, short: Opt
 /// indices, is refused; every other is accepted; and in an accepted one a sompi less at any payment fails the one
 /// script that asked it and not the other.
 #[test]
-fn t1b_fixed_no_output_pays_two_dues_of_one_key() {
+fn t1b_fixed_no_output_pays_two_oracle_fee_of_one_key() {
     let w = one_key_world();
     let v: Vec<Sc> = scenes(&w).into_iter().filter(|s| s.name != "both" && reqs(s).iter().any(|(p, _)| *p != Place::Any)).collect();
-    assert_eq!(v.len(), 13, "settle, late, lapse, liq-late, liq-settle (two), cure (two), liq-lapse, quiet-early, quiet-end, and since round 4 order-cancel and order-expire");
+    assert_eq!(v.len(), 13, "settle, late, lapse, liq-late, liq-settle (two), cure (two), liq-lapse, quiet-early, quiet-end, and since round 4 legacy order-cancel and legacy order-expire");
     let (mut accepted, mut refused_shared, mut refused_low, mut old_shared, mut probes) = (0, 0, 0, 0, 0);
     let mut bad = vec![];
     for x in &v {
@@ -1678,7 +1678,7 @@ fn t1b_r2_edge_amounts() {
     bad.must_pass("add", "to MARGIN_MAX exactly", &the(&v, "add"));
     bad.must_fail("add", "a sompi above MARGIN_MAX", &the(&v, "add").with(|s| { s.rest[1] = A::I(100 * KAS + 1); s.outs[0] = slot_out(h_position(&m2.f, &m2.mv_plus(100 * KAS + 1)), m2.v0() + 100 * KAS + 1); }), Some(1));
     // An object that holds less than its state says (nothing in a script ties a position's value to its margins: the
-    // opening does). A settlement pays the claimer first, up to what the object holds; the entries that write the
+    // opening does). A settlement pays the stater first, up to what the object holds; the entries that write the
     // position back need the bonds to be there.
     let w = world();
     let v = scenes(&w);
@@ -1747,7 +1747,7 @@ fn t1b_fixed_the_half_of_a_liquidators_bond_stays_in_the_script() {
         assert_eq!(paid_to(&t, &k) as i64, 2 * bond, "{name}: both bonds back");
         assert_eq!(s.outs[1].value, LIBV, "{name}: the script keeps the oracle fee and no part of a bond");
         bad.must_fail(name, "the disputer's bond a sompi short", &s.with(|s| s.outs[n - 1].value -= 1), Some(1));
-        bad.must_fail(name, "the claimer's bond a sompi short", &s.with(|s| s.outs[n - 2].value -= 1), Some(1));
+        bad.must_fail(name, "the stater's bond a sompi short", &s.with(|s| s.outs[n - 2].value -= 1), Some(1));
         bad.must_fail(name, "both bonds in the last output", &s.with(|s| { s.outs[n - 2] = change(1); s.outs[n - 1].value += bond as u64; }), Some(1));
         bad.must_fail(name, "both bonds in the output before the last", &s.with(|s| { s.outs[n - 1] = change(1); s.outs[n - 2].value += bond as u64; }), Some(1));
         bad.must_fail(name, "a bond left in the position and not paid", &s.with(|s| { s.outs[n - 2] = change(1); s.outs[0].value += bond as u64; }), Some(1));
@@ -1762,20 +1762,20 @@ fn t1b_fixed_the_half_of_a_liquidators_bond_stays_in_the_script() {
             let n = s.outs.len();
             assert!(all_ok(&s.tx()), "{name}");
             bad.must_fail(name, "the two bonds at each other's places", &s.with(|s| s.outs.swap(n - 1, n - 2)), Some(1));
-            bad.must_fail(name, "the claimer's bond to the disputer", &s.with(|s| { let o = s.outs[n - 1].script_public_key.clone(); s.outs[n - 2].script_public_key = o; }), Some(1));
-            bad.must_fail(name, "the disputer's bond to the claimer", &s.with(|s| { let o = s.outs[n - 2].script_public_key.clone(); s.outs[n - 1].script_public_key = o; }), Some(1));
+            bad.must_fail(name, "the stater's bond to the disputer", &s.with(|s| { let o = s.outs[n - 1].script_public_key.clone(); s.outs[n - 2].script_public_key = o; }), Some(1));
+            bad.must_fail(name, "the disputer's bond to the stater", &s.with(|s| { let o = s.outs[n - 2].script_public_key.clone(); s.outs[n - 1].script_public_key = o; }), Some(1));
         }
     }
     // Unchanged on purpose, and held here: of a declared close's late end and of an exit claim's early end, half
-    // goes to the party the claim was made against, whatever keys the claimer ends it with.
+    // goes to the party the claim was made against, whatever keys the stater ends it with.
     for name in ["late", "quiet-early"] {
         let s = the(&v, name);
         let n = s.outs.len();
         let t = s.tx();
         assert!(all_ok(&t), "{name}");
         assert_eq!(paid_to(&t, &w.a.x.b_key) as i64, half, "{name}: half to the other party");
-        bad.must_fail(name, "the other party's half to the claimer's key", &s.with(|s| s.outs[n - 2] = pay_raw(&k, half)), Some(1));
-        bad.must_fail(name, "the other party's half added to the claimer's output", &s.with(|s| { s.outs[n - 2] = change(1); s.outs[n - 1].value += half as u64; }), Some(1));
+        bad.must_fail(name, "the other party's half to the stater's key", &s.with(|s| s.outs[n - 2] = pay_raw(&k, half)), Some(1));
+        bad.must_fail(name, "the other party's half added to the stater's output", &s.with(|s| { s.outs[n - 2] = change(1); s.outs[n - 1].value += half as u64; }), Some(1));
         bad.must_fail(name, "the other party a sompi short", &s.with(|s| s.outs[n - 2].value -= 1), Some(1));
     }
     bad.done("F2b the half of a bond");
@@ -2306,12 +2306,12 @@ fn t1b_o2_a_match_is_within_what_both_orders_say() {
     no("more than the long has", &base.short(|o| o[1] = 20 * UNIT).with(|k| k.n = lo.size + 1));
     no("a size of nothing", &base.with(|k| k.n = 0));
     no("a negative size", &base.with(|k| k.n = -UNIT));
-    // The least fill of each: at least it, or all that is left.
-    no("below the long's least fill", &base.long(|o| o[6] = 5 * UNIT));
-    no("below the short's least fill", &base.short(|o| o[6] = 4 * UNIT));
-    yes("the short's least fill exactly", &base.short(|o| o[6] = 3 * UNIT));
-    yes("below the long's least fill, all that is left of it", &base.long(|o| { o[1] = 3 * UNIT; o[6] = 5 * UNIT; }));
-    yes("below the short's least fill, all that is left of it", &base.short(|o| o[6] = 9 * UNIT).with(|k| k.n = so.size));
+    // The min fill of each: at least it, or all that is left.
+    no("below the long's min fill", &base.long(|o| o[6] = 5 * UNIT));
+    no("below the short's min fill", &base.short(|o| o[6] = 4 * UNIT));
+    yes("the short's min fill exactly", &base.short(|o| o[6] = 3 * UNIT));
+    yes("below the long's min fill, all that is left of it", &base.long(|o| { o[1] = 3 * UNIT; o[6] = 5 * UNIT; }));
+    yes("below the short's min fill, all that is left of it", &base.short(|o| o[6] = 9 * UNIT).with(|k| k.n = so.size));
     // A size above the script's most.
     no("a long order of 2,000,000,001", &base.long(|o| o[1] = 2_000_000_001));
     no("a short order of 2,000,000,001", &base.short(|o| o[1] = 2_000_000_001));
@@ -2709,7 +2709,7 @@ fn t1b_o6_what_rests_is_an_order_that_can_be_filled() {
     assert!(fails(&k(3 * UNIT).tx(), 2), "what would rest holds less than 0.2 KAS");
     assert!(match_orders(&tpl, &lo, lo.margin, &so, so.margin, 3 * UNIT, PX).is_err());
     assert!(all_ok(&k(10 * UNIT).tx()), "filled whole");
-    // Round 11: no order returns what is left in a match. An order to be taken whole says so by its least fill.
+    // Round 11: no order returns what is left in a match. An order to be taken whole says so by its min fill.
     let lo2 = Order { min_fill: lo.size, ..lo };
     assert!(fails(&mx(&tb, &lo2, &so, 2 * UNIT, PX, [0, 1, 2]).tx(), 2), "a part of an order to be taken whole");
     let t = mx(&tb, &lo2, &so, 10 * UNIT, PX, [0, 1, 2]).tx();
@@ -2854,7 +2854,7 @@ fn t1b_fixed_the_ask_holds_across_partial_fills() {
 }
 
 /// Round 4, F8, by design at the script level (the tool defaults `least`; `t1b_fixed_the_tool_defaults_the_least_fill`
-/// is in auditT1_builders.rs). The script, shown an order without a least fill, takes a match of one unit of size when
+/// is in auditT1_builders.rs). The script, shown an order without a min fill, takes a match of one unit of size when
 /// both sides post what the asks require. So the cut-up is kept off only by the tool's default.
 #[test]
 fn t1b_design_the_script_matches_a_fill_of_one_without_a_least_fill() {
@@ -2869,10 +2869,10 @@ fn t1b_design_the_script_matches_a_fill_of_one_without_a_least_fill() {
         let e = k.exp();
         assert_eq!((e.am, e.bm), (400, 1), "a position of 401 sompi");
         assert!(match_orders(&tpl, &lo, lo.value(), &mine, mine.value(), 1, PX).is_ok(), "the model takes it too");
-        // A least fill of two units refuses it: the owner's own guard, which the tool now sets by default.
+        // A min fill of two units refuses it: the owner's own guard, which the tool now sets by default.
         assert!(fails(&k.long(|o| o[6] = 2 * UNIT).tx(), 2));
     }
-    println!("T1b DESIGN least: the script matches a fill of one unit of an order without a least fill (the tool defaults the least now)");
+    println!("T1b DESIGN least: the script matches a fill of one unit of an order without a min fill (the tool defaults the least now)");
 }
 
 // ================================================================ round 5: the merge (KpfTMerge) at the engine
@@ -2880,7 +2880,7 @@ fn t1b_design_the_script_matches_a_fill_of_one_without_a_least_fill() {
 use kpf_protocol::thin::{merged, MERGE_TIP};
 
 /// A single-leg position of A (owner) and B (other) of the sample template.
-fn ol(n: i64, e: i64, am: i64, bm: i64) -> Position {
+fn ol(n: i64, e: i64, am: i64, bm: i64) -> ThinPosition {
     tpl_of().position(xkey(&owner()), xkey(&other()), n, e, am, bm)
 }
 
@@ -2892,8 +2892,8 @@ struct Mrg {
     /// The first position, shown whole (st, moving).
     st: Vec<u8>,
     mv: Vec<u8>,
-    a1: Position,
-    a2: Position,
+    a1: ThinPosition,
+    a2: ThinPosition,
     /// The hashes the two objects carry (so a wrong kind or a tweaked object can be put in).
     h1: [u8; 32],
     h2: [u8; 32],
@@ -2911,7 +2911,7 @@ struct Mrg {
     who: Vec<u8>,
     go: [(i64, i64); 2],
 }
-fn mrg(a1: Position, a2: Position, at: [usize; 3]) -> Mrg {
+fn mrg(a1: ThinPosition, a2: ThinPosition, at: [usize; 3]) -> Mrg {
     let l2 = &a2.x.legs[0];
     Mrg {
         lib: lib_of("KpfTMerge"),
@@ -3051,7 +3051,7 @@ fn t1b_m3_only_plain_positions_are_merged() {
     let a2 = ol(3 * UNIT, PX, 70 * KAS, 70 * KAS);
     assert!(all_ok(&mrg(a1, a2, [0, 1, 2]).tx()));
     let mut tried = 0;
-    for k in KINDS.iter().filter(|k| **k != K::Position) {
+    for k in KINDS.iter().filter(|k| **k != K::ThinPosition) {
         // The other kind in the first position's place, and in the second's.
         for first in [true, false] {
             let m = mrg(a1, a2, [0, 1, 2]).with(|x| {
@@ -3374,7 +3374,7 @@ const M3: [u8; 32] = [0x4E; 32];
 
 /// A position of the same two users in another market (its scale and price limit other than the first's): the second
 /// of a join. `turned`: its A is the first's B.
-fn oy(turned: bool, n: i64, e: i64, am: i64, bm: i64) -> Position {
+fn oy(turned: bool, n: i64, e: i64, am: i64, bm: i64) -> ThinPosition {
     let mut y = ol(n, e, am, bm);
     y.x.legs[0].market = M3;
     y.x.legs[0].scale = 1_000;
@@ -3402,8 +3402,8 @@ struct Jn {
     lib: SilAbiArtifact,
     st: Vec<u8>,
     mv: Vec<u8>,
-    x: Position,
-    y: Position,
+    x: ThinPosition,
+    y: ThinPosition,
     h1: [u8; 32],
     h2: [u8; 32],
     v1: i64,
@@ -3427,7 +3427,7 @@ struct Jn {
     who: Vec<u8>,
     go: [(i64, i64); 2],
 }
-fn jn(x: Position, y: Position, at: [usize; 3]) -> Jn {
+fn jn(x: ThinPosition, y: ThinPosition, at: [usize; 3]) -> Jn {
     Jn {
         lib: lib_of("KpfTJoin"),
         st: x.fixed(),
@@ -3503,7 +3503,7 @@ impl Jn {
 }
 /// The pairs the join tests run on: (the first, the second), the first long or short for its A, the second's keys as
 /// the first's or turned.
-fn join_pairs() -> Vec<(&'static str, Position, Position)> {
+fn join_pairs() -> Vec<(&'static str, ThinPosition, ThinPosition)> {
     let mut xs = ol(5 * UNIT, PX, 100 * KAS, 120 * KAS);
     xs.x.legs[0].dir = SHORT;
     let mut asked = oy(true, 7_000, 2 * PX, 30 * KAS, 40 * KAS);
@@ -3611,7 +3611,7 @@ fn t1b_j1_only_two_one_leg_positions_of_the_same_two_users_are_joined() {
             tried += 1;
         };
         // An object of another kind, an anchor among them, in either place.
-        for kind in KINDS.iter().filter(|k| **k != K::Position) {
+        for kind in KINDS.iter().filter(|k| **k != K::ThinPosition) {
             no(&format!("a {kind:?} in the first's place"), base.with(|k| { k.h1 = w.hash(*kind); k.v1 = w.value(*kind); }));
             no(&format!("a {kind:?} in the second's place"), base.with(|k| { k.h2 = w.hash(*kind); k.v2 = w.value(*kind); }));
         }
@@ -3922,7 +3922,7 @@ impl Sw {
 /// on as the same script under the library's id holding its floor, and nothing else is under the id: every other
 /// arrangement of the outputs, the places and the arguments is refused.
 #[test]
-fn t1b_r19_a_sweep_moves_a_copys_dues_to_the_fee_pool_and_nothing_else() {
+fn t1b_r19_a_sweep_moves_a_copys_oracle_fee_to_the_fee_pool_and_nothing_else() {
     let add = thin("KpfTAdd");
     let base = sw(&add, 50_000_000);
     assert!(all_ok(&base.tx()), "the honest sweep: {}", show(&base.tx()));

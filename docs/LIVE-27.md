@@ -1,5 +1,7 @@
 # Live run 27: the operating numbers measured; the loop's watch on a node (testnet-10, 29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live27/` (not in the repository), with the release build of `d12ba79`, over three
 shards of one owner: dispute periods of 200, 600 and 1200 DAA (20, 60 and 120 s), a lateness of 100 each. One
 loop at a time, `exec-accounts --do all --every 10 --take-max 20 --bond-max 3 --price-file` (the watch at its

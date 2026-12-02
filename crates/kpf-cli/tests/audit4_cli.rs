@@ -73,27 +73,27 @@ fn holds_watch_does_not_report_an_order_that_cannot_cover_the_part() {
     let now = (p_daa + m.min_rest_daa as u64 + 10).to_string();
     let (pf, wf, bf) = (pf.display().to_string(), wf.display().to_string(), bf.display().to_string());
 
-    let (ok, out) = kpf(&["watch", "--pair", &pf, "--pending", &wf, "--order", &bf, "--daa", &now]);
+    let (ok, out) = kpf(&["legacy", "watch", "--pair", &pf, "--pending", &wf, "--order", &bf, "--daa", &now]);
     assert!(ok, "{out}");
-    assert!(out.contains("PENDING") && !out.contains("REFUTES IT") && !out.contains("kpf challenge --pending"), "{out}");
+    assert!(out.contains("PENDING") && !out.contains("REFUTES IT") && !out.contains("kpf legacy challenge --pending"), "{out}");
     assert!(out.contains("does not refute it") && out.contains("a challenge must fill"), "{out}");
-    let (ok, out) = kpf(&["evidence", "--order", &bf, "--pending", &wf, "--daa", &now]);
+    let (ok, out) = kpf(&["legacy", "evidence", "--order", &bf, "--pending", &wf, "--daa", &now]);
     assert!(!ok && !out.contains("REFUTES the claim now") && out.contains("a challenge must fill"), "{out}");
     // Control: the same bid funded for the whole part refutes it in both commands.
     let big = dir.0.join("bigbid.json");
     let big_s = big.display().to_string();
     obj(&big, &op(0x46), bid_escrow(&b, 1_000_000_000), p_daa, Hash::from_bytes([0xe8; 32]), &KobObj::Bid(b.clone()).redeem());
-    let (ok, out) = kpf(&["watch", "--pair", &pf, "--pending", &wf, "--order", &big_s, "--daa", &now]);
-    assert!(ok && out.contains("REFUTES IT") && out.contains("kpf challenge --pending"), "{out}");
-    let (ok, out) = kpf(&["evidence", "--order", &big_s, "--pending", &wf, "--daa", &now]);
+    let (ok, out) = kpf(&["legacy", "watch", "--pair", &pf, "--pending", &wf, "--order", &big_s, "--daa", &now]);
+    assert!(ok && out.contains("REFUTES IT") && out.contains("kpf legacy challenge --pending"), "{out}");
+    let (ok, out) = kpf(&["legacy", "evidence", "--order", &big_s, "--pending", &wf, "--daa", &now]);
     assert!(ok && out.contains("REFUTES the claim now"), "{out}");
     // R4-F4 in `watch`: a look-alike of the same claim holding 1 KAS is not reported as a claim against the pair.
     let lf = dir.0.join("lookalike.json");
     obj(&lf, &op(0x47), 100_000_000, p_daa, id, &w.redeem());
     let lf = lf.display().to_string();
-    let (ok, out) = kpf(&["watch", "--pair", &pf, "--pending", &lf, "--order", &big_s, "--daa", &now]);
+    let (ok, out) = kpf(&["legacy", "watch", "--pair", &pf, "--pending", &lf, "--order", &big_s, "--daa", &now]);
     assert!(ok && out.contains("NOT a pending part of a real proposal") && !out.contains("REFUTES IT"), "{out}");
-    let (ok, out) = kpf(&["evidence", "--order", &big_s, "--pending", &lf, "--daa", &now]);
+    let (ok, out) = kpf(&["legacy", "evidence", "--order", &big_s, "--pending", &lf, "--daa", &now]);
     assert!(!ok && out.contains("look-alike"), "{out}");
 
     // What the contract needs: a fill of at least k_c * n = 1,000 tokens; the bid can buy about 100.

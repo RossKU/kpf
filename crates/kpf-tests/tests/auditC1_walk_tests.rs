@@ -2,7 +2,7 @@
 //! script engine, on the family as fixed after review C1.
 //!
 //! The committee walk drives joins, top-ups, leaves, rolls, withdrawals, retirements and attestations with arguments
-//! drawn wide (out-of-range members, bids a sompi short, top-ups below 1 KAS, wrong signers, respends inside the committee's
+//! withdrawn wide (out-of-range members, bids a sompi short, top-ups below 1 KAS, wrong signers, respends inside the committee's
 //! rest, early lock times, signer sets below the quorum, signed prices outside the spread of the price claimed). Every
 //! step is predicted by the library model (`kpf_protocol::committee`) and the engine must agree; every output of an
 //! accepted transaction is pinned (one sompi less is refused); the stake is conserved; and a stake's release is never
@@ -460,7 +460,7 @@ fn market_walk(seed: u64, steps: usize, n: &mut Stats) {
                 objs.push(Obj::Pair(live(&t, 1, now, &part)));
                 hit(n, "take (no pair)", true);
             } else {
-                assert!(!accepted(&build(&|_| {})), "seed {seed}: a take without a pair the model refuses (side {side}, px {px}, e {e}, bound {bound}, xe {xe}, born {born}, now {now})");
+                assert!(!accepted(&build(&|_| {})), "seed {seed}: a withdrawal without a pair the model refuses (side {side}, px {px}, e {e}, bound {bound}, xe {xe}, born {born}, now {now})");
                 hit(n, "take (no pair)", false);
             }
             continue;
@@ -594,7 +594,7 @@ fn market_walk(seed: u64, steps: usize, n: &mut Stats) {
                             }
                             done = true;
                         } else {
-                            assert!(!accepted(&build(&|_| {})), "seed {seed}: a take the model refuses (side {side}, part {part}, px {px}, rate {rate}, entry {}, lease {}, born {born}, now {now})", p.entry, p.expiry);
+                            assert!(!accepted(&build(&|_| {})), "seed {seed}: a withdrawal the model refuses (side {side}, part {part}, px {px}, rate {rate}, entry {}, lease {}, born {born}, now {now})", p.entry, p.expiry);
                         }
                         hit(n, "take (listed side)", done);
                     }

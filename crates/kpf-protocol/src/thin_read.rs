@@ -13,7 +13,7 @@ use kaspa_consensus_core::tx::Transaction;
 
 use crate::cross::{Cross, XLeg, SIDE_A, SIDE_B};
 use crate::state::{LONG, SHORT};
-use crate::thin::{folded, joined, left, match_orders, merged, novated, turned_legs, turned_users, Position, Claim, Disputed, Liq, LiqObj, LiqState, Order, ExitClaim, Rest, TObj, Template, FIXED_LEN};
+use crate::thin::{folded, joined, left, match_orders, merged, novated, turned_legs, turned_users, ThinPosition, Claim, Disputed, Liq, LiqObj, LiqState, Order, ExitClaim, Rest, TObj, Template, FIXED_LEN};
 use crate::thin_artifacts::{self as pinned, SLOT};
 use crate::thin_build::{object_spk, read_opening, script_spk};
 
@@ -175,7 +175,7 @@ fn order_of(c: &Call, tpl: [u8; 32], dir: i64, names: [&str; 8]) -> Option<Order
 
 /// The second position of an operation on two (`y`), which the arguments give as what differs from the first: every
 /// reading the arguments allow, of which the caller keeps the one whose hash the input carries.
-fn seconds(x: &Position, leg: XLeg, third: Option<[u8; 32]>, m: [i64; 4]) -> Vec<Position> {
+fn seconds(x: &ThinPosition, leg: XLeg, third: Option<[u8; 32]>, m: [i64; 4]) -> Vec<ThinPosition> {
     let mut keys = vec![x.x.a_key, x.x.b_key];
     keys.extend(third);
     let mut out = vec![];
@@ -185,7 +185,7 @@ fn seconds(x: &Position, leg: XLeg, third: Option<[u8; 32]>, m: [i64; 4]) -> Vec
                 continue;
             }
             for dir in [leg.dir, if leg.dir == LONG { SHORT } else { LONG }] {
-                let y = Position { x: Cross { legs: [XLeg { dir, ..leg }, XLeg::none()], a_key: *a, b_key: *b, a_margin: m[0], b_margin: m[1], ..x.x }, a_min_counter: m[2], b_min_counter: m[3], ..*x };
+                let y = ThinPosition { x: Cross { legs: [XLeg { dir, ..leg }, XLeg::none()], a_key: *a, b_key: *b, a_margin: m[0], b_margin: m[1], ..x.x }, a_min_counter: m[2], b_min_counter: m[3], ..*x };
                 if y.check().is_ok() {
                     out.push(y);
                 }
@@ -208,12 +208,12 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
             Some(f) => f.to_vec(),
             None => known.fixed(&c.key("fixed")?)?,
         };
-        Position::from_parts(&fixed, moving).ok()
+        ThinPosition::from_parts(&fixed, moving).ok()
     });
     let two = matches!(c.script, "KpfTMerge" | "KpfTFold" | "KpfTJoin" | "KpfTNovate" | "KpfTLeave");
-    let mut y: Option<Position> = None;
+    let mut y: Option<ThinPosition> = None;
     if let Some(x) = x {
-        ins.push(TObj::Position(x));
+        ins.push(TObj::ThinPosition(x));
         if !two {
             // The claims on the position, by the arguments that are there.
             if let Some([side, t0, a1, a2, amount, bond]) = c.ints(["side", "t0", "a1", "a2", "amount", "bond"]) {
@@ -242,10 +242,10 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
                 let m = c.ints(["a2", "b2", "aq2", "bq2"]);
                 match (leg, m) {
                     (Some(leg), Some(m)) => {
-                        let shape = Position { x: Cross { a_margin: m[0], b_margin: m[1], ..x.x }, a_min_counter: m[2], b_min_counter: m[3], ..x };
+                        let shape = ThinPosition { x: Cross { a_margin: m[0], b_margin: m[1], ..x.x }, a_min_counter: m[2], b_min_counter: m[3], ..x };
                         let fixed = [&f[..90], leg, &f[201..FIXED_LEN]].concat();
-                        let turned = Position { x: Cross { a_key: x.x.b_key, b_key: x.x.a_key, ..shape.x }, ..shape };
-                        [shape, turned].iter().filter_map(|s| Position::from_parts(&fixed, &s.moving()).ok()).collect()
+                        let turned = ThinPosition { x: Cross { a_key: x.x.b_key, b_key: x.x.a_key, ..shape.x }, ..shape };
+                        [shape, turned].iter().filter_map(|s| ThinPosition::from_parts(&fixed, &s.moving()).ok()).collect()
                     }
                     _ => vec![],
                 }
@@ -257,10 +257,10 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
                 }
             };
             y = cands.into_iter().find(|v| v.hash() == *want).or_else(|| match known.object(want) {
-                Some(TObj::Position(v)) => Some(v),
+                Some(TObj::ThinPosition(v)) => Some(v),
                 _ => None,
             });
-            ins.extend(y.map(TObj::Position));
+            ins.extend(y.map(TObj::ThinPosition));
         }
     }
     // Orders: a placement's, a cancellation's, a match's two.
@@ -297,16 +297,16 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
     let held = |k: usize| slots.get(k).and_then(|(i, _)| amounts.get(*i).copied().flatten()).map(|v| v as i64).or_else(|| was(k).map(|o| o.least_value()));
 
     // What it made, by the builders' own arithmetic.
-    let position = |a: Position| vec![TObj::Position(a)];
+    let position = |a: ThinPosition| vec![TObj::ThinPosition(a)];
     let side_of = |s: i64| (s == SIDE_A || s == SIDE_B).then_some(s);
     let outs: Vec<TObj> = match (c.script, c.entry, was(0)) {
         ("KpfTPlace", "place", _) => placed.map(TObj::Order).into_iter().collect(),
         // What the payload publishes, and what the reader knew of the fixed part: each is held to the output.
-        ("KpfTOpen", "open", _) => [read_opening(&tx.payload), x].into_iter().flatten().map(TObj::Position).collect(),
+        ("KpfTOpen", "open", _) => [read_opening(&tx.payload), x].into_iter().flatten().map(TObj::ThinPosition).collect(),
         ("KpfTMatch", "match", _) => match (pair, c.ints(["n", "x"]), held(0), held(1)) {
             (Some((t, l, s)), Some([n, px]), Some(lv), Some(sv)) => match match_orders(&t, &l, lv, &s, sv, n, px) {
                 Ok(m) => {
-                    let mut v = vec![TObj::Position(m.position)];
+                    let mut v = vec![TObj::ThinPosition(m.position)];
                     for r in [m.long, m.short] {
                         if let Rest::Order(o, _) = r {
                             v.push(TObj::Order(o));
@@ -318,26 +318,26 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
             },
             _ => vec![],
         },
-        ("KpfTAdd", "add", Some(TObj::Position(a))) => c.ints(["side", "delta"]).and_then(|[s, d]| a.added(side_of(s)?, d)).map(position).unwrap_or_default(),
-        ("KpfTClose", "close", Some(TObj::Position(a))) => c.ints(["side", "t0", "a1", "a2", "amount"]).and_then(|[s, t0, a1, a2, v]| a.claim(s, t0, [a1, a2], v)).map(|k| vec![TObj::Claim(k)]).unwrap_or_default(),
+        ("KpfTAdd", "add", Some(TObj::ThinPosition(a))) => c.ints(["side", "delta"]).and_then(|[s, d]| a.added(side_of(s)?, d)).map(position).unwrap_or_default(),
+        ("KpfTClose", "close", Some(TObj::ThinPosition(a))) => c.ints(["side", "t0", "a1", "a2", "amount"]).and_then(|[s, t0, a1, a2, v]| a.claim(s, t0, [a1, a2], v)).map(|k| vec![TObj::Claim(k)]).unwrap_or_default(),
         ("KpfTLate", "late", Some(TObj::Claim(k))) => position(k.position),
-        // A stated change: what it states and what the position becomes are in the statement's arguments.
-        ("KpfTChange", "state", Some(TObj::Position(a))) => match (c.ints(["kind", "t0"]), c.bytes("said").and_then(crate::thin::Take::read), c.bytes("outs").and_then(crate::thin::Outs::read), c.key("claimer")) {
+        // A statement: what it states and what the position becomes are in the statement's arguments.
+        ("KpfTChange", "state", Some(TObj::ThinPosition(a))) => match (c.ints(["kind", "t0"]), c.bytes("said").and_then(crate::thin::Take::read), c.bytes("outs").and_then(crate::thin::Outs::read), c.key("claimer")) {
             // (What the position held when it was stated is the statement's input: where that is not known, the
             // least such a position holds is tried, and a wrong guess rebuilds nothing.)
-            (Some([kind, t0]), Some(take), Some(outs), Some(claimer)) if kind == crate::thin::KIND_TAKE => held(0).map(|v| vec![TObj::Change(crate::thin::Change { position: a, kind, t0, take, outs, bond: a.bond(), claimer, held: v, disputer: None })]).unwrap_or_default(),
+            (Some([kind, t0]), Some(take), Some(outs), Some(stater_key)) if kind == crate::thin::KIND_WITHDRAW => held(0).map(|v| vec![TObj::Change(crate::thin::Change { position: a, kind, t0, take, outs, bond: a.bond(), stater_key, held: v, disputer: None })]).unwrap_or_default(),
             _ => vec![],
         },
         ("KpfTChangeSettle", "settle", Some(TObj::Change(k))) => k.position.taken(&k.take).filter(|p| k.becomes(p)).map(position).unwrap_or_default(),
         ("KpfTChangeDispute", "dispute", Some(TObj::Change(k))) => c.key("dkey").map(|d| vec![TObj::Change(k.disputed(d))]).unwrap_or_default(),
         ("KpfTChangeDispute", "lapse", Some(TObj::Change(k))) | ("KpfTChangeLate", "late", Some(TObj::Change(k))) => position(k.position),
-        // An answer with the verdict 1 applies the take; with the verdict 0 the position is again.
+        // An answer with the verdict 1 applies the withdrawal; with the verdict 0 the position is again.
         ("KpfTTake", "answer", Some(TObj::Change(k))) => if c.ints(["verdict"]) == Some([1]) { k.position.taken(&k.take).map(position).unwrap_or_default() } else { position(k.position) },
         ("KpfTDispute", "dispute", Some(TObj::Claim(k))) => c.key("dkey").map(|d| vec![TObj::Disputed(k.disputed(d))]).unwrap_or_default(),
         ("KpfTDispute", "lapse", Some(TObj::Disputed(d))) => position(d.claim.position),
         // An answer with the verdict 0 refutes the claim (the position again); with the verdict 1 it settles it.
         ("KpfTProve", "answer", Some(TObj::Disputed(d))) => if c.ints(["verdict"]) == Some([0]) { position(d.claim.position) } else { vec![] },
-        ("KpfTLiq", "liquidate", Some(TObj::Position(a))) => match (c.ints(["side", "t0", "a1", "a2", "fee", "add"]), c.key("lkey")) {
+        ("KpfTLiq", "liquidate", Some(TObj::ThinPosition(a))) => match (c.ints(["side", "t0", "a1", "a2", "fee", "add"]), c.key("lkey")) {
             (Some([s, t0, a1, a2, fee, add]), Some(k)) => a.liq_stated(s, t0, [a1, a2], fee, add, k).map(|liq| vec![TObj::Liq(LiqObj { liq, state: LiqState::Claimed })]).unwrap_or_default(),
             _ => vec![],
         },
@@ -349,24 +349,24 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
             Some([0]) => position(l.liq.position),
             _ => vec![],
         },
-        ("KpfTExit", "exit", Some(TObj::Position(a))) => c.ints(["side", "since"]).and_then(|[s, t]| a.exit(s, t)).map(|q| vec![TObj::ExitClaim(q)]).unwrap_or_default(),
+        ("KpfTExit", "exit", Some(TObj::ThinPosition(a))) => c.ints(["side", "since"]).and_then(|[s, t]| a.exit(s, t)).map(|q| vec![TObj::ExitClaim(q)]).unwrap_or_default(),
         ("KpfTExit", "early", Some(TObj::ExitClaim(q))) | ("KpfTExitRefute", "refute", Some(TObj::ExitClaim(q))) => position(q.position),
-        ("KpfTTurn", "turn", Some(TObj::Position(a))) => match c.int("mode") {
+        ("KpfTTurn", "turn", Some(TObj::ThinPosition(a))) => match c.int("mode") {
             Some(1) => position(turned_users(&a)),
             Some(2) => turned_legs(&a).map(position).unwrap_or_default(),
             _ => vec![],
         },
-        ("KpfTMerge", "merge", Some(TObj::Position(a))) => y.and_then(|b| merged(&a, &b).ok()).map(position).unwrap_or_default(),
-        ("KpfTFold", "fold", Some(TObj::Position(a))) => y.and_then(|b| folded(&a, &b).ok()).map(position).unwrap_or_default(),
-        ("KpfTJoin", "join", Some(TObj::Position(a))) => y.and_then(|b| joined(&a, &b).ok()).map(position).unwrap_or_default(),
-        ("KpfTNovate", "novate", Some(TObj::Position(a))) => match (y, held(0), held(1)) {
-            (Some(b), Some(av), Some(bv)) => novated(&a, av, &b, bv, false).map(|n| [n.rest_x, n.z, n.rest_y].into_iter().flatten().map(|(o, _)| TObj::Position(o)).collect()).unwrap_or_default(),
+        ("KpfTMerge", "merge", Some(TObj::ThinPosition(a))) => y.and_then(|b| merged(&a, &b).ok()).map(position).unwrap_or_default(),
+        ("KpfTFold", "fold", Some(TObj::ThinPosition(a))) => y.and_then(|b| folded(&a, &b).ok()).map(position).unwrap_or_default(),
+        ("KpfTJoin", "join", Some(TObj::ThinPosition(a))) => y.and_then(|b| joined(&a, &b).ok()).map(position).unwrap_or_default(),
+        ("KpfTNovate", "novate", Some(TObj::ThinPosition(a))) => match (y, held(0), held(1)) {
+            (Some(b), Some(av), Some(bv)) => novated(&a, av, &b, bv, false).map(|n| [n.rest_x, n.z, n.rest_y].into_iter().flatten().map(|(o, _)| TObj::ThinPosition(o)).collect()).unwrap_or_default(),
             _ => vec![],
         },
-        ("KpfTReplace", "replace", Some(TObj::Position(a))) => match (into, c.ints(["n", "x", "side"]), held(0), held(1), held(2)) {
+        ("KpfTReplace", "replace", Some(TObj::ThinPosition(a))) => match (into, c.ints(["n", "x", "side"]), held(0), held(1), held(2)) {
             (Some((l, s)), Some([n, px, side]), Some(av), Some(lv), Some(sv)) => match crate::thin::replaced(&a, av, &l, lv, &s, sv, n, px, side, false) {
                 Ok(r) => {
-                    let mut v: Vec<TObj> = [r.rest, r.z].into_iter().flatten().map(|(o, _)| TObj::Position(o)).collect();
+                    let mut v: Vec<TObj> = [r.rest, r.z].into_iter().flatten().map(|(o, _)| TObj::ThinPosition(o)).collect();
                     for o in [r.long, r.short] {
                         if let Rest::Order(o, _) = o {
                             v.push(TObj::Order(o));
@@ -378,8 +378,8 @@ fn read_call(tx: &Transaction, c: &Call, slots: &[(usize, [u8; 32])], amounts: &
             },
             _ => vec![],
         },
-        ("KpfTLeave", "leave", Some(TObj::Position(a))) => match (y, held(0), held(1)) {
-            (Some(b), Some(av), Some(bv)) => left(&a, av, &b, bv, false).map(|l| [Some(l.x_after), Some(l.z), l.rest_y].into_iter().flatten().map(|(o, _)| TObj::Position(o)).collect()).unwrap_or_default(),
+        ("KpfTLeave", "leave", Some(TObj::ThinPosition(a))) => match (y, held(0), held(1)) {
+            (Some(b), Some(av), Some(bv)) => left(&a, av, &b, bv, false).map(|l| [Some(l.x_after), Some(l.z), l.rest_y].into_iter().flatten().map(|(o, _)| TObj::ThinPosition(o)).collect()).unwrap_or_default(),
             _ => vec![],
         },
         _ => vec![],

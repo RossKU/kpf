@@ -1,29 +1,29 @@
-//! The commands of an account of any number of legs and of the reserve (docs/ARCHITECTURE-CLEARING.md 4b and 6a). As
+//! The commands of a position of any number of legs and of the reserve (docs/ARCHITECTURE-CLEARING.md 4b and 6a). As
 //! every other command: offline unless `--node` is given, nothing submitted without `--submit`, every transaction
 //! verified locally first.
 //!
-//! A clearing party opens a shard (`shard-open`), funds it (`shard-fund`) and draws from it by a statement
-//! (`shard-draw`). A user and the clearing party open a covered account (`acct-open`) and add legs to it
-//! (`acct-leg`); each adds margin (`acct-add`). What a side gained is taken by a statement (`acct-take`), a leg
-//! leaves by its party's statement (`acct-leave`) or by a step of a liquidation (`acct-liq`), and an account with no
-//! leg is ended (`acct-end`). The notes these write are applied to the shard by anyone (`shard-note`). A statement
-//! is applied after its dispute period (`stated-settle`), disputed at a point (`stated-dispute`), answered
-//! (`stated-answer`), ended where nobody answered (`stated-lapse`), and a draw is ended by a note that is not
-//! applied (`draw-note`). `acct-show` prints any of these objects, and of a statement what is wrong with it at
+//! A clearing party opens a reserve (`reserve open`), funds it (`reserve deposit`) and withdraws from it by a statement
+//! (`reserve withdraw`). A user and the clearing party open a reserve-backed position (`position open`) and add legs to it
+//! (`acct-leg`); each adds margin (`position deposit`). What a side gained is taken by a statement (`position withdraw`), a leg
+//! leaves by its party's statement (`leg close`) or by a step of a liquidation (`position liquidate`), and a position with no
+//! leg is ended (`position close`). The notes these write are applied to the reserve by anyone (`reserve apply-note`). A statement
+//! is applied after its dispute period (`statement apply`), disputed at a point (`statement dispute`), answered
+//! (`statement answer`), ended where nobody answered (`statement lapse`), and a withdrawal is ended by a note that is not
+//! applied (`statement end-by-note`). `show` prints any of these objects, and of a statement what is wrong with it at
 //! prices given.
 //!
-//! What two parties sign (`acct-open`, `acct-leg`) is signed here with both keys on one machine: these commands
+//! What two parties sign (`position open`, `acct-leg`) is signed here with both keys on one machine: these commands
 //! write no partly signed file.
 
-use kpf_protocol::aobj::{outcome_with, AObj, Host};
-use kpf_protocol::books::{Books, Key};
+use kpf_protocol::posobj::{outcome_with, PosObj, Host};
+use kpf_protocol::ledger::{Ledger, Key};
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::XLeg;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive};
-use kpf_protocol::reserve::{Draw, Shard, SHARD_ROWS};
-use kpf_protocol::thin::{leg_bytes, ATake, Account, Pointed, Stated, TObj, KIND_ACCOUNT_LEAVE, KIND_ACCOUNT_LIQ, KIND_ACCOUNT_TAKE, KIND_DRAW};
+use kpf_protocol::reserve::{Draw, Reserve, RESERVE_ROWS};
+use kpf_protocol::thin::{leg_bytes, PosWithdraw, Position, Pointed, Statement, TObj, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, KIND_RESERVE_WITHDRAW};
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{self as tb, Payer};
 use kpf_protocol::tx::KeySet;
@@ -36,20 +36,20 @@ use crate::files::{read_json, write_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, only, out_dir, rate};
 use crate::tcmds::{anchor_of, file_of, lib_of, script_of, side_of, word, write_made, Made, N};
 
-/// An object of an account or of the reserve read from its file.
-struct ALoaded {
+/// An object of a position or of the reserve read from its file.
+struct PosLoaded {
     f: ObjFile,
     lib: [u8; 32],
-    obj: AObj,
+    obj: PosObj,
 }
 
 /// The object of the file `--flag`, held to its script (and, with a node, to what the node lists).
-fn aload(a: &Args, flag: &str, node: &mut N, net: Network) -> R<ALoaded> {
+fn aload(a: &Args, flag: &str, node: &mut N, net: Network) -> R<PosLoaded> {
     aload_at(a.need(flag)?, node, net)
 }
 
 /// As `aload`, of the file at `path`.
-fn aload_at(path: &str, node: &mut N, net: Network) -> R<ALoaded> {
+fn aload_at(path: &str, node: &mut N, net: Network) -> R<PosLoaded> {
     let (v, f) = afile(path)?;
     aheld(path, &v, with_node_facts(f, node, net)?)
 }
@@ -65,7 +65,7 @@ fn afile(path: &str) -> R<(Value, ObjFile)> {
 /// output the node does not list, is left out. With a node the outputs of all are asked in one question for every
 /// fifty files, where `aload_at` asks one a file: a round of the loop over a folder of 13 files asked 26 questions,
 /// and waited eight of its seconds for them (live run 27).
-fn aload_dir(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, ALoaded)>> {
+fn aload_dir(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, PosLoaded)>> {
     let mut files = vec![];
     for en in std::fs::read_dir(dir).map_err(e)?.flatten() {
         let path = en.path();
@@ -101,9 +101,9 @@ fn aload_dir(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, ALoaded)>>
 }
 
 /// The object of a file whose output's facts are in `f`: held to its script, and to the least its state says.
-fn aheld(path: &str, v: &Value, f: ObjFile) -> R<ALoaded> {
-    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or_else(|| format!("{path}: no `{k}`: not the file of an account, a shard, a note or a statement"));
-    let obj = AObj::decode(&from_hex(text("clearing")?).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
+fn aheld(path: &str, v: &Value, f: ObjFile) -> R<PosLoaded> {
+    let text = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or_else(|| format!("{path}: no `{k}`: not the file of a position, a reserve, a note or a statement"));
+    let obj = PosObj::decode(&from_hex(text("clearing")?).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
     let lib = hex32(text("library")?).map_err(e)?;
     if pinned::kit().read(&f.redeem) != Some((lib, obj.hash())) {
         return Err(format!("{path}: the state in the file is not the one its script carries"));
@@ -113,45 +113,45 @@ fn aheld(path: &str, v: &Value, f: ObjFile) -> R<ALoaded> {
     if (f.amount as i64) < obj.least_value() {
         return Err(format!("{path}: REFUSED: the object holds {} KAS and its state says at least {}", fmt_kas(f.amount as i128), fmt_kas(obj.least_value() as i128)));
     }
-    Ok(ALoaded { f, lib, obj })
+    Ok(PosLoaded { f, lib, obj })
 }
 
-fn alive<T>(l: &ALoaded, s: T, need_daa: bool) -> R<OLive<T>> {
+fn alive<T>(l: &PosLoaded, s: T, need_daa: bool) -> R<OLive<T>> {
     let daa = if need_daa { l.f.known_daa()? } else { l.f.daa.unwrap_or(0) };
     Ok(OLive { s, value: l.f.amount, id: (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id), op: l.f.op, daa })
 }
 
-fn account_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, Account)> {
-    let l = aload(a, "account", node, net)?;
+fn position_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, Position)> {
+    let l = aload(a, "position", node, net)?;
     match l.obj.clone() {
-        AObj::Account(x) => Ok((l, x)),
-        o => Err(format!("--account is a {}, not an account", o.kind())),
+        PosObj::Position(x) => Ok((l, x)),
+        o => Err(format!("--position is a {}, not a position", o.kind())),
     }
 }
 
-fn shard_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, Shard)> {
-    let l = aload(a, "shard", node, net)?;
+fn reserve_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, Reserve)> {
+    let l = aload(a, "reserve", node, net)?;
     match l.obj {
-        AObj::Shard(s) => Ok((l, s)),
-        ref o => Err(format!("--shard is a {}, not a shard", o.kind())),
+        PosObj::Reserve(s) => Ok((l, s)),
+        ref o => Err(format!("--reserve is a {}, not a reserve", o.kind())),
     }
 }
 
-/// The statement of `--stated`: what it is on, the statement, what it states, and who disputed which point.
+/// The statement of `--statement`: what it is on, the statement, what it states, and who disputed which point.
 #[allow(clippy::type_complexity)]
-fn stated_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, Host, Stated, Vec<u8>, Option<([u8; 32], i64)>)> {
-    let l = aload(a, "stated", node, net)?;
+fn stated_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, Host, Statement, Vec<u8>, Option<([u8; 32], i64)>)> {
+    let l = aload(a, "statement", node, net)?;
     match l.obj.clone() {
-        AObj::Stated { on, st, said } => Ok((l, on, st, said, None)),
-        AObj::Pointed { on, q, said } => Ok((l, on, q.st, said, Some((q.disputer, q.point)))),
-        o => Err(format!("--stated is a {}, not a statement", o.kind())),
+        PosObj::Statement { on, st, said } => Ok((l, on, st, said, None)),
+        PosObj::Pointed { on, q, said } => Ok((l, on, q.st, said, Some((q.disputer, q.point)))),
+        o => Err(format!("--statement is a {}, not a statement", o.kind())),
     }
 }
 
-/// What a price note for the answer of a statement's prices is of (`note-write --stated`): the library, the time
-/// of the statement `--stated` on an account, and the market: of the file `--market` (asked of a covered account),
-/// or of the leg `--leg` of an account no shard covers (1 where none is said). Live run 25: the note's command took
-/// an object of the position family alone, and no price of an account's statement could be answered.
+/// What a price note for the answer of a statement's prices is of (`price write --statement`): the library, the time
+/// of the statement `--statement` on a position, and the market: of the file `--market` (asked of a reserve-backed position),
+/// or of the leg `--leg` of a position no reserve covers (1 where none is said). Live run 25: the note's command took
+/// an object of the thin position family alone, and no price of a position's statement could be answered.
 pub(crate) fn stated_leg(a: &Args, node: &mut N, net: Network) -> R<([u8; 32], XLeg, i64)> {
     let (l, on, st, _, _) = stated_of(a, node, net)?;
     if a.has("market") {
@@ -159,14 +159,14 @@ pub(crate) fn stated_leg(a: &Args, node: &mut N, net: Network) -> R<([u8; 32], X
         return Ok((l.lib, XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 }, st.t0));
     }
     let x = match on {
-        Host::Account(x) if x.shard.is_none() => x,
-        // (A leg of a covered account holds the time it entered where its committee was: 17.2. Live run 26.)
-        Host::Account(_) | Host::Marked(_) => return Err("a covered account's leg does not hold its committee: say the market with --market FILE".into()),
-        Host::Shard(_) => return Err("a statement on a shard is of its rows' markets: say which with --market FILE".into()),
+        Host::Position(x) if x.reserve.is_none() => x,
+        // (A leg of a reserve-backed position holds the time it entered where its committee was: 17.2. Live run 26.)
+        Host::Position(_) | Host::Marked(_) => return Err("a reserve-backed position's leg does not hold its committee: say the market with --market FILE".into()),
+        Host::Reserve(_) => return Err("a statement on a reserve is of its rows' markets: say which with --market FILE".into()),
     };
     let k = int_or(a, "leg", 1)?;
     let g = if k >= 1 { x.legs.get(k as usize - 1).copied() } else { None };
-    let g = g.ok_or_else(|| format!("--leg {k}: the account of the statement has {} leg(s) (or --market FILE)", x.legs.len()))?;
+    let g = g.ok_or_else(|| format!("--leg {k}: the position of the statement has {} leg(s) (or --market FILE)", x.legs.len()))?;
     // (An option leg holds its day, strike and premium where a futures leg holds its committee.)
     if g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT {
         return Err(format!("--leg {k} is no futures leg, and its committee is not in it: say the market with --market FILE"));
@@ -178,28 +178,28 @@ pub(crate) fn stated_leg(a: &Args, node: &mut N, net: Network) -> R<([u8; 32], X
 /// (under `dry-run/` unless the node accepted it): the objects among `objs` and the copies of the scripts `scripts`
 /// are found in the transaction's outputs by their scripts.
 #[allow(clippy::too_many_arguments)]
-fn adone(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str]) -> R<()> {
+fn adone(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[PosObj], scripts: &[&'static str]) -> R<()> {
     adone_with(a, title, b, keys, net, node, lib, objs, scripts, None)
 }
 
-/// The books of the file `--flag` of a shard: the leaves of its tree of dated rows (docs 17.6), which the shard's
-/// state holds the root of. Every command that writes a shard writes them into its file.
-fn books_of(a: &Args, flag: &str, shard: &Shard) -> R<Books> {
+/// The books of the file `--flag` of a reserve: the leaves of its tree of dated rows (docs 17.6), which the reserve's
+/// state holds the root of. Every command that writes a reserve writes them into its file.
+fn books_of(a: &Args, flag: &str, reserve: &Reserve) -> R<Ledger> {
     let v = read_json(a.need(flag)?)?;
     let b = match v.get("books").and_then(|x| x.as_str()) {
-        Some(h) => Books::read(&from_hex(h).map_err(e)?).ok_or("the file's `books` are not the leaves of a tree")?,
-        None => Books::opened(),
+        Some(h) => Ledger::read(&from_hex(h).map_err(e)?).ok_or("the file's `books` are not the leaves of a tree")?,
+        None => Ledger::opened(),
     };
-    if b.root() != shard.root {
-        return Err("REFUSED: the shard's file has not the leaves of its tree of dated rows (`books`): they are kept in the file each command writes of the shard".into());
+    if b.root() != reserve.root {
+        return Err("REFUSED: the reserve's file has not the leaves of its tree of dated rows (`books`): they are kept in the file each command writes of the reserve".into());
     }
     Ok(b)
 }
 
-/// As `adone`, with the books of the shard it writes (where none is given, those of the file `--shard`, if the
+/// As `adone`, with the books of the reserve it writes (where none is given, those of the file `--reserve`, if the
 /// tree is as it was).
 #[allow(clippy::too_many_arguments)]
-fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str], books: Option<&Books>) -> R<()> {
+fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[PosObj], scripts: &[&'static str], ledger: Option<&Ledger>) -> R<()> {
     if a.has("partial") {
         return Err(format!("{title} is not written partly signed: give both keys here (--key twice)"));
     }
@@ -207,7 +207,7 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     // each held to the script of its output. `--no-publish`: not said; the files of this machine are all there is.)
     let mut b = b.clone();
     if b.tx.payload.is_empty() && !objs.is_empty() && !a.has("no-publish") {
-        b.tx.payload = kpf_protocol::aobj::publish(objs);
+        b.tx.payload = kpf_protocol::posobj::publish(objs);
     }
     let sg = b.sign(keys).map_err(e)?;
     let submit = a.has("submit");
@@ -215,27 +215,27 @@ fn adone_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, no
     if a.has("no-save") {
         return r;
     }
-    asave(a, &sg.tx, !(submit && r.is_ok()), net, lib, objs, scripts, books)?;
+    asave(a, &sg.tx, !(submit && r.is_ok()), net, lib, objs, scripts, ledger)?;
     r
 }
 
-/// How many of the accounts' objects a folder holds: the files `chain_apply` and the commands wrote there, less
+/// How many of the positions' objects a folder holds: the files `chain_apply` and the commands wrote there, less
 /// those gone to `spent/`.
 pub(crate) fn chain_count(dir: &std::path::Path) -> usize {
     std::fs::read_dir(dir).map(|rd| rd.flatten().filter(|en| en.path().extension().and_then(|x| x.to_str()) == Some("json") && read_json(&en.path().display().to_string()).is_ok_and(|v| v.get("clearing").is_some())).count()).unwrap_or(0)
 }
 
-/// What a transaction of the chain makes of a folder (docs 15.16): the files of the accounts' objects it spends
+/// What a transaction of the chain makes of a folder (docs 15.16): the files of the positions' objects it spends
 /// go to `spent/`, and the file of each object it publishes is written, held to the script of an output under the
-/// registry's id `rid` (a vault under an id of its own). A shard written with its tree as it was keeps the leaves
+/// registry's id `rid` (a vault under an id of its own). A reserve written with its tree as it was keeps the leaves
 /// of the file it spends. Returns a line for each.
 pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32], net: Network, id: kaspa_consensus_core::tx::TransactionId, daa: Option<u64>, tx: &kaspa_consensus_core::tx::Transaction) -> R<Vec<String>> {
     let mut lines = vec![];
-    let mut books: Option<(Books, [u8; 32])> = None;
-    let mut gone: Vec<AObj> = vec![];
-    // (Where an offered account and its note are spent: the account's place among the inputs, and what the note
+    let mut ledger: Option<(Ledger, [u8; 32])> = None;
+    let mut gone: Vec<PosObj> = vec![];
+    // (Where an offered position and its note are spent: the position's place among the inputs, and what the note
     // held. A meeting pays the user at that place from the end, with what the note held: `KpfTMeet`.)
-    let (mut account_at, mut note_held): (Option<usize>, Option<u64>) = (None, None);
+    let (mut position_at, mut note_held): (Option<usize>, Option<u64>) = (None, None);
     if let Ok(rd) = std::fs::read_dir(dir) {
         for en in rd.flatten() {
             let path = en.path();
@@ -248,15 +248,15 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
             }
             let Ok(f) = ObjFile::from_json(&v) else { continue };
             if tx.inputs.iter().any(|i| i.previous_outpoint == f.op) {
-                let was = v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| AObj::decode(&c).ok());
+                let was = v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| PosObj::decode(&c).ok());
                 match &was {
-                    Some(AObj::Account(_)) => account_at = tx.inputs.iter().position(|i| i.previous_outpoint == f.op),
-                    Some(AObj::Offer(_)) => note_held = Some(f.amount),
+                    Some(PosObj::Position(_)) => position_at = tx.inputs.iter().position(|i| i.previous_outpoint == f.op),
+                    Some(PosObj::Offer(_)) => note_held = Some(f.amount),
                     _ => {}
                 }
                 gone.extend(was);
-                if let (Some(h), Some(AObj::Shard(s))) = (v.get("books").and_then(|x| x.as_str()), v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| AObj::decode(&c).ok())) {
-                    books = from_hex(h).ok().and_then(|x| Books::read(&x)).map(|b| (b, s.root));
+                if let (Some(h), Some(PosObj::Reserve(s))) = (v.get("books").and_then(|x| x.as_str()), v["clearing"].as_str().and_then(|c| from_hex(c).ok()).and_then(|c| PosObj::decode(&c).ok())) {
+                    ledger = from_hex(h).ok().and_then(|x| Ledger::read(&x)).map(|b| (b, s.root));
                 }
                 let spent = dir.join("spent");
                 std::fs::create_dir_all(&spent).map_err(e)?;
@@ -272,11 +272,11 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
     // (What the transaction made: each state its payload says, held to an output of it that has the state's
     // script, under the registry, with its least. A state no output has is nobody's object. Review T22, A4.)
     let mut made = vec![];
-    for obj in kpf_protocol::aobj::published(&tx.payload) {
+    for obj in kpf_protocol::posobj::published(&tx.payload) {
         let spk = tb::hash_spk(lib, &obj.hash());
         let Some(i) = (0..tx.outputs.len()).find(|i| !used.contains(i) && tx.outputs[*i].script_public_key == spk) else { continue };
         let under = tx.outputs[i].covenant.map(|c| c.covenant_id.as_bytes());
-        if under != Some(*rid) && !(matches!(obj, AObj::Vault(_)) && under.is_some()) {
+        if under != Some(*rid) && !(matches!(obj, PosObj::Vault(_)) && under.is_some()) {
             continue;
         }
         // (An output under its least is no object to go on with, and no file is written of it; it is still what
@@ -286,8 +286,8 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
         made.push((i, obj, whole));
     }
     // (A trade: an offer taken or a bid filled, said of the objects the transaction spent and of those it made.)
-    let objs: Vec<AObj> = made.iter().map(|(_, o, _)| o.clone()).collect();
-    let paid = account_at.zip(note_held).and_then(|(j, held)| {
+    let objs: Vec<PosObj> = made.iter().map(|(_, o, _)| o.clone()).collect();
+    let paid = position_at.zip(note_held).and_then(|(j, held)| {
         let m = tx.outputs.len().checked_sub(1 + 4 * j)?;
         Some(tx.outputs.get(m)?.value as i128 - held as i128)
     });
@@ -307,7 +307,7 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
         v["clearing"] = Value::from(to_hex(&obj.encode()));
         v["library"] = Value::from(to_hex(lib));
         v["state"] = Value::from(format!("{obj:?}"));
-        if let (AObj::Shard(sh), Some((bk, root))) = (&obj, &books) {
+        if let (PosObj::Reserve(sh), Some((bk, root))) = (&obj, &ledger) {
             if sh.root == *root {
                 v["books"] = Value::from(to_hex(&bk.bytes()));
             }
@@ -320,35 +320,35 @@ pub(crate) fn chain_apply(dir: &std::path::Path, lib: &[u8; 32], rid: &[u8; 32],
 }
 
 /// The trade a transaction is, of the objects it spent (`gone`) and those it made (`made`: the states of its
-/// payload that its outputs have, and no other: review T22, A4): an offered account
-/// of one futures leg taken, whole or a part (at the offer's price a unit: docs 15.14), or such an account handed
+/// payload that its outputs have, and no other: review T22, A4): an offered position
+/// of one futures leg taken, whole or a part (at the offer's price a unit: docs 15.14), or such a position handed
 /// to a bid, whole or a part (at the bid's price). The market, the price a unit in sompi, the units (of the leg's
 /// scale), the scale, which way whoever acted went (an offered long taken is a purchase; a long handed to a bid a
 /// sale), and what it was. `None`: no trade (an offer or a bid spent by its key, or anything else).
-fn trade_of(gone: &[AObj], made: &[AObj], paid: Option<i128>) -> Option<(String, i128, i64, i64, &'static str, &'static str)> {
+fn trade_of(gone: &[PosObj], made: &[PosObj], paid: Option<i128>) -> Option<(String, i128, i64, i64, &'static str, &'static str)> {
     let (long, short) = (kpf_protocol::state::LONG, kpf_protocol::state::SHORT);
     // (A bid filled: of the bid spent and of what the transaction publishes alone: the bid again, with the units
-    // less, and the account in the bidder's hands, whose leg says the market and the way.)
-    if let Some(b) = gone.iter().find_map(|o| if let AObj::Bid(b) = o { Some(b) } else { None }) {
-        let left = made.iter().find_map(|m| if let AObj::Bid(n) = m { Some(n.left) } else { None })?;
+    // less, and the position in the bidder's hands, whose leg says the market and the way.)
+    if let Some(b) = gone.iter().find_map(|o| if let PosObj::Bid(b) = o { Some(b) } else { None }) {
+        let left = made.iter().find_map(|m| if let PosObj::Bid(n) = m { Some(n.left) } else { None })?;
         let g = made.iter().find_map(|m| match m {
-            AObj::Account(y) if y.a_key == b.key && y.legs.len() == 1 && y.legs[0].dir == b.way => Some(y.legs[0]),
+            PosObj::Position(y) if y.a_key == b.key && y.legs.len() == 1 && y.legs[0].dir == b.way => Some(y.legs[0]),
             _ => None,
         })?;
         let units = b.left - left;
         if units <= 0 || units != g.size || g.scale <= 0 || (g.dir != long && g.dir != short) {
             return None;
         }
-        let whole = !made.iter().any(|m| matches!(m, AObj::Account(y) if y.a_key != b.key && y.legs.len() == 1 && y.legs[0].market == g.market));
-        // (A meeting, docs 15.24: the bid met an offered account, whose user was paid what it asked: the trade is
+        let whole = !made.iter().any(|m| matches!(m, PosObj::Position(y) if y.a_key != b.key && y.legs.len() == 1 && y.legs[0].market == g.market));
+        // (A meeting, docs 15.24: the bid met an offered position, whose user was paid what it asked: the trade is
         // at the offer's price a unit, and what the bid's price is above it stays in the bid. Review T25, P5. A
-        // whole account: at what the transaction paid its user (`paid`: its payment less what the note held),
-        // which is what it asked where anyone sent the meeting and what the bid pays where the user did (`hit`).
+        // whole position: at what the transaction paid its user (`paid`: its payment less what the note held),
+        // which is what it asked where anyone sent the meeting and what the bid pays where the user did (`bid hit`).
         // Review T26, E.)
-        let offered = gone.iter().find_map(|o| if let AObj::Offer(o) = o { Some(o) } else { None });
-        let account = gone.iter().find_map(|o| if let AObj::Account(x) = o { Some(x) } else { None });
-        let price = match (offered, account) {
-            (Some(o), Some(x)) if o.account == x.hash() && x.legs.len() == 1 && x.legs[0].size > 0 => {
+        let offered = gone.iter().find_map(|o| if let PosObj::Offer(o) = o { Some(o) } else { None });
+        let position = gone.iter().find_map(|o| if let PosObj::Position(x) = o { Some(x) } else { None });
+        let price = match (offered, position) {
+            (Some(o), Some(x)) if o.position == x.hash() && x.legs.len() == 1 && x.legs[0].size > 0 => {
                 let l = x.legs[0];
                 let got = paid.filter(|p| whole && *p >= o.price as i128).unwrap_or(o.price as i128);
                 let over = (got - x.a_margin as i128) * l.scale as i128 / l.size as i128;
@@ -358,24 +358,24 @@ fn trade_of(gone: &[AObj], made: &[AObj], paid: Option<i128>) -> Option<(String,
         };
         return Some((to_hex(&g.market), price, units, g.scale, if g.dir == long { "sell" } else { "buy" }, if whole { "fill" } else { "part" }));
     }
-    let x = gone.iter().find_map(|o| if let AObj::Account(x) = o { Some(x) } else { None })?;
+    let x = gone.iter().find_map(|o| if let PosObj::Position(x) = o { Some(x) } else { None })?;
     let [g] = x.legs.as_slice() else { return None };
     if (g.dir != long && g.dir != short) || g.size <= 0 || g.scale <= 0 {
         return None;
     }
     let market = to_hex(&g.market);
-    if let Some(o) = gone.iter().find_map(|o| if let AObj::Offer(o) = o { Some(o) } else { None }) {
-        if o.account != x.hash() {
+    if let Some(o) = gone.iter().find_map(|o| if let PosObj::Offer(o) = o { Some(o) } else { None }) {
+        if o.position != x.hash() {
             return None;
         }
         let over = (o.price as i128 - x.a_margin as i128) * g.scale as i128 / g.size as i128;
         let unit = if g.dir == long { g.entry as i128 + over } else { g.entry as i128 - over };
-        // (A part: the rest is the account the offer written again is of.)
-        let rest = made.iter().find_map(|m| if let AObj::Offer(n) = m { made.iter().find_map(|y| match y { AObj::Account(r) if r.hash() == n.account => r.legs.first().map(|l| l.size), _ => None }) } else { None }).unwrap_or(0);
-        // (The leg in other hands: a take hands it over. An offer and its account spent with no such account
+        // (A part: the rest is the position the offer written again is of.)
+        let rest = made.iter().find_map(|m| if let PosObj::Offer(n) = m { made.iter().find_map(|y| match y { PosObj::Position(r) if r.hash() == n.position => r.legs.first().map(|l| l.size), _ => None }) } else { None }).unwrap_or(0);
+        // (The leg in other hands: a withdrawal hands it over. An offer and its position spent with no such position
         // made, by their user's own key, are no trade.)
         let sold = g.size - rest;
-        if sold <= 0 || !made.iter().any(|m| matches!(m, AObj::Account(y) if y.a_key != x.a_key && y.legs.len() == 1 && y.legs[0].market == g.market && y.legs[0].size == sold)) {
+        if sold <= 0 || !made.iter().any(|m| matches!(m, PosObj::Position(y) if y.a_key != x.a_key && y.legs.len() == 1 && y.legs[0].market == g.market && y.legs[0].size == sold)) {
             return None;
         }
         return Some((market, unit, sold, g.scale, if g.dir == long { "buy" } else { "sell" }, if rest > 0 { "part" } else { "take" }));
@@ -384,12 +384,12 @@ fn trade_of(gone: &[AObj], made: &[AObj], paid: Option<i128>) -> Option<(String,
     None
 }
 
-/// `candles`: the trades of the folder `--dir` (`trades.jsonl`, which `registry-sync` and `acct-read` write) of
+/// `market candles`: the trades of the folder `--dir` (`trades.jsonl`, which `registry sync` and `registry read` write) of
 /// the market `--market`, folded into candles of 1 minute, 5 minutes, 1 hour and 1 day, written as
 /// `candles-1m.json` and the others in `--out` (default: the folder), with `trades.json`, the newest two hundred:
-/// what `web/chart/index.html` draws. A candle: `t` (its beginning, unix milliseconds), `o`, `h`, `l`, `c` (KAS a
+/// what `web/chart/index.html` withdraws. A candle: `t` (its beginning, unix milliseconds), `o`, `h`, `l`, `c` (KAS a
 /// unit), `volume` (units), `quote_volume` (KAS), `trades`. A trade's time is counted back from the present by
-/// its DAA score, ten a second: `--now-daa N` (the chain's score now: `kpf daa`), `--now-ms` (default: the clock).
+/// its DAA score, ten a second: `--now-daa N` (the chain's score now: `kpf node daa`), `--now-ms` (default: the clock).
 pub fn candles_cmd(a: &Args) -> R<()> {
     a.only(&["dir", "market", "now-daa", "now-ms", "out", "network"])?;
     let dir = std::path::PathBuf::from(a.need("dir")?);
@@ -443,10 +443,10 @@ pub fn candles_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `acct-read`: the folder `--dir` after the transaction of the file `--tx` (as a command writes one: `…-tx.json`),
-/// read as `registry-sync` reads a transaction of the chain: the files of what it spends go to `spent/`, and the
+/// `registry read`: the folder `--dir` after the transaction of the file `--tx` (as a command writes one: `…-tx.json`),
+/// read as `registry sync` reads a transaction of the chain: the files of what it spends go to `spent/`, and the
 /// file of each object it publishes, under the registry `--registry`, is written. `--daa N`: where it landed.
-pub fn read_cmd(a: &Args) -> R<()> {
+pub fn registry_read_cmd(a: &Args) -> R<()> {
     a.only(&["tx", "dir", "lib", "lib-unchecked", "registry", "daa", "network"])?;
     let net = network(a)?;
     let lib = lib_of(a)?;
@@ -461,12 +461,12 @@ pub fn read_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// The file in the folder `dir` of the shard the file `given` is of (the same id), where the folder has one; else
+/// The file in the folder `dir` of the reserve the file `given` is of (the same id), where the folder has one; else
 /// the file given.
-fn shard_as_in(dir: &str, given: &str, known: Option<[u8; 32]>) -> String {
-    let Some(want) = known.or_else(|| shard_sid(given)) else { return given.to_string() };
+fn reserve_as_in(dir: &str, given: &str, known: Option<[u8; 32]>) -> String {
+    let Some(want) = known.or_else(|| reserve_sid(given)) else { return given.to_string() };
     let Ok(rd) = std::fs::read_dir(dir) else { return given.to_string() };
-    rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| shard_sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
+    rd.flatten().map(|en| en.path().display().to_string()).filter(|p| p.ends_with(".json")).find(|p| reserve_sid(p) == Some(want)).unwrap_or_else(|| given.to_string())
 }
 
 /// The feed's log `f` (`--price-log`: lines of `{"t": milliseconds, "p": KAS}`, as `tools/feed` writes
@@ -525,16 +525,16 @@ fn price_file(f: &str, age: i64) -> R<String> {
     Ok(s)
 }
 
-/// The id of the shard whose file `p` is, if it is a shard's.
-fn shard_sid(p: &str) -> Option<[u8; 32]> {
-    read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| AObj::decode(&c).ok()).and_then(|o| if let AObj::Shard(s) = o { Some(s.sid) } else { None })
+/// The id of the reserve whose file `p` is, if it is a reserve's.
+fn reserve_sid(p: &str) -> Option<[u8; 32]> {
+    read_json(p).ok().and_then(|v| v["clearing"].as_str().and_then(|c| from_hex(c).ok())).and_then(|c| PosObj::decode(&c).ok()).and_then(|o| if let PosObj::Reserve(s) = o { Some(s.sid) } else { None })
 }
 
-/// The account a watched statement is on: a covered account, or one an entry marked, whose legs are futures legs of
+/// The position a watched statement is on: a reserve-backed position, or one an entry marked, whose legs are futures legs of
 /// the market `m`, every one. Each row of such a statement says the price of a leg, held to the committee's.
-fn watched<'a>(on: &'a Host, m: &[u8; 32]) -> Option<&'a Account> {
+fn watched<'a>(on: &'a Host, m: &[u8; 32]) -> Option<&'a Position> {
     let x = match on {
-        Host::Account(x) if x.shard.is_some() => x,
+        Host::Position(x) if x.reserve.is_some() => x,
         Host::Marked(k) => &k.0,
         _ => return None,
     };
@@ -544,12 +544,12 @@ fn watched<'a>(on: &'a Host, m: &[u8; 32]) -> Option<&'a Account> {
 /// The point to dispute of a watched statement (`watched`), for whoever knows the committee's price to be within
 /// `w_bps` of `p` (the round's): the price of the first row that is outside the tolerance of every price in that
 /// reach. `None`: no row is, or the statement is not a watched one. Live run 25: the loop applied a leaving stated
-/// 5 % from its own price, and its shard paid for it.
+/// 5 % from its own price, and its reserve paid for it.
 fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option<i64> {
     let x = watched(on, m)?;
     let rows = match on {
-        Host::Marked(_) => kpf_protocol::covered::CEnterSaid::read(said)?.rows,
-        _ => kpf_protocol::covered::CSaid::read(said)?.rows,
+        Host::Marked(_) => kpf_protocol::backed::CEnterSaid::read(said)?.rows,
+        _ => kpf_protocol::backed::CSaid::read(said)?.rows,
     };
     let (lo, hi) = (p - p / 10_000 * w_bps, p + p / 10_000 * w_bps);
     x.legs.iter().enumerate().find_map(|(i, l)| {
@@ -558,39 +558,43 @@ fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option
     })
 }
 
-/// What a round of `exec-accounts` does, by `--do` (docs 15.17).
-const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "answer", "lapse", "dismiss", "notes", "days", "liq", "meet"];
+/// What a round of `executor run` does, by `--do` (docs 15.17).
+const KEEP_DO: &[&str] = &["take", "void", "apply", "dispute", "answer", "lapse", "dismiss", "notes", "expire", "liquidate", "match"];
+/// The jobs by kind: a keeper's (applies, voids, lapses and dismisses statements, applies ledger notes, expires
+/// options) and a watcher's (disputes wrong statements and answers disputes).
+const KEEPER_JOBS: &[&str] = &["apply", "void", "lapse", "dismiss", "notes", "expire"];
+const WATCHER_JOBS: &[&str] = &["dispute", "answer"];
 
-/// Whether the point `point` of a statement on `on` is one the tool computes (an end or a row; on a shard the end or
+/// Whether the point `point` of a statement on `on` is one the tool computes (an end or a row; on a reserve the end or
 /// one of its four rows): such a point is answered without a citation, and is wrong or right whatever the committee's
 /// prices are. A point beyond a trace is a row's (it is answered right, as of nothing).
 fn computed_point(on: &Host, said: &[u8], point: i64) -> bool {
     match on {
-        Host::Shard(_) => (0..=SHARD_ROWS as i64).contains(&point),
-        Host::Account(x) if x.shard.is_some() => point == 0 || point % 2 == 1 || kpf_protocol::covered::CSaid::read(said).is_some_and(|s| (point as usize + 1) / 2 > s.rows.len()),
-        Host::Marked(_) => point == 0 || point % 2 == 1 || kpf_protocol::covered::CEnterSaid::read(said).is_some_and(|s| (point as usize + 1) / 2 > s.rows.len()),
-        Host::Account(_) => point == 0 || point % 2 == 1 || ATake::read(said).is_some_and(|t| (point as usize + 1) / 2 > t.rows.len()),
+        Host::Reserve(_) => (0..=RESERVE_ROWS as i64).contains(&point),
+        Host::Position(x) if x.reserve.is_some() => point == 0 || point % 2 == 1 || kpf_protocol::backed::CSaid::read(said).is_some_and(|s| (point as usize + 1) / 2 > s.rows.len()),
+        Host::Marked(_) => point == 0 || point % 2 == 1 || kpf_protocol::backed::CEnterSaid::read(said).is_some_and(|s| (point as usize + 1) / 2 > s.rows.len()),
+        Host::Position(_) => point == 0 || point % 2 == 1 || PosWithdraw::read(said).is_some_and(|t| (point as usize + 1) / 2 > t.rows.len()),
     }
 }
 
-/// The script that answers the computed point `point` of a statement of `kind` on `on` (as `stated-answer` picks it).
+/// The script that answers the computed point `point` of a statement of `kind` on `on` (as `statement answer` picks it).
 fn answer_script(on: &Host, kind: i64, point: i64) -> &'static str {
     match on {
-        Host::Shard(_) if point == 0 && kind == kpf_protocol::reserve::KIND_CALL => "KpfTCallEnd",
-        Host::Shard(_) if point == 0 => "KpfTShardEnd",
-        Host::Shard(_) => "KpfTShardRow",
-        Host::Account(x) if x.shard.is_some() && point == 0 => match kind {
-            kpf_protocol::covered::KIND_C_SPLIT => "KpfTCSplit",
-            kpf_protocol::covered::KIND_C_MARK => "KpfTCMark",
-            kpf_protocol::covered::KIND_C_TOK_OUT | kpf_protocol::covered::KIND_C_TOK_SOLD => "KpfTCTok",
+        Host::Reserve(_) if point == 0 && kind == kpf_protocol::reserve::KIND_CALL => "KpfTCallEnd",
+        Host::Reserve(_) if point == 0 => "KpfTShardEnd",
+        Host::Reserve(_) => "KpfTShardRow",
+        Host::Position(x) if x.reserve.is_some() && point == 0 => match kind {
+            kpf_protocol::backed::KIND_C_SPLIT => "KpfTCSplit",
+            kpf_protocol::backed::KIND_C_MARK => "KpfTCMark",
+            kpf_protocol::backed::KIND_C_TOK_OUT | kpf_protocol::backed::KIND_C_TOK_SOLD => "KpfTCTok",
             _ => "KpfTCEnd",
         },
         Host::Marked(_) if point == 0 => "KpfTCEnter",
-        Host::Account(x) if x.shard.is_some() => "KpfTCRow",
+        Host::Position(x) if x.reserve.is_some() => "KpfTCRow",
         Host::Marked(_) => "KpfTCRow",
-        Host::Account(_) if point == 0 && kind == KIND_ACCOUNT_TAKE => "KpfTStepEnd",
-        Host::Account(_) if point == 0 => "KpfTStepLiq",
-        Host::Account(_) => "KpfTStepRow",
+        Host::Position(_) if point == 0 && kind == KIND_POSITION_WITHDRAW => "KpfTStepEnd",
+        Host::Position(_) if point == 0 => "KpfTStepLiq",
+        Host::Position(_) => "KpfTStepRow",
     }
 }
 
@@ -598,26 +602,26 @@ fn answer_script(on: &Host, kind: i64, point: i64) -> &'static str {
 /// the prices it states itself, so that no price point is the one found (step 1: what a watch of the whole registry
 /// disputes of any statement, docs/DESIGN-WHOLE.md Part 5). `None`: none is; or its rows are not one a leg and its
 /// end is not found wrong (the tool rebuilds no more of it, and a trace that would panic the model is not read).
-fn rebuilt_wrong(on: &Host, st: &Stated, said: &[u8]) -> Option<i64> {
+fn rebuilt_wrong(on: &Host, st: &Statement, said: &[u8]) -> Option<i64> {
     let run = || -> Option<i64> {
         let c: Vec<i64> = match on {
-            Host::Shard(_) => Draw::read(said)?.prices.iter().copied().collect(),
-            Host::Account(x) if x.shard.is_some() => {
-                let s = kpf_protocol::covered::CSaid::read(said)?;
+            Host::Reserve(_) => Draw::read(said)?.prices.iter().copied().collect(),
+            Host::Position(x) if x.reserve.is_some() => {
+                let s = kpf_protocol::backed::CSaid::read(said)?;
                 if s.rows.len() != x.legs.len() {
-                    return (x.c_end_judged(st.kind, &s, &st.claimer, &st.outs, st.held, st.t0) == Some(false)).then_some(0);
+                    return (x.c_end_judged(st.kind, &s, &st.stater_key, &st.outs, st.held, st.t0) == Some(false)).then_some(0);
                 }
                 s.rows.iter().map(|r| r.a).collect()
             }
             Host::Marked(m) => {
-                let s = kpf_protocol::covered::CEnterSaid::read(said)?;
+                let s = kpf_protocol::backed::CEnterSaid::read(said)?;
                 if s.rows.len() != m.0.legs.len() {
                     return None;
                 }
                 s.rows.iter().map(|r| r.a).collect()
             }
-            Host::Account(x) => {
-                let tk = ATake::read(said)?;
+            Host::Position(x) => {
+                let tk = PosWithdraw::read(said)?;
                 if tk.rows.len() != x.legs.len() {
                     return None;
                 }
@@ -630,30 +634,30 @@ fn rebuilt_wrong(on: &Host, st: &Stated, said: &[u8]) -> Option<i64> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).ok().flatten()
 }
 
-/// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
-/// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
-/// that landed late is ended (`stated-late`), one that stood its dispute period is applied (`stated-settle`), a
-/// disputed point nobody answered lapses (`stated-lapse`), and a dispute that landed after the last time to
-/// dispute is dismissed (`stated-dismiss`); a note the registry holds is applied to the shard
-/// (`shard-note`: one a round, each spends the shard); with a price, a step is stated on an account of the shard that
-/// is below its maintenance at it (`acct-liq`, of futures legs of the round's market: the fee of a step is the
-/// stepper's; its bond is no more than `--bond-max`, and its time is the chain's as that step is built). At most
-/// `--acts` transactions a round (4). A statement on the shard itself is its owner's to apply. The shard is known
-/// by `ident`, a file of it read once, and `sid`: its file as it stands (`shard_file`) is asked for by a note alone, so
-/// that a shard under a statement stops nothing else (review T22, A5). A statement on an account of futures legs of
+/// A round of an Executor's housekeeping over its folder `dir`, under the reserve of the file `reserve_file` (docs
+/// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on a position of the reserve
+/// that landed late is ended (`statement void`), one that stood its dispute period is applied (`statement apply`), a
+/// disputed point nobody answered lapses (`statement lapse`), and a dispute that landed after the last time to
+/// dispute is dismissed (`statement dismiss`); a note the registry holds is applied to the reserve
+/// (`reserve apply-note`: one a round, each spends the reserve); with a price, a step is stated on a position of the reserve that
+/// is below its maintenance at it (`position liquidate`, of futures legs of the round's market: the fee of a step is the
+/// liquidator's; its bond is no more than `--bond-max`, and its time is the chain's as that step is built). At most
+/// `--acts` transactions a round (4). A statement on the reserve itself is its owner's to apply. The reserve is known
+/// by `ident`, a file of it read once, and `sid`: its file as it stands (`reserve_file`) is asked for by a note alone, so
+/// that a reserve under a statement stops nothing else (review T22, A5). A statement on a position of futures legs of
 /// the round's market whose price is more than `--watch-bps` (200) from the round's is not applied by this loop,
-/// and with `dispute` its price is disputed (a bond of no more than `--bond-max`): the shard pays what a wrong
+/// and with `dispute` its price is disputed (a bond of no more than `--bond-max`): the reserve pays what a wrong
 /// leaving takes.
 /// Step 1 (docs/DESIGN-STEP1-HARDENING.md): with `dispute` it watches every statement of the registry in the folder,
-/// on any account and any shard, not only its own shard's: one whose end or a row is wrong whatever the committee's
+/// on any position and any reserve, not only its own reserve's: one whose end or a row is wrong whatever the committee's
 /// prices are (rebuilt with its own prices; also one that stands again, which a shield answered right) is disputed
-/// at that point, as one whose price is beyond `--watch-bps` is on accounts of the round's market. With `answer` a
+/// at that point, as one whose price is beyond `--watch-bps` is on positions of the round's market. With `answer` a
 /// disputed end or row of any statement of the registry is answered at once, the funder's own or another's (K1; a
 /// shield of a right point is undone while its statement can still be disputed: Z7). A step is stated only on an
-/// account whose user or shard's owner the funder is, and of a time of the members' grid.
-/// What it does not do: answer a disputed PRICE (it asks a citation of the statement's time: by hand, `note-write`
-/// and `stated-answer --note`), or apply a statement of another shard.
-fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
+/// position whose user or reserve's holder the funder is, and of a time of the members' grid.
+/// What it does not do: answer a disputed PRICE (it asks a citation of the statement's time: by hand, `price write`
+/// and `statement answer --price-note`), or apply a statement of another reserve.
+fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let now = if a.has("now") { int_or(a, "now", 0)? } else { daa_now(&mut node).map_err(|_| "the chain's time: --node URL (or --now DAA)".to_string())? };
@@ -662,7 +666,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     let log = a.get("price-log").map(price_log).unwrap_or_default();
     let ticks = a.get("price-log").map(price_ticks).unwrap_or_default();
     let log_gap = int_or(a, "price-log-gap", 20)?;
-    let mut files: Vec<(String, ALoaded)> = aload_dir(dir, &mut node, net)?.into_iter().filter(|(_, l)| under(ident, l)).collect();
+    let mut files: Vec<(String, PosLoaded)> = aload_dir(dir, &mut node, net)?.into_iter().filter(|(_, l)| under(ident, l)).collect();
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"]);
     // (With no node the copies of the scripts are files: `--scripts DIR`, a folder of them as a genesis writes them.)
     let copy = |b: &mut Args, name: &str| {
@@ -675,24 +679,24 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     };
     let acts = int_or(a, "acts", 4)?.max(1);
     let (mut done, mut noted) = (0, false);
-    // (`days`, docs 17.8j, X4: an option leg whose day's leaf is written in the shard's books leaves at its day's
-    // price (`acct-day-end`, anyone's). Until it does its account states nothing and nothing steps it: the loop
-    // ends it the round it can be. The shard and its books as they stand, read once; the rule says which leg.)
-    let dated = if wanted.contains(&"days") {
+    // (`expire`, docs 17.8j, X4: an option leg whose day's leaf is written in the reserve's books leaves at its day's
+    // price (`leg expire`, anyone's). Until it does its position states nothing and nothing steps it: the loop
+    // ends it the round it can be. The reserve and its books as they stand, read once; the rule says which leg.)
+    let dated = if wanted.contains(&"expire") {
         let mut bb = base.clone();
-        bb.set("shard", shard_file);
-        shard_of(&bb, &mut node, net).and_then(|(_, s)| books_of(&bb, "shard", &s).map(|bk| (s, bk))).ok()
+        bb.set("reserve", reserve_file);
+        reserve_of(&bb, &mut node, net).and_then(|(_, s)| books_of(&bb, "reserve", &s).map(|bk| (s, bk))).ok()
     } else {
         None
     };
-    let ended = |x: &Account, value: i64, landed: i64| {
+    let ended = |x: &Position, value: i64, landed: i64| {
         let (s, bk) = dated.as_ref()?;
         (0..x.legs.len()).find(|k| kpf_protocol::thin::option_of(&x.legs[*k]).is_some() && s.day_end(bk, x, *k, value, landed).is_ok())
     };
-    let of_shard = |on: &Host| match on {
-        Host::Account(x) => x.shard == Some(sid),
-        Host::Marked(m) => m.0.shard == Some(sid),
-        Host::Shard(_) => false,
+    let of_reserve = |on: &Host| match on {
+        Host::Position(x) => x.reserve == Some(sid),
+        Host::Marked(m) => m.0.reserve == Some(sid),
+        Host::Reserve(_) => false,
     };
     let m = match a.get("market") {
         Some(f) => Some(cmarket_from(f)?.0),
@@ -704,7 +708,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         pa.set("price", ps);
         price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (ps, p))
     });
-    if wanted.contains(&"liq") && m.is_some() && p_now.is_none() {
+    if wanted.contains(&"liquidate") && m.is_some() && p_now.is_none() {
         println!("keep: no price this round (a number of KAS above zero): no step is stated");
     }
     let bond_max = if a.has("bond-max") { price(a, "bond-max")? } else { i64::MAX };
@@ -713,7 +717,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     let me = funding(a, net, &mut node).ok().map(|f| f.0);
     let priced = a.has("price") || a.has("price-file");
     // (The statements first: a dispute has its time, and the acts before it take theirs.)
-    files.sort_by_key(|(_, l)| !matches!(l.obj, AObj::Stated { .. }));
+    files.sort_by_key(|(_, l)| !matches!(l.obj, PosObj::Statement { .. }));
     for (path, l) in &files {
         if done >= acts {
             println!("keep: --acts {acts} transactions this round; the rest next round");
@@ -722,15 +726,15 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         let landed = l.f.daa.unwrap_or(0) as i64;
         let mut b = base.clone();
         let (title, r): (&str, R<()>) = match &l.obj {
-            AObj::Stated { on, st, said } if landed > 0 && (of_shard(on) || wanted.contains(&"dispute")) => {
-                let mine = of_shard(on);
-                b.set("stated", path);
+            PosObj::Statement { on, st, said } if landed > 0 && (of_reserve(on) || wanted.contains(&"dispute")) => {
+                let mine = of_reserve(on);
+                b.set("statement", path);
                 // (A statement whose price is beyond `--watch-bps` of the round's, whatever the committee's is
                 // within that reach: this loop does not apply it, and with `dispute` disputes its price while a
                 // dispute still lands in time. Live run 25.)
                 // (Not watched: the funder's own statement, and one that stands again, which was answered right or
                 // whose dispute came late: to dispute it once more is to lose a bond a round. Review T22, B1.)
-                let watch = watch_bps > 0 && me != Some(st.claimer) && st.late < kpf_protocol::thin::LATE_AGAIN;
+                let watch = watch_bps > 0 && me != Some(st.stater_key) && st.late < kpf_protocol::thin::LATE_AGAIN;
                 // (Held to the feed's reading of the statement's own time, where the log has one within
                 // `--price-log-gap` seconds of it; to the round's price where it has none.)
                 let at_ms = wall - (now - st.t0) * 100;
@@ -743,15 +747,15 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     _ => None,
                 };
                 // (Step 1: wrong at its end or a row whatever the committee's prices are, rebuilt with its own: on
-                // any account or shard of the registry, standing again or not, and not the funder's own.)
-                let rebuilt = if wanted.contains(&"dispute") && me != Some(st.claimer) { rebuilt_wrong(on, st, said) } else { None };
+                // any position or reserve of the registry, standing again or not, and not the funder's own.)
+                let rebuilt = if wanted.contains(&"dispute") && me != Some(st.stater_key) { rebuilt_wrong(on, st, said) } else { None };
                 // (A round that was to have a price and has none applies no watched statement: B3.)
                 let blind = watch && priced && p_now.is_none() && m.as_ref().is_some_and(|m| watched(on, &m.id()).is_some());
                 let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
                 if !st.in_time(landed as u64) {
-                    if !mine || !wanted.contains(&"late") { continue }
+                    if !mine || !wanted.contains(&"void") { continue }
                     copy(&mut b, "KpfTChangeLate");
-                    ("stated-late", late_cmd(&b))
+                    ("statement void", void_cmd(&b))
                 } else if blind && rebuilt.is_none() {
                     if mine {
                         println!("keep: {name} is not applied by this loop: the round has no price to hold it to");
@@ -766,72 +770,72 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                         // their note holds for its user: docs 15.21.)
                         let why = if wanted.contains(&"dispute") && st.bond > bond_max { format!(": its bond of {} KAS is over --bond-max", fmt_kas(st.bond as i128)) } else { String::new() };
                         let what = if rebuilt.is_some() { format!("is wrong at its point {point} whatever the committee's prices are (its end or a row, rebuilt)") } else { format!("states a price more than {watch_bps} basis points from {whose}") };
-                        println!("keep: {name} {what}: this loop does not apply it{why} (`stated-dispute --point {point}` while it can be disputed)");
+                        println!("keep: {name} {what}: this loop does not apply it{why} (`statement dispute --point {point}` while it can be disputed)");
                         continue;
                     }
                     b.set("point", &point.to_string());
                     copy(&mut b, "KpfTPoint");
-                    ("stated-dispute", dispute_cmd(&b))
+                    ("statement dispute", dispute_cmd(&b))
                 } else {
                     let age = if landed < st.last_dispute() { st.window } else { 0 };
-                    if !mine || !wanted.contains(&"settle") || now < landed + age + 2 { continue }
+                    if !mine || !wanted.contains(&"apply") || now < landed + age + 2 { continue }
                     copy(&mut b, "KpfTChangeSettle");
-                    ("stated-settle", settle_cmd(&b))
+                    ("statement apply", apply_cmd(&b))
                 }
             }
-            AObj::Pointed { on, q, said } if landed > 0 && (of_shard(on) || wanted.contains(&"answer")) => {
-                let mine = of_shard(on);
-                b.set("stated", path);
+            PosObj::Pointed { on, q, said } if landed > 0 && (of_reserve(on) || wanted.contains(&"answer")) => {
+                let mine = of_reserve(on);
+                b.set("statement", path);
                 let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
                 if landed > q.st.last_dispute() {
                     // (A dispute that landed after the last time to dispute neither lapses nor is answered: it is
                     // dismissed, at once. Review T22, A2.)
                     if !mine || !wanted.contains(&"dismiss") { continue }
                     copy(&mut b, "KpfTPoint");
-                    ("stated-dismiss", dismiss_cmd(&b))
+                    ("statement dismiss", dismiss_cmd(&b))
                 } else if wanted.contains(&"answer") && computed_point(on, said, q.point) {
                     // (Step 1: a disputed end or row, of any statement of the registry, answered at once by the
                     // tool's own computation. Right, the statement stands again, while it can still be disputed (a
-                    // shield of a right point undone: Z7); wrong, the object again, half the claimer's bond to the
+                    // shield of a right point undone: Z7); wrong, the object again, half the stater's bond to the
                     // funder. The funder's own statement is so answered (K1).)
                     copy(&mut b, answer_script(on, q.st.kind, q.point));
-                    ("stated-answer", answer_cmd(&b))
+                    ("statement answer", answer_cmd(&b))
                 } else {
-                    if wanted.contains(&"answer") && me == Some(q.st.claimer) && now < landed + q.st.window {
-                        println!("keep: {name}, a statement of the funder's, is disputed at its price point {}: this loop answers no price (it asks a citation of DAA {}): by hand, `kpf note-write --stated {path}` with the members' signed prices of that time, then `kpf stated-answer --stated {path} --note NOTE --seed SEED --node URL`, before DAA {}, or it lapses and the bond is lost", q.point, q.st.t0, landed + q.st.window);
+                    if wanted.contains(&"answer") && me == Some(q.st.stater_key) && now < landed + q.st.window {
+                        println!("keep: {name}, a statement of the funder's, is disputed at its price point {}: this loop answers no price (it asks a citation of DAA {}): by hand, `kpf price write --statement {path}` with the members' signed prices of that time, then `kpf statement answer --statement {path} --price-note NOTE --seed SEED --node URL`, before DAA {}, or it lapses and the bond is lost", q.point, q.st.t0, landed + q.st.window);
                     }
                     if !mine || !wanted.contains(&"lapse") || now < landed + q.st.window + 2 { continue }
                     copy(&mut b, "KpfTPoint");
-                    ("stated-lapse", lapse_cmd(&b))
+                    ("statement lapse", lapse_cmd(&b))
                 }
             }
-            AObj::Left(_) | AObj::Stepped { .. } | AObj::Rest(_) | AObj::Claim(_) | AObj::Mark(_) | AObj::Owed(_) | AObj::Unentered(_) if wanted.contains(&"notes") && !noted => {
-                b.set("shard", shard_file);
-                b.set("note", path);
+            PosObj::Left(_) | PosObj::Liquidated { .. } | PosObj::Rest(_) | PosObj::Claim(_) | PosObj::Mark(_) | PosObj::Owed(_) | PosObj::Unentered(_) if wanted.contains(&"notes") && !noted => {
+                b.set("reserve", reserve_file);
+                b.set("ledger-note", path);
                 // (The note's script is one of several: the command finds it in the folder itself. T27, 1.)
                 if let Some(dir) = a.get("scripts") {
                     b.set("scripts", dir);
                 }
-                let r = shard_note_cmd(&b);
+                let r = reserve_apply_note_cmd(&b);
                 noted = r.is_ok();
-                ("shard-note", r)
+                ("reserve apply-note", r)
             }
-            AObj::Account(x) if !noted && x.shard == Some(sid) && ended(x, l.f.amount as i64, landed).is_some() => {
+            PosObj::Position(x) if !noted && x.reserve == Some(sid) && ended(x, l.f.amount as i64, landed).is_some() => {
                 let k = ended(x, l.f.amount as i64, landed).unwrap_or(0);
-                b.set("account", path);
-                b.set("shard", shard_file);
+                b.set("position", path);
+                b.set("reserve", reserve_file);
                 b.set("leg", &(k + 1).to_string());
                 copy(&mut b, "KpfTDayLeg");
-                let r = day_end_cmd(&b);
-                // (It spends the shard: one a round, as a note.)
+                let r = leg_expire_cmd(&b);
+                // (It spends the reserve: one a round, as a note.)
                 noted = r.is_ok();
-                ("acct-day-end", r)
+                ("leg expire", r)
             }
-            AObj::Account(x) if wanted.contains(&"liq") && x.shard == Some(sid) && !x.legs.is_empty() => {
+            PosObj::Position(x) if wanted.contains(&"liquidate") && x.reserve == Some(sid) && !x.legs.is_empty() => {
                 let (Some(m), Some((ps, p))) = (&m, &p_now) else { continue };
                 if x.legs.iter().any(|g| g.market != m.id() || (g.dir != kpf_protocol::state::LONG && g.dir != kpf_protocol::state::SHORT)) { continue }
                 // (The chain's time is asked again: the files read and the acts before this one took their seconds,
-                // and a step that lands outside the lateness of its time loses its bond. Review T22, A1.)
+                // and a step that lands outside the max delay of its time loses its bond. Review T22, A1.)
                 let at = if a.has("now") {
                     now
                 } else {
@@ -843,18 +847,18 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 let prices = vec![*p; x.legs.len()];
                 // (Step 1: a step is of a time of the members' grid, the last no later than ten DAA ago.)
                 let t0 = (at - 10).div_euclid(GRID_DAA) * GRID_DAA;
-                let Some((k, bond)) = (1..=x.legs.len() as i64).find_map(|k| x.c_state(kpf_protocol::covered::KIND_C_STEP, 0, k, &prices, t0, l.f.amount as i64, [0; 32]).ok().map(|s| (k, s.0.bond))) else { continue };
-                // (Step 1, the founder's decision 5: a step on a covered account is its user's or its shard's
+                let Some((k, bond)) = (1..=x.legs.len() as i64).find_map(|k| x.c_state(kpf_protocol::backed::KIND_C_LIQUIDATE, 0, k, &prices, t0, l.f.amount as i64, [0; 32]).ok().map(|s| (k, s.0.bond))) else { continue };
+                // (Step 1, the founder's decision 5: a step on a reserve-backed position is its user's or its reserve's
                 // owner's alone. Executors do not compete for it.)
                 if me != Some(x.a_key) && me != Some(x.b_key) {
-                    println!("keep: a step on {} is due, and is stated by its user or its shard's owner alone: the funder is neither", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path));
+                    println!("keep: a step on {} is due, and is stated by its user or its reserve's holder alone: the funder is neither", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path));
                     continue;
                 }
                 if bond > bond_max {
                     println!("keep: a step on {} asks a bond of {} KAS, over --bond-max: not stated", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path), fmt_kas(bond as i128));
                     continue;
                 }
-                b.set("account", path);
+                b.set("position", path);
                 b.set("prices", &vec![*ps; x.legs.len()].join(","));
                 b.set("leg", &k.to_string());
                 // (With a node the step's time is the command's own, of the moment it is built: a time of the grid.)
@@ -862,7 +866,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     b.set("t0", &t0.to_string());
                 }
                 copy(&mut b, "KpfTChange");
-                ("acct-liq", liq_cmd(&b))
+                ("position liquidate", liquidate_cmd(&b))
             }
             _ => continue,
         };
@@ -879,15 +883,15 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             Err(x) => println!("keep: {title} of {} is not done: {x}", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path)),
         }
     }
-    // (Docs 15.24: an offer and a bid of the shard that cross are met. Each offered account against the bid that
-    // pays most for it; the meetings that leave the sender most first; an account and a bid once a round, for a
+    // (Docs 15.24: an offer and a bid of the reserve that cross are met. Each offered position against the bid that
+    // pays most for it; the meetings that leave the sender most first; a position and a bid once a round, for a
     // meeting spends both. The sender is the funder: what a meeting leaves it is its fee.)
-    if wanted.contains(&"meet") && done < acts {
+    if wanted.contains(&"match") && done < acts {
         let mut pairs: Vec<(i64, i64, &String, &String, &String)> = vec![];
         for (opath, ol) in &files {
-            let AObj::Offer(o) = &ol.obj else { continue };
+            let PosObj::Offer(o) = &ol.obj else { continue };
             let Some((apath, al, x)) = files.iter().find_map(|(p, l)| match &l.obj {
-                AObj::Account(x) if x.hash() == o.account && x.shard == Some(sid) => Some((p, l, x)),
+                PosObj::Position(x) if x.hash() == o.position && x.reserve == Some(sid) => Some((p, l, x)),
                 _ => None,
             }) else {
                 continue;
@@ -896,8 +900,8 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             let best = files
                 .iter()
                 .filter_map(|(bpath, bl)| match &bl.obj {
-                    // (The whole account, or where the bid takes fewer units than it has, a part of it.)
-                    AObj::Bid(bid) if bl.f.daa.is_some() => x
+                    // (The whole position, or where the bid takes fewer units than it has, a part of it.)
+                    PosObj::Bid(bid) if bl.f.daa.is_some() => x
                         .met(bid, bl.f.amount as i64, o, landed, false)
                         .ok()
                         .map(|met| (met.fee, met.pay, bpath))
@@ -913,25 +917,25 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         // (What a meeting must leave whoever sends it: a meeting costs its sender the network's fee and what the
         // copy keeps, some 0.014 KAS, and anyone writes a bid and an offer that cross and pay nothing. Review
         // T24, K1.)
-        let meet_min = if a.has("meet-min") { price(a, "meet-min")? } else { 2_000_000 };
+        let meet_min = if a.has("match-min") { price(a, "match-min")? } else { 2_000_000 };
         let mut used: Vec<&String> = vec![];
         for (fee, pay, apath, opath, bpath) in pairs {
             if done >= acts {
                 println!("keep: --acts {acts} transactions this round; the rest next round");
                 break;
             }
-            // (An account and a bid once a round: a meeting spends both. Two notes of one state name one
-            // account: review T24, K3.)
+            // (A position and a bid once a round: a meeting spends both. Two notes of one state name one
+            // position: review T24, K3.)
             if used.contains(&bpath) || used.contains(&apath) {
                 continue;
             }
             let name = std::path::Path::new(apath).file_name().and_then(|x| x.to_str()).unwrap_or(apath);
             if fee < meet_min {
-                println!("keep: meet of {name} leaves whoever sends it {} KAS, below --meet-min ({} KAS): not sent (its user or its bidder sends it)", fmt_kas(fee as i128), fmt_kas(meet_min as i128));
+                println!("keep: meet of {name} leaves whoever sends it {} KAS, below --match-min ({} KAS): not sent (its user or its bidder sends it)", fmt_kas(fee as i128), fmt_kas(meet_min as i128));
                 continue;
             }
             let mut b = base.clone();
-            b.set("account", apath);
+            b.set("position", apath);
             b.set("offer", opath);
             b.set("bid", bpath);
             // (With the scripts as files, the command finds the one its meeting needs in the folder: a meeting's,
@@ -939,7 +943,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
             if let Some(dir) = a.get("scripts") {
                 b.set("scripts", dir);
             }
-            match meet_cmd(&b) {
+            match match_cmd(&b) {
                 Ok(()) => {
                     done += 1;
                     used.push(bpath);
@@ -959,45 +963,49 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
     Ok(())
 }
 
-/// `exec-accounts`: an Executor's loop over the accounts of the registry `--registry` (docs 15.16), its folder
+/// `executor run`: an Executor's loop over the positions of the registry `--registry` (docs 15.16), its folder
 /// `--dir`. Each round (`--every` seconds, 10 at least; `--rounds N` and it stops) the folder is brought to the
-/// present from the chain (`registry-sync`: the files of the accounts, offers and bids that were published), and
-/// a round of `exec-offers` runs over it: the price is read from the file `--price-file` (a number of KAS, which
-/// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. `--shard FILE` says the shard the
-/// Executor serves (any file of it: the round uses the one the folder has now); another's shard under the registry
+/// present from the chain (`registry sync`: the files of the positions, offers and bids that were published), and
+/// a round of `offer sweep` runs over it: the price is read from the file `--price-file` (a number of KAS, which
+/// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. `--reserve FILE` says the reserve the
+/// Executor serves (any file of it: the round uses the one the folder has now); another's reserve under the registry
 /// is none of its business (review T21, Z5). Without `--submit` each round shows what it would send.
 /// `--do LIST` (of take, late, settle, dispute, answer, lapse, dismiss, notes, days, liq, meet, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
-pub fn exec_accounts_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "meet-min"])?;
-    let wanted: Vec<&str> = match a.get("do") {
+pub fn executor_run_cmd(a: &Args) -> R<()> {
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "reserve", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "jobs", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "match-min"])?;
+    let wanted: Vec<&str> = match a.get("jobs") {
         None => vec!["take"],
         Some("all") => KEEP_DO.to_vec(),
-        Some(s) => s.split(',').map(str::trim).collect(),
+        Some(s) => s.split(',').map(str::trim).flat_map(|j| match j {
+            "keep" => KEEPER_JOBS.to_vec(),
+            "watch" => WATCHER_JOBS.to_vec(),
+            j => vec![j],
+        }).collect(),
     };
     if let Some(x) = wanted.iter().find(|x| !KEEP_DO.contains(x)) {
-        return Err(format!("--do `{x}`: of {}, or `all`", KEEP_DO.join(", ")));
+        return Err(format!("--jobs `{x}`: of {}, `keep` ({}), `watch` ({}), or `all`", KEEP_DO.join(", "), KEEPER_JOBS.join(", "), WATCHER_JOBS.join(", ")));
     }
     if wanted.contains(&"take") && !a.has("take-max") {
-        return Err("REFUSED: --take-max KAS is required: the most a round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
+        return Err("REFUSED: --take-max KAS is required: the most a round pays for a position. No script holds an Executor to anything (docs 15.13)".into());
     }
-    if (wanted.contains(&"liq") || wanted.contains(&"dispute")) && !a.has("bond-max") {
-        return Err("REFUSED: --bond-max KAS is required with `liq` and with `dispute`: the most the bond of a step or of a dispute is (a dispute's is the statement's: of a leaving or a mark, 5 KAS and the account's own, docs 15.21). A step stated at a wrong price loses its bond, as a dispute answered right does, and no script holds an Executor to anything (docs 15.17)".into());
+    if (wanted.contains(&"liquidate") || wanted.contains(&"dispute")) && !a.has("bond-max") {
+        return Err("REFUSED: --bond-max KAS is required with `liquidate` and with `dispute`: the most the bond of a step or of a dispute is (a dispute's is the statement's: of a leaving or a mark, 5 KAS and the position's own, docs 15.21). A step stated at a wrong price loses its bond, as a dispute answered right does, and no script holds an Executor to anything (docs 15.17)".into());
     }
     if wanted.contains(&"dispute") && !(a.has("market") && (a.has("price") || a.has("price-file"))) {
-        return Err("REFUSED: `dispute` is of the statements on accounts of a market, held to a price: --market FILE and --price KAS (or --price-file FILE)".into());
+        return Err("REFUSED: `dispute` is of the statements on positions of a market, held to a price: --market FILE and --price KAS (or --price-file FILE)".into());
     }
-    a.need("shard").map_err(|_| "--shard FILE is required: a file of the shard this Executor serves (the folder has every shard of the registry)".to_string())?;
+    a.need("reserve").map_err(|_| "--reserve FILE is required: a file of the reserve this Executor serves (the folder has every reserve of the registry)".to_string())?;
     let every = int_or(a, "every", 10)?.max(10) as u64;
     let rounds = int_or(a, "rounds", 0)?;
     let dir = a.need("dir")?.to_string();
-    // (Which shard: read once. The file given may be the folder's own, which a round of this loop spends and the
+    // (Which reserve: read once. The file given may be the folder's own, which a round of this loop spends and the
     // folder then moves away. Live run 23.)
     let mut none: N = None;
-    let ident = aload_at(a.need("shard")?, &mut none, network(a)?).map_err(|x| format!("--shard: {x}"))?;
+    let ident = aload_at(a.need("reserve")?, &mut none, network(a)?).map_err(|x| format!("--reserve: {x}"))?;
     let sid = match &ident.obj {
-        AObj::Shard(s) => s.sid,
-        _ => return Err("--shard FILE is a file of the shard as it stood as a shard (not one under a statement, or called)".into()),
+        PosObj::Reserve(s) => s.sid,
+        _ => return Err("--reserve FILE is a file of the reserve as it stood as a reserve (not one under a statement, or called)".into()),
     };
     let price_age = int_or(a, "price-age", 120)?;
     let mut n = 0;
@@ -1010,9 +1018,9 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
             }
         }
         let mut b = a.with_only(&["dir", "registry", "registry-unchecked", "node", "network", "market", "spread-bps", "take-max", "script", "scripts", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "no-publish"]);
-        // (`--shard FILE` says which shard; the round uses the file of that shard as the folder has it now, where
+        // (`--reserve FILE` says which reserve; the round uses the file of that reserve as the folder has it now, where
         // it has one. Review T21, Z5.)
-        let shard = shard_as_in(&dir, a.need("shard")?, Some(sid));
+        let reserve = reserve_as_in(&dir, a.need("reserve")?, Some(sid));
         let price_now = match a.get("price-file") {
             Some(f) => price_file(f, price_age),
             None => a.need("price").map(str::to_string),
@@ -1020,18 +1028,18 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
         if wanted.contains(&"take") {
             match &price_now {
                 Ok(p) => {
-                    b.set("shard", &shard);
+                    b.set("reserve", &reserve);
                     b.set("price", p);
-                    if let Err(x) = exec_offers_cmd(&b) {
+                    if let Err(x) = offer_sweep_cmd(&b) {
                         println!("the round takes nothing: {x}");
                     }
                 }
                 Err(x) => println!("the round takes nothing: {x}"),
             }
         }
-        // (The house after the take: a note applied spends the shard, and a take is of the shard as it stood.)
+        // (The house after the withdrawal: a note applied spends the reserve, and a withdrawal is of the reserve as it stood.)
         if wanted.iter().any(|x| *x != "take") {
-            if let Err(x) = exec_keep(a, &dir, &ident, sid, &shard, price_now.as_deref().ok(), &wanted) {
+            if let Err(x) = exec_keep(a, &dir, &ident, sid, &reserve, price_now.as_deref().ok(), &wanted) {
                 println!("the round keeps no house: {x}");
             }
         }
@@ -1044,7 +1052,7 @@ pub fn exec_accounts_cmd(a: &Args) -> R<()> {
 
 /// The files of what the transaction `tx` made (under `dry-run/` where `dry`): see `adone`.
 #[allow(clippy::too_many_arguments)]
-fn asave(a: &Args, tx: &kaspa_consensus_core::tx::Transaction, dry: bool, net: Network, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str], books: Option<&Books>) -> R<()> {
+fn asave(a: &Args, tx: &kaspa_consensus_core::tx::Transaction, dry: bool, net: Network, lib: &[u8; 32], objs: &[PosObj], scripts: &[&'static str], ledger: Option<&Ledger>) -> R<()> {
     let dir = out_dir(a, dry);
     let tag: String = tx.id().to_string().chars().take(8).collect();
     let mut made = vec![];
@@ -1063,9 +1071,9 @@ fn asave(a: &Args, tx: &kaspa_consensus_core::tx::Transaction, dry: bool, net: N
             v["clearing"] = Value::from(to_hex(&obj.encode()));
             v["library"] = Value::from(to_hex(lib));
             v["state"] = Value::from(format!("{obj:?}"));
-            if let AObj::Shard(sh) = obj {
-                let kept = || a.get("shard").and_then(|p| read_json(p).ok()).and_then(|f| f.get("books").and_then(|x| x.as_str()).and_then(|h| from_hex(h).ok())).and_then(|x| Books::read(&x));
-                if let Some(bk) = books.cloned().or_else(kept).filter(|x| x.root() == sh.root) {
+            if let PosObj::Reserve(sh) = obj {
+                let kept = || a.get("reserve").and_then(|p| read_json(p).ok()).and_then(|f| f.get("books").and_then(|x| x.as_str()).and_then(|h| from_hex(h).ok())).and_then(|x| Ledger::read(&x));
+                if let Some(bk) = ledger.cloned().or_else(kept).filter(|x| x.root() == sh.root) {
                     v["books"] = Value::from(to_hex(&bk.bytes()));
                 }
             }
@@ -1081,15 +1089,15 @@ fn asave(a: &Args, tx: &kaspa_consensus_core::tx::Transaction, dry: bool, net: N
     Ok(())
 }
 
-/// The format of a partly signed transaction of an account (`--partial FILE`; `cosign` reads it).
-pub const ACCOUNT_PARTIAL: &str = "kpf-account-partial/1";
+/// The format of a partly signed transaction of a position (`--partial FILE`; `key sign` reads it).
+pub const POSITION_PARTIAL: &str = "kpf-account-partial/1";
 
 /// `adone` for a transaction that two users sign, which `--partial FILE` writes signed by the keys at hand only:
-/// the other signs it on its own machine (`cosign`). `mk` builds the transaction with the keys it is given; `spent`
+/// the other signs it on its own machine (`key sign`). `mk` builds the transaction with the keys it is given; `spent`
 /// are the states of the objects it spends, which go into the file with those it makes: the co-signer's tool
 /// holds each to the script of its input or output.
 #[allow(clippy::too_many_arguments)]
-fn adone_by(a: &Args, title: &str, mk: &dyn Fn(tb::Swap) -> R<OBuilt>, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[AObj], scripts: &[&'static str], spent: &[AObj]) -> R<()> {
+fn adone_by(a: &Args, title: &str, mk: &dyn Fn(tb::Swap) -> R<OBuilt>, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], objs: &[PosObj], scripts: &[&'static str], spent: &[PosObj]) -> R<()> {
     let b = mk(&|k| k)?;
     let Some(path) = a.get("partial") else { return adone(a, title, &b, keys, net, node, lib, objs, scripts) };
     if a.has("submit") {
@@ -1109,7 +1117,7 @@ fn adone_by(a: &Args, title: &str, mk: &dyn Fn(tb::Swap) -> R<OBuilt>, keys: &Ke
         println!("  out {i}: {l} {} KAS", fmt_kas(part.tx.outputs[i].value as i128));
     }
     let v = serde_json::json!({
-        "format": ACCOUNT_PARTIAL,
+        "format": POSITION_PARTIAL,
         "title": title,
         "network": net.name(),
         "library": to_hex(lib),
@@ -1118,18 +1126,18 @@ fn adone_by(a: &Args, title: &str, mk: &dyn Fn(tb::Swap) -> R<OBuilt>, keys: &Ke
     });
     write_json(std::path::Path::new(path), &v)?;
     println!("written: {path}");
-    println!("the signatures of the keys given here are in it, and hold only for this transaction. Give the file to whoever must still sign, who reads what it does and signs: `kpf cosign --tx {path} --lib GENESIS-tx.json --key KEY --node URL --submit` (the files of what it makes are written there)");
+    println!("the signatures of the keys given here are in it, and hold only for this transaction. Give the file to whoever must still sign, who reads what it does and signs: `kpf key sign --tx {path} --lib GENESIS-tx.json --key KEY --node URL --submit` (the files of what it makes are written there)");
     println!("NOTE: whoever holds the file with the last signature sends it when it likes, for as long as every input is unspent: a transaction has no last day. To take your signature back, spend one of its inputs before it is sent: a coin of yours among them");
     Ok(())
 }
 
-/// `cosign` for a transaction of an account that `--partial` wrote: whoever must still sign reads what it does,
+/// `key sign` for a transaction of a position that `--partial` wrote: whoever must still sign reads what it does,
 /// signs, and (when nothing is left open) sends it. What is printed is read from the transaction: every input and
 /// output is a plain coin, a script of the library, or an object whose state the file gives and whose script that
 /// state makes; anything else is refused. The inputs are looked up at the node: a signature covers the inputs'
 /// outpoints and not what the file says they are.
 pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
-    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "shard"])?;
+    a.only(&["tx", "key", "node", "network", "submit", "out-dir", "no-save", "lib", "lib-unchecked", "inputs-unchecked", "out", "daa", "reserve"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let path = a.need("tx")?;
@@ -1143,26 +1151,26 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
     let part: kpf_protocol::oracle_build::OPartial = serde_json::from_value(v["partial"].clone()).map_err(|x| format!("{path}: {x}"))?;
     part.check_signed().map_err(|x| format!("REFUSED: {x}"))?;
     let keys = crate::keys::keyset(&a.all("key"))?;
-    let pool = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| AObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<AObj>>>()).unwrap_or(Ok(vec![]))?;
+    let pool = v["states"].as_array().map(|l| l.iter().map(|x| from_hex(x.as_str().unwrap_or("")).map_err(e).and_then(|b| PosObj::decode(&b).map_err(|x| format!("{path}: {x}")))).collect::<R<Vec<PosObj>>>()).unwrap_or(Ok(vec![]))?;
     let script_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pinned::SCRIPTS.iter().copied().find(|n| tb::script_spk(n).ok().as_ref() == Some(spk));
     let object_at = |spk: &kaspa_consensus_core::tx::ScriptPublicKey| pool.iter().find(|o| tb::hash_spk(&lib, &o.hash()) == *spk);
     // (Of every kind that says a key: review T20, Y7.)
-    let yours = |o: &AObj| {
+    let yours = |o: &PosObj| {
         let key = match o {
-            AObj::Account(x) => Some(x.a_key),
-            AObj::Marked(m) => Some(m.0.a_key),
-            AObj::Shard(s) => Some(s.owner),
-            AObj::Left(n) | AObj::Stepped { note: n, .. } => Some(n.key),
-            AObj::Rest(n) => Some(n.key),
-            AObj::Mark(n) => Some(n.key),
-            AObj::Ticket(n) => Some(n.key),
-            AObj::Unentered(n) => Some(n.key),
-            AObj::Claim(n) => Some(n.key),
-            AObj::Offer(n) => Some(n.key),
-            AObj::Bid(n) => Some(n.key),
-            AObj::Stated { st, .. } => Some(st.claimer),
-            AObj::Pointed { q, .. } => Some(q.st.claimer),
-            AObj::Owed(_) | AObj::Called(_) | AObj::Vault(_) => None,
+            PosObj::Position(x) => Some(x.a_key),
+            PosObj::Marked(m) => Some(m.0.a_key),
+            PosObj::Reserve(s) => Some(s.owner),
+            PosObj::Left(n) | PosObj::Liquidated { note: n, .. } => Some(n.key),
+            PosObj::Rest(n) => Some(n.key),
+            PosObj::Mark(n) => Some(n.key),
+            PosObj::VaultNote(n) => Some(n.key),
+            PosObj::Unentered(n) => Some(n.key),
+            PosObj::Claim(n) => Some(n.key),
+            PosObj::Offer(n) => Some(n.key),
+            PosObj::Bid(n) => Some(n.key),
+            PosObj::Statement { st, .. } => Some(st.stater_key),
+            PosObj::Pointed { q, .. } => Some(q.st.stater_key),
+            PosObj::Owed(_) | PosObj::Called(_) | PosObj::Vault(_) => None,
         };
         if let Some(k) = key {
             println!("       {}", if keys.has(&k) { "its key is YOURS: what it holds or is owed is yours, and this transaction spends or writes it" } else { "its key is not yours" });
@@ -1233,7 +1241,7 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
         None if a.has("inputs-unchecked") => println!("WARNING: the inputs were NOT looked up (--inputs-unchecked). A signature holds for the outpoints, whatever they hold: if one is not the object shown above, you sign for what it is"),
         None => return Err("REFUSED: the inputs must be looked up at the node (--node URL): a signature holds for the outpoints, whatever they hold. Or --inputs-unchecked, if you know each outpoint. Nothing was signed".into()),
     }
-    let (mut objs, mut names): (Vec<AObj>, Vec<&'static str>) = (vec![], vec![]);
+    let (mut objs, mut names): (Vec<PosObj>, Vec<&'static str>) = (vec![], vec![]);
     for (i, o) in part.tx.outputs.iter().enumerate() {
         let spk = &o.script_public_key;
         if let Some(k) = kpf_protocol::tx::p2pk_key(spk) {
@@ -1298,27 +1306,27 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
     r
 }
 
-/// `acct-pass`: the user of the covered account `--account` hands its side to the key `--to` (docs 15.1): the legs
-/// stay at their entries, the coins stay, the shard is not shown, and nothing waits. The taker (the funder) pays
+/// `position hand-over`: the user of the reserve-backed position `--position` hands its side to the key `--to` (docs 15.1): the legs
+/// stay at their entries, the coins stay, the reserve is not shown, and nothing waits. The taker (the funder) pays
 /// the user `--paid` KAS in the same transaction, which both sign: here (`--key` the other's), or the taker first
-/// (`--partial FILE`, with its own key as `--key` and as `--funder`) and the user on its own machine (`kpf cosign
+/// (`--partial FILE`, with its own key as `--key` and as `--funder`) and the user on its own machine (`kpf key sign
 /// --tx FILE`: whoever signs last lands it, docs 15.1). The funder's first coin, or the
-/// account's output, landed at or after the time before which nothing is done on the account at will.
-pub fn pass_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "to", "paid", "script"])?;
+/// position's output, landed at or after the time before which nothing is done on the position at will.
+pub fn hand_over_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "to", "price", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let to = crate::keys::party(a.need("to")?, net)?;
-    let paid = price_or(a, "paid", 0)?;
+    let paid = price_or(a, "price", 0)?;
     let s = script_of(a, &l.lib, "KpfTPass", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (v, r) = (alive(&l, x.clone(), false)?, rate(a)?);
     let next = x.passed(to, v.daa as i64).map_err(e)?;
-    let mk = |f: tb::Swap| tb::account_pass(&l.lib, &OLive { s: Account { a_key: f(x.a_key), ..x.clone() }, ..v }, &s, f(to), paid, Payer { funds: &tb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e);
+    let mk = |f: tb::Swap| tb::position_hand_over(&l.lib, &OLive { s: Position { a_key: f(x.a_key), ..x.clone() }, ..v }, &s, f(to), paid, Payer { funds: &tb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e);
     println!("handed to {}: its legs and its coins as they are; the taker pays its user {} KAS", p2pk_address(&to, net), fmt_kas(paid as i128));
-    show(&AObj::Account(next.clone()), net);
-    adone_by(a, "acct-pass", &mk, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTPass"], &[AObj::Account(x.clone())])
+    show(&PosObj::Position(next.clone()), net);
+    adone_by(a, "position hand-over", &mk, &keys, net, &mut node, &l.lib, &[PosObj::Position(next)], &["KpfTPass"], &[PosObj::Position(x.clone())])
 }
 
 /// The least the tool writes an output under an id with (docs 15.21): 5 KAS. Such an output weighs 4 x 10^12 over
@@ -1339,26 +1347,26 @@ pub(crate) fn holds(a: &Args, what: &str, v: i64, least: i64) -> R<()> {
     ))
 }
 
-/// The two accounts a part makes each hold the tool's least.
-fn parts_hold(a: &Args, part: &Account, rest: &Account) -> R<()> {
+/// The two positions a part makes each hold the tool's least.
+fn parts_hold(a: &Args, part: &Position, rest: &Position) -> R<()> {
     holds(a, "the part taken (take more units, or the whole)", part.a_margin, HOLD)?;
-    holds(a, "what is left of the account (take fewer units, or the whole)", rest.a_margin, HOLD)
+    holds(a, "what is left of the position (take fewer units, or the whole)", rest.a_margin, HOLD)
 }
 
-/// `acct-offer`: the user of the covered account `--account` offers it for `--price` KAS (docs 15.13): an order as
-/// an object. The account goes on as it is (it is stepped, called and stated on as any), with the note of the
-/// offer beside it: whoever pays the price takes it (`offer-take`). An offer has no last day: it
-/// stands until it is taken, its account changes, or its note is spent (`offer-off`). The user's key is `--key`
+/// `offer place`: the user of the reserve-backed position `--position` offers it for `--price` KAS (docs 15.13): an order as
+/// an object. The position goes on as it is (it is liquidated, called and stated on as any), with the note of the
+/// offer beside it: whoever pays the price takes it (`offer take`). An offer has no last day: it
+/// stands until it is taken, its position changes, or its note is spent (`offer cancel`). The user's key is `--key`
 /// (or the funder's).
-pub fn offer_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "price", "unit-price", "script", "now", "note-coins"])?;
+pub fn offer_place_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "price", "unit-price", "script", "now", "offer-coins"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    // (`--unit-price`: of an account of one futures leg, the price a unit the offer is on the board at: what is
-    // asked is the account's coins and what the leg gained there. Docs 15.14.)
+    let (l, x) = position_of(a, &mut node, net)?;
+    // (`--unit-price`: of a position of one futures leg, the price a unit the offer is on the book at: what is
+    // asked is the position's coins and what the leg gained there. Docs 15.14.)
     let asked = if a.has("unit-price") {
-        let [leg] = x.legs.as_slice() else { return Err("--unit-price is of an account of one leg: say what is asked for the account (--price)".into()) };
+        let [leg] = x.legs.as_slice() else { return Err("--unit-price is of a position of one leg: say what is asked for the position (--price)".into()) };
         // (Less what the leg owes for being held to now, which whoever takes it takes with it: docs 15.19.)
         let owed = fee_to(leg, now_of(a, &mut node)?) as i64;
         x.a_margin.checked_add(kpf_protocol::thin::leg_gain_at(leg, price(a, "unit-price")?)).and_then(|v| v.checked_sub(owed)).ok_or("beyond what is counted")?
@@ -1367,75 +1375,75 @@ pub fn offer_cmd(a: &Args) -> R<()> {
     };
     let s = script_of(a, &l.lib, "KpfTOffer", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    // (`--note-coins KAS`: what the offer's note holds, 5 KAS where none is said. It is the user's own: whoever takes
-    // the account pays it back with the price, and `offer-off` returns it. A note of 0.2 KAS is two fifths of a
+    // (`--offer-coins KAS`: what the offer's note holds, 5 KAS where none is said. It is the user's own: whoever takes
+    // the position pays it back with the price, and `offer cancel` returns it. A note of 0.2 KAS is two fifths of a
     // block's room; one of 5 KAS a sixtieth. Docs 15.21.)
-    let held = price_or(a, "note-coins", HOLD)?;
-    let (b, next, offer) = tb::account_offer_holding(&l.lib, &alive(&l, x, false)?, &s, asked, held, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let held = price_or(a, "offer-coins", HOLD)?;
+    let (b, next, offer) = tb::position_offer_holding(&l.lib, &alive(&l, x, false)?, &s, asked, held, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("offered for {} KAS: taken from the time {} by whoever pays it (its note holds {} KAS of its user's, paid back with the price)", fmt_kas(offer.price as i128), next.expiry, fmt_kas(held as i128));
-    adone(a, "acct-offer", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Offer(offer)], &["KpfTOffer"])
+    adone(a, "offer place", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next), PosObj::Offer(offer)], &["KpfTOffer"])
 }
 
-/// Whether the object of the file `o` stands under the covenant id the shard's file `s` stands under (the id of
+/// Whether the object of the file `o` stands under the covenant id the reserve's file `s` stands under (the id of
 /// their registry), in one library.
-fn under(s: &ALoaded, o: &ALoaded) -> bool {
+fn under(s: &PosLoaded, o: &PosLoaded) -> bool {
     s.lib == o.lib && s.f.covenant_id != Default::default() && s.f.covenant_id == o.f.covenant_id
 }
 
-/// The shard's file is of a registry the taker checked (`--registry REGISTRY-tx.json`: its genesis wrote anchors of
+/// The reserve's file is of a registry the taker checked (`--registry REGISTRY-tx.json`: its genesis wrote anchors of
 /// this library and nothing else under its id), or says it looked itself (`--registry-unchecked`). A file's id is
 /// what the file says: three files under an id of their writer's own agree with each other. Review T20, Y10.
-fn registry_holds(a: &Args, s: &ALoaded) -> R<()> {
+fn registry_holds(a: &Args, s: &PosLoaded) -> R<()> {
     match a.get("registry") {
         Some(p) => {
             if tb::registry_check(&crate::tcmds::tx_file(p)?, &s.lib).map_err(|x| format!("{p}: {x}"))? != s.f.covenant_id.as_bytes() {
-                return Err("REFUSED: the shard's file is not under the id of the registry --registry begins. Nothing is taken".into());
+                return Err("REFUSED: the reserve's file is not under the id of the registry --registry begins. Nothing is taken".into());
             }
             Ok(())
         }
         None if a.has("registry-unchecked") => {
-            println!("WARNING: the registry the shard's file is under was NOT checked (--registry-unchecked)");
+            println!("WARNING: the registry the reserve's file is under was NOT checked (--registry-unchecked)");
             Ok(())
         }
-        None => Err("REFUSED: give --registry REGISTRY-tx.json, the registry the shard is of (or --registry-unchecked, if you checked it yourself): a shard's file under an id of its writer's own is no shard. Nothing is taken".into()),
+        None => Err("REFUSED: give --registry REGISTRY-tx.json, the registry the reserve is of (or --registry-unchecked, if you checked it yourself): a reserve's file under an id of its writer's own is no reserve. Nothing is taken".into()),
     }
 }
 
 /// The note of an offer of the file `--offer`.
-fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::covered::Offer)> {
+fn offer_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, kpf_protocol::backed::Offer)> {
     let l = aload(a, "offer", node, net)?;
     match l.obj {
-        AObj::Offer(o) => Ok((l, o)),
+        PosObj::Offer(o) => Ok((l, o)),
         ref o => Err(format!("--offer is a {}, not the note of an offer", o.kind())),
     }
 }
 
-/// `offer-take`: the funder takes the account `--account` that the offer `--offer` is of: it pays the account's
-/// user the offer's price (and what the note held) and has the account, its legs and its coins as they are. The
-/// funder's first coin landed at or after the account's time. What the account is worth, and what its shard is
-/// good for, is the taker's to judge (docs 15.1): no script reads a price. `--shard FILE` is the shard the taker
-/// knows: the account is its shard's, under its id, and it is not called (or `--shard-unchecked`).
+/// `offer take`: the funder takes the position `--position` that the offer `--offer` is of: it pays the position's
+/// user the offer's price (and what the note held) and has the position, its legs and its coins as they are. The
+/// funder's first coin landed at or after the position's time. What the position is worth, and what its reserve is
+/// good for, is the taker's to judge (docs 15.1): no script reads a price. `--reserve FILE` is the reserve the taker
+/// knows: the position is its reserve's, under its id, and it is not called (or `--reserve-unchecked`).
 pub fn offer_take_cmd(a: &Args) -> R<()> {
-    only(a, &["small", "account", "offer", "script", "scripts", "shard", "shard-unchecked", "registry", "registry-unchecked", "units"])?;
+    only(a, &["small", "position", "offer", "script", "scripts", "reserve", "reserve-unchecked", "registry", "registry-unchecked", "units"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let (ol, o) = offer_of(a, &mut node, net)?;
     if ol.lib != l.lib {
-        return Err("--offer is of another library than the account".into());
+        return Err("--offer is of another library than the position".into());
     }
-    if a.has("shard") {
-        let (ls, shard) = shard_of(a, &mut node, net)?;
+    if a.has("reserve") {
+        let (ls, reserve) = reserve_of(a, &mut node, net)?;
         registry_holds(a, &ls)?;
-        if x.shard != Some(shard.sid) || !under(&ls, &l) || !under(&ls, &ol) || shard.called != 0 {
-            return Err("REFUSED: the account is not of the shard --shard (its id in the account, and the id its output and the note's stand under), or the shard is called. Nothing is taken".into());
+        if x.reserve != Some(reserve.sid) || !under(&ls, &l) || !under(&ls, &ol) || reserve.called != 0 {
+            return Err("REFUSED: the position is not of the reserve --reserve (its id in the position, and the id its output and the note's stand under), or the reserve is called. Nothing is taken".into());
         }
-    } else if a.has("shard-unchecked") {
-        println!("WARNING: the account's shard was NOT looked at (--shard-unchecked): an account under an id no registry of yours began is worth nothing");
+    } else if a.has("reserve-unchecked") {
+        println!("WARNING: the position's reserve was NOT looked at (--reserve-unchecked): a position under an id no registry of yours began is worth nothing");
     } else {
-        return Err("REFUSED: give --shard FILE, the file of the shard the account is under (or --shard-unchecked, if you looked yourself): an account says its shard's id in its own state, and anyone writes one under an id of their own. Nothing is taken".into());
+        return Err("REFUSED: give --reserve FILE, the file of the reserve the position is under (or --reserve-unchecked, if you looked yourself): a position says its reserve's id in its own state, and anyone writes one under an id of their own. Nothing is taken".into());
     }
-    // (The whole account is the script `KpfTOfferTake`'s, a part of it (`--units`) the script `KpfTOfferPart`'s.)
+    // (The whole position is the script `KpfTOfferTake`'s, a part of it (`--units`) the script `KpfTOfferPart`'s.)
     let name = if a.has("units") { "KpfTOfferPart" } else { "KpfTOfferTake" };
     let s = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -1447,18 +1455,18 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
         let (b, part, rest, note, paid) = tb::offer_take_part(&l.lib, &alive(&l, x, false)?, &alive(&ol, o, false)?, &s, units, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         parts_hold(a, &part, &rest)?;
         println!("{} unit(s) of it taken for {} KAS, paid to its user {}; the rest stays offered for {} KAS", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(paid as i128), p2pk_address(&o.key, net), fmt_kas(note.price as i128));
-        show(&AObj::Account(part.clone()), net);
-        return adone(a, "offer-take", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &[name]);
+        show(&PosObj::Position(part.clone()), net);
+        return adone(a, "offer take", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(part), PosObj::Position(rest), PosObj::Offer(note)], &[name]);
     }
     let (b, next) = tb::offer_take(&l.lib, &alive(&l, x, false)?, &alive(&ol, o, false)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("taken for {} KAS, paid to its user {}", fmt_kas(o.price as i128), p2pk_address(&o.key, net));
-    show(&AObj::Account(next.clone()), net);
-    adone(a, "offer-take", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &[name])
+    show(&PosObj::Position(next.clone()), net);
+    adone(a, "offer take", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next)], &[name])
 }
 
-/// `offer-off`: the key of the offer `--offer` (the funder, or `--key`) spends its note: the offer is withdrawn,
-/// or its account changed and the note is of none.
-pub fn offer_off_cmd(a: &Args) -> R<()> {
+/// `offer cancel`: the key of the offer `--offer` (the funder, or `--key`) spends its note: the offer is withdrawn,
+/// or its position changed and the note is of none.
+pub fn offer_cancel_cmd(a: &Args) -> R<()> {
     only(a, &["offer", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
@@ -1466,80 +1474,80 @@ pub fn offer_off_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &ol.lib, "KpfTOfferOff", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::offer_off(&ol.lib, &alive(&ol, o, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the offer is spent: nobody takes the account by it");
-    adone(a, "offer-off", &b, &keys, net, &mut node, &ol.lib, &[], &["KpfTOfferOff"])
+    println!("the offer is spent: nobody takes the position by it");
+    adone(a, "offer cancel", &b, &keys, net, &mut node, &ol.lib, &[], &["KpfTOfferOff"])
 }
 
-/// `exec-offers`: one round of an Executor over the offers in the folder `--dir` (docs 15.13): the files of the
-/// notes of offers and of the accounts they are of, under the shard `--shard`. An account of futures legs of the
+/// `offer sweep`: one round of an Executor over the offers in the folder `--dir` (docs 15.13): the files of the
+/// notes of offers and of the positions they are of, under the reserve `--reserve`. A position of futures legs of the
 /// market `--market` is valued at the price `--price` (its coins and what its legs gained there); the offer that
 /// leaves the most, among those whose price is at or below that value less `--spread-bps` (default 100), is taken
 /// by the funder: one a round. `--take-max` KAS is required, the most the round pays: no script holds an Executor
-/// to anything, and what it takes is its own risk (as `exec-run --do take` of the position family). Nothing is
-/// taken under a shard that is called, or that a call is due on at this price (docs 15.1, N2: the tool looks at
-/// the shard's level; what every account under it would be paid if all left now, it does not compute). Without
+/// to anything, and what it takes is its own risk (as `legacy exec-run --do take` of the thin position family). Nothing is
+/// taken under a reserve that is called, or that a call is due on at this price (docs 15.1, N2: the tool looks at
+/// the reserve's level; what every position under it would be paid if all left now, it does not compute). Without
 /// `--submit` the round shows what it would send.
-pub fn exec_offers_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market", "price", "spread-bps", "take-max", "script", "scripts", "registry", "registry-unchecked", "now"])?;
+pub fn offer_sweep_cmd(a: &Args) -> R<()> {
+    only(a, &["dir", "reserve", "market", "price", "spread-bps", "take-max", "script", "scripts", "registry", "registry-unchecked", "now"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     if !a.has("take-max") {
-        return Err("REFUSED: --take-max KAS is required: the most this round pays for an account. No script holds an Executor to anything (docs 15.13)".into());
+        return Err("REFUSED: --take-max KAS is required: the most this round pays for a position. No script holds an Executor to anything (docs 15.13)".into());
     }
     let (cap, p, spread) = (price(a, "take-max")?, price(a, "price")?, int_or(a, "spread-bps", 100)?);
-    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let (ls, reserve) = reserve_of(a, &mut node, net)?;
     registry_holds(a, &ls)?;
     let m = cmarket_from(a.need("market")?)?.0;
-    let mut prices = [0i64; SHARD_ROWS];
-    for (i, r) in shard.rows.iter().take(SHARD_ROWS).enumerate() {
+    let mut prices = [0i64; RESERVE_ROWS];
+    for (i, r) in reserve.rows.iter().take(RESERVE_ROWS).enumerate() {
         if r.no_market() {
             continue;
         }
         if r.key.market != m.id() {
-            return Err("the shard has a row of another market: this round values accounts of one market (--market, --price)".into());
+            return Err("the reserve has a row of another market: this round values positions of one market (--market, --price)".into());
         }
         prices[i] = p;
     }
-    if shard.called != 0 || shard.call_due(prices) {
-        return Err("REFUSED: the shard is called, or a call is due on it at this price: an account under it is paid at a share (docs 15.1). Nothing is taken".into());
+    if reserve.called != 0 || reserve.call_due(prices) {
+        return Err("REFUSED: the reserve is called, or a call is due on it at this price: a position under it is paid at a share (docs 15.1). Nothing is taken".into());
     }
     let dir = a.need("dir")?;
-    let loaded: Vec<ALoaded> = aload_dir(dir, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| l.lib == ls.lib).collect();
+    let loaded: Vec<PosLoaded> = aload_dir(dir, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| l.lib == ls.lib).collect();
     let now = now_of(a, &mut node)?;
-    // Each offer: the account it is of, what the account is worth here, and what taking it leaves.
+    // Each offer: the position it is of, what the position is worth here, and what taking it leaves.
     let mut found = vec![];
     for ol in &loaded {
-        let AObj::Offer(o) = &ol.obj else { continue };
-        let name = &to_hex(&o.account)[..8];
+        let PosObj::Offer(o) = &ol.obj else { continue };
+        let name = &to_hex(&o.position)[..8];
         let Some((al, x)) = loaded.iter().find_map(|l| match &l.obj {
-            AObj::Account(x) if x.hash() == o.account => Some((l, x)),
+            PosObj::Position(x) if x.hash() == o.position => Some((l, x)),
             _ => None,
         }) else {
-            println!("offer of the account {name}: the account as the note says it is not in the folder (taken, changed, or its file not given)");
+            println!("offer of the position {name}: the position as the note says it is not in the folder (taken, changed, or its file not given)");
             continue;
         };
-        if x.shard != Some(shard.sid) || o.sid != shard.sid {
-            println!("offer of the account {name}: of another shard than --shard");
+        if x.reserve != Some(reserve.sid) || o.sid != reserve.sid {
+            println!("offer of the position {name}: of another reserve than --reserve");
             continue;
         }
-        // (An account says its shard's id in its own state, which anyone writes: the objects are the shard's where
+        // (A position says its reserve's id in its own state, which anyone writes: the objects are the reserve's where
         // they stand under the id its file stands under. Review T20, Y5.)
         if !under(&ls, al) || !under(&ls, ol) {
-            println!("offer of the account {name}: REFUSED: the account or the note is not under the id of the shard's file: no script of this shard's registry wrote it");
+            println!("offer of the position {name}: REFUSED: the position or the note is not under the id of the reserve's file: no script of this reserve's registry wrote it");
             continue;
         }
         if x.legs.iter().any(|l| l.market != m.id() || (l.dir != kpf_protocol::state::LONG && l.dir != kpf_protocol::state::SHORT)) {
-            println!("offer of the account {name}: not valued (a leg of another market, an option or a token leg)");
+            println!("offer of the position {name}: not valued (a leg of another market, an option or a token leg)");
             continue;
         }
-        // (Less what its legs owe for being held to now: whoever takes the account takes that. Docs 15.19.)
+        // (Less what its legs owe for being held to now: whoever takes the position takes that. Docs 15.19.)
         let owed: i128 = x.legs.iter().map(|l| fee_to(l, now)).sum();
         let worth = x.a_margin as i128 + x.legs.iter().map(|l| kpf_protocol::thin::leg_gain_at(l, p) as i128).sum::<i128>() - owed;
         let bid = worth * (10_000 - spread as i128) / 10_000;
         if owed > 0 {
-            println!("offer of the account {name}: its legs owe {} KAS for being held to now", fmt_kas(owed));
+            println!("offer of the position {name}: its legs owe {} KAS for being held to now", fmt_kas(owed));
         }
-        println!("offer of the account {name}: {} KAS asked; worth {} KAS at {} ({} leg(s), {} KAS of coins); this round pays {} at most", fmt_kas(o.price as i128), fmt_kas(worth), fmt_kas(p as i128), x.legs.len(), fmt_kas(x.a_margin as i128), fmt_kas(bid.max(0)));
+        println!("offer of the position {name}: {} KAS asked; worth {} KAS at {} ({} leg(s), {} KAS of coins); this round pays {} at most", fmt_kas(o.price as i128), fmt_kas(worth), fmt_kas(p as i128), x.legs.len(), fmt_kas(x.a_margin as i128), fmt_kas(bid.max(0)));
         if (o.price as i128) <= bid {
             found.push((worth - o.price as i128, ol, al, *o, x.clone()));
         }
@@ -1553,46 +1561,46 @@ pub fn exec_offers_cmd(a: &Args) -> R<()> {
     let s = script_in(a, &ls.lib, "KpfTOfferTake", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     for (left, ol, al, o, x) in found {
-        let name = &to_hex(&o.account)[..8];
+        let name = &to_hex(&o.position)[..8];
         if o.price > cap {
-            println!("offer of the account {name}: {} KAS is above --take-max: not taken", fmt_kas(o.price as i128));
+            println!("offer of the position {name}: {} KAS is above --take-max: not taken", fmt_kas(o.price as i128));
             continue;
         }
         match tb::offer_take(&ls.lib, &alive(al, x, false)?, &alive(ol, o, false)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }) {
             Ok((b, next)) => {
-                println!("TAKEN: the account {name} for {} KAS, which leaves {} KAS at this price", fmt_kas(o.price as i128), fmt_kas(left));
-                let r = adone(a, "exec-offers", &b, &keys, net, &mut node, &ls.lib, &[AObj::Account(next)], &["KpfTOfferTake"]);
+                println!("TAKEN: the position {name} for {} KAS, which leaves {} KAS at this price", fmt_kas(o.price as i128), fmt_kas(left));
+                let r = adone(a, "offer sweep", &b, &keys, net, &mut node, &ls.lib, &[PosObj::Position(next)], &["KpfTOfferTake"]);
                 // (The funder's coins are spent a moment: what a loop does next has them once the node lists them.)
                 if r.is_ok() && a.has("submit") && a.has("node") {
                     std::thread::sleep(std::time::Duration::from_secs(3));
                 }
                 return r;
             }
-            Err(x) => println!("offer of the account {name}: not taken: {x}"),
+            Err(x) => println!("offer of the position {name}: not taken: {x}"),
         }
     }
     println!("nothing is taken this round");
     Ok(())
 }
 
-/// `bid-open`: the funder opens a bid (docs 15.14): coins that wait for accounts of one futures leg of the market
-/// `--market` under the shard `--shard`, of the way `--way` (long or short), `--units` in all, at the price a unit
-/// `--price`. Whoever hands such an account over (`bid-fill`) is paid its coins and what its leg gained at that
-/// price, out of the `--coins` KAS the bid holds. `--coins-a-unit`: the most coins a unit an account may hold
-/// (default: half the price). `--floor-a-unit`: the least an account must be worth a unit at the price (default:
-/// nothing). Through an anchor of the shard's registry (`--anchor`). The bid is in the funder's key, which has
-/// every account it takes and spends it (`bid-off`). On the board a bid for longs is a bid, and one for shorts an
+/// `bid place`: the funder opens a bid (docs 15.14): coins that wait for positions of one futures leg of the market
+/// `--market` under the reserve `--reserve`, of the way `--direction` (long or short), `--units` in all, at the price a unit
+/// `--price`. Whoever hands such a position over (`bid hit`) is paid its coins and what its leg gained at that
+/// price, out of the `--coins` KAS the bid holds. `--coins-a-unit`: the most coins a unit a position may hold
+/// (default: half the price). `--floor-a-unit`: the least a position must be worth a unit at the price (default:
+/// nothing). Through an anchor of the reserve's registry (`--anchor`). The bid is in the funder's key, which has
+/// every position it takes and spends it (`bid cancel`). On the book a bid for longs is a bid, and one for shorts an
 /// ask.
-pub fn bid_open_cmd(a: &Args) -> R<()> {
-    only(a, &["small", "shard", "market", "way", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "fee-max-a-unit", "fee-days", "fee-upto", "now", "anchor", "script", "registry", "registry-unchecked"])?;
+pub fn bid_place_cmd(a: &Args) -> R<()> {
+    only(a, &["small", "reserve", "market", "direction", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "fee-max-a-unit", "fee-days", "fee-upto", "now", "anchor", "script", "registry", "registry-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
     let m = cmarket_from(a.need("market")?)?.0;
-    let way = match a.need("way")? {
+    let way = match a.need("direction")? {
         "long" => kpf_protocol::state::LONG,
         "short" => kpf_protocol::state::SHORT,
-        _ => return Err("--way is long or short: the leg of the accounts the bid takes".into()),
+        _ => return Err("--direction is long or short: the leg of the positions the bid takes".into()),
     };
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: way, entry: 1 };
     let p = price(a, "price")?;
@@ -1600,11 +1608,11 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
     let whole = int_or(a, "units", 0)?;
     let most = p.max(price_or(a, "coins-a-unit", p / 2)?).max(price_or(a, "floor-a-unit", 0)?);
     if p > m.p.price_max || whole <= 0 || whole.checked_mul(most).is_none() {
-        return Err("REFUSED: the bid's price is above the market's limit, or it has no unit, or its numbers by its units are beyond what is counted: no account would fill it".into());
+        return Err("REFUSED: the bid's price is above the market's limit, or it has no unit, or its numbers by its units are beyond what is counted: no position would fill it".into());
     }
     let anchor = anchor_of(a, &l.lib, &mut node, net)?;
     if anchor.id.is_none() || anchor.id != (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id) {
-        return Err("REFUSED: --anchor is not of the registry the shard's file stands under: a bid under another id takes no account of this shard".into());
+        return Err("REFUSED: --anchor is not of the registry the reserve's file stands under: a bid under another id takes no account of this reserve".into());
     }
     let s = script_of(a, &l.lib, "KpfTBidOpen", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -1616,14 +1624,14 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
         int_or(a, "fee-upto", 0)?
     } else if fmax > 0 {
         let now = now_of(a, &mut node)?.ok_or("--fee-upto DAA is the time the bid's fills count a leg's fee to (or --node URL: --fee-days from the chain's time, one where none is said)")?;
-        now + int_or(a, "fee-days", 1)?.max(0) * 1_000 * kpf_protocol::covered::FEE_TICK
+        now + int_or(a, "fee-days", 1)?.max(0) * 1_000 * kpf_protocol::backed::FEE_TICK
     } else {
         0
     };
-    let bid = kpf_protocol::covered::Bid {
-        sid: shard.sid,
+    let bid = kpf_protocol::backed::Bid {
+        sid: reserve.sid,
         key: fk,
-        tpl: kpf_protocol::covered::Bid::template(&shard.terms(), &leg),
+        tpl: kpf_protocol::backed::Bid::template(&reserve.terms(), &leg),
         way,
         price: p,
         left: int_or(a, "units", 0)?.checked_mul(m.p.scale).ok_or("--units is beyond what is counted")?,
@@ -1634,31 +1642,31 @@ pub fn bid_open_cmd(a: &Args) -> R<()> {
     };
     holds(a, "a bid (it holds twice the least, for what is left of it after a part is filled stands too)", price(a, "coins")?, 2 * HOLD)?;
     let b = tb::bid_open(&l.lib, &anchor, &s, &bid, price(a, "coins")? as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&AObj::Bid(bid), net);
-    adone(a, "bid-open", &b, &keys, net, &mut node, &l.lib, &[AObj::Bid(bid)], &["KpfTBidOpen"])
+    show(&PosObj::Bid(bid), net);
+    adone(a, "bid place", &b, &keys, net, &mut node, &l.lib, &[PosObj::Bid(bid)], &["KpfTBidOpen"])
 }
 
 /// The bid of the file `--bid`.
-fn bid_of(a: &Args, node: &mut N, net: Network) -> R<(ALoaded, kpf_protocol::covered::Bid)> {
+fn bid_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, kpf_protocol::backed::Bid)> {
     let l = aload(a, "bid", node, net)?;
     match l.obj {
-        AObj::Bid(b) => Ok((l, b)),
+        PosObj::Bid(b) => Ok((l, b)),
         ref o => Err(format!("--bid is a {}, not a bid", o.kind())),
     }
 }
 
-/// `bid-fill`: the user (the funder) of the account `--account`, of one futures leg, hands it to the bid `--bid`
+/// `bid hit`: the user (the funder) of the position `--position`, of one futures leg, hands it to the bid `--bid`
 /// and is paid its coins and what the leg gained at the bid's price: out at once, by its own signature alone.
-pub fn bid_fill_cmd(a: &Args) -> R<()> {
-    only(a, &["small", "account", "bid", "script", "scripts", "units"])?;
+pub fn bid_hit_cmd(a: &Args) -> R<()> {
+    only(a, &["small", "position", "bid", "script", "scripts", "units"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let (bl, bid) = bid_of(a, &mut node, net)?;
     if bl.lib != l.lib {
-        return Err("--bid is of another library than the account".into());
+        return Err("--bid is of another library than the position".into());
     }
-    // (The whole account is the script `KpfTBidFill`'s, a part of it (`--units`) the script `KpfTBidPart`'s.)
+    // (The whole position is the script `KpfTBidFill`'s, a part of it (`--units`) the script `KpfTBidPart`'s.)
     let name = if a.has("units") { "KpfTBidPart" } else { "KpfTBidFill" };
     let s = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -1669,31 +1677,31 @@ pub fn bid_fill_cmd(a: &Args) -> R<()> {
         let (b, part, rest, after, pay) = tb::bid_fill_part(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &s, units, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         parts_hold(a, &part, &rest)?;
         println!("{} unit(s) of it handed to the bid at {} KAS a unit: its user is paid {} KAS and keeps {} unit(s); the bid still takes {} unit(s)", crate::args::fmt_units(units as i128, scale as i128), fmt_kas(bid.price as i128), fmt_kas(pay as i128), crate::args::fmt_units(rest.legs[0].size as i128, scale as i128), crate::args::fmt_units(after.left as i128, scale as i128));
-        return adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Bid(after)], &[name]);
+        return adone(a, "bid hit", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(part), PosObj::Position(rest), PosObj::Bid(after)], &[name]);
     }
     let (b, next, after, pay) = tb::bid_fill(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("handed to the bid at {} KAS a unit: its user is paid {} KAS; the bid still takes {} unit(s)", fmt_kas(bid.price as i128), fmt_kas(pay as i128), crate::args::fmt_units(after.left as i128, next.legs[0].scale as i128));
-    adone(a, "bid-fill", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &[name])
+    adone(a, "bid hit", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next), PosObj::Bid(after)], &[name])
 }
 
-/// `meet` and `hit` (docs 15.24): the account `--account`, which stands offered by the note `--offer`, meets the
-/// bid `--bid`. `meet`: anyone (the funder) sends it and nobody else signs: the account's user is paid what it asked
+/// `bid match` and `bid hit` (docs 15.24): the position `--position`, which stands offered by the note `--offer`, meets the
+/// bid `--bid`. `bid match`: anyone (the funder) sends it and nobody else signs: the position's user is paid what it asked
 /// and what its note held, the bid is less by that and by a fee the funder keeps (the terms' least fee of a keeper,
-/// no more than what is between the two limits; nothing where the bid is the user's own). `hit`: the account's user
-/// (the funder) signs, and is paid what the bid pays. The account is the bidder's after either.
-pub fn meet_cmd(a: &Args) -> R<()> {
-    only(a, &["small", "account", "offer", "bid", "script", "scripts"])?;
-    let own = a.command == "hit";
+/// no more than what is between the two limits; nothing where the bid is the user's own). `bid hit`: the position's user
+/// (the funder) signs, and is paid what the bid pays. The position is the bidder's after either.
+pub fn match_cmd(a: &Args) -> R<()> {
+    only(a, &["small", "position", "offer", "bid", "script", "scripts"])?;
+    let own = a.command == "bid hit";
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let (ol, o) = offer_of(a, &mut node, net)?;
     let (bl, bid) = bid_of(a, &mut node, net)?;
     if ol.lib != l.lib || bl.lib != l.lib {
-        return Err("--offer and --bid are of the account's library".into());
+        return Err("--offer and --bid are of the position's library".into());
     }
-    // (A bid that still takes fewer units than the account has is met by a part of it: `KpfTMeetPart`, which
-    // nobody signs and whose units are the bid's. A user's own `hit` is of the whole.)
+    // (A bid that still takes fewer units than the position has is met by a part of it: `KpfTMeetPart`, which
+    // nobody signs and whose units are the bid's. A user's own `bid hit` is of the whole.)
     if !own && x.legs.first().is_some_and(|g| bid.left < g.size) {
         let s = script_in(a, &l.lib, "KpfTMeetPart", &mut node, net)?;
         let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -1702,32 +1710,32 @@ pub fn meet_cmd(a: &Args) -> R<()> {
         // an output under an id weighs by what it holds. `--small` lifts it. Review T25, P4.)
         parts_hold(a, &met.part, &met.rest)?;
         let scale = met.part.legs[0].scale as i128;
-        println!("a part of the offer meets the bid: {} unit(s) go to the bidder; the account's user is paid {} KAS, the part of what it asked, and keeps {} unit(s), offered for {} KAS; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid takes no more", crate::args::fmt_units(met.part.legs[0].size as i128, scale), fmt_kas(met.ask as i128), crate::args::fmt_units(met.rest.legs[0].size as i128, scale), fmt_kas(met.note.price as i128), fmt_kas((met.ask + met.fee) as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128));
-        return adone(a, "meet", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(met.part), AObj::Account(met.rest), AObj::Bid(met.after), AObj::Offer(met.note)], &["KpfTMeetPart"]);
+        println!("a part of the offer meets the bid: {} unit(s) go to the bidder; the position's user is paid {} KAS, the part of what it asked, and keeps {} unit(s), offered for {} KAS; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid takes no more", crate::args::fmt_units(met.part.legs[0].size as i128, scale), fmt_kas(met.ask as i128), crate::args::fmt_units(met.rest.legs[0].size as i128, scale), fmt_kas(met.note.price as i128), fmt_kas((met.ask + met.fee) as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128));
+        return adone(a, "meet", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(met.part), PosObj::Position(met.rest), PosObj::Bid(met.after), PosObj::Offer(met.note)], &["KpfTMeetPart"]);
     }
-    // (Nobody signs a `meet`, `KpfTMeet`'s; the account's user signs a `hit`, `KpfTHit`'s.)
+    // (Nobody signs a `bid match`, `KpfTMeet`'s; the position's user signs a `bid hit`, `KpfTHit`'s.)
     let name = if own { "KpfTHit" } else { "KpfTMeet" };
     let s = script_in(a, &l.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, met) = tb::meet(&l.lib, &alive(&l, x, false)?, &alive(&bl, bid, false)?, &alive(&ol, o, false)?, &s, own, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let scale = met.next.legs[0].scale as i128;
     if own {
-        println!("the account meets the bid by its user's own hand: its user is paid {} KAS, what the bid pays (it asked {}), and what its note held; the bid still takes {} unit(s)", fmt_kas(met.pay as i128), fmt_kas(met.ask as i128), crate::args::fmt_units(met.after.left as i128, scale));
+        println!("the position meets the bid by its user's own hand: its user is paid {} KAS, what the bid pays (it asked {}), and what its note held; the bid still takes {} unit(s)", fmt_kas(met.pay as i128), fmt_kas(met.ask as i128), crate::args::fmt_units(met.after.left as i128, scale));
     } else {
-        println!("the offer and the bid meet: the account's user is paid {} KAS, what it asked, and what its note held; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid still takes {} unit(s)", fmt_kas(met.ask as i128), fmt_kas(met.less() as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128), crate::args::fmt_units(met.after.left as i128, scale));
+        println!("the offer and the bid meet: the position's user is paid {} KAS, what it asked, and what its note held; the bid pays {} KAS where it bid {}; whoever sends has {} KAS; the bid still takes {} unit(s)", fmt_kas(met.ask as i128), fmt_kas(met.less() as i128), fmt_kas(met.pay as i128), fmt_kas(met.fee as i128), crate::args::fmt_units(met.after.left as i128, scale));
     }
-    adone(a, if own { "hit" } else { "meet" }, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(met.next), AObj::Bid(met.after)], &[name])
+    adone(a, if own { "hit" } else { "meet" }, &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(met.next), PosObj::Bid(met.after)], &[name])
 }
 
-/// `board-risk` (docs 15.27): what a user looks at before it enters a market under a shard: who prices it, with
+/// `market risk` (docs 15.27): what a user looks at before it enters a market under a reserve: who prices it, with
 /// what at stake, and what a price moves there. The committee `--committee` of the market `--market`: its members,
-/// its total stake, what of it a price needs (its quorum), its spread and its epoch. The shard `--shard`: what it
+/// its total stake, what of it a price needs (its quorum), its spread and its epoch. The reserve `--reserve`: what it
 /// holds, and its book of that market at `--price`: the units in it and what they are worth. Then the two beside
 /// each other: no script holds what stands under a committee's prices to the committee's stake
-/// (`DESIGN-COMMITTEE.md` 7), so whoever enters reads the ratio itself. Of one shard; `--dir DIR`: of every shard
+/// (`DESIGN-COMMITTEE.md` 7), so whoever enters reads the ratio itself. Of one reserve; `--dir DIR`: of every reserve
 /// of the market that a folder holds as well.
-pub fn board_risk_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "shard-unchecked", "registry", "registry-unchecked", "market", "committee", "price", "dir"])?;
+pub fn market_risk_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "reserve-unchecked", "registry", "registry-unchecked", "market", "committee", "price", "dir"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let m = cmarket_from(a.need("market")?)?.0;
@@ -1735,7 +1743,7 @@ pub fn board_risk_cmd(a: &Args) -> R<()> {
     if r.id.map(|h| h.as_bytes()) != Some(m.committee_id) {
         return Err("--committee is not the committee the market names: its prices are not this market's".into());
     }
-    let (_, shard) = shard_of(a, &mut node, net)?;
+    let (_, reserve) = reserve_of(a, &mut node, net)?;
     let p = price(a, "price")?;
     let (total, members) = (r.s.total(), r.s.members.iter().filter(|s| s.taken()).count());
     let quorum = r.s.p.quorum_of(total);
@@ -1744,23 +1752,23 @@ pub fn board_risk_cmd(a: &Args) -> R<()> {
     if !r.s.backed(r.value as i64) {
         println!("  WARNING: the committee holds {} KAS and its members claim {}: it did not begin empty", fmt_kas(r.value as i128), fmt_kas(total as i128));
     }
-    let row = shard.rows.iter().find(|x| !x.no_market() && x.key.market == m.id());
+    let row = reserve.rows.iter().find(|x| !x.no_market() && x.key.market == m.id());
     let worth = |units: i64, scale: i64| if scale > 0 { units as i128 * p as i128 / scale as i128 } else { 0 };
     let (gross, net_w) = row.map_or((0, 0), |x| (worth(x.gross, x.scale), worth(x.net.abs(), x.scale)));
-    println!("what a price moves under this shard: its book of the market holds {} KAS of legs at {} (the two ways together; {} KAS of them one way more than the other); the shard holds {} KAS{}", fmt_kas(gross), fmt_kas(p as i128), fmt_kas(net_w), fmt_kas(shard.held as i128), if shard.called != 0 { "; IT IS CALLED" } else { "" });
+    println!("what a price moves under this reserve: its book of the market holds {} KAS of legs at {} (the two ways together; {} KAS of them one way more than the other); the reserve holds {} KAS{}", fmt_kas(gross), fmt_kas(p as i128), fmt_kas(net_w), fmt_kas(reserve.held as i128), if reserve.called != 0 { "; IT IS CALLED" } else { "" });
     if quorum > 0 {
         let ratio = gross as f64 / quorum as f64;
-        println!("beside each other: the legs under this shard are {ratio:.2} times what a price's signers have at stake{}", if ratio > 1.0 { ": MORE stands at a price here than those who sign it can lose" } else { "" });
+        println!("beside each other: the legs under this reserve are {ratio:.2} times what a price's signers have at stake{}", if ratio > 1.0 { ": MORE stands at a price here than those who sign it can lose" } else { "" });
     } else {
         println!("beside each other: nothing is at stake behind a price of this committee");
     }
-    // (`--dir DIR`: every shard of the market that a folder holds, a shard once. No script holds the sum to the
-    // stake: an object that every shard wrote to would be one that every user touches. Docs 15.27.)
+    // (`--dir DIR`: every reserve of the market that a folder holds, a reserve once. No script holds the sum to the
+    // stake: an object that every reserve wrote to would be one that every user touches. Docs 15.27.)
     if let Some(dir) = a.get("dir") {
-        let mut seen = vec![shard.sid];
+        let mut seen = vec![reserve.sid];
         let (mut all, mut n) = (gross, 1);
         for (_, l) in aload_dir(dir, &mut node, net)? {
-            let AObj::Shard(s) = &l.obj else { continue };
+            let PosObj::Reserve(s) = &l.obj else { continue };
             if seen.contains(&s.sid) {
                 continue;
             }
@@ -1771,16 +1779,16 @@ pub fn board_risk_cmd(a: &Args) -> R<()> {
             }
         }
         let times = if quorum > 0 { format!("{:.2} times what a price's signers have at stake", all as f64 / quorum as f64) } else { "with nothing at stake behind a price".to_string() };
-        println!("of every shard of the market in {dir}: {n} shard(s), {} KAS of legs at the price: {times}{}", fmt_kas(all), if quorum > 0 && all > quorum as i128 { ": MORE than those who sign it can lose" } else { "" });
-        println!("  (of the shards the folder holds; the committee's other markets stand at its prices too)");
+        println!("of every reserve of the market in {dir}: {n} reserve(s), {} KAS of legs at the price: {times}{}", fmt_kas(all), if quorum > 0 && all > quorum as i128 { ": MORE than those who sign it can lose" } else { "" });
+        println!("  (of the reserves the folder holds; the committee's other markets stand at its prices too)");
         return Ok(());
     }
-    println!("  (of this shard alone; every shard and every market of the committee stands at the same prices: --dir DIR counts every shard of the market a folder holds)");
+    println!("  (of this reserve alone; every reserve and every market of the committee stands at the same prices: --dir DIR counts every reserve of the market a folder holds)");
     Ok(())
 }
 
-/// `bid-off`: the bidder (the funder, or `--key`) spends its bid `--bid`: what it holds returns in the change.
-pub fn bid_off_cmd(a: &Args) -> R<()> {
+/// `bid cancel`: the bidder (the funder, or `--key`) spends its bid `--bid`: what it holds returns in the change.
+pub fn bid_cancel_cmd(a: &Args) -> R<()> {
     only(a, &["bid", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
@@ -1788,20 +1796,20 @@ pub fn bid_off_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &bl.lib, "KpfTBidOff", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::bid_off(&bl.lib, &alive(&bl, bid, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the bid is spent: it takes no account");
-    adone(a, "bid-off", &b, &keys, net, &mut node, &bl.lib, &[], &["KpfTBidOff"])
+    println!("the bid is spent: it takes no position");
+    adone(a, "bid cancel", &b, &keys, net, &mut node, &bl.lib, &[], &["KpfTBidOff"])
 }
 
-/// `book`: the board of the market `--market` under the shard `--shard`, read from the files of the folder `--dir`
-/// (docs 15.14, 15.16): the offers of accounts of one futures leg and the bids, each at its price a unit. An
+/// `book`: the book of the market `--market` under the reserve `--reserve`, read from the files of the folder `--dir`
+/// (docs 15.14, 15.16): the offers of positions of one futures leg and the bids, each at its price a unit. An
 /// offered long is an ask and an offered short a bid (whoever takes it has the leg); a bid for longs is a bid and
-/// one for shorts an ask (whoever hands its account over is out). What is not under the id of the shard's file is
-/// not listed. No price is read from the chain: the board is the files'. With an index (`--price KAS`, or
+/// one for shorts an ask (whoever hands its position over is out). What is not under the id of the reserve's file is
+/// not listed. No price is read from the chain: the book is the files'. With an index (`--price KAS`, or
 /// `--price-file FILE` as a feed writes one) each price is shown beside it, in per cent over it or under, and the
-/// best of each side and their middle: what the board asks over the index is the premium a holding fee would say
+/// best of each side and their middle: what the book asks over the index is the premium a holding fee would say
 /// (docs 15.17).
 pub fn book_cmd(a: &Args) -> R<()> {
-    only(a, &["dir", "shard", "market", "price", "price-file", "feed", "now"])?;
+    only(a, &["dir", "reserve", "market", "price", "price-file", "feed", "now"])?;
     let index = match a.get("price-file") {
         Some(f) => {
             let mut pa = Args::default();
@@ -1814,38 +1822,38 @@ pub fn book_cmd(a: &Args) -> R<()> {
     let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let (ls, reserve) = reserve_of(a, &mut node, net)?;
     let m = cmarket_from(a.need("market")?)?.0;
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 };
-    let tpl = kpf_protocol::covered::Bid::template(&shard.terms(), &leg);
-    let loaded: Vec<ALoaded> = aload_dir(a.need("dir")?, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| under(&ls, l)).collect();
+    let tpl = kpf_protocol::backed::Bid::template(&reserve.terms(), &leg);
+    let loaded: Vec<PosLoaded> = aload_dir(a.need("dir")?, &mut node, net)?.into_iter().map(|x| x.1).filter(|l| under(&ls, l)).collect();
     let now = now_of(a, &mut node)?;
     // (side: true an ask. The price a unit, the units, and what taking it is.)
     let mut rows: Vec<(bool, i128, i64, String)> = vec![];
     let mut aside = vec![];
     for l in &loaded {
         match &l.obj {
-            AObj::Offer(o) => {
+            PosObj::Offer(o) => {
                 let Some(x) = loaded.iter().find_map(|y| match &y.obj {
-                    AObj::Account(x) if x.hash() == o.account => Some(x),
+                    PosObj::Position(x) if x.hash() == o.position => Some(x),
                     _ => None,
                 }) else { continue };
                 match x.legs.as_slice() {
-                    [g] if x.shard == Some(shard.sid) && g.market == m.id() && g.size > 0 && (g.dir == kpf_protocol::state::LONG || g.dir == kpf_protocol::state::SHORT) => {
+                    [g] if x.reserve == Some(reserve.sid) && g.market == m.id() && g.size > 0 && (g.dir == kpf_protocol::state::LONG || g.dir == kpf_protocol::state::SHORT) => {
                         // (The price a unit counts what the leg owes for being held to now: whoever takes it takes
                         // that with it. Docs 15.19.)
                         let over = (o.price as i128 - x.a_margin as i128 + fee_to(g, now)) * g.scale as i128 / g.size as i128;
                         let long = g.dir == kpf_protocol::state::LONG;
                         let unit = if long { g.entry as i128 + over } else { g.entry as i128 - over };
-                        rows.push((long, unit, g.size, format!("an offered account: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g))));
+                        rows.push((long, unit, g.size, format!("an offered position: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g))));
                     }
-                    _ => aside.push(format!("an offered account of {} leg(s) for {} KAS: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
+                    _ => aside.push(format!("an offered position of {} leg(s) for {} KAS: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
                 }
             }
-            AObj::Bid(b) if b.sid == shard.sid && b.tpl == tpl && b.left > 0 => {
+            PosObj::Bid(b) if b.sid == reserve.sid && b.tpl == tpl && b.left > 0 => {
                 let long = b.way == kpf_protocol::state::LONG;
                 let fee = if b.fmax > 0 { format!(" (a leg charged {} KAS a unit a day at the most, its fee counted to DAA {})", fmt_kas(b.fmax as i128), b.upto) } else { " (a leg with no fee)".to_string() };
-                rows.push((!long, b.price as i128, b.left, format!("a bid holding {} KAS: hand an account of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" })));
+                rows.push((!long, b.price as i128, b.left, format!("a bid holding {} KAS: hand a position of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" })));
             }
             _ => {}
         }
@@ -1867,11 +1875,11 @@ pub fn book_cmd(a: &Args) -> R<()> {
             (Some(x), Some(y)) => format!("the best ask{}, the best bid{}, their middle{}", over(x), over(y), over((x + y) / 2)),
             (Some(x), None) => format!("the best ask{}, and no bid", over(x)),
             (None, Some(y)) => format!("the best bid{}, and no ask", over(y)),
-            (None, None) => "nothing on the board".to_string(),
+            (None, None) => "nothing on the book".to_string(),
         };
         println!("INDEX {} KAS: {said}", fmt_kas(i as i128));
     }
-    // (What the market's prices are held to: the feed's definition, the text the market's id hashes. A board says
+    // (What the market's prices are held to: the feed's definition, the text the market's id hashes. A book says
     // which index it is of; a text that is not the market's is refused.)
     if let Some(f) = a.get("feed") {
         let text = std::fs::read(f).map_err(|x| format!("--feed: {x}"))?;
@@ -1884,72 +1892,73 @@ pub fn book_cmd(a: &Args) -> R<()> {
         }
     }
     for x in aside {
-        println!("beside the board: {x}");
+        println!("beside the book: {x}");
     }
     Ok(())
 }
 
-/// `acct-merge`: the user (the funder) of the covered account `--account` makes its legs `--leg` and `--with` (1,
+/// `leg net`: the user (the funder) of the reserve-backed position `--position` makes its legs `--leg` and `--with` (1,
 /// 2, ...; futures legs of one market and one way) one (docs 15.15): the units summed, the entry the price at
 /// which the sum is worth what the two were worth at theirs, rounded against the user by under a sompi a unit.
-/// No price is read, the shard is not shown, and nothing waits.
-pub fn merge_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "leg", "with", "script"])?;
+/// No price is read, the reserve is not shown, and nothing waits.
+pub fn net_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "legs", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    let (i, k) = (int_or(a, "leg", 1)?, int_or(a, "with", 2)?);
+    let (l, x) = position_of(a, &mut node, net)?;
+    let legs: Vec<i64> = a.get("legs").unwrap_or("1,2").split(',').map(|s| s.trim().parse::<i64>().map_err(|_| format!("--legs `{s}`: two legs, I,J (1, 2, ...)"))).collect::<R<_>>()?;
+    let [i, k] = legs[..] else { return Err("--legs names two legs of the position: I,J (1, 2, ...)".into()) };
     if i < 1 || k < 1 || i == k {
-        return Err("--leg and --with name two legs of the account (1, 2, ...)".into());
+        return Err("--legs names two legs of the position: I,J (1, 2, ...)".into());
     }
     let (i, k) = ((i.min(k) - 1) as usize, (i.max(k) - 1) as usize);
     let s = script_of(a, &l.lib, "KpfTLegMerge", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next) = tb::account_merge(&l.lib, &alive(&l, x, false)?, &s, i, k, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("made one: the account has {} leg(s)", next.legs.len());
-    show(&AObj::Account(next.clone()), net);
-    adone(a, "acct-merge", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTLegMerge"])
+    let (b, next) = tb::position_net(&l.lib, &alive(&l, x, false)?, &s, i, k, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("made one: the position has {} leg(s)", next.legs.len());
+    show(&PosObj::Position(next.clone()), net);
+    adone(a, "leg net", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next)], &["KpfTLegMerge"])
 }
 
-/// A covered account's statements of the kinds that name one leg (docs 16.2, 16.3, 16.12), each stated by the
+/// A reserve-backed position's statements of the kinds that name one leg (docs 16.2, 16.3, 16.12), each stated by the
 /// funder at the prices `--prices` (one a leg) of the time `--t0` and applied after the dispute period
-/// (`stated-settle`):
-///   `acct-split`       the leg `--leg` leaves for an account of its own, with `--amount` KAS of the coins (kind 12)
-///   `acct-mark`        the leg `--leg` is entered anew at `--entry` (default: the nearest the rule allows to its
-///                      price), and what it gained is asked of the shard by a note (`shard-note`), the leg staying
+/// (`statement apply`):
+///   `position split`       the leg `--leg` leaves for a position of its own, with `--amount` KAS of the coins (kind 12)
+///   `position mark`        the leg `--leg` is entered anew at `--entry` (default: the nearest the rule allows to its
+///                      price), and what it gained is asked of the reserve by a note (`reserve apply-note`), the leg staying
 ///                      (kind 13: a gain made margin without closing)
-///   `acct-token-out`   the token leg `--leg` leaves: its ticket is the user's, which its vault pays (kind 14)
-///   `acct-token-sold`  the token leg `--leg` is sold in a step of the user's liquidation: the funder pays
+///   `leg token-out`   the token leg `--leg` leaves: its ticket is the user's, which its vault pays (kind 14)
+///   `leg token-sold`  the token leg `--leg` is sold in a step of the user's liquidation: the funder pays
 ///                      `--amount` KAS (default: the least the rule allows) and has the ticket (kind 15)
 pub fn kind_cmd(a: &Args, title: &'static str) -> R<()> {
-    only(a, &["account", "leg", "amount", "entry", "prices", "t0", "script"])?;
+    only(a, &["position", "leg", "amount", "entry", "prices", "t0", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    if x.shard.is_none() {
-        return Err(format!("REFUSED: {title} is of a covered account"));
+    let (l, x) = position_of(a, &mut node, net)?;
+    if x.reserve.is_none() {
+        return Err(format!("REFUSED: {title} is of a reserve-backed position"));
     }
     let (kind, amount) = match title {
-        "acct-split" => (kpf_protocol::covered::KIND_C_SPLIT, price_or(a, "amount", 0)?),
-        "acct-mark" => (kpf_protocol::covered::KIND_C_MARK, price_or(a, "entry", 0)?),
-        "acct-token-out" => (kpf_protocol::covered::KIND_C_TOK_OUT, 0),
-        _ => (kpf_protocol::covered::KIND_C_TOK_SOLD, price_or(a, "amount", 0)?),
+        "position split" => (kpf_protocol::backed::KIND_C_SPLIT, price_or(a, "amount", 0)?),
+        "position mark" => (kpf_protocol::backed::KIND_C_MARK, price_or(a, "entry", 0)?),
+        "leg token-out" => (kpf_protocol::backed::KIND_C_TOK_OUT, 0),
+        _ => (kpf_protocol::backed::KIND_C_TOK_SOLD, price_or(a, "amount", 0)?),
     };
     c_state_cmd(a, title, kind, amount, int_or(a, "leg", 1)?, l, x, &mut node, net)
 }
 
-/// `acct-owed-pay`: anyone (the funder) pays `--amount` KAS of what the covered account `--account` owes its shard:
-/// the account owes that much less, and a note holds the coins for the shard (`shard-note`).
-pub fn owed_pay_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "amount", "script"])?;
+/// `position pay-owed`: anyone (the funder) pays `--amount` KAS of what the reserve-backed position `--position` owes its reserve:
+/// the position owes that much less, and a note holds the coins for the reserve (`reserve apply-note`).
+pub fn pay_owed_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "amount", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfTOwed", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, next, note) = tb::owed_pay(&l.lib, &alive(&l, x, false)?, &s, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("paid: the account owes its shard {} KAS", fmt_kas(next.b_margin as i128));
-    adone(a, "acct-owed-pay", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Owed(note)], &["KpfTOwed"])
+    println!("paid: the position owes its reserve {} KAS", fmt_kas(next.b_margin as i128));
+    adone(a, "position pay-owed", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next), PosObj::Owed(note)], &["KpfTOwed"])
 }
 
 /// The tokens of the file `--flag` (a token's UTXO: `kob` writes such files), with what the node lists of it.
@@ -1978,81 +1987,81 @@ fn tokens_written(a: &Args, b: &OBuilt, keys: &KeySet, sent: bool, at: &[(usize,
     Ok(())
 }
 
-/// `acct-spot-add`: the user (the funder) puts `--amount` of its tokens `--tokens` (a token's UTXO file) into its
-/// covered account `--account` as a token leg (docs 16.12: spot as margin): they count as coins at the discount
+/// `leg token-in`: the user (the funder) puts `--amount` of its tokens `--tokens` (a token's UTXO file) into its
+/// reserve-backed position `--position` as a token leg (docs 16.12: spot as margin): they count as coins at the discount
 /// `--disc` (basis points), priced in units of `--scale` up to `--price-max` KAS. A vault is born for them, under
-/// an id of its own, which owns the tokens from there. The user and the shard's owner sign (`--key`). The tokens
-/// leave by a statement (`acct-token-out`), whose ticket the vault pays (`vault-pay`).
-pub fn spot_add_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "tokens", "amount", "disc", "scale", "price-max", "script"])?;
+/// an id of its own, which owns the tokens from there. The user and the reserve's holder sign (`--key`). The tokens
+/// leave by a statement (`leg token-out`), whose ticket the vault pays (`leg vault-pay`).
+pub fn token_in_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "tokens", "amount", "disc", "scale", "price-max", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let tokens = tokens_of(a, "tokens", &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfTAddSpot", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, next, vault, leg, custody) = tb::spot_add(&l.lib, &alive(&l, x, false)?, &s, &tokens, int_or(a, "amount", 0)?, int_or(a, "disc", 0)?, int_or(a, "scale", 1)?, price(a, "price-max")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("{} of the token enter the account as its leg {}, counted at a discount of {} basis points; their vault owns them", leg.size, next.legs.len(), leg.entry);
-    show(&AObj::Account(next.clone()), net);
-    let r = adone(a, "acct-spot-add", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Vault(vault)], &["KpfTAddSpot"]);
+    println!("{} of the token enter the position as its leg {}, counted at a discount of {} basis points; their vault owns them", leg.size, next.legs.len(), leg.entry);
+    show(&PosObj::Position(next.clone()), net);
+    let r = adone(a, "leg token-in", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next), PosObj::Vault(vault)], &["KpfTAddSpot"]);
     let rest = kpf_protocol::kob::TokenState { amount: tokens.s.amount - custody.amount, ..tokens.s };
     tokens_written(a, &b, &keys, r.is_ok(), &[(3, &custody), (4, &rest)], net)?;
     r
 }
 
-/// `vault-pay`: anyone (the funder) pays the ticket `--ticket` out of its vault `--vault`: the vault's tokens
-/// `--tokens` go to the ticket's key, and the vault ends. `--account FILE --leg N`: a file of the account as it
+/// `leg vault-pay`: anyone (the funder) pays the ticket `--ticket` out of its vault `--vault`: the vault's tokens
+/// `--tokens` go to the ticket's key, and the vault ends. `--position FILE --leg N`: a file of the position as it
 /// had the token leg (the leg is what the ticket and the vault are of).
 pub fn vault_pay_cmd(a: &Args) -> R<()> {
-    only(a, &["vault", "ticket", "tokens", "account", "leg", "script"])?;
+    only(a, &["vault", "vault-note", "tokens", "position", "leg", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let vl = aload(a, "vault", &mut node, net)?;
-    let AObj::Vault(vault) = vl.obj.clone() else { return Err(format!("--vault is a {}, not a vault", vl.obj.kind())) };
-    let tl = aload(a, "ticket", &mut node, net)?;
-    let AObj::Ticket(ticket) = tl.obj.clone() else { return Err(format!("--ticket is a {}, not a ticket", tl.obj.kind())) };
-    let (_, x) = account_of(a, &mut node, net)?;
-    let leg = usize::try_from(int_or(a, "leg", 1)? - 1).ok().and_then(|k| x.legs.get(k).copied()).ok_or("--leg names a leg of --account: the token leg the ticket is of")?;
+    let PosObj::Vault(vault) = vl.obj.clone() else { return Err(format!("--vault is a {}, not a vault", vl.obj.kind())) };
+    let tl = aload(a, "vault-note", &mut node, net)?;
+    let PosObj::VaultNote(vault_note) = tl.obj.clone() else { return Err(format!("--ticket is a {}, not a ticket", tl.obj.kind())) };
+    let (_, x) = position_of(a, &mut node, net)?;
+    let leg = usize::try_from(int_or(a, "leg", 1)? - 1).ok().and_then(|k| x.legs.get(k).copied()).ok_or("--leg names a leg of --position: the token leg the ticket is of")?;
     let tokens = tokens_of(a, "tokens", &mut node, net)?;
     let s = script_of(a, &vl.lib, "KpfTVaultPay", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, paid) = tb::vault_pay(&vl.lib, &alive(&vl, vault, false)?, &alive(&tl, ticket, false)?, &tokens, &leg, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the vault pays its ticket: {} of the token to {}", paid.amount, p2pk_address(&ticket.key, net));
-    let r = adone(a, "vault-pay", &b, &keys, net, &mut node, &vl.lib, &[], &["KpfTVaultPay"]);
+    let (b, paid) = tb::vault_pay(&vl.lib, &alive(&vl, vault, false)?, &alive(&tl, vault_note, false)?, &tokens, &leg, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the vault pays its ticket: {} of the token to {}", paid.amount, p2pk_address(&vault_note.key, net));
+    let r = adone(a, "leg vault-pay", &b, &keys, net, &mut node, &vl.lib, &[], &["KpfTVaultPay"]);
     tokens_written(a, &b, &keys, r.is_ok(), &[(0, &paid)], net)?;
     r
 }
 
-/// The objects of the files of `dir` that stand under the id of the shard's file `ls`, in its library.
-fn folder_under(dir: &str, ls: &ALoaded, node: &mut N, net: Network) -> R<Vec<ALoaded>> {
+/// The objects of the files of `dir` that stand under the id of the reserve's file `ls`, in its library.
+fn folder_under(dir: &str, ls: &PosLoaded, node: &mut N, net: Network) -> R<Vec<PosLoaded>> {
     Ok(aload_dir(dir, node, net)?.into_iter().map(|x| x.1).filter(|l| under(ls, l)).collect())
 }
 
-/// `buy` and `sell`: an order of `--units` at the limit `--limit` (KAS a unit) against the board of the folder
-/// `--dir` (the market `--market` under the shard `--shard`, of the registry `--registry`), by the funder:
-///   to open (no `--account`): `buy` takes offered longs, `sell` offered shorts, the best row first and a
+/// `buy` and `sell`: an order of `--units` at the limit `--limit` (KAS a unit) against the book of the folder
+/// `--dir` (the market `--market` under the reserve `--reserve`, of the registry `--registry`), by the funder:
+///   to open (no `--position`): `buy` takes offered longs, `sell` offered shorts, the best row first and a
 ///     transaction a row until the order's units are taken: each whole, the last the part the order still asks
 ///     (whole units; the rest stays offered). With a node each waits for the funder's coins of the one before;
-///   to close (`--account FILE`, the funder's own account of one leg): `buy` hands a short to a bid for shorts,
+///   to close (`--position FILE`, the funder's own position of one leg): `buy` hands a short to a bid for shorts,
 ///     `sell` a long to a bid for longs: whole, or the part the bid still takes or the order asks. Where a bid
-///     took less than the order asks, what is left of the account is a new account, which stands a lateness: with
+///     took less than the order asks, what is left of the position is a new position, which stands a max delay: with
 ///     a node the command waits for it and goes on to the next bid.
 /// `--at-market [--slippage 3]` in place of `--limit`: the rows from the best one to `--slippage` percent beyond
 /// it (KOB's market order: the best price now bounds the worst). `--pay-max KAS`: the most paid in all.
 /// It says what was done and what is left of the order; where nothing crosses, what would make the order rest
-/// (`acct-offer --unit-price`, `bid-open`). No price is read from the chain: the board is the files'.
+/// (`offer place --unit-price`, `bid place`). No price is read from the chain: the book is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    only(a, &["small", "dir", "shard", "market", "registry", "registry-unchecked", "units", "limit", "at-market", "slippage", "account", "script", "scripts", "pay-max", "now", "into", "wait-for"])?;
+    only(a, &["small", "dir", "reserve", "market", "registry", "registry-unchecked", "units", "price", "at-market", "slippage", "position", "script", "scripts", "pay-max", "now", "into", "wait-for"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let (ls, reserve) = reserve_of(a, &mut node, net)?;
     registry_holds(a, &ls)?;
-    if shard.called != 0 {
-        return Err("REFUSED: the shard is called: nothing is taken or handed over on its board".into());
+    if reserve.called != 0 {
+        return Err("REFUSED: the reserve is called: nothing is taken or handed over on its book".into());
     }
     let m = cmarket_from(a.need("market")?)?.0;
-    if a.has("into") && a.has("account") {
-        return Err("--into is of an order that opens: an order that closes (--account) is handed no account".into());
+    if a.has("into") && a.has("position") {
+        return Err("--into is of an order that opens: an order that closes (--position) is handed no position".into());
     }
     // (`--at-market`: no limit a unit said: the rows from the best one to `--slippage` percent beyond it, as
     // KOB's market order is held to the best price now. Until the best row is known the limit is the market's
@@ -2060,8 +2069,8 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     let scale = m.p.scale;
     let at_market = a.has("at-market");
     let slip = int_or(a, "slippage", 3)?;
-    if at_market && a.has("limit") {
-        return Err("--at-market is an order of no limit: not with --limit".into());
+    if at_market && a.has("price") {
+        return Err("--at-market is an order of no limit price: not with --price".into());
     }
     if !at_market && a.has("slippage") {
         return Err("--slippage is of an order at the market (--at-market)".into());
@@ -2069,28 +2078,28 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     if !(0..=50).contains(&slip) {
         return Err("--slippage: whole percent, from 0 to 50".into());
     }
-    let mut limit = if at_market { if buy { m.p.price_max } else { 1 } } else { price(a, "limit")? };
+    let mut limit = if at_market { if buy { m.p.price_max } else { 1 } } else { price(a, "price")? };
     let want = int_or(a, "units", 0)?.checked_mul(scale).filter(|u| *u > 0).ok_or("--units: the units of the order, above nothing")?;
     let (long, short) = (kpf_protocol::state::LONG, kpf_protocol::state::SHORT);
     let word = if buy { "bought" } else { "sold" };
     let loaded = folder_under(a.need("dir")?, &ls, &mut node, net)?;
     let units_of = |u: i64| crate::args::fmt_units(u as i128, scale as i128);
     let left_of = |done: i64| if done < want { format!("; {} unit(s) of the order are left", units_of(want - done)) } else { String::new() };
-    if a.has("account") {
-        // To close: the funder's own account goes to the best bid of its way that crosses the limit.
-        let (l, x) = account_of(a, &mut node, net)?;
-        let [g] = x.legs.as_slice() else { return Err("--account is of one leg where it is handed to a bid: make its legs one (`acct-merge`) or split it (`acct-split`)".into()) };
+    if a.has("position") {
+        // To close: the funder's own position goes to the best bid of its way that crosses the limit.
+        let (l, x) = position_of(a, &mut node, net)?;
+        let [g] = x.legs.as_slice() else { return Err("--position is of one leg where it is handed to a bid: make its legs one (`leg net`) or split it (`position split`)".into()) };
         if g.dir != if buy { short } else { long } || g.market != m.id() {
-            return Err(format!("to {} is to hand over a {} of this market: --account holds another leg", if buy { "buy" } else { "sell" }, if buy { "short" } else { "long" }));
+            return Err(format!("to {} is to hand over a {} of this market: --position holds another leg", if buy { "buy" } else { "sell" }, if buy { "short" } else { "long" }));
         }
-        let mut bids: Vec<(&ALoaded, kpf_protocol::covered::Bid)> = loaded.iter().filter_map(|b| match &b.obj {
-            AObj::Bid(bid) if bid.sid == shard.sid && bid.way == g.dir && bid.left >= scale && if buy { bid.price <= limit } else { bid.price >= limit } => Some((b, *bid)),
+        let mut bids: Vec<(&PosLoaded, kpf_protocol::backed::Bid)> = loaded.iter().filter_map(|b| match &b.obj {
+            PosObj::Bid(bid) if bid.sid == reserve.sid && bid.way == g.dir && bid.left >= scale && if buy { bid.price <= limit } else { bid.price >= limit } => Some((b, *bid)),
             _ => None,
         }).collect();
         bids.sort_by_key(|(_, b)| if buy { b.price } else { -b.price });
         if at_market {
             // (The worst price of an order at the market: the best bid's and the slippage, whether that bid
-            // takes the account or not. Review T26, B.)
+            // takes the position or not. Review T26, B.)
             if let Some(best) = bids.first().map(|(_, b)| b.price as i128) {
                 let worst = worst_of(best, slip, buy);
                 bids.retain(|(_, b)| if buy { b.price as i128 <= worst } else { b.price as i128 >= worst });
@@ -2099,15 +2108,15 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             }
         }
         if bids.is_empty() {
-            println!("no bid on the board crosses {} KAS a unit: to rest, offer the account at a price a unit (`kpf acct-offer --account FILE --unit-price {}`)", fmt_kas(limit as i128), fmt_kas(limit as i128));
+            println!("no bid on the book crosses {} KAS a unit: to rest, offer the position at a price a unit (`kpf offer place --position FILE --unit-price {}`)", fmt_kas(limit as i128), fmt_kas(limit as i128));
             return Ok(());
         }
-        // (A bid takes the whole account (the script `KpfTBidFill`) or a part of it (`KpfTBidPart`): the copy of the
+        // (A bid takes the whole position (the script `KpfTBidFill`) or a part of it (`KpfTBidPart`): the copy of the
         // one the best bid needs is looked up first, and the other's where a bid after it needs that one.)
-        let need = |bid: &kpf_protocol::covered::Bid| if want.min(g.size).min(bid.left / scale * scale) == g.size { "KpfTBidFill" } else { "KpfTBidPart" };
+        let need = |bid: &kpf_protocol::backed::Bid| if want.min(g.size).min(bid.left / scale * scale) == g.size { "KpfTBidFill" } else { "KpfTBidPart" };
         let mut copies: Vec<tb::LibScript> = vec![script_in(a, &l.lib, need(&bids[0].1), &mut node, net)?];
         let (fk, keys, fu) = funding(a, net, &mut node)?;
-        // (The best bid that takes the account: one that does not (its template, its coins a unit, its floor, what
+        // (The best bid that takes the position: one that does not (its template, its coins a unit, its floor, what
         // it holds) is passed over for the next. Review T21, Z2.)
         let mut late = false;
         for (bl, bid) in &bids {
@@ -2121,8 +2130,8 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             if units == g.size {
                 match tb::bid_fill(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, s, p) {
                     Ok((b, next, after, pay)) => {
-                        println!("{word} {} unit(s) at {} KAS a unit: the account is handed to the bid, and its user is paid {} KAS{}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), left_of(units));
-                        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Bid(after)], &[name]);
+                        println!("{word} {} unit(s) at {} KAS a unit: the position is handed to the bid, and its user is paid {} KAS{}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), left_of(units));
+                        return adone(a, word, &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next), PosObj::Bid(after)], &[name]);
                     }
                     Err(x) => {
                         late |= x.to_string().contains(LATE_COIN);
@@ -2133,8 +2142,8 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                 match tb::bid_fill_part(&l.lib, &alive(&l, x.clone(), false)?, &alive(bl, *bid, false)?, s, units, p) {
                     Ok((b, part, rest, after, pay)) => {
                         parts_hold(a, &part, &rest)?;
-                        println!("{word} {} unit(s) at {} KAS a unit: that part of the account is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
-                        adone(a, word, &b, &keys, net, &mut node, &l.lib, &[AObj::Account(part), AObj::Account(rest.clone()), AObj::Bid(after)], &[name])?;
+                        println!("{word} {} unit(s) at {} KAS a unit: that part of the position is handed to the bid, and its user is paid {} KAS and keeps {} unit(s){}", units_of(units), fmt_kas(bid.price as i128), fmt_kas(pay as i128), units_of(rest.legs[0].size), left_of(units));
+                        adone(a, word, &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(part), PosObj::Position(rest.clone()), PosObj::Bid(after)], &[name])?;
                         return close_on(a, buy, &rest, want - units, scale, limit);
                     }
                     Err(x) => {
@@ -2147,23 +2156,23 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         // (A bid passed over for the funder's coins alone: the command's refusal, which the tool answers by
         // sending the funder a coin that landed late enough and running again.)
         if late {
-            return Err(format!("nothing is done on the account at will before the time it says: {LATE_COIN}"));
+            return Err(format!("nothing is done on the position at will before the time it says: {LATE_COIN}"));
         }
-        println!("no bid on the board that crosses {} takes this account", if at_market { "at the market".to_string() } else { format!("{} KAS a unit", fmt_kas(limit as i128)) });
+        println!("no bid on the book that crosses {} takes this position", if at_market { "at the market".to_string() } else { format!("{} KAS a unit", fmt_kas(limit as i128)) });
         return Ok(());
     }
-    // To open: the offered accounts of the way that cross the limit, the best first, each at its price a unit.
+    // To open: the offered positions of the way that cross the limit, the best first, each at its price a unit.
     let way = if buy { long } else { short };
     let now = now_of(a, &mut node)?;
     let mut rows = vec![];
     for ol in &loaded {
-        let AObj::Offer(o) = &ol.obj else { continue };
+        let PosObj::Offer(o) = &ol.obj else { continue };
         let Some((al, x)) = loaded.iter().find_map(|y| match &y.obj {
-            AObj::Account(x) if x.hash() == o.account => Some((y, x)),
+            PosObj::Position(x) if x.hash() == o.position => Some((y, x)),
             _ => None,
         }) else { continue };
         let [g] = x.legs.as_slice() else { continue };
-        if x.shard != Some(shard.sid) || g.market != m.id() || g.dir != way || g.size < scale {
+        if x.reserve != Some(reserve.sid) || g.market != m.id() || g.dir != way || g.size < scale {
             continue;
         }
         // (With what the leg owes for being held to now: docs 15.19.)
@@ -2184,7 +2193,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         }
     }
     if rows.is_empty() {
-        println!("no offer on the board crosses {} KAS a unit: to rest, open a bid (`kpf bid-open --way {} --price {} --units {} --coins KAS ...`)", if at_market { "the market at".to_string() } else { fmt_kas(limit as i128) }, if buy { "long" } else { "short" }, if at_market { "KAS".to_string() } else { fmt_kas(limit as i128) }, units_of(want));
+        println!("no offer on the book crosses {} KAS a unit: to rest, open a bid (`kpf bid place --direction {} --price {} --units {} --coins KAS ...`)", if at_market { "the market at".to_string() } else { fmt_kas(limit as i128) }, if buy { "long" } else { "short" }, if at_market { "KAS".to_string() } else { fmt_kas(limit as i128) }, units_of(want));
         return Ok(());
     }
     let sent = a.has("submit") && a.has("node");
@@ -2197,12 +2206,12 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         }
         let size = x.legs[0].size;
         let units = (want - done).min(size) / scale * scale;
-        // (What is paid is the account's coins as well as its leg: no more than `--pay-max` in all, and without
+        // (What is paid is the position's coins as well as its leg: no more than `--pay-max` in all, and without
         // it no more coins than the units are worth at the limit. Review T21, Z6.)
         let total = if units == size { o.price as i128 } else { (o.price as i128 * units as i128 + size as i128 - 1) / size as i128 };
         let coins = x.a_margin as i128 * units as i128 / size as i128;
         if paid_all + total > cap || (!a.has("pay-max") && coins > (units / scale) as i128 * limit as i128) {
-            println!("the next offer asks {} KAS for {} unit(s), {} KAS of it for the account's coins: above --pay-max, or (with none given) more coins than the units are worth at the limit. Give --pay-max KAS to take it", fmt_kas(total), units_of(units), fmt_kas(coins));
+            println!("the next offer asks {} KAS for {} unit(s), {} KAS of it for the position's coins: above --pay-max, or (with none given) more coins than the units are worth at the limit. Give --pay-max KAS to take it", fmt_kas(total), units_of(units), fmt_kas(coins));
             break;
         }
         // (A row after the first: the coins the one before paid with are spent, and what it gave back is waited
@@ -2232,22 +2241,22 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
             if units == size {
                 let (b, next) = tb::offer_take(&ls.lib, &alive(al, x.clone(), false)?, &alive(ol, o, false)?, &s, fk, p).map_err(e)?;
-                println!("{word} {} unit(s) at {} KAS a unit: the offered account is taken for {} KAS{}", units_of(units), fmt_kas(unit), fmt_kas(o.price as i128), left_of(done + units));
-                adone(a, word, &b, &keys, net, node, &ls.lib, &[AObj::Account(next)], &[name])?;
+                println!("{word} {} unit(s) at {} KAS a unit: the offered position is taken for {} KAS{}", units_of(units), fmt_kas(unit), fmt_kas(o.price as i128), left_of(done + units));
+                adone(a, word, &b, &keys, net, node, &ls.lib, &[PosObj::Position(next)], &[name])?;
             } else {
                 let (b, part, rest, note, paid) = tb::offer_take_part(&ls.lib, &alive(al, x.clone(), false)?, &alive(ol, o, false)?, &s, units, fk, p).map_err(e)?;
                 parts_hold(a, &part, &rest)?;
-                println!("{word} {} unit(s) at {} KAS a unit: that part of the offered account is taken for {} KAS; the rest stays offered{}", units_of(units), fmt_kas(unit), fmt_kas(paid as i128), left_of(done + units));
-                adone(a, word, &b, &keys, net, node, &ls.lib, &[AObj::Account(part), AObj::Account(rest), AObj::Offer(note)], &[name])?;
+                println!("{word} {} unit(s) at {} KAS a unit: that part of the offered position is taken for {} KAS; the rest stays offered{}", units_of(units), fmt_kas(unit), fmt_kas(paid as i128), left_of(done + units));
+                adone(a, word, &b, &keys, net, node, &ls.lib, &[PosObj::Position(part), PosObj::Position(rest), PosObj::Offer(note)], &[name])?;
             }
             before = fu.iter().map(|c| c.outpoint).collect();
             Ok(())
         };
         let mut r = step(&mut node);
-        // (The account's time asks a coin that landed at or after it, and the funder has none: it sends itself
+        // (The position's time asks a coin that landed at or after it, and the funder has none: it sends itself
         // one once the chain is at that time, and the row again.)
         if sent && r.as_ref().is_err_and(|x| x.contains(LATE_COIN)) {
-            println!("the offered account's time asks a coin that landed at or after it: the funder sends itself one");
+            println!("the offered position's time asks a coin that landed at or after it: the funder sends itself one");
             r = fresh_coin_at(a, x.expiry).and_then(|()| step(&mut node));
         }
         match r {
@@ -2274,26 +2283,26 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     Ok(())
 }
 
-/// `acct-join`: the user (the funder) of the covered accounts `--account` and `--with`, both under the shard
-/// `--shard`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
-/// of both. The shard is shown and written again as it is: it is not called. Every object has stood a lateness.
-pub fn join_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "with", "shard", "script"])?;
+/// `position merge`: the user (the funder) of the reserve-backed positions `--position` and `--with`, both under the reserve
+/// `--reserve`, makes them one (docs 15.2): the legs of the first then those of the second (six at most), the coins
+/// of both. The reserve is shown and written again as it is: it is not called. Every object has stood a max delay.
+pub fn merge_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "with", "reserve", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let l2 = aload(a, "with", &mut node, net)?;
-    let AObj::Account(y) = l2.obj.clone() else { return Err(format!("--with is a {}, not an account", l2.obj.kind())) };
-    let (ls, shard) = shard_of(a, &mut node, net)?;
+    let PosObj::Position(y) = l2.obj.clone() else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
+    let (ls, reserve) = reserve_of(a, &mut node, net)?;
     if l.lib != l2.lib || l.lib != ls.lib {
-        return Err("the two accounts and the shard are not of one library".into());
+        return Err("the two positions and the reserve are not of one library".into());
     }
     let s = script_of(a, &l.lib, "KpfTJoinC", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next) = tb::account_join(&l.lib, &alive(&l, x, false)?, &alive(&l2, y, false)?, &alive(&ls, shard, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("joined: one account of {} leg(s)", next.legs.len());
-    show(&AObj::Account(next.clone()), net);
-    adone(a, "acct-join", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next), AObj::Shard(shard)], &["KpfTJoinC"])
+    let (b, next) = tb::position_merge(&l.lib, &alive(&l, x, false)?, &alive(&l2, y, false)?, &alive(&ls, reserve, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("joined: one position of {} leg(s)", next.legs.len());
+    show(&PosObj::Position(next.clone()), net);
+    adone(a, "position merge", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next), PosObj::Reserve(reserve)], &["KpfTJoinC"])
 }
 
 /// The worst price of an order at the market: the best row's and `slip` percent of it, away from the order's
@@ -2303,14 +2312,14 @@ fn worst_of(best: i128, slip: i64, buy: bool) -> i128 {
     if buy { best + d } else { best - d }
 }
 
-/// The words of a builder that was shown no input that landed at or after an account's time.
+/// The words of a builder that was shown no input that landed at or after a position's time.
 pub(crate) const LATE_COIN: &str = "fund with a coin that landed at or after it";
 
-/// What an order that closes goes on with (docs 15.28): the part of the account a bid did not take is a new
-/// account. With `--submit` and a node the command waits for it to be in a block and runs again for the units
-/// left, against the next bid; where the account then says a time ahead (it moves at will once in a lateness), the
+/// What an order that closes goes on with (docs 15.28): the part of the position a bid did not take is a new
+/// position. With `--submit` and a node the command waits for it to be in a block and runs again for the units
+/// left, against the next bid; where the position then says a time ahead (it moves at will once in a max delay), the
 /// funder is sent a coin that lands at that time first. Without them, or where the order is done, nothing more.
-fn close_on(a: &Args, buy: bool, rest: &Account, left: i64, scale: i64, limit: i64) -> R<()> {
+fn close_on(a: &Args, buy: bool, rest: &Position, left: i64, scale: i64, limit: i64) -> R<()> {
     if left < scale || !(a.has("submit") && a.has("node")) {
         return Ok(());
     }
@@ -2323,37 +2332,37 @@ fn close_on(a: &Args, buy: bool, rest: &Account, left: i64, scale: i64, limit: i
         .filter(|f| f.ends_with("-covered-account.json"))
         .find(|f| {
             let mut la = Args::default();
-            la.set("account", f);
+            la.set("position", f);
             let mut none: N = None;
-            matches!(aload(&la, "account", &mut none, net).map(|l| l.obj), Ok(AObj::Account(x)) if x.hash() == rest.hash())
+            matches!(aload(&la, "position", &mut none, net).map(|l| l.obj), Ok(PosObj::Position(x)) if x.hash() == rest.hash())
         })
-        .ok_or("the file of what is left of the account was not written: the order stops here")?;
-    println!("what is left of the account goes to the next bid, once it is in a block");
-    // (In a block first: the coins the taking spent are the funder's until then, and the account is nobody's.)
+        .ok_or("the file of what is left of the position was not written: the order stops here")?;
+    println!("what is left of the position goes to the next bid, once it is in a block");
+    // (In a block first: the coins the taking spent are the funder's until then, and the position is nobody's.)
     let mut la = a.with_only(&["node", "network"]);
-    la.set("account", &file);
+    la.set("position", &file);
     let mut node = connect(&la)?;
     let began = std::time::Instant::now();
-    while !aload(&la, "account", &mut node, net).is_ok_and(|l| l.f.daa.is_some()) {
+    while !aload(&la, "position", &mut node, net).is_ok_and(|l| l.f.daa.is_some()) {
         if began.elapsed().as_secs() > 30 {
-            return Err("what is left of the account is in no block after thirty seconds: the order stops here; the same command with its file goes on".into());
+            return Err("what is left of the position is in no block after thirty seconds: the order stops here; the same command with its file goes on".into());
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
     let mut b = a.clone();
-    b.set("account", &file);
+    b.set("position", &file);
     b.set("units", &(left / scale).to_string());
     // (An order at the market goes on at the limit its first bid gave it: the next bid is not a new best.)
     if b.has("at-market") {
         b.unset("at-market");
         b.unset("slippage");
-        b.set("limit", &fmt_kas(limit as i128));
+        b.set("price", &fmt_kas(limit as i128));
     }
-    // (An account moves at will once in a lateness: where what is left says a time ahead, the funder is sent a
+    // (A position moves at will once in a max delay: where what is left says a time ahead, the funder is sent a
     // coin that lands at it, and the order goes on then.)
     match trade_cmd(&b, buy) {
         Err(x) if x.contains(LATE_COIN) => {
-            println!("what is left of the account stands a lateness first: the funder sends itself a coin that lands at its time");
+            println!("what is left of the position stands a max delay first: the funder sends itself a coin that lands at its time");
             fresh_coin_at(a, rest.expiry)?;
             trade_cmd(&b, buy)
         }
@@ -2361,18 +2370,18 @@ fn close_on(a: &Args, buy: bool, rest: &Account, left: i64, scale: i64, limit: i
     }
 }
 
-/// What is done on an account at will shows an input that landed at or after the account's time (docs 15.10), and
-/// that time is a lateness after the last such thing: the account's own output landed before it, so a funder whose
+/// What is done on a position at will shows an input that landed at or after the position's time (docs 15.10), and
+/// that time is a max delay after the last such thing: the position's own output landed before it, so a funder whose
 /// coins are all older has nothing to show, however long it waits. It sends itself half of what it holds once the
-/// chain is at the account's time, and the coin is waited for. (`--account FILE` is the account; with none the
+/// chain is at the position's time, and the coin is waited for. (`--position FILE` is the position; with none the
 /// coin is sent at once.)
 pub fn fresh_coin(a: &Args) -> R<()> {
     let net = network(a)?;
-    let time = match a.get("account") {
+    let time = match a.get("position") {
         Some(_) => {
             let mut none: N = None;
-            match aload(a, "account", &mut none, net).map(|l| l.obj) {
-                Ok(AObj::Account(x)) => x.expiry,
+            match aload(a, "position", &mut none, net).map(|l| l.obj) {
+                Ok(PosObj::Position(x)) => x.expiry,
                 _ => 0,
             }
         }
@@ -2391,7 +2400,7 @@ pub(crate) fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
     let began = std::time::Instant::now();
     while daa_now(&mut node)? < time {
         if began.elapsed().as_secs() > 40 {
-            return Err("the account's time is more than forty seconds ahead of the chain: the command again then".into());
+            return Err("the position's time is more than forty seconds ahead of the chain: the command again then".into());
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
@@ -2419,14 +2428,14 @@ pub(crate) fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
 }
 
 /// `buy --into FILE` and `sell --into FILE` (docs 15.25): what an order that opened was handed is brought into the
-/// user's own account `FILE` once its taking is in a block: `acct-gather` of the two under the order's shard (a
-/// join, which waits until both and the shard stood a lateness, then the legs of one market and way made one).
-/// With no `--submit` and node it says so and does nothing. `since` is when the order began: an account's file of
+/// user's own position `FILE` once its taking is in a block: `position merge --net` of the two under the order's reserve (a
+/// join, which waits until both and the reserve stood a max delay, then the legs of one market and way made one).
+/// With no `--submit` and node it says so and does nothing. `since` is when the order began: a position's file of
 /// the order's folder written after it, whose user is the funder, is what was taken.
 pub fn into_after(a: &Args, since: std::time::SystemTime) -> R<()> {
     let Some(into) = a.get("into") else { return Ok(()) };
     if !(a.has("submit") && a.has("node")) {
-        println!("into: with --submit and --node what the order was handed would then be brought into {into} (acct-gather: a join, then the legs of one market and way made one)");
+        println!("into: with --submit and --node what the order was handed would then be brought into {into} (position merge --net: a join, then the legs of one market and way made one)");
         return Ok(());
     }
     let net = network(a)?;
@@ -2440,36 +2449,36 @@ pub fn into_after(a: &Args, since: std::time::SystemTime) -> R<()> {
             continue;
         }
         let mut la = Args::default();
-        la.set("account", &path);
+        la.set("position", &path);
         let mut none: N = None;
-        if let Ok(AObj::Account(x)) = aload(&la, "account", &mut none, net).map(|l| l.obj) {
+        if let Ok(PosObj::Position(x)) = aload(&la, "position", &mut none, net).map(|l| l.obj) {
             if x.a_key == fk {
                 taken.push(path);
             }
         }
     }
     if taken.is_empty() {
-        println!("into: the order was handed no account: nothing is gathered");
+        println!("into: the order was handed no position: nothing is merged");
         return Ok(());
     }
-    let mut b = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa", "shard", "wait-for"]);
-    b.set("account", into);
+    let mut b = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa", "reserve", "wait-for"]);
+    b.set("position", into);
     for t in &taken {
         b.add("with", t);
     }
     b.set("out-dir", &out.join("into").display().to_string());
-    println!("into: what the order was handed ({} account(s)) is gathered into {into}", taken.len());
-    gather_cmd(&b)
+    println!("into: what the order was handed ({} position(s)) is merged into {into}", taken.len());
+    merge_net_cmd(&b)
 }
 
-/// The first two legs of an account that `acct-merge` makes one: futures legs of one market, scale, limit and way.
-fn legs_to_merge(x: &Account) -> Option<(usize, usize)> {
+/// The first two legs of a position that `leg net` makes one: futures legs of one market, scale, limit and way.
+fn legs_to_merge(x: &Position) -> Option<(usize, usize)> {
     let n = x.legs.len();
     (0..n).flat_map(|i| (i + 1..n).map(move |k| (i, k))).find(|(i, k)| x.merged(*i, *k, 0).is_ok())
 }
 
-/// The newest file of an account that a step wrote into its folder.
-fn newest_account(dir: &std::path::Path) -> R<String> {
+/// The newest file of a position that a step wrote into its folder.
+fn newest_position(dir: &std::path::Path) -> R<String> {
     newest_of(dir, "-covered-account.json")
 }
 
@@ -2485,17 +2494,17 @@ fn newest_of(dir: &std::path::Path, end: &str) -> R<String> {
     found.pop().map(|x| x.1).ok_or_else(|| format!("no file {end} was written in {}", dir.display()))
 }
 
-/// `acct-gather` (docs 15.25): what a user holds in several accounts under one shard is brought into one, and the
-/// legs that can be are made one: `acct-join` of `--account` and the first `--with`, then `acct-merge` of every two
+/// `position merge --net` (docs 15.25): what a user holds in several positions under one reserve is brought into one, and the
+/// legs that can be are made one: `position merge` of `--position` and the first `--with`, then `leg net` of every two
 /// futures legs of one market and way, then the next `--with` joined to what that made, and so on: a transaction
 /// each, by the user's own key (the funder): nobody else has a part in it. Legs are made one after every join, so
-/// that many accounts of a few markets fit the six legs an account has. A join asks that the two accounts and the
-/// shard each stood a lateness, and it spends the shard: with `--submit` and a node the command tries again every
+/// that many positions of a few markets fit the six legs a position has. A join asks that the two positions and the
+/// reserve each stood a max delay, and it spends the reserve: with `--submit` and a node the command tries again every
 /// five seconds for `--wait-for` seconds (60) until a join is taken, waits for each transaction to be in a block
 /// before the next, and sends one again that is in no block after twenty seconds. Without them it builds the first
 /// join and says what it would do after it. `--scripts DIR`: the copies of the scripts as files.
-pub fn gather_cmd(a: &Args) -> R<()> {
-    a.only(&["account", "with", "shard", "scripts", "wait-for", "node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"])?;
+pub fn merge_net_cmd(a: &Args) -> R<()> {
+    a.only(&["position", "with", "reserve", "scripts", "wait-for", "node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"])?;
     let net = network(a)?;
     let sent = a.has("submit") && a.has("node");
     let wait = int_or(a, "wait-for", 60)?.max(0) as u64;
@@ -2503,7 +2512,7 @@ pub fn gather_cmd(a: &Args) -> R<()> {
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "no-save", "submit", "no-publish", "daa"]);
     let withs = a.all("with");
     if withs.is_empty() {
-        return Err("--with FILE: the account (or accounts: --with once each) brought into --account".into());
+        return Err("--with FILE: the position (or positions: --with once each) brought into --position".into());
     }
     let copy = |b: &mut Args, name: &str| {
         if let Some(dir) = a.get("scripts") {
@@ -2513,7 +2522,7 @@ pub fn gather_cmd(a: &Args) -> R<()> {
             }
         }
     };
-    // (A step, tried again while the chain is not there yet: an object that did not stand a lateness, a
+    // (A step, tried again while the chain is not there yet: an object that did not stand a max delay, a
     // transaction not in a block.)
     let step = |what: &str, b: &Args, run: &dyn Fn(&Args) -> R<()>| -> R<()> {
         let began = std::time::Instant::now();
@@ -2521,83 +2530,83 @@ pub fn gather_cmd(a: &Args) -> R<()> {
         loop {
             match run(b) {
                 Ok(()) => return Ok(()),
-                // (A merge after a merge: the account's time is a lateness after the one before, and the
+                // (A merge after a merge: the position's time is a max delay after the one before, and the
                 // funder's coins landed before it. Review T26, D.)
                 Err(x) if sent && !coined && x.contains(LATE_COIN) => {
                     coined = true;
-                    println!("gather: {what} asks a coin that landed at or after the account's time: the funder sends itself one");
+                    println!("merge: {what} asks a coin that landed at or after the position's time: the funder sends itself one");
                     fresh_coin(b)?;
                 }
                 Err(x) if sent && began.elapsed().as_secs() < wait => {
-                    println!("gather: {what} is not taken yet ({x}): again in five seconds");
+                    println!("merge: {what} is not taken yet ({x}): again in five seconds");
                     std::thread::sleep(std::time::Duration::from_secs(5));
                 }
                 Err(x) => return Err(format!("{what}: {x}")),
             }
         }
     };
-    let mut at = a.need("account")?.to_string();
-    let (mut made, mut shard_at) = (0, a.need("shard")?.to_string());
+    let mut at = a.need("position")?.to_string();
+    let (mut made, mut reserve_at) = (0, a.need("reserve")?.to_string());
     for (n, with) in withs.iter().enumerate() {
         let mut b = base.clone();
-        b.set("account", &at);
+        b.set("position", &at);
         b.set("with", with);
-        b.set("shard", &shard_at);
+        b.set("reserve", &reserve_at);
         let jdir = out.join(format!("join-{}", n + 1));
         b.set("out-dir", &jdir.display().to_string());
         copy(&mut b, "KpfTJoinC");
-        step("the join", &b, &join_cmd)?;
+        step("the join", &b, &merge_cmd)?;
         if !sent {
             // (What the join would write, read from its own file: it is in no block, so nothing is built on it.)
             let mut la = Args::default();
-            la.set("account", &newest_account(&jdir.join("dry-run"))?);
+            la.set("position", &newest_position(&jdir.join("dry-run"))?);
             let mut none: N = None;
-            let AObj::Account(x) = aload(&la, "account", &mut none, net)?.obj else { return Err("the join wrote no account".into()) };
+            let PosObj::Position(x) = aload(&la, "position", &mut none, net)?.obj else { return Err("the join wrote no position".into()) };
             match legs_to_merge(&x) {
-                Some((i, k)) => println!("gather: then its legs {} and {} would be made one (acct-merge), and so on while two are of one market and way: with --submit and --node", i + 1, k + 1),
-                None => println!("gather: no two of its legs are of one market and way: nothing more is made one"),
+                Some((i, k)) => println!("merge: then its legs {} and {} would be made one (leg net), and so on while two are of one market and way: with --submit and --node", i + 1, k + 1),
+                None => println!("merge: no two of its legs are of one market and way: nothing more is made one"),
             }
             if withs.len() > 1 {
-                println!("gather: then the other {} of --with would be joined to it, each in its turn: with --submit and --node", withs.len() - 1);
+                println!("merge: then the other {} of --with would be joined to it, each in its turn: with --submit and --node", withs.len() - 1);
             }
             return Ok(());
         }
-        at = newest_account(&jdir)?;
-        // (A join writes the shard again: the next join shows it as this one left it.)
+        at = newest_position(&jdir)?;
+        // (A join writes the reserve again: the next join shows it as this one left it.)
         if let Ok(s) = newest_of(&jdir, "-shard.json") {
-            shard_at = s;
+            reserve_at = s;
         }
         // (The step that was sent last, to send it again: live run 32 had a merge that the node accepted and that
         // was in no block a minute and a half later, while what it spent still stood.)
         let mut last: (Args, bool, std::path::PathBuf) = (b.clone(), true, jdir.clone());
         loop {
             let mut la = base.with_only(&["node", "network"]);
-            la.set("account", &at);
+            la.set("position", &at);
             let mut node = connect(&la)?;
             let began = std::time::Instant::now();
             let mut again = 0u64;
-            // (The account as the last step wrote it, once the node has it.)
+            // (The position as the last step wrote it, once the node has it.)
             let x = loop {
-                match aload(&la, "account", &mut node, net) {
+                match aload(&la, "position", &mut node, net) {
                     Ok(l) => match l.obj {
-                        AObj::Account(x) if l.f.daa.is_some() => break x,
-                        _ if began.elapsed().as_secs() >= wait => return Err("gather: the account the last step wrote is in no block yet".into()),
+                        PosObj::Position(x) if l.f.daa.is_some() => break x,
+                        _ if began.elapsed().as_secs() >= wait => return Err("merge: the position the last step wrote is in no block yet".into()),
                         _ => {}
                     },
-                    Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("gather: the account the last step wrote is in no block ({x}): its transaction was accepted by the node and did not land; what it spent may stand: run the command again")),
+                    Err(x) if began.elapsed().as_secs() >= wait => return Err(format!("merge: the position the last step wrote is in no block ({x}): its transaction was accepted by the node and did not land; what it spent may stand: run the command again")),
                     Err(_) => {}
                 }
                 // (In no block after twenty seconds: the step again, twice at the most. Where the first landed
                 // meanwhile the second is refused for what it spends, and the wait goes on.)
                 if again < 2 && began.elapsed().as_secs() >= 20 * (again + 1) {
                     again += 1;
-                    println!("gather: the last transaction is in no block after {} s: it is sent again", 20 * again);
-                    match if last.1 { join_cmd(&last.0) } else { merge_cmd(&last.0) } {
+                    println!("merge: the last transaction is in no block after {} s: it is sent again", 20 * again);
+                    match if last.1 { merge_cmd(&last.0) } else { net_cmd(&last.0) } {
                         Ok(()) => {
-                            at = newest_account(&last.2)?;
-                            la.set("account", &at);
+                            at = newest_position(&last.2)?;
+                            la.set("position", &at);
                         }
-                        Err(x) => println!("gather: sent again and not taken ({x})"),
+                        Err(x) => println!("merge: sent again and not taken ({x})"),
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_secs(2));
@@ -2605,25 +2614,24 @@ pub fn gather_cmd(a: &Args) -> R<()> {
             let Some((i, k)) = legs_to_merge(&x) else { break };
             made += 1;
             let mut b = base.clone();
-            b.set("account", &at);
-            b.set("leg", &(i + 1).to_string());
-            b.set("with", &(k + 1).to_string());
+            b.set("position", &at);
+            b.set("legs", &format!("{},{}", i + 1, k + 1));
             let mdir = out.join(format!("merge-{made}"));
             b.set("out-dir", &mdir.display().to_string());
             copy(&mut b, "KpfTLegMerge");
-            step("a merge", &b, &merge_cmd)?;
-            at = newest_account(&mdir)?;
+            step("a merge", &b, &net_cmd)?;
+            at = newest_position(&mdir)?;
             last = (b.clone(), false, mdir.clone());
         }
     }
-    println!("gathered: one account of {} account(s), {made} pair(s) of legs made one; its file: {at}", withs.len() + 1);
+    println!("merged: one position of {} position(s), {made} pair(s) of legs made one; its file: {at}", withs.len() + 1);
     Ok(())
 }
 
 /// Prices as a statement gives them: `--prices 10,10.5`, one a leg (or a row), in KAS.
 fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
-    // (`--tick-log FILE` and no `--prices`: every leg at the feed's reading of its last tick. Of one market.)
-    if !a.has("prices") && a.has("tick-log") {
+    // (`--feed-log FILE` and no `--prices`: every leg at the feed's reading of its last tick. Of one market.)
+    if !a.has("prices") && a.has("feed-log") {
         return Ok(vec![tick_pick(a)?.1; n]);
     }
     let v = a.need("prices")?.split(',').map(|s| kas(s.trim())).collect::<R<Vec<i64>>>()?;
@@ -2633,7 +2641,7 @@ fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
     Ok(v)
 }
 
-/// `--tick-log FILE` (docs 15.23): the feed's log as `tools/feed --tick` writes it. A statement is then of the
+/// `--feed-log FILE` (docs 15.23): the feed's log as `tools/feed --tick` writes it. A statement is then of the
 /// feed's LAST TICK of the chain's clock and at that tick's reading, where its user says no `--t0` and no
 /// `--prices`: whoever watches by the same feed holds it to the same tick's reading, and two readers of one tick
 /// differ by when it reached them and by nothing else. The tick is a fresh one (read within eight seconds), or the
@@ -2641,8 +2649,8 @@ fn prices_of(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
 pub(crate) fn tick_pick(a: &Args) -> R<(i64, i64)> {
     static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
     PICK.get_or_init(|| {
-        let f = a.need("tick-log")?;
-        let text = std::fs::read_to_string(f).map_err(|x| format!("--tick-log {f}: {x}"))?;
+        let f = a.need("feed-log")?;
+        let text = std::fs::read_to_string(f).map_err(|x| format!("--feed-log {f}: {x}"))?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
         let last = text.lines().rev().take(50).find_map(|line| {
             let v = serde_json::from_str::<Value>(line).ok()?;
@@ -2651,7 +2659,7 @@ pub(crate) fn tick_pick(a: &Args) -> R<(i64, i64)> {
             pa.set("price", &v.get("p")?.to_string());
             price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
         });
-        let (tick, t, p) = last.ok_or_else(|| format!("--tick-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
+        let (tick, t, p) = last.ok_or_else(|| format!("--feed-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
         if now - t > 8_000 {
             return Err(format!("REFUSED: the feed's last tick ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
         }
@@ -2665,7 +2673,7 @@ fn t0_of(a: &Args) -> R<i64> {
     a.need("t0")?.parse::<i64>().map_err(|_| "--t0 is the DAA score the statement prices at, an integer".to_string())
 }
 
-/// The members' grid (docs/DESIGN-STEP1-HARDENING.md): `member-run` signs the times that are whole multiples of its
+/// The members' grid (docs/DESIGN-STEP1-HARDENING.md): `member run` signs the times that are whole multiples of its
 /// `--grid`, a divisor of this. A disputed price is answered only by a citation of the statement's own time, so a
 /// statement of a time off the grid has a price no citation answers where the members sign the grid alone (Z2).
 /// `KpfTChange` and `KpfTChange2` refuse a time off it (review T31: the stop of step 1 settled, a constant of 100 in
@@ -2686,7 +2694,7 @@ pub(crate) fn on_grid(t0: i64) -> R<i64> {
 pub(crate) fn period_holds(what: &str, period: i64) -> R<()> {
     let least = kpf_protocol::thin::DISPUTE_MIN;
     if period < least {
-        return Err(format!("REFUSED: {what} has a dispute period of {period} DAA, below {least}: `KpfTChange` takes no statement on such an object and `KpfTShardOpen` opens no such shard (a watch of the whole registry has at least {least} DAA to dispute a statement that is not the rule's)"));
+        return Err(format!("REFUSED: {what} has a dispute period of {period} DAA, below {least}: `KpfTChange` takes no statement on such an object and `KpfTShardOpen` opens no such reserve (a watch of the whole registry has at least {least} DAA to dispute a statement that is not the rule's)"));
     }
     Ok(())
 }
@@ -2708,7 +2716,7 @@ fn tick_readings(text: &str) -> Vec<(i64, i64, i64)> {
 
 /// Of the feed's readings `ticks` (the newest first), its last tick of the members' grid, its reading, and its age in
 /// DAA at `now_ms`: by the node's time `chain` where there is a node, else by when the feed read it, ten DAA a
-/// second; and whether a statement is of it (review T31-3): where it is no older than the lateness `late` less sixty
+/// second; and whether a statement is of it (review T31-3): where it is no older than the max delay `late` less sixty
 /// DAA, which are kept for the statement to be built and to land (a tick up to seventy DAA old landed late about one
 /// time in ten). A tick the chain has not reached at the node is of no statement yet.
 pub(crate) fn grid_tick_of(ticks: &[(i64, i64, i64)], now_ms: i64, chain: Option<i64>, late: i64) -> Option<(i64, i64, i64, bool)> {
@@ -2720,8 +2728,8 @@ pub(crate) fn grid_tick_of(ticks: &[(i64, i64, i64)], now_ms: i64, chain: Option
     Some((tick, p, age, age >= 0 && age <= late - 60))
 }
 
-/// As `tick_pick`, for a statement (`KpfTChange`, `KpfTChange2`) of the lateness `late`: the feed's last tick of the
-/// members' grid and its reading, where it is no older than the lateness less sixty DAA (`grid_tick_of`); else the
+/// As `tick_pick`, for a statement (`KpfTChange`, `KpfTChange2`) of the max delay `late`: the feed's last tick of the
+/// members' grid and its reading, where it is no older than the max delay less sixty DAA (`grid_tick_of`); else the
 /// next tick of the grid, waited for in the log, twelve seconds at the most, as `stated_t0` waits for the chain where
 /// there is no log (review T31-3). The chain's time is the node's; with no node, a tick's age is told by when the feed
 /// read it, and where no tick fresh enough comes the command is refused, nothing stated late. A feed whose last
@@ -2729,17 +2737,17 @@ pub(crate) fn grid_tick_of(ticks: &[(i64, i64, i64)], now_ms: i64, chain: Option
 pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
     static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
     PICK.get_or_init(|| {
-        let f = a.need("tick-log")?;
+        let f = a.need("feed-log")?;
         // (The last tick of the grid passed over for its age, and that age.)
         let mut passed: Option<(i64, i64)> = None;
         for k in 0..30 {
             if k > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(400));
             }
-            let text = std::fs::read_to_string(f).map_err(|x| format!("--tick-log {f}: {x}"))?;
+            let text = std::fs::read_to_string(f).map_err(|x| format!("--feed-log {f}: {x}"))?;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
             let ticks = tick_readings(&text);
-            let (tick, t, _) = *ticks.first().ok_or_else(|| format!("--tick-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
+            let (tick, t, _) = *ticks.first().ok_or_else(|| format!("--feed-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
             if passed.is_none() && now - t > 8_000 {
                 return Err(format!("REFUSED: the feed's last tick ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
             }
@@ -2750,7 +2758,7 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
                     return Ok((tick, p));
                 }
                 Some((tick, _, age, false)) if age >= 0 && passed.is_none_or(|x| x.0 != tick) => {
-                    println!("the feed's last tick of the grid, {tick}, is {age} DAA old: a statement of it would land too near its lateness of {late} DAA; the next tick of the grid is waited for");
+                    println!("the feed's last tick of the grid, {tick}, is {age} DAA old: a statement of it would land too near its max delay of {late} DAA; the next tick of the grid is waited for");
                     passed = Some((tick, age));
                 }
                 _ => {}
@@ -2758,32 +2766,32 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
         }
         let by = if node.is_some() { "the chain's time at the node" } else { "when the feed read it, at ten DAA a second (no --node)" };
         Err(match passed {
-            Some((tick, age)) => format!("REFUSED: the feed's last tick of the members' grid, {tick}, was {age} DAA old (by {by}), more than the lateness less sixty ({} DAA), and no later tick of the grid came in twelve seconds: a statement of it would land late and lose its bond. Nothing is stated; run the command again as the next tick of the grid is read", late - 60),
+            Some((tick, age)) => format!("REFUSED: the feed's last tick of the members' grid, {tick}, was {age} DAA old (by {by}), more than the max delay less sixty ({} DAA), and no later tick of the grid came in twelve seconds: a statement of it would land late and lose its bond. Nothing is stated; run the command again as the next tick of the grid is read", late - 60),
             None => format!("REFUSED: the feed's log {f} has no tick of the members' grid (a multiple of {GRID_DAA} DAA) the chain has reached, and none came in twelve seconds: run the feed with ticks whose spacing divides {GRID_DAA}"),
         })
     })
     .clone()
 }
 
-/// The prices of a statement (`KpfTChange`) of the lateness `late`: `--prices`, or with `--tick-log` the reading of
+/// The prices of a statement (`KpfTChange`) of the max delay `late`: `--prices`, or with `--feed-log` the reading of
 /// the feed's tick the statement is of (`grid_tick_pick`), one a leg (of one market).
 fn stated_prices(a: &Args, node: &mut N, late: i64, n: usize, what: &str) -> R<Vec<i64>> {
-    if !a.has("prices") && a.has("tick-log") {
+    if !a.has("prices") && a.has("feed-log") {
         return Ok(vec![grid_tick_pick(a, node, late)?.1; n]);
     }
     prices_of(a, n, what)
 }
 
 /// The time of a statement (`KpfTChange`, `KpfTChange2`), a time of the members' grid: `--t0`, which is one; or the
-/// feed's last tick of the grid no older than the lateness less sixty DAA, else the next (`--tick-log`,
+/// feed's last tick of the grid no older than the max delay less sixty DAA, else the next (`--feed-log`,
 /// `grid_tick_pick`); or, with a node, the last time of the grid no later than ten DAA ago where the statement still
-/// lands within its lateness `late` of it (sixty DAA are kept for that), else the next, waited for (twelve seconds at
+/// lands within its max delay `late` of it (sixty DAA are kept for that), else the next, waited for (twelve seconds at
 /// the most: a statement does not land before its time).
 pub(crate) fn stated_t0(a: &Args, node: &mut N, late: i64) -> R<i64> {
     if a.has("t0") {
         return on_grid(t0_of(a)?);
     }
-    if a.has("tick-log") {
+    if a.has("feed-log") {
         return Ok(grid_tick_pick(a, node, late)?.0);
     }
     let now = daa_now(node)?;
@@ -2807,7 +2815,7 @@ fn daa_now(node: &mut N) -> R<i64> {
     Ok(n.t_call("getBlockDagInfo")?.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("the node did not say the chain's DAA score")? as i64)
 }
 
-/// An entry about to be sent is still of its time: one built too long after it would land outside its lateness
+/// An entry about to be sent is still of its time: one built too long after it would land outside its max delay
 /// and lose its bond. Asked of the chain where the time was the tool's own (review T22, A3): thirty DAA are left for
 /// the transaction to land.
 fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
@@ -2826,7 +2834,7 @@ fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
 /// chain block that may give way to another, and the score it is held to may be a little lower: review T22, A3).
 /// `KpfTEnterS` takes any time up to the coin's landing; members sign the grid's times alone, so an entry's price
 /// point is cited only where its time is of the grid. `None` where the statement would be built more than its
-/// lateness `late` less sixty DAA after that time: an acceptance takes thirty to fifty DAA, and an entry that lands
+/// max delay `late` less sixty DAA after that time: an acceptance takes thirty to fifty DAA, and an entry that lands
 /// late loses its whole bond, where one refused here costs a coin sent to oneself (review T31-11: with forty, one
 /// entry in six landed late in the reviewer's model).
 pub(crate) fn entry_t0(coin: i64, now: i64, late: i64) -> Option<i64> {
@@ -2835,8 +2843,8 @@ pub(crate) fn entry_t0(coin: i64, now: i64, late: i64) -> Option<i64> {
 }
 
 /// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
-/// funder's first coin landed; `late`, its account's lateness) is of the last time of the members' grid no later than
-/// that coin (`entry_t0`); it lands within a lateness of it, so a coin that landed long after a time of the grid makes
+/// funder's first coin landed; `late`, its position's max delay) is of the last time of the members' grid no later than
+/// that coin (`entry_t0`); it lands within a max delay of it, so a coin that landed long after a time of the grid makes
 /// no entry: the funder sends itself one just after the next. Any other statement is of ten DAA ago.
 pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R<i64> {
     if a.has("t0") {
@@ -2849,12 +2857,12 @@ pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R
         return Ok(t0);
     }
     // (A statement of the feed's last tick: held to the chain where there is a node: a tick the chain is more than
-    // seventy DAA past would land outside the lateness.)
-    if a.has("tick-log") && coin.is_none() {
+    // seventy DAA past would land outside the max delay.)
+    if a.has("feed-log") && coin.is_none() {
         let tick = tick_pick(a)?.0;
         if let Ok(now) = daa_now(node) {
             if now < tick || now - tick > 70 {
-                return Err(format!("REFUSED: the feed's tick {tick} is {} DAA from the chain's time: a statement lands within its lateness of its time; run the command again", now - tick));
+                return Err(format!("REFUSED: the feed's tick {tick} is {} DAA from the chain's time: a statement lands within its max delay of its time; run the command again", now - tick));
             }
         }
         return Ok(tick);
@@ -2863,11 +2871,11 @@ pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R
     match coin {
         None => Ok(now - 10),
         // (The last time of the grid no later than ten DAA before the coin's score as it is seen, where the entry is
-        // still built within its lateness less forty of it: what is given away here is taken from the seconds the
+        // still built within its max delay less forty of it: what is given away here is taken from the seconds the
         // command has to build and send. Review T22, A3; review T31-4.)
         Some(c) => entry_t0(c as i64, now, late).ok_or_else(|| {
             let g = (c as i64 - 10).div_euclid(GRID_DAA) * GRID_DAA;
-            format!("REFUSED: the funder's first coin landed at {c}, {} DAA after the time of the members' grid before it ({g}), and the chain is {} DAA past that time. An entry is of a time of the grid no later than its coin, and lands within {late} DAA of it: send yourself a coin just after a time of the grid (`kpf send --to OWN-ADDRESS --amount 1` when the chain's DAA score is 10 to 20 past a multiple of {GRID_DAA}), wait a few seconds, and run this again (or say --t0); with --submit and a node the command sends it itself", c as i64 - g, now - g)
+            format!("REFUSED: the funder's first coin landed at {c}, {} DAA after the time of the members' grid before it ({g}), and the chain is {} DAA past that time. An entry is of a time of the grid no later than its coin, and lands within {late} DAA of it: send yourself a coin just after a time of the grid (`kpf key send --to OWN-ADDRESS --amount 1` when the chain's DAA score is 10 to 20 past a multiple of {GRID_DAA}), wait a few seconds, and run this again (or say --t0); with --submit and a node the command sends it itself", c as i64 - g, now - g)
         }),
     }
 }
@@ -2875,7 +2883,7 @@ pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R
 /// With a node: waits, twelve seconds at the most, until the chain is fifteen to twenty-five DAA BEFORE a time of
 /// the members' grid, so that a coin sent now (accepted in thirty to fifty DAA) lands five to thirty-five DAA after
 /// that time, and an entry of that time is built within forty DAA of it (reviews T31-4, T31-11: sent just after a
-/// time of the grid, two acceptances did not fit one lateness).
+/// time of the grid, two acceptances did not fit one max delay).
 fn after_grid(node: &mut N) -> R<()> {
     for _ in 0..40 {
         if (GRID_DAA - 25..=GRID_DAA - 15).contains(&daa_now(node)?.rem_euclid(GRID_DAA)) {
@@ -2886,14 +2894,14 @@ fn after_grid(node: &mut N) -> R<()> {
     Err(format!("REFUSED: the chain did not come to fifteen to twenty-five DAA before a time of the members' grid (a multiple of {GRID_DAA}) in twelve seconds: run the command again"))
 }
 
-/// A user's statement on a covered account is of a time no earlier than the one its account says: after a statement
-/// of its user's, that statement's time and twice the longest a statement lives (two latenesses and four dispute
+/// A user's statement on a reserve-backed position is of a time no earlier than the one its position says: after a statement
+/// of its user's, that statement's time and twice the longest a statement lives (two max delays and four dispute
 /// periods). Said here with the time and how long it is: the rule's refusal names three causes and not which (live
 /// run 27: an entry after a leaving was refused for minutes, and nothing said why).
-fn quiet_over(x: &Account, t0: i64) -> R<()> {
-    if x.shard.is_some() && t0 < x.b_min_counter {
+fn quiet_over(x: &Position, t0: i64) -> R<()> {
+    if x.reserve.is_some() && t0 < x.b_min_counter {
         let d = x.b_min_counter - t0;
-        return Err(format!("REFUSED: this account's user states nothing of a time before {} (its last statement's time and twice the longest a statement lives: two latenesses and four dispute periods). That is {d} DAA after this statement's time, about {} s at ten a second: nothing is sent. An offer of the account, or a take of it, waits for nothing", x.b_min_counter, d / 10 + 1));
+        return Err(format!("REFUSED: this position's user states nothing of a time before {} (its last statement's time and twice the longest a statement lives: two max delays and four dispute periods). That is {d} DAA after this statement's time, about {} s at ten a second: nothing is sent. An offer of the position, or a withdrawal of it, waits for nothing", x.b_min_counter, d / 10 + 1));
     }
     Ok(())
 }
@@ -2909,12 +2917,12 @@ fn now_of(a: &Args, node: &mut N) -> R<Option<i64>> {
 
 /// What a futures leg owes for being held, to `now`; nothing where no time is said.
 fn fee_to(l: &XLeg, now: Option<i64>) -> i128 {
-    now.and_then(|t| kpf_protocol::covered::fee_at(l, t)).unwrap_or(0) as i128
+    now.and_then(|t| kpf_protocol::backed::fee_at(l, t)).unwrap_or(0) as i128
 }
 
 /// What is said of a leg's fee, where it has one.
 fn fee_text(l: &XLeg) -> String {
-    use kpf_protocol::covered::{fee_day, fee_from, fee_unit};
+    use kpf_protocol::backed::{fee_day, fee_from, fee_unit};
     match fee_day(l) {
         Some(c) if fee_unit(l) > 0 => format!(", charged {} KAS a day ({} a unit) from DAA {}", fmt_kas(c as i128), fmt_kas(fee_unit(l) as i128), fee_from(l).unwrap_or(0)),
         _ => String::new(),
@@ -2929,50 +2937,50 @@ fn leg_line(l: &XLeg) -> String {
     }
 }
 
-fn show(o: &AObj, net: Network) {
+fn show(o: &PosObj, net: Network) {
     println!("{}: state hash {}", o.kind(), to_hex(&o.hash()));
     match o {
-        AObj::Account(x) => show_account(x, net),
-        AObj::Shard(s) => show_shard(s, net),
-        AObj::Left(n) => {
-            let what = if n.asked >= 0 { format!("the shard is asked {} KAS for {}", fmt_kas(n.asked as i128), p2pk_address(&n.key, net)) } else { format!("it holds {} KAS that the account paid", fmt_kas(-(n.asked as i128))) };
-            println!("  to the shard {}: {} leg(s) left; {what}", to_hex(&n.sid), n.legs.len());
+        PosObj::Position(x) => show_position(x, net),
+        PosObj::Reserve(s) => show_reserve(s, net),
+        PosObj::Left(n) => {
+            let what = if n.asked >= 0 { format!("the reserve is asked {} KAS for {}", fmt_kas(n.asked as i128), p2pk_address(&n.key, net)) } else { format!("it holds {} KAS that the position paid", fmt_kas(-(n.asked as i128))) };
+            println!("  to the reserve {}: {} leg(s) left; {what}", to_hex(&n.sid), n.legs.len());
             for l in &n.legs {
                 println!("    {}", leg_line(l));
             }
         }
-        AObj::Rest(n) => println!("  to the shard {}: {} KAS still owed to {}", to_hex(&n.sid), fmt_kas(n.amount as i128), p2pk_address(&n.key, net)),
-        AObj::Mark(n) => {
-            println!("  to the shard {}: a leg marked, from now entered at {}; the shard is asked {} KAS for {}", to_hex(&n.sid), n.entry, fmt_kas(n.asked as i128), p2pk_address(&n.key, net));
+        PosObj::Rest(n) => println!("  to the reserve {}: {} KAS still owed to {}", to_hex(&n.sid), fmt_kas(n.amount as i128), p2pk_address(&n.key, net)),
+        PosObj::Mark(n) => {
+            println!("  to the reserve {}: a leg marked, from now entered at {}; the reserve is asked {} KAS for {}", to_hex(&n.sid), n.entry, fmt_kas(n.asked as i128), p2pk_address(&n.key, net));
             println!("    {}", leg_line(&n.leg));
         }
-        AObj::Ticket(n) => println!("  a ticket: the token leg of the chain {} left its account; its vault pays {}", to_hex(&n.chain), p2pk_address(&n.key, net)),
-        AObj::Owed(n) => println!("  to the shard {}: {} KAS paid of what an account owed it", to_hex(&n.sid), fmt_kas(n.amount as i128)),
-        AObj::Marked(m) => {
-            println!("  under an entry that ended: its last leg did not enter (`kpf acct-enter-off` undoes it)");
-            show_account(&m.0, net);
+        PosObj::VaultNote(n) => println!("  a ticket: the token leg of the chain {} left its position; its vault pays {}", to_hex(&n.chain), p2pk_address(&n.key, net)),
+        PosObj::Owed(n) => println!("  to the reserve {}: {} KAS paid of what a position owed it", to_hex(&n.sid), fmt_kas(n.amount as i128)),
+        PosObj::Marked(m) => {
+            println!("  under an entry that ended: its last leg did not enter (`kpf leg cancel` undoes it)");
+            show_position(&m.0, net);
         }
-        AObj::Unentered(n) => {
-            println!("  to the shard {}: a leg did not enter; it asks nothing", to_hex(&n.sid));
+        PosObj::Unentered(n) => {
+            println!("  to the reserve {}: a leg did not enter; it asks nothing", to_hex(&n.sid));
             println!("    {}", leg_line(&n.leg));
         }
-        AObj::Stepped { note: n, young } => {
-            println!("  to the called shard {}: {} leg(s) left under its call; {} KAS asked for {} ({} KAS of it of young legs)", to_hex(&n.sid), n.legs.len(), fmt_kas(n.asked as i128), p2pk_address(&n.key, net), fmt_kas(*young as i128));
+        PosObj::Liquidated { note: n, young } => {
+            println!("  to the called reserve {}: {} leg(s) left under its call; {} KAS asked for {} ({} KAS of it of young legs)", to_hex(&n.sid), n.legs.len(), fmt_kas(n.asked as i128), p2pk_address(&n.key, net), fmt_kas(*young as i128));
             for l in &n.legs {
                 println!("    {}", leg_line(l));
             }
         }
-        AObj::Offer(o) => println!("  of the shard {}: the account of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.account), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
-        AObj::Bid(b) => println!("  of the shard {}: {} takes accounts of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least; {})", to_hex(&b.sid), p2pk_address(&b.key, net), if b.way == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128), if b.fmax > 0 { format!("a leg charged {} KAS a unit a day at the most, its fee counted to DAA {}", fmt_kas(b.fmax as i128), b.upto) } else { "a leg with no fee".to_string() }),
-        AObj::Vault(v) => println!("  the vault of {} of the token {} for a token leg of an account under the id {}", v.amount, to_hex(&v.token.id), to_hex(&v.rid)),
-        AObj::Called(c) => println!("  the call of the shard {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
-        AObj::Claim(c) => println!("  on the called shard {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
-        AObj::Stated { on, st, said } => show_stated(on, st, said, None, net),
-        AObj::Pointed { on, q, said } => show_stated(on, &q.st, said, Some((q.disputer, q.point)), net),
+        PosObj::Offer(o) => println!("  of the reserve {}: the position of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.position), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
+        PosObj::Bid(b) => println!("  of the reserve {}: {} takes positions of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least; {})", to_hex(&b.sid), p2pk_address(&b.key, net), if b.way == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128), if b.fmax > 0 { format!("a leg charged {} KAS a unit a day at the most, its fee counted to DAA {}", fmt_kas(b.fmax as i128), b.upto) } else { "a leg with no fee".to_string() }),
+        PosObj::Vault(v) => println!("  the vault of {} of the token {} for a token leg of a position under the id {}", v.amount, to_hex(&v.token.id), to_hex(&v.rid)),
+        PosObj::Called(c) => println!("  the call of the reserve {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
+        PosObj::Claim(c) => println!("  on the called reserve {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
+        PosObj::Statement { on, st, said } => show_stated(on, st, said, None, net),
+        PosObj::Pointed { on, q, said } => show_stated(on, &q.st, said, Some((q.disputer, q.point)), net),
     }
 }
 
-fn show_account(x: &Account, net: Network) {
+fn show_position(x: &Position, net: Network) {
     println!("  A {} margin {} KAS", p2pk_address(&x.a_key, net), fmt_kas(x.a_margin as i128));
     println!("  B {} margin {} KAS", p2pk_address(&x.b_key, net), fmt_kas(x.b_margin as i128));
     for (i, l) in x.legs.iter().enumerate() {
@@ -2981,24 +2989,24 @@ fn show_account(x: &Account, net: Network) {
     if x.legs.is_empty() {
         println!("  no leg");
     }
-    match x.shard {
-        Some(sid) => println!("  covered by the shard {}: side B is paid by notes to it, and what the pot cannot pay A is owed by it", to_hex(&sid)),
-        None => println!("  covered by no shard"),
+    match x.reserve {
+        Some(sid) => println!("  covered by the reserve {}: side B is paid by notes to it, and what the pot cannot pay A is owed by it", to_hex(&sid)),
+        None => println!("  covered by no reserve"),
     }
-    // (A covered account's statements have a floor, and a leaving's or a mark's 5 KAS more: docs 15.21.)
-    match x.shard {
+    // (A reserve-backed position's statements have a floor, and a leaving's or a mark's 5 KAS more: docs 15.21.)
+    match x.reserve {
         Some(_) => println!(
             "  a statement on it waits {} DAA and posts {} KAS; a leaving or a mark {} KAS, {} of them what its note holds for the user, paid back when the note is applied",
             x.dispute_daa,
             fmt_kas(x.c_bond() as i128),
-            fmt_kas(x.c_bond_for(kpf_protocol::covered::KIND_C_LEAVE, 0) as i128),
+            fmt_kas(x.c_bond_for(kpf_protocol::backed::KIND_C_LEG_CLOSE, 0) as i128),
             fmt_kas(kpf_protocol::reserve::NOTE_BACK as i128)
         ),
         None => println!("  a statement on it waits {} DAA and posts {} KAS", x.dispute_daa, fmt_kas(x.bond() as i128)),
     }
 }
 
-fn show_shard(s: &Shard, net: Network) {
+fn show_reserve(s: &Reserve, net: Network) {
     println!("  id {}", to_hex(&s.sid));
     println!("  owner {} holds {} KAS in it", p2pk_address(&s.owner, net), fmt_kas(s.held as i128));
     for (i, r) in s.rows.iter().enumerate() {
@@ -3006,44 +3014,44 @@ fn show_shard(s: &Shard, net: Network) {
             println!("  row {}: market {}: net {} units, gross {}", i + 1, &to_hex(&r.key.market)[..8], crate::args::fmt_units(r.net as i128, r.scale as i128), crate::args::fmt_units(r.gross as i128, r.scale as i128));
         }
     }
-    println!("  a draw waits {} DAA and posts {} KAS", s.dispute_daa, fmt_kas(s.bond() as i128));
+    println!("  a withdrawal waits {} DAA and posts {} KAS", s.dispute_daa, fmt_kas(s.bond() as i128));
 }
 
-fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i64)>, net: Network) {
+fn show_stated(on: &Host, st: &Statement, said: &[u8], pointed: Option<([u8; 32], i64)>, net: Network) {
     let kind = match st.kind {
-        KIND_ACCOUNT_TAKE => "a take",
-        KIND_ACCOUNT_LIQ => "a step of a liquidation",
-        KIND_ACCOUNT_LEAVE => "a leg leaves by its party's statement",
-        KIND_DRAW => "a draw",
-        kpf_protocol::reserve::KIND_CALL => "a call of a shard",
-        kpf_protocol::covered::KIND_C_TAKE => "a take of a covered account",
-        kpf_protocol::covered::KIND_C_LEAVE => "a leaving of a covered account",
-        kpf_protocol::covered::KIND_C_STEP => "a step of a covered account",
-        kpf_protocol::covered::KIND_C_ENTER => "an entry into a covered account",
-        kpf_protocol::covered::KIND_C_SPLIT => "a split of a covered account: a leg leaves for an account of its own",
-        kpf_protocol::covered::KIND_C_MARK => "a mark of a covered account: a leg entered anew, what it gained asked of the shard",
-        kpf_protocol::covered::KIND_C_TOK_OUT => "tokens leave a covered account",
-        kpf_protocol::covered::KIND_C_TOK_SOLD => "tokens of a covered account sold in a step",
+        KIND_POSITION_WITHDRAW => "a withdrawal",
+        KIND_POSITION_LIQUIDATE => "a step of a liquidation",
+        KIND_POSITION_CLOSE => "a leg leaves by its party's statement",
+        KIND_RESERVE_WITHDRAW => "a withdrawal",
+        kpf_protocol::reserve::KIND_CALL => "a call of a reserve",
+        kpf_protocol::backed::KIND_C_WITHDRAW => "a withdrawal of a reserve-backed position",
+        kpf_protocol::backed::KIND_C_LEG_CLOSE => "a leaving of a reserve-backed position",
+        kpf_protocol::backed::KIND_C_LIQUIDATE => "a step of a reserve-backed position",
+        kpf_protocol::backed::KIND_C_ENTER => "an entry into a reserve-backed position",
+        kpf_protocol::backed::KIND_C_SPLIT => "a split of a reserve-backed position: a leg leaves for a position of its own",
+        kpf_protocol::backed::KIND_C_MARK => "a mark of a reserve-backed position: a leg entered anew, what it gained asked of the reserve",
+        kpf_protocol::backed::KIND_C_TOK_OUT => "tokens leave a reserve-backed position",
+        kpf_protocol::backed::KIND_C_TOK_SOLD => "tokens of a reserve-backed position sold in a step",
         _ => "of no kind",
     };
-    println!("  {kind}, stated by {} for the time {} with a bond of {} KAS; applied after {} DAA undisputed", p2pk_address(&st.claimer, net), st.t0, fmt_kas(st.bond as i128), st.window);
+    println!("  {kind}, stated by {} for the time {} with a bond of {} KAS; applied after {} DAA undisputed", p2pk_address(&st.stater_key, net), st.t0, fmt_kas(st.bond as i128), st.window);
     // (Docs 15.21: where the statement writes the note the rule writes, the entry after the first.)
     let back = if st.outs.list().len() >= 2 && st.outs.is_note(1) { kpf_protocol::reserve::note_back(st.kind, st.bond) } else { 0 };
     if back > 0 {
-        println!("  {} KAS of the bond are what its note holds for its user: paid to the user's key when the note is applied to the shard, and back to the claimer where the statement is ended late or a point of it nobody answers", fmt_kas(back as i128));
+        println!("  {} KAS of the bond are what its note holds for its user: paid to the user's key when the note is applied to the reserve, and back to the stater where the statement is ended late or a point of it nobody answers", fmt_kas(back as i128));
     }
     match on {
-        Host::Shard(_) => {
+        Host::Reserve(_) => {
             if let Some(d) = Draw::read(said) {
-                println!("  draws {} KAS at the prices {}", fmt_kas(d.amount as i128), d.prices.iter().map(|p| fmt_kas(*p as i128)).collect::<Vec<_>>().join(" / "));
+                println!("  withdraws {} KAS at the prices {}", fmt_kas(d.amount as i128), d.prices.iter().map(|p| fmt_kas(*p as i128)).collect::<Vec<_>>().join(" / "));
             }
         }
-        Host::Account(_) => {
-            if let Some(tk) = ATake::read(said) {
+        Host::Position(_) => {
+            if let Some(tk) = PosWithdraw::read(said) {
                 println!("  side {}, amount {} KAS, leg that leaves: {}, prices {}", word(tk.side), fmt_kas(tk.amount as i128), if tk.skip == 0 { "none".to_string() } else { tk.skip.to_string() }, tk.rows.iter().map(|r| fmt_kas(r.a as i128)).collect::<Vec<_>>().join(" / "));
             }
         }
-        Host::Marked(m) => println!("  a leg enters: the account has {} with it", m.0.legs.len()),
+        Host::Marked(m) => println!("  a leg enters: the position has {} with it", m.0.legs.len()),
     }
     for (i, o) in st.outs.list().iter().enumerate() {
         println!("  output {i}: {} KAS to {}", fmt_kas(o.value as i128), if o.key { p2pk_address(&o.to, net) } else if st.outs.is_note(i) { format!("a note {}", &to_hex(&o.to)[..16]) } else { format!("the object as {}", &to_hex(&o.to)[..16]) });
@@ -3054,35 +3062,35 @@ fn show_stated(on: &Host, st: &Stated, said: &[u8], pointed: Option<([u8; 32], i
 }
 
 /// The first point of the statement that is wrong at the prices `c` (the committee's, as whoever looks has them).
-fn wrong_point(on: &Host, st: &Stated, said: &[u8], c: &[i64]) -> R<Option<i64>> {
+fn wrong_point(on: &Host, st: &Statement, said: &[u8], c: &[i64]) -> R<Option<i64>> {
     match on {
-        Host::Shard(s) => {
-            let d = Draw::read(said).ok_or("the statement's bytes are not a draw's")?;
-            let c: [i64; SHARD_ROWS] = c.try_into().map_err(|_| "a shard has four rows: four prices (0 for a row with no market)".to_string())?;
+        Host::Reserve(s) => {
+            let d = Draw::read(said).ok_or("the statement's bytes are not a withdrawal's")?;
+            let c: [i64; RESERVE_ROWS] = c.try_into().map_err(|_| "a reserve has four rows: four prices (0 for a row with no market)".to_string())?;
             if st.kind == kpf_protocol::reserve::KIND_CALL {
-                return Ok(s.call_wrong_point(&d, &st.claimer, &st.outs, st.held, st.t0, c));
+                return Ok(s.call_wrong_point(&d, &st.stater_key, &st.outs, st.held, st.t0, c));
             }
-            Ok(s.draw_wrong_point(&d, &st.claimer, &st.outs, st.held, st.t0, &c))
+            Ok(s.draw_wrong_point(&d, &st.stater_key, &st.outs, st.held, st.t0, &c))
         }
-        Host::Account(x) if x.shard.is_some() => {
-            let s = kpf_protocol::covered::CSaid::read(said).ok_or("the statement's bytes are not a covered account's")?;
-            Ok(x.c_wrong_point(st.kind, &s, &st.claimer, &st.outs, st.held, st.t0, c))
+        Host::Position(x) if x.reserve.is_some() => {
+            let s = kpf_protocol::backed::CSaid::read(said).ok_or("the statement's bytes are not a reserve-backed position's")?;
+            Ok(x.c_wrong_point(st.kind, &s, &st.stater_key, &st.outs, st.held, st.t0, c))
         }
-        Host::Account(x) => {
-            let tk = ATake::read(said).ok_or("the statement's bytes are not a take's or a step's")?;
+        Host::Position(x) => {
+            let tk = PosWithdraw::read(said).ok_or("the statement's bytes are not a withdrawal's or a step's")?;
             if c.len() != x.legs.len() {
-                return Err(format!("the account has {} legs: as many prices", x.legs.len()));
+                return Err(format!("the position has {} legs: as many prices", x.legs.len()));
             }
-            Ok(x.wrong_point_of(st.kind, &tk, &st.claimer, &st.outs, st.held, c))
+            Ok(x.wrong_point_of(st.kind, &tk, &st.stater_key, &st.outs, st.held, c))
         }
         Host::Marked(m) => {
-            let s = kpf_protocol::covered::CEnterSaid::read(said).ok_or("the statement's bytes are not an entry's")?;
-            Ok(Account::c_enter_wrong_point(m, &s, &st.claimer, &st.outs, st.held, st.t0, c))
+            let s = kpf_protocol::backed::CEnterSaid::read(said).ok_or("the statement's bytes are not an entry's")?;
+            Ok(Position::c_enter_wrong_point(m, &s, &st.stater_key, &st.outs, st.held, st.t0, c))
         }
     }
 }
 
-/// `acct-show`: an account, a shard, a note or a statement; and of a statement, with `--prices` (the committee's for
+/// `show`: a position, a reserve, a note or a statement; and of a statement, with `--prices` (the committee's for
 /// its time, one a leg or a row), the first point of it that is wrong.
 pub fn show_cmd(a: &Args) -> R<()> {
     a.only(&["object", "node", "network", "prices"])?;
@@ -3092,12 +3100,12 @@ pub fn show_cmd(a: &Args) -> R<()> {
     show(&l.obj, net);
     println!("holds {} KAS, of library {}", fmt_kas(l.f.amount as i128), to_hex(&l.lib));
     let (on, st, said) = match &l.obj {
-        AObj::Stated { on, st, said } => (on, st, said),
-        AObj::Pointed { on, q, said } => (on, &q.st, said),
-        AObj::Shard(s) if a.has("prices") => {
-            let p: [i64; SHARD_ROWS] = prices_of(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
+        PosObj::Statement { on, st, said } => (on, st, said),
+        PosObj::Pointed { on, q, said } => (on, &q.st, said),
+        PosObj::Reserve(s) if a.has("prices") => {
+            let p: [i64; RESERVE_ROWS] = prices_of(a, RESERVE_ROWS, "a reserve")?.try_into().expect("four");
             match s.requirement(&p) {
-                Some(need) => println!("at these prices it is asked {} KAS and holds {}: {} KAS can be drawn", fmt_kas(need as i128), fmt_kas(s.held as i128), fmt_kas(s.draw_max(&p) as i128)),
+                Some(need) => println!("at these prices it is asked {} KAS and holds {}: {} KAS can be withdrawn", fmt_kas(need as i128), fmt_kas(s.held as i128), fmt_kas(s.draw_max(&p) as i128)),
                 None => println!("at these prices its requirement is not computed (a market with no price within its limit, or numbers beyond what a script computes)"),
             }
             return Ok(());
@@ -3106,247 +3114,247 @@ pub fn show_cmd(a: &Args) -> R<()> {
     };
     if a.has("prices") {
         let n = match on {
-            Host::Shard(_) => SHARD_ROWS,
-            Host::Account(x) => x.legs.len(),
+            Host::Reserve(_) => RESERVE_ROWS,
+            Host::Position(x) => x.legs.len(),
             Host::Marked(m) => m.0.legs.len(),
         };
         match wrong_point(on, st, said, &prices_of(a, n, "the statement")?)? {
             None => println!("at these prices the statement is the rule's"),
-            Some(p) => println!("at these prices the statement is WRONG at the point {p} (0 its end; on an account 2i-1 the row i, 2i the price of the row i; on a shard r the price of the row r): `kpf stated-dispute --stated FILE --point {p}`"),
+            Some(p) => println!("at these prices the statement is WRONG at the point {p} (0 its end; on a position 2i-1 the row i, 2i the price of the row i; on a reserve r the price of the row r): `kpf statement dispute --statement FILE --point {p}`"),
         }
     }
     Ok(())
 }
 
-/// `shard-open`: the funder opens a reserve shard of the library `--lib` through an anchor of its registry, holding
+/// `reserve open`: the funder opens a reserve of the library `--lib` through an anchor of its registry, holding
 /// `--held` KAS. Its terms are those of the market `--market1` (the maintenance rate is the rate on the net, the
-/// liquidation fee's rate the rate on the gross); a draw from it waits `--dispute-daa` and posts `--bond-bps` of
+/// liquidation fee's rate the rate on the gross); a withdrawal from it waits `--dispute-period` and posts `--bond-bps` of
 /// what it holds.
-pub fn shard_open_cmd(a: &Args) -> R<()> {
-    // (No `--exit-daa`: where a position has its expiry a shard says the time before which no draw is stated,
+pub fn reserve_open_cmd(a: &Args) -> R<()> {
+    // (No `--exit-daa`: where a position has its expiry a reserve says the time before which no withdrawal is stated,
     // and it opens saying none.)
-    only(a, &["market1", "held", "lib", "lib-unchecked", "dispute-daa", "bond-bps", "anchor", "script", "registry", "registry-unchecked"])?;
+    only(a, &["market1", "held", "lib", "lib-unchecked", "dispute-period", "bond-bps", "anchor", "script", "registry", "registry-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let lib = lib_of(a)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let m = cmarket_from(a.need("market1")?)?.0;
-    // (No script holds a shard's terms to anything: `KpfTShardOpen` writes what it is given. With a tolerance
+    // (No script holds a reserve's terms to anything: `KpfTShardOpen` writes what it is given. With a tolerance
     // below nothing the upper level of a requirement is below the lower, and a maintenance rate below three
     // tolerances has a rate on the gross of nothing. Review T23, L4; docs 15.23.)
     let t = terms_of(&m, None);
     if t.g_bps < 0 || t.mmr_bps > 10_000 || t.mmr_bps < t.g_bps.saturating_mul(3) || t.liq_fee_bps < 0 || t.liq_fee_bps > t.mmr_bps - t.g_bps {
-        return Err(format!("the market's terms open no shard: the tolerance ({} bps) is nothing or more, the maintenance rate ({} bps) three tolerances or more and the whole at the most, and the liquidation fee ({} bps) within the maintenance rate less the tolerance", t.g_bps, t.mmr_bps, t.liq_fee_bps));
+        return Err(format!("the market's terms open no reserve: the tolerance ({} bps) is nothing or more, the maintenance rate ({} bps) three tolerances or more and the whole at the most, and the liquidation fee ({} bps) within the maintenance rate less the tolerance", t.g_bps, t.mmr_bps, t.liq_fee_bps));
     }
-    // (Step 1: no shard of a dispute period below 600 DAA, which `KpfTShardOpen` refuses: every statement on it, and
-    // on every account under it, would be refused. Z12.)
-    let dispute_daa = int_or(a, "dispute-daa", kpf_protocol::thin::DISPUTE_MIN)?;
-    period_holds("--dispute-daa", dispute_daa)?;
+    // (Step 1: no reserve of a dispute period below 600 DAA, which `KpfTShardOpen` refuses: every statement on it, and
+    // on every position under it, would be refused. Z12.)
+    let dispute_daa = int_or(a, "dispute-period", kpf_protocol::thin::DISPUTE_MIN)?;
+    period_holds("--dispute-period", dispute_daa)?;
     let anchor = anchor_of(a, &lib, &mut node, net)?;
     let s = script_of(a, &lib, "KpfTShardOpen", &mut node, net)?;
-    // (A shard is of one committee: the market's, whose prices every account under it is counted at.)
-    let (b, shard) = tb::shard_open(&lib, &anchor, &s, terms_of(&m, None), m.committee_id, fk, price(a, "held")?, 0, dispute_daa, int_or(a, "bond-bps", 1_000)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&AObj::Shard(shard), net);
-    println!("seed {} (an account under this shard is opened with it and the market's file: acct-open --seed --market1; the shard's id is the hash of it, of the committee, and of the terms and periods every account under it has)", to_hex(&tb::shard_seed(&anchor)));
-    adone(a, "shard-open", &b, &keys, net, &mut node, &lib, &[AObj::Shard(shard)], &["KpfTShardOpen"])
+    // (A reserve is of one committee: the market's, whose prices every position under it is counted at.)
+    let (b, reserve) = tb::reserve_open(&lib, &anchor, &s, terms_of(&m, None), m.committee_id, fk, price(a, "held")?, 0, dispute_daa, int_or(a, "bond-bps", 1_000)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    show(&PosObj::Reserve(reserve), net);
+    println!("seed {} (a position under this reserve is opened with it and the market's file: position open --seed --market1; the reserve's id is the hash of it, of the committee, and of the terms and periods every position under it has)", to_hex(&tb::reserve_seed(&anchor)));
+    adone(a, "reserve open", &b, &keys, net, &mut node, &lib, &[PosObj::Reserve(reserve)], &["KpfTShardOpen"])
 }
 
-/// `shard-fund`: the funder adds `--amount` KAS to what the shard `--shard` holds.
-pub fn shard_fund_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "amount", "script"])?;
+/// `reserve deposit`: the funder adds `--amount` KAS to what the reserve `--reserve` holds.
+pub fn reserve_deposit_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "amount", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfTAddC", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next) = tb::shard_fund(&l.lib, &alive(&l, shard, false)?, &s, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&AObj::Shard(next), net);
-    adone(a, "shard-fund", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTAddC"])
+    let (b, next) = tb::reserve_deposit(&l.lib, &alive(&l, reserve, false)?, &s, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    show(&PosObj::Reserve(next), net);
+    adone(a, "reserve deposit", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfTAddC"])
 }
 
-/// `shard-draw`: the shard's owner states that it draws `--amount` KAS (default: all above the shard's requirement,
+/// `reserve withdraw`: the reserve's holder states that it withdraws `--amount` KAS (default: all above the reserve's requirement,
 /// less `--keep`) at the prices `--prices` (four, one a row; 0 for a row with no market) of the time `--t0`. Applied
-/// after the shard's dispute period (`stated-settle`). Apply every note to the shard first: a note that landed
+/// after the reserve's dispute period (`statement apply`). Apply every note to the reserve first: a note that landed
 /// before the statement and is not applied ends it and loses the bond.
-pub fn shard_draw_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "amount", "keep", "prices", "t0", "script"])?;
+pub fn reserve_withdraw_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "amount", "leave", "prices", "t0", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
-    period_holds("the shard", shard.dispute_daa)?;
-    let p: [i64; SHARD_ROWS] = prices_of(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
-    let amount = if a.has("amount") { price(a, "amount")? } else { (shard.draw_max(&p) - price_or(a, "keep", 0)?).max(0) };
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
+    period_holds("the reserve", reserve.dispute_daa)?;
+    let p: [i64; RESERVE_ROWS] = prices_of(a, RESERVE_ROWS, "a reserve")?.try_into().expect("four");
+    let amount = if a.has("amount") { price(a, "amount")? } else { (reserve.draw_max(&p) - price_or(a, "leave", 0)?).max(0) };
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    if fk != shard.owner {
-        return Err("REFUSED: a draw is stated by the shard's owner alone (the funder is not): `KpfTChange` refuses it".into());
+    if fk != reserve.owner {
+        return Err("REFUSED: a withdrawal is stated by the reserve's holder alone (the funder is not): `KpfTChange` refuses it".into());
     }
-    let (b, st, d) = tb::shard_draw(&l.lib, &alive(&l, shard, false)?, &s, amount, p, on_grid(t0_of(a)?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let said = shard.traced(&d, false).ok_or("the shard's rows at these prices are beyond what is counted")?.said();
-    let o = AObj::Stated { on: Host::Shard(shard), st, said };
+    let (b, st, d) = tb::reserve_withdraw(&l.lib, &alive(&l, reserve, false)?, &s, amount, p, on_grid(t0_of(a)?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let said = reserve.traced(&d, false).ok_or("the reserve's rows at these prices are beyond what is counted")?.said();
+    let o = PosObj::Statement { on: Host::Reserve(reserve), st, said };
     show(&o, net);
-    adone(a, "shard-draw", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
+    adone(a, "reserve withdraw", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `shard-note`: anyone applies the note `--note` to its shard `--shard`: legs that left an account (of itself, or
-/// by a step under the shard's call: the shard's rows change, and what the note asks is paid, or owed), a leg that
-/// did not enter, or what a user is owed (a note of the rest, or a claim on a called shard: the shard pays it, as
+/// `reserve apply-note`: anyone applies the note `--ledger-note` to its reserve `--reserve`: legs that left a position (of itself, or
+/// by a step under the reserve's call: the reserve's rows change, and what the note asks is paid, or owed), a leg that
+/// did not enter, or what a user is owed (an IOU, or a claim on a called reserve: the reserve pays it, as
 /// far as it holds; a claim once no row has a unit and the funder's coin landed at the time of the claims).
-pub fn shard_note_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "note", "script", "scripts", "void"])?;
+pub fn reserve_apply_note_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "ledger-note", "script", "scripts", "void"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
-    let nl = aload(a, "note", &mut node, net)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
+    let nl = aload(a, "ledger-note", &mut node, net)?;
     if nl.lib != l.lib {
-        return Err("--note is of another library than the shard".into());
+        return Err("--ledger-note is of another library than the reserve".into());
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    let live = alive(&l, shard, false)?;
-    // (`--void K`: the leg K of the note is a leg of no row of the shard (a statement that was not the rule's,
-    // and that nobody disputed, wrote it): the note is spent, and the shard holds what the note held for it.)
+    let live = alive(&l, reserve, false)?;
+    // (`--void K`: the leg K of the note is a leg of no row of the reserve (a statement that was not the rule's,
+    // and that nobody disputed, wrote it): the note is spent, and the reserve holds what the note held for it.)
     if a.has("void") {
         let k = usize::try_from(int_or(a, "void", 1)? - 1).map_err(|_| "--void names a leg of the note: 1, 2, ...".to_string())?;
         let (note, tag, young, nhash) = match nl.obj.clone() {
-            AObj::Left(n) => { let h = n.hash(); (n, kpf_protocol::reserve::NOTE_LEFT, 0, h) }
-            AObj::Stepped { note, young } => { let h = note.hash_step(young); (note, kpf_protocol::reserve::NOTE_STEP, young, h) }
-            AObj::Unentered(u) => (u.as_left(), 8, 0, u.hash()),
-            other => return Err(format!("--note is a {}: a note that legs left, or that a leg did not enter, is spent so", other.kind())),
+            PosObj::Left(n) => { let h = n.hash(); (n, kpf_protocol::reserve::NOTE_LEFT, 0, h) }
+            PosObj::Liquidated { note, young } => { let h = note.hash_step(young); (note, kpf_protocol::reserve::NOTE_LIQUIDATE, young, h) }
+            PosObj::Unentered(u) => (u.as_left(), 8, 0, u.hash()),
+            other => return Err(format!("--ledger-note is a {}: a note that legs left, or that a leg did not enter, is spent so", other.kind())),
         };
         let Some(leg) = note.legs.get(k) else { return Err("--void names a leg the note has not".into()) };
         let holds = nl.f.amount as i64;
         let (name, b, next) = if kpf_protocol::thin::option_of(leg).is_some() {
-            let bk = books_of(a, "shard", &shard)?;
+            let bk = books_of(a, "reserve", &reserve)?;
             let s = script_in(a, &l.lib, "KpfTLeftVoidD", &mut node, net)?;
             let b = tb::left_void_d(&l.lib, &live, &bk, &alive(&nl, note.clone(), false)?, &note, nhash, tag, young, k, &s, payer).map_err(e)?;
-            ("KpfTLeftVoidD", b, shard.voided_d(&bk, &note, holds).unwrap_or(shard))
+            ("KpfTLeftVoidD", b, reserve.voided_d(&bk, &note, holds).unwrap_or(reserve))
         } else {
             let s = script_in(a, &l.lib, "KpfTLeftVoid", &mut node, net)?;
             let b = match nl.obj.clone() {
-                AObj::Unentered(u) => tb::unentered_void(&l.lib, &live, &alive(&nl, u, false)?, &s, payer),
+                PosObj::Unentered(u) => tb::unentered_void(&l.lib, &live, &alive(&nl, u, false)?, &s, payer),
                 _ => tb::left_void_c(&l.lib, &live, &alive(&nl, note.clone(), false)?, tag, young, k, &s, payer),
             }
             .map_err(e)?;
-            ("KpfTLeftVoid", b, shard.voided_holding(&note, holds).unwrap_or(shard))
+            ("KpfTLeftVoid", b, reserve.voided_holding(&note, holds).unwrap_or(reserve))
         };
-        println!("the note is spent: its leg {} is of no row of the shard", k + 1);
-        return adone(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &[name]);
+        println!("the note is spent: its leg {} is of no row of the reserve", k + 1);
+        return adone(a, "reserve apply-note", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &[name]);
     }
-    let called = shard.called != 0;
+    let called = reserve.called != 0;
     let dated = |legs: &[XLeg]| legs.iter().any(|x| kpf_protocol::thin::option_of(x).is_some());
-    let mut books = None;
+    let mut ledger = None;
     let mut objs = vec![];
-    let (name, b, next): (&'static str, OBuilt, Shard) = match nl.obj.clone() {
-        // (A note that legs left: an account's own, or a step's under a call, which only a called shard takes.)
-        AObj::Left(_) | AObj::Stepped { .. } => {
+    let (name, b, next): (&'static str, OBuilt, Reserve) = match nl.obj.clone() {
+        // (A note that legs left: a position's own, or a step's under a call, which only a called reserve takes.)
+        PosObj::Left(_) | PosObj::Liquidated { .. } => {
             let (note, tag, young) = match nl.obj.clone() {
-                AObj::Stepped { note, young } => (note, kpf_protocol::reserve::NOTE_STEP, young),
-                AObj::Left(note) => (note, kpf_protocol::reserve::NOTE_LEFT, 0),
+                PosObj::Liquidated { note, young } => (note, kpf_protocol::reserve::NOTE_LIQUIDATE, young),
+                PosObj::Left(note) => (note, kpf_protocol::reserve::NOTE_LEFT, 0),
                 _ => unreachable!(),
             };
-            if tag == kpf_protocol::reserve::NOTE_STEP && !called {
-                return Err("REFUSED: the note of a step under a call is applied to the called shard".into());
+            if tag == kpf_protocol::reserve::NOTE_LIQUIDATE && !called {
+                return Err("REFUSED: the note of a step under a call is applied to the called reserve".into());
             }
             let (one, n) = (note.legs.len() == 1, alive(&nl, note.clone(), false)?);
             match (called, dated(&note.legs)) {
                 (false, false) => {
-                    let name = tb::left_script_on(&shard, note.legs.len());
+                    let name = tb::left_script_on(&reserve, note.legs.len());
                     let (b, next, rest) = tb::left_apply(&l.lib, &live, &n, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
-                    objs.extend(rest.map(AObj::Rest));
+                    objs.extend(rest.map(PosObj::Rest));
                     (name, b, next)
                 }
                 (false, true) => {
                     let name = if one { "KpfTLeftD" } else { "KpfTLeftAllD" };
-                    let (b, next, after, rest) = tb::left_apply_d(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
-                    books = Some(after);
-                    objs.extend(rest.map(AObj::Rest));
+                    let (b, next, after, rest) = tb::left_apply_d(&l.lib, &live, &books_of(a, "reserve", &reserve)?, &n, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    ledger = Some(after);
+                    objs.extend(rest.map(PosObj::Rest));
                     (name, b, next)
                 }
                 (true, false) => {
-                    let name = tb::left_script_on(&shard, note.legs.len());
+                    let name = tb::left_script_on(&reserve, note.legs.len());
                     let (b, next, claim) = tb::left_apply_c(&l.lib, &live, &n, tag, young, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
-                    objs.extend(claim.map(AObj::Claim));
+                    objs.extend(claim.map(PosObj::Claim));
                     (name, b, next)
                 }
                 (true, true) => {
                     let name = if one { "KpfTLeftDC" } else { "KpfTLeftAllDC" };
-                    let (b, next, after, claim) = tb::left_apply_dc(&l.lib, &live, &books_of(a, "shard", &shard)?, &n, tag, young, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
-                    books = Some(after);
-                    objs.extend(claim.map(AObj::Claim));
+                    let (b, next, after, claim) = tb::left_apply_dc(&l.lib, &live, &books_of(a, "reserve", &reserve)?, &n, tag, young, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
+                    ledger = Some(after);
+                    objs.extend(claim.map(PosObj::Claim));
                     (name, b, next)
                 }
             }
         }
-        AObj::Rest(note) if called => {
+        PosObj::Rest(note) if called => {
             let (b, next, paid) = tb::claim_pay(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
-            println!("the called shard pays {} KAS of the note of the rest", fmt_kas(paid as i128));
+            println!("the called reserve pays {} KAS of the IOU", fmt_kas(paid as i128));
             ("KpfTCallPay", b, next)
         }
-        AObj::Rest(note) => {
+        PosObj::Rest(note) => {
             let (b, next, rest) = tb::rest_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTRest", &mut node, net)?, payer).map_err(e)?;
-            objs.extend(rest.map(AObj::Rest));
+            objs.extend(rest.map(PosObj::Rest));
             ("KpfTRest", b, next)
         }
-        AObj::Claim(note) => {
-            if let Some(t) = shard.claims_time() {
-                println!("a called shard pays its claims from the time {t}, once no row of it has a unit: the funder's first coin landed at or after it");
+        PosObj::Claim(note) => {
+            if let Some(t) = reserve.claims_time() {
+                println!("a called reserve pays its claims from the time {t}, once no row of it has a unit: the funder's first coin landed at or after it");
             }
             let (b, next, paid, left) = tb::claim_pay_c(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTCallPay", &mut node, net)?, payer).map_err(e)?;
-            println!("the called shard pays {} KAS of the claim{}", fmt_kas(paid as i128), if left.is_some() { ": it is not whole, and goes on" } else { ": it is whole" });
-            objs.extend(left.map(AObj::Claim));
+            println!("the called reserve pays {} KAS of the claim{}", fmt_kas(paid as i128), if left.is_some() { ": it is not whole, and goes on" } else { ": it is whole" });
+            objs.extend(left.map(PosObj::Claim));
             ("KpfTCallPay", b, next)
         }
-        // (The note that a leg was marked: the shard's books have it at its new entry, and what it gained is paid,
+        // (The note that a leg was marked: the reserve's books have it at its new entry, and what it gained is paid,
         // or owed: a claim under a call.)
-        AObj::Mark(note) => {
-            let name = tb::mark_script_on(&shard);
+        PosObj::Mark(note) => {
+            let name = tb::mark_script_on(&reserve);
             let s = script_in(a, &l.lib, name, &mut node, net)?;
             let n = alive(&nl, note, false)?;
             if called {
                 let (b, next, claim) = tb::mark_apply_c(&l.lib, &live, &n, &s, payer).map_err(e)?;
-                objs.extend(claim.map(AObj::Claim));
+                objs.extend(claim.map(PosObj::Claim));
                 (name, b, next)
             } else {
                 let (b, next, rest) = tb::mark_apply(&l.lib, &live, &n, &s, payer).map_err(e)?;
-                objs.extend(rest.map(AObj::Rest));
+                objs.extend(rest.map(PosObj::Rest));
                 (name, b, next)
             }
         }
-        // (What was paid of what an account owed: the shard holds it.)
-        AObj::Owed(note) => {
+        // (What was paid of what a position owed: the reserve holds it.)
+        PosObj::Owed(note) => {
             let (b, next) = tb::owed_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, "KpfTOwed", &mut node, net)?, payer).map_err(e)?;
             ("KpfTOwed", b, next)
         }
         // (The note that a leg did not enter: the leg is taken out of the books at its entry, and nothing is paid.)
-        AObj::Unentered(note) if dated(&[note.leg]) => {
-            let (bk, n) = (books_of(a, "shard", &shard)?, alive(&nl, note, false)?);
+        PosObj::Unentered(note) if dated(&[note.leg]) => {
+            let (bk, n) = (books_of(a, "reserve", &reserve)?, alive(&nl, note, false)?);
             let name = if called { "KpfTLeftDC" } else { "KpfTLeftD" };
             let s = script_in(a, &l.lib, name, &mut node, net)?;
             let (b, next, after) = if called { tb::unentered_apply_dc(&l.lib, &live, &bk, &n, &s, payer) } else { tb::unentered_apply_d(&l.lib, &live, &bk, &n, &s, payer) }.map_err(e)?;
-            books = Some(after);
+            ledger = Some(after);
             (name, b, next)
         }
-        AObj::Unentered(note) => {
-            let name = tb::left_script_on(&shard, 1);
+        PosObj::Unentered(note) => {
+            let name = tb::left_script_on(&reserve, 1);
             let (b, next) = tb::unentered_apply(&l.lib, &live, &alive(&nl, note, false)?, &script_in(a, &l.lib, name, &mut node, net)?, payer).map_err(e)?;
             (name, b, next)
         }
-        other => return Err(format!("--note is a {}, not a note to a shard", other.kind())),
+        other => return Err(format!("--ledger-note is a {}, not a note to a reserve", other.kind())),
     };
-    show(&AObj::Shard(next), net);
+    show(&PosObj::Reserve(next), net);
     for o in &objs {
         match o {
-            AObj::Rest(r) => println!("the shard paid what it held: {} KAS are still owed, and a note of the rest goes on with them", fmt_kas(r.amount as i128)),
-            AObj::Claim(c) => println!("a claim on the called shard: {} KAS of the first class, {} of the second", fmt_kas(c.amount1 as i128), fmt_kas(c.amount2 as i128)),
+            PosObj::Rest(r) => println!("the reserve paid what it held: {} KAS are still owed, and an IOU goes on with them", fmt_kas(r.amount as i128)),
+            PosObj::Claim(c) => println!("a claim on the called reserve: {} KAS of the first class, {} of the second", fmt_kas(c.amount1 as i128), fmt_kas(c.amount2 as i128)),
             _ => {}
         }
     }
-    objs.insert(0, AObj::Shard(next));
-    adone_with(a, "shard-note", &b, &keys, net, &mut node, &l.lib, &objs, &[name], books.as_ref())
+    objs.insert(0, PosObj::Reserve(next));
+    adone_with(a, "reserve apply-note", &b, &keys, net, &mut node, &l.lib, &objs, &[name], ledger.as_ref())
 }
 
-/// A command's script where the command has one of several (a note's, by its kind and the shard's form): the file
+/// A command's script where the command has one of several (a note's, by its kind and the reserve's form): the file
 /// `--script`, the copy of that name in the folder `--scripts DIR` (as a genesis writes them: with no node there
 /// is no other way to it), or the copy found at the node. Review T27, 1.
 fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<tb::LibScript> {
@@ -3361,43 +3369,43 @@ fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Ne
     script_of(a, lib, name, node, net)
 }
 
-/// `shard-call`: anyone (the funder, who has the terms' fee where the call is applied) states that the shard
-/// `--shard` stands below its lower level at the prices `--prices` (four, one a row; 0 for a row with no market)
-/// of the time `--t0`: a call (docs 14.6). Applied after the shard's dispute period (`stated-settle --shard FILE`,
-/// the shard's file for the leaves of its tree), every account under it is stepped at these prices.
-pub fn shard_call_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "prices", "t0", "script"])?;
+/// `reserve call`: anyone (the funder, who has the terms' fee where the call is applied) states that the reserve
+/// `--reserve` stands below its lower level at the prices `--prices` (four, one a row; 0 for a row with no market)
+/// of the time `--t0`: a call (docs 14.6). Applied after the reserve's dispute period (`statement apply --reserve FILE`,
+/// the reserve's file for the leaves of its tree), every position under it is liquidated at these prices.
+pub fn reserve_call_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "prices", "t0", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
-    period_holds("the shard", shard.dispute_daa)?;
-    let books = books_of(a, "shard", &shard)?;
-    let p: [i64; SHARD_ROWS] = stated_prices(a, &mut node, shard.t.late_daa, SHARD_ROWS, "a shard")?.try_into().expect("four");
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
+    period_holds("the reserve", reserve.dispute_daa)?;
+    let ledger = books_of(a, "reserve", &reserve)?;
+    let p: [i64; RESERVE_ROWS] = stated_prices(a, &mut node, reserve.t.late_daa, RESERVE_ROWS, "a reserve")?.try_into().expect("four");
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, stated_t0(a, &mut node, shard.t.late_daa)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let o = AObj::Stated { on: Host::Shard(shard), st, said: t.said() };
+    let (b, st, t) = tb::reserve_call_with(&l.lib, &alive(&l, reserve, false)?, &ledger, &s, p, stated_t0(a, &mut node, reserve.t.late_daa)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = PosObj::Statement { on: Host::Reserve(reserve), st, said: t.said() };
     show(&o, net);
-    adone(a, "shard-call", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
+    adone(a, "reserve call", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `acct-call-step`: anyone (the funder, who has the terms' fee) steps the covered account `--account` under the
-/// call `--call` of its shard: its legs leave at the call's prices (an option leg of a day at or before the call
-/// stays, as a token leg does: `acct-day-end` ends it), and the note it writes tells the shard (`shard-note`).
-/// `--account` is the account, or a statement on it of the call's time or after, which the step ends.
-pub fn call_step_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "call", "script"])?;
+/// `reserve call-close`: anyone (the funder, who has the terms' fee) steps the reserve-backed position `--position` under the
+/// call `--call` of its reserve: its legs leave at the call's prices (an option leg of a day at or before the call
+/// stays, as a token leg does: `leg expire` ends it), and the note it writes tells the reserve (`reserve apply-note`).
+/// `--position` is the position, or a statement on it of the call's time or after, which the step ends.
+pub fn call_close_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "call", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let l = aload(a, "account", &mut node, net)?;
+    let l = aload(a, "position", &mut node, net)?;
     let cl = aload(a, "call", &mut node, net)?;
-    let AObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
+    let PosObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
     let call = alive(&cl, c, false)?;
-    // (An entry that was not settled when the call landed: it is ended, and the marked account is left, which
-    // `acct-enter-off` undoes; the account is stepped after.)
+    // (An entry that was not settled when the call landed: it is ended, and the marked position is left, which
+    // `leg cancel` undoes; the position is liquidated after.)
     let entry = match l.obj.clone() {
-        AObj::Stated { on: Host::Marked(m), st, .. } => Some((m, st, None)),
-        AObj::Pointed { on: Host::Marked(m), q, .. } => Some((m, q.st, Some((q.disputer, q.point)))),
+        PosObj::Statement { on: Host::Marked(m), st, .. } => Some((m, st, None)),
+        PosObj::Pointed { on: Host::Marked(m), q, .. } => Some((m, q.st, Some((q.disputer, q.point)))),
         _ => None,
     };
     if let Some((m, st, pointed)) = entry {
@@ -3409,119 +3417,119 @@ pub fn call_step_cmd(a: &Args) -> R<()> {
             Some((disputer, point)) => tb::call_enter_end(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &st, pointed, &m, &call, &s, p),
         }
         .map_err(e)?;
-        println!("the entry is ended under the call: the marked account is left (`kpf acct-enter-off` undoes it), and its bonds return");
-        return adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &[AObj::Marked(m), AObj::Called(call.s)], &["KpfTCallEnter"]);
+        println!("the entry is ended under the call: the marked position is left (`kpf leg cancel` undoes it), and its bonds return");
+        return adone(a, "reserve call-close", &b, &keys, net, &mut node, &l.lib, &[PosObj::Marked(m), PosObj::Called(call.s)], &["KpfTCallEnter"]);
     }
-    // (An account of one leg has a script of its own, a sixth of the other's lines.)
+    // (A position of one leg has a script of its own, a sixth of the other's lines.)
     let one = match &l.obj {
-        AObj::Account(x) | AObj::Stated { on: Host::Account(x), .. } | AObj::Pointed { on: Host::Account(x), .. } => x.legs.len() == 1,
+        PosObj::Position(x) | PosObj::Statement { on: Host::Position(x), .. } | PosObj::Pointed { on: Host::Position(x), .. } => x.legs.len() == 1,
         _ => false,
     };
     // (The script of six legs steps it as well: it is taken where its copy is the one given, or where no copy of
     // the script of one is found, as in a library made before it.)
-    let (stepper, s) = match one.then(|| script_of(a, &l.lib, "KpfTCStep1", &mut node, net)) {
+    let (liquidator, s) = match one.then(|| script_of(a, &l.lib, "KpfTCStep1", &mut node, net)) {
         Some(Ok(s)) => ("KpfTCStep1", s),
         _ => ("KpfTCStep", script_of(a, &l.lib, "KpfTCStep", &mut node, net)?),
     };
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, step) = match l.obj.clone() {
-        AObj::Account(x) => tb::call_step(&l.lib, &alive(&l, x.clone(), false)?, &x, None, &call, &s, p),
-        AObj::Stated { on: Host::Account(x), st, .. } => tb::call_step(&l.lib, &alive(&l, st, true)?, &x, Some((&st, None)), &call, &s, p),
-        AObj::Pointed { on: Host::Account(x), q, .. } => tb::call_step(&l.lib, &alive(&l, q, true)?, &x, Some((&q.st, Some((q.disputer, q.point)))), &call, &s, p),
-        o => return Err(format!("--account is a {}: a step under a call is of a covered account, or of a statement on one", o.kind())),
+        PosObj::Position(x) => tb::call_close(&l.lib, &alive(&l, x.clone(), false)?, &x, None, &call, &s, p),
+        PosObj::Statement { on: Host::Position(x), st, .. } => tb::call_close(&l.lib, &alive(&l, st, true)?, &x, Some((&st, None)), &call, &s, p),
+        PosObj::Pointed { on: Host::Position(x), q, .. } => tb::call_close(&l.lib, &alive(&l, q, true)?, &x, Some((&q.st, Some((q.disputer, q.point)))), &call, &s, p),
+        o => return Err(format!("--position is a {}: a step under a call is of a reserve-backed position, or of a statement on one", o.kind())),
     }
     .map_err(e)?;
-    println!("stepped under the call: its legs gained {} KAS (the note asks {}); it pays the shard {} KAS, and its user has {} KAS", fmt_kas(step.gain as i128), fmt_kas(step.note.asked as i128), fmt_kas(step.pay as i128), fmt_kas(step.user as i128));
-    let mut objs = vec![AObj::Called(call.s), AObj::Stepped { note: step.note.clone(), young: step.young }];
-    objs.extend(step.after.clone().map(AObj::Account));
-    adone(a, "acct-call-step", &b, &keys, net, &mut node, &l.lib, &objs, &[stepper])
+    println!("liquidated under the call: its legs gained {} KAS (the note asks {}); it pays the reserve {} KAS, and its user has {} KAS", fmt_kas(step.gain as i128), fmt_kas(step.note.asked as i128), fmt_kas(step.pay as i128), fmt_kas(step.user as i128));
+    let mut objs = vec![PosObj::Called(call.s), PosObj::Liquidated { note: step.note.clone(), young: step.young }];
+    objs.extend(step.after.clone().map(PosObj::Position));
+    adone(a, "reserve call-close", &b, &keys, net, &mut node, &l.lib, &objs, &[liquidator])
 }
 
-/// `shard-call-end`: anyone ends the call `--call` of the shard `--shard`, no row of which has a unit and which
-/// has paid its claims all it owes them: the shard is not called.
-pub fn shard_call_end_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "call", "script"])?;
+/// `reserve call-end`: anyone ends the call `--call` of the reserve `--reserve`, no row of which has a unit and which
+/// has paid its claims all it owes them: the reserve is not called.
+pub fn reserve_call_end_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "call", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
     let cl = aload(a, "call", &mut node, net)?;
-    let AObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
+    let PosObj::Called(c) = cl.obj.clone() else { return Err(format!("--call is a {}, not a call", cl.obj.kind())) };
     let s = script_of(a, &l.lib, "KpfTCallPay", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next) = tb::call_off(&l.lib, &alive(&l, shard, false)?, &alive(&cl, c, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the call is ended: the shard is not called");
-    show(&AObj::Shard(next), net);
-    adone(a, "shard-call-end", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTCallPay"])
+    let (b, next) = tb::call_off(&l.lib, &alive(&l, reserve, false)?, &alive(&cl, c, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the call is ended: the reserve is not called");
+    show(&PosObj::Reserve(next), net);
+    adone(a, "reserve call-end", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfTCallPay"])
 }
 
-/// `acct-open`: a covered account between `--a` (the user) and `--b` (the clearing party, the owner of the shard
-/// `--shard`) in the shard's library, through an anchor of its registry, with the user's coins `--a-margin` and no
-/// leg (a covered account has nothing of a second party's: docs 14.2). Its terms are the shard's. Both sign: both
+/// `position open`: a reserve-backed position between `--a` (the user) and `--b` (the clearing party, the holder of the reserve
+/// `--reserve`) in the reserve's library, through an anchor of its registry, with the user's coins `--a-margin` and no
+/// leg (a reserve-backed position has nothing of a second party's: docs 14.2). Its terms are the reserve's. Both sign: both
 /// keys are given here (`--key` twice).
 pub fn open_cmd(a: &Args) -> R<()> {
-    only(a, &["small", "shard", "seed", "market1", "a", "b", "a-margin", "dispute-daa", "bond-bps", "anchor", "script", "registry", "registry-unchecked", "lib", "lib-unchecked"])?;
+    only(a, &["small", "reserve", "seed", "market1", "a", "b", "a-margin", "dispute-period", "bond-bps", "anchor", "script", "registry", "registry-unchecked", "lib", "lib-unchecked"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
     let (a_key, b_key) = (crate::keys::party(a.need("a")?, net)?, crate::keys::party(a.need("b")?, net)?);
-    if b_key != shard.owner {
-        return Err("REFUSED: --b is not the owner of --shard: the shard applies no note of such an account and pays nothing it owes".into());
+    if b_key != reserve.owner {
+        return Err("REFUSED: --b is not the owner of --reserve: the reserve applies no note of such a position and pays nothing it owes".into());
     }
-    holds(a, "an account", price(a, "a-margin")?, HOLD)?;
-    // (Step 1: an account of a dispute period below 600 DAA takes no statement; one of a shard of one names a shard
+    holds(a, "a position", price(a, "a-margin")?, HOLD)?;
+    // (Step 1: a position of a dispute period below 600 DAA takes no statement; one of a reserve of one names a reserve
     // of a library made before step 1, which is worth nothing.)
-    period_holds("the account", int_or(a, "dispute-daa", shard.dispute_daa)?)?;
-    let x = Account { t: shard.t, legs: vec![], a_key, b_key, a_margin: price(a, "a-margin")?, b_margin: 0, expiry: 0, dispute_daa: int_or(a, "dispute-daa", shard.dispute_daa)?, bond_bps: int_or(a, "bond-bps", shard.bond_bps)?, a_min_counter: 0, b_min_counter: 0, shard: Some(shard.sid) };
-    // (An account has its shard's terms and periods: the dispute period and the bond rate are the shard's unless
-    // given, and given otherwise the opening is refused. The shard's id is opened by its seed and its committee.)
+    period_holds("the position", int_or(a, "dispute-period", reserve.dispute_daa)?)?;
+    let x = Position { t: reserve.t, legs: vec![], a_key, b_key, a_margin: price(a, "a-margin")?, b_margin: 0, expiry: 0, dispute_daa: int_or(a, "dispute-period", reserve.dispute_daa)?, bond_bps: int_or(a, "bond-bps", reserve.bond_bps)?, a_min_counter: 0, b_min_counter: 0, reserve: Some(reserve.sid) };
+    // (A position has its reserve's terms and periods: the dispute period and the bond rate are the reserve's unless
+    // given, and given otherwise the opening is refused. The reserve's id is opened by its seed and its committee.)
     let seed = hex32(a.need("seed")?).map_err(e)?;
     let committee = cmarket_from(a.need("market1")?)?.0.committee_id;
     let anchor = anchor_of(a, &l.lib, &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfTOpenC", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let b = tb::account_open_c(&l.lib, &anchor, &s, &x, seed, committee, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&AObj::Account(x.clone()), net);
-    adone(a, "acct-open", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(x)], &["KpfTOpenC"])
+    let b = tb::position_open_c(&l.lib, &anchor, &s, &x, seed, committee, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    show(&PosObj::Position(x.clone()), net);
+    adone(a, "position open", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(x)], &["KpfTOpenC"])
 }
 
-/// A covered account's own statement (docs 14.2): a take (7), a leaving (8) of the leg `skip`, a step (9). The funder
-/// is the claimer: the account's user for a take and a leaving, anyone for a step.
+/// A reserve-backed position's own statement (docs 14.2): a withdrawal (7), a leaving (8) of the leg `skip`, a step (9). The funder
+/// is the stater: the position's user for a withdrawal and a leaving, anyone for a step.
 #[allow(clippy::too_many_arguments)]
-fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoaded, x: Account, node: &mut N, net: Network) -> R<()> {
-    period_holds("the account", x.dispute_daa)?;
-    let p = stated_prices(a, node, x.t.late_daa, x.legs.len(), "the account")?;
+fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: PosLoaded, x: Position, node: &mut N, net: Network) -> R<()> {
+    period_holds("the position", x.dispute_daa)?;
+    let p = stated_prices(a, node, x.t.late_daa, x.legs.len(), "the position")?;
     let s = script_of(a, &l.lib, "KpfTChange", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
-    // (Who states, step 1: a covered account's own kinds its user; a step and a sale its user or its shard's owner.)
+    // (Who states, step 1: a reserve-backed position's own kinds its user; a step and a sale its user or its reserve's holder.)
     if !kpf_protocol::thin::may_state(kind, &x.a_key, &x.b_key, &fk) {
-        return Err(format!("REFUSED: {title} on this account is stated by its user{} alone, and the funder is neither: `KpfTChange` refuses it", if kind == kpf_protocol::covered::KIND_C_STEP || kind == kpf_protocol::covered::KIND_C_TOK_SOLD { " or its shard's owner" } else { "" }));
+        return Err(format!("REFUSED: {title} on this position is stated by its user{} alone, and the funder is neither: `KpfTChange` refuses it", if kind == kpf_protocol::backed::KIND_C_LIQUIDATE || kind == kpf_protocol::backed::KIND_C_TOK_SOLD { " or its reserve's holder" } else { "" }));
     }
     let t0 = stated_t0(a, node, x.t.late_daa)?;
-    if kind != kpf_protocol::covered::KIND_C_STEP {
+    if kind != kpf_protocol::backed::KIND_C_LIQUIDATE {
         quiet_over(&x, t0)?;
     }
     let (b, st, said, _) = tb::c_state(&l.lib, &alive(&l, x.clone(), false)?, &s, kind, amount, skip, &p, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let o = AObj::Stated { on: Host::Account(x), st, said: said.said() };
+    let o = PosObj::Statement { on: Host::Position(x), st, said: said.said() };
     show(&o, net);
     adone(a, title, &b, &keys, net, node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `acct-enter`: the user (the funder) states that a futures leg enters its covered account `--account`: `--dir`
+/// `leg open`: the user (the funder) states that a futures leg enters its reserve-backed position `--position`: `--dir`
 /// long or short, `--units` of the market `--market`, from the price `--price`, with `--more` KAS added to its
 /// coins, at the prices `--prices` of the legs it has (one a leg) of the time `--t0`. The transaction spends the
-/// shard `--shard` (opened by `--seed`): its books have the leg from there. Applied after its dispute period
-/// (`stated-settle`), the account has the leg.
-pub fn enter_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "shard", "seed", "market", "dir", "units", "price", "more", "prices", "t0", "script", "kind", "side", "day", "strike", "premium", "fee-bps", "fee-a-unit"])?;
+/// reserve `--reserve` (opened by `--seed`): its books have the leg from there. Applied after its dispute period
+/// (`statement apply`), the position has the leg.
+pub fn leg_open_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "reserve", "seed", "market", "direction", "units", "price", "more", "prices", "t0", "script", "kind", "side", "expiry", "strike", "premium", "fee-bps", "fee-a-unit"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (fk, keys, mut fu) = funding(a, net, &mut node)?;
-    // (An entry is of a time no later than its funder's first coin, and lands within a lateness of it. With a node
+    // (An entry is of a time no later than its funder's first coin, and lands within a max delay of it. With a node
     // and `--submit`, and no time said: where that coin is older than 20 DAA the funder sends itself a KAS, and the
     // entry is built on the coins as they land. Live run 22. The first coin is the freshest the funder has (of
     // those, the largest): a coin sent to itself is seen whatever else the funder holds. Review T22, A8. The coin
-    // is sent before anything else is read: it lands while the account, the shard and the script are. Live run 26.)
+    // is sent before anything else is read: it lands while the position, the reserve and the script are. Live run 26.)
     let fresh_first = |v: &mut Vec<kpf_protocol::tx::KeyUtxo>| {
         if let Some(i) = (0..v.len()).max_by_key(|i| (v[*i].daa, v[*i].amount)) {
             let c = v.remove(i);
@@ -3535,7 +3543,7 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     if !a.has("t0") && a.has("submit") && node.is_some() && !a.has("funding") {
         let newest = fu.first().map_or(0, |c| c.daa);
         // (Review T31-4: an entry is of the last time of the members' grid no later than its coin. A coin of a time
-        // of the grid more than twenty DAA ago leaves too little of the lateness: the funder sends itself one, just
+        // of the grid more than twenty DAA ago leaves too little of the max delay: the funder sends itself one, just
         // after the next time of the grid.)
         let now = daa_now(&mut node)?;
         if now - ((newest as i64).min(now) - 10).div_euclid(GRID_DAA) * GRID_DAA > 20 {
@@ -3550,11 +3558,11 @@ pub fn enter_cmd(a: &Args) -> R<()> {
             sent = Some(newest);
         }
     }
-    let (l, x) = account_of(a, &mut node, net)?;
-    let (ls, shard) = shard_of(a, &mut node, net)?;
-    // (Step 1: a leg enters no account that takes no statement, nor under a shard of a library made before it.)
-    period_holds("the account", x.dispute_daa)?;
-    period_holds("the shard", shard.dispute_daa)?;
+    let (l, x) = position_of(a, &mut node, net)?;
+    let (ls, reserve) = reserve_of(a, &mut node, net)?;
+    // (Step 1: a leg enters no position that takes no statement, nor under a reserve of a library made before it.)
+    period_holds("the position", x.dispute_daa)?;
+    period_holds("the reserve", reserve.dispute_daa)?;
     let m = cmarket_from(a.need("market")?)?.0;
     // (An option leg: `--kind` call or put, `--side` held or written, of the day `--day`, at the strike `--strike`,
     // for the premium `--premium` a unit. Its entry, `--price`, is the market's price where it enters.)
@@ -3568,14 +3576,14 @@ pub fn enter_cmd(a: &Args) -> R<()> {
             _ => return Err("--kind is call or put, and --side held or written".into()),
         }
     } else {
-        match a.need("dir")? {
+        match a.need("direction")? {
             "long" => kpf_protocol::state::LONG,
             "short" => kpf_protocol::state::SHORT,
-            _ => return Err("--dir is long or short".into()),
+            _ => return Err("--direction is long or short".into()),
         }
     };
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: int_or(a, "units", 0)?.checked_mul(m.p.scale).ok_or("--units is beyond what is counted")?, dir, entry: price(a, "price")? };
-    let p = if x.legs.is_empty() { vec![] } else { prices_of(a, x.legs.len(), "the account")? };
+    let p = if x.legs.is_empty() { vec![] } else { prices_of(a, x.legs.len(), "the position")? };
     let seed = hex32(a.need("seed")?).map_err(e)?;
     let s = script_of(a, &l.lib, if option { "KpfTEnterSD" } else { "KpfTEnterS" }, &mut node, net)?;
     if let Some(newest) = sent {
@@ -3602,94 +3610,94 @@ pub fn enter_cmd(a: &Args) -> R<()> {
         if a.has("fee-bps") || a.has("fee-a-unit") {
             return Err("a fee for being held is a futures leg's: an option has its premium".into());
         }
-        let leg = XLeg { committee: kpf_protocol::covered::leg_more(t0, int_or(a, "day", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
-        let books = books_of(a, "shard", &shard)?;
-        let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &books, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-        let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
+        let leg = XLeg { committee: kpf_protocol::backed::leg_more(t0, int_or(a, "expiry", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
+        let ledger = books_of(a, "reserve", &reserve)?;
+        let (b, st, said, marked, _, next, after) = tb::c_enter_state_d(&l.lib, &alive(&l, x, false)?, &alive(&ls, reserve, false)?, &ledger, &s, seed, m.committee_id, leg, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let o = PosObj::Statement { on: Host::Marked(marked), st, said: said.said() };
         show(&o, net);
         enter_in_time(a, &mut node, st.t0, st.late)?;
-        return adone_with(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterSD"], Some(&after));
+        return adone_with(a, "leg open", &b, &keys, net, &mut node, &l.lib, &[o, PosObj::Reserve(next)], &["KpfTEnterSD"], Some(&after));
     }
     // (The leg's fee for being held, docs 15.19: a unit's a day, said as a price (`--fee-a-unit KAS`) or as basis
-    // points a day of the entry's price (`--fee-bps N`: turned to the price once, here). Its shard's owner signs it
+    // points a day of the entry's price (`--fee-bps N`: turned to the price once, here). Its reserve's holder signs it
     // with the entry, as it signs the price.)
     let unit = if a.has("fee-a-unit") { price(a, "fee-a-unit")? } else { (leg.entry as i128 * int_or(a, "fee-bps", 0)?.max(0) as i128 / 10_000) as i64 };
     if unit > 0 {
-        let entered = kpf_protocol::covered::leg_entered_with(&leg, t0, unit);
-        if unit > leg.entry / kpf_protocol::covered::FEE_CAP {
+        let entered = kpf_protocol::backed::leg_entered_with(&leg, t0, unit);
+        if unit > leg.entry / kpf_protocol::backed::FEE_CAP {
             return Err("REFUSED: the leg's fee a unit a day is above a two-hundredth of its entry (50 basis points a day): no entry says more".into());
         }
-        if !kpf_protocol::covered::fee_size_ok(&entered) {
+        if !kpf_protocol::backed::fee_size_ok(&entered) {
             return Err("REFUSED: a leg with a fee is an eighth of the largest leg at the most: enter fewer units".into());
         }
-        match kpf_protocol::covered::fee_day(&entered) {
-            Some(c) if c > 0 => println!("the leg is charged {} KAS a day for being held ({} a unit), off what it gained wherever the account is stated on", fmt_kas(c as i128), fmt_kas(unit as i128)),
+        match kpf_protocol::backed::fee_day(&entered) {
+            Some(c) if c > 0 => println!("the leg is charged {} KAS a day for being held ({} a unit), off what it gained wherever the position is stated on", fmt_kas(c as i128), fmt_kas(unit as i128)),
             _ => return Err("REFUSED: at this fee a unit the leg's units are charged nothing a day: say a fee its units are charged by, or none".into()),
         }
     }
-    let (b, st, said, marked, _, next) = tb::c_enter_state_fee(&l.lib, &alive(&l, x, false)?, &alive(&ls, shard, false)?, &s, seed, leg, unit, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let o = AObj::Stated { on: Host::Marked(marked), st, said: said.said() };
+    let (b, st, said, marked, _, next) = tb::c_enter_state_fee(&l.lib, &alive(&l, x, false)?, &alive(&ls, reserve, false)?, &s, seed, leg, unit, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = PosObj::Statement { on: Host::Marked(marked), st, said: said.said() };
     show(&o, net);
     enter_in_time(a, &mut node, st.t0, st.late)?;
-    adone(a, "acct-enter", &b, &keys, net, &mut node, &l.lib, &[o, AObj::Shard(next)], &["KpfTEnterS"])
+    adone(a, "leg open", &b, &keys, net, &mut node, &l.lib, &[o, PosObj::Reserve(next)], &["KpfTEnterS"])
 }
 
 /// The series `--market`, `--day`, `--kind` (call or put), `--strike`.
 fn series_of(a: &Args) -> R<(kpf_protocol::cmarket::CMarket, Key)> {
     let m = cmarket_from(a.need("market")?)?.0;
     let of = match a.need("kind")? {
-        "call" => kpf_protocol::books::OF_CALLS,
-        "put" => kpf_protocol::books::OF_PUTS,
+        "call" => kpf_protocol::ledger::OF_CALLS,
+        "put" => kpf_protocol::ledger::OF_PUTS,
         _ => return Err("--kind is call or put".into()),
     };
-    let key = Key { market: m.id(), day: int_or(a, "day", 0)?, of, strike: price(a, "strike")? };
+    let key = Key { market: m.id(), day: int_or(a, "expiry", 0)?, of, strike: price(a, "strike")? };
     Ok((m, key))
 }
 
-/// `shard-row`: the shard's owner (the funder) puts the series `--market`, `--day`, `--kind`, `--strike` into the
-/// books of `--shard`: a dated row, and its day's leaf where none stands. With `--remove`: the row, of no unit, is
+/// `reserve row`: the reserve's holder (the funder) puts the series `--market`, `--day`, `--kind`, `--strike` into the
+/// books of `--reserve`: a dated row, and its day's leaf where none stands. With `--remove`: the row, of no unit, is
 /// taken out, by the owner, or by anyone `--by day` (its day's leaf is written) or `--by called`.
-pub fn shard_row_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "market", "day", "kind", "strike", "script", "remove", "by"])?;
+pub fn reserve_row_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "market", "expiry", "kind", "strike", "script", "remove", "by"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
-    let books = books_of(a, "shard", &shard)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
+    let ledger = books_of(a, "reserve", &reserve)?;
     let (m, key) = series_of(a)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     if a.has("remove") {
         let by = match a.get("by") {
-            Some("day") => kpf_protocol::reserve::RowOutBy::DayWritten,
+            Some("expiry") => kpf_protocol::reserve::RowOutBy::DayWritten,
             Some("called") => kpf_protocol::reserve::RowOutBy::Called,
             _ => kpf_protocol::reserve::RowOutBy::Owner,
         };
         let s = script_of(a, &l.lib, "KpfTRowOut", &mut node, net)?;
-        let (b, next, after) = tb::row_out(&l.lib, &alive(&l, shard, false)?, &books, &s, &key, by, p).map_err(e)?;
-        return adone_with(a, "shard-row", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTRowOut"], Some(&after));
+        let (b, next, after) = tb::row_out(&l.lib, &alive(&l, reserve, false)?, &ledger, &s, &key, by, p).map_err(e)?;
+        return adone_with(a, "reserve row", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfTRowOut"], Some(&after));
     }
     let head = kpf_protocol::reserve::RowHead::of(&XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 });
-    let r = shard.row_for(&head).ok_or("the shard has no row for the series' market: its four are other markets'")?;
-    let free: Vec<usize> = (0..books.leaves.len()).filter(|i| books.leaves[*i].is_none()).collect();
+    let r = reserve.row_for(&head).ok_or("the reserve has no row for the series' market: its four are other markets'")?;
+    let free: Vec<usize> = (0..ledger.leaves.len()).filter(|i| ledger.leaves[*i].is_none()).collect();
     if free.len() < 2 {
-        return Err("the shard's tree has no place left".into());
+        return Err("the reserve's tree has no place left".into());
     }
-    let stands = books.row(&Key::day_of(key.market, key.day)).is_some();
+    let stands = ledger.row(&Key::day_of(key.market, key.day)).is_some();
     let s = script_of(a, &l.lib, "KpfTRowIn", &mut node, net)?;
-    let (b, next, after) = tb::row_in(&l.lib, &alive(&l, shard, false)?, &books, &s, key, m.p.scale, m.p.price_max, r, free[0], (!stands).then_some(free[1]), p).map_err(e)?;
-    println!("the series is listed: {} dated rows and days' leaves in the shard's tree", after.leaves.iter().flatten().count() - 1);
-    adone_with(a, "shard-row", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTRowIn"], Some(&after))
+    let (b, next, after) = tb::row_in(&l.lib, &alive(&l, reserve, false)?, &ledger, &s, key, m.p.scale, m.p.price_max, r, free[0], (!stands).then_some(free[1]), p).map_err(e)?;
+    println!("the series is listed: {} dated rows and days' leaves in the reserve's tree", after.leaves.iter().flatten().count() - 1);
+    adone_with(a, "reserve row", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfTRowIn"], Some(&after))
 }
 
-/// `day-note`: anyone (the funder) writes the committee's note of the price of `--market` at a day (docs 17.8g, A):
+/// `price write-expiry`: anyone (the funder) writes the committee's note of the price of `--market` at a day (docs 17.8g, A):
 /// beside the committee's epoch table `--epoch-table1` and its members' signed prices of that time
-/// `--signed-price1` (once a member; the day is their time, or `--t0`). `--shard` says the library. The note's file
-/// is what `shard-day --note` takes.
-pub fn day_note_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "market", "t0", "script", "epoch-table1", "signed-price1"])?;
+/// `--signed-price1` (once a member; the day is their time, or `--t0`). `--reserve` says the library. The note's file
+/// is what `reserve expiry --price-note` takes.
+pub fn price_write_expiry_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "market", "t0", "script", "epoch-table1", "signed-price1"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, _) = shard_of(a, &mut node, net)?;
+    let (l, _) = reserve_of(a, &mut node, net)?;
     let m = cmarket_from(a.need("market")?)?.0;
     let leg = XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: m.p.scale, dir: kpf_protocol::state::LONG, entry: 1 };
     let t = crate::ccmds::market_att(a, 1, &leg, &mut node, net)?;
@@ -3697,7 +3705,7 @@ pub fn day_note_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, day) = tb::day_write(&l.lib, &s, (&t.0, &t.1), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the committee's note of the day {}: {} KAS", day.day, fmt_kas(day.price as i128));
-    let r = adone(a, "day-note", &b, &keys, net, &mut node, &l.lib, &[], &["KpfTDay"]);
+    let r = adone(a, "price write-expiry", &b, &keys, net, &mut node, &l.lib, &[], &["KpfTDay"]);
     if !a.has("no-save") {
         // (The note is output 0. The epoch table as it goes on is output 2: its file is not written here.)
         let sg = b.sign(&keys).map_err(e)?;
@@ -3714,9 +3722,9 @@ pub fn day_note_cmd(a: &Args) -> R<()> {
     r
 }
 
-/// The committee's note of a day read from its file (`day-note` writes it), held to its script.
+/// The committee's note of a day read from its file (`price write-expiry` writes it), held to its script.
 fn day_note_of(a: &Args, node: &mut N, net: Network) -> R<OLive<kpf_protocol::thin::Day>> {
-    let path = a.need("note")?;
+    let path = a.need("price-note")?;
     let v = read_json(path)?;
     let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     let dj = v.get("day").ok_or_else(|| format!("{path}: no `day`: not the file of a day's note"))?;
@@ -3729,188 +3737,188 @@ fn day_note_of(a: &Args, node: &mut N, net: Network) -> R<OLive<kpf_protocol::th
     Ok(OLive { s, value: f.amount, id: (f.covenant_id != Default::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
 }
 
-/// `shard-day`: anyone (the funder) writes the leaf of a day of `--market` in the books of `--shard`: with the
-/// committee's price, beside its note of the day `--note` (`day-note`; the shard is opened by `--seed`); or, with
+/// `reserve expiry`: anyone (the funder) writes the leaf of a day of `--market` in the books of `--reserve`: with the
+/// committee's price, beside its note of the day `--price-note` (`price write-expiry`; the reserve is opened by `--seed`); or, with
 /// no note, with "none" for the day `--day`: the funder's coin landed at or after the fallback's time.
-pub fn shard_day_cmd(a: &Args) -> R<()> {
-    only(a, &["shard", "market", "day", "script", "note", "seed"])?;
+pub fn reserve_expiry_cmd(a: &Args) -> R<()> {
+    only(a, &["reserve", "market", "expiry", "script", "price-note", "seed"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, shard) = shard_of(a, &mut node, net)?;
-    let books = books_of(a, "shard", &shard)?;
+    let (l, reserve) = reserve_of(a, &mut node, net)?;
+    let ledger = books_of(a, "reserve", &reserve)?;
     let m = cmarket_from(a.need("market")?)?.0;
-    let note = if a.has("note") { Some((day_note_of(a, &mut node, net)?, hex32(a.need("seed")?).map_err(e)?)) } else { None };
+    let note = if a.has("price-note") { Some((day_note_of(a, &mut node, net)?, hex32(a.need("seed")?).map_err(e)?)) } else { None };
     let day = match &note {
         Some((n, _)) => n.s.day,
-        None => int_or(a, "day", 0)?,
+        None => int_or(a, "expiry", 0)?,
     };
     let s = script_of(a, &l.lib, "KpfTDayIn", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if note.is_none() {
-        println!("none is written from the time {}: the funder's first coin landed at or after it", shard.day_fallback(day).unwrap_or(i64::MAX));
+        println!("none is written from the time {}: the funder's first coin landed at or after it", reserve.day_fallback(day).unwrap_or(i64::MAX));
     }
-    let (b, next, after, said) = tb::day_in(&l.lib, &alive(&l, shard, false)?, &books, &s, m.id(), day, note.as_ref().map(|(n, s)| (n, *s)), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, next, after, said) = tb::day_in(&l.lib, &alive(&l, reserve, false)?, &ledger, &s, m.id(), day, note.as_ref().map(|(n, s)| (n, *s)), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the leaf of the day {day} is written: {}", if said.none { "none".to_string() } else { format!("{} KAS", fmt_kas(said.price as i128)) });
-    adone_with(a, "shard-day", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(next)], &["KpfTDayIn"], Some(&after))
+    adone_with(a, "reserve expiry", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfTDayIn"], Some(&after))
 }
 
-/// `acct-day-end`: anyone (the funder) ends the option leg `--leg` (1, 2, ...) of `--account`, whose day's leaf is
-/// written in the books of `--shard`: it leaves the account and its row at its day's price (docs 17.8j, D3).
-pub fn day_end_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "shard", "leg", "script"])?;
+/// `leg expire`: anyone (the funder) ends the option leg `--leg` (1, 2, ...) of `--position`, whose day's leaf is
+/// written in the books of `--reserve`: it leaves the position and its row at its day's price (docs 17.8j, D3).
+pub fn leg_expire_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "reserve", "leg", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    let (ls, shard) = shard_of(a, &mut node, net)?;
-    let books = books_of(a, "shard", &shard)?;
+    let (l, x) = position_of(a, &mut node, net)?;
+    let (ls, reserve) = reserve_of(a, &mut node, net)?;
+    let ledger = books_of(a, "reserve", &reserve)?;
     let k = usize::try_from(int_or(a, "leg", 1)? - 1).map_err(|_| "--leg is 1, 2, ...")?;
     let s = script_of(a, &l.lib, "KpfTDayLeg", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next, after, acct, delta, claim) = tb::day_end(&l.lib, &alive(&ls, shard, false)?, &books, &alive(&l, x, true)?, k, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the leg leaves at its day's price: the account's coins change by {} KAS{}", fmt_kas(delta as i128), claim.map_or(String::new(), |c| format!("; a note of the rest of {} KAS to its user's key", fmt_kas(c.amount1 as i128))));
-    let mut objs = vec![AObj::Shard(next), AObj::Account(acct)];
-    objs.extend(claim.map(|c| AObj::Rest(kpf_protocol::reserve::Rest { sid: c.sid, key: c.key, amount: c.amount1 })));
-    adone_with(a, "acct-day-end", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTDayLeg"], Some(&after))
+    let (b, next, after, pos, delta, claim) = tb::day_end(&l.lib, &alive(&ls, reserve, false)?, &ledger, &alive(&l, x, true)?, k, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the leg leaves at its day's price: the position's coins change by {} KAS{}", fmt_kas(delta as i128), claim.map_or(String::new(), |c| format!("; an IOU of {} KAS to its user's key", fmt_kas(c.amount1 as i128))));
+    let mut objs = vec![PosObj::Reserve(next), PosObj::Position(pos)];
+    objs.extend(claim.map(|c| PosObj::Rest(kpf_protocol::reserve::Rest { sid: c.sid, key: c.key, amount: c.amount1 })));
+    adone_with(a, "leg expire", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTDayLeg"], Some(&after))
 }
 
-/// `acct-add`: the user (`--side a`, the default) adds `--amount` KAS to its coins in the covered account
-/// `--account`.
-pub fn add_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "side", "amount", "script"])?;
+/// `position deposit`: the user (`--side a`, the default) adds `--amount` KAS to its coins in the reserve-backed position
+/// `--position`.
+pub fn deposit_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "side", "amount", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     if a.get("side").is_some_and(|s| side_of(s) != Ok(kpf_protocol::cross::SIDE_A)) {
-        return Err("REFUSED: a covered account has nothing of a second party's: its user adds to it (--side a), and the clearing party adds to its shard (shard-fund)".into());
+        return Err("REFUSED: a reserve-backed position has nothing of a second party's: its user adds to it (--side a), and the clearing party adds to its reserve (reserve deposit)".into());
     }
     let s = script_of(a, &l.lib, "KpfTAddC", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, next) = tb::account_add(&l.lib, &alive(&l, x, false)?, &s, kpf_protocol::cross::SIDE_A, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&AObj::Account(next.clone()), net);
-    adone(a, "acct-add", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(next)], &["KpfTAddC"])
+    let (b, next) = tb::position_deposit(&l.lib, &alive(&l, x, false)?, &s, kpf_protocol::cross::SIDE_A, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    show(&PosObj::Position(next.clone()), net);
+    adone(a, "position deposit", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(next)], &["KpfTAddC"])
 }
 
-/// `acct-take`: the funder states that the entries of `--account` move to the prices `--prices` (one a leg) of the
+/// `position withdraw`: the funder states that the entries of `--position` move to the prices `--prices` (one a leg) of the
 /// time `--t0`, so that what `--side` gained since is margin of its own, and that `--amount` KAS of it are taken out
-/// (default: the most the side takes, less `--keep`). The funder is the side's key. Of an account no shard covers.
-pub fn take_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "side", "amount", "keep", "prices", "t0", "script"])?;
+/// (default: the most the side takes, less `--keep`). The funder is the side's key. Of a position no reserve covers.
+pub fn withdraw_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "side", "amount", "leave", "prices", "t0", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    if x.shard.is_some() {
-        return c_state_cmd(a, "acct-take", kpf_protocol::covered::KIND_C_TAKE, price(a, "amount")?, 0, l, x, &mut node, net);
+    let (l, x) = position_of(a, &mut node, net)?;
+    if x.reserve.is_some() {
+        return c_state_cmd(a, "position withdraw", kpf_protocol::backed::KIND_C_WITHDRAW, price(a, "amount")?, 0, l, x, &mut node, net);
     }
-    period_holds("the account", x.dispute_daa)?;
+    period_holds("the position", x.dispute_daa)?;
     let sd = side_of(a.need("side")?)?;
-    let p = prices_of(a, x.legs.len(), "the account")?;
-    let amount = if a.has("amount") { price(a, "amount")? } else { (x.take_max(sd, &p) - price_or(a, "keep", 0)?).max(0) };
+    let p = prices_of(a, x.legs.len(), "the position")?;
+    let amount = if a.has("amount") { price(a, "amount")? } else { (x.take_max(sd, &p) - price_or(a, "leave", 0)?).max(0) };
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, tk) = tb::account_take_by(&l.lib, &alive(&l, x.clone(), false)?, &s, sd, amount, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let o = AObj::Stated { on: Host::Account(x), st, said: tk.said() };
+    let (b, st, tk) = tb::position_withdraw_by(&l.lib, &alive(&l, x.clone(), false)?, &s, sd, amount, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = PosObj::Statement { on: Host::Position(x), st, said: tk.said() };
     show(&o, net);
-    adone(a, "acct-take", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
+    adone(a, "position withdraw", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `acct-leave`: the owner of `--side` states that the leg `--leg` (1, 2, ...) leaves `--account` at the prices
-/// `--prices` of the time `--t0`: its gain or loss is settled between the margins. Of an account no shard covers.
-pub fn leave_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "side", "leg", "prices", "t0", "script"])?;
+/// `leg close`: the owner of `--side` states that the leg `--leg` (1, 2, ...) leaves `--position` at the prices
+/// `--prices` of the time `--t0`: its gain or loss is settled between the margins. Of a position no reserve covers.
+pub fn leg_close_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "side", "leg", "prices", "t0", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    if x.shard.is_some() {
-        return c_state_cmd(a, "acct-leave", kpf_protocol::covered::KIND_C_LEAVE, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
+    let (l, x) = position_of(a, &mut node, net)?;
+    if x.reserve.is_some() {
+        return c_state_cmd(a, "leg close", kpf_protocol::backed::KIND_C_LEG_CLOSE, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
     }
-    period_holds("the account", x.dispute_daa)?;
-    let p = prices_of(a, x.legs.len(), "the account")?;
+    period_holds("the position", x.dispute_daa)?;
+    let p = prices_of(a, x.legs.len(), "the position")?;
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, tk, stepped) = tb::account_leave(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    if stepped.owed > 0 {
-        println!("the pot does not hold all of side A's gain: {} KAS are owed by the shard", fmt_kas(stepped.owed as i128));
+    let (b, st, tk, liquidated) = tb::position_leg_close(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    if liquidated.owed > 0 {
+        println!("the pot does not hold all of side A's gain: {} KAS are owed by the reserve", fmt_kas(liquidated.owed as i128));
     }
-    let o = AObj::Stated { on: Host::Account(x), st, said: tk.said() };
+    let o = PosObj::Statement { on: Host::Position(x), st, said: tk.said() };
     show(&o, net);
-    adone(a, "acct-leave", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
+    adone(a, "leg close", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `acct-liq`: the funder states that `--side` of `--account` stands below its maintenance at the prices `--prices`
-/// of the time `--t0`, and that the leg `--leg` leaves it: one step of a liquidation, for the liquidation fee of
+/// `position liquidate`: the funder states that `--side` of `--position` stands below its maintenance at the prices `--prices`
+/// of the time `--t0`, and that the leg `--leg` leaves it: a partial liquidation, for the liquidation fee of
 /// the leg's worth.
-pub fn liq_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "side", "leg", "prices", "t0", "script"])?;
+pub fn liquidate_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "side", "leg", "prices", "t0", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
-    if x.shard.is_some() {
-        return c_state_cmd(a, "acct-liq", kpf_protocol::covered::KIND_C_STEP, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
+    let (l, x) = position_of(a, &mut node, net)?;
+    if x.reserve.is_some() {
+        return c_state_cmd(a, "position liquidate", kpf_protocol::backed::KIND_C_LIQUIDATE, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
     }
-    period_holds("the account", x.dispute_daa)?;
-    let p = prices_of(a, x.legs.len(), "the account")?;
+    period_holds("the position", x.dispute_daa)?;
+    let p = prices_of(a, x.legs.len(), "the position")?;
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, tk) = tb::account_liq(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let o = AObj::Stated { on: Host::Account(x), st, said: tk.said() };
+    let (b, st, tk) = tb::position_liquidate(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let o = PosObj::Statement { on: Host::Position(x), st, said: tk.said() };
     show(&o, net);
-    adone(a, "acct-liq", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
+    adone(a, "position liquidate", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
 }
 
-/// `acct-end`: `--side` ends the covered account `--account`, which has no leg: its user has its coins.
-pub fn end_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "side", "script"])?;
+/// `position close`: `--side` ends the reserve-backed position `--position`, which has no leg: its user has its coins.
+pub fn close_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "side", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let (l, x) = account_of(a, &mut node, net)?;
+    let (l, x) = position_of(a, &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfTAcctEnd", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let b = tb::acct_end(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let b = tb::pos_end(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("ended: {} KAS to its user", fmt_kas(x.a_margin as i128));
-    adone(a, "acct-end", &b, &keys, net, &mut node, &l.lib, &[], &["KpfTAcctEnd"])
+    adone(a, "position close", &b, &keys, net, &mut node, &l.lib, &[], &["KpfTAcctEnd"])
 }
 
-/// `stated-settle`: anyone applies the statement `--stated` nobody disputed, once it is a dispute period old: its
-/// outputs are written as it stated them, and the bond returns to the claimer.
-pub fn settle_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "script", "shard"])?;
+/// `statement apply`: anyone applies the statement `--statement` nobody disputed, once it is a dispute period old: its
+/// outputs are written as it stated them, and the bond returns to the stater.
+pub fn apply_cmd(a: &Args) -> R<()> {
+    only(a, &["statement", "script", "reserve"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
     if pointed.is_some() {
-        return Err("the statement is disputed: it is answered (stated-answer) or lapses (stated-lapse)".into());
+        return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
     let s = script_of(a, &l.lib, "KpfTChangeSettle", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::stated_settle(&l.lib, &alive(&l, st, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    // (A statement on a shard whose tree has leaves: `--shard`, the shard's file, has them. They go on in the file
-    // of the shard this writes, and a call names the markets of its dated rows by them.)
-    let books = match &on {
-        Host::Shard(sh) if a.has("shard") => Some(books_of(a, "shard", sh)?),
+    // (A statement on a reserve whose tree has leaves: `--reserve`, the reserve's file, has them. They go on in the file
+    // of the reserve this writes, and a call names the markets of its dated rows by them.)
+    let ledger = match &on {
+        Host::Reserve(sh) if a.has("reserve") => Some(books_of(a, "reserve", sh)?),
         _ => None,
     };
-    let objs = outcome_with(&on, &st, &said, books.as_ref());
+    let objs = outcome_with(&on, &st, &said, ledger.as_ref());
     // (Docs 15.21: what of the bond is the note's goes into the note the rule writes, the entry after the first.)
     let back = if st.outs.list().len() >= 2 && st.outs.is_note(1) { kpf_protocol::reserve::note_back(st.kind, st.bond) } else { 0 };
     if back > 0 {
-        println!("applied as stated: {} KAS of the bond return to the claimer, and {} KAS are in the note, the user's when the note is applied (`shard-note`)", fmt_kas((st.bond - back) as i128), fmt_kas(back as i128));
+        println!("applied as stated: {} KAS of the bond return to the stater, and {} KAS are in the note, the user's when the note is applied (`reserve apply-note`)", fmt_kas((st.bond - back) as i128), fmt_kas(back as i128));
     } else {
-        println!("applied as stated: the bond of {} KAS returns to the claimer", fmt_kas(st.bond as i128));
+        println!("applied as stated: the bond of {} KAS returns to the stater", fmt_kas(st.bond as i128));
     }
-    if objs.iter().any(|o| matches!(o, AObj::Called(_))) {
-        println!("the shard is called: each account under it is stepped (`kpf acct-call-step --account FILE --call FILE`)");
+    if objs.iter().any(|o| matches!(o, PosObj::Called(_))) {
+        println!("the reserve is called: each position under it is liquidated (`kpf reserve call-close --position FILE --call FILE`)");
     }
-    if objs.iter().any(|o| matches!(o, AObj::Left(_))) {
-        println!("it writes notes to the shard: apply each (`kpf shard-note --shard FILE --note FILE`)");
+    if objs.iter().any(|o| matches!(o, PosObj::Left(_))) {
+        println!("it writes notes to the reserve: apply each (`kpf reserve apply-note --reserve FILE --ledger-note FILE`)");
     }
-    adone_with(a, "stated-settle", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTChangeSettle"], books.as_ref())
+    adone_with(a, "statement apply", &b, &keys, net, &mut node, &l.lib, &objs, &["KpfTChangeSettle"], ledger.as_ref())
 }
 
-/// `stated-dispute`: the funder disputes one point of the statement `--stated`, with a bond as large as the
-/// claimer's: `--point N`, or the first point that is wrong at `--prices` (the committee's for the statement's time,
-/// as the funder has them: one a leg, or four for a draw).
+/// `statement dispute`: the funder disputes one point of the statement `--statement`, with a bond as large as the
+/// stater's: `--point N`, or the first point that is wrong at `--prices` (the committee's for the statement's time,
+/// as the funder has them: one a leg, or four for a withdrawal).
 pub fn dispute_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "point", "prices", "script"])?;
+    only(a, &["statement", "point", "prices", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
@@ -3921,8 +3929,8 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         int_or(a, "point", 0)?
     } else {
         let n = match &on {
-            Host::Shard(_) => SHARD_ROWS,
-            Host::Account(x) => x.legs.len(),
+            Host::Reserve(_) => RESERVE_ROWS,
+            Host::Position(x) => x.legs.len(),
             Host::Marked(m) => m.0.legs.len(),
         };
         wrong_point(&on, &st, &said, &prices_of(a, n, "the statement")?)?.ok_or("REFUSED: at these prices the statement is the rule's: a dispute would be answered right and lose its bond")?
@@ -3930,75 +3938,75 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfTPoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, q) = tb::point_dispute(&l.lib, &alive(&l, st, true)?, &s, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let o = AObj::Pointed { on, q, said };
+    let o = PosObj::Pointed { on, q, said };
     show(&o, net);
-    adone(a, "stated-dispute", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTPoint"])
+    adone(a, "statement dispute", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTPoint"])
 }
 
-/// `stated-lapse`: a disputed statement nobody answered within the dispute period: the object again. Both bonds
-/// back for an entry and the kinds under 5; for the others (a draw, a statement on a covered account) the prices
-/// were the claimer's to show, and the disputer has its bond and half of the claimer's (14.1).
+/// `statement lapse`: a disputed statement nobody answered within the dispute period: the object again. Both bonds
+/// back for an entry and the kinds under 5; for the others (a withdrawal, a statement on a reserve-backed position) the prices
+/// were the stater's to show, and the disputer has its bond and half of the stater's (14.1).
 pub fn lapse_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "script"])?;
+    only(a, &["statement", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, _, pointed) = stated_of(a, &mut node, net)?;
-    let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (stated-settle)")?;
+    let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (statement apply)")?;
     let s = script_of(a, &l.lib, "KpfTPoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_lapse(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    if st.kind >= kpf_protocol::thin::KIND_DRAW && st.kind != kpf_protocol::covered::KIND_C_ENTER {
-        println!("lapsed: the object again. Nobody answered, and the prices were the claimer's to show: the disputer has its bond and half of the claimer's");
+    if st.kind >= kpf_protocol::thin::KIND_RESERVE_WITHDRAW && st.kind != kpf_protocol::backed::KIND_C_ENTER {
+        println!("lapsed: the object again. Nobody answered, and the prices were the stater's to show: the disputer has its bond and half of the stater's");
     } else {
         println!("lapsed: the object again, and both bonds back");
     }
-    adone(a, "stated-lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTPoint"])
+    adone(a, "statement lapse", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTPoint"])
 }
 
-/// `stated-dismiss`: anyone (the funder) dismisses the dispute of the statement `--stated`, which landed after the
+/// `statement dismiss`: anyone (the funder) dismisses the dispute of the statement `--statement`, which landed after the
 /// last time to dispute it (`KpfTPoint.dismiss`): the statement stands again, at once, and of the disputer's bond a
-/// quarter is the claimer's and a quarter the funder's. Such a dispute neither lapses nor is answered.
+/// quarter is the stater's and a quarter the funder's. Such a dispute neither lapses nor is answered.
 pub fn dismiss_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "script"])?;
+    only(a, &["statement", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
-    let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (stated-settle)")?;
+    let (disputer, point) = pointed.ok_or("the statement is not disputed: it is applied (statement apply)")?;
     let s = script_of(a, &l.lib, "KpfTPoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
-    adone(a, "stated-dismiss", &b, &keys, net, &mut node, &l.lib, &[AObj::Stated { on, st: st.again(), said }], &["KpfTPoint"])
+    adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.again(), said }], &["KpfTPoint"])
 }
 
-/// `stated-late`: anyone (the funder) ends the statement `--stated`, which landed outside the lateness of its time
+/// `statement void`: anyone (the funder) ends the statement `--statement`, which landed outside the max delay of its time
 /// (it is neither settled nor answered): the object again.
-pub fn late_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "script"])?;
+pub fn void_cmd(a: &Args) -> R<()> {
+    only(a, &["statement", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, _, pointed) = stated_of(a, &mut node, net)?;
     if pointed.is_some() {
-        return Err("the statement is disputed: it is answered (stated-answer) or lapses (stated-lapse)".into());
+        return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
     }
     let s = script_of(a, &l.lib, "KpfTChangeLate", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::stated_late(&l.lib, &alive(&l, st, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("ended as late: the object again");
-    adone(a, "stated-late", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTChangeLate"])
+    adone(a, "statement void", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfTChangeLate"])
 }
 
-fn host_obj(on: &Host) -> AObj {
+fn host_obj(on: &Host) -> PosObj {
     match on {
-        Host::Account(x) => AObj::Account(x.clone()),
-        Host::Shard(s) => AObj::Shard(*s),
-        Host::Marked(m) => AObj::Marked(m.clone()),
+        Host::Position(x) => PosObj::Position(x.clone()),
+        Host::Reserve(s) => PosObj::Reserve(*s),
+        Host::Marked(m) => PosObj::Marked(m.clone()),
     }
 }
 
-/// How a row of a trace is opened: the chain before it and the leg, of the account's own chain. A row that carries
-/// no chain of the account is opened by nothing (and one that carries the seed of every chain needs no opening).
-fn opening(x: &Account, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
+/// How a row of a trace is opened: the chain before it and the leg, of the position's own chain. A row that carries
+/// no chain of the position is opened by nothing (and one that carries the seed of every chain needs no opening).
+fn opening(x: &Position, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
     let mut prev = [0u8; 32];
     for l in &x.legs {
         let next = blake2b(&[&prev[..], &leg_bytes(l)].concat());
@@ -4010,7 +4018,7 @@ fn opening(x: &Account, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
     (*g == [0; 32]).then(|| ([0; 32], x.legs.first().copied().unwrap_or_else(XLeg::none)))
 }
 
-/// How the row of the point `at` (2i - 1) of a covered account's trace is opened: the chain of the legs before the
+/// How the row of the point `at` (2i - 1) of a reserve-backed position's trace is opened: the chain of the legs before the
 /// i-th, the leg before it, and the leg (a point beyond the legs is of nothing: opened by no leg).
 fn c_opening(legs: &[XLeg], at: i64) -> ([u8; 32], Option<XLeg>, XLeg) {
     let i = (((at + 1) / 2) as usize).clamp(1, legs.len().max(1));
@@ -4018,38 +4026,38 @@ fn c_opening(legs: &[XLeg], at: i64) -> ([u8; 32], Option<XLeg>, XLeg) {
     (kpf_protocol::reserve::Left::chain(before), before.last().copied(), legs.get(i - 1).copied().unwrap_or_else(XLeg::none))
 }
 
-/// `acct-enter-off`: anyone (the funder) undoes the entry that ended on the marked account `--account` (its
-/// statement was answered wrong, or lapsed): the account again without the leg, and the note to its shard that
-/// the leg did not enter (`shard-note` applies it).
-pub fn enter_off_cmd(a: &Args) -> R<()> {
-    only(a, &["account", "script"])?;
+/// `leg cancel`: anyone (the funder) undoes the entry that ended on the marked position `--position` (its
+/// statement was answered wrong, or lapsed): the position again without the leg, and the note to its reserve that
+/// the leg did not enter (`reserve apply-note` applies it).
+pub fn leg_cancel_cmd(a: &Args) -> R<()> {
+    only(a, &["position", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
-    let l = aload(a, "account", &mut node, net)?;
-    let AObj::Marked(m) = l.obj.clone() else { return Err(format!("--account is a {}, not a marked account", l.obj.kind())) };
+    let l = aload(a, "position", &mut node, net)?;
+    let PosObj::Marked(m) = l.obj.clone() else { return Err(format!("--position is a {}, not a marked position", l.obj.kind())) };
     let s = script_of(a, &l.lib, "KpfTEnterOff", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, after, note) = tb::enter_off(&l.lib, &alive(&l, m, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the entry is undone: the account has {} leg(s) again, and a note tells its shard", after.legs.len());
-    adone(a, "acct-enter-off", &b, &keys, net, &mut node, &l.lib, &[AObj::Account(after), AObj::Unentered(note)], &["KpfTEnterOff"])
+    println!("the entry is undone: the position has {} leg(s) again, and a note tells its reserve", after.legs.len());
+    adone(a, "leg cancel", &b, &keys, net, &mut node, &l.lib, &[PosObj::Position(after), PosObj::Unentered(note)], &["KpfTEnterOff"])
 }
 
-/// `stated-answer`: anyone answers a point of the disputed statement `--stated`: the point disputed, or `--at N`,
+/// `statement answer`: anyone answers a point of the disputed statement `--statement`: the point disputed, or `--at N`,
 /// another point that is wrong (a wrong point ends a disputed statement whichever was named). A price (on an
-/// account the point 2i; on a draw the point r of a row with a market) is answered with the committee's, read in
-/// the citation of `--note` (a price note's file; `--node`). Answered right, the statement stands again and the
-/// claimer has the disputer's bond; answered wrong, the object again, and half of the claimer's bond to the funder.
+/// position the point 2i; on a withdrawal the point r of a row with a market) is answered with the committee's, read in
+/// the citation of `--price-note` (a price note's file; `--node`). Answered right, the statement stands again and the
+/// stater has the disputer's bond; answered wrong, the object again, and half of the stater's bond to the funder.
 pub fn answer_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "at", "note", "script", "seed"])?;
+    only(a, &["statement", "at", "price-note", "script", "seed"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, said, pointed) = stated_of(a, &mut node, net)?;
-    let (disputer, point) = pointed.ok_or("the statement is not disputed: `kpf stated-dispute` first")?;
+    let (disputer, point) = pointed.ok_or("the statement is not disputed: `kpf statement dispute` first")?;
     let at = int_or(a, "at", point)?;
     let q = alive(&l, Pointed { st, disputer, point }, true)?;
     let mut cite = None;
-    if a.has("note") {
-        let (cited, commit) = crate::ncmds::cited_of(a.need("note")?, node.as_mut().ok_or("--node URL: a citation is read at the node")?)?;
+    if a.has("price-note") {
+        let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, node.as_mut().ok_or("--node URL: a citation is read at the node")?)?;
         kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
         cite = Some((crate::ncmds::copy_at(&l.lib, "KpfTCite", &mut node, net, &[])?, cited));
     }
@@ -4057,16 +4065,16 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, right, script) = match &on {
-        // (A covered account's statement, and an entry: the end by the script of the kind, a row by `KpfTCRow`
-        // opened with the account's own chain, a price by the committee's in a citation, the shard's id opened by
+        // (A reserve-backed position's statement, and an entry: the end by the script of the kind, a row by `KpfTCRow`
+        // opened with the position's own chain, a price by the committee's in a citation, the reserve's id opened by
         // `--seed`.)
-        Host::Account(x) if x.shard.is_some() => {
-            let cs = kpf_protocol::covered::CSaid::read(&said).ok_or("the statement's bytes are not a covered account's")?;
+        Host::Position(x) if x.reserve.is_some() => {
+            let cs = kpf_protocol::backed::CSaid::read(&said).ok_or("the statement's bytes are not a reserve-backed position's")?;
             if at == 0 {
                 let name = match st.kind {
-                    kpf_protocol::covered::KIND_C_SPLIT => "KpfTCSplit",
-                    kpf_protocol::covered::KIND_C_MARK => "KpfTCMark",
-                    kpf_protocol::covered::KIND_C_TOK_OUT | kpf_protocol::covered::KIND_C_TOK_SOLD => "KpfTCTok",
+                    kpf_protocol::backed::KIND_C_SPLIT => "KpfTCSplit",
+                    kpf_protocol::backed::KIND_C_MARK => "KpfTCMark",
+                    kpf_protocol::backed::KIND_C_TOK_OUT | kpf_protocol::backed::KIND_C_TOK_SOLD => "KpfTCTok",
                     _ => "KpfTCEnd",
                 };
                 let s = script_of(a, &l.lib, name, &mut node, net)?;
@@ -4081,14 +4089,14 @@ pub fn answer_cmd(a: &Args) -> R<()> {
                 if at != point {
                     return Err("a price is answered only where it is the point disputed".into());
                 }
-                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --note FILE (a price note of the leg's market at the statement's time), --seed HEX (the shard's) and --node URL")?;
+                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time), --seed HEX (the reserve's) and --node URL")?;
                 let s = script_of(a, &l.lib, "KpfTStepPrice", &mut node, net)?;
                 let (b, r) = tb::c_price_seeded(&l.lib, &q, x, &cs, &s, (copy, cited), hex32(a.need("seed")?).map_err(e)?, fk, p, None).map_err(e)?;
                 (b, r, "KpfTStepPrice")
             }
         }
         Host::Marked(m) => {
-            let cs = kpf_protocol::covered::CEnterSaid::read(&said).ok_or("the statement's bytes are not an entry's")?;
+            let cs = kpf_protocol::backed::CEnterSaid::read(&said).ok_or("the statement's bytes are not an entry's")?;
             if at == 0 {
                 let s = script_of(a, &l.lib, "KpfTCEnter", &mut node, net)?;
                 let (b, r) = tb::c_enter_end(&l.lib, &q, m, &cs, &s, fk, p, None).map_err(e)?;
@@ -4102,38 +4110,38 @@ pub fn answer_cmd(a: &Args) -> R<()> {
                 if at != point {
                     return Err("a price is answered only where it is the point disputed".into());
                 }
-                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --note FILE (a price note of the leg's market at the statement's time), --seed HEX (the shard's) and --node URL")?;
+                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time), --seed HEX (the reserve's) and --node URL")?;
                 let s = script_of(a, &l.lib, "KpfTStepPrice", &mut node, net)?;
                 let (b, r) = tb::c_enter_price(&l.lib, &q, m, &cs, &s, (copy, cited), hex32(a.need("seed")?).map_err(e)?, fk, p, None).map_err(e)?;
                 (b, r, "KpfTStepPrice")
             }
         }
-        Host::Shard(sh) => {
-            let d = kpf_protocol::reserve::Traced::read(&said).ok_or("the statement's bytes are not a draw's")?;
+        Host::Reserve(sh) => {
+            let d = kpf_protocol::reserve::Traced::read(&said).ok_or("the statement's bytes are not a withdrawal's")?;
             if at == 0 && st.kind == kpf_protocol::reserve::KIND_CALL {
                 let s = script_of(a, &l.lib, "KpfTCallEnd", &mut node, net)?;
                 let (b, r) = tb::call_end_t(&l.lib, &q, sh, &d, &s, fk, p, None).map_err(e)?;
                 (b, r, "KpfTCallEnd")
             } else if at == 0 {
                 let s = script_of(a, &l.lib, "KpfTShardEnd", &mut node, net)?;
-                let (b, r) = tb::shard_end_t(&l.lib, &q, sh, &d, &s, fk, p, None).map_err(e)?;
+                let (b, r) = tb::reserve_end_t(&l.lib, &q, sh, &d, &s, fk, p, None).map_err(e)?;
                 (b, r, "KpfTShardEnd")
             } else if at <= 4 {
                 let s = script_of(a, &l.lib, "KpfTShardRow", &mut node, net)?;
-                let (b, r) = tb::shard_row_t(&l.lib, &q, sh, &d, at, &s, fk, p, None).map_err(e)?;
+                let (b, r) = tb::reserve_row_t(&l.lib, &q, sh, &d, at, &s, fk, p, None).map_err(e)?;
                 (b, r, "KpfTShardRow")
             } else {
                 let s = script_of(a, &l.lib, "KpfTShardPrice", &mut node, net)?;
-                // (The shard's committee is shown with the seed of its opening: `kpf shard-open` printed it.)
+                // (The reserve's committee is shown with the seed of its opening: `kpf reserve open` printed it.)
                 let seed = if pair.is_some() { hex32(a.need("seed")?).map_err(e)? } else { [0; 32] };
-                let (b, r) = tb::shard_price_t(&l.lib, &q, sh, seed, &d, at, &s, pair, fk, p, None).map_err(e)?;
+                let (b, r) = tb::reserve_price_t(&l.lib, &q, sh, seed, &d, at, &s, pair, fk, p, None).map_err(e)?;
                 (b, r, "KpfTShardPrice")
             }
         }
-        Host::Account(x) => {
-            let tk = ATake::read(&said).ok_or("the statement's bytes are not a take's or a step's")?;
+        Host::Position(x) => {
+            let tk = PosWithdraw::read(&said).ok_or("the statement's bytes are not a withdrawal's or a step's")?;
             if at == 0 {
-                let name = if st.kind == KIND_ACCOUNT_TAKE { "KpfTStepEnd" } else { "KpfTStepLiq" };
+                let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfTStepEnd" } else { "KpfTStepLiq" };
                 let s = script_of(a, &l.lib, name, &mut node, net)?;
                 let (b, r) = tb::step_end(&l.lib, &q, x, &tk, &s, fk, p, None).map_err(e)?;
                 (b, r, name)
@@ -4141,7 +4149,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
                 // A row; or a point beyond the trace, which the row's script answers right.
                 let i = ((at + 1) / 2) as usize;
                 let g = tk.rows.get(i - 1).map(|r| r.g).unwrap_or([0; 32]);
-                let (prev, leg) = opening(x, &g).ok_or("the row carries a chain that is none of the account's: nobody opens it. The row after it (or the end, if it is the last) is the point that is wrong: answer that one (--at)")?;
+                let (prev, leg) = opening(x, &g).ok_or("the row carries a chain that is none of the position's: nobody opens it. The row after it (or the end, if it is the last) is the point that is wrong: answer that one (--at)")?;
                 let s = script_of(a, &l.lib, "KpfTStepRow", &mut node, net)?;
                 let (b, r) = tb::step_row_at(&l.lib, &q, &tk, at, &prev, &leg, &s, fk, p, None).map_err(e)?;
                 (b, r, "KpfTStepRow")
@@ -4149,7 +4157,7 @@ pub fn answer_cmd(a: &Args) -> R<()> {
                 if at != point {
                     return Err("a price is answered only where it is the point disputed".into());
                 }
-                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
+                let (copy, cited) = pair.ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
                 let s = script_of(a, &l.lib, "KpfTStepPrice", &mut node, net)?;
                 let (b, r) = tb::step_price(&l.lib, &q, x, &tk, &s, (copy, cited), fk, p, None).map_err(e)?;
                 (b, r, "KpfTStepPrice")
@@ -4157,37 +4165,37 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         }
     };
     let objs = if right {
-        println!("answered: the point {at} is RIGHT: the statement stands again, and the claimer has the disputer's bond");
-        vec![AObj::Stated { on, st: st.again(), said }]
+        println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has the disputer's bond");
+        vec![PosObj::Statement { on, st: st.again(), said }]
     } else {
-        println!("answered: the point {at} is WRONG: the object again; half of the claimer's bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
+        println!("answered: the point {at} is WRONG: the object again; half of the stater's bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         vec![host_obj(&on)]
     };
-    adone(a, "stated-answer", &b, &keys, net, &mut node, &l.lib, &objs, &[script, "KpfTCite"])
+    adone(a, "statement answer", &b, &keys, net, &mut node, &l.lib, &objs, &[script, "KpfTCite"])
 }
 
-/// `draw-note`: anyone ends the stated draw `--stated` (disputed or not) by the note `--note` to its shard that
-/// landed before the statement and is not applied: the shard again, the claimer's bond lost, half of it to the
+/// `statement end-by-note`: anyone ends the stated withdrawal `--statement` (disputed or not) by the note `--ledger-note` to its reserve that
+/// landed before the statement and is not applied: the reserve again, the stater's bond lost, half of it to the
 /// funder.
-pub fn draw_note_cmd(a: &Args) -> R<()> {
-    only(a, &["stated", "note", "script"])?;
+pub fn end_by_note_cmd(a: &Args) -> R<()> {
+    only(a, &["statement", "ledger-note", "script"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, on, st, _, pointed) = stated_of(a, &mut node, net)?;
-    let Host::Shard(shard) = on else { return Err("--stated is not a draw: it is stated on an account".into()) };
-    let nl = aload(a, "note", &mut node, net)?;
+    let Host::Reserve(reserve) = on else { return Err("--statement is not a withdrawal: it is stated on a position".into()) };
+    let nl = aload(a, "ledger-note", &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfTDrawNote", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let b = match nl.obj.clone() {
-        AObj::Left(note) => tb::draw_note_left(&l.lib, &alive(&l, (), true)?, &st, pointed, &shard, &alive(&nl, note, true)?, &s, fk, payer),
-        AObj::Rest(note) => tb::draw_note_rest(&l.lib, &alive(&l, (), true)?, &st, pointed, &shard, &alive(&nl, note, true)?, &s, fk, payer),
-        AObj::Mark(note) => tb::draw_note_mark(&l.lib, &alive(&l, (), true)?, &st, pointed, &shard, &alive(&nl, note, true)?, &s, fk, payer),
-        other => return Err(format!("--note is a {}, not a note to a shard", other.kind())),
+        PosObj::Left(note) => tb::draw_note_left(&l.lib, &alive(&l, (), true)?, &st, pointed, &reserve, &alive(&nl, note, true)?, &s, fk, payer),
+        PosObj::Rest(note) => tb::draw_note_rest(&l.lib, &alive(&l, (), true)?, &st, pointed, &reserve, &alive(&nl, note, true)?, &s, fk, payer),
+        PosObj::Mark(note) => tb::draw_note_mark(&l.lib, &alive(&l, (), true)?, &st, pointed, &reserve, &alive(&nl, note, true)?, &s, fk, payer),
+        other => return Err(format!("--ledger-note is a {}, not a note to a reserve", other.kind())),
     }
     .map_err(e)?;
-    println!("ended: the shard again; of the claimer's bond, {} KAS to the funder", fmt_kas((st.bond / 2) as i128));
-    adone(a, "draw-note", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(shard), nl.obj.clone()], &["KpfTDrawNote"])
+    println!("ended: the reserve again; of the stater's bond, {} KAS to the funder", fmt_kas((st.bond / 2) as i128));
+    adone(a, "statement end-by-note", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(reserve), nl.obj.clone()], &["KpfTDrawNote"])
 }
 
 #[cfg(test)]
@@ -4195,7 +4203,7 @@ mod tests {
     use super::*;
 
     /// Review T31-3: the tick path takes the feed's last tick of the members' grid where it is no older than the
-    /// lateness less sixty DAA, by the node's time or, with no node, by when the feed read it (ten DAA a second);
+    /// max delay less sixty DAA, by the node's time or, with no node, by when the feed read it (ten DAA a second);
     /// else none (`grid_tick_pick` waits for the next tick of the grid in the log, or refuses).
     #[test]
     fn a_tick_of_the_grid_is_taken_where_it_leaves_sixty_daa_of_the_lateness() {
@@ -4208,23 +4216,23 @@ mod tests {
         assert_eq!(grid_tick_of(&ticks, now, Some(41_040), 100), Some((41_000, 11, 40, true)), "the chain 40 DAA past it: the edge");
         assert_eq!(grid_tick_of(&ticks, now, Some(41_041), 100), Some((41_000, 11, 41, false)), "41 past it");
         assert_eq!(grid_tick_of(&ticks, now, Some(40_999), 100), Some((41_000, 11, -1, false)), "a tick the node has not reached");
-        assert_eq!(grid_tick_of(&ticks, now, Some(41_070), 200), Some((41_000, 11, 70, true)), "of a lateness of 200");
-        assert_eq!(grid_tick_of(&ticks, now, Some(41_001), 60), Some((41_000, 11, 1, false)), "a lateness of 60 leaves nothing");
+        assert_eq!(grid_tick_of(&ticks, now, Some(41_070), 200), Some((41_000, 11, 70, true)), "of a max delay of 200");
+        assert_eq!(grid_tick_of(&ticks, now, Some(41_001), 60), Some((41_000, 11, 1, false)), "a max delay of 60 leaves nothing");
         assert_eq!(grid_tick_of(&ticks[..1], now, None, 100), None, "no tick of the grid");
     }
 
     /// Review T31-4: an entry is of the last time of the members' grid no later than ten DAA before its coin's
-    /// landing (`KpfTEnterS` takes any time up to it), where it is built within the lateness less sixty DAA of it
+    /// landing (`KpfTEnterS` takes any time up to it), where it is built within the max delay less sixty DAA of it
     /// (review T31-11).
     #[test]
     fn an_entry_is_of_the_last_time_of_the_grid_before_its_coin() {
         assert_eq!(entry_t0(33_130, 33_140, 100), Some(33_100), "the coin at 33,130, seen at 33,140");
-        assert_eq!(entry_t0(33_130, 33_141, 100), None, "41 DAA after that time: it would land too near its lateness");
+        assert_eq!(entry_t0(33_130, 33_141, 100), None, "41 DAA after that time: it would land too near its max delay");
         assert_eq!(entry_t0(33_155, 33_160, 100), None, "60 DAA after it: taken before review T31-11, and late one time in six");
         assert_eq!(entry_t0(33_110, 33_120, 100), Some(33_100), "a coin ten DAA after a time of the grid");
         assert_eq!(entry_t0(33_109, 33_120, 100), None, "nine after it: the time of the grid before, too far back");
         assert_eq!(entry_t0(33_135, 33_130, 100), Some(33_100), "a coin seen ahead of the chain: of the chain's time");
-        assert_eq!(entry_t0(33_155, 33_240, 200), Some(33_100), "of a lateness of 200");
+        assert_eq!(entry_t0(33_155, 33_240, 200), Some(33_100), "of a max delay of 200");
         assert_eq!(entry_t0(33_155, 33_241, 200), None, "and a DAA more");
         assert!(entry_t0(5, 6, 100).is_none(), "no time below nothing");
     }

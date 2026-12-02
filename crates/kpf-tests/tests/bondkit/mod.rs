@@ -266,7 +266,7 @@ pub fn withdraw_tx(s: &LSlot, seq: u64, signer: &Keypair, keep: bool) -> (Transa
     build_ext(&ins, outs, 0, &[seq, 0])
 }
 
-/// A rely of the pair at DAA `daa` (its own UTXO's score).
+/// A rely of the pair at DAA `node daa` (its own UTXO's score).
 pub fn rely_tx(p: &LPair) -> (Transaction, Vec<UtxoEntry>) {
     let ins = [pair_in(p.op, p.value, Some(p.id), p.daa, &p.p, "rely", vec![]), funder(207)];
     build_ext(&ins, vec![pair_out(p.value, &p.p, bind(0, p.id)), change(900_000_000)], 0, &[0, 0])
@@ -289,7 +289,7 @@ impl Utxos {
     pub fn add(&mut self, op: TransactionOutpoint, e: UtxoEntry) {
         self.set.insert(op, e);
     }
-    /// Applies an accepted transaction at DAA `daa`: every input must be unspent.
+    /// Applies an accepted transaction at DAA `node daa`: every input must be unspent.
     pub fn apply(&mut self, tx: &Transaction, daa: u64) -> Result<(), String> {
         for i in &tx.inputs {
             if !self.set.contains_key(&i.previous_outpoint) {

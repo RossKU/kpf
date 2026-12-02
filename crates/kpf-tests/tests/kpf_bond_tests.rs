@@ -36,7 +36,7 @@ fn order(cover: i64) -> StubOpen {
     StubOpen { m: market(), uw_accept: [0; 32], owner: xkey(&keypair(33)), cover }
 }
 
-/// A slot that has bound `c` at expiry `x` (bind at LOCK with the full advance), as the next UTXO (DAA `daa`).
+/// A slot that has bound `c` at expiry `x` (bind at LOCK with the full advance), as the next UTXO (DAA `node daa`).
 fn bound(c: i64, x: i64, daa: u64) -> LSlot {
     let s = slot();
     let a = BindArgs::new(LOCK as i64, x, 8, &[Claim::input(0, c)]);

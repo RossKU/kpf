@@ -1,5 +1,5 @@
 //! Review C11 (docs/audit/REVIEW-C11.md): what an account is when its output carries no covenant id (the object a
-//! `cosign` printout shows is named by its script alone), and the close rule of review C10 in the engine. Helpers:
+//! `key sign` printout shows is named by its script alone), and the close rule of review C10 in the engine. Helpers:
 //! cross_tests.rs and auditC9_tests.rs.
 
 #![allow(dead_code, unused_imports)]

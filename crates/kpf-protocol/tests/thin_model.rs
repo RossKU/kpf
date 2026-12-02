@@ -1,7 +1,7 @@
 //! The thin family's pinned artifacts and the model of its objects (`kpf_protocol::thin`).
 
 use kpf_protocol::cross::{SIDE_A, SIDE_B};
-use kpf_protocol::thin::{samples, Position, TObj, FIXED_LEN, MOVING_LEN};
+use kpf_protocol::thin::{samples, ThinPosition, TObj, FIXED_LEN, MOVING_LEN};
 use kpf_protocol::thin_artifacts as pinned;
 use sha2::{Digest, Sha256};
 
@@ -64,7 +64,7 @@ fn the_states_hash_in_two_parts_and_every_field_is_in_one() {
     assert_eq!((a.fixed().len(), a.moving().len()), (FIXED_LEN, MOVING_LEN));
     let h = a.hash();
     // Every field of the position moves the hash.
-    let mut vs: Vec<Position> = vec![];
+    let mut vs: Vec<ThinPosition> = vec![];
     let mut x = a;
     x.x.t.mmr_bps += 1;
     vs.push(x);
@@ -98,7 +98,7 @@ fn the_states_hash_in_two_parts_and_every_field_is_in_one() {
     assert_eq!(a.added(SIDE_B, 7).unwrap().x.b_margin, a.x.b_margin + 7);
     assert!(a.added(SIDE_A, 0).is_none() && a.added(3, 1).is_none() && a.added(SIDE_A, i64::MAX).is_none());
     // The dispute period and the bond rate are bounded.
-    assert!(Position { dispute_daa: 0, ..a }.check().is_err() && Position { bond_bps: 10_001, ..a }.check().is_err() && Position { bond_bps: 0, ..a }.check().is_err());
+    assert!(ThinPosition { dispute_daa: 0, ..a }.check().is_err() && ThinPosition { bond_bps: 10_001, ..a }.check().is_err() && ThinPosition { bond_bps: 0, ..a }.check().is_err());
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn a_claim_pays_what_it_states_and_a_dispute_moves_the_bonds() {
     let a = samples::position();
     let pot = a.pot();
     assert_eq!(a.bond(), pot / 10, "a tenth of the pot at 1000 basis points");
-    assert_eq!(Position { bond_bps: 1, ..a }.bond(), (pot as i128 / 10_000) as i64);
+    assert_eq!(ThinPosition { bond_bps: 1, ..a }.bond(), (pot as i128 / 10_000) as i64);
     let p = [a.x.legs[0].entry, a.x.legs[1].entry];
     let t = a.true_claim(SIDE_A, 6_500, p).expect("a close at the entries");
     assert!(t.is_true());
@@ -116,13 +116,13 @@ fn a_claim_pays_what_it_states_and_a_dispute_moves_the_bonds() {
     assert!(a.claim(SIDE_A, 6_500, p, pot + 1).is_none() && a.claim(3, 6_500, p, 0).is_none() && a.claim(SIDE_A, -1, p, 0).is_none());
     // In time or late.
     assert!(t.in_time(6_500 + a.x.t.late_daa as u64) && !t.in_time(6_501 + a.x.t.late_daa as u64));
-    // An undisputed claim: the claimer its amount and its bond, the other the rest.
+    // An undisputed claim: the stater its amount and its bond, the other the rest.
     let v = pot + t.bond;
     assert_eq!(t.settle_pay(v), (t.amount + t.bond, pot - t.amount));
     let tb = a.true_claim(SIDE_B, 6_500, p).unwrap();
     assert_eq!(tb.settle_pay(v), (pot - tb.amount, tb.amount + tb.bond));
-    // A disputed claim. Proved: the claimer has its bond and half of the disputer's, the other half stays in the
-    // script's copy. Refuted: the disputer its bond, whoever refuted half of the claimer's, the other half in the
+    // A disputed claim. Proved: the stater has its bond and half of the disputer's, the other half stays in the
+    // script's copy. Refuted: the disputer its bond, whoever refuted half of the stater's, the other half in the
     // copy. Neither within the dispute period: each its bond back. The position is whole in the last two.
     let d = t.disputed([9; 32]);
     assert_ne!(d.hash(), t.hash());
@@ -134,7 +134,7 @@ fn a_claim_pays_what_it_states_and_a_dispute_moves_the_bonds() {
     assert_eq!(d.lapse_pay(v2), Some((pot, t.bond, t.bond)));
     assert_eq!((d.other_key(), tb.disputed([9; 32]).other_key()), (a.x.b_key, a.x.a_key));
     assert_eq!((d.claimer_key(), tb.disputed([9; 32]).claimer_key()), (a.x.a_key, a.x.b_key));
-    // A claim states its claimer's own prices and an amount. It is within the rule where the committee's prices give
+    // A claim states its stater's own prices and an amount. It is within the rule where the committee's prices give
     // its side at least that amount: at its own prices (the tolerance is counted against it there), at prices better
     // for it, and not at prices worse for it by more than the tolerance.
     let g = a.x.t.g_bps;
@@ -151,9 +151,9 @@ fn a_claim_pays_what_it_states_and_a_dispute_moves_the_bonds() {
         })
         .collect();
     let toward = |bps: i64| [t.a[0] + sign[0] * t.a[0] * bps / 10_000, t.a[1] + sign[1] * t.a[1] * bps / 10_000];
-    assert!(t.within(toward(-(g - 1))) && !t.within(toward(-(g + 2))), "a committee price worse for the claimer by more than g gives it less than it states");
-    assert!(t.within(toward(g)) && t.within(toward(10 * g)), "a committee price better for the claimer proves the claim all the more");
-    // A sompi more than the committee's prices give is refuted; any amount below is the claimer's own caution.
+    assert!(t.within(toward(-(g - 1))) && !t.within(toward(-(g + 2))), "a committee price worse for the stater by more than g gives it less than it states");
+    assert!(t.within(toward(g)) && t.within(toward(10 * g)), "a committee price better for the stater proves the claim all the more");
+    // A sompi more than the committee's prices give is refuted; any amount below is the stater's own caution.
     let exact = a.x.owed_at(SIDE_A, t.a);
     assert!(a.claim(SIDE_A, t.t0, t.a, exact).unwrap().within(t.a));
     assert!(!a.claim(SIDE_A, t.t0, t.a, exact + 1).unwrap().within(t.a));
@@ -161,7 +161,7 @@ fn a_claim_pays_what_it_states_and_a_dispute_moves_the_bonds() {
     assert_eq!(d.lapse_pay(2 * t.bond - 1), None);
     // The three kinds of object are three scripts of one library.
     let lib = [0x4c; 32];
-    let scripts = [TObj::Position(a).script(&lib), TObj::Claim(t).script(&lib), TObj::Disputed(d).script(&lib)];
+    let scripts = [TObj::ThinPosition(a).script(&lib), TObj::Claim(t).script(&lib), TObj::Disputed(d).script(&lib)];
     assert!(scripts[0] != scripts[1] && scripts[1] != scripts[2] && scripts[0] != scripts[2]);
     assert_eq!(pinned::kit().read(&scripts[1]), Some((lib, t.hash())));
 }
@@ -172,7 +172,7 @@ fn a_state_is_written_and_read_back_and_nothing_else_is_read() {
     let p = [a.x.legs[0].entry, a.x.legs[1].entry];
     let t = a.true_claim(SIDE_B, 6_500, p).unwrap();
     let d = a.claim(SIDE_A, 6_500, p, 1).unwrap().disputed([9; 32]);
-    for o in [TObj::Position(a), TObj::Claim(t), TObj::Disputed(d)] {
+    for o in [TObj::ThinPosition(a), TObj::Claim(t), TObj::Disputed(d)] {
         let b = o.encode();
         assert_eq!(TObj::decode(&b).unwrap(), o, "{}", o.kind());
         assert_eq!(TObj::decode(&b).unwrap().hash(), o.hash());
@@ -186,9 +186,9 @@ fn a_state_is_written_and_read_back_and_nothing_else_is_read() {
     // A moving part whose lateDaa is not the terms', and a position the bounds refuse, are not read.
     let mut other = a;
     other.x.t.late_daa += 1;
-    assert!(Position::from_parts(&a.fixed(), &other.moving()).is_err());
-    assert!(Position::from_parts(&a.fixed(), &Position { dispute_daa: 0, ..a }.moving()).is_err());
-    assert_eq!(Position::from_parts(&a.fixed(), &a.moving()).unwrap(), a);
+    assert!(ThinPosition::from_parts(&a.fixed(), &other.moving()).is_err());
+    assert!(ThinPosition::from_parts(&a.fixed(), &ThinPosition { dispute_daa: 0, ..a }.moving()).is_err());
+    assert_eq!(ThinPosition::from_parts(&a.fixed(), &a.moving()).unwrap(), a);
     // A claim whose bond is not the position's is not read.
     let mut bytes = TObj::Claim(t).encode();
     let n = bytes.len();

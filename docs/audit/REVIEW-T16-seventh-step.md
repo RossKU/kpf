@@ -1,5 +1,7 @@
 # Review T16: the seventh step, whole (17.8j), on paper
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 On paper. Nothing was run (no cargo), nothing but this file was written. The design was read at commit `327e619`;
 commit `cd0e227` landed during the review and added the paragraph "Step 0, as shown" to 17.8j (the twelve points
 did not change): it is taken into Z10.

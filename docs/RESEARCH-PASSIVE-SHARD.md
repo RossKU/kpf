@@ -1,40 +1,42 @@
-# Research: a shard that asks nothing of its owner
+# Research: a reserve that asks nothing of its owner
+
+> The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 Notes of a research asked by the founder after the amendment of `GOAL.md` of 2 December 2026: "users are active,
-a shard is passive". Nothing here is built. The numbers are of a replay of the feed's log (a Python script in the
-session's scratch folder, not kept) and of a model, `crates/kpf-protocol/tests/research_passive_shard.rs` (five
+a shard is passive". Nothing here is built. A reserve that takes entries by rule is the clearing party's way of running a reserve (`NAMING-AUDIT.md` section 9, 2). The numbers are of a replay of the feed's log (a Python script in the
+session's scratch folder, not kept) and of a model, `crates/kpf-protocol/tests/research_passive_reserve.rs` (five
 tests; standard library only; run alone with `rustc --test -O`). Every number says what it is of; every claim
 about the repository says where.
 
 ## 1. The question
 
-The original first row of the goal (one account, one risk number) holds only in a shard since the amendment:
+The original first row of the goal (one position, one risk number) holds only in a reserve since the amendment:
 "a user that wants all it holds counted together uses a shard" (`GOAL.md`, amendment; `DESIGN-BILATERAL.md` 13,
-decision 2). Anyone gets everything netted only where there are many shards, and there are many only where
-keeping one is cheap. What would a shard be that asks nothing of its owner once it is opened: no signature at an
+decision 2). Anyone gets everything netted only where there are many reserves, and there are many only where
+keeping one is cheap. What would a reserve be that asks nothing of its owner once it is opened: no signature at an
 entry, no hedge, no watching?
 
 Excluded from the start, as `GOAL.md` lists them under "Not goals": a funding rate computed from the total open
 interest; an insurance fund shared by everyone; one pool that every trade touches; an operator, an admin key, or
 a party that must be trusted to stay.
 
-## 2. What a shard's owner does today
+## 2. What a reserve's holder does today
 
 | Act | Where |
 |---|---|
 | Signs every entry first; the user signs last and lands it (`KpfTEnterS`, kind 10) | ARCHITECTURE-CLEARING 14.3 |
-| Signs only prices well within the tolerance on either side, and spends an output of its own where the entry has not landed (else its signature is a leg the user may book at any time within the lateness) | 14.3, 14.7 |
+| Signs only prices well within the tolerance on either side, and spends an output of its own where the entry has not landed (else its signature is a leg the user may book at any time within the max delay) | 14.3, 14.7 |
 | Says each leg's holding fee a day, agreed by both signatures; "no rate of a shard, no rate of a market" | 15.19 |
 | Carries its net or hedges it at a venue, paying the venue's funding | 15.19 ("Why") |
-| Keeps stock on the board (accounts of round sizes offered both ways) and bids for what users hand back | 15.16 |
-| Takes offered accounts within a spread (`--spread-bps`, 100 by default) and a cap (`--take-max`, required) by its loop, `exec-accounts --do take` | `crates/kpf-cli/src/acmds.rs`, `exec_offers_cmd` |
-| Draws above the upper level; adds coins to a shard that is called | 13 ("The form"), 14.5, 14.6 |
+| Keeps stock on the book (positions of round sizes offered both ways) and bids for what users hand back | 15.16 |
+| Takes offered positions within a spread (`--spread-bps`, 100 by default) and a cap (`--take-max`, required) by its loop, `executor run --jobs take` | `crates/kpf-cli/src/reserve_cmds.rs`, `exec_offers_cmd` |
+| Withdraws above the upper level; adds coins to a reserve that is called | 13 ("The form"), 14.5, 14.6 |
 | Asks the committee for a bucket each season and pays its rent (on paper) | 15.29, the fourth part |
 
-What it does not do, and anyone does for a fee: apply statements and notes, step accounts, state a call, step the
-accounts of a called shard (14.7; the loop's other acts, `acmds.rs` `exec_keep`). Under the amendment a shard is
-also "where nobody is on the other side" (`DESIGN-BILATERAL.md` 13: the third step is "a shard's owner taking an
-order nobody met").
+What it does not do, and anyone does for a fee: apply statements and ledger notes, liquidate positions, state a call, close the
+positions of a called reserve at the call's prices (14.7; the loop's other acts, `reserve_cmds.rs` `exec_keep`). Under the amendment a reserve is
+also "where nobody is on the other side" (`DESIGN-BILATERAL.md` 13: the third step is "a reserve's holder taking an
+order nobody matched").
 
 ## 3. What was measured, and the model
 
@@ -43,18 +45,18 @@ order nobody met").
 middle move is 1.9 bp and the most 51.7; over 300 s, 11.5 and 143. The variance over 300 s is 1.02 times thirty
 of 10 s: steps of 10 s drawn apart make days that move as the log's did (3.6 % a day). No day of news is in it.
 
-**The model**: one market; a shard of 100,000 KAS that never adds, draws or hedges; the books, the gate (17.8c)
+**The model**: one market; a reserve of 100,000 KAS that never adds, withdraws or hedges; the ledger, the gate (17.8c)
 and the call (14.6) as the paper has them; the rates of 17.8f. A step is 10 s, drawn from the log's moves at 25
-points (`MOVED_10S`; centred: the log fell 3.2 %, and a drift is not what is asked). A tick is a step and a
-lateness one tick (15.23 has ticks of 2 s in a lateness of 10 s: five ticks, not two). Users: ordinary ones (one
+points (`MOVED_10S`; centred: the log fell 3.2 %, and a drift is not what is asked). A grid time is a step and a
+max delay one grid time (15.23 has grid times of 2 s in a max delay of 10 s: five grid times, not two). Users: ordinary ones (one
 in about eight steps, 100 to 500 KAS, held 24 hours on average, entering where the cost is below what each would
 pay, drawn evenly from 0 to 40 bp; posting twice what an entry asks); arbitrageurs, who take the side that lessens
-the shard's net where the entry pays them 15 bp; and **choosers**, who look at every tick, state the tick before
-having seen the price now, and enter at the entry cap, up to a hundred times a tick (one a block: an entry spends
-the shard, 17.8e), while it pays them. Users state prices in their own favour within the tolerance less a safety
-of 16 bp (two readers of one tick were 15.5 bp apart at the most: 15.23), where the check is two-sided. 64 paths
+the reserve's net where the entry pays them 15 bp; and **choosers**, who look at every grid time, state the grid time before
+having seen the price now, and enter at the entry cap, up to a hundred times a grid time (one a block: an entry spends
+the reserve, 17.8e), while it pays them. Users state prices in their own favour within the tolerance less a safety
+of 16 bp (two readers of one grid time were 15.5 bp apart at the most: 15.23), where the check is two-sided. 64 paths
 of five days each (320 path-days), the second of each pair with the first's moves the other way. Results are
-given **by the rule** (what the spread, the lean, the band and users' choices move; the price on the books is
+given **by the rule** (what the spread, the lean, the band and users' choices move; the price on the ledger is
 nothing on average and is set aside) and **with the price** (the days' spread, the worst day). Every assumption
 is in the file's head.
 
@@ -63,20 +65,20 @@ is in the file's head.
 **What the rule reads.** No script reads a price: a statement says one, and it is right where it is within the
 tolerance of the committee's, **on either side** (`price_right_at`, `crates/kpf-protocol/src/thin.rs`). A rule
 entry is therefore "the leg's entry is the price the statement says, plus a spread and a lean", held in the
-entry's script, with the said price open to dispute. The tick (15.23) gives the price a time that two honest
+entry's script, with the said price open to dispute. The grid time (15.23) gives the price a time that two honest
 readers agree on within 7 bp at the 99th of a hundred.
 
-**What a user can choose.** (a) The tick: "a statement's prices are of a time up to the lateness before it
-landed, which whoever states picks" (14.7); 15.23 leaves "a price as old as a tick and a lateness, which a stater
+**What a user can choose.** (a) The grid time: "a statement's prices are of a time up to the max delay before it
+landed, which whoever states picks" (14.7); 15.23 leaves "a price as old as a tick and a max delay, which a stater
 chooses to use or not". (b) The price within the tolerance, where the check is two-sided: the tolerance less the
 readers' disagreement, 34 bp at the runs' terms (0.5 %) and 9 bp at a hundred times (0.25 %). (c) In a silence,
 to end its own entry for nothing where it went against it (14.3: "a price nobody answers ends the entry at
 nobody's cost"). (d) When to send.
 
 **The stale-price option on the log** (every reading a start, 17,813 starts; an entrant that sees the price L
-seconds after the tick it states, and enters, long or short, where the move is more than the spread; L of 2 and
+seconds after the grid time it states, and enters, long or short, where the move is more than the spread; L of 2 and
 5 s are the 10 s moves scaled by the square root of time, the log having nothing finer, and 15.23's one measure
-of 2 s says that is some 15 to 20 % low). Loss of the shard a look, in bp of the leg's worth; the share of looks
+of 2 s says that is some 15 to 20 % low). Loss of the reserve a look, in bp of the leg's worth; the share of looks
 that enter in brackets:
 
 | spread | L = 2 s | 5 s | 10 s | 20 s |
@@ -100,59 +102,59 @@ the spread whole (the spread at which what ordinary entries pay equals what choo
 | 100 | 4.4 | 7.0 | 9.9 | 14.1 |
 | 1,000 | 7.7 | 12.1 | 17.1 | 24.5 |
 
-A passive shard cannot bound that ratio: a chooser looks at every tick and enters as often as a block lets it.
-Two more measures: with several ticks in a lateness the best of them is worth more than the one L back (spread
+A passive reserve cannot bound that ratio: a chooser looks at every grid time and enters as often as a block lets it.
+Two more measures: with several grid times in a max delay the best of them is worth more than the one L back (spread
 5: 1.20 against 1.10 over 20 s, 2.03 against 1.72 over 30 s, on the 10 s grid); and every user, chooser or not,
-takes the better of the ticks it may state at entry and at leaving, worth 1.35 bp each over 10 s (2.0 over 20 s).
+takes the better of the grid times it may state at entry and at close, worth 1.35 bp each over 10 s (2.0 over 20 s).
 
 **What the band does to a chooser** (the replay; a chooser that enters on a 10 s stale move above the spread,
-its entry checked on the shard's side, and leaves as built: the better of two ticks, a price in its favour by the
+its entry checked on the reserve's side, and closes as built: the better of two grid times, a price in its favour by the
 tolerance less 15 bp, the band of twice the tolerance on a gain; 17,000 to 450 round trips a cell). Its mean
-result a round trip is between +0.06 and -4.2 bp where it leaves within ten minutes, and -4.3 to -14.5 bp where it
+result a round trip is between +0.06 and -4.2 bp where it closes within ten minutes, and -4.3 to -14.5 bp where it
 holds one to six hours, at every spread from 0 to 10 and at tolerances of 50, 25 and 10 bp. **The band of 14.9 is
 what deters a chooser today**, for a price: every winner gives up to twice the tolerance of its worth.
 
-**The model, users of both ways alike** (what the rule takes a day, of the shard's capital; 320 path-days a cell;
+**The model, users of both ways alike** (what the rule takes a day, of the reserve's capital; 320 path-days a cell;
 no jump):
 
 | form | spread 2 bp | 5 | 10 | 25 | 50 |
 |---|---|---|---|---|---|
-| stale tick, two-sided, the band | -6.06 % | -3.60 % | -2.01 % | -0.21 % | +0.47 % |
-| stale tick, one-sided, no band | -16.8 % | -16.0 % | -6.8 % | -0.43 % | 0.00 % |
-| next tick, one-sided, no band | +0.03 % | +0.11 % | +0.21 % | +0.28 % | 0.00 % (no user pays it) |
-| next tick, one-sided entry, leaving as built | +0.39 % | +0.43 % | +0.47 % | +0.39 % | 0.00 % |
+| stale grid time, two-sided, the band | -6.06 % | -3.60 % | -2.01 % | -0.21 % | +0.47 % |
+| stale grid time, one-sided, no band | -16.8 % | -16.0 % | -6.8 % | -0.43 % | 0.00 % |
+| next grid time, one-sided, no band | +0.03 % | +0.11 % | +0.21 % | +0.28 % | 0.00 % (no user pays it) |
+| next grid time, one-sided entry, close as built | +0.39 % | +0.43 % | +0.47 % | +0.39 % | 0.00 % |
 
 - **Two-sided**: a spread below the tolerance less the safety pays whoever enters. Arbitrageurs entered 422 times
-  a day at 5 bp with no lean to pay them; users' choice at entry cost the shard 54 bp of the worth entered, the
-  band gave back 60 and the leaving's bias took 32. At a hundred times the same form loses 1.45 % a day at 5 bp,
+  a day at 5 bp with no lean to pay them; users' choice at entry cost the reserve 54 bp of the worth entered, the
+  band gave back 60 and the close's bias took 32. At a hundred times the same form loses 1.45 % a day at 5 bp,
   0.58 % at 10, and gains 0.28 % at 25.
 - **Stale and one-sided, no band**: choosers entered 56,752 times a day at 5 bp (288 times the capital a day,
-  +5.7 bp each) and the shard lost a sixth of its capital a day. A cap of 5 % of the holding a tick leaves a loss
+  +5.7 bp each) and the reserve lost a sixth of its capital a day. A cap of 5 % of the holding a grid time leaves a loss
   of 2.2 % a day; a lean of 20 bp with it, 2.1 %. With no choosers the same rule earns +0.07 % a day: the loss is
   theirs alone.
-- **Next tick**: the user's request is priced at the first tick after it lands, which it has not seen. No chooser
-  has anything to see; what is left of users' choosing is the leaving's tick (1.0 bp of the worth entered).
+- **Next grid time**: the user's request is priced at the first grid time after it lands, which it has not seen. No chooser
+  has anything to see; what is left of users' choosing is the close's grid time (1.0 bp of the worth entered).
 
 ## 5. A rate that leans against the book's skew
 
 **Two places to lean.** The entry's price: `e = p (1 + d s + k n)`, `n` the users' net worth after the leg over
-what the shard holds, so that a long pays more and a short less while users are long, and the side that lessens
-the net may enter better than the tick. Or the holding fee: `fee + max(0, d k' n)` a day, fixed at the entry,
+what the reserve holds, so that a long pays more and a short less while users are long, and the side that lessens
+the net may enter better than the price at the grid time. Or the holding fee: `fee + max(0, d k' n)` a day, fixed at the entry,
 never below nothing ("never paid to a user", 15.19, held 1): it charges the side that adds and pays nobody.
 
-**Why a shard's own net is not the not-goal.** The not-goal is a rate from the **total** open interest: a sum
-over every user of a market, which is an object every trade would touch. A shard's net is a sum over the legs
-whose other side is that one shard's coins; it sits in the shard's own rows (13, "The form": four rows of net and
+**Why a reserve's own net is not the not-goal.** The not-goal is a rate from the **total** open interest: a sum
+over every user of a market, which is an object every trade would touch. A reserve's net is a sum over the legs
+whose other side is that one reserve's coins; it sits in the reserve's own rows (13, "The form": four rows of net and
 gross units), which every entry already spends (13, N1; 17.8e: "an entry and the applying of a note spend the
-shard, one output"); no other shard and no account of two reads it; a user that dislikes it goes to another shard
-or to an account of two. It is a quote on one party's stock, as a market maker skews its own, and it is fixed at
+reserve, one output"); no other reserve and no bilateral position reads it; a user that dislikes it goes to another reserve
+or to a bilateral position. It is a quote on one party's stock, as a market maker skews its own, and it is fixed at
 the entry rather than paid between all longs and all shorts. It does reverse 15.19's choice of "no rate of a
-shard", as a term the shard says when opened. It would become the not-goal in effect if one shard held every leg
+reserve", as a term the reserve says when opened. It would become the not-goal in effect if one reserve held every leg
 of a market (section 6).
 
-**The model** (next tick, one-sided at entry and leaving, no band, spread 5 bp; a lean of `k` bp for a net equal
-to what the shard holds; a day, of the capital; the requirement is the upper level of 17.8f, `gross_rate_up`,
-over what the shard holds; 320 path-days a row):
+**The model** (next grid time, one-sided at entry and close, no band, spread 5 bp; a lean of `k` bp for a net equal
+to what the reserve holds; a day, of the capital; the requirement is the upper level of 17.8f, `gross_rate_up`,
+over what the reserve holds; 320 path-days a row):
 
 | users long | lean | by the rule | a day in twenty below | worst day | net, mean / most | requirement, mean / most |
 |---|---|---|---|---|---|---|
@@ -170,7 +172,7 @@ over what the shard holds; 320 path-days a row):
   with it. The lean of the fee does less: it can only charge the side that adds.
 - What the capital is asked by the requirement is small beside what the net risks: a one-sided book is asked
   8.63 % of its worth at the runs' terms (17.8f) and 1.25 % at a hundred times, while a day's move is 3.6 %. A
-  passive shard's real bound is the rule's net cap, not the gate.
+  passive reserve's real bound is the rule's net cap, not the gate.
 - The lean worked through ordinary users' choice here; arbitrageurs came 0 to 17 times a day (they ask 15 bp).
   How many hedgers a lean brings is not known (section 11).
 
@@ -181,136 +183,136 @@ path-days; paths of 64 with a user unpaid):
 |---|---|---|---|
 | stale, two-sided, the band | -6.7 %; -23.7 %; 0 calls | -8.0 %; -35.0 %; 1 call | -18.6 %; -80 %; 59 calls; 18 paths unpaid |
 | stale, one-sided, no band | -16.6 %; -45.9 %; 6 calls | -16.0 %; -65 %; 138 calls | -19.3 %; -100 %; 84 calls; 62 paths unpaid |
-| the same, 5 % of the holding a tick | -2.4 %; -20.6 % | -2.9 %; -27.6 % | -13.7 %; -44.8 %; 3 paths unpaid |
-| next tick | +0.11 %; -22.7 % | -0.20 %; -31.3 % | -6.2 %; -51.2 %; 5 calls; 1 path unpaid |
-| next tick, a lean of 25 bp | +0.10 %; -9.1 % | -0.24 %; -13.9 % | -6.2 %; -27.1 %; no call, none unpaid |
+| the same, 5 % of the holding a grid time | -2.4 %; -20.6 % | -2.9 %; -27.6 % | -13.7 %; -44.8 %; 3 paths unpaid |
+| next grid time | +0.11 %; -22.7 % | -0.20 %; -31.3 % | -6.2 %; -51.2 %; 5 calls; 1 path unpaid |
+| next grid time, a lean of 25 bp | +0.10 %; -9.1 % | -0.24 %; -13.9 % | -6.2 %; -27.1 %; no call, none unpaid |
 
-At a stale tick a jump is a chooser's: it states the tick before the jump, up to the caps. At the next tick what
+At a stale grid time a jump is a chooser's: it states the grid time before the jump, up to the caps. At the next grid time what
 a jump costs by the rule is what users lose past their own coins (users here post 11 % of their worth; a jump of
-20 % leaves them 9 % short, which the shard carries), and with the price, what the net loses; the lean halves the
+20 % leaves them 9 % short, which the reserve carries), and with the price, what the net loses; the lean halves the
 second.
-At a hundred times (next tick, 5 bp, longs 65 %) the requirement is 0.6 % of the holding on average, and a jump
+At a hundred times (next grid time, 5 bp, longs 65 %) the requirement is 0.6 % of the holding on average, and a jump
 of 5 % a day costs 0.64 % a day by the rule, 10 % costs 2.4 %, most of it users past their coins; no call, none
 unpaid, in 320 path-days each.
 
-## 6. Several funders behind one shard
+## 6. Several funders behind one reserve
 
-**Forms.** (a) Many shards of one funder each, alike in rule: nothing new; a user's netting is within one shard,
+**Forms.** (a) Many reserves of one funder each, alike in rule: nothing new; a user's netting is within one reserve,
 so liquidity is split. (b) One owner key held by several (a script or a multisignature): a trust among funders,
-and a draw is still one key's act. (c) **Shares as objects**: a deposit writes a share of the shard under the
-registry's id; a draw by a share's key takes its part of the equity.
+and a withdrawal is still one key's act. (c) **Shares as objects**: a deposit writes a share of the reserve under the
+registry's id; a withdrawal by a share's key takes its part of the equity.
 
-**What (c) asks.** A deposit and a draw are priced, so each is a statement with prices for every row, disputed as
-a draw's are (14.5, 14.6). A funder chooses its tick and its price within the tolerance as a user does: what a
+**What (c) asks.** A deposit and a withdrawal are priced, so each is a statement with prices for every row, disputed as
+a withdrawal's are (14.5, 14.6). A funder chooses its grid time and its price within the tolerance as a user does: what a
 redeemer takes from the others is up to the tolerance of the net's worth over the equity (0.5 % of its share at
 the runs' terms with a net equal to the equity). So a share is counted at prices moved the tolerance against the
-funder, as a call's are moved in the shard's favour (14.6). What a funder may take out: no more than leaves the
-equity at the upper level, of coins (13, the table of a shard's statements; 12, H4); nothing while the shard is
-called or while an entry is pending (14.6, 14.4); one draw at a time, a draw writing a time before which no
-other is stated (14.5): so redemptions queue, a statement's life each. What leaves is within the shard's bucket
-(15.29). Fees (the spread, the holding fee, the band) stay in the shard's coins and are every share's by its
+funder, as a call's are moved in the reserve's favour (14.6). What a funder may withdraw: no more than leaves the
+equity at the upper level, of coins (13, the table of a reserve's statements; 12, H4); nothing while the reserve is
+called or while an entry is pending (14.6, 14.4); one withdrawal at a time, a withdrawal writing a time before which no
+other is stated (14.5): so redemptions queue, a statement's life each. What leaves is within the reserve's bucket
+(15.29). Fees (the spread, the holding fee, the band) stay in the reserve's coins and are every share's by its
 part: no payment is needed.
 
-**One pool that every trade touches?** Not by the form: a shard is touched by the trades into it alone; accounts
-of two touch no shard (`DESIGN-BILATERAL.md` 13); anyone opens another shard with its own rule. Two things keep a
-large shard from becoming the pool in effect, and both are limits rather than guarantees: entries to one shard go
-one a block (17.8e: "the users of a shard act one after another"), and its net cap. A form that made one shard
+**One pool that every trade touches?** Not by the form: a reserve is touched by the trades into it alone; bilateral positions
+touch no reserve (`DESIGN-BILATERAL.md` 13); anyone opens another reserve with its own rule. Two things keep a
+large reserve from becoming the pool in effect, and both are limits rather than guarantees: entries to one reserve go
+one a block (17.8e: "the users of a shard act one after another"), and its net cap. A form that made one reserve
 the only place a market's users can net would be the not-goal, and is excluded.
 
 ## 7. What stays active whatever is done
 
 | Act | If the owner does nothing, who | Paid |
 |---|---|---|
-| A wrong price at a rule entry disputed | anyone who watches; with no owner's signature this dispute is the shard's only defence | half the bond lost (14.1, 2; 14.7) |
-| A request filled at its tick (next tick form) | anyone (15.22 (c): the carrier) | a carrier's fee said in the request |
-| Statements applied, notes applied, entries undone | anyone (`exec-accounts --do late,settle,lapse,notes`) | a keeper's fee; the note's carrier (14.7) |
-| Users' steps | anyone (kind 3; `--do liq`) | the liquidation fee |
-| A call when due; the steps of a called shard | anyone; one step a block, ten accounts a second (15.23) | the bond back and a keeper's fee each (14.6) |
-| Hedging | nobody: the shard carries its net; the lean pays the side that lessens it | the lean |
-| Quotes going stale | nothing rests at a fixed price in a rule shard (no offers, no bids of 15.13, 15.14); the stale tick is section 4 | |
-| The bucket a season (15.29) | nobody today: a shard with no bucket "lets nothing out: safe, and stopped". Renewed by anyone from the shard's coins by its rule: a script (section 8) | a keeper's fee |
+| A wrong price at a rule entry disputed | anyone who watches; with no owner's signature this dispute is the reserve's only defence | half the bond lost (14.1, 2; 14.7) |
+| A request filled at its grid time (next-grid-time form) | anyone (15.22 (c): the carrier) | a carrier's fee said in the request |
+| Statements applied, ledger notes applied, entries undone | anyone (`executor run --jobs void,apply,lapse,notes`) | a keeper's fee; the ledger note's carrier (14.7) |
+| Users' liquidations | anyone (kind 3; `--jobs liquidate`) | the liquidation fee |
+| A call when due; the call closes of a called reserve | anyone; one call close a block, ten positions a second (15.23) | the bond back and a keeper's fee each (14.6) |
+| Hedging | nobody: the reserve carries its net; the lean pays the side that lessens it | the lean |
+| Quotes going stale | nothing rests at a fixed price in a rule reserve (no offers, no bids of 15.13, 15.14); the stale grid time is section 4 | |
+| The bucket a season (15.29) | nobody today: a reserve with no bucket "lets nothing out: safe, and stopped". Renewed by anyone from the reserve's coins by its rule: a script (section 8) | a keeper's fee |
 | A lying committee | the bucket bounds what leaves (15.29); `DESIGN-BILATERAL.md` 11.3: no answer on paper beyond it | |
-| A silent committee | nobody: a user ends its own entry for nothing where it lost (worth, on the log, 1.35 bp an entry for a dispute period of 10 s, 3.6 for 60 s, 8.1 for 300 s); a loser that states again for nothing is never stepped (11.3, D10) | |
+| A silent committee | nobody: a user ends its own entry for nothing where it lost (worth, on the log, 1.35 bp an entry for a dispute period of 10 s, 3.6 for 60 s, 8.1 for 300 s); a loser that states again for nothing is never liquidated (11.3, D10) | |
 
 ## 8. What would change in scripts
 
 - **`KpfTEnterS`** stays the entry both sign. It has no place of its stack to spare (17.8e, the last table; 15.29),
-  so a rule entry is **a twin**, as a called shard's scripts are twins (17.8e, 2): `KpfTEnterR`, the same checks
+  so a rule entry is **a twin**, as a called reserve's scripts are twins (17.8e, 2): `KpfTEnterR`, the same checks
   without the owner's signature, holding the leg's entry to the said price, the spread and the lean (the lean reads
-  the row's net, which the row's gate already reads: 17.8c), the entry cap and the net cap of what the shard holds.
+  the row's net, which the row's gate already reads: 17.8c), the entry cap and the net cap of what the reserve holds.
   Whether it fits in the places a second signature frees is to be read at the engine.
-- **The next tick**: a request object that holds the user's coins and its limit (a script of its own), and a fill
-  by anyone that spends it with the shard, stating the first tick at or after the request landed (a script reads
-  the DAA score of an output it spends: 14.6, F90). A market's definition is still to say its tick (15.23).
+- **The next grid time**: a request object that holds the user's coins and its limit (a script of its own), and a fill
+  by anyone that spends it with the reserve, stating the first grid time at or after the request landed (a script reads
+  the DAA score of an output it spends: 14.6, F90). A market's definition is still to say its price grid (15.23).
 - **One-sided**: the dispute of a rule entry's price (`KpfTStepPrice`, `KpfTCRow`, `KpfTCEnter`: 14.3) holds it on
-  the shard's side of the committee's, beside `price_right_at`. Every script that judges a price of such an
-  account is to be listed before this meaning is added. Leavings may stay as built (two-sided, the band) at first.
-- **`KpfTShardOpen`**: the rule's numbers in the opening, which the shard's id hashes (14.3, F80).
-- **The draw** (`KpfTShardEnd`): unchanged for one funder; for shares, a deposit and a draw by a share at the
+  the reserve's side of the committee's, beside `price_right_at`. Every script that judges a price of such a
+  position is to be listed before this meaning is added. Closes may stay as built (two-sided, the band) at first.
+- **`KpfTShardOpen`**: the rule's numbers in the opening, which the reserve's id hashes (14.3, F80).
+- **The withdrawal** (`KpfTShardEnd`): unchanged for one funder; for shares, a deposit and a withdrawal by a share at the
   prices moved against the funder (new scripts).
-- **The bucket** (15.29, not built): renewed by anyone, its rent from the shard's coins.
+- **The bucket** (15.29, not built): renewed by anyone, its rent from the reserve's coins.
 
 In the tool alone, with no script changed: the owner's loop signs entries by the rule (the said price at its last
-tick, the spread, the lean from the shard's file, the caps) and spends the output it signed with where the entry
+feed reading, the spread, the lean from the reserve's file, the caps) and spends the output it signed with where the entry
 has not landed within two seconds (14.7), which bounds the stale option to about L = 2 s (0.032 bp a look at
 5 bp); the price is the owner's, so the tolerance is not the user's to place; it leans the holding fee through
-`acct-enter --fee-bps` (15.19: agreed by both signatures). The owner then decides nothing, but its machine and a
+`leg open --fee-bps` (15.19: agreed by both signatures). The owner then decides nothing, but its machine and a
 hot key stay up.
 
 ## 9. Comparison (from my own knowledge, not checked against sources)
 
 | Venue | Who supplies passive liquidity | Protections | An equivalent here |
 |---|---|---|---|
-| Hyperliquid, HLP | a vault of deposits that quotes on the book and takes liquidations; its strategy is run by the venue's team | oracle by validators every few seconds; a lock of about four days on withdrawals; open-interest caps per market; in March 2025 (JELLY) validators closed a market at a price they chose | the lock: a draw's statement and the shard's time (14.5); caps: the net cap and the gate; an operator's strategy and a settlement by vote: excluded (an operator, an admin key) |
-| GMX v1, GLP | one pool, counterparty to every trade, at the oracle's price with no impact | a spread between two prices; profits below a threshold within a minimum time withheld (against stale prices); dynamic mint and burn fees by the pool's weights; caps on the global short; a cooldown of about fifteen minutes after minting; borrow fees by use. A manipulated thin market (AVAX, September 2022) took from it | the pool: excluded (one pool that every trade touches); the withheld small profit: the band (14.9) is its nearest; the cooldown: a draw's delay |
-| GMX v2, GM pools | a pool a market | an order is a request a keeper fills at an oracle price of after the request; a price-impact fee by how a trade moves the long and short imbalance, with a rebate to the side that lessens it; funding by imbalance and borrowing by use; caps on open interest; deleveraging past a ratio | the request: the next tick (section 4); the price impact: the lean of the entry's price (section 5); funding by imbalance: the not-goal where it reads the total, a shard's own lean where it reads its own; deleveraging: not here (15.23) |
+| Hyperliquid, HLP | a vault of deposits that quotes on the book and takes liquidations; its strategy is run by the venue's team | oracle by validators every few seconds; a lock of about four days on withdrawals; open-interest caps per market; in March 2025 (JELLY) validators closed a market at a price they chose | the lock: a withdrawal's statement and the reserve's time (14.5); caps: the net cap and the gate; an operator's strategy and a settlement by vote: excluded (an operator, an admin key) |
+| GMX v1, GLP | one pool, counterparty to every trade, at the oracle's price with no impact | a spread between two prices; profits below a threshold within a minimum time withheld (against stale prices); dynamic mint and burn fees by the pool's weights; caps on the global short; a cooldown of about fifteen minutes after minting; borrow fees by use. A manipulated thin market (AVAX, September 2022) took from it | the pool: excluded (one pool that every trade touches); the withheld small profit: the band (14.9) is its nearest; the cooldown: a withdrawal's delay |
+| GMX v2, GM pools | a pool a market | an order is a request a keeper fills at an oracle price of after the request; a price-impact fee by how a trade moves the long and short imbalance, with a rebate to the side that lessens it; funding by imbalance and borrowing by use; caps on open interest; deleveraging past a ratio | the request: the next grid time (section 4); the price impact: the lean of the entry's price (section 5); funding by imbalance: the not-goal where it reads the total, a reserve's own lean where it reads its own; deleveraging: not here (15.23) |
 | dYdX v4 | market makers on an order book; later a vault of deposits that market-makes through sub-vaults run by an operator | oracle by validators every block; an insurance fund a market; deleveraging; withdrawals from the vault at a cost by its positions (details not certain) | the book: 15.13 to 15.16; an insurance fund shared: excluded; an operator: excluded |
 
-What none of them faces and a passive shard here does: no script reads a price, so a price said within the
+What none of them faces and a passive reserve here does: no script reads a price, so a price said within the
 tolerance is the user's to place. The venues push their oracle's price into every transaction; here it is
 answered only where somebody disputes, which is why the check of a rule entry is one-sided.
 
 ## 10. A first form
 
-**A rule shard.** Opened with its rule, fixed for its life and hashed into its id: a spread `s`, a lean `k` of
+**A rule reserve.** Opened with its rule, fixed for its life and hashed into its id: a spread `s`, a lean `k` of
 the entry's price for a net equal to what it holds, an entry cap (1 % of what it holds), a net cap (twice it at
 the runs' terms; smaller at a hundred times, where the requirement asks almost nothing), and its holding fee. An
-entry is a user's request, priced by anyone at the first tick after the request landed, at `p (1 + d s + k n)`,
-with the said price checked on the shard's side only. Leavings as built. The gate and the call as built. The
-owner opens it and may draw; it signs nothing else.
+entry is a user's request, priced by anyone at the first grid time after the request landed, at `p (1 + d s + k n)`,
+with the said price checked on the reserve's side only. Closes as built. The gate and the call as built. The
+owner opens it and may withdraw; it signs nothing else.
 
-| | In numbers (the model; next tick, one-sided entry) |
+| | In numbers (the model; next grid time, one-sided entry) |
 |---|---|
-| a spread of 5 bp, no lean, leaving as built | +0.43 % a day by the rule (the band 37 bp of the worth entered, the leaving's bias -26) |
-| a spread of 5 bp, one-sided leaving, no band | +0.11 % a day; the leaving's tick costs 1.0 bp |
-| a lean of 25 bp, users long 65 % (leaving one-sided) | the net halved (0.63 to 0.28 of the holding); the worst day of 320 from -12.4 % to -5.3 % |
-| a jump of 10 % a day, the lean (leaving one-sided) | -0.24 % a day by the rule (users past their coins); worst day -13.9 %; no call |
+| a spread of 5 bp, no lean, close as built | +0.43 % a day by the rule (the band 37 bp of the worth entered, the close's bias -26) |
+| a spread of 5 bp, one-sided close, no band | +0.11 % a day; the close's grid time costs 1.0 bp |
+| a lean of 25 bp, users long 65 % (close one-sided) | the net halved (0.63 to 0.28 of the holding); the worst day of 320 from -12.4 % to -5.3 % |
+| a jump of 10 % a day, the lean (close one-sided) | -0.24 % a day by the rule (users past their coins); worst day -13.9 %; no call |
 | choosers | none: nothing to see |
 
 **Built in the tool alone, first**: the owner's loop signs by that rule and spends what it signed where an entry
-has not landed within two seconds; it leans the fee by `--fee-bps`; it keeps the shard's housekeeping (`--do
-late,settle,lapse,notes,liq`). This is passive in what the owner decides, not in its presence.
-**Then in scripts**: the request and its fill at the next tick; `KpfTEnterR`, a twin of `KpfTEnterS` without the
+has not landed within two seconds; it leans the fee by `--fee-bps`; it keeps the reserve's housekeeping (`--jobs
+void,apply,lapse,notes,liquidate`). This is passive in what the owner decides, not in its presence.
+**Then in scripts**: the request and its fill at the next grid time; `KpfTEnterR`, a twin of `KpfTEnterS` without the
 owner's signature; the rule in `KpfTShardOpen`; the one-sided check of a rule entry's price; the bucket renewed by
-anyone. **Later**: leavings one-sided without the band (cheaper for users); shares for several funders.
+anyone. **Later**: closes one-sided without the band (cheaper for users); shares for several funders.
 **Not to be done**: a rule that reads the total open interest of a market; a pool that every trade of a market
-must use; anyone's hand that can change a shard's rule after its opening.
+must use; anyone's hand that can change a reserve's rule after its opening.
 
 ## 11. Not known
 
 - **The demand.** The model's users (a reserve of 0 to 40 bp, 24-hour holds, 2.7 times the capital entered a day)
-  are a choice; what a shard earns a day scales with them, and the best spread for income too. That the next tick
-  is above nothing at every spread, and a stale tick with choosers below it under 50 bp, does not depend on them.
-- **Five ticks in a lateness.** The model has two; the log has no reading finer than 10 s. The replay's best of
-  several readings says a stale tick is worth more than the tables of a single tick show.
+  are a choice; what a reserve earns a day scales with them, and the best spread for income too. That the next grid time
+  is above nothing at every spread, and a stale grid time with choosers below it under 50 bp, does not depend on them.
+- **Five grid times in a max delay.** The model has two; the log has no reading finer than 10 s. The replay's best of
+  several readings says a stale grid time is worth more than the tables of a single grid time show.
 - **What a lean brings.** Hedgers who take a lean's side and hedge at a venue are a guess (15 bp); the lean here
   worked through ordinary users alone.
 - **A day of news**, and jumps that come several in an hour: the log has neither.
 - **The tolerance's bias where users' tools take it.** Every user in the model took the tolerance less 16 bp in
   its favour where the check is two-sided. If few do, the two-sided form loses less than shown.
-- **Scripts**: whether `KpfTEnterR` fits its stack; the request's script and the fill's size; how a covered
-  account knows its shard is a rule shard, for a one-sided leaving; the bucket's renewal; shares.
-- **A silent committee** leaves a passive shard with entries that end for nothing and losers never stepped
+- **Scripts**: whether `KpfTEnterR` fits its stack; the request's script and the fill's size; how a reserve-backed
+  position knows its reserve is a rule reserve, for a one-sided close; the bucket's renewal; shares.
+- **A silent committee** leaves a passive reserve with entries that end for nothing and losers never liquidated
   (`DESIGN-BILATERAL.md` 11.3). Nothing here answers it.
 - **The comparison** is from memory and is to be checked against the venues' own documents before it is relied
   on.
@@ -379,11 +381,11 @@ Read so:
 - **The terms bound the spread**: a quote must lie within the tolerance of the committee's price less the
   safety (about 34 basis points at the runs' terms, 9 at terms for a hundred times: the review's W5). So at the
   runs' terms a bot ten seconds late can quote safely (25 bp); **at a hundred times it cannot**, unless it
-  reacts in about two seconds (the feed by ticks of 20 DAA, and a cancel that lands at once), which this log,
+  reacts in about two seconds (the feed read every 20 DAA, and a cancel that lands at once), which this log,
   of ten seconds, cannot show.
 - The loss column is the worst of each reading, not a forecast: it takes the whole quote taken at every
   reading it was behind. The flow that pays for it is the founder's unknown: at 25 and 10, about 3,800 KAS of
   honest flow a day pays the worst case and the fees of a quote of 1,000 KAS.
 - Not counted: the reserve's capital and its requirement; a hedge on a venue; a jump (the log has none above
-  0.6 % in ten seconds); the leaving's price, which a quote does not hold (X12).
+  0.6 % in ten seconds); the close's price, which a quote does not hold (X12).
 

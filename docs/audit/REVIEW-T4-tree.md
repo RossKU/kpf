@@ -1,5 +1,7 @@
 # Review T4: the books in a tree, and a draw and a call as traces (17.6, 17.7), on paper
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 27 November 2026. A review of a design that is not built: `docs/ARCHITECTURE-CLEARING.md` 17.6 and 17.7, which
 are steps 3 and 4 of 17.8. Findings are numbered T1 to T18. Nothing was run, built or changed; this file is the
 only thing written.

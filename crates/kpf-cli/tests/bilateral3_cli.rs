@@ -1,21 +1,21 @@
 //! Several legs between the same two, at the command line (docs/DESIGN-STEP2-LEGS.md 5.3 and 6; its last section
-//! holds; the feature `two`): the story offline, on files (`--funding FILE` in place of the node, the files' `daa` set
-//! as a node would say it). A library of 87 and a registry of two. (a) A buys 10 from B in one market and later sells
-//! 4 to B: `two-watch --dir` gathers the two accounts (the second turned) by nobody's signature, and a second pass sets
-//! the two legs off: one leg, A long 6 at 10, the 4 KAS of A's gain moved to A, the cushions scaled down; (b) two
-//! accounts of two markets: `--market-only` ones refused by `two-gather`, marked ones gathered; (c) on an account of
-//! three legs of two markets, a take, a close alone and a step by the other side, each stated with a price a market
-//! and applied. Every message about to be signed says what a user has after this step. Since review T32: a gather or a
-//! net by nobody or one side is funded by a coin that landed two latenesses after each account (T32-3); the set-off's
-//! pass takes the funder's side's surplus with `--take-surplus` (T32-5); an account A stated on is gathered by B's key
-//! alone (`--alone`, T32-2); an account whose count of legs is not its chain's is loaded by `two-close` alone (T32-7).
+//! holds; the feature `bilateral`): the story offline, on files (`--funding FILE` in place of the node, the files' `node daa` set
+//! as a node would say it). A library of 87 and a bilateral registry. (a) A buys 10 from B in one market and later sells
+//! 4 to B: `executor run --dir` merges the two positions (the second turned) by nobody's signature, and a second pass sets
+//! the two legs off: one leg, A long 6 at 10, the 4 KAS of A's gain moved to A, the counter margins scaled down; (b) two
+//! positions of two markets: `--market-only` ones refused by `position merge`, marked ones merged; (c) on a position of
+//! three legs of two markets, a withdrawal, a close alone and a step by the other side, each stated with a price a market
+//! and applied. Every message about to be signed says what a user has after this step. Since review T32: a merge or a
+//! net by nobody or one side is funded by a coin that landed two max delays after each position (T32-3); the set-off's
+//! pass takes the funder's side's surplus with `--withdraw-surplus` (T32-5); a position A stated on is merged by B's key
+//! alone (`--alone`, T32-2); a position whose count of legs is not its chain's is loaded by `position close --both` alone (T32-7).
 
 use std::path::PathBuf;
 use std::process::Command;
 
 use kpf_protocol::cross::XLeg;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
-use kpf_protocol::two::{Two, TwoObj};
+use kpf_protocol::bilateral::{Bilateral, BilateralObj};
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
@@ -27,33 +27,33 @@ fn several_legs_at_the_command_line() {
     let m1 = h.market("1", FEED);
     let m2 = h.market("2", FEED2);
     let help = h.ok(&["help"]);
-    for cmd in ["two-gather", "two-net", "--market-only", "--apart", "--dir DIR --do gather,net"] {
+    for cmd in ["position merge", "leg net", "--market-only", "--apart", "--dir DIR --jobs merge,net"] {
         assert!(help.contains(cmd), "the help has no {cmd}");
     }
     let lib = h.lib(&funder, 4);
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
-    let (place, mat, gather, net, change2, settle) = (script(&h, "KpfTPlace2"), script(&h, "KpfTMatch2"), script(&h, "KpfTGather2"), script(&h, "KpfTNet2"), script(&h, "KpfTChange2"), script(&h, "KpfTChangeSettle"));
+    let (place, mat, merge, net, change2, settle) = (script(&h, "KpfTPlace2"), script(&h, "KpfTMatch2"), script(&h, "KpfTGather2"), script(&h, "KpfTNet2"), script(&h, "KpfTChange2"), script(&h, "KpfTChangeSettle"));
     let mut anchor = 0;
     // An order of `who` in `market`, its way, units, limit and margin, with any flags more: its file.
     let mut order = |h: &mut H, who: &str, market: &str, way: &str, units: &str, limit: &str, more: &[&str]| -> (String, String) {
-        let mut args = vec!["two-order", "--way", way, "--market", market, "--units", units, "--limit", limit, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
+        let mut args = vec!["order", "place", "--direction", way, "--market", market, "--units", units, "--price", limit, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
         args.extend_from_slice(more);
         let (d, out) = h.build(who, &args);
         anchor += 1;
         (h.obj(&d, "order-of-two", 30_100 + 10 * anchor as u64), out)
     };
-    // The match of a long order and a short one, the long landed first: an account's file.
+    // The match of a long order and a short one, the long landed first: a position's file.
     let matched = |h: &mut H, long: &str, short: &str, daa: u64| -> (String, String) {
-        let (d, out) = h.build(&funder, &["two-match", "--long", long, "--short", short, "--script", &mat, "--daa", "30500"]);
+        let (d, out) = h.build(&funder, &["order", "match", "--long", long, "--short", short, "--script", &mat, "--daa", "30500"]);
         (h.obj(&d, "account-of-two", daa), out)
     };
 
     // (a) A long 10 at 10 against B; then B long 4 at 11 against A (A sells 4).
     let (lo, out) = order(&mut h, &a, &m1, "long", "10", "10", &[]);
-    assert!(out.contains("MARKED: its account will be one margin with everything this key holds") && out.contains("WHAT YOU HAVE"), "{out}");
+    assert!(out.contains("MARKED: its position will be one margin with everything this key holds") && out.contains("WHAT YOU HAVE"), "{out}");
     let (so, _) = order(&mut h, &b, &m1, "short", "10", "10", &[]);
     let (x1, out) = matched(&mut h, &lo, &so, 30_600);
-    assert!(out.contains("the account is MARKED"), "{out}");
+    assert!(out.contains("the position is MARKED"), "{out}");
     let (lo, _) = order(&mut h, &b, &m1, "long", "4", "11", &[]);
     let (so, _) = order(&mut h, &a, &m1, "short", "4", "11", &[]);
     let (x2, _) = matched(&mut h, &lo, &so, 30_600);
@@ -63,25 +63,25 @@ fn several_legs_at_the_command_line() {
         std::fs::copy(f, format!("{dir}/acct{k}.json")).unwrap();
     }
     let early = h.funding_at(100_000, 30_799);
-    let err = h.fail(&["two-watch", "--dir", &dir, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net, "--funder", &a, "--funding", &early]);
-    assert!(err.contains("no input landed at or after DAA 30800"), "a coin a DAA before two latenesses after the later account: {err}");
-    let (d, out) = h.run_at(&a, 30_800, &["two-watch", "--dir", &dir, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net]);
-    assert!(out.contains("2 accounts of two of your keys") && out.contains("gather:") && out.contains("one account of two of 2 legs (marked: of any markets): A long 10 at 10 KAS; A short 4 at 11 KAS") && out.contains("signed by nobody") && out.contains("WHAT YOU HAVE"), "{out}");
+    let err = h.fail(&["executor", "run", "--dir", &dir, "--jobs", "merge,net", "--merge-script", &merge, "--net-script", &net, "--funder", &a, "--funding", &early]);
+    assert!(err.contains("no input landed at or after DAA 30800"), "a coin a DAA before two max delays after the later position: {err}");
+    let (d, out) = h.run_at(&a, 30_800, &["executor", "run", "--dir", &dir, "--jobs", "merge,net", "--merge-script", &merge, "--net-script", &net]);
+    assert!(out.contains("2 bilateral positions of your keys") && out.contains("merge:") && out.contains("one bilateral position of 2 legs (marked: of any markets): A long 10 at 10 KAS; A short 4 at 11 KAS") && out.contains("signed by nobody") && out.contains("WHAT YOU HAVE"), "{out}");
     let one = h.obj(&d, "account-of-two", 31_000);
     let dir2 = h.p("watch-a2");
     std::fs::create_dir_all(&dir2).unwrap();
     std::fs::copy(&one, format!("{dir2}/one.json")).unwrap();
-    let (d, out) = h.run_at(&a, 31_200, &["two-watch", "--dir", &dir2, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net, "--price", "10", "--take-surplus", "--t0", "31200", "--take-script", &change2, "--force"]);
-    assert!(out.contains("net: the legs 0 and 1") && out.contains("opposite ways: set off") && out.contains("the account goes on with 1 legs: A long 6 at 10 KAS; A's margin 44 KAS, B's 36 KAS"), "{out}");
+    let (d, out) = h.run_at(&a, 31_200, &["executor", "run", "--dir", &dir2, "--jobs", "merge,net", "--merge-script", &merge, "--net-script", &net, "--price", "10", "--withdraw-surplus", "--t0", "31200", "--withdraw-script", &change2, "--force"]);
+    assert!(out.contains("net: the legs 0 and 1") && out.contains("opposite ways: set off") && out.contains("the position goes on with 1 legs: A long 6 at 10 KAS; A's margin 44 KAS, B's 36 KAS"), "{out}");
     assert!(out.contains("The tool offers each side's surplus") && out.contains("side A may take out") && out.contains("(the funder's side)"), "the surplus offered: {out}");
     // Review T32-5: the funder's side's surplus taken in the same pass, and why.
-    assert!(out.contains("a false close stakes as little as") && out.contains("--take-surplus: side A takes") && out.contains("funded by the net's change"), "the surplus taken in the pass: {out}");
-    assert!(out.matches("not submitted").count() == 2, "two transactions, the net and the take: {out}");
+    assert!(out.contains("a false close stakes as little as") && out.contains("--withdraw-surplus: side A takes") && out.contains("funded by the net's change"), "the surplus taken in the pass: {out}");
+    assert!(out.matches("not submitted").count() == 2, "two transactions, the net and the withdrawal: {out}");
     h.obj(&d, "statement-of-two", 31_300);
     let netted = h.obj(&d, "account-of-two", 31_100);
     assert!(read(&netted)["state"].as_str().unwrap().contains("count: 1001"), "one leg, the mark kept");
 
-    // (b) Two markets: market-only accounts are not gathered; marked ones are.
+    // (b) Two markets: market-only positions are not merged; marked ones are.
     let mut two_markets = |h: &mut H, more: &[&str]| -> (String, String) {
         let (l1, _) = order(h, &a, &m1, "long", "2", "10", more);
         let (s1, _) = order(h, &b, &m1, "short", "2", "10", more);
@@ -92,83 +92,83 @@ fn several_legs_at_the_command_line() {
         (y1, y2)
     };
     let (u1, u2) = two_markets(&mut h, &["--market-only"]);
-    let err = h.refused(&a, &["two-gather", "--account", &u1, "--account", &u2, "--script", &gather]);
+    let err = h.refused(&a, &["position", "merge", "--position", &u1, "--with", &u2, "--script", &merge]);
     assert!(err.contains("REFUSED") && err.contains("without the mark the legs are of one market"), "{err}");
     let (k1, k2) = two_markets(&mut h, &[]);
-    let (d, out) = h.build_at(&a, 30_800, &["two-gather", "--account", &k1, "--account", &k2, "--script", &gather]);
-    assert!(out.contains("one account of two of 2 legs (marked: of any markets)") && out.contains("NOTE: a statement on an account of several markets"), "{out}");
+    let (d, out) = h.build_at(&a, 30_800, &["position", "merge", "--position", &k1, "--with", &k2, "--script", &merge]);
+    assert!(out.contains("one bilateral position of 2 legs (marked: of any markets)") && out.contains("NOTE: a statement on a position of several markets"), "{out}");
     let pair = h.obj(&d, "account-of-two", 31_000);
 
-    // (c) Three legs of two markets: the pair and another fill of market 1 gathered.
+    // (c) Three legs of two markets: the pair and another fill of market 1 merged.
     let (l3, _) = order(&mut h, &a, &m1, "long", "3", "10", &[]);
     let (s3, _) = order(&mut h, &b, &m1, "short", "3", "10", &[]);
     let (y3, _) = matched(&mut h, &l3, &s3, 30_600);
-    let (d, out) = h.build_at(&a, 31_200, &["two-gather", "--account", &pair, "--account", &y3, "--script", &gather]);
-    assert!(out.contains("one account of two of 3 legs"), "{out}");
+    let (d, out) = h.build_at(&a, 31_200, &["position", "merge", "--position", &pair, "--with", &y3, "--script", &merge]);
+    assert!(out.contains("one bilateral position of 3 legs"), "{out}");
     let three = h.obj(&d, "account-of-two", 31_200);
     // A take: a price a market (10 and 21), applied.
-    let (d, out) = h.build(&a, &["two-take", "--account", &three, "--side", "a", "--amount", "1", "--t0", "31300", "--price", "10", "--price", "21", "--script", &change2, "--force"]);
+    let (d, out) = h.build(&a, &["position", "withdraw", "--position", &three, "--side", "a", "--amount", "1", "--t0", "31300", "--price", "10", "--price", "21", "--script", &change2, "--force"]);
     assert!(out.contains("a price a market: 10 KAS, 21 KAS") && out.contains("side A takes 1 KAS"), "{out}");
     let st = h.obj(&d, "statement-of-two", 31_310);
-    let (d, out) = h.build(&b, &["two-settle", "--stated", &st, "--script", &settle]);
-    assert!(out.contains("applied as stated: the account goes on"), "{out}");
+    let (d, out) = h.build(&b, &["statement", "apply", "--statement", &st, "--script", &settle]);
+    assert!(out.contains("applied as stated: the position goes on"), "{out}");
     assert_eq!(paid(&d, &a), 13 * KAS, "the amount and the bond to A (twice the lesser margin, 60 KAS, at 1,000 basis points)");
-    // After A's take: its account gathered by B's key alone (review T32-2), never by A's alone or nobody's.
+    // After A's take: its position merged by B's key alone (review T32-2), never by A's alone or nobody's.
     let taken = h.obj(&d, "account-of-two", 34_000);
-    let err = h.refused(&a, &["two-gather", "--account", &taken, "--account", &y3, "--script", &gather]);
-    assert!(err.contains("nobody's signature gathers it") && err.contains("--alone"), "{err}");
-    let err = h.refused(&a, &["two-gather", "--account", &taken, "--account", &y3, "--script", &gather, "--alone"]);
+    let err = h.refused(&a, &["position", "merge", "--position", &taken, "--with", &y3, "--script", &merge]);
+    assert!(err.contains("nobody's signature merges it") && err.contains("--alone"), "{err}");
+    let err = h.refused(&a, &["position", "merge", "--position", &taken, "--with", &y3, "--script", &merge, "--alone"]);
     assert!(err.contains("the signer's own time is odd"), "A stated: A's key alone refused: {err}");
-    let (_, out) = h.build_at(&b, 34_200, &["two-gather", "--account", &taken, "--account", &y3, "--script", &gather, "--alone"]);
-    assert!(out.contains("signed by B's key alone") && out.contains("the other side stated on an account here") && out.contains("WHAT YOU HAVE"), "{out}");
+    let (_, out) = h.build_at(&b, 34_200, &["position", "merge", "--position", &taken, "--with", &y3, "--script", &merge, "--alone"]);
+    assert!(out.contains("signed by B's key alone") && out.contains("the other side stated on a position here") && out.contains("WHAT YOU HAVE"), "{out}");
     // A close alone by A (on the same file: offline, each statement is a dry run of its own).
-    let (d, out) = h.build(&a, &["two-leave", "--account", &three, "--side", "a", "--t0", "31300", "--price", "10", "--price", "20", "--script", &change2, "--force"]);
-    assert!(out.contains("the account ends: A is paid"), "{out}");
+    let (d, out) = h.build(&a, &["position", "close", "--position", &three, "--side", "a", "--t0", "31300", "--price", "10", "--price", "20", "--script", &change2, "--force"]);
+    assert!(out.contains("the position ends: A is paid"), "{out}");
     let st = h.obj(&d, "statement-of-two", 31_310);
-    let (_, out) = h.build(&b, &["two-settle", "--stated", &st, "--script", &settle]);
-    assert!(out.contains("applied as stated: the account ends"), "{out}");
-    // A step on A by B, A below its maintenance at 5 and 10: the whole account, the leg named 0.
-    let err = h.refused(&a, &["two-liq", "--account", &three, "--side", "a", "--t0", "31300", "--price", "5", "--price", "10", "--script", &change2, "--force"]);
+    let (_, out) = h.build(&b, &["statement", "apply", "--statement", &st, "--script", &settle]);
+    assert!(out.contains("applied as stated: the position ends"), "{out}");
+    // A step on A by B, A below its maintenance at 5 and 10: the whole position, the leg named 0.
+    let err = h.refused(&a, &["position", "liquidate", "--position", &three, "--side", "a", "--t0", "31300", "--price", "5", "--price", "10", "--script", &change2, "--force"]);
     assert!(err.contains("is stated by side B's key"), "{err}");
-    let (d, out) = h.build(&b, &["two-liq", "--account", &three, "--side", "a", "--t0", "31300", "--price", "5", "--price", "10", "--script", &change2, "--force"]);
-    assert!(out.contains("the account ends: A is paid"), "{out}");
+    let (d, out) = h.build(&b, &["position", "liquidate", "--position", &three, "--side", "a", "--t0", "31300", "--price", "5", "--price", "10", "--script", &change2, "--force"]);
+    assert!(out.contains("the position ends: A is paid"), "{out}");
     let st = h.obj(&d, "statement-of-two", 31_310);
-    let (_, out) = h.build(&a, &["two-settle", "--stated", &st, "--script", &settle]);
-    assert!(out.contains("applied as stated: the account ends"), "{out}");
-    // (d) A gather by both signatures, partly signed by A and landed by B (`two-cosign`), as a hand-over is.
+    let (_, out) = h.build(&a, &["statement", "apply", "--statement", &st, "--script", &settle]);
+    assert!(out.contains("applied as stated: the position ends"), "{out}");
+    // (d) A merge by both signatures, partly signed by A and landed by B (`key sign`), as a hand-over is.
     let partial = h.p("gather-both.json");
     let fund = h.funding_at(1_000, 31_000);
     let both_dir = h.p("both-out");
-    let out = h.ok(&["two-gather", "--account", &x1, "--account", &x2, "--both", "--script", &gather, "--funder", &a, "--key", &a, "--funding", &fund, "--partial", &partial, "--out-dir", &both_dir]);
-    assert!(out.contains("signed by both keys") && out.contains("waits for the signature of") && out.contains("two-cosign"), "{out}");
-    let out = h.ok(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &both_dir]);
+    let out = h.ok(&["position", "merge", "--position", &x1, "--with", &x2, "--both", "--script", &merge, "--funder", &a, "--key", &a, "--funding", &fund, "--partial", &partial, "--out-dir", &both_dir]);
+    assert!(out.contains("signed by both keys") && out.contains("waits for the signature of") && out.contains("key sign"), "{out}");
+    let out = h.ok(&["key", "sign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &both_dir]);
     assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted"), "{out}");
     // Netted by both signatures: both keys asked.
-    let err = h.refused(&a, &["two-net", "--account", &three, "--both", "--script", &net]);
+    let err = h.refused(&a, &["leg", "net", "--position", &three, "--both", "--script", &net]);
     assert!(err.contains("--both asks A's and B's keys") || err.contains("no two legs"), "{err}");
 
-    // (e) Review T32-7: an account whose count of legs is not its chain's (only a lie nobody disputed writes one, its
-    // stater's time odd): written here by hand from the first account, a leg more in its chain than its count says.
-    // No command loads it but two-close, and a close by both ends it.
+    // (e) Review T32-7: a position whose count of legs is not its chain's (only a lie nobody disputed writes one, its
+    // stater's time odd): written here by hand from the first position, a leg more in its chain than its count says.
+    // No command loads it but position close --both, and a close by both ends it.
     let bad = h.p("count-not-chain.json");
     let mut v = read(&x1);
     let lib = hex32(v["library"].as_str().unwrap()).unwrap();
-    let TwoObj::Account(x) = TwoObj::decode(&from_hex(v["two"].as_str().unwrap()).unwrap()).unwrap() else { panic!("an account") };
+    let BilateralObj::Position(x) = BilateralObj::decode(&from_hex(v["two"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a position") };
     let mut legs = x.legs.clone();
     legs.push(XLeg { size: x.legs[0].size / 2, ..x.legs[0] });
-    let lie = Two { legs, b_time: 33_901, ..x };
-    v["two"] = json!(to_hex(&TwoObj::Account(lie.clone()).encode()));
+    let lie = Bilateral { legs, b_time: 33_901, ..x };
+    v["two"] = json!(to_hex(&BilateralObj::Position(lie.clone()).encode()));
     v["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lib, &lie.hash())));
     std::fs::write(&bad, serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    for args in [vec!["two-net", "--account", &bad, "--script", &net], vec!["two-take", "--account", &bad, "--side", "a", "--amount", "1", "--t0", "34000", "--price", "10", "--script", &change2, "--force"], vec!["two-add", "--account", &bad, "--side", "a", "--amount", "1"]] {
+    for args in [vec!["leg", "net", "--position", &bad, "--script", &net], vec!["position", "withdraw", "--position", &bad, "--side", "a", "--amount", "1", "--t0", "34000", "--price", "10", "--script", &change2, "--force"], vec!["position", "deposit", "--position", &bad, "--side", "a", "--amount", "1"]] {
         let err = h.refused(&a, &args);
         assert!(err.contains("its count of legs is not its legs'"), "{args:?}: {err}");
     }
     let held = v["amount"].as_u64().unwrap();
     let (to_a, to_b) = (kas(held / 2), kas(held - held / 2));
     let both_script = script(&h, "KpfTBoth2");
-    let (_, out) = h.build(&a, &["two-close", "--account", &bad, "--to-a", &to_a, "--to-b", &to_b, "--key", &b, "--script", &both_script]);
-    assert!(out.contains("this account's count of legs (1) is not its chain's (2)") && out.contains("a close by both ends it") && out.contains("all the account holds"), "{out}");
+    let (_, out) = h.build(&a, &["position", "close", "--both", "--position", &bad, "--to-a", &to_a, "--to-b", &to_b, "--key", &b, "--script", &both_script]);
+    assert!(out.contains("this position's count of legs (1) is not its chain's (2)") && out.contains("a close by both ends it") && out.contains("all the position holds"), "{out}");
 }
 
 /// Sompi as KAS, written as the commands read it.
@@ -185,7 +185,7 @@ fn an_order_apart() {
     let place = h.obj(&lib.dir, "script-KpfTPlace2", 30_050);
     let out_dir = h.p("apart-out");
     let fund = h.funding_at(100_000, 0);
-    let out = h.ok(&["two-order", "--way", "long", "--market", &m1, "--units", "1", "--limit", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place, "--apart", "--funder", &a, "--funding", &fund, "--out-dir", &out_dir]);
+    let out = h.ok(&["order", "place", "--direction", "long", "--market", &m1, "--units", "1", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place, "--apart", "--funder", &a, "--funding", &fund, "--out-dir", &out_dir]);
     assert!(out.contains("--apart: the order is placed from a key of its own"), "{out}");
     let keys: Vec<PathBuf> = std::fs::read_dir(&out_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("apart-")).collect();
     assert_eq!(keys.len(), 1, "the apart key's file written beside the others");
@@ -239,24 +239,24 @@ impl H {
     }
     fn key(&self, name: &str) -> String {
         let path = self.p(&format!("{name}.key.json"));
-        self.ok(&["keygen", "--out", &path]);
+        self.ok(&["key", "create", "--out", &path]);
         path
     }
     fn market(&mut self, tag: &str, feed_text: &str) -> String {
         let funder = self.p("funder.key.json");
         let committee = self.p("committee.json");
         if !std::path::Path::new(&committee).exists() {
-            self.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee]);
+            self.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee]);
         }
         let feed = self.p(&format!("feed{tag}.txt"));
         std::fs::write(&feed, feed_text).unwrap();
         let market = self.p(&format!("market{tag}.json"));
-        self.ok(&["c-market", "--committee", &committee, "--feed", &feed, "--out", &market]);
+        self.ok(&["market", "create", "--committee", &committee, "--feed", &feed, "--out", &market]);
         market
     }
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
-        let (dir, out) = self.build(funder, &["two-lib", "--anchors", &n]);
+        let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
         assert!(out.contains("87 scripts") && out.contains("KpfTGather2, KpfTNet2"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
@@ -280,8 +280,8 @@ impl H {
         assert!(stdout.contains("not submitted"), "{stdout}");
         (format!("{out}/dry-run"), stdout)
     }
-    /// `build`, funded by a coin that landed at `daa` (a gather or a net by nobody or one side shows one that landed
-    /// two latenesses after each account it takes).
+    /// `build`, funded by a coin that landed at `node daa` (a merge or a net by nobody or one side shows one that landed
+    /// two max delays after each position it takes).
     fn build_at(&mut self, funder: &str, daa: u64, args: &[&str]) -> (String, String) {
         let fund = self.funding_at(100_000, daa);
         self.n += 1;
@@ -292,7 +292,7 @@ impl H {
         assert!(stdout.contains("not submitted"), "{stdout}");
         (format!("{out}/dry-run"), stdout)
     }
-    /// A command run (its dry-run folder and what it printed), funded by a coin that landed at `daa`.
+    /// A command run (its dry-run folder and what it printed), funded by a coin that landed at `node daa`.
     fn run_at(&mut self, funder: &str, daa: u64, args: &[&str]) -> (String, String) {
         let fund = self.funding_at(100_000, daa);
         self.n += 1;

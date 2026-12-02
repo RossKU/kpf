@@ -1,7 +1,7 @@
 //! Research, the third round (docs/DESIGN-BILATERAL.md 10; 2 December 2026; models, no script): the three
 //! questions the second review left.
 //!
-//! 1. Out of the middle with the refusals the position family's `novated` has (the one between is left with a
+//! 1. Out of the middle with the refusals the thin position family's `novated` has (the one between is left with a
 //!    tip's worth at the least; the one that stays short keeps a margin above nothing), and with the mark that
 //!    exists (`thin::marked`: nothing is brought in; a side below its maintenance is not marked): how much goes.
 //! 2. A step that hands the loser's side to whoever steps, in place of ending the winner's line.
@@ -64,7 +64,7 @@ fn out(l1: &Line, l2: &Line) -> Option<(Line, i64)> {
 enum Mark {
     None,
     /// `thin::marked`: the entry is the price, the gain is the winner's margin and the loser's is less by it;
-    /// the winner takes out what it has above the rate; nothing is brought in; a side that would stand below its
+    /// the winner withdraws what it has above the rate; nothing is brought in; a side that would stand below its
     /// maintenance is not marked.
     AsItIs,
     /// The loser brings its loss in again (what the second round's model assumed; nothing forces it).
@@ -147,7 +147,7 @@ fn out_of_the_middle_with_the_refusals_and_the_mark_that_exists() {
 /// at the price; the loser is paid what it had left less the fee; whoever steps is the fee better off; the winner's
 /// line goes on, and it is due no less at any price.
 #[test]
-fn a_step_hands_the_losers_side_on_and_the_winners_line_goes_on() {
+fn a_liquidation_hands_the_losers_side_on_and_the_winners_line_goes_on() {
     let mut g = Rng(77);
     let (mut handed, mut none_comes) = (0, 0);
     for _ in 0..20_000 {
@@ -243,7 +243,7 @@ fn ends(gain: i64, bond: i64, liar: Liar, disputed: bool, quorum: Quorum, charge
 /// Every case. With the rule a liar ends with another's coins only by a false statement nobody disputed, or by a
 /// lying quorum's price nobody charged. What the rule does not reach: an honest side's true act held off for as
 /// long as a quorum lies or is silent, which takes no coin and leaves a position open that should have been
-/// stepped or closed.
+/// liquidated or closed.
 #[test]
 fn every_case_of_a_statement_a_dispute_and_a_committee() {
     let (gain, bond) = (1_000, 100);

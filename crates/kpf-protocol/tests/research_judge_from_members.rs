@@ -1,31 +1,31 @@
 //! Research (`docs/DESIGN-JUDGE-FROM-SEATS.md`; 2 December 2026; a model, no script): ONE deposit of a committee's
-//! seat as both the seat's stake and judge stake (the founder: "I want them to be the same"). Four forms of the judge
+//! member as both the member's stake and judge stake (the founder: "I want them to be the same"). Four forms of the judge
 //! are played against a lying quorum: (A) as built, a dedicated stake alone; (B) separate coins, members holding plain
-//! judge stakes beside their seats; (C) the caller's first form (the excess above the cap is skin AND judge stake, its
-//! own roster barred both ways, kept age claimed); (D) the improved form (the excess above the cap is judge stake only,
-//! stamped with its seat, paid from the pool, its age kept under a judge lineage, never YES on its own roster).
+//! judge stakes beside their members; (C) the caller's first form (the excess above the cap is skin AND judge stake, its
+//! own committee barred both ways, kept age claimed); (D) the improved form (the excess above the cap is judge stake only,
+//! stamped with its member, paid from the pool, its age kept under a judge lineage, never YES on its own committee).
 //!
 //! Standard library alone: `rustc --edition 2021 --test -O FILE -o OUT.exe`, then `OUT.exe --nocapture
 //! --test-threads 1`. What a test asserts can fail; everything else is printed.
 //!
 //! Assumptions, each named where it is used:
-//! - Fifteen seats a roster; a price needs 6,700 bps of the total weight (`KpfEpochTable.attest`, 105-106); every
-//!   weight capped at CAP = 2,000 KAS (decided, `DESIGN-COMMITTEE-STAKE.md` "Decided" 1), so a lie needs eleven seats.
+//! - Fifteen members a committee; a price needs 6,700 bps of the total weight (`KpfEpochTable.attest`, 105-106); every
+//!   weight capped at CAP = 2,000 KAS (decided, `DESIGN-COMMITTEE-STAKE.md` "Decided" 1), so a lie needs eleven members.
 //! - The judge of `JudgeParams::testnet` (`judge.rs` 124-126): the trailing side takes the lead at 1.25 times the
 //!   leader's total, a round of 12 h from each change of lead, stake aged 7 days before the charge, a tenth of the
 //!   losers' stake burned, 100 KAS the least stake; a charge contested within an hour with a bond of 10 KAS
 //!   (`committee.rs` 228-231). A dispute is OPENED by one stake (`judge.rs` 475-499) and only the trailing side adds
 //!   (531): the opener's size matters. A verdict takes min(stake, NO) and pays the charge's author a tenth of it
-//!   (`KpfCommittee.sil` 300-333); a refuted charge does not empty the seat (decided 3).
+//!   (`KpfCommittee.sil` 300-333); a refuted charge does not empty the member (decided 3).
 //! - The game played on each charge (`verdict`): the honest side opens with one stake; the liar answers with all it
 //!   has if that takes the lead (its best: the honest side must then bring 1.25 times it); the honest side answers
 //!   with all it has if that retakes. Nobody else joins. Liars charge themselves and settle first, so a slash's
 //!   author share is theirs (review S2), unless capped at the bond (D6).
-//! - The take of a 13-h lie: the shard of `research_whole.rs` (forty users of 1,000 KAS, a reserve of 2,132 under a
-//!   gross of 40,000) under the allowance as decided (5 % at once, 2 % an hour): `research_committee_stake.rs`'s
+//! - The take of a 13-h lie: the reserve of `research_whole.rs` (forty users of 1,000 KAS, a reserve of 2,132 under a
+//!   gross of 40,000) under the payout limit as decided (5 % at once, 2 % an hour): `research_committee_stake.rs`'s
 //!   arithmetic, copied, 1.42 % of the gross under honest owners and 6.92 % where the owner is the accomplice.
-//! - ASSUMED, measured by nobody: 2,000 operations a day at 0.002 KAS of dues (0.24 KAS a seat a day, review S4); a
-//!   seat's running cost 1 KAS a day; every honest seat pledges P = one cap unless said; 5,000 KAS of dedicated honest
+//! - ASSUMED, measured by nobody: 2,000 operations a day at 0.002 KAS of oracle fees (0.24 KAS a member a day, review S4); a
+//!   member's running cost 1 KAS a day; every honest member pledges P = one cap unless said; 5,000 KAS of dedicated honest
 //!   judge stake (J0) unless said; a custodian plans a lie seven days ahead (its stake is moved and aged).
 
 #![allow(dead_code)]
@@ -44,7 +44,7 @@ const MIN_STAKE: i64 = 100;
 const BOND: i64 = 10;
 /// The author's share of a slash (`KpfCommittee.rewardOf`, `REWARD_DIV`).
 const REWARD: f64 = 0.10;
-/// The decided allowance; epochs of an hour; the earliest verdict.
+/// The decided payout limit; epochs of an hour; the earliest verdict.
 const BURST: f64 = 0.05;
 const REFILL_H: f64 = 0.02;
 const EPOCHS_H: usize = 12;
@@ -56,8 +56,8 @@ const MARGIN: f64 = 55.0;
 const GROSS: f64 = 40_000.0;
 /// Assumed (header).
 const OPS_DAY: f64 = 2_000.0;
-const DUES: f64 = 0.002;
-const SEAT_RUN_KAS_DAY: f64 = 1.0;
+const ORACLE_FEE: f64 = 0.002;
+const MEMBER_RUN_KAS_DAY: f64 = 1.0;
 const J0: i64 = 5_000;
 
 fn quorum_of(total: i64) -> i64 {
@@ -141,7 +141,7 @@ fn take_rates() -> (f64, f64) {
     (lie_of_hours(VERDICT_H, BURST, REFILL_H) * RESERVE / GROSS, custodian_take(VERDICT_H) / GROSS)
 }
 
-/// The allotted base of review S2 (33 shards allotted for 14 h under fifteen seats of 2,000): what the liars took.
+/// The allotted base of review S2 (33 reserves allotted for 14 h under fifteen members of 2,000): what the liars took.
 fn allotted_take() -> f64 {
     let qw = quorum_of(30_000) as f64;
     let a14 = RESERVE * lie_of_hours(14, BURST, REFILL_H);
@@ -209,7 +209,7 @@ fn stall(h: i64, open: i64, l: i64, f_bps: i64) -> (u32, i64, i64, bool) {
     }
 }
 
-// ================= A lie on one roster =================
+// ================= A lie on one committee =================
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Lie {
@@ -223,14 +223,14 @@ struct Lie {
     hours: f64,
 }
 
-/// A lie by `seats` seats, each with `skin` at home, taking `take`: each seat charged once; each charge contested
+/// A lie by `seats` members, each with `skin` at home, taking `take`: each member charged once; each charge contested
 /// with `h_total / seats`, opened by one stake of `open`; defended with `l_total / seats`. The liars settle their own
 /// charges first, so the author's share is theirs: a tenth as built, at most the bond under D6.
-fn lie(take: f64, seats: usize, skin: i64, h_total: i64, open: i64, l_total: i64, d6: bool) -> Lie {
+fn lie(take: f64, members: usize, skin: i64, h_total: i64, open: i64, l_total: i64, d6: bool) -> Lie {
     let mut r = Lie::default();
-    let h = h_total / seats as i64;
-    let l = l_total / seats as i64;
-    for _ in 0..seats {
+    let h = h_total / members as i64;
+    let l = l_total / members as i64;
+    for _ in 0..members {
         let o = verdict(h, open, l);
         if !o.contested {
             continue;
@@ -259,11 +259,11 @@ fn lie(take: f64, seats: usize, skin: i64, h_total: i64, open: i64, l_total: i64
 enum Form {
     /// (A) as built: a dedicated stake alone.
     Built,
-    /// (B) separate coins: members hold plain judge stakes of P beside their seats; no bar; age begins again.
+    /// (B) separate coins: members hold plain judge stakes of P beside their members; no bar; age begins again.
     Separate,
-    /// (C) the caller's first form: the excess P is skin and judge stake; its own roster barred both ways.
+    /// (C) the caller's first form: the excess P is skin and judge stake; its own committee barred both ways.
     First,
-    /// (D) the improved form: P is judge stake only; NO on its own roster allowed, YES never; age kept.
+    /// (D) the improved form: P is judge stake only; NO on its own committee allowed, YES never; age kept.
     Improved,
 }
 
@@ -284,8 +284,8 @@ impl Form {
     }
 }
 
-/// A lie by eleven insiders of roster A among `k` rosters, every other seat honest. Every seat holds a cap at home and
-/// pledges `p` (forms B to D; in B as plain stake beside). The liars defend with their own capital `p` a seat (in C
+/// A lie by eleven insiders of committee A among `k` committees, every other member honest. Every member holds a cap at home and
+/// pledges `p` (forms B to D; in B as plain stake beside). The liars defend with their own capital `p` a member (in C
 /// and D unplanned it is barred from A's charges; planned it was moved to plain stake seven days before) and `extra`.
 /// Returns (honest eligible, opener, liars eligible, a liar's skin).
 fn pools(form: Form, k: usize, p: i64, j0: i64, extra: i64, planned: bool) -> (i64, i64, i64, i64) {
@@ -355,9 +355,9 @@ fn one_coin_two_risks() {
     assert!(fh > 0.0141 && fh < 0.0143 && fa > 0.068 && fa < 0.070, "{fh} {fa}");
     let g = 1_000_000.0;
     let take = fh * g;
-    println!("the base: eleven liars of roster A at a cap of {CAP}, every seat pledging P = {CAP}, J0 = {J0} of dedicated honest stake, a gross of {g:.0} under A (honest owners): the lie takes {take:.0}");
+    println!("the base: eleven liars of committee A at a cap of {CAP}, every member pledging P = {CAP}, J0 = {J0} of dedicated honest stake, a gross of {g:.0} under A (honest owners): the lie takes {take:.0}");
     for k in [1usize, 3] {
-        println!("  {k} roster(s): form | honest eligible | liars eligible | skin a liar | paid | the liars' net, undefended | defended with their own P a seat (planned) | verdicts true of 11 | hours held");
+        println!("  {k} committee(s): form | honest eligible | liars eligible | skin a liar | paid | the liars' net, undefended | defended with their own P a member (planned) | verdicts true of 11 | hours held");
         for form in [Form::Built, Form::Separate, Form::First, Form::Improved] {
             let (h, open, l0, skin) = pools(form, k, CAP, J0, 0, false);
             let un = lie(take, LIARS, skin, h, open, l0, form == Form::Improved);
@@ -366,9 +366,9 @@ fn one_coin_two_risks() {
             println!("    {} | {h} | {l2} | {skin} | {} | {:.0} | {:.0} | {} | {:.0}", form.name(), form.paid(), un.net, de.net, de.true_verdicts, de.hours);
         }
     }
-    // Two risks on one coin: a coalition of eleven seats on A and eleven on B lies on both at once (first form). Each
-    // liar holds a cap at home and P of excess on its seat; A's excess defends B's lie and B's defends A's (the bar
-    // is on its own roster). What is SHOWN as standing behind the two rosters, and what the coalition can lose.
+    // Two risks on one coin: a coalition of eleven members on A and eleven on B lies on both at once (first form). Each
+    // liar holds a cap at home and P of excess on its member; A's excess defends B's lie and B's defends A's (the bar
+    // is on its own committee). What is SHOWN as standing behind the two committees, and what the coalition can lose.
     let p = CAP;
     let shown_skin = 2.0 * LIARS as f64 * (CAP + p) as f64;
     let shown_judge = 2.0 * LIARS as f64 * p as f64;
@@ -379,14 +379,14 @@ fn one_coin_two_risks() {
     let shown_d = 2.0 * LIARS as f64 * CAP as f64 + 2.0 * LIARS as f64 * p as f64;
     println!("  improved form: shown {:.0} = what can be lost {:.0}", shown_d, at_risk);
     // The first form's C4 enforced on return: a liar's excess, out in a dispute it set up against its own straw man,
-    // escapes the seat's fate for the burn.
+    // escapes the member's fate for the burn.
     let escape = BURN * p as f64;
-    println!("first form, C4 on return: a liar's excess of {p} escapes its seat's slash by losing a bet to its own straw man: it loses the burn, {escape:.0} KAS");
-    // C4 read as review S9 (a seat with a hold commits nothing): a charge that nobody contests holds for an hour and
-    // costs its bond, so the honest judge of k rosters is frozen for a lie's 13 h at 10 KAS a seat an hour.
+    println!("first form, C4 on return: a liar's excess of {p} escapes its member's slash by losing a bet to its own straw man: it loses the burn, {escape:.0} KAS");
+    // C4 read as review S9 (a member with a hold commits nothing): a charge that nobody contests holds for an hour and
+    // costs its bond, so the honest judge of k committees is frozen for a lie's 13 h at 10 KAS a member an hour.
     for k in [3usize, 10] {
-        let honest_seats = (N - LIARS) + N * (k - 1);
-        println!("first form, a held seat commits nothing (S9): freezing the {honest_seats} honest seats of {k} rosters for 13 h costs {} KAS of bonds", honest_seats as i64 * BOND * 13);
+        let honest_members = (N - LIARS) + N * (k - 1);
+        println!("first form, a held member commits nothing (S9): freezing the {honest_members} honest members of {k} committees for 13 h costs {} KAS of bonds", honest_members as i64 * BOND * 13);
     }
 
     // What must stand ready for one lie: an opener of a cap on each of eleven charges (a verdict takes no more than NO),
@@ -396,7 +396,7 @@ fn one_coin_two_risks() {
         println!("the honest stake that must stand ready for one lie defended with {y} a charge: {need_all}");
     }
     // A second lie in the week, and two at once, against an honest pool sized for one lie: 30,000 (the liars defend
-    // with 2,000 a charge, so 27,500 wins all eleven). The second lie is eleven new seats (the first eleven were
+    // with 2,000 a charge, so 27,500 wins all eleven). The second lie is eleven new members (the first eleven were
     // slashed whole), each with a cap and 2,000 of YES.
     let pool = 30_000i64;
     let l = LIARS as i64 * CAP;
@@ -419,10 +419,10 @@ fn one_coin_two_risks() {
 
 #[test]
 fn the_conditions() {
-    // (a) A cap on what one seat commits to one side of one charge. One roster: four honest witnesses, each with 3 caps
+    // (a) A cap on what one member commits to one side of one charge. One committee: four honest witnesses, each with 3 caps
     // pledged; the liars defend with plain stake L. The least L that turns the verdicts.
-    let turns = |per_seat: i64| -> i64 {
-        let h = 4 * per_seat + J0;
+    let turns = |per_member: i64| -> i64 {
+        let h = 4 * per_member + J0;
         let mut l = 0;
         while lie(0.0, LIARS, CAP, h, CAP, l, true).true_verdicts == LIARS {
             l += 100;
@@ -430,22 +430,22 @@ fn the_conditions() {
         l
     };
     let (uncapped, capped) = (turns(3 * CAP), turns(CAP));
-    println!("(a) four honest witnesses with 3 caps each and J0: the liars' plain stake that turns the verdicts: {uncapped} uncapped, {capped} with a commit cap of one cap a seat");
+    println!("(a) four honest witnesses with 3 caps each and J0: the liars' plain stake that turns the verdicts: {uncapped} uncapped, {capped} with a commit cap of one cap a member");
     assert!(capped < uncapped, "a per-seat cap does not weaken the honest side");
 
-    // (b) Its own roster. One roster, eleven liars: forbidden outright (the first form) against NO allowed (improved).
+    // (b) Its own committee. One committee, eleven liars: forbidden outright (the first form) against NO allowed (improved).
     let (hc, oc, lc, sc) = pools(Form::First, 1, CAP, J0, 0, true);
     let (hd, od, ld, sd) = pools(Form::Improved, 1, CAP, J0, 0, true);
     assert!(hd > hc);
     let take = 0.0142 * 1_000_000.0;
-    println!("(b) one roster: forbidden outright: honest {hc}, liars' net {:.0}; NO allowed to its own seats: honest {hd}, liars' net {:.0}", lie(take, LIARS, sc, hc, oc, lc, true).net, lie(take, LIARS, sd, hd, od, ld, true).net);
-    // A coalition of thirteen seats, eleven signing and two clean, each clean seat with five caps pledged; two honest
-    // seats with one cap. If seats that did not sign may judge either side, the clean seats defend the lie.
+    println!("(b) one committee: forbidden outright: honest {hc}, liars' net {:.0}; NO allowed to its own members: honest {hd}, liars' net {:.0}", lie(take, LIARS, sc, hc, oc, lc, true).net, lie(take, LIARS, sd, hd, od, ld, true).net);
+    // A coalition of thirteen members, eleven signing and two clean, each clean member with five caps pledged; two honest
+    // members with one cap. If members that did not sign may judge either side, the clean members defend the lie.
     let clean_yes = 2 * 5 * CAP;
     let honest = 2 * CAP + J0;
     let caller_b = lie(take, LIARS, CAP, honest, CAP, clean_yes, true);
     let improved_b = lie(take, LIARS, CAP, honest, CAP, 0, true);
-    println!("    two clean seats of the coalition with {clean_yes} pledged: if non-signers may judge either side, verdicts true {} of 11 (liars net {:.0}); with YES barred to its own roster, {} of 11 ({:.0})",
+    println!("    two clean members of the coalition with {clean_yes} pledged: if non-signers may judge either side, verdicts true {} of 11 (liars net {:.0}); with YES barred to its own committee, {} of 11 ({:.0})",
         caller_b.true_verdicts, caller_b.net, improved_b.true_verdicts, improved_b.net);
 
     // (c) Kept age, recycled through a straw man: the attacker's aged stake X wins against its own straw man S; the
@@ -469,13 +469,13 @@ fn the_conditions() {
     assert!((taken - 18_831.0).abs() < 2.0, "{taken}");
     assert!(j_built > 0.950 && j_built < 0.952 && j_d6 > 0.860 && j_d6 < 0.862, "{j_built} {j_d6}");
     // A self-charge under D6 loses: the liar opens its own charge with the least stake, which the verdict takes.
-    println!("    a self-charge under D6: the seat loses {MIN_STAKE}, its author gets {} back: {} a charge", BOND.min(MIN_STAKE / 10), BOND.min(MIN_STAKE / 10) - MIN_STAKE);
+    println!("    a self-charge under D6: the member loses {MIN_STAKE}, its author gets {} back: {} a charge", BOND.min(MIN_STAKE / 10), BOND.min(MIN_STAKE / 10) - MIN_STAKE);
 
     // (e) is the stall of the first test.
-    // (f) A seat that judges wrongly: losing the bet only, or the weight too. Under a bought judge every honest
-    // witness that opposed the lie loses its bet; with weight lost too, its seat is emptied and the coalition fills it.
-    let honest_seats = (N - LIARS) as i64;
-    println!("(f) a bought judge acquits a lie of roster A: each of A's {honest_seats} honest witnesses loses its committed NO; with its weight lost too, A's quorum becomes 15 of 15 for {} KAS of new seats", honest_seats * CAP);
+    // (f) A member that judges wrongly: losing the bet only, or the weight too. Under a bought judge every honest
+    // witness that opposed the lie loses its bet; with weight lost too, its member is emptied and the coalition fills it.
+    let honest_members = (N - LIARS) as i64;
+    println!("(f) a bought judge acquits a lie of committee A: each of A's {honest_members} honest witnesses loses its committed NO; with its weight lost too, A's quorum becomes 15 of 15 for {} KAS of new members", honest_members * CAP);
 
     // (g) What a correct NO earns.
     println!("(g) a correct NO, undefended: its stake back, and the author's share of a slash of {CAP}: {:.0} as built, {} under D6; defended with YES y: 0.9 y pro rata", REWARD * CAP as f64, BOND);
@@ -483,49 +483,49 @@ fn the_conditions() {
 
 #[test]
 fn income_for_excess() {
-    let dues_seat_day = OPS_DAY * DUES * 0.95 * 0.95 / N as f64;
-    println!("dues of {OPS_DAY} operations a day: {dues_seat_day:.3} KAS a seat a day, {:.1} a year", 365.0 * dues_seat_day);
-    assert!((dues_seat_day - 0.24).abs() < 0.005);
-    // Pay by weight only (decided): what a seat earns on its deposit.
+    let oracle_fee_member_day = OPS_DAY * ORACLE_FEE * 0.95 * 0.95 / N as f64;
+    println!("oracle fees of {OPS_DAY} operations a day: {oracle_fee_member_day:.3} KAS a member a day, {:.1} a year", 365.0 * oracle_fee_member_day);
+    assert!((oracle_fee_member_day - 0.24).abs() < 0.005);
+    // Pay by weight only (decided): what a member earns on its deposit.
     for d in [CAP, 2 * CAP, 3 * CAP, 10 * CAP] {
-        println!("  by weight only: a deposit of {d} earns {:.2} % a year", 100.0 * 365.0 * dues_seat_day / d as f64);
+        println!("  by weight only: a deposit of {d} earns {:.2} % a year", 100.0 * 365.0 * oracle_fee_member_day / d as f64);
     }
-    // The share s of the pool, paid by aged pledge up to m caps a seat, every seat pledging m caps: what makes the
-    // pledge earn r a year on the testnet's flow; and the flow that pays a seat its cap and its pledge at r and its
+    // The share s of the pool, paid by aged pledge up to m caps a member, every member pledging m caps: what makes the
+    // pledge earn r a year on the testnet's flow; and the flow that pays a member its cap and its pledge at r and its
     // running cost.
-    println!("  m | r | share of the pool needed on the testnet's flow | the flow that pays all (operations a day) | the pledge's share of that pool | dues an operation at 2,000 a day");
+    println!("  m | r | share of the pool needed on the testnet's flow | the flow that pays all (operations a day) | the pledge's share of that pool | oracle fees an operation at 2,000 a day");
     for m in [0.5f64, 1.0, 2.0] {
         for r in [0.05f64, 0.10] {
             let pledge = m * CAP as f64;
-            let s_needed = pledge * r / (365.0 * dues_seat_day);
-            let seat_day = (CAP as f64 + pledge) * r / 365.0 + SEAT_RUN_KAS_DAY;
-            let pool_day = N as f64 * seat_day;
-            let ops = pool_day / (DUES * 0.95 * 0.95);
-            let share = (pledge * r / 365.0) / seat_day;
+            let s_needed = pledge * r / (365.0 * oracle_fee_member_day);
+            let member_day = (CAP as f64 + pledge) * r / 365.0 + MEMBER_RUN_KAS_DAY;
+            let pool_day = N as f64 * member_day;
+            let ops = pool_day / (ORACLE_FEE * 0.95 * 0.95);
+            let share = (pledge * r / 365.0) / member_day;
             println!("  {m} | {:.0} % | {:.0} % | {ops:.0} | {:.1} % | {:.4}", 100.0 * r, 100.0 * s_needed, 100.0 * share, pool_day / (OPS_DAY * 0.95 * 0.95));
             if m == 1.0 && r == 0.05 {
                 assert!(s_needed > 1.0, "the testnet's flow pays one cap of pledge at 5 %");
             }
         }
     }
-    // A seat's income by deposit under the improved form, at the flow that pays m = 1 at 5 % (the share s of that row):
-    // the pool split (1 - s) by weight and s by aged pledge up to one cap, every other seat pledging one cap.
+    // A member's income by deposit under the improved form, at the flow that pays m = 1 at 5 % (the share s of that row):
+    // the pool split (1 - s) by weight and s by aged pledge up to one cap, every other member pledging one cap.
     let s = 0.177;
-    let pool_seat_day = N as f64 * ((CAP as f64 * 2.0) * 0.05 / 365.0 + SEAT_RUN_KAS_DAY) / N as f64;
+    let pool_member_day = N as f64 * ((CAP as f64 * 2.0) * 0.05 / 365.0 + MEMBER_RUN_KAS_DAY) / N as f64;
     for d in [CAP, 2 * CAP, 3 * CAP, 10 * CAP] {
         let pledge = ((d - CAP).min(CAP)) as f64;
-        let inc = 365.0 * pool_seat_day * ((1.0 - s) + s * pledge / CAP as f64);
+        let inc = 365.0 * pool_member_day * ((1.0 - s) + s * pledge / CAP as f64);
         println!("  improved, at that flow: a deposit of {d} (pledging {pledge:.0}) earns {inc:.0} KAS a year, {:.1} % on its deposit before its running cost", 100.0 * inc / d as f64);
     }
-    // Idle whales: one seat pledging 100 caps, fourteen pledging one, the judge share paid by aged pledge with and
-    // without a cap of m caps a seat.
+    // Idle whales: one member pledging 100 caps, fourteen pledging one, the judge share paid by aged pledge with and
+    // without a cap of m caps a member.
     let whale = 100.0 * CAP as f64;
     let rest = 14.0 * CAP as f64;
-    println!("  one seat pledging 100 caps, fourteen one cap: the whale takes {:.0} % of the judge share uncapped, {:.1} % at m = 1", 100.0 * whale / (whale + rest), 100.0 / 15.0);
+    println!("  one member pledging 100 caps, fourteen one cap: the whale takes {:.0} % of the judge share uncapped, {:.1} % at m = 1", 100.0 * whale / (whale + rest), 100.0 / 15.0);
 }
 
-/// The custodian of part 4: it holds the share q >= 11/15 of every roster's seats and the share e of all pledged
-/// excess E (k rosters of fifteen seats pledging P each). (honest eligible, custodian eligible) on a lie of roster A.
+/// The custodian of part 4: it holds the share q >= 11/15 of every committee's members and the share e of all pledged
+/// excess E (k committees of fifteen members pledging P each). (honest eligible, custodian eligible) on a lie of committee A.
 fn custodian_pools(form: Form, k: usize, e: f64, j0: f64, planned: bool) -> (f64, f64) {
     let total = (N * k) as f64 * CAP as f64;
     let kf = k as f64;
@@ -554,8 +554,8 @@ fn least_e(form: Form, k: usize, j0: f64, planned: bool, open_all: bool) -> Opti
 }
 
 #[test]
-fn custodians_on_k_rosters() {
-    println!("a custodian with eleven seats of fifteen on every roster and the share e of all pledged excess lies on one; P = {CAP} a seat; the least e at which its lie is upheld (opener one pledge | opener of seven pledges, C9):");
+fn custodians_on_k_committees() {
+    println!("a custodian with eleven members of fifteen on every committee and the share e of all pledged excess lies on one; P = {CAP} a member; the least e at which its lie is upheld (opener one pledge | opener of seven pledges, C9):");
     for j0 in [0.0f64, 20_000.0] {
         println!("  J0 = {j0:.0}:");
         for k in [1usize, 3, 10] {
@@ -585,7 +585,7 @@ fn custodians_on_k_rosters() {
         assert!((b - d).abs() < 0.002, "{b} {d}");
         assert!(du >= d, "{du} {d}");
     }
-    // With the custodian holding 11/15 of every roster's pledges (its seats' own), what a lie costs it when it plans.
+    // With the custodian holding 11/15 of every committee's pledges (its members' own), what a lie costs it when it plans.
     let (fh, _) = take_rates();
     for k in [1usize, 3, 10] {
         let e = 11.0 / 15.0;
@@ -602,7 +602,7 @@ fn custodians_on_k_rosters() {
     println!("  k = 10, e = {e:.3}, just below its threshold: the custodian loses {:.0} of skin and {:.0} of YES", l.slashed, l.yes_lost);
 }
 
-/// The least stake of any set of seats whose capped weight reaches the quorum, by the stake `skin` each holds.
+/// The least stake of any set of members whose capped weight reaches the quorum, by the stake `skin` each holds.
 fn cheapest_quorum(w: &[i64], skin: &[i64]) -> (i64, usize) {
     let q = quorum_of(w.iter().sum());
     let mut best = (i64::MAX, 0usize);
@@ -621,7 +621,7 @@ fn cheapest_quorum(w: &[i64], skin: &[i64]) -> (i64, usize) {
     best
 }
 
-fn fewest_seats(w: &[i64]) -> usize {
+fn fewest_members(w: &[i64]) -> usize {
     let q = quorum_of(w.iter().sum());
     let mut v = w.to_vec();
     v.sort_by(|a, b| b.cmp(a));
@@ -636,33 +636,33 @@ fn fewest_seats(w: &[i64]) -> usize {
 }
 
 #[test]
-fn uneven_rosters_and_what_is_shown() {
-    // Three rosters, deposits drawn log-uniform from 1,000 to 8,000; the cap 2,000; in the improved form every seat
+fn uneven_committees_and_what_is_shown() {
+    // Three committees, deposits withdrawn log-uniform from 1,000 to 8,000; the cap 2,000; in the improved form every member
     // pledges what it holds above the cap; in the first form the whole deposit is skin.
     let mut g = Rng::new(11);
     let k = 3;
-    let rosters: Vec<Vec<i64>> = (0..k).map(|_| (0..N).map(|_| (1_000.0 * 8f64.powf(g.f())) as i64).collect()).collect();
-    let pledged: Vec<i64> = rosters.iter().map(|r| r.iter().map(|d| (d - CAP).max(0)).sum()).collect();
+    let committees: Vec<Vec<i64>> = (0..k).map(|_| (0..N).map(|_| (1_000.0 * 8f64.powf(g.f())) as i64).collect()).collect();
+    let pledged: Vec<i64> = committees.iter().map(|r| r.iter().map(|d| (d - CAP).max(0)).sum()).collect();
     let all: i64 = pledged.iter().sum();
-    println!("three rosters of uneven deposits (1,000 to 8,000), the cap {CAP}; what the tool shows for each:");
-    println!("  roster | fewest seats of a quorum | the least skin of a quorum: first form | improved | pledged on it | eligible for NO on its charges | for YES (stamped, other rosters')");
-    for (i, r) in rosters.iter().enumerate() {
+    println!("three committees of uneven deposits (1,000 to 8,000), the cap {CAP}; what the tool shows for each:");
+    println!("  committee | fewest members of a quorum | the least skin of a quorum: first form | improved | pledged on it | eligible for NO on its charges | for YES (stamped, other committees')");
+    for (i, r) in committees.iter().enumerate() {
         let w: Vec<i64> = r.iter().map(|d| (*d).min(CAP)).collect();
         let (c_first, n1) = cheapest_quorum(&w, r);
         let (c_impr, n2) = cheapest_quorum(&w, &w);
-        println!("  {i} | {} | {c_first} ({n1} seats) | {c_impr} ({n2} seats) | {} | {} | {}", fewest_seats(&w), pledged[i], all + J0, all - pledged[i]);
+        println!("  {i} | {} | {c_first} ({n1} members) | {c_impr} ({n2} members) | {} | {} | {}", fewest_members(&w), pledged[i], all + J0, all - pledged[i]);
     }
-    println!("  the first form shows more skin, but a quorum that plans moves its excess off its seats first: what it stakes is the improved column in both");
+    println!("  the first form shows more skin, but a quorum that plans moves its excess off its members first: what it stakes is the improved column in both");
 }
 
 #[test]
 fn the_two_thirds_row() {
     let (fh, fa) = take_rates();
     let skin = (LIARS as i64 * CAP) as f64;
-    println!("two thirds of the weight, false prices for 13 h: the gross under the lying roster above which the lie pays (honest owners | owners accomplices); the liars lose what the judge brings");
+    println!("two thirds of the weight, false prices for 13 h: the gross under the lying committee above which the lie pays (honest owners | owners accomplices); the liars lose what the judge brings");
     println!("  as decided (built judge, nobody paid): with no standing honest stake the liars lose nothing and the lie pays at any gross; with {skin:.0} aged and standing unpaid, {:.0} | {:.0}, once a week (S2: a second lie runs unopposed)",
         (skin * (1.0 - REWARD)) / fh, (skin * (1.0 - REWARD)) / fa);
-    println!("  improved form, pledges of one cap a seat, J0 = {J0}:");
+    println!("  improved form, pledges of one cap a member, J0 = {J0}:");
     println!("    k | custodian | honest eligible | liars eligible | verdicts true of 11 | the liars lose | pays above (honest owners) | (accomplices)");
     for k in [1usize, 3, 10] {
         for cust in [false, true] {
@@ -676,21 +676,21 @@ fn the_two_thirds_row() {
             let r = lie(0.0, LIARS, CAP, h, CAP, l, true);
             let lose = -r.net;
             let line = |f: f64| if lose > 0.0 { format!("{:.0}", lose / f) } else { "any gross".to_string() };
-            println!("    {k} | {} | {h} | {l} | {} | {lose:.0} | {} | {}", if cust { "11/15 of seats and pledges, planned" } else { "none" }, r.true_verdicts, line(fh), line(fa));
+            println!("    {k} | {} | {h} | {l} | {} | {lose:.0} | {} | {}", if cust { "11/15 of members and pledges, planned" } else { "none" }, r.true_verdicts, line(fh), line(fa));
             if !cust && k >= 3 {
-                assert!(lose > skin * 0.99, "with three rosters the improved form slashes the liars whole");
+                assert!(lose > skin * 0.99, "with three committees the improved form slashes the liars whole");
             }
         }
     }
-    // One roster: the insiders undefended, and the dedicated stake that holds the row against a defence of a cap a
+    // One committee: the insiders undefended, and the dedicated stake that holds the row against a defence of a cap a
     // charge.
     let (h1, o1, _, _) = pools(Form::Improved, 1, CAP, J0, 0, true);
     let un = lie(0.0, LIARS, CAP, h1, o1, 0, true);
-    println!("  one roster, the liars undefended: they lose {:.0}; the lie pays above {:.0} | {:.0}", -un.net, -un.net / fh, -un.net / fa);
+    println!("  one committee, the liars undefended: they lose {:.0}; the lie pays above {:.0} | {:.0}", -un.net, -un.net / fh, -un.net / fa);
     let mut j = 0i64;
     while lie(0.0, LIARS, CAP, j + 4 * CAP, CAP, LIARS as i64 * CAP, true).true_verdicts < LIARS {
         j += 500;
     }
-    println!("  one roster, defended with a cap a charge: dedicated stake beside the four witnesses' pledges that holds every verdict: {j}");
-    assert!(j > J0, "J0 alone holds one roster");
+    println!("  one committee, defended with a cap a charge: dedicated stake beside the four witnesses' pledges that holds every verdict: {j}");
+    assert!(j > J0, "J0 alone holds one committee");
 }

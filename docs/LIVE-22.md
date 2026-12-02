@@ -1,5 +1,7 @@
 # Live run 22: XAG/KAS on testnet-10, traded at its feed's price (29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 A market of silver in KAS (`markets/xag-kas.feed.txt`: a unit is a lot of 0.01 troy ounce; the price is the
 silver perpetual over the KAS perpetual of Binance and of Hyperliquid, the middle of the two), on a shard of its
 own under the registry of live run 19. Driven by a subagent from `run/live22/run.sh` (not in the repository),

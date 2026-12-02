@@ -2,7 +2,7 @@
 //!
 //! A key file is JSON `{"format":"kpf-key/1","network":"testnet-10","secretKey":"<hex>","publicKey":"<hex>","address":"kaspatest:..."}`.
 //! Secret keys are never accepted on the command line (they would show in process listings) and never printed unless
-//! `--show-secret` is given to `keygen`.
+//! `--show-secret` is given to `key create`.
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,7 @@ pub struct KeyFile {
     pub permissions: String,
 }
 
-/// The home directory (`USERPROFILE` on Windows, `HOME` elsewhere).
+/// The home directory (`USERPROFILE` on Dispute periods, `HOME` elsewhere).
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).filter(|p| !p.as_os_str().is_empty())
 }
@@ -65,9 +65,9 @@ pub fn generate(path: &Path, net: Network, allow_in_repo: bool) -> Result<KeyFil
     Ok(KeyFile { secret, public, permissions })
 }
 
-/// A key file of the secret `secret` written as `generate` writes one (the feature `two`'s `two-order --apart`: a key
+/// A key file of the secret `secret` written as `generate` writes one (the feature `bilateral`'s `order place --apart`: a key
 /// derived by the tool). An existing file of the same secret is read back; another is refused.
-#[cfg(feature = "two")]
+#[cfg(feature = "bilateral")]
 pub(crate) fn write_key(path: &Path, secret: &[u8; 32], net: Network) -> Result<KeyFile, String> {
     if path.exists() {
         let k = load(path)?;
@@ -100,14 +100,14 @@ fn write_private(path: &Path, text: &str) -> Result<String, String> {
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     f.write_all(text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
     drop(f);
-    // Windows: drop the inherited permissions and grant the current user only, and report what really happened (review 3
+    // Dispute periods: drop the inherited permissions and grant the current user only, and report what really happened (review 3
     // T5): the file starts with the folder's inherited permissions, and `icacls` may fail (a USERNAME it cannot resolve,
-    // a domain account that needs DOMAIN\user).
+    // a domain position that needs DOMAIN\user).
     let warn = |why: String| {
         format!("WARNING: the file keeps the permissions it inherited from its folder ({why}); restrict it yourself, e.g. `icacls <file> /inheritance:r /grant:r <you>:F`, or keep it in a folder only you can read")
     };
     let Some(user) = std::env::var_os("USERNAME") else {
-        return Ok(warn("USERNAME is not set, so no account to grant".into()));
+        return Ok(warn("USERNAME is not set, so no position to grant".into()));
     };
     let user = user.to_string_lossy().into_owned();
     let r = std::process::Command::new("icacls")
@@ -118,8 +118,8 @@ fn write_private(path: &Path, text: &str) -> Result<String, String> {
         .stderr(std::process::Stdio::null())
         .status();
     Ok(match r {
-        Ok(s) if s.success() => format!("inherited permissions were removed and only the account {user} was granted access (icacls)"),
-        Ok(s) => warn(format!("icacls failed with {s} for the account `{user}`")),
+        Ok(s) if s.success() => format!("inherited permissions were removed and only the position {user} was granted access (icacls)"),
+        Ok(s) => warn(format!("icacls failed with {s} for the position `{user}`")),
         Err(e) => warn(format!("icacls could not be run: {e}")),
     })
 }

@@ -223,7 +223,7 @@ pub(crate) fn finish(a: &Args, title: &str, built: Built, keys: &kpf_protocol::t
         write_json(&path, &doc)?;
         println!("written: {}", path.display());
         for f in &created_files {
-            println!("written: {f}   (new object; its DAA is filled in by `kpf status --node ...` or when you pass --node to the next command)");
+            println!("written: {f}   (new object; its DAA is filled in by `kpf node status --node ...` or when you pass --node to the next command)");
         }
     }
     if !a.has("brief") {
@@ -333,7 +333,7 @@ pub fn inspect(a: &Args) -> R<()> {
         Err(book) => {
             return match kpf_protocol::oracle_build::OObj::decode(&rs) {
                 Ok(o) => crate::ocmds::inspect_oracle(a, &o, &rs, obj.as_ref(), net),
-                Err(oracle) => Err(format!("not an object of this tool's contracts: as a book-market object: {book}; as an oracle-market object: {oracle}")),
+                Err(oracle) => Err(format!("not an object of this tool's contracts: as a book-market object: {book}; as an legacy oracle-market object: {oracle}")),
             };
         }
     };
@@ -524,7 +524,7 @@ pub fn quote(a: &Args) -> R<()> {
     a.only(&["object", "pair", "redeem", "prices", "from", "to", "steps", "n", "json"])?;
     let (d, _rs, _) = load_decoded(a)?;
     let Decoded::Pair(p) = d else {
-        return Err("quote needs a pair (an order has no payoff table); use `kpf inspect` for an order".into());
+        return Err("quote needs a pair (an order has no payoff table); use `kpf legacy inspect` for an order".into());
     };
     let sc = p.m.scale;
     let n = if a.has("n") { tokens(a, "n", sc)? } else { p.size };
@@ -725,7 +725,7 @@ pub fn create_order_cmd(a: &Args) -> R<()> {
         min_fill: if a.has("min-fill") { tokens(a, "min-fill", sc)? } else { m.min_size },
         tip: price_or(a, "tip", 0)?,
         active_from: int_or(a, "active-from", 0)?,
-        expiry_daa: int(a, "expiry").map_err(|_| "--expiry <DAA score> is required (the order is refundable from then; see `kpf utxos`/`status` for the current DAA)".to_string())?,
+        expiry_daa: int(a, "expiry").map_err(|_| "--expiry <DAA score> is required (the order is refundable from then; see `kpf node utxos`/`node status` for the current DAA)".to_string())?,
     };
     o.validate().map_err(e)?;
     println!("order: {} {} ({}), escrow {} KAS", if o.side == LONG { "long" } else { "short" }, fmt_units(o.size_left as i128, sc as i128), units_of(sc), fmt_kas(o.escrow() as i128));

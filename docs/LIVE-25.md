@@ -1,5 +1,7 @@
 # Live run 25: an option ended at the committee's price of its day; what an answer of a price lacked (testnet-10, 29 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live25/` (not in the repository), with the release build as it stood before review
 T22's fixes, under the library of 64 scripts and the registry of live run 23. A second shard was opened for it
 (100 KAS, a dispute period of 200 DAA: an account has its shard's terms, and `acct-open --dispute-daa` is refused),

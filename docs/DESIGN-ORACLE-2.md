@@ -1,5 +1,7 @@
 # KPF oracle-only markets: per-pair underwriting with coverage multiple ρ (design note, draft 2)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Status: proposal, nothing implemented. Builds on `DESIGN-ORACLE.md` (cited `O§n`); `D§n` is `DESIGN.md`, `N§n`
 `DESIGN-TWO-STEP.md`, `[K]` the read-only `vendor/kob`. Covenant facts relied on are those of the top of `O§`: no
 global total, lower bounds on time only, scans of ≤ 8 inputs, signed 64-bit arithmetic, no read-only inputs, ≤ 15

@@ -52,7 +52,7 @@ impl Chain {
         self.utxos.insert(op, entry);
     }
 
-    /// Creates a KOB object UTXO (an order or a holder) of `value` sompi, covenant id `id`, created at DAA `daa`.
+    /// Creates a KOB object UTXO (an order or a holder) of `value` sompi, covenant id `id`, created at DAA `node daa`.
     pub fn mint_kob(&mut self, obj: crate::kob::KobObj, value: u64, id: Hash, daa: u64) -> KobLive {
         self.mints += 1;
         let mut b = [0xf1u8; 32];
@@ -65,7 +65,7 @@ impl Chain {
     }
 
     /// Creates a KPF object UTXO (a pair, an order, a KOB order or holder) of `value` sompi with covenant id `id`,
-    /// created at DAA `daa`, and returns it live.
+    /// created at DAA `node daa`, and returns it live.
     pub fn mint_obj(&mut self, obj: Obj, value: u64, id: Hash, daa: u64) -> Live {
         self.mints += 1;
         let mut b = [0xf2u8; 32];
@@ -176,7 +176,7 @@ impl Chain {
             .collect()
     }
 
-    /// Accepts `tx`: checks time rules and runs [`verify`]; on success spends its inputs and creates its outputs at the
+    /// Accepts `tx`: checks time rules and runs [`node verify`]; on success spends its inputs and creates its outputs at the
     /// current DAA, registering `created` objects (output index, object). Returns the txid.
     pub fn apply(&mut self, tx: &Transaction, created: &[(usize, Obj)]) -> Result<TransactionId> {
         let entries = self.entries_of(tx)?;

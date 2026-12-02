@@ -1,5 +1,7 @@
 # Live run 30: what the tool's path does a second, as a sample (testnet-10, 30 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live30/` (not in the repository), with the release build of `e763e8e`, on run
 29's library (65 scripts, one copy each at its start), registry, market and shard. The founder's word on its
 size: the shared testnet is not to be filled; send as much as lets a rate be converted. At most 8 commands at

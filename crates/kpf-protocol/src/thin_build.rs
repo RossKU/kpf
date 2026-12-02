@@ -14,7 +14,7 @@ use silverscript_abi::ArtifactValue;
 use crate::error::{invalid, Error, Result};
 use crate::oracle_build::{OBuilt, ODraft, OLive, OPartial, OPlan, OWhich};
 use crate::state::sm8;
-use crate::thin::{folded, joined, left, match_orders, merged, novated, turned_legs, turned_users, Position, Leaving, Novation, Claim, Disputed, Liq, LiqObj, LiqState, Matched, Order, ExitClaim, Rest, TObj, Template, Note, Change, Take, Account, ATake, Pointed, Stated, NOTE_VALUE, ORACLE_FEE, MERGE_TIP, ORDER_MIN};
+use crate::thin::{folded, joined, left, match_orders, merged, novated, turned_legs, turned_users, ThinPosition, Leaving, Novation, Claim, Disputed, Liq, LiqObj, LiqState, Matched, Order, ExitClaim, Rest, TObj, Template, Note, Change, Take, Position, PosWithdraw, Pointed, Statement, NOTE_VALUE, ORACLE_FEE, MERGE_TIP, ORDER_MIN};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, NOTE, SCRIPTS, SLOT};
 use crate::tx::{Arg, FeeMode, KeySet, KeyUtxo};
 
@@ -182,7 +182,7 @@ pub fn lib_check(tx: &kaspa_consensus_core::tx::Transaction) -> Result<[u8; 32]>
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if cites < 2 {
-        return invalid("the library has one copy of KpfTCite: a take on a position of two legs, answered with two citations, could not be answered in it");
+        return invalid("the library has one copy of KpfTCite: a withdrawal on a position of two legs, answered with two citations, could not be answered in it");
     }
     let from = tx.inputs.get(auth as usize).ok_or_else(|| Error::Invalid("the authorizing input of the library's outputs is not in the transaction".into()))?.previous_outpoint;
     let bare: Vec<(u32, kaspa_consensus_core::tx::TransactionOutput)> = bound.iter().map(|(i, o)| (*i, kaspa_consensus_core::tx::TransactionOutput { covenant: None, ..(*o).clone() })).collect();
@@ -218,17 +218,17 @@ pub fn lib_scripts(b: &kaspa_consensus_core::tx::Transaction, daa: u64) -> Vec<L
 }
 
 /// What an opening publishes, so that anybody can test a claim on the position: the two parts of its state.
-pub fn opening_payload(a: &Position) -> Vec<u8> {
+pub fn opening_payload(a: &ThinPosition) -> Vec<u8> {
     [&OPENING_MAGIC[..], &a.fixed(), &a.moving()].concat()
 }
 
 /// The position an opening's payload publishes, if the payload is one.
-pub fn read_opening(payload: &[u8]) -> Option<Position> {
+pub fn read_opening(payload: &[u8]) -> Option<ThinPosition> {
     let rest = payload.strip_prefix(&OPENING_MAGIC[..])?;
     if rest.len() != crate::thin::FIXED_LEN + crate::thin::MOVING_LEN {
         return None;
     }
-    Position::from_parts(&rest[..crate::thin::FIXED_LEN], &rest[crate::thin::FIXED_LEN..]).ok()
+    ThinPosition::from_parts(&rest[..crate::thin::FIXED_LEN], &rest[crate::thin::FIXED_LEN..]).ok()
 }
 
 /// An anchor of a library's registry, live.
@@ -306,7 +306,7 @@ fn enters(d: &mut ODraft, lib: &[u8; 32], anchor: &Anchor, script: &LibScript, n
 /// inputs, if any are given, pay B's margin (the rest back to `b_change`), the payer's pay A's margin, the carrier and
 /// the fee (and B's margin if B gave no input). Output 0 is the position, under the registry's id. With `publish` the
 /// transaction's payload carries the position's state.
-pub fn open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Position, b_funds: &[KeyUtxo], b_change: &[u8; 32], publish: bool, p: Payer) -> Result<OBuilt> {
+pub fn open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &ThinPosition, b_funds: &[KeyUtxo], b_change: &[u8; 32], publish: bool, p: Payer) -> Result<OBuilt> {
     a.check()?;
     // Without inputs of the counterparty the payer pays its margin too.
     let b_in: u64 = b_funds.iter().map(|u| u.amount).sum();
@@ -320,7 +320,7 @@ pub fn open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Position, b
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = head(0, a);
     args.extend([Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
-    enters(&mut d, lib, anchor, script, "KpfTOpen", "open", args, TObj::Position(*a), a.x.floor() as u64)?;
+    enters(&mut d, lib, anchor, script, "KpfTOpen", "open", args, TObj::ThinPosition(*a), a.x.floor() as u64)?;
     for u in b_funds {
         d.key(u, "the counterparty's margin");
     }
@@ -336,7 +336,7 @@ pub fn open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Position, b
 
 /// The first five arguments of every entry: the inputs it serves (the object, thrice), the age it asks of it, the
 /// object's length, and the two parts of the position (the fixed one as its hash).
-fn head(age: u64, a: &Position) -> Vec<Arg> {
+fn head(age: u64, a: &ThinPosition) -> Vec<Arg> {
     vec![bv(vec![0; 24]), bv(sm8(age as i64).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving())]
 }
 
@@ -372,15 +372,15 @@ fn keep_with(d: &mut ODraft, script: &LibScript, lid: Hash, more: i64) -> Result
 }
 
 /// `KpfTAdd`: the owner of `side` adds `delta` to its margin.
-pub fn add(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn add(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let a = &position.s;
     let next = a.added(side, delta).ok_or_else(|| Error::Invalid("the margin added must be positive, of side a or b, and within range".into()))?;
     let key = a.key_of(side).expect("a side");
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = head(0, a);
     args.extend([iv(side), iv(delta), Arg::Sig(key)]);
-    let (id, lid) = enter(&mut d, lib, position, TObj::Position(*a), script, "KpfTAdd", "add", args, 0)?;
-    d.out(position.value + delta as u64, object_spk(lib, &TObj::Position(next)), Some((0, id)), "position", None);
+    let (id, lid) = enter(&mut d, lib, position, TObj::ThinPosition(*a), script, "KpfTAdd", "add", args, 0)?;
+    d.out(position.value + delta as u64, object_spk(lib, &TObj::ThinPosition(next)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next))
@@ -389,7 +389,7 @@ pub fn add(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side:
 /// `KpfTClose`: `side` states what it is owed at the prices `a` of the time `t0` and posts the bond. With `amount`
 /// absent the statement is what the rule gives (a close the rule does not allow there is refused); given, it is stated
 /// as given, which a dispute tests.
-pub fn close(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, t0: i64, prices: [i64; 2], amount: Option<i64>, p: Payer) -> Result<(OBuilt, Claim)> {
+pub fn close(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, side: i64, t0: i64, prices: [i64; 2], amount: Option<i64>, p: Payer) -> Result<(OBuilt, Claim)> {
     let a = &position.s;
     let claim = match amount {
         None => a.true_claim(side, t0, prices).ok_or_else(|| Error::Invalid("the rule of a close gives this side nothing to declare at these prices (a liquidation is due, or the side or the signed price is not valid)".into()))?,
@@ -399,7 +399,7 @@ pub fn close(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, sid
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = head(0, a);
     args.extend([iv(side), iv(t0), iv(prices[0]), iv(prices[1]), iv(claim.amount), Arg::Sig(key)]);
-    let (id, lid) = enter(&mut d, lib, position, TObj::Position(*a), script, "KpfTClose", "close", args, 0)?;
+    let (id, lid) = enter(&mut d, lib, position, TObj::ThinPosition(*a), script, "KpfTClose", "close", args, 0)?;
     d.out(position.value + claim.bond as u64, object_spk(lib, &TObj::Claim(claim)), Some((0, id)), "claim", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
@@ -412,7 +412,7 @@ fn stated(c: &Claim) -> Vec<Arg> {
 
 /// The payouts of a transaction that ends an object: (to A at output 0, to B at the last output). Where A has nothing
 /// the change takes output 0.
-fn pay_out(d: &mut ODraft, script: &LibScript, lid: Hash, a: &Position, pa: i64, pb: i64, p: Payer) -> Result<()> {
+fn pay_out(d: &mut ODraft, script: &LibScript, lid: Hash, a: &ThinPosition, pa: i64, pb: i64, p: Payer) -> Result<()> {
     if pa > 0 {
         d.payout(pa, &a.x.a_key, "party a");
         keep(d, script, lid)?;
@@ -453,9 +453,9 @@ fn bond_shared(d: &mut ODraft, other: &[u8; 32], ender: &[u8; 32], to_ender: i64
     d.payout(to_ender, ender, "half of the bond, to who ended the claim");
 }
 
-/// `KpfTLate`: `ender` ends a claim that landed late or before its own time: the position again, the claimer's bond
+/// `KpfTLate`: `ender` ends a claim that landed late or before its own time: the position again, the stater's bond
 /// shared by `ender` and the other party.
-pub fn late(lib: &[u8; 32], claim: &OLive<Claim>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn late(lib: &[u8; 32], claim: &OLive<Claim>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let c = &claim.s;
     if c.in_time(claim.daa) {
         return invalid("the claim landed in time: it is settled or disputed, not ended as late");
@@ -466,7 +466,7 @@ pub fn late(lib: &[u8; 32], claim: &OLive<Claim>, script: &LibScript, ender: [u8
     args.extend(stated(c));
     args.push(bv(ender.to_vec()));
     let (id, lid) = enter(&mut d, lib, claim, TObj::Claim(*c), script, "KpfTLate", "late", args, 0)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(c.position)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(c.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     bond_shared(&mut d, &c.other_key(), &ender, to_ender, to_other, p);
@@ -474,7 +474,7 @@ pub fn late(lib: &[u8; 32], claim: &OLive<Claim>, script: &LibScript, ender: [u8
 }
 
 /// `KpfTDispute.dispute`: `disputer` asks for the proof of a claim that landed in time and posts a bond as large as
-/// the claimer's.
+/// the stater's.
 pub fn dispute(lib: &[u8; 32], claim: &OLive<Claim>, script: &LibScript, disputer: [u8; 32], p: Payer) -> Result<(OBuilt, Disputed)> {
     let c = &claim.s;
     if !c.in_time(claim.daa) {
@@ -496,8 +496,8 @@ pub fn dispute(lib: &[u8; 32], claim: &OLive<Claim>, script: &LibScript, dispute
 }
 
 /// `KpfTDispute.lapse`: anyone ends a disputed claim nobody proved within the dispute period: the position again, half of the
-/// claimer's bond to the party the claim was made against, the rest and its own bond to the disputer (the last output).
-pub fn lapse(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+/// stater's bond to the party the claim was made against, the rest and its own bond to the disputer (the last output).
+pub fn lapse(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let c = &dis.s.claim;
     let (rest, to_disputer, to_claimer) = dis.s.lapse_pay(dis.value as i64).ok_or_else(|| Error::Invalid("the disputed claim holds less than its two bonds".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -505,18 +505,18 @@ pub fn lapse(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, p: Payer
     args.extend(stated(c));
     args.push(bv(dis.s.disputer.to_vec()));
     let (id, lid) = enter(&mut d, lib, dis, TObj::Disputed(dis.s), script, "KpfTDispute", "lapse", args, c.position.dispute_daa as u64)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(c.position)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(c.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    // The script reads the two payouts from the end: the claimer's bond, then the disputer's.
-    d.last(to_claimer, &dis.s.claimer_key(), "the claimer's bond", &p.change_to);
+    // The script reads the two payouts from the end: the stater's bond, then the disputer's.
+    d.last(to_claimer, &dis.s.claimer_key(), "the stater's bond", &p.change_to);
     d.payout(to_disputer, &dis.s.disputer, "the disputer's bond");
     Ok((d.finish()?, c.position))
 }
 
 /// `KpfTBoth`: the two parties end the position as they agreed, `to_a` to A and `to_b` to B (the script asks for the
 /// two signatures and nothing else, so the same entry carries any other agreement; this builder writes a payout).
-pub fn both_close(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
+pub fn both_close(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, to_a: i64, to_b: i64, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
     if to_a < 0 || to_b < 0 || to_a.checked_add(to_b).map(|s| s > position.value as i64).unwrap_or(true) {
         return invalid("the two payouts are not negative and together at most what the position holds");
@@ -524,7 +524,7 @@ pub fn both_close(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = head(0, a);
     args.extend([Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
-    let (_, lid) = enter(&mut d, lib, position, TObj::Position(*a), script, "KpfTBoth", "both", args, 0)?;
+    let (_, lid) = enter(&mut d, lib, position, TObj::ThinPosition(*a), script, "KpfTBoth", "both", args, 0)?;
     pay_out(&mut d, script, lid, a, to_a, to_b, p)?;
     d.finish()
 }
@@ -536,12 +536,12 @@ pub type Attested<'a> = (&'a OLive<crate::committee::EpochTable>, &'a crate::com
 
 /// The epoch tables of a proof as inputs 2 (and 3), checked against the position's legs, the signed price and the prices stated;
 /// returns the places the script is told and the epoch tables' covenant ids.
-fn epoch_tables_in(d: &mut ODraft, a: &Position, t0: i64, prices: [i64; 2], t1: Attested, t2: Option<Attested>) -> Result<(Vec<u8>, Vec<Hash>)> {
+fn epoch_tables_in(d: &mut ODraft, a: &ThinPosition, t0: i64, prices: [i64; 2], t1: Attested, t2: Option<Attested>) -> Result<(Vec<u8>, Vec<Hash>)> {
     ticks_in(d, a, [Some((t0, prices[0])), Some((t0, prices[1]))], t1, t2)
 }
 
 /// As `epoch_tables_in`, each leg's attestation held to its own (signed price, price) where one is given.
-fn ticks_in(d: &mut ODraft, a: &Position, want: [Option<(i64, i64)>; 2], t1: Attested, t2: Option<Attested>) -> Result<(Vec<u8>, Vec<Hash>)> {
+fn ticks_in(d: &mut ODraft, a: &ThinPosition, want: [Option<(i64, i64)>; 2], t1: Attested, t2: Option<Attested>) -> Result<(Vec<u8>, Vec<Hash>)> {
     let two = a.x.legs[1].size > 0;
     if two != t2.is_some() {
         return invalid("a proof spends one epoch table for each leg the position has");
@@ -572,9 +572,9 @@ fn epoch_tables_out(d: &mut ODraft, t1: Attested, t2: Option<Attested>, rids: &[
     }
 }
 
-/// `KpfTProve`: the claimer answers a dispute with the committee's signatures. Inputs 2 (and 3) are an epoch table of each
+/// `KpfTProve`: the stater answers a dispute with the committee's signatures. Inputs 2 (and 3) are an epoch table of each
 /// leg's committee spent by its attest for the claim's signed price and prices; the script computes the rule and, the amount
-/// being the rule's, pays the claimer its amount and both bonds at once. A claim that is not the rule's is refused
+/// being the rule's, pays the stater its amount and both bonds at once. A claim that is not the rule's is refused
 /// here as it would be by the script.
 pub fn prove(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Attested, t2: Option<Attested>, p: Payer) -> Result<OBuilt> {
     prove_with(lib, dis, script, t1, t2, p, true)
@@ -586,7 +586,7 @@ pub fn prove(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Atte
 pub fn prove_with(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Attested, t2: Option<Attested>, p: Payer, checked: bool) -> Result<OBuilt> {
     let c = &dis.s.claim;
     let a = &c.position;
-    // The committee's prices need not be the claim's: a claim states its claimer's own, and is proved when its amount
+    // The committee's prices need not be the claim's: a claim states its stater's own, and is proved when its amount
     // is at most what the committee's give.
     let signed = [t1.1.p, t2.map_or(0, |t| t.1.p)];
     if checked && !c.within(signed) {
@@ -621,16 +621,16 @@ pub fn prove_with(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1:
 
 /// `KpfTProve.answer` with the verdict 0: anyone answers a dispute against the claim, with the committee's signatures for the claim's
 /// time: the claim states more than the committee's prices give its side (or closes where no close is allowed). The position
-/// again (output 0); the disputer has its bond back, `refuter` half of the claimer's (the last two outputs), and the
+/// again (output 0); the disputer has its bond back, `refuter` half of the stater's (the last two outputs), and the
 /// other half stays in the script's copy.
-pub fn refute(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn refute(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     refute_with(lib, dis, script, t1, t2, refuter, p, true)
 }
 
 /// `refute` without the tool's own check (the tests' use).
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn refute_with(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer, checked: bool) -> Result<(OBuilt, Position)> {
+pub fn refute_with(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer, checked: bool) -> Result<(OBuilt, ThinPosition)> {
     let c = &dis.s.claim;
     let a = &c.position;
     let signed = [t1.1.p, t2.map_or(0, |t| t.1.p)];
@@ -646,13 +646,13 @@ pub fn refute_with(lib: &[u8; 32], dis: &OLive<Disputed>, script: &LibScript, t1
     args.extend([bv(dis.s.disputer.to_vec()), bv(refuter.to_vec()), iv(0)]);
     let (id, lid) = enter(&mut d, lib, dis, TObj::Disputed(dis.s), script, "KpfTProve", "answer", args, 0)?;
     let (_, rids) = epoch_tables_in(&mut d, a, c.t0, [-1, -1], t1, t2)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(*a)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(*a)), Some((0, id)), "position", None);
     keep_with(&mut d, script, lid, kept)?;
     epoch_tables_out(&mut d, t1, t2, &rids);
     d.fund(p.funds, &p.change_to);
     d.last(to_disputer, &dis.s.disputer, "the disputer's bond", &p.change_to);
     if to_refuter > 0 {
-        d.payout(to_refuter, &refuter, "half of the claimer's bond, to who refuted");
+        d.payout(to_refuter, &refuter, "half of the stater's bond, to who refuted");
     } else {
         d.plain(100_000_000, &p.change_to, "filler");
     }
@@ -700,14 +700,14 @@ pub fn liq_prove_with(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, t1:
 /// `KpfTLiqProve.answer` with the verdict 0: anyone answers a dispute against the liquidation, with the committee's signatures for its
 /// time: it is not within the rule at the committee's prices. The position again (output 0); the disputer has its
 /// bond back, `refuter` half of the liquidator's (the last two outputs), and the other half stays in the script's copy.
-pub fn liq_refute(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn liq_refute(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     liq_refute_with(lib, l, script, t1, t2, refuter, p, true)
 }
 
 /// `liq_refute` without the tool's own check (the tests' use).
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn liq_refute_with(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer, checked: bool) -> Result<(OBuilt, Position)> {
+pub fn liq_refute_with(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, t1: Attested, t2: Option<Attested>, refuter: [u8; 32], p: Payer, checked: bool) -> Result<(OBuilt, ThinPosition)> {
     let q = &l.s.liq;
     let a = &q.position;
     let LiqState::Disputed(dkey) = l.s.state else { return invalid("only a disputed liquidation is refuted") };
@@ -724,7 +724,7 @@ pub fn liq_refute_with(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, t1
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let (id, lid) = enter(&mut d, lib, l, TObj::Liq(l.s), script, "KpfTLiqProve", "answer", args, 0)?;
     let (_, rids) = epoch_tables_in(&mut d, a, q.t0, [-1, -1], t1, t2)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(*a)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(*a)), Some((0, id)), "position", None);
     keep_with(&mut d, script, lid, kept)?;
     epoch_tables_out(&mut d, t1, t2, &rids);
     d.fund(p.funds, &p.change_to);
@@ -751,7 +751,7 @@ fn liq_live_obj(l: &OLive<LiqObj>) -> TObj {
 /// and posts the bond. With `stated` absent the fee and the cure are the rule's (a position the rule does not
 /// liquidate there is refused); given, they are stated as given, which a dispute tests.
 #[allow(clippy::too_many_arguments)]
-pub fn liquidate(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, t0: i64, prices: [i64; 2], stated: Option<(i64, i64)>, liquidator: [u8; 32], p: Payer) -> Result<(OBuilt, LiqObj)> {
+pub fn liquidate(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, side: i64, t0: i64, prices: [i64; 2], stated: Option<(i64, i64)>, liquidator: [u8; 32], p: Payer) -> Result<(OBuilt, LiqObj)> {
     let a = &position.s;
     let liq = match stated {
         None => a.liquidation(side, t0, prices, liquidator).ok_or_else(|| Error::Invalid("the rule does not liquidate this side at these prices (it has its maintenance there, or the other party lacks its own)".into()))?,
@@ -761,7 +761,7 @@ pub fn liquidate(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript,
     let mut args = head(0, a);
     args.extend(liq_stated(&liq));
     args.push(bv(liquidator.to_vec()));
-    let (id, lid) = enter(&mut d, lib, position, TObj::Position(*a), script, "KpfTLiq", "liquidate", args, 0)?;
+    let (id, lid) = enter(&mut d, lib, position, TObj::ThinPosition(*a), script, "KpfTLiq", "liquidate", args, 0)?;
     let next = LiqObj { liq, state: LiqState::Claimed };
     d.out(position.value + liq.bond as u64, object_spk(lib, &TObj::Liq(next)), Some((0, id)), "liquidation", None);
     keep(&mut d, script, lid)?;
@@ -771,7 +771,7 @@ pub fn liquidate(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript,
 
 /// `KpfTLiq.late`: `ender` ends a liquidation that landed late or before its own time: the position again, half of the
 /// liquidator's bond to `ender` (the last output), the other half left in the script's copy.
-pub fn liq_late(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn liq_late(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let q = &l.s.liq;
     if l.s.state != LiqState::Claimed || q.in_time(l.daa) {
         return invalid("only a liquidation nobody disputed that landed later than lateDaa after its time, or before it, is ended as late");
@@ -782,7 +782,7 @@ pub fn liq_late(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, ender: [u
     args.extend(liq_stated(q));
     args.extend([iv(q.bond), bv(q.liquidator.to_vec()), bv(ender.to_vec())]);
     let (id, lid) = enter(&mut d, lib, l, liq_live_obj(l), script, "KpfTLiq", "late", args, 0)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(q.position)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(q.position)), Some((0, id)), "position", None);
     keep_with(&mut d, script, lid, stays)?;
     d.fund(p.funds, &p.change_to);
     if to_ender > 0 {
@@ -825,7 +825,7 @@ pub fn liq_settle(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Paye
 /// `KpfTCure`: the side liquidated signs and adds what the claim asks: the position again with that margin, the
 /// liquidator's bond back (the last output). Of a claim nobody disputed, once it is half a dispute period old; of a proved
 /// one, at any time; a disputed one is not cured.
-pub fn cure(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn cure(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let q = &l.s.liq;
     let age = l.s.cure_age().ok_or_else(|| Error::Invalid("the liquidation is disputed: its liquidator proves it, and then it is cured, or it lapses".into()))? as u64;
     let next = q.cured().ok_or_else(|| Error::Invalid("the cure would take the margin out of its range".into()))?;
@@ -835,7 +835,7 @@ pub fn cure(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Payer) -> 
     args.extend(liq_stated(q));
     args.extend([iv(q.bond), bv(q.liquidator.to_vec()), iv(l.s.state_no()), Arg::Sig(q.loser_key())]);
     let (id, lid) = enter(&mut d, lib, l, liq_live_obj(l), script, "KpfTCure", "cure", args, age)?;
-    d.out((rest + q.add) as u64, object_spk(lib, &TObj::Position(next)), Some((0, id)), "position", None);
+    d.out((rest + q.add) as u64, object_spk(lib, &TObj::ThinPosition(next)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if q.bond > 0 {
@@ -872,7 +872,7 @@ pub fn liq_dispute(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, disput
 /// `KpfTLiqDispute.lapse`: anyone ends a disputed liquidation its liquidator did not prove within the dispute period: the
 /// position again, the disputer its bond and half of the liquidator's (the last output), the other half left in the
 /// script's copy.
-pub fn liq_lapse(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn liq_lapse(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let q = &l.s.liq;
     let LiqState::Disputed(dkey) = l.s.state else { return invalid("only a disputed liquidation lapses") };
     let (rest, to_disputer, to_liquidator) = l.s.lapse_pay(l.value as i64).ok_or_else(|| Error::Invalid("the disputed liquidation holds less than its two bonds".into()))?;
@@ -882,7 +882,7 @@ pub fn liq_lapse(lib: &[u8; 32], l: &OLive<LiqObj>, script: &LibScript, p: Payer
     args.extend(liq_stated(q));
     args.extend([iv(q.bond), bv(q.liquidator.to_vec()), bv(dkey.to_vec())]);
     let (id, lid) = enter(&mut d, lib, l, liq_live_obj(l), script, "KpfTLiqDispute", "lapse", args, w)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(q.position)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(q.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     // The script reads the two payouts from the end: the liquidator's bond, then the disputer's.
@@ -905,14 +905,14 @@ fn exit_ended(d: &mut ODraft, q: &ExitClaim, ender: &[u8; 32], to_ender: i64, to
 /// `KpfTExit.exit`: the owner of `side` states that the committee signed no price of one of the position's markets
 /// since the DAA `since`, and posts the bond. Settled at the entries after the position's exit time, unless somebody
 /// shows the prices.
-pub fn exit(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, since: i64, p: Payer) -> Result<(OBuilt, ExitClaim)> {
+pub fn exit(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, side: i64, since: i64, p: Payer) -> Result<(OBuilt, ExitClaim)> {
     let a = &position.s;
     let q = a.exit(side, since).ok_or_else(|| Error::Invalid("an exit claim is of side a or b, since a valid DAA".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = head(0, a);
     args.extend(exit_stated(&q));
     args.push(Arg::Sig(a.key_of(side).expect("a side")));
-    let (id, lid) = enter(&mut d, lib, position, TObj::Position(*a), script, "KpfTExit", "exit", args, 0)?;
+    let (id, lid) = enter(&mut d, lib, position, TObj::ThinPosition(*a), script, "KpfTExit", "exit", args, 0)?;
     d.out(position.value + q.bond as u64, object_spk(lib, &TObj::ExitClaim(q)), Some((0, id)), "exit claim", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
@@ -920,7 +920,7 @@ pub fn exit(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side
 }
 
 /// `KpfTExit.early`: `ender` ends a claim that landed before its own `since`: the position again, the bond shared.
-pub fn exit_early(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn exit_early(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let q = &l.s;
     if q.of_the_past(l.daa) {
         return invalid("the claim landed at or after its `since`: it is ended by the prices it denies, or settled");
@@ -931,7 +931,7 @@ pub fn exit_early(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, ende
     args.extend(exit_stated(q));
     args.extend([iv(q.bond), bv(ender.to_vec())]);
     let (id, lid) = enter(&mut d, lib, l, TObj::ExitClaim(*q), script, "KpfTExit", "early", args, 0)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(q.position)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(q.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     exit_ended(&mut d, q, &ender, to_ender, to_other, p);
@@ -959,14 +959,14 @@ pub fn exit_settle(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, p: 
 /// `KpfTExitRefute`: `ender` ends a "no price" claim with the prices it denies: an epoch table of each leg's committee spent
 /// by its attest for a signed price at or after the claim's `since` (the signed prices may differ a leg). The position again, the bond
 /// shared by `ender` and the party the claim was made against.
-pub fn exit_refute(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, t1: Attested, t2: Option<Attested>, ender: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn exit_refute(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, t1: Attested, t2: Option<Attested>, ender: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     exit_refute_with(lib, l, script, t1, t2, ender, p, true)
 }
 
 /// `quiet_refute` without the tool's own check of the signed prices' time (as `prove_with`).
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn exit_refute_with(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, t1: Attested, t2: Option<Attested>, ender: [u8; 32], p: Payer, checked: bool) -> Result<(OBuilt, Position)> {
+pub fn exit_refute_with(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript, t1: Attested, t2: Option<Attested>, ender: [u8; 32], p: Payer, checked: bool) -> Result<(OBuilt, ThinPosition)> {
     let q = &l.s;
     let a = &q.position;
     if checked && [Some(t1), t2].into_iter().flatten().any(|(_, att)| att.t0 < q.since) {
@@ -982,7 +982,7 @@ pub fn exit_refute_with(lib: &[u8; 32], l: &OLive<ExitClaim>, script: &LibScript
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let (id, lid) = enter(&mut d, lib, l, TObj::ExitClaim(*q), script, "KpfTExitRefute", "refute", args, 0)?;
     let (_, rids) = ticks_in(&mut d, a, [None, None], t1, t2)?;
-    d.out(rest as u64, object_spk(lib, &TObj::Position(*a)), Some((0, id)), "position", None);
+    d.out(rest as u64, object_spk(lib, &TObj::ThinPosition(*a)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     epoch_tables_out(&mut d, t1, t2, &rids);
     d.fund(p.funds, &p.change_to);
@@ -1041,7 +1041,7 @@ pub fn order_match(lib: &[u8; 32], tpl: &Template, long: &OLive<Order>, short: &
     d.input(script.op, kaspa_consensus_core::tx::UtxoEntry::new(script.value, pay_to_script_hash_script(&code), script.daa, false, script.id), OPlan::Contract { which: OWhich::T("KpfTMatch"), redeem: code, entry: "match", args }, "KpfTMatch", 0);
     // Output 0: the position. Output 1: what rests of the long order (the second output of its id), else what rests of
     // the short one, else the change. Output 2: the script.
-    d.out((m.position.x.a_margin + m.position.x.b_margin) as u64, object_spk(lib, &TObj::Position(m.position)), Some((0, idl)), "position", None);
+    d.out((m.position.x.a_margin + m.position.x.b_margin) as u64, object_spk(lib, &TObj::ThinPosition(m.position)), Some((0, idl)), "position", None);
     let rests = |d: &mut ODraft, r: &Rest, auth: u16, id: Hash, label: &str| {
         if let Rest::Order(o, v) = r {
             d.out(*v as u64, object_spk(lib, &TObj::Order(*o)), Some((auth, id)), label, None);
@@ -1099,7 +1099,7 @@ pub fn order_expire(lib: &[u8; 32], order: &OLive<Order>, script: &LibScript, p:
 /// `KpfTMerge`: whoever pays for this transaction merges two positions of the same two parties and of one registry (inputs 0 and 1; the
 /// script is input 2). Output 0 is the one position, under the first's covenant id, holding what the two held less
 /// `MERGE_TIP`, which the payer's change takes.
-pub fn merge(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn merge(lib: &[u8; 32], first: &OLive<ThinPosition>, second: &OLive<ThinPosition>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let out = merged(&first.s, &second.s)?;
     let id1 = match (first.id, second.id) {
         (Some(a), Some(b)) if a == b => a,
@@ -1117,14 +1117,14 @@ pub fn merge(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, 
     }
     let lid = Hash::from_bytes(*lib);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    d.contract(first, OWhich::T(SLOT), TObj::Position(first.s).script(lib), "go", vec![iv(2), iv(0)], "first position", 0);
-    d.contract(second, OWhich::T(SLOT), TObj::Position(second.s).script(lib), "go", vec![iv(2), iv(1)], "second position", 0);
+    d.contract(first, OWhich::T(SLOT), TObj::ThinPosition(first.s).script(lib), "go", vec![iv(2), iv(0)], "first position", 0);
+    d.contract(second, OWhich::T(SLOT), TObj::ThinPosition(second.s).script(lib), "go", vec![iv(2), iv(1)], "second position", 0);
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let l2 = &second.s.x.legs[0];
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(first.s.fixed()), bv(first.s.moving()), iv(l2.size), iv(l2.entry), iv(second.s.x.a_margin), iv(second.s.x.b_margin), iv(second.s.a_min_counter), iv(second.s.b_min_counter)];
     let code = script_of("KpfTMerge")?.to_vec();
     d.input(script.op, kaspa_consensus_core::tx::UtxoEntry::new(script.value, pay_to_script_hash_script(&code), script.daa, false, script.id), OPlan::Contract { which: OWhich::T("KpfTMerge"), redeem: code, entry: "merge", args }, "KpfTMerge", 0);
-    d.out((held - MERGE_TIP) as u64, object_spk(lib, &TObj::Position(out)), Some((0, id1)), "position", None);
+    d.out((held - MERGE_TIP) as u64, object_spk(lib, &TObj::ThinPosition(out)), Some((0, id1)), "position", None);
     d.fund(p.funds, &p.change_to);
     d.out(script.value + ORACLE_FEE as u64, script_spk("KpfTMerge")?, Some((2, lid)), "KpfTMerge", None);
     Ok((d.finish()?, out))
@@ -1136,7 +1136,7 @@ pub fn merge(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, 
 /// which it is long (its A; input 0), and `y`, in which it is short (its B; input 1); the script is input 2. The
 /// positions written (the two it faced against each other, and what is left of the larger position) are outputs 0 and
 /// 1, with their places returned; the user's own is the last output.
-pub fn novate(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &LibScript, p: Payer) -> Result<(OBuilt, Novation, Vec<(usize, Position)>)> {
+pub fn novate(lib: &[u8; 32], x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, script: &LibScript, p: Payer) -> Result<(OBuilt, Novation, Vec<(usize, ThinPosition)>)> {
     novate_with(lib, x, y, script, p, true)
 }
 
@@ -1144,14 +1144,14 @@ pub fn novate(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: 
 /// party `side` of `x` leaves by its own order the other way, and the owner of the other order takes its place, in one
 /// transaction where a match and a novation were two. The tips' shares of the two orders are the payer's.
 #[allow(clippy::too_many_arguments)]
-pub fn replace(lib: &[u8; 32], x: &OLive<Position>, long: &OLive<Order>, short: &OLive<Order>, script: &LibScript, n: i64, price: i64, side: i64, p: Payer) -> Result<(OBuilt, crate::thin::Replaced)> {
+pub fn replace(lib: &[u8; 32], x: &OLive<ThinPosition>, long: &OLive<Order>, short: &OLive<Order>, script: &LibScript, n: i64, price: i64, side: i64, p: Payer) -> Result<(OBuilt, crate::thin::Replaced)> {
     replace_with(lib, x, long, short, script, n, price, side, p, true)
 }
 
 /// As `replace`; `rules: false` builds what the script must refuse (a test's).
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn replace_with(lib: &[u8; 32], x: &OLive<Position>, long: &OLive<Order>, short: &OLive<Order>, script: &LibScript, n: i64, price: i64, side: i64, p: Payer, rules: bool) -> Result<(OBuilt, crate::thin::Replaced)> {
+pub fn replace_with(lib: &[u8; 32], x: &OLive<ThinPosition>, long: &OLive<Order>, short: &OLive<Order>, script: &LibScript, n: i64, price: i64, side: i64, p: Payer, rules: bool) -> Result<(OBuilt, crate::thin::Replaced)> {
     let r = crate::thin::replaced(&x.s, x.value as i64, &long.s, long.value as i64, &short.s, short.value as i64, n, price, side, rules)?;
     let id = match (x.id, long.id, short.id) {
         (Some(a), Some(b), Some(c)) if a == b && b == c => a,
@@ -1162,7 +1162,7 @@ pub fn replace_with(lib: &[u8; 32], x: &OLive<Position>, long: &OLive<Order>, sh
     }
     let lid = Hash::from_bytes(*lib);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    d.contract(x, OWhich::T(SLOT), TObj::Position(x.s).script(lib), "go", vec![iv(3), iv(0)], "the position", 0);
+    d.contract(x, OWhich::T(SLOT), TObj::ThinPosition(x.s).script(lib), "go", vec![iv(3), iv(0)], "the position", 0);
     d.contract(long, OWhich::T(SLOT), TObj::Order(long.s).script(lib), "go", vec![iv(3), iv(1)], "long order", 0);
     d.contract(short, OWhich::T(SLOT), TObj::Order(short.s).script(lib), "go", vec![iv(3), iv(2)], "short order", 0);
     let who: Vec<u8> = [0i64, 1, 2].iter().flat_map(|w| sm8(*w)).collect();
@@ -1176,10 +1176,10 @@ pub fn replace_with(lib: &[u8; 32], x: &OLive<Position>, long: &OLive<Order>, sh
     // order, what rests of the short one. The script is input 3 and goes on at output 3.
     let mut objs: Vec<(TObj, i64, u16, &str)> = vec![];
     if let Some((a, v)) = r.rest {
-        objs.push((TObj::Position(a), v, 0, "what is left of the position"));
+        objs.push((TObj::ThinPosition(a), v, 0, "what is left of the position"));
     }
     if let Some((a, v)) = r.z {
-        objs.push((TObj::Position(a), v, 0, "the position, the newcomer in the leaver's place"));
+        objs.push((TObj::ThinPosition(a), v, 0, "the position, the newcomer in the leaver's place"));
     }
     if let Rest::Order(o, v) = r.long {
         objs.push((TObj::Order(o), v, 1, "what rests of the long order"));
@@ -1221,7 +1221,7 @@ pub fn replace_with(lib: &[u8; 32], x: &OLive<Position>, long: &OLive<Order>, sh
 }
 
 /// As `novate`; `rules: false` builds what the script must refuse (a test's).
-pub fn novate_with(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &LibScript, p: Payer, rules: bool) -> Result<(OBuilt, Novation, Vec<(usize, Position)>)> {
+pub fn novate_with(lib: &[u8; 32], x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, script: &LibScript, p: Payer, rules: bool) -> Result<(OBuilt, Novation, Vec<(usize, ThinPosition)>)> {
     let nv = novated(&x.s, x.value as i64, &y.s, y.value as i64, rules)?;
     let id = match (x.id, y.id) {
         (Some(a), Some(b)) if a == b => a,
@@ -1232,8 +1232,8 @@ pub fn novate_with(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, scr
     }
     let lid = Hash::from_bytes(*lib);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    d.contract(x, OWhich::T(SLOT), TObj::Position(x.s).script(lib), "go", vec![iv(2), iv(0)], "the position the user is long in", 0);
-    d.contract(y, OWhich::T(SLOT), TObj::Position(y.s).script(lib), "go", vec![iv(2), iv(1)], "the position the user is short in", 0);
+    d.contract(x, OWhich::T(SLOT), TObj::ThinPosition(x.s).script(lib), "go", vec![iv(2), iv(0)], "the position the user is long in", 0);
+    d.contract(y, OWhich::T(SLOT), TObj::ThinPosition(y.s).script(lib), "go", vec![iv(2), iv(1)], "the position the user is short in", 0);
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let ly = &y.s.x.legs[0];
     let args = vec![
@@ -1253,7 +1253,7 @@ pub fn novate_with(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, scr
     let code = script_of("KpfTNovate")?.to_vec();
     d.input(script.op, kaspa_consensus_core::tx::UtxoEntry::new(script.value, pay_to_script_hash_script(&code), script.daa, false, script.id), OPlan::Contract { which: OWhich::T("KpfTNovate"), redeem: code, entry: "novate", args }, "KpfTNovate", 0);
     // Under the registry's id, in this order: what is left of X, the new position, what is left of Y.
-    let mut objs: Vec<(Position, i64, u16, Hash, &str)> = vec![];
+    let mut objs: Vec<(ThinPosition, i64, u16, Hash, &str)> = vec![];
     if let Some((a, v)) = nv.rest_x {
         objs.push((a, v, 0, id, "what is left of the first position"));
     }
@@ -1267,7 +1267,7 @@ pub fn novate_with(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, scr
     let mut funded = false;
     for k in 0..2 {
         if let Some((a, v, auth, id, label)) = objs.get(k) {
-            let i = d.out(*v as u64, object_spk(lib, &TObj::Position(*a)), Some((*auth, *id)), label, None);
+            let i = d.out(*v as u64, object_spk(lib, &TObj::ThinPosition(*a)), Some((*auth, *id)), label, None);
             made.push((i, *a));
         } else if !funded {
             d.fund(p.funds, &p.change_to);
@@ -1300,7 +1300,7 @@ pub fn novate_with(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, scr
 /// `KpfTJoin`: the two users sign, and whoever pays for this transaction joins their two positions, of one registry and of two
 /// markets (inputs 0 and 1; the script is input 2). Output 0 is the cross position, holding what the two held less
 /// `MERGE_TIP`, which the payer's change takes.
-pub fn join(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn join(lib: &[u8; 32], first: &OLive<ThinPosition>, second: &OLive<ThinPosition>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let out = joined(&first.s, &second.s)?;
     let id = match (first.id, second.id) {
         (Some(a), Some(b)) if a == b => a,
@@ -1315,8 +1315,8 @@ pub fn join(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, s
     }
     let lid = Hash::from_bytes(*lib);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    d.contract(first, OWhich::T(SLOT), TObj::Position(first.s).script(lib), "go", vec![iv(2), iv(0)], "first position", 0);
-    d.contract(second, OWhich::T(SLOT), TObj::Position(second.s).script(lib), "go", vec![iv(2), iv(1)], "second position", 0);
+    d.contract(first, OWhich::T(SLOT), TObj::ThinPosition(first.s).script(lib), "go", vec![iv(2), iv(0)], "first position", 0);
+    d.contract(second, OWhich::T(SLOT), TObj::ThinPosition(second.s).script(lib), "go", vec![iv(2), iv(1)], "second position", 0);
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let turned = first.s.x.a_key != second.s.x.a_key;
     let leg = second.s.fixed()[90..201].to_vec();
@@ -1337,7 +1337,7 @@ pub fn join(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, s
     ];
     let code = script_of("KpfTJoin")?.to_vec();
     d.input(script.op, kaspa_consensus_core::tx::UtxoEntry::new(script.value, pay_to_script_hash_script(&code), script.daa, false, script.id), OPlan::Contract { which: OWhich::T("KpfTJoin"), redeem: code, entry: "join", args }, "KpfTJoin", 0);
-    d.out((held - MERGE_TIP) as u64, object_spk(lib, &TObj::Position(out)), Some((0, id)), "position", None);
+    d.out((held - MERGE_TIP) as u64, object_spk(lib, &TObj::ThinPosition(out)), Some((0, id)), "position", None);
     d.fund(p.funds, &p.change_to);
     d.out(script.value + ORACLE_FEE as u64, script_spk("KpfTJoin")?, Some((2, lid)), "KpfTJoin", None);
     Ok((d.finish()?, out))
@@ -1347,20 +1347,20 @@ pub fn join(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, s
 
 /// `KpfTTurn`: the same position written the other way round (`users`: its two users change places; else its two legs
 /// do). Anyone, once the position is `TURN_AGE` old.
-pub fn turn(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, users: bool, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn turn(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, users: bool, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let out = if users { turned_users(&position.s) } else { turned_legs(&position.s)? };
     let age = crate::thin::TURN_AGE;
     let args = vec![bv(vec![0; 24]), bv(sm8(age as i64).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.s.fixed()), bv(position.s.moving()), iv(if users { 1 } else { 2 })];
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let (id, lid) = enter(&mut d, lib, position, TObj::Position(position.s), script, "KpfTTurn", "turn", args, age)?;
-    d.out(position.value, object_spk(lib, &TObj::Position(out)), Some((0, id)), "position", None);
+    let (id, lid) = enter(&mut d, lib, position, TObj::ThinPosition(position.s), script, "KpfTTurn", "turn", args, age)?;
+    d.out(position.value, object_spk(lib, &TObj::ThinPosition(out)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, out))
 }
 
 /// The two inputs and the script's of an operation on two positions of one registry: `x` shown whole, then `more`.
-fn two_positions(d: &mut ODraft, lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &LibScript, name: &'static str, entry: &'static str, more: Vec<Arg>) -> Result<(Hash, Hash)> {
+fn two_positions(d: &mut ODraft, lib: &[u8; 32], x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, script: &LibScript, name: &'static str, entry: &'static str, more: Vec<Arg>) -> Result<(Hash, Hash)> {
     let id = match (x.id, y.id) {
         (Some(a), Some(b)) if a == b => a,
         _ => return invalid("the two positions are not of one registry: one of them was not opened or matched in it"),
@@ -1371,8 +1371,8 @@ fn two_positions(d: &mut ODraft, lib: &[u8; 32], x: &OLive<Position>, y: &OLive<
     if script.s != name || script.id.map(|h| h.as_bytes()) != Some(*lib) {
         return invalid(format!("the script given is not a copy of {name} in the positions' library"));
     }
-    d.contract(x, OWhich::T(SLOT), TObj::Position(x.s).script(lib), "go", vec![iv(2), iv(0)], "first position", 0);
-    d.contract(y, OWhich::T(SLOT), TObj::Position(y.s).script(lib), "go", vec![iv(2), iv(1)], "second position", 0);
+    d.contract(x, OWhich::T(SLOT), TObj::ThinPosition(x.s).script(lib), "go", vec![iv(2), iv(0)], "first position", 0);
+    d.contract(y, OWhich::T(SLOT), TObj::ThinPosition(y.s).script(lib), "go", vec![iv(2), iv(1)], "second position", 0);
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(x.s.fixed()), bv(x.s.moving())];
     args.extend(more);
@@ -1383,7 +1383,7 @@ fn two_positions(d: &mut ODraft, lib: &[u8; 32], x: &OLive<Position>, y: &OLive<
 
 /// `KpfTFold`: whoever pays for this transaction folds the position `y` into the first leg of `x` (the same two users,
 /// one registry). Output 0 is the position after, holding what the two held less `MERGE_TIP`.
-pub fn fold(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn fold(lib: &[u8; 32], x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let out = folded(&x.s, &y.s)?;
     let held = x.value as i64 + y.value as i64;
     if held < MERGE_TIP || held - MERGE_TIP < out.pot() {
@@ -1394,7 +1394,7 @@ pub fn fold(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &L
     let more = vec![iv(turned as i64), iv(ly.size), iv(ly.entry), iv(y.s.x.a_margin), iv(y.s.x.b_margin), iv(y.s.a_min_counter), iv(y.s.b_min_counter)];
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let (id, lid) = two_positions(&mut d, lib, x, y, script, "KpfTFold", "fold", more)?;
-    d.out((held - MERGE_TIP) as u64, object_spk(lib, &TObj::Position(out)), Some((0, id)), "position", None);
+    d.out((held - MERGE_TIP) as u64, object_spk(lib, &TObj::ThinPosition(out)), Some((0, id)), "position", None);
     d.fund(p.funds, &p.change_to);
     d.out(script.value + ORACLE_FEE as u64, script_spk("KpfTFold")?, Some((2, lid)), "KpfTFold", None);
     Ok((d.finish()?, out))
@@ -1403,23 +1403,23 @@ pub fn fold(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &L
 /// `KpfTLeave`: the two users of `x` sign, and whoever pays for this transaction takes the first leg of `x` (two legs;
 /// its A the user that sells) to the third user of `y`. Output 0 is `x` after, output 1 the position of the two that face each other, then what is
 /// left of `y`; the user's margin in `y` is the last output.
-pub fn leave(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &LibScript, p: Payer) -> Result<(OBuilt, Leaving)> {
+pub fn leave(lib: &[u8; 32], x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, script: &LibScript, p: Payer) -> Result<(OBuilt, Leaving)> {
     leave_with(lib, x, y, script, p, true)
 }
 
 /// As `leave`; `rules: false` builds what the script must refuse (a test's).
-pub fn leave_with(lib: &[u8; 32], x: &OLive<Position>, y: &OLive<Position>, script: &LibScript, p: Payer, rules: bool) -> Result<(OBuilt, Leaving)> {
+pub fn leave_with(lib: &[u8; 32], x: &OLive<ThinPosition>, y: &OLive<ThinPosition>, script: &LibScript, p: Payer, rules: bool) -> Result<(OBuilt, Leaving)> {
     let lv = left(&x.s, x.value as i64, &y.s, y.value as i64, rules)?;
     let ly = &y.s.x.legs[0];
     let third = if x.s.x.legs[0].dir == crate::state::LONG { y.s.x.a_key } else { y.s.x.b_key };
     let more = vec![bv(third.to_vec()), iv(ly.size), iv(ly.entry), iv(y.s.x.a_margin), iv(y.s.x.b_margin), iv(y.s.a_min_counter), iv(y.s.b_min_counter), Arg::Sig(x.s.x.a_key), Arg::Sig(x.s.x.b_key)];
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let (id, lid) = two_positions(&mut d, lib, x, y, script, "KpfTLeave", "leave", more)?;
-    d.out(lv.x_after.1 as u64, object_spk(lib, &TObj::Position(lv.x_after.0)), Some((0, id)), "the position after", None);
-    d.out(lv.z.1 as u64, object_spk(lib, &TObj::Position(lv.z.0)), Some((0, id)), "the position of the two that face each other", None);
+    d.out(lv.x_after.1 as u64, object_spk(lib, &TObj::ThinPosition(lv.x_after.0)), Some((0, id)), "the position after", None);
+    d.out(lv.z.1 as u64, object_spk(lib, &TObj::ThinPosition(lv.z.0)), Some((0, id)), "the position of the two that face each other", None);
     d.out(script.value + ORACLE_FEE as u64, script_spk("KpfTLeave")?, Some((2, lid)), "KpfTLeave", None);
     if let Some((r, v)) = lv.rest_y {
-        d.out(v as u64, object_spk(lib, &TObj::Position(r)), Some((1, id)), "what is left of the second position", None);
+        d.out(v as u64, object_spk(lib, &TObj::ThinPosition(r)), Some((1, id)), "what is left of the second position", None);
     }
     d.fund(p.funds, &p.change_to);
     if lv.to_leaver > 0 {
@@ -1727,39 +1727,39 @@ pub fn cite(lib: &[u8; 32], script: &LibScript, c: &Cited, p: Payer) -> Result<O
     d.finish()
 }
 
-// ---------------------------------------------------------------- a stated change
+// ---------------------------------------------------------------- a statement
 
-/// The arguments of the scripts that are shown a stated change and not its position: the inputs they serve, the age
+/// The arguments of the scripts that are shown a statement and not its position: the inputs they serve, the age
 /// they ask, the object's length, then the statement (its outputs as their hash, or as they are for the settlement).
 fn change_head(age: u64, c: &Change, outs_whole: bool) -> Vec<Arg> {
     let a = &c.position;
     vec![
         bv(vec![0; 24]), bv(sm8(age as i64).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.hash().to_vec()), iv(c.kind), iv(c.t0), bv(c.arg().to_vec()),
-        bv(if outs_whole { c.outs.bytes() } else { c.outs.hash().to_vec() }), iv(c.bond), bv(c.claimer.to_vec()), iv(a.dispute_daa), iv(a.x.t.late_daa), iv(c.held),
+        bv(if outs_whole { c.outs.bytes() } else { c.outs.hash().to_vec() }), iv(c.bond), bv(c.stater_key.to_vec()), iv(a.dispute_daa), iv(a.x.t.late_daa), iv(c.held),
     ]
 }
 
-/// `KpfTChange` for a take: the owner of `tk.side` states that the position's entries move to the prices `tk.a` and
+/// `KpfTChange` for a withdrawal: the owner of `tk.side` states that the position's entries move to the prices `tk.a` and
 /// that it takes `tk.amount` out, and posts the bond. It signs; nothing is computed on the chain. After the
 /// position's dispute period anyone applies it (`change_settle`); before, anyone disputes it (`change_dispute`) or,
 /// holding citations of the committee's prices for `t0`, answers it at once (`take_answer`).
-pub fn take(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, tk: Take, t0: i64, p: Payer) -> Result<(OBuilt, Change)> {
+pub fn take(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, tk: Take, t0: i64, p: Payer) -> Result<(OBuilt, Change)> {
     let c = position.s.take(tk, t0, position.value as i64)?;
     Ok((change_state(lib, position, script, &c, p)?, c))
 }
 
-/// `KpfTChange.state`: the change `c` of the position is stated as it is given (its claimer signs, and the bond is
+/// `KpfTChange.state`: the change `c` of the position is stated as it is given (its stater signs, and the bond is
 /// the position's). The script computes nothing: what is stated here against the rule is disputed and refuted.
-pub fn change_state(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, c: &Change, p: Payer) -> Result<OBuilt> {
+pub fn change_state(lib: &[u8; 32], position: &OLive<ThinPosition>, script: &LibScript, c: &Change, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
-    if c.position != *a || c.bond != a.bond() || c.disputer.is_some() || c.kind != crate::thin::KIND_TAKE || c.held != position.value as i64 {
+    if c.position != *a || c.bond != a.bond() || c.disputer.is_some() || c.kind != crate::thin::KIND_WITHDRAW || c.held != position.value as i64 {
         return invalid("the change is not a statement on this position (its position, its bond or its kind)");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = head(0, a);
     // (A position shows no form: kind 1 is of a position.)
-    args.extend([iv(c.kind), iv(c.t0), bv(c.take.said()), bv(c.outs.bytes()), bv(c.claimer.to_vec()), bv(vec![]), Arg::Sig(c.claimer)]);
-    let (id, lid) = enter(&mut d, lib, position, TObj::Position(*a), script, "KpfTChange", "state", args, 0)?;
+    args.extend([iv(c.kind), iv(c.t0), bv(c.take.said()), bv(c.outs.bytes()), bv(c.stater_key.to_vec()), bv(vec![]), Arg::Sig(c.stater_key)]);
+    let (id, lid) = enter(&mut d, lib, position, TObj::ThinPosition(*a), script, "KpfTChange", "state", args, 0)?;
     d.lock(c.t0 as u64);
     d.out(position.value + c.bond as u64, object_spk(lib, &TObj::Change(*c)), Some((0, id)), "stated change", None);
     keep(&mut d, script, lid)?;
@@ -1767,8 +1767,8 @@ pub fn change_state(lib: &[u8; 32], position: &OLive<Position>, script: &LibScri
     d.finish()
 }
 
-/// `KpfTChangeSettle`: anyone applies a stated change nobody disputed, once it is a dispute period old: its outputs
-/// as it stated them (the position as it goes on at output 0, the payments from the end), and the claimer's bond.
+/// `KpfTChangeSettle`: anyone applies a statement nobody disputed, once it is a dispute period old: its outputs
+/// as it stated them (the position as it goes on at output 0, the payments from the end), and the stater's bond.
 /// `next` is the position the change's first output states, for whoever keeps it.
 pub fn change_settle(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let c = &change.s;
@@ -1776,7 +1776,7 @@ pub fn change_settle(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript,
         return invalid("the change is disputed: it is answered or lapses, not settled");
     }
     if !c.in_time(change.daa) {
-        return invalid("the statement landed outside the position's lateness of its time: it is ended as late, not settled");
+        return invalid("the statement landed outside the position's max delay of its time: it is ended as late, not settled");
     }
     let outs = c.outs.list();
     let w = c.position.dispute_daa as u64;
@@ -1790,19 +1790,19 @@ pub fn change_settle(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript,
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     // From the end: the bond first (the lowest place), then the payments, the first of them last.
-    d.last(c.bond, &c.claimer, "the claimer's bond", &p.change_to);
+    d.last(c.bond, &c.stater_key, "the stater's bond", &p.change_to);
     for o in outs[1..].iter().rev() {
         d.payout(o.value, &o.to, "payment");
     }
     d.finish()
 }
 
-/// `KpfTChangeDispute.dispute`: `disputer` asks for the proof of a stated change that landed in time, with a bond as
-/// large as the claimer's.
+/// `KpfTChangeDispute.dispute`: `disputer` asks for the proof of a statement that landed in time, with a bond as
+/// large as the stater's.
 pub fn change_dispute(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, disputer: [u8; 32], p: Payer) -> Result<(OBuilt, Change)> {
     let c = &change.s;
-    if c.disputer.is_some() || !c.in_time(change.daa) || c.kind != crate::thin::KIND_TAKE {
-        return invalid("the change is disputed already, or its statement landed outside the position's lateness of its time (it is ended as late), or it is of a kind that is disputed by a point");
+    if c.disputer.is_some() || !c.in_time(change.daa) || c.kind != crate::thin::KIND_WITHDRAW {
+        return invalid("the change is disputed already, or its statement landed outside the position's max delay of its time (it is ended as late), or it is of a kind that is disputed by a point");
     }
     let next = c.disputed(disputer);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -1817,7 +1817,7 @@ pub fn change_dispute(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript
 
 /// `KpfTChangeDispute.lapse`: a disputed change nobody answered within the dispute period: the position again, and
 /// both bonds back.
-pub fn change_lapse(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+pub fn change_lapse(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let c = &change.s;
     let Some(disputer) = c.disputer else {
         return invalid("the change is not disputed");
@@ -1827,18 +1827,18 @@ pub fn change_lapse(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, 
     let mut args = change_head(w, c, false);
     args.push(bv(disputer.to_vec()));
     let (id, lid) = enter(&mut d, lib, change, TObj::Change(*c), script, "KpfTChangeDispute", "lapse", args, w)?;
-    d.out(change.value - 2 * c.bond as u64, object_spk(lib, &TObj::Position(c.position)), Some((0, id)), "position", None);
+    d.out(change.value - 2 * c.bond as u64, object_spk(lib, &TObj::ThinPosition(c.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    d.last(c.bond, &c.claimer, "the claimer's bond", &p.change_to);
+    d.last(c.bond, &c.stater_key, "the stater's bond", &p.change_to);
     d.payout(c.bond, &disputer, "the disputer's bond");
     Ok((d.finish()?, c.position))
 }
 
-/// `KpfTChangeLate`: `ender` ends a statement that landed before its time or more than the position's lateness
+/// `KpfTChangeLate`: `ender` ends a statement that landed before its time or more than the position's max delay
 /// after it: the position again, half the bond to `ender`, half burned (review 58, F105; review T31-5: the half
 /// the script's copy kept for the fee pool is burned, at the output before the ender's).
-pub fn change_late(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+pub fn change_late(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let c = &change.s;
     if c.disputer.is_some() || c.in_time(change.daa) {
         return invalid("the statement landed in time (or is disputed): it is settled, disputed or answered, not ended as late");
@@ -1848,7 +1848,7 @@ pub fn change_late(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, e
     args.push(bv(ender.to_vec()));
     let (id, lid) = enter(&mut d, lib, change, TObj::Change(*c), script, "KpfTChangeLate", "late", args, 0)?;
     let half = c.bond / 2;
-    d.out(change.value - c.bond as u64, object_spk(lib, &TObj::Position(c.position)), Some((0, id)), "position", None);
+    d.out(change.value - c.bond as u64, object_spk(lib, &TObj::ThinPosition(c.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if half > 0 {
@@ -1858,15 +1858,15 @@ pub fn change_late(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, e
     Ok((d.finish()?, c.position))
 }
 
-/// `KpfTChangeLate` on a statement of an account or of a shard (`Stated`): anyone ends one that landed before the
-/// time it says, or more than its lateness after: the object again, half the bond to `ender`, half burned
+/// `KpfTChangeLate` on a statement of a position or of a reserve (`Statement`): anyone ends one that landed before the
+/// time it says, or more than its max delay after: the object again, half the bond to `ender`, half burned
 /// ([`late_burned`]; review T31-5).
-pub fn stated_late(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+pub fn stated_late(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
     if c.in_time(obj.daa) {
         return invalid("the statement landed in time: it is applied, disputed or answered, not ended as late");
     }
-    // (What of the bond is a note's goes back to the claimer: being late costs the rest. Docs 15.21.)
+    // (What of the bond is a note's goes back to the stater: being late costs the rest. Docs 15.21.)
     let back = crate::reserve::note_back(c.kind, c.bond);
     let half = (c.bond - back) / 2;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -1879,7 +1879,7 @@ pub fn stated_late(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ende
     // (The other half of the rest is burned, at the output before the ender's: no copy keeps it, so no pool pays the
     // committee's members for a statement out of its time and no sender takes it as its fee. Review T31-5.)
     if back > 0 {
-        d.last(back, &c.claimer, "what the statement's note would have held, back to the claimer", &p.change_to);
+        d.last(back, &c.stater_key, "what the statement's note would have held, back to the stater", &p.change_to);
         d.out(burn_of(late_burned(c)), crate::lock::burn_spk(), None, "half the rest of the bond, burned", None);
         d.payout(half, &ender, "half the rest of the bond, to who ended the statement");
     } else if half > 0 {
@@ -1898,7 +1898,7 @@ fn burn_of(value: i64) -> u64 {
 
 /// What `KpfTChangeLate` burns of the bond of a statement out of its time: the half of the bond less what its note
 /// would have held that is not the ender's (nothing where that half is nothing). Review T31-5.
-pub fn late_burned(c: &Stated) -> i64 {
+pub fn late_burned(c: &Statement) -> i64 {
     let stake = c.bond - crate::reserve::note_back(c.kind, c.bond);
     if stake / 2 > 0 {
         stake - stake / 2
@@ -1908,8 +1908,8 @@ pub fn late_burned(c: &Stated) -> i64 {
 }
 
 /// What `KpfTPoint.dismiss` burns of the bond a disputer lost by a dispute that landed too late: the half that is not
-/// paid to the claimer and to whoever dismissed it. Review T31-5.
-pub fn dismiss_burned(c: &Stated) -> i64 {
+/// paid to the stater and to whoever dismissed it. Review T31-5.
+pub fn dismiss_burned(c: &Statement) -> i64 {
     if c.bond / 4 >= ANSWER_PAY_MIN {
         c.bond - 2 * (c.bond / 4)
     } else {
@@ -1917,28 +1917,28 @@ pub fn dismiss_burned(c: &Stated) -> i64 {
     }
 }
 
-/// `KpfTTake.answer`: a stated take is answered by the committee's prices for its time, read in citations (`cites`: a copy
+/// `KpfTTake.answer`: a stated withdrawal is answered by the committee's prices for its time, read in citations (`cites`: a copy
 /// of `KpfTCite` and the citation of each used leg's note, in the legs' order). The verdict is the rule's
-/// (`Position::take_within`): within, the take is applied and the claimer has its amount, its bond and, disputed,
-/// half of the disputer's; not within, the position again, the disputer's bond back and half of the claimer's to
+/// (`ThinPosition::take_within`): within, the withdrawal is applied and the stater has its amount, its bond and, disputed,
+/// half of the disputer's; not within, the position again, the disputer's bond back and half of the stater's to
 /// `rkey`. A statement nobody disputed is answered the same way, at once. Returns the verdict and the position that
 /// is left. Inputs: the object, the script, the citing copies; the chain view is set first (`verify::set_chain_view`).
-pub fn take_answer(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, cites: &[(&LibScript, &Cited)], rkey: [u8; 32], p: Payer) -> Result<(OBuilt, bool, Position)> {
+pub fn take_answer(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, cites: &[(&LibScript, &Cited)], rkey: [u8; 32], p: Payer) -> Result<(OBuilt, bool, ThinPosition)> {
     take_answer_with(lib, change, script, cites, rkey, p, None)
 }
 
 /// As `take_answer`; with `force` the transaction says that verdict whatever the rule gives (for whoever tests that
 /// the script refuses it).
 #[allow(clippy::too_many_arguments)]
-pub fn take_answer_with(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, cites: &[(&LibScript, &Cited)], rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool, Position)> {
+pub fn take_answer_with(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, cites: &[(&LibScript, &Cited)], rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool, ThinPosition)> {
     let c = &change.s;
     let a = &c.position;
     let tk = c.take;
-    if c.kind != crate::thin::KIND_TAKE {
-        return invalid("the change is not a take on a position");
+    if c.kind != crate::thin::KIND_WITHDRAW {
+        return invalid("the change is not a withdrawal on a position");
     }
     if c.disputer.is_none() && !c.in_time(change.daa) {
-        return invalid("the statement landed outside the position's lateness of its time: it is ended as late, not answered");
+        return invalid("the statement landed outside the position's max delay of its time: it is ended as late, not answered");
     }
     let two = a.x.legs[1].size > 0;
     if cites.len() != 1 + two as usize {
@@ -1956,15 +1956,15 @@ pub fn take_answer_with(lib: &[u8; 32], change: &OLive<Change>, script: &LibScri
         prices[i] = n.price;
     }
     let held = c.held;
-    let within = force.unwrap_or_else(|| a.take_within(&tk, &c.claimer, &c.outs, held, prices));
+    let within = force.unwrap_or_else(|| a.take_within(&tk, &c.stater_key, &c.outs, held, prices));
     let disputed = c.disputer.is_some();
-    let rkey = if within { if disputed { c.disputer.expect("disputed") } else { c.claimer } } else { rkey };
+    let rkey = if within { if disputed { c.disputer.expect("disputed") } else { c.stater_key } } else { rkey };
     let half = c.bond / 2;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, if two { 3 } else { 2 }].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed()), bv(a.moving()), iv(c.t0), bv(tk.said()),
-        bv(c.outs.hash().to_vec()), iv(c.bond), iv(c.held), bv(c.claimer.to_vec()), iv(disputed as i64), bv(c.disputer.unwrap_or([0; 32]).to_vec()), bv(rkey.to_vec()), iv(within as i64),
+        bv(c.outs.hash().to_vec()), iv(c.bond), iv(c.held), bv(c.stater_key.to_vec()), iv(disputed as i64), bv(c.disputer.unwrap_or([0; 32]).to_vec()), bv(rkey.to_vec()), iv(within as i64),
     ];
     let (id, lid) = enter(&mut d, lib, change, TObj::Change(*c), script, "KpfTTake", "answer", args, 0)?;
     let mut copies = vec![];
@@ -1973,14 +1973,14 @@ pub fn take_answer_with(lib: &[u8; 32], change: &OLive<Change>, script: &LibScri
     }
     let after = if within { a.taken(&tk).unwrap_or(*a) } else { *a };
     let kept = if within { if disputed { c.bond - half } else { 0 } } else { c.bond - half };
-    d.out((held - if within { tk.amount } else { 0 }) as u64, object_spk(lib, &TObj::Position(after)), Some((0, id)), "position", None);
+    d.out((held - if within { tk.amount } else { 0 }) as u64, object_spk(lib, &TObj::ThinPosition(after)), Some((0, id)), "position", None);
     keep_with(&mut d, script, lid, kept)?;
     for (copy, at) in copies {
         cite_out(&mut d, copy, at, lid)?;
     }
     d.fund(p.funds, &p.change_to);
     if within {
-        d.last(tk.amount + c.bond + if disputed { half } else { 0 }, &c.claimer, "the claimer: its amount and its bond", &p.change_to);
+        d.last(tk.amount + c.bond + if disputed { half } else { 0 }, &c.stater_key, "the stater: its amount and its bond", &p.change_to);
     } else {
         match c.disputer {
             Some(dk) => d.last(c.bond, &dk, "the disputer's bond", &p.change_to),
@@ -1991,7 +1991,7 @@ pub fn take_answer_with(lib: &[u8; 32], change: &OLive<Change>, script: &LibScri
     Ok((d.finish()?, within, after))
 }
 
-// ---------------------------------------------------------------- accounts of any number of legs
+// ---------------------------------------------------------------- positions of any number of legs
 
 /// The address of an object of the library `lib` whose state hashes to `h`.
 pub fn hash_spk(lib: &[u8; 32], h: &[u8; 32]) -> ScriptPublicKey {
@@ -2007,47 +2007,47 @@ fn enter_hash<T>(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<T>, h: &[u8; 32], l
     Ok((id, lid))
 }
 
-fn stated_head(age: u64, c: &Stated, outs_whole: bool) -> Vec<Arg> {
+fn stated_head(age: u64, c: &Statement, outs_whole: bool) -> Vec<Arg> {
     vec![
         bv(vec![0; 24]), bv(sm8(age as i64).to_vec()), iv(pinned::kit().object_len() as i64), bv(c.position.to_vec()), iv(c.kind), iv(c.t0), bv(c.arg.to_vec()),
-        bv(if outs_whole { c.outs.bytes() } else { c.outs.hash().to_vec() }), iv(c.bond), bv(c.claimer.to_vec()), iv(c.window), iv(c.late), iv(c.held),
+        bv(if outs_whole { c.outs.bytes() } else { c.outs.hash().to_vec() }), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.window), iv(c.late), iv(c.held),
     ]
 }
 
 /// What `KpfTChange` refuses before anything is computed (step 1): an object of a dispute period below
-/// [`crate::thin::DISPUTE_MIN`], and a claimer that is not the key the kind asks (`crate::thin::may_state`).
-pub fn stated_by(first: &[u8; 32], second: &[u8; 32], dispute_daa: i64, kind: i64, claimer: &[u8; 32]) -> Result<()> {
+/// [`crate::thin::DISPUTE_MIN`], and a stater that is not the key the kind asks (`crate::thin::may_state`).
+pub fn stated_by(first: &[u8; 32], second: &[u8; 32], dispute_daa: i64, kind: i64, stater_key: &[u8; 32]) -> Result<()> {
     if dispute_daa < crate::thin::DISPUTE_MIN {
         return invalid(format!("the object's dispute period is {dispute_daa} DAA: no statement is taken on an object of less than {} (a watch has that long to dispute one)", crate::thin::DISPUTE_MIN));
     }
-    if !crate::thin::may_state(kind, first, second, claimer) {
-        return invalid("the claimer is not the key this kind is stated by: a draw by the shard's owner, a covered account's own kinds by its user, a step and a sale by its user or its shard's owner");
+    if !crate::thin::may_state(kind, first, second, stater_key) {
+        return invalid("the stater is not the key this kind is stated by: a withdrawal by the reserve's holder, a reserve-backed position's own kinds by its user, a step and a sale by its user or its reserve's holder");
     }
     Ok(())
 }
 
-/// `KpfTChange.state` on an account: the statement `st` as it is given (its claimer signs).
-pub fn account_state(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, st: &Stated, said: &[u8], p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
-    // (A covered account's own kinds have a bond of a note's least at the least: review 56, F100.)
+/// `KpfTChange.state` on a position: the statement `st` as it is given (its stater signs).
+pub fn position_state(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    // (A reserve-backed position's own kinds have a bond of a note's least at the least: review 56, F100.)
     // (A sale's bond is no less than a hundredth of what it says it pays.)
-    let bond = if crate::covered::c_kind(st.kind) { a.c_bond_for(st.kind, if said.len() >= 8 { crate::state::int8(&said[..8]) } else { 0 }) } else { a.bond() };
+    let bond = if crate::backed::c_kind(st.kind) { a.c_bond_for(st.kind, if said.len() >= 8 { crate::state::int8(&said[..8]) } else { 0 }) } else { a.bond() };
     if st.position != a.hash() || st.bond != bond || st.window != a.dispute_daa || st.late != a.t.late_daa {
-        return invalid("the statement is not one on this account (its hash, its bond, its dispute period or its lateness)");
+        return invalid("the statement is not one on this position (its hash, its bond, its dispute period or its max delay)");
     }
-    state_raw(lib, account, &a.fixed_hash(), &a.moving(), st, said, if st.kind >= 2 { a.form() } else { vec![] }, script, p)
+    state_raw(lib, position, &a.fixed_hash(), &a.moving(), st, said, if st.kind >= 2 { a.form() } else { vec![] }, script, p)
 }
 
 /// `KpfTChange.state` on any object whose state is a fixed part's hash and a moving part: the statement and the form
 /// as they are given. Nothing is checked here: what the script refuses is refused when the transaction is run.
 #[allow(clippy::too_many_arguments)]
-pub fn state_raw<T>(lib: &[u8; 32], obj: &OLive<T>, fixed: &[u8; 32], moving: &[u8], st: &Stated, said: &[u8], form: Vec<u8>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn state_raw<T>(lib: &[u8; 32], obj: &OLive<T>, fixed: &[u8; 32], moving: &[u8], st: &Statement, said: &[u8], form: Vec<u8>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     if crate::committee::blake2b(said) != st.arg {
         return invalid("what is shown as stated is not what the statement's argument is the hash of");
     }
     let age = 0i64;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let args = vec![bv(vec![0; 24]), bv(sm8(age).to_vec()), iv(pinned::kit().object_len() as i64), bv(fixed.to_vec()), bv(moving.to_vec()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.claimer.to_vec()), bv(form), Arg::Sig(st.claimer)];
+    let args = vec![bv(vec![0; 24]), bv(sm8(age).to_vec()), iv(pinned::kit().object_len() as i64), bv(fixed.to_vec()), bv(moving.to_vec()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), Arg::Sig(st.stater_key)];
     let (id, lid) = enter_hash(&mut d, lib, obj, &st.position, "object", script, "KpfTChange", "state", args, age as u64)?;
     d.lock(st.t0 as u64);
     d.out(obj.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "stated change", None);
@@ -2058,7 +2058,7 @@ pub fn state_raw<T>(lib: &[u8; 32], obj: &OLive<T>, fixed: &[u8; 32], moving: &[
 
 /// `KpfTChangeDispute.dispute` on a statement known by its hashes (the script takes kind 1 only). Returns the hash
 /// of the disputed statement's state.
-pub fn stated_dispute(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, disputer: [u8; 32], p: Payer) -> Result<(OBuilt, [u8; 32])> {
+pub fn stated_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], p: Payer) -> Result<(OBuilt, [u8; 32])> {
     let c = &obj.s;
     let next = crate::committee::blake2b(&[&[0x20][..], &c.hash(), &[0x20], &disputer].concat());
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -2071,27 +2071,27 @@ pub fn stated_dispute(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, d
     Ok((d.finish()?, next))
 }
 
-/// `KpfTChange` for a take on an account: the owner of `side` states the prices `a` (one a leg) and what it takes
+/// `KpfTChange` for a withdrawal on a position: the owner of `side` states the prices `a` (one a leg) and what it takes
 /// out, with the trace of that (kept by whoever watches: an answer is shown it).
-pub fn account_take(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, ATake)> {
-    let (st, tk) = account.s.take(side, amount, a, t0, account.value as i64)?;
-    Ok((account_state(lib, account, script, &st, &tk.said(), p)?, st, tk))
+pub fn position_withdraw(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take(side, amount, a, t0, position.value as i64)?;
+    Ok((position_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
 }
 
-/// `KpfTChange` for a step of a liquidation of an account: `liquidator` states that `side` stands below its
-/// maintenance at the prices `a` and that the leg `skip` leaves the account, for the fee the rule gives.
+/// `KpfTChange` for a step of a liquidation of a position: `liquidator` states that `side` stands below its
+/// maintenance at the prices `a` and that the leg `skip` leaves the position, for the fee the rule gives.
 #[allow(clippy::too_many_arguments)]
-pub fn account_liq(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, skip: i64, a: &[i64], t0: i64, liquidator: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, ATake)> {
-    let (st, tk) = account.s.liq_step(side, skip, a, t0, account.value as i64, liquidator)?;
-    Ok((account_state(lib, account, script, &st, &tk.said(), p)?, st, tk))
+pub fn position_liquidate(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, skip: i64, a: &[i64], t0: i64, liquidator: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.liq_step(side, skip, a, t0, position.value as i64, liquidator)?;
+    Ok((position_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
 }
 
-/// `KpfTKind.wrong`: a take of kind 1 stated on an account, which no script could answer, ends as one that is not
-/// within the rule: the account again, the disputer's bond back (`disputer`: who disputed it, if anyone), half of
-/// the claimer's to `rkey`.
-pub fn kind_wrong<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, disputer: Option<[u8; 32]>, account: &Account, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
-    if st.kind != crate::thin::KIND_TAKE || st.position != account.hash() {
-        return invalid("the statement is not of kind 1 on this account");
+/// `KpfTKind.wrong`: a withdrawal of kind 1 stated on a position, which no script could answer, ends as one that is not
+/// within the rule: the position again, the disputer's bond back (`disputer`: who disputed it, if anyone), half of
+/// the stater's to `rkey`.
+pub fn kind_wrong<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, disputer: Option<[u8; 32]>, position: &Position, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if st.kind != crate::thin::KIND_WITHDRAW || st.position != position.hash() {
+        return invalid("the statement is not of kind 1 on this position");
     }
     let h = match disputer {
         None => st.hash(),
@@ -2100,7 +2100,7 @@ pub fn kind_wrong<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, disputer: Opti
     let half = st.bond / 2;
     let bonds = st.bond * (1 + disputer.is_some() as i64);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs_root().to_vec()), bv(account.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()), iv(st.bond), iv(st.held), bv(st.claimer.to_vec()), iv(disputer.is_some() as i64), bv(disputer.unwrap_or([0; 32]).to_vec()), bv(rkey.to_vec())];
+    let args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs_root().to_vec()), bv(position.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()), iv(st.bond), iv(st.held), bv(st.stater_key.to_vec()), iv(disputer.is_some() as i64), bv(disputer.unwrap_or([0; 32]).to_vec()), bv(rkey.to_vec())];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated change", script, "KpfTKind", "wrong", args, 0)?;
     d.out(obj.value - bonds as u64, hash_spk(lib, &st.position), Some((0, id)), "account", None);
     keep_with(&mut d, script, lid, st.bond - half)?;
@@ -2109,15 +2109,15 @@ pub fn kind_wrong<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, disputer: Opti
         Some(dk) => d.last(st.bond, &dk, "the disputer's bond", &p.change_to),
         None => d.last(100_000_000, &p.change_to, "filler", &p.change_to),
     };
-    d.payout(half, &rkey, "half of the bond lost, to who showed the account");
+    d.payout(half, &rkey, "half of the bond lost, to who showed the position");
     d.finish()
 }
 
 /// `KpfTChangeSettle` on a statement known by its hashes: applied once it is a dispute period old.
-pub fn stated_settle(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn stated_settle(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
     if !c.in_time(obj.daa) {
-        return invalid("the statement landed outside the lateness of its time: it is ended as late, not settled");
+        return invalid("the statement landed outside the max delay of its time: it is ended as late, not settled");
     }
     let outs = c.outs.list();
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -2132,10 +2132,10 @@ pub fn stated_settle(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, p:
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     // (What of the bond is a note's is put in the note the rule writes, the entry after the first, which pays it
-    // to its user's key when it is applied; the claimer is paid the rest. Docs 15.21.)
+    // to its user's key when it is applied; the stater is paid the rest. Docs 15.21.)
     let first = if outs.len() >= 2 && c.outs.is_note(1) { Some(1) } else { None };
     let back = if first.is_some() { crate::reserve::note_back(c.kind, c.bond) } else { 0 };
-    d.last(c.bond - back, &c.claimer, "the claimer's bond", &p.change_to);
+    d.last(c.bond - back, &c.stater_key, "the stater's bond", &p.change_to);
     for (i, o) in outs.iter().enumerate().skip(1).rev() {
         if c.outs.is_note(i) {
             let more = if Some(i) == first { back } else { 0 };
@@ -2147,12 +2147,12 @@ pub fn stated_settle(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, p:
     d.finish()
 }
 
-/// `KpfTPoint.dispute`: `disputer` disputes one point of a stated take on an account (0 the end, 2i - 1 row i, 2i
-/// the price of row i), with a bond as large as the claimer's.
-pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, disputer: [u8; 32], point: i64, p: Payer) -> Result<(OBuilt, Pointed)> {
+/// `KpfTPoint.dispute`: `disputer` disputes one point of a stated withdrawal on a position (0 the end, 2i - 1 row i, 2i
+/// the price of row i), with a bond as large as the stater's.
+pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, p: Payer) -> Result<(OBuilt, Pointed)> {
     let c = &obj.s;
-    if !c.in_time(obj.daa) || !(crate::thin::KIND_ACCOUNT_TAKE..=crate::covered::KIND_C_TOK_SOLD).contains(&c.kind) || point < 0 {
-        return invalid("the statement is not one on an account that landed in time, or the point is below zero");
+    if !c.in_time(obj.daa) || !(crate::thin::KIND_POSITION_WITHDRAW..=crate::backed::KIND_C_TOK_SOLD).contains(&c.kind) || point < 0 {
+        return invalid("the statement is not one on a position that landed in time, or the point is below zero");
     }
     if (obj.daa as i64) >= c.last_dispute() {
         return invalid("the statement was written at or after the last time to dispute it: no dispute of it lands in time");
@@ -2169,9 +2169,9 @@ pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, di
 }
 
 /// `KpfTPoint.dismiss`: a dispute that landed after the last time to dispute its statement is dismissed by anyone,
-/// at once: the statement stands again, and of the disputer's bond a quarter is the claimer's and a quarter
-/// `rkey`'s, who dismissed it (half the claimer's where a quarter is below 0.1 KAS); the rest is burned, at the
-/// output before the claimer's ([`dismiss_burned`]; review T31-5: no copy keeps it).
+/// at once: the statement stands again, and of the disputer's bond a quarter is the stater's and a quarter
+/// `rkey`'s, who dismissed it (half the stater's where a quarter is below 0.1 KAS); the rest is burned, at the
+/// output before the stater's ([`dismiss_burned`]; review T31-5: no copy keeps it).
 pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     let q = &obj.s;
     let c = &q.st;
@@ -2190,16 +2190,16 @@ pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, r
     if split {
         d.last(quarter, &rkey, "a quarter of the bond lost, to who dismissed it", &p.change_to);
         d.out(burn_of(dismiss_burned(c)), crate::lock::burn_spk(), None, "half of the bond lost, burned", None);
-        d.payout(quarter, &c.claimer, "a quarter of the bond lost, to the claimer");
+        d.payout(quarter, &c.stater_key, "a quarter of the bond lost, to the stater");
     } else {
         d.last_script(burn_of(dismiss_burned(c)), crate::lock::burn_spk(), "half of the bond lost, burned", &p.change_to);
-        d.payout(half, &c.claimer, "half of the bond lost, to the claimer");
+        d.payout(half, &c.stater_key, "half of the bond lost, to the stater");
     }
     d.finish()
 }
 
-/// `KpfTPoint.lapse`: a disputed point nobody answered within the dispute period: the account again, both bonds
-/// back (kinds 5 and up: at the claimer's cost). Only of a dispute that landed by the last time to dispute.
+/// `KpfTPoint.lapse`: a disputed point nobody answered within the dispute period: the position again, both bonds
+/// back (kinds 5 and up: at the stater's cost). Only of a dispute that landed by the last time to dispute.
 pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let q = &obj.s;
     let c = &q.st;
@@ -2211,11 +2211,11 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
     args.extend([bv(q.disputer.to_vec()), iv(q.point)]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTPoint", "lapse", args, c.window as u64)?;
     d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "account", None);
-    if c.kind >= crate::thin::KIND_DRAW && c.kind != crate::covered::KIND_C_ENTER {
-        // (A point of a draw, of an old entry or of a statement on a covered account that nobody answered: the
-        // prices are the claimer's to show. Its bond is lost, half to the disputer. An entry of the new form is
+    if c.kind >= crate::thin::KIND_RESERVE_WITHDRAW && c.kind != crate::backed::KIND_C_ENTER {
+        // (A point of a withdrawal, of an old entry or of a statement on a reserve-backed position that nobody answered: the
+        // prices are the stater's to show. Its bond is lost, half to the disputer. An entry of the new form is
         // two parties' trade: it ends at nobody's cost.)
-        // (What of the claimer's bond is a note's is no part of what the point costs: it goes back. Docs 15.21.)
+        // (What of the stater's bond is a note's is no part of what the point costs: it goes back. Docs 15.21.)
         let back = crate::reserve::note_back(c.kind, c.bond);
         let half = (c.bond - back) / 2;
         // (The other half is burned, at the output before the disputer's: neither the copy nor a fee takes it, so no
@@ -2224,25 +2224,25 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
         keep(&mut d, script, lid)?;
         d.fund(p.funds, &p.change_to);
         if back > 0 {
-            d.last(back, &c.claimer, "what the statement's note would have held, back to the claimer", &p.change_to);
-            d.out(burned as u64, crate::lock::burn_spk(), None, "half of the claimer's bond, burned", None);
+            d.last(back, &c.stater_key, "what the statement's note would have held, back to the stater", &p.change_to);
+            d.out(burned as u64, crate::lock::burn_spk(), None, "half of the stater's bond, burned", None);
         } else {
-            d.last_script(burned as u64, crate::lock::burn_spk(), "half of the claimer's bond, burned", &p.change_to);
+            d.last_script(burned as u64, crate::lock::burn_spk(), "half of the stater's bond, burned", &p.change_to);
         }
-        d.payout(c.bond + half, &q.disputer, "the disputer's bond, and half of the rest of the claimer's");
+        d.payout(c.bond + half, &q.disputer, "the disputer's bond, and half of the rest of the stater's");
         return Ok(d.finish()?);
     }
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    d.last(c.bond, &c.claimer, "the claimer's bond", &p.change_to);
+    d.last(c.bond, &c.stater_key, "the stater's bond", &p.change_to);
     d.payout(c.bond, &q.disputer, "the disputer's bond");
     Ok(d.finish()?)
 }
 
-/// What `KpfTPoint.lapse` burns of a lapsed point's claimer's bond (kinds 5 and up but an entry): the half that is
+/// What `KpfTPoint.lapse` burns of a lapsed point's stater's bond (kinds 5 and up but an entry): the half that is
 /// not the disputer's, of the bond less what its note would have held. Nothing for the other kinds (both bonds back).
-pub fn lapse_burned(c: &Stated) -> i64 {
-    if c.kind >= crate::thin::KIND_DRAW && c.kind != crate::covered::KIND_C_ENTER {
+pub fn lapse_burned(c: &Statement) -> i64 {
+    if c.kind >= crate::thin::KIND_RESERVE_WITHDRAW && c.kind != crate::backed::KIND_C_ENTER {
         let back = crate::reserve::note_back(c.kind, c.bond);
         c.bond - back - (c.bond - back) / 2
     } else {
@@ -2251,21 +2251,21 @@ pub fn lapse_burned(c: &Stated) -> i64 {
 }
 
 /// The least quarter of a bond that a right answer pays to who answered (`ends` of the answering scripts): two
-/// outputs of less fit in no transaction, and the claimer then has half, in one output (review 50, F77). 0.1 KAS:
+/// outputs of less fit in no transaction, and the stater then has half, in one output (review 50, F77). 0.1 KAS:
 /// beside the output of an object that holds a note's least (0.2 KAS: 200,000 of a block's 500,000 in storage
 /// mass) two outputs of 0.05 KAS fit no block (found after review T13: docs 17.8h, X1).
 pub const ANSWER_PAY_MIN: i64 = 10_000_000;
 
 /// How the answer of a point ends (`ends` of the answering scripts): right, the statement stands again, and of the
-/// disputer's bond a quarter is the claimer's and a quarter `rkey`'s, who answered (half stays in the copy); wrong, the account again, the disputer's bond back and half of the claimer's to
+/// disputer's bond a quarter is the stater's and a quarter `rkey`'s, who answered (half stays in the copy); wrong, the position again, the disputer's bond back and half of the stater's to
 /// `rkey`. `more` adds what stands between the script's output and the funding (a citing copy's output).
 #[allow(clippy::too_many_arguments)]
 fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], cite: Option<(&LibScript, usize)>, p: Payer) -> Result<()> {
     let q = &obj.s;
     let c = &q.st;
     let half = c.bond / 2;
-    // (A quarter each to the claimer and to who answered where a quarter is a payable amount; else half to the
-    // claimer, in one output: two outputs of less fit in no transaction.)
+    // (A quarter each to the stater and to who answered where a quarter is a payable amount; else half to the
+    // stater, in one output: two outputs of less fit in no transaction.)
     let split = right && c.bond / 4 >= ANSWER_PAY_MIN;
     let quarter = c.bond / 4;
     if right {
@@ -2281,9 +2281,9 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
     if right {
         if split {
             d.last(quarter, &rkey, "a quarter of the bond lost, to who answered", &p.change_to);
-            d.payout(quarter, &c.claimer, "a quarter of the bond lost, to the claimer");
+            d.payout(quarter, &c.stater_key, "a quarter of the bond lost, to the stater");
         } else {
-            d.last(half, &c.claimer, "half of the bond lost, to the claimer", &p.change_to);
+            d.last(half, &c.stater_key, "half of the bond lost, to the stater", &p.change_to);
         }
     } else {
         d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
@@ -2293,30 +2293,30 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
 }
 
 /// The arguments the three answers of a point share after the object's opening.
-fn point_args(q: &Pointed, tk: &ATake, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
+fn point_args(q: &Pointed, tk: &PosWithdraw, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
     point_args_said(q, tk.said(), at, rkey, verdict)
 }
 
 fn point_args_said(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
     let c = &q.st;
-    vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.claimer.to_vec()), iv(c.window), iv(c.late), iv(c.held)]
+    vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.window), iv(c.late), iv(c.held)]
         .into_iter()
         .chain([bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)])
         .collect()
 }
 
-fn point_open(obj: &OLive<Pointed>, tk: &ATake, at: i64, want: impl Fn(i64) -> bool) -> Result<usize> {
+fn point_open(obj: &OLive<Pointed>, tk: &PosWithdraw, at: i64, want: impl Fn(i64) -> bool) -> Result<usize> {
     let q = &obj.s;
-    if q.st.arg != tk.arg() || !(crate::thin::KIND_ACCOUNT_TAKE..=crate::thin::KIND_ACCOUNT_LEAVE).contains(&q.st.kind) || !want(at) {
+    if q.st.arg != tk.arg() || !(crate::thin::KIND_POSITION_WITHDRAW..=crate::thin::KIND_POSITION_CLOSE).contains(&q.st.kind) || !want(at) {
         return invalid("the statement is not the one given, or the point is not one this script answers");
     }
     Ok(((at + 1) / 2) as usize)
 }
 
-/// `KpfTStepRow.answer`: the point 2i - 1 of a stated take is answered with the leg the trace has at i. Returns the
+/// `KpfTStepRow.answer`: the point 2i - 1 of a stated withdrawal is answered with the leg the trace has at i. Returns the
 /// verdict (the model's, `row_right`; with `force` the one given, for whoever tests that the script refuses it).
 #[allow(clippy::too_many_arguments)]
-pub fn step_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &ATake, leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn step_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &PosWithdraw, leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     let i = ((obj.s.point + 1) / 2) as usize;
     let prev = if i >= 2 && i <= tk.rows.len() { tk.rows[i - 2].g } else { [0; 32] };
     step_row_at(lib, obj, tk, obj.s.point, &prev, leg, script, rkey, p, force)
@@ -2325,7 +2325,7 @@ pub fn step_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &ATake, leg: &crate::c
 /// As `step_row`, of the point `at` (the one disputed, or any other that is answered wrong), the row's chain opened
 /// by `prev` and the leg: where `prev` is not the chain of the row before, the row is wrong.
 #[allow(clippy::too_many_arguments)]
-pub fn step_row_at(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &ATake, at: i64, prev: &[u8; 32], leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn step_row_at(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &PosWithdraw, at: i64, prev: &[u8; 32], leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     let n = tk.rows.len();
     // (A point beyond the trace, odd or even, is answered here: right.)
     let i = point_open(obj, tk, at, |pt| pt >= 1 && (pt % 2 == 1 || pt > 2 * n as i64))?;
@@ -2358,28 +2358,28 @@ pub fn step_row_at(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &ATake, at: i64, pr
 /// `KpfTStepPrice.answer`: the point 2i is answered with the committee's price for the leg's market at the
 /// statement's time, in a citation (the chain view is set first).
 #[allow(clippy::too_many_arguments)]
-pub fn step_price(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, tk: &ATake, script: &LibScript, cite: (&LibScript, &Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn step_price(lib: &[u8; 32], obj: &OLive<Pointed>, position: &Position, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     let at = obj.s.point;
     let i = point_open(obj, tk, at, |pt| pt >= 2 && pt % 2 == 0)?;
     let q = &obj.s;
     let c = &q.st;
-    if account.hash() != c.position || i > account.legs.len() || i > tk.rows.len() {
-        return invalid("the account is not the one the statement is on");
+    if position.hash() != c.position || i > position.legs.len() || i > tk.rows.len() {
+        return invalid("the position is not the one the statement is on");
     }
-    let (l, n) = (&account.legs[i - 1], &cite.1.note);
-    if n.committee != l.committee || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > account.t.g_bps {
+    let (l, n) = (&position.legs[i - 1], &cite.1.note);
+    if n.committee != l.committee || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > position.t.g_bps {
         return invalid("the citation is not of the leg's committee and market and the statement's time, or the committee's spread leaves the tolerance no margin");
     }
-    // (The row's chain is opened by the account's own chain before the leg: where the trace's is another, wrong.)
-    let prev = account.legs[..i - 1].iter().fold([0u8; 32], |g, x| crate::committee::blake2b(&[&g[..], &crate::thin::leg_bytes(x)].concat()));
+    // (The row's chain is opened by the position's own chain before the leg: where the trace's is another, wrong.)
+    let prev = position.legs[..i - 1].iter().fold([0u8; 32], |g, x| crate::committee::blake2b(&[&g[..], &crate::thin::leg_bytes(x)].concat()));
     let before_g = if i >= 2 { tk.rows[i - 2].g } else { [0; 32] };
-    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right(l, &tk.rows[i - 1], n.price, account.t.g_bps));
+    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right(l, &tk.rows[i - 1], n.price, position.t.g_bps));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs_root().to_vec()), bv(account.moving()), iv(c.kind)];
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs_root().to_vec()), bv(position.moving()), iv(c.kind)];
     args.extend(point_args(q, tk, at, rkey, right));
     args.extend([bv(prev.to_vec()), bv(crate::thin::leg_bytes(l))]);
-    // (The seed of the shard's id: read where the leg is a token leg, whose committee is its shard's.)
+    // (The seed of the reserve's id: read where the leg is a token leg, whose committee is its reserve's.)
     args.push(bv(vec![0u8; 32]));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTStepPrice", "answer", args, 0)?;
     let (at, _) = cite_in(&mut d, lib, cite.0, cite.1)?;
@@ -2387,29 +2387,29 @@ pub fn step_price(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, tk: &
     Ok((d.finish()?, right))
 }
 
-/// `KpfTStepEnd.answer`: the point 0 is answered: whether the last row is the account's and the take keeps the rule.
+/// `KpfTStepEnd.answer`: the point 0 is answered: whether the last row is the position's and the withdrawal keeps the rule.
 #[allow(clippy::too_many_arguments)]
-pub fn step_end(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, tk: &ATake, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn step_end(lib: &[u8; 32], obj: &OLive<Pointed>, position: &Position, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_open(obj, tk, 0, |pt| pt == 0)?;
     let q = &obj.s;
     let other = q.point != 0;
     let c = &q.st;
-    if account.hash() != c.position {
-        return invalid("the account is not the one the statement is on");
+    if position.hash() != c.position {
+        return invalid("the position is not the one the statement is on");
     }
-    let liq = c.kind != crate::thin::KIND_ACCOUNT_TAKE;
+    let liq = c.kind != crate::thin::KIND_POSITION_WITHDRAW;
     let held = c.held;
-    let right = force.unwrap_or_else(|| if liq { account.step_end_right(c.kind, tk, &c.claimer, &c.outs, held) } else { account.end_right(tk, &c.claimer, &c.outs, held) });
+    let right = force.unwrap_or_else(|| if liq { position.step_end_right(c.kind, tk, &c.stater_key, &c.outs, held) } else { position.end_right(tk, &c.stater_key, &c.outs, held) });
     if force.is_none() && other && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs_root().to_vec()), bv(account.moving())];
+    let mut args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs_root().to_vec()), bv(position.moving())];
     if liq {
         args.push(iv(c.kind));
     }
     args.extend(point_args(q, tk, 0, rkey, right));
-    // (The end of a take by `KpfTStepEnd`, of a liquidation step by `KpfTStepLiq`: the script given is the kind's.)
+    // (The end of a withdrawal by `KpfTStepEnd`, of a liquidation step by `KpfTStepLiq`: the script given is the kind's.)
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, if liq { "KpfTStepLiq" } else { "KpfTStepEnd" }, "answer", args, 0)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
@@ -2432,39 +2432,39 @@ fn slot_head() -> Vec<Arg> {
     vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64)]
 }
 
-/// What the id of the shard a `KpfTShardOpen` through `anchor` opens is the hash of, beside its committee: the hash
+/// What the id of the reserve a `KpfTShardOpen` through `anchor` opens is the hash of, beside its committee: the hash
 /// of the anchor's outpoint.
-pub fn shard_seed(anchor: &Anchor) -> [u8; 32] {
+pub fn reserve_seed(anchor: &Anchor) -> [u8; 32] {
     crate::committee::blake2b(&[&anchor.op.transaction_id.as_bytes()[..], &sm8(anchor.op.index as i64)].concat())
 }
 
-/// The id of the shard a `KpfTShardOpen` through `anchor` opens for the committee `committee`, with the terms and
-/// periods of `shard`: a leg enters an account under it only if the leg's committee is that one and the account's
+/// The id of the reserve a `KpfTShardOpen` through `anchor` opens for the committee `committee`, with the terms and
+/// periods of `shard`: a leg enters a position under it only if the leg's committee is that one and the position's
 /// terms and periods are those.
-pub fn shard_id(anchor: &Anchor, committee: &[u8; 32], shard: &crate::reserve::Shard) -> [u8; 32] {
-    crate::reserve::shard_sid(&shard_seed(anchor), committee, &shard.terms(), &shard.moving()[93..120])
+pub fn reserve_id(anchor: &Anchor, committee: &[u8; 32], reserve: &crate::reserve::Reserve) -> [u8; 32] {
+    crate::reserve::reserve_sid(&reserve_seed(anchor), committee, &reserve.terms(), &reserve.moving()[93..120])
 }
 
-/// `KpfTShardOpen`: `owner` opens a shard of the terms `t` through an anchor, holding `held`.
+/// `KpfTShardOpen`: `owner` opens a reserve of the terms `t` through an anchor, holding `held`.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, t: crate::cross::XTerms, committee: [u8; 32], owner: [u8; 32], held: i64, expiry: i64, dispute_daa: i64, bond_bps: i64, p: Payer) -> Result<(OBuilt, crate::reserve::Shard)> {
-    let mut shard = crate::reserve::Shard::opened(t, owner, held, expiry, dispute_daa, bond_bps, [0; 32]);
-    shard.sid = shard_id(anchor, &committee, &shard);
+pub fn reserve_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, t: crate::cross::XTerms, committee: [u8; 32], owner: [u8; 32], held: i64, expiry: i64, dispute_daa: i64, bond_bps: i64, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve)> {
+    let mut reserve = crate::reserve::Reserve::opened(t, owner, held, expiry, dispute_daa, bond_bps, [0; 32]);
+    reserve.sid = reserve_id(anchor, &committee, &reserve);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
-    args.extend([bv(shard.terms()), bv(shard.moving()), bv(committee.to_vec()), Arg::Sig(owner)]);
-    enters_hash(&mut d, lib, anchor, script, "KpfTShardOpen", "open", args, &shard.hash(), (held + crate::reserve::SHARD_CARRIER) as u64, "shard")?;
+    args.extend([bv(reserve.terms()), bv(reserve.moving()), bv(committee.to_vec()), Arg::Sig(owner)]);
+    enters_hash(&mut d, lib, anchor, script, "KpfTShardOpen", "open", args, &reserve.hash(), (held + crate::reserve::RESERVE_CARRIER) as u64, "shard")?;
     d.fund(p.funds, &p.change_to);
-    Ok((d.finish()?, shard))
+    Ok((d.finish()?, reserve))
 }
 
-/// `KpfTOpenC`: the two parties open the covered account `a` (no leg yet; its shard named) through an anchor.
-pub fn account_open_c(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Account, seed: [u8; 32], committee: [u8; 32], p: Payer) -> Result<OBuilt> {
-    if a.shard.is_none() || !a.legs.is_empty() || a.a_margin < 0 || a.b_margin < 0 || a.pot() <= 0 {
-        return invalid("a covered account is opened with its shard named, no leg, and margins that hold something");
+/// `KpfTOpenC`: the two parties open the reserve-backed position `a` (no leg yet; its reserve named) through an anchor.
+pub fn position_open_c(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Position, seed: [u8; 32], committee: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if a.reserve.is_none() || !a.legs.is_empty() || a.a_margin < 0 || a.b_margin < 0 || a.pot() <= 0 {
+        return invalid("a reserve-backed position is opened with its reserve named, no leg, and margins that hold something");
     }
-    if a.shard != Some(crate::reserve::shard_sid(&seed, &committee, &a.terms(), &a.periods())) {
-        return invalid("a covered account has its shard's terms, lateness, dispute period and bond rate: the shard's id is of them, of its committee and of its opening (the seed)");
+    if a.reserve != Some(crate::reserve::reserve_sid(&seed, &committee, &a.terms(), &a.periods())) {
+        return invalid("a reserve-backed position has its reserve's terms, max delay, dispute period and bond rate: the reserve's id is of them, of its committee and of its opening (the seed)");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
@@ -2482,14 +2482,14 @@ fn add_c<T>(lib: &[u8; 32], obj: &OLive<T>, script: &LibScript, fixed: [u8; 32],
     }
     let h = crate::committee::blake2b(&[&[0x20][..], &fixed, &moving].concat());
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    // (A shard is added to at any time, a note's least or more at a time: review 56, F101. An account says the time
+    // (A reserve is added to at any time, a note's least or more at a time: review 56, F101. A position says the time
     // before which nothing is done on it at will, and the transaction shows an input that landed at or after it:
     // review 57, F104.)
-    let shard = moving.get(34..66).is_some_and(|k| k.iter().all(|x| *x == 0));
-    if shard && delta < crate::reserve::NOTE_MIN {
-        return invalid("a shard is added to by a note's least or more at a time");
+    let reserve = moving.get(34..66).is_some_and(|k| k.iter().all(|x| *x == 0));
+    if reserve && delta < crate::reserve::NOTE_MIN {
+        return invalid("a reserve is added to by a note's least or more at a time");
     }
-    let f = if shard { 0 } else { at_will_input(moving.get(85..93).map(crate::state::int8).unwrap_or(0), obj.daa, p.funds)? };
+    let f = if reserve { 0 } else { at_will_input(moving.get(85..93).map(crate::state::int8).unwrap_or(0), obj.daa, p.funds)? };
     let mut args = slot_head();
     args.extend([bv(fixed.to_vec()), bv(moving), iv(side), iv(delta), iv(f), Arg::Sig(key)]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, label, script, "KpfTAddC", "add", args, 0)?;
@@ -2499,35 +2499,35 @@ fn add_c<T>(lib: &[u8; 32], obj: &OLive<T>, script: &LibScript, fixed: [u8; 32],
     d.finish()
 }
 
-/// `KpfTAddC`: a shard's owner adds `delta` to what it holds.
-pub fn shard_fund(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, script: &LibScript, delta: i64, p: Payer) -> Result<(OBuilt, crate::reserve::Shard)> {
-    let s = &shard.s;
-    let next = crate::reserve::Shard { held: s.held + delta, ..*s };
-    Ok((add_c(lib, shard, script, s.fixed_hash(), s.moving(), crate::cross::SIDE_A, s.owner, delta, next.hash(), "shard", p)?, next))
+/// `KpfTAddC`: a reserve's holder adds `delta` to what it holds.
+pub fn reserve_deposit(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, delta: i64, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve)> {
+    let s = &reserve.s;
+    let next = crate::reserve::Reserve { held: s.held + delta, ..*s };
+    Ok((add_c(lib, reserve, script, s.fixed_hash(), s.moving(), crate::cross::SIDE_A, s.owner, delta, next.hash(), "shard", p)?, next))
 }
 
-/// A leaf of a shard's tree of dated rows as a script is shown it, 138 bytes (the row without its tag).
-fn leaf138(r: &crate::books::Row) -> Vec<u8> {
+/// A leaf of a reserve's tree of dated rows as a script is shown it, 138 bytes (the row without its tag).
+fn leaf138(r: &crate::ledger::Row) -> Vec<u8> {
     r.bytes()[9..].to_vec()
 }
 
-fn beside192(b: &[[u8; 32]; crate::books::DEPTH]) -> Vec<u8> {
+fn beside192(b: &[[u8; 32]; crate::ledger::DEPTH]) -> Vec<u8> {
     b.iter().flat_map(|h| h.to_vec()).collect()
 }
 
-/// `KpfTRowIn.put` (docs 17.8j, 4): a shard's owner lists the dated row `key`, at the empty place `place`, by the row
+/// `KpfTRowIn.put` (docs 17.8j, 4): a reserve's holder lists the dated row `key`, at the empty place `place`, by the row
 /// `r` of the four (the market's futures row, or an empty place for its head); `place_day`: the empty place of the
-/// day's leaf, where none stands for the row's market and day. The shard and its books after.
+/// day's leaf, where none stands for the row's market and day. The reserve and its books after.
 #[allow(clippy::too_many_arguments)]
-pub fn row_in(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, key: crate::books::Key, scale: i64, limit: i64, r: usize, place: usize, place_day: Option<usize>, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books)> {
-    use crate::books::{Key, Row};
-    let s = &shard.s;
-    let (next, after) = s.row_in(books, key, scale, limit, r, place, place_day)?;
-    let before = books.before(&key).ok_or_else(|| Error::Invalid("the key is in the books".into()))?;
-    let sb = books.shown(&before.key).ok_or_else(|| Error::Invalid("the leaf before is no leaf".into()))?;
-    let named = books.leaves.iter().flatten().find(|x| x.key != Key::HEAD && x.key.hash() == before.next).map_or(Key::HEAD, |x| x.key);
+pub fn row_in(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, key: crate::ledger::Key, scale: i64, limit: i64, r: usize, place: usize, place_day: Option<usize>, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger)> {
+    use crate::ledger::{Key, Row};
+    let s = &reserve.s;
+    let (next, after) = s.row_in(ledger, key, scale, limit, r, place, place_day)?;
+    let before = ledger.before(&key).ok_or_else(|| Error::Invalid("the key is in the books".into()))?;
+    let sb = ledger.shown(&before.key).ok_or_else(|| Error::Invalid("the leaf before is no leaf".into()))?;
+    let named = ledger.leaves.iter().flatten().find(|x| x.key != Key::HEAD && x.key.hash() == before.next).map_or(Key::HEAD, |x| x.key);
     // (Each path is against the books as the write before it left them.)
-    let mut b1 = books.clone();
+    let mut b1 = ledger.clone();
     b1.leaves[sb.place] = Some(Row { next: key.hash(), ..before });
     let day = Key::day_of(key.market, key.day);
     let (mode, leafd, pd, beside_d) = match place_day {
@@ -2537,31 +2537,31 @@ pub fn row_in(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crat
             (1, vec![0u8; 138], pd, b2.beside(pd))
         }
         None => {
-            let sd = books.shown(&day).ok_or_else(|| Error::Invalid("the day's leaf does not stand".into()))?;
+            let sd = ledger.shown(&day).ok_or_else(|| Error::Invalid("the day's leaf does not stand".into()))?;
             (0, leaf138(&sd.row), sd.place, sd.beside)
         }
     };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(s.terms()), bv(s.moving()), bv(s.rows_bytes()), bv(s.books_head()), bv(leaf138(&before)), iv(sb.place as i64), bv(beside192(&sb.beside)), bv(named.bytes()), iv(key.day), iv(key.of), iv(key.strike), bv(key.market.to_vec()), iv(scale), iv(limit), iv(r as i64), iv(place as i64), bv(beside192(&b1.beside(place))), iv(mode), bv(leafd), iv(pd as i64), bv(beside192(&beside_d)), Arg::Sig(s.owner)]);
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTRowIn", "put", args, 0)?;
-    d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTRowIn", "put", args, 0)?;
+    d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next, after))
 }
 
 /// `KpfTRowOut.out` (docs 17.8j, 4): the leaf `key` (a dated row of no unit, or a day's leaf whose day has no row) is
-/// taken out of a shard's books. A dated row by its owner, by its day's leaf written, or by the shard being called.
-pub fn row_out(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, key: &crate::books::Key, by: crate::reserve::RowOutBy, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books)> {
-    use crate::books::Key;
+/// taken out of a reserve's books. A dated row by its owner, by its day's leaf written, or by the reserve being called.
+pub fn row_out(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, key: &crate::ledger::Key, by: crate::reserve::RowOutBy, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger)> {
+    use crate::ledger::Key;
     use crate::reserve::RowOutBy;
-    let s = &shard.s;
-    let (next, after) = s.row_out(books, key, by)?;
-    let sr = books.shown(key).ok_or_else(|| Error::Invalid("no leaf of the key".into()))?;
-    let before = books.namer(key).ok_or_else(|| Error::Invalid("no leaf names the key".into()))?;
-    let pb = books.place_of(&before.key).ok_or_else(|| Error::Invalid("the leaf before is no leaf".into()))?;
-    let mut b1 = books.clone();
+    let s = &reserve.s;
+    let (next, after) = s.row_out(ledger, key, by)?;
+    let sr = ledger.shown(key).ok_or_else(|| Error::Invalid("no leaf of the key".into()))?;
+    let before = ledger.namer(key).ok_or_else(|| Error::Invalid("no leaf names the key".into()))?;
+    let pb = ledger.place_of(&before.key).ok_or_else(|| Error::Invalid("the leaf before is no leaf".into()))?;
+    let mut b1 = ledger.clone();
     b1.leaves[sr.place] = None;
     let r = s.rows.iter().position(|x| x.key == Key::futures(key.market)).ok_or_else(|| Error::Invalid("the market has no row among the four".into()))?;
     let nothing = (vec![0u8; 138], 0usize, vec![0u8; 192]);
@@ -2569,7 +2569,7 @@ pub fn row_out(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &cra
         _ if key.is_day() => (0, nothing, bv(vec![0u8; 65])),
         RowOutBy::Owner => (0, nothing, Arg::Sig(s.owner)),
         RowOutBy::DayWritten => {
-            let sd = books.shown(&Key::day_of(key.market, key.day)).ok_or_else(|| Error::Invalid("the day's leaf does not stand".into()))?;
+            let sd = ledger.shown(&Key::day_of(key.market, key.day)).ok_or_else(|| Error::Invalid("the day's leaf does not stand".into()))?;
             (1, (leaf138(&sd.row), sd.place, beside192(&sd.beside)), bv(vec![0u8; 65]))
         }
         RowOutBy::Called => (2, nothing, bv(vec![0u8; 65])),
@@ -2577,33 +2577,33 @@ pub fn row_out(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &cra
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(s.terms()), bv(s.moving()), bv(s.rows_bytes()), bv(s.books_head()), bv(leaf138(&sr.row)), iv(sr.place as i64), bv(beside192(&sr.beside)), bv(leaf138(&before)), iv(pb as i64), bv(beside192(&b1.beside(pb))), iv(r as i64), iv(mode), bv(leafd), iv(pd as i64), bv(beside_d), sig]);
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTRowOut", "out", args, 0)?;
-    d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTRowOut", "out", args, 0)?;
+    d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next, after))
 }
 
-/// The address of a shard's note of a day: the fee pool's script with the note's state (under the library's id).
+/// The address of a reserve's note of a day: the fee pool's script with the note's state (under the library's id).
 pub fn day_note_spk(n: &crate::reserve::DayNote) -> ScriptPublicKey {
     pay_to_script_hash_script(&pinned::kit().fee_pool(&n.hash()))
 }
 
 /// `KpfTDayIn` (docs 17.8j, D1): the day's leaf of a market and a day is written. `by`: the committee's note of the
-/// day and the shard's seed (`price`); or nothing (`none`: the payer's first coin landed at or after the fallback's
-/// time). Output 0 the shard, 1 the script; then the committee's note as it is (`price`), and the shard's note.
+/// day and the reserve's seed (`price`); or nothing (`none`: the payer's first coin landed at or after the fallback's
+/// time). Output 0 the reserve, 1 the script; then the committee's note as it is (`price`), and the reserve's note.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn day_in(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, market: [u8; 32], day: i64, by: Option<(&OLive<crate::thin::Day>, [u8; 32])>, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, crate::reserve::DayNote)> {
-    let (next, after, note) = shard.s.day_in(books, market, day, by.map(|(n, _)| n.s.price))?;
-    Ok((day_in_as(lib, shard, books, script, market, day, by, next, note, p)?, next, after, note))
+pub fn day_in(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, market: [u8; 32], day: i64, by: Option<(&OLive<crate::thin::Day>, [u8; 32])>, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger, crate::reserve::DayNote)> {
+    let (next, after, note) = reserve.s.day_in(ledger, market, day, by.map(|(n, _)| n.s.price))?;
+    Ok((day_in_as(lib, reserve, ledger, script, market, day, by, next, note, p)?, next, after, note))
 }
 
-/// As `day_in`, the shard after and the note said (for whoever tests what the script refuses).
+/// As `day_in`, the reserve after and the note said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments)]
-pub fn day_in_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, market: [u8; 32], day: i64, by: Option<(&OLive<crate::thin::Day>, [u8; 32])>, next: crate::reserve::Shard, note: crate::reserve::DayNote, p: Payer) -> Result<OBuilt> {
-    use crate::books::Key;
-    let s = &shard.s;
-    let sl = books.shown(&Key::day_of(market, day)).ok_or_else(|| Error::Invalid("no leaf of the market and the day".into()))?;
+pub fn day_in_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, market: [u8; 32], day: i64, by: Option<(&OLive<crate::thin::Day>, [u8; 32])>, next: crate::reserve::Reserve, note: crate::reserve::DayNote, p: Payer) -> Result<OBuilt> {
+    use crate::ledger::Key;
+    let s = &reserve.s;
+    let sl = ledger.shown(&Key::day_of(market, day)).ok_or_else(|| Error::Invalid("no leaf of the market and the day".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, if by.is_some() { 2 } else { 0 }, 0].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.moving()), bv(s.rows_bytes()), bv(s.books_head()), bv(leaf138(&sl.row)), iv(sl.place as i64), bv(beside192(&sl.beside))];
@@ -2611,46 +2611,46 @@ pub fn day_in_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &c
         Some((n, seed)) => {
             let r = s.rows.iter().position(|x| x.key == Key::futures(market)).unwrap_or(0);
             args.extend([iv(r as i64), bv(seed.to_vec()), bv(n.s.committee.to_vec()), iv(n.s.price), iv(n.s.spread_bps), iv(2), iv(3)]);
-            let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTDayIn", "price", args, 0)?;
+            let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTDayIn", "price", args, 0)?;
             d.contract(n, OWhich::T(FEE_POOL), day_script(&n.s), "go", vec![iv(1), iv(1)], "day's note", 0);
-            d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+            d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
             keep(&mut d, script, lid)?;
             d.out(n.value, day_spk(&n.s), Some((1, lid)), "day's note", None);
-            d.out(crate::thin::DAY_MIN as u64, day_note_spk(&note), Some((1, lid)), "shard's note of the day", None);
+            d.out(crate::thin::DAY_MIN as u64, day_note_spk(&note), Some((1, lid)), "reserve's note of the day", None);
         }
         None => {
             args.extend([iv(2), iv(2)]);
-            let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTDayIn", "none", args, 0)?;
-            d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+            let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTDayIn", "none", args, 0)?;
+            d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
             keep(&mut d, script, lid)?;
-            d.out(crate::thin::DAY_MIN as u64, day_note_spk(&note), Some((1, lid)), "shard's note of the day", None);
+            d.out(crate::thin::DAY_MIN as u64, day_note_spk(&note), Some((1, lid)), "reserve's note of the day", None);
         }
     }
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTDayLeg.end` (docs 17.8j, D3): the ended option leg `k` of an account leaves it and its row of the shard's
-/// tree `books`, at the day's price, in one transaction that spends both. Output 0 the shard, 1 the script, 2 the
-/// account.
+/// `KpfTDayLeg.end` (docs 17.8j, D3): the ended option leg `k` of a position leaves it and its row of the reserve's
+/// tree `books`, at the day's price, in one transaction that spends both. Output 0 the reserve, 1 the script, 2 the
+/// position.
 #[allow(clippy::type_complexity)]
-pub fn day_end(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, Account, i64, Option<crate::reserve::Claim>)> {
-    let (next, after, acct, delta, claim) = shard.s.day_end(books, &account.s, k, account.value as i64, account.daa as i64)?;
-    Ok((day_end_as(lib, shard, books, account, k, next, &acct, delta, claim, script, p)?, next, after, acct, delta, claim))
+pub fn day_end(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, position: &OLive<Position>, k: usize, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger, Position, i64, Option<crate::reserve::Claim>)> {
+    let (next, after, pos, delta, claim) = reserve.s.day_end(ledger, &position.s, k, position.value as i64, position.daa as i64)?;
+    Ok((day_end_as(lib, reserve, ledger, position, k, next, &pos, delta, claim, script, p)?, next, after, pos, delta, claim))
 }
 
-/// As `day_end`, the shard and the account after and what moves said (for whoever tests what the script refuses).
+/// As `day_end`, the reserve and the position after and what moves said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments)]
-pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, account: &OLive<Account>, k: usize, next: crate::reserve::Shard, acct: &Account, delta: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    use crate::books::Key;
-    let (s, a) = (&shard.s, &account.s);
-    let l = a.legs.get(k).ok_or_else(|| Error::Invalid("the account has no such leg".into()))?;
-    let (day, strike, of) = match crate::crow::option_of(l) {
-        Some(o) => (o.day, o.strike, if o.call { crate::books::OF_CALLS } else { crate::books::OF_PUTS }),
-        None => (0, 0, crate::books::OF_CALLS),
+pub fn day_end_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, position: &OLive<Position>, k: usize, next: crate::reserve::Reserve, pos: &Position, delta: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    use crate::ledger::Key;
+    let (s, a) = (&reserve.s, &position.s);
+    let l = a.legs.get(k).ok_or_else(|| Error::Invalid("the position has no such leg".into()))?;
+    let (day, strike, of) = match crate::backed_row::option_of(l) {
+        Some(o) => (o.day, o.strike, if o.call { crate::ledger::OF_CALLS } else { crate::ledger::OF_PUTS }),
+        None => (0, 0, crate::ledger::OF_CALLS),
     };
     let nothing = || (vec![0u8; 138], 0i64, vec![0u8; 192]);
-    let show = |key: Key| books.shown(&key).map_or_else(nothing, |x| (leaf138(&x.row), x.place as i64, beside192(&x.beside)));
+    let show = |key: Key| ledger.shown(&key).map_or_else(nothing, |x| (leaf138(&x.row), x.place as i64, beside192(&x.beside)));
     let (leaf, pl, beside) = show(Key { market: l.market, day, of, strike });
     let (leafd, pd, besided) = show(Key::day_of(l.market, day));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -2660,13 +2660,13 @@ pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &
         bv(a.terms()), bv(a.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(a.moving()), iv(k as i64),
         bv(leaf), iv(pl), bv(beside), bv(leafd), iv(pd), bv(besided),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTDayLeg", "end", args, 0)?;
-    d.contract(account, OWhich::T(SLOT), pinned::kit().object(lib, &a.hash()), "go", vec![iv(1), iv(1)], "account", 0);
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTDayLeg", "end", args, 0)?;
+    d.contract(position, OWhich::T(SLOT), pinned::kit().object(lib, &a.hash()), "go", vec![iv(1), iv(1)], "account", 0);
     let moved = |v: u64, by: i64| u64::try_from(v as i64 + by).map_err(|_| Error::Invalid("what an output would hold is below nothing".into()));
-    d.out(moved(shard.value, -delta)?, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out(moved(reserve.value, -delta)?, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
-    d.out(moved(account.value, delta)?, hash_spk(lib, &acct.hash()), Some((0, id)), "account", None);
-    // (The note of the rest, which whoever sends the transaction gives its least: review T19, X2.)
+    d.out(moved(position.value, delta)?, hash_spk(lib, &pos.hash()), Some((0, id)), "account", None);
+    // (The IOU, which whoever sends the transaction gives its least: review T19, X2.)
     if let Some(c) = &claim {
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
@@ -2674,36 +2674,36 @@ pub fn day_end_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &
     d.finish()
 }
 
-/// `KpfTAddC`: a party of a covered account adds `delta` to its margin.
-pub fn account_add(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Account)> {
-    let a = &account.s;
+/// `KpfTAddC`: a party of a reserve-backed position adds `delta` to its margin.
+pub fn position_deposit(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Position)> {
+    let a = &position.s;
     let (key, next) = match side {
-        crate::cross::SIDE_A => (a.a_key, Account { a_margin: a.a_margin + delta, expiry: a.at_will(account.daa as i64), ..a.clone() }),
-        crate::cross::SIDE_B => (a.b_key, Account { b_margin: a.b_margin + delta, ..a.clone() }),
+        crate::cross::SIDE_A => (a.a_key, Position { a_margin: a.a_margin + delta, expiry: a.at_will(position.daa as i64), ..a.clone() }),
+        crate::cross::SIDE_B => (a.b_key, Position { b_margin: a.b_margin + delta, ..a.clone() }),
         _ => return invalid("a margin is added by side a (1) or b (2)"),
     };
-    if a.shard.is_none() {
-        return invalid("this account is not covered: its margin is added to by the script of a position");
+    if a.reserve.is_none() {
+        return invalid("this position is not covered: its margin is added to by the script of a position");
     }
-    // (A covered account has nothing of a second party's: `KpfTAddC` takes side A alone. Side B is built, for a
+    // (A reserve-backed position has nothing of a second party's: `KpfTAddC` takes side A alone. Side B is built, for a
     // test to show it refused.)
-    Ok((add_c(lib, account, script, a.fixed_hash(), a.moving(), side, key, delta, next.hash(), "account", p)?, next))
+    Ok((add_c(lib, position, script, a.fixed_hash(), a.moving(), side, key, delta, next.hash(), "account", p)?, next))
 }
 
-/// `KpfTAcctEnd`: `side`'s key ends a covered account that has no leg: A's margin to A (output 0), B's as a deposit
-/// to the account's shard. Returns the deposit's note.
-pub fn acct_end(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
+/// `KpfTAcctEnd`: `side`'s key ends a reserve-backed position that has no leg: A's margin to A (output 0), B's as a deposit
+/// to the position's reserve. Returns the deposit's note.
+pub fn pos_end(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
     let to_a = a.ended()?;
     let key = match side {
         crate::cross::SIDE_A => a.a_key,
         crate::cross::SIDE_B => a.b_key,
-        _ => return invalid("an account is ended by side a (1) or b (2)"),
+        _ => return invalid("a position is ended by side a (1) or b (2)"),
     };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(a.terms()), bv(a.moving()), iv(side), Arg::Sig(key)]);
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTAcctEnd", "end", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTAcctEnd", "end", args, 0)?;
     if to_a > 0 {
         d.payout(to_a, &a.a_key, "party a");
         keep(&mut d, script, lid)?;
@@ -2716,50 +2716,50 @@ pub fn acct_end(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, si
     d.finish()
 }
 
-/// `KpfTChange` for a leg that leaves an account by its party's own statement (kind 4): the owner of `side` states
-/// the prices `a` and that the leg `skip` leaves. On a covered account the settlement writes the note that it left,
+/// `KpfTChange` for a leg that leaves a position by its party's own statement (kind 4): the owner of `side` states
+/// the prices `a` and that the leg `skip` leaves. On a reserve-backed position the settlement writes the note that it left,
 /// and the note of what A is owed where the pot is short.
 #[allow(clippy::too_many_arguments)]
-pub fn account_leave(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, skip: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, ATake, crate::thin::Stepped)> {
-    let x = &account.s;
-    let claimer = if side == crate::cross::SIDE_A { x.a_key } else { x.b_key };
-    let (st, tk, stepped) = x.step(crate::thin::KIND_ACCOUNT_LEAVE, side, skip, a, t0, account.value as i64, claimer)?;
-    Ok((account_state(lib, account, script, &st, &tk.said(), p)?, st, tk, stepped))
+pub fn position_leg_close(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, skip: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, crate::thin::Liquidated)> {
+    let x = &position.s;
+    let stater_key = if side == crate::cross::SIDE_A { x.a_key } else { x.b_key };
+    let (st, tk, liquidated) = x.step(crate::thin::KIND_POSITION_CLOSE, side, skip, a, t0, position.value as i64, stater_key)?;
+    Ok((position_state(lib, position, script, &st, &tk.said(), p)?, st, tk, liquidated))
 }
 
-/// `KpfTChange` for a take stated by `claimer`: the side's key, or anyone for side B of a covered account (the
-/// amount is then a deposit to the account's shard).
+/// `KpfTChange` for a withdrawal stated by `claimer`: the side's key, or anyone for side B of a reserve-backed position (the
+/// amount is then a deposit to the position's reserve).
 #[allow(clippy::too_many_arguments)]
-pub fn account_take_by(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, ATake)> {
-    let (st, tk) = account.s.take_by(side, amount, a, t0, account.value as i64, claimer)?;
-    Ok((account_state(lib, account, script, &st, &tk.said(), p)?, st, tk))
+pub fn position_withdraw_by(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, stater_key: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take_by(side, amount, a, t0, position.value as i64, stater_key)?;
+    Ok((position_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
 }
 
-// ---------------------------------------------------------------- a covered account's own statements
+// ---------------------------------------------------------------- a reserve-backed position's own statements
 
-/// `KpfTChange.state` on a covered account (`crate::covered`): a take of `amount` (kind 7), a leaving of the leg
+/// `KpfTChange.state` on a reserve-backed position (`crate::backed`): a withdrawal of `amount` (kind 7), a leaving of the leg
 /// `skip` or of every leg (8, `skip` -1), or a step of its user's liquidation that names the leg `skip` (9, by
 /// `claimer`), at the prices `a`, one a leg.
 #[allow(clippy::too_many_arguments)]
-pub fn c_state(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, crate::covered::CSaid, crate::covered::COutcome)> {
-    stated_by(&account.s.a_key, &account.s.b_key, account.s.dispute_daa, kind, &claimer)?;
-    let (st, s, o) = account.s.c_state(kind, amount, skip, a, t0, account.value as i64, claimer)?;
-    Ok((account_state(lib, account, script, &st, &s.said(), p)?, st, s, o))
+pub fn c_state(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, stater_key: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, crate::backed::CSaid, crate::backed::COutcome)> {
+    stated_by(&position.s.a_key, &position.s.b_key, position.s.dispute_daa, kind, &stater_key)?;
+    let (st, s, o) = position.s.c_state(kind, amount, skip, a, t0, position.value as i64, stater_key)?;
+    Ok((position_state(lib, position, script, &st, &s.said(), p)?, st, s, o))
 }
 
-fn c_open(obj: &OLive<Pointed>, s: &crate::covered::CSaid) -> Result<()> {
+fn c_open(obj: &OLive<Pointed>, s: &crate::backed::CSaid) -> Result<()> {
     let c = &obj.s.st;
-    if c.arg != s.arg() || !crate::covered::c_kind(c.kind) {
-        return invalid("the statement is not the one given, or is none of a covered account's own");
+    if c.arg != s.arg() || !crate::backed::c_kind(c.kind) {
+        return invalid("the statement is not the one given, or is none of a reserve-backed position's own");
     }
     Ok(())
 }
 
 /// `KpfTCRow.answer`: the point `at` (2i - 1: the one disputed, or any other that is answered wrong) of a statement
-/// on a covered account, the row's chain opened by `prev` and the leg. Returns the verdict (the model's,
+/// on a reserve-backed position, the row's chain opened by `prev` and the leg. Returns the verdict (the model's,
 /// `c_row_judged`; with `force` the one given, for whoever tests that the script refuses it).
 #[allow(clippy::too_many_arguments)]
-pub fn c_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::covered::CSaid, at: i64, prev: &[u8; 32], leg_before: Option<&crate::cross::XLeg>, leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn c_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::backed::CSaid, at: i64, prev: &[u8; 32], leg_before: Option<&crate::cross::XLeg>, leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     c_open(obj, s)?;
     let n = s.rows.len();
     if at < 1 || (at % 2 == 0 && at <= 2 * n as i64) {
@@ -2770,8 +2770,8 @@ pub fn c_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::covered::CSaid, at
     let right = if i > n {
         force.unwrap_or(true)
     } else {
-        let before = if i == 1 { crate::crow::CRow::ZERO } else { s.rows[i - 2] };
-        match (force, crate::covered::c_row_judged_at(obj.s.st.kind, obj.s.st.t0, prev, leg_before, leg, &before, &s.rows[i - 1], i as i64, s)) {
+        let before = if i == 1 { crate::backed_row::CRow::ZERO } else { s.rows[i - 2] };
+        match (force, crate::backed::c_row_judged_at(obj.s.st.kind, obj.s.st.t0, prev, leg_before, leg, &before, &s.rows[i - 1], i as i64, s)) {
             (Some(v), _) => v,
             (None, Some(v)) => v,
             (None, None) => return invalid("the chain and the leg given do not open the row's chain, or a sum does not fit: the row is answered by neither verdict"),
@@ -2791,40 +2791,40 @@ pub fn c_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::covered::CSaid, at
     Ok((d.finish()?, right))
 }
 
-/// `KpfTStepPrice.answer` on a statement of a covered account: the point 2i, with the committee's price for the
+/// `KpfTStepPrice.answer` on a statement of a reserve-backed position: the point 2i, with the committee's price for the
 /// leg's market at the statement's time, in a citation.
 #[allow(clippy::too_many_arguments)]
-pub fn c_price(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s: &crate::covered::CSaid, script: &LibScript, cite: (&LibScript, &Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    c_price_seeded(lib, obj, account, s, script, cite, [0; 32], rkey, p, force)
+pub fn c_price(lib: &[u8; 32], obj: &OLive<Pointed>, position: &Position, s: &crate::backed::CSaid, script: &LibScript, cite: (&LibScript, &Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    c_price_seeded(lib, obj, position, s, script, cite, [0; 32], rkey, p, force)
 }
 
-/// As `c_price`, with the seed of the shard's id: the price of a token leg's row is the shard's committee's, and
-/// the script opens the shard's id (the hash of the seed, the committee, the terms and the periods) for it.
+/// As `c_price`, with the seed of the reserve's id: the price of a token leg's row is the reserve's committee's, and
+/// the script opens the reserve's id (the hash of the seed, the committee, the terms and the periods) for it.
 #[allow(clippy::too_many_arguments)]
-pub fn c_price_seeded(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s: &crate::covered::CSaid, script: &LibScript, cite: (&LibScript, &Cited), price_seed: [u8; 32], rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn c_price_seeded(lib: &[u8; 32], obj: &OLive<Pointed>, position: &Position, s: &crate::backed::CSaid, script: &LibScript, cite: (&LibScript, &Cited), price_seed: [u8; 32], rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     c_open(obj, s)?;
     let q = &obj.s;
     let c = &q.st;
     let at = q.point;
     let i = (at / 2) as usize;
-    if at < 2 || at % 2 != 0 || account.hash() != c.position || i > account.legs.len() || i > s.rows.len() {
-        return invalid("the point is not a price's, or the account is not the one the statement is on");
+    if at < 2 || at % 2 != 0 || position.hash() != c.position || i > position.legs.len() || i > s.rows.len() {
+        return invalid("the point is not a price's, or the position is not the one the statement is on");
     }
-    let (l, n) = (&account.legs[i - 1], &cite.1.note);
-    // (A covered account's leg does not say its committee: it is its shard's, whose id the seed opens. 17.2.)
-    let committee = account.shard == Some(crate::reserve::shard_sid(&price_seed, &n.committee, &account.terms(), &account.moving()[93..120]));
-    if !committee || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > account.t.g_bps {
+    let (l, n) = (&position.legs[i - 1], &cite.1.note);
+    // (A reserve-backed position's leg does not say its committee: it is its reserve's, whose id the seed opens. 17.2.)
+    let committee = position.reserve == Some(crate::reserve::reserve_sid(&price_seed, &n.committee, &position.terms(), &position.moving()[93..120]));
+    if !committee || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > position.t.g_bps {
         return invalid("the citation is not of the leg's committee and market and the statement's time, or the committee's spread leaves the tolerance no margin");
     }
-    let prev = account.legs[..i - 1].iter().fold([0u8; 32], |g, x| crate::committee::blake2b(&[&g[..], &crate::thin::leg_bytes(x)].concat()));
+    let prev = position.legs[..i - 1].iter().fold([0u8; 32], |g, x| crate::committee::blake2b(&[&g[..], &crate::thin::leg_bytes(x)].concat()));
     let before_g = if i >= 2 { s.rows[i - 2].g } else { [0; 32] };
-    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right_at(l, s.rows[i - 1].a, n.price, account.t.g_bps));
+    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right_at(l, s.rows[i - 1].a, n.price, position.t.g_bps));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs_root().to_vec()), bv(account.moving()), iv(c.kind)];
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs_root().to_vec()), bv(position.moving()), iv(c.kind)];
     args.extend(point_args_said(q, s.said(), at, rkey, right));
     args.extend([bv(prev.to_vec()), bv(crate::thin::leg_bytes(l))]);
-    // (The seed of the shard's id: read where the leg is a token leg, whose committee is its shard's.)
+    // (The seed of the reserve's id: read where the leg is a token leg, whose committee is its reserve's.)
     args.push(bv(price_seed.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTStepPrice", "answer", args, 0)?;
     let (at, _) = cite_in(&mut d, lib, cite.0, cite.1)?;
@@ -2832,17 +2832,17 @@ pub fn c_price_seeded(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s
     Ok((d.finish()?, right))
 }
 
-/// `KpfTCEnd.answer`: the point 0 of a statement on a covered account: whether the last row is the account's and
+/// `KpfTCEnd.answer`: the point 0 of a statement on a reserve-backed position: whether the last row is the position's and
 /// the statement keeps its kind's rule.
 #[allow(clippy::too_many_arguments)]
-pub fn c_end(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s: &crate::covered::CSaid, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn c_end(lib: &[u8; 32], obj: &OLive<Pointed>, position: &Position, s: &crate::backed::CSaid, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     c_open(obj, s)?;
     let q = &obj.s;
     let c = &q.st;
-    if account.hash() != c.position {
-        return invalid("the account is not the one the statement is on");
+    if position.hash() != c.position {
+        return invalid("the position is not the one the statement is on");
     }
-    let right = match (force, account.c_end_judged(c.kind, s, &c.claimer, &c.outs, c.held, c.t0)) {
+    let right = match (force, position.c_end_judged(c.kind, s, &c.stater_key, &c.outs, c.held, c.t0)) {
         (Some(v), _) => v,
         (None, Some(v)) => v,
         (None, None) => return invalid("a sum of the end does not fit: it is answered by neither verdict"),
@@ -2854,19 +2854,19 @@ pub fn c_end(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s: &crate:
     // (The end of a split and of a mark each have a script of their own, which is told no kind; the end of a token
     // leg's leaving and of its sale have one between them, which is.)
     let (name, told) = match c.kind {
-        crate::covered::KIND_C_SPLIT => ("KpfTCSplit", false),
-        crate::covered::KIND_C_MARK => ("KpfTCMark", false),
-        crate::covered::KIND_C_TOK_OUT | crate::covered::KIND_C_TOK_SOLD => ("KpfTCTok", true),
+        crate::backed::KIND_C_SPLIT => ("KpfTCSplit", false),
+        crate::backed::KIND_C_MARK => ("KpfTCMark", false),
+        crate::backed::KIND_C_TOK_OUT | crate::backed::KIND_C_TOK_SOLD => ("KpfTCTok", true),
         _ => ("KpfTCEnd", true),
     };
-    let mut args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs_root().to_vec()), bv(account.moving())];
+    let mut args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs_root().to_vec()), bv(position.moving())];
     if told {
         args.push(iv(c.kind));
     }
     args.extend(point_args_said(q, s.said(), 0, rkey, right));
     if name == "KpfTCTok" {
         // (The end of a token leg's leaving or sale is shown the leg the statement names.)
-        let Some(leg) = account.legs.iter().find(|l| crate::covered::chain_of_one(l) == s.lc) else { return invalid("the statement names no leg of the account: nobody answers its end") };
+        let Some(leg) = position.legs.iter().find(|l| crate::backed::chain_of_one(l) == s.lc) else { return invalid("the statement names no leg of the position: nobody answers its end") };
         args.push(bv(crate::thin::leg_bytes(leg)));
     }
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, name, "answer", args, 0)?;
@@ -2874,106 +2874,106 @@ pub fn c_end(lib: &[u8; 32], obj: &OLive<Pointed>, account: &Account, s: &crate:
     Ok((d.finish()?, right))
 }
 
-// ---------------------------------------------------------------- an entry into a covered account
+// ---------------------------------------------------------------- an entry into a reserve-backed position
 
-/// `KpfTEnterS.state`: the entry of `leg` into a covered account, with `more` coins, at the prices `a` of the legs
-/// it has and the time `t0`, stated in a transaction that spends its shard: input 0 the account, input 2 the
-/// shard; output 0 the statement, on the account marked, output 2 the shard with the leg in its books. The owner
-/// of the shard and the user sign. Returns also the statement, what it says, the marked account, the account it
-/// becomes, and the shard after.
+/// `KpfTEnterS.state`: the entry of `leg` into a reserve-backed position, with `more` coins, at the prices `a` of the legs
+/// it has and the time `t0`, stated in a transaction that spends its reserve: input 0 the position, input 2 the
+/// reserve; output 0 the statement, on the position marked, output 2 the reserve with the leg in its books. The owner
+/// of the reserve and the user sign. Returns also the statement, what it says, the marked position, the position it
+/// becomes, and the reserve after.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn c_enter_state(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::covered::CEnterSaid, crate::covered::Marked, Account, crate::reserve::Shard)> {
-    c_enter_state_fee(lib, account, shard, script, seed, leg, 0, more, a, t0, p)
+pub fn c_enter_state(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve)> {
+    c_enter_state_fee(lib, position, reserve, script, seed, leg, 0, more, a, t0, p)
 }
 
 /// As `c_enter_state`, a futures leg with the fee a unit a day `unit` (docs 15.19).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn c_enter_state_fee(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::covered::CEnterSaid, crate::covered::Marked, Account, crate::reserve::Shard)> {
-    let s = &shard.s;
+pub fn c_enter_state_fee(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve)> {
+    let s = &reserve.s;
     if !s.of_committee(&seed, &leg) {
-        return invalid("the leg is not of the shard's committee (the shard's id is the hash of its opening, its committee, and the terms and periods of its accounts)");
+        return invalid("the leg is not of the reserve's committee (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }
     let head = crate::reserve::RowHead::of(&leg);
-    let r = s.row_for(&head).ok_or_else(|| Error::Invalid("the shard has no row for the leg's market: its four are other markets'".into()))?;
+    let r = s.row_for(&head).ok_or_else(|| Error::Invalid("the reserve has no row for the leg's market: its four are other markets'".into()))?;
     let next = s.entered(&leg, r, t0)?;
-    let (st, said, marked, after) = account.s.c_enter_fee(leg, unit, more, r as i64, a, t0, account.value as i64)?;
-    let b = c_enter_state_as(lib, account, shard, script, seed, leg.committee, &st, &said, &next, p)?;
+    let (st, said, marked, after) = position.s.c_enter_fee(leg, unit, more, r as i64, a, t0, position.value as i64)?;
+    let b = c_enter_state_as(lib, position, reserve, script, seed, leg.committee, &st, &said, &next, p)?;
     Ok((b, st, said, marked, after, next))
 }
 
-/// As `c_enter_state`, the statement, what it says and the shard after as they are given (for whoever tests what
-/// the script refuses, and what is answered wrong). The shard's committee is given beside the seed of its opening:
+/// As `c_enter_state`, the statement, what it says and the reserve after as they are given (for whoever tests what
+/// the script refuses, and what is answered wrong). The reserve's committee is given beside the seed of its opening:
 /// no row says it, and the leg said says its time where a leg said its committee.
 #[allow(clippy::too_many_arguments)]
-pub fn c_enter_state_as(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, script: &LibScript, seed: [u8; 32], committee: [u8; 32], st: &Stated, said: &crate::covered::CEnterSaid, next: &crate::reserve::Shard, p: Payer) -> Result<OBuilt> {
-    let (a, s) = (&account.s, &shard.s);
-    if a.shard != Some(s.sid) || a.b_key != s.owner || said.add < 0 {
-        return invalid("the shard is not the account's (its id; its owner the account's second key), or coins are taken where they are added");
+pub fn c_enter_state_as(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], committee: [u8; 32], st: &Statement, said: &crate::backed::CEnterSaid, next: &crate::reserve::Reserve, p: Payer) -> Result<OBuilt> {
+    let (a, s) = (&position.s, &reserve.s);
+    if a.reserve != Some(s.sid) || a.b_key != s.owner || said.add < 0 {
+        return invalid("the reserve is not the position's (its id; its owner the position's second key), or coins are taken where they are added");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    // (An input that landed at or after the entry's time: the funder's first coin (input 3), the shard (2) or the
-    // account (0). Review 58, F105.)
+    // (An input that landed at or after the entry's time: the funder's first coin (input 3), the reserve (2) or the
+    // position (0). Review 58, F105.)
     let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= st.t0) {
         3
-    } else if shard.daa as i64 >= st.t0 {
+    } else if reserve.daa as i64 >= st.t0 {
         2
-    } else if account.daa as i64 >= st.t0 {
+    } else if position.daa as i64 >= st.t0 {
         0
     } else {
         return invalid("an entry's time is not ahead of the chain: fund with a coin that landed at or after it");
     };
-    // (The shard's committee, shown: the head of the row the leg is counted in, in the shard after.)
+    // (The reserve's committee, shown: the head of the row the leg is counted in, in the reserve after.)
     if usize::try_from(said.r).ok().and_then(|r| next.rows.get(r)).is_none() {
-        return invalid("the entry names no row of the shard");
+        return invalid("the entry names no row of the reserve");
     }
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(a.legs_root().to_vec()), bv(a.moving()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()),
         bv(seed.to_vec()), bv(committee.to_vec()), iv(st.t0), bv(said.said()), bv(st.outs.bytes()), iv(f), Arg::Sig(a.a_key), Arg::Sig(a.b_key),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTEnterS", "state", args, 0)?;
-    d.contract(shard, OWhich::T(SLOT), pinned::kit().object(lib, &s.hash()), "go", vec![iv(1), iv(1)], "shard", 0);
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTEnterS", "state", args, 0)?;
+    d.contract(reserve, OWhich::T(SLOT), pinned::kit().object(lib, &s.hash()), "go", vec![iv(1), iv(1)], "shard", 0);
     d.lock(st.t0 as u64);
-    d.out(account.value + (said.add + st.bond) as u64, hash_spk(lib, &st.hash()), Some((0, id)), "stated entry", None);
+    d.out(position.value + (said.add + st.bond) as u64, hash_spk(lib, &st.hash()), Some((0, id)), "stated entry", None);
     keep(&mut d, script, lid)?;
-    d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTEnterSD.state` (docs 17.8j, 8): the entry of an option leg into a covered account is stated, with the shard,
-/// whose tree of dated rows is `books`: the leg's row is listed there. The shard's `committee` is given (an option
+/// `KpfTEnterSD.state` (docs 17.8j, 8): the entry of an option leg into a reserve-backed position is stated, with the reserve,
+/// whose tree of dated rows is `books`: the leg's row is listed there. The reserve's `committee` is given (an option
 /// leg says its day, strike and premium where a leg said its committee). What `c_enter_state` gives, and the books
 /// after.
 #[allow(clippy::too_many_arguments)]
-pub fn c_enter_state_d(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, seed: [u8; 32], committee: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::covered::CEnterSaid, crate::covered::Marked, Account, crate::reserve::Shard, crate::books::Books)> {
-    let s = &shard.s;
-    if s.sid != crate::reserve::shard_sid(&seed, &committee, &s.terms(), &s.moving()[93..120]) {
-        return invalid("the committee given is not the shard's (the shard's id is the hash of its opening, its committee, and the terms and periods of its accounts)");
+pub fn c_enter_state_d(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, seed: [u8; 32], committee: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve, crate::ledger::Ledger)> {
+    let s = &reserve.s;
+    if s.sid != crate::reserve::reserve_sid(&seed, &committee, &s.terms(), &s.moving()[93..120]) {
+        return invalid("the committee given is not the reserve's (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }
-    let entered = crate::covered::leg_entered(&leg, t0);
-    let (next, after_books) = s.entered_d(books, &entered, t0)?;
-    let (st, said, marked, after) = account.s.c_enter(leg, more, 0, a, t0, account.value as i64)?;
-    let b = c_enter_state_d_as(lib, account, shard, books, script, seed, committee, &st, &said, &next, p)?;
+    let entered = crate::backed::leg_entered(&leg, t0);
+    let (next, after_books) = s.entered_d(ledger, &entered, t0)?;
+    let (st, said, marked, after) = position.s.c_enter(leg, more, 0, a, t0, position.value as i64)?;
+    let b = c_enter_state_d_as(lib, position, reserve, ledger, script, seed, committee, &st, &said, &next, p)?;
     Ok((b, st, said, marked, after, next, after_books))
 }
 
-/// As `c_enter_state_d`, the statement, what it says and the shard after as they are given.
+/// As `c_enter_state_d`, the statement, what it says and the reserve after as they are given.
 #[allow(clippy::too_many_arguments)]
-pub fn c_enter_state_d_as(lib: &[u8; 32], account: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, seed: [u8; 32], committee: [u8; 32], st: &Stated, said: &crate::covered::CEnterSaid, next: &crate::reserve::Shard, p: Payer) -> Result<OBuilt> {
-    let (a, s) = (&account.s, &shard.s);
-    if a.shard != Some(s.sid) || a.b_key != s.owner || said.add < 0 {
-        return invalid("the shard is not the account's (its id; its owner the account's second key), or coins are taken where they are added");
+pub fn c_enter_state_d_as(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, seed: [u8; 32], committee: [u8; 32], st: &Statement, said: &crate::backed::CEnterSaid, next: &crate::reserve::Reserve, p: Payer) -> Result<OBuilt> {
+    let (a, s) = (&position.s, &reserve.s);
+    if a.reserve != Some(s.sid) || a.b_key != s.owner || said.add < 0 {
+        return invalid("the reserve is not the position's (its id; its owner the position's second key), or coins are taken where they are added");
     }
-    let (head, _, _) = crate::reserve::Shard::book_of_option(&said.leg)?;
-    let shown = books.shown(&head.key).ok_or_else(|| Error::Invalid("the leg's series is not listed in the shard's books".into()))?;
+    let (head, _, _) = crate::reserve::Reserve::book_of_option(&said.leg)?;
+    let shown = ledger.shown(&head.key).ok_or_else(|| Error::Invalid("the leg's series is not listed in the reserve's books".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let f = if p.funds.first().is_some_and(|c| c.daa as i64 >= st.t0) {
         3
-    } else if shard.daa as i64 >= st.t0 {
+    } else if reserve.daa as i64 >= st.t0 {
         2
-    } else if account.daa as i64 >= st.t0 {
+    } else if position.daa as i64 >= st.t0 {
         0
     } else {
         return invalid("an entry's time is not ahead of the chain: fund with a coin that landed at or after it");
@@ -2983,20 +2983,20 @@ pub fn c_enter_state_d_as(lib: &[u8; 32], account: &OLive<Account>, shard: &OLiv
         bv(seed.to_vec()), bv(committee.to_vec()), iv(st.t0), bv(said.said()), bv(st.outs.bytes()), iv(f), Arg::Sig(a.a_key), Arg::Sig(a.b_key),
         bv(leaf138(&shown.row)), iv(shown.place as i64), bv(beside192(&shown.beside)),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTEnterSD", "state", args, 0)?;
-    d.contract(shard, OWhich::T(SLOT), pinned::kit().object(lib, &s.hash()), "go", vec![iv(1), iv(1)], "shard", 0);
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTEnterSD", "state", args, 0)?;
+    d.contract(reserve, OWhich::T(SLOT), pinned::kit().object(lib, &s.hash()), "go", vec![iv(1), iv(1)], "shard", 0);
     d.lock(st.t0 as u64);
-    d.out(account.value + (said.add + st.bond) as u64, hash_spk(lib, &st.hash()), Some((0, id)), "stated entry", None);
+    d.out(position.value + (said.add + st.bond) as u64, hash_spk(lib, &st.hash()), Some((0, id)), "stated entry", None);
     keep(&mut d, script, lid)?;
-    d.out(shard.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out(reserve.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-fn c_enter_open(obj: &OLive<Pointed>, s: &crate::covered::CEnterSaid, marked: Option<&crate::covered::Marked>) -> Result<()> {
+fn c_enter_open(obj: &OLive<Pointed>, s: &crate::backed::CEnterSaid, marked: Option<&crate::backed::Marked>) -> Result<()> {
     let c = &obj.s.st;
-    if c.arg != s.arg() || c.kind != crate::covered::KIND_C_ENTER || marked.is_some_and(|m| m.hash() != c.position) {
-        return invalid("the statement is not the entry given, or the marked account is not the one it is on");
+    if c.arg != s.arg() || c.kind != crate::backed::KIND_C_ENTER || marked.is_some_and(|m| m.hash() != c.position) {
+        return invalid("the statement is not the entry given, or the marked position is not the one it is on");
     }
     Ok(())
 }
@@ -3004,7 +3004,7 @@ fn c_enter_open(obj: &OLive<Pointed>, s: &crate::covered::CEnterSaid, marked: Op
 /// `KpfTCRow.answer` on a row of an entry (the point `at`, 2i - 1, or any other that is answered wrong; a point
 /// beyond the trace is of nothing: right).
 #[allow(clippy::too_many_arguments)]
-pub fn c_enter_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::covered::CEnterSaid, at: i64, prev: &[u8; 32], leg_before: Option<&crate::cross::XLeg>, leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn c_enter_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::backed::CEnterSaid, at: i64, prev: &[u8; 32], leg_before: Option<&crate::cross::XLeg>, leg: &crate::cross::XLeg, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     c_enter_open(obj, s, None)?;
     let n = s.rows.len();
     if at < 1 || (at % 2 == 0 && at <= 2 * n as i64) {
@@ -3015,8 +3015,8 @@ pub fn c_enter_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::covered::CEn
     let right = if i > n {
         force.unwrap_or(true)
     } else {
-        let before = if i == 1 { crate::crow::CRow::ZERO } else { s.rows[i - 2] };
-        match (force, crate::covered::c_enter_row_judged_at(obj.s.st.t0, prev, leg_before, leg, &before, &s.rows[i - 1], i as i64, s)) {
+        let before = if i == 1 { crate::backed_row::CRow::ZERO } else { s.rows[i - 2] };
+        match (force, crate::backed::c_enter_row_judged_at(obj.s.st.t0, prev, leg_before, leg, &before, &s.rows[i - 1], i as i64, s)) {
             (Some(v), _) => v,
             (None, Some(v)) => v,
             (None, None) => return invalid("the chain and the leg given do not open the row's chain, or a sum does not fit: the row is answered by neither verdict"),
@@ -3039,29 +3039,29 @@ pub fn c_enter_row(lib: &[u8; 32], obj: &OLive<Pointed>, s: &crate::covered::CEn
 /// `KpfTStepPrice.answer` on a price of an entry's trace (the point 2i), with the committee's price for the leg's
 /// market at the statement's time, in a citation. The last row's is the price of the leg that enters.
 #[allow(clippy::too_many_arguments)]
-pub fn c_enter_price(lib: &[u8; 32], obj: &OLive<Pointed>, marked: &crate::covered::Marked, s: &crate::covered::CEnterSaid, script: &LibScript, cite: (&LibScript, &Cited), price_seed: [u8; 32], rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn c_enter_price(lib: &[u8; 32], obj: &OLive<Pointed>, marked: &crate::backed::Marked, s: &crate::backed::CEnterSaid, script: &LibScript, cite: (&LibScript, &Cited), price_seed: [u8; 32], rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     c_enter_open(obj, s, Some(marked))?;
-    let (q, account) = (&obj.s, &marked.0);
+    let (q, position) = (&obj.s, &marked.0);
     let c = &q.st;
     let at = q.point;
     let i = (at / 2) as usize;
-    if at < 2 || at % 2 != 0 || i > account.legs.len() || i > s.rows.len() {
+    if at < 2 || at % 2 != 0 || i > position.legs.len() || i > s.rows.len() {
         return invalid("the point is not a price's");
     }
-    let (l, n) = (&account.legs[i - 1], &cite.1.note);
-    // (The committee is the shard's, whose id the seed opens: 17.2.)
-    if account.shard != Some(crate::reserve::shard_sid(&price_seed, &n.committee, &account.terms(), &marked.moving()[93..120])) || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > account.t.g_bps {
-        return invalid("the citation is not of the shard's committee, the leg's market and the statement's time, or the committee's spread leaves the tolerance no margin");
+    let (l, n) = (&position.legs[i - 1], &cite.1.note);
+    // (The committee is the reserve's, whose id the seed opens: 17.2.)
+    if position.reserve != Some(crate::reserve::reserve_sid(&price_seed, &n.committee, &position.terms(), &marked.moving()[93..120])) || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > position.t.g_bps {
+        return invalid("the citation is not of the reserve's committee, the leg's market and the statement's time, or the committee's spread leaves the tolerance no margin");
     }
-    let prev = crate::reserve::Left::chain(&account.legs[..i - 1]);
+    let prev = crate::reserve::Left::chain(&position.legs[..i - 1]);
     let before_g = if i >= 2 { s.rows[i - 2].g } else { [0; 32] };
-    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right_at(l, s.rows[i - 1].a, n.price, account.t.g_bps));
+    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right_at(l, s.rows[i - 1].a, n.price, position.t.g_bps));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs_root().to_vec()), bv(marked.moving()), iv(c.kind)];
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs_root().to_vec()), bv(marked.moving()), iv(c.kind)];
     args.extend(point_args_said(q, s.said(), at, rkey, right));
     args.extend([bv(prev.to_vec()), bv(crate::thin::leg_bytes(l))]);
-    // (The seed of the shard's id: read where the leg is a token leg, whose committee is its shard's.)
+    // (The seed of the reserve's id: read where the leg is a token leg, whose committee is its reserve's.)
     args.push(bv(price_seed.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTStepPrice", "answer", args, 0)?;
     let (at, _) = cite_in(&mut d, lib, cite.0, cite.1)?;
@@ -3070,13 +3070,13 @@ pub fn c_enter_price(lib: &[u8; 32], obj: &OLive<Pointed>, marked: &crate::cover
 }
 
 /// `KpfTCEnter.answer`: the point 0 of an entry: whether the user stands with the leg and the output is the
-/// account with it.
+/// position with it.
 #[allow(clippy::too_many_arguments)]
-pub fn c_enter_end(lib: &[u8; 32], obj: &OLive<Pointed>, marked: &crate::covered::Marked, s: &crate::covered::CEnterSaid, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+pub fn c_enter_end(lib: &[u8; 32], obj: &OLive<Pointed>, marked: &crate::backed::Marked, s: &crate::backed::CEnterSaid, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     c_enter_open(obj, s, Some(marked))?;
     let q = &obj.s;
     let c = &q.st;
-    let judged = Account::c_enter_end(marked, s, &c.claimer, c.held, c.t0).map(|o| o.is_some_and(|(_, outs)| outs == c.outs));
+    let judged = Position::c_enter_end(marked, s, &c.stater_key, c.held, c.t0).map(|o| o.is_some_and(|(_, outs)| outs == c.outs));
     let right = match (force, judged) {
         (Some(v), _) => v,
         (None, Some(v)) => v,
@@ -3093,22 +3093,22 @@ pub fn c_enter_end(lib: &[u8; 32], obj: &OLive<Pointed>, marked: &crate::covered
     Ok((d.finish()?, right))
 }
 
-/// `KpfTEnterOff.off`: an entry that ended left the marked account; anyone undoes it. Output 0 the account
+/// `KpfTEnterOff.off`: an entry that ended left the marked position; anyone undoes it. Output 0 the position
 /// without the leg, output 2 the note that the leg did not enter; the terms' least fee of a keeper, out of the
-/// account's coins, to `rkey`.
-pub fn enter_off(lib: &[u8; 32], obj: &OLive<crate::covered::Marked>, script: &LibScript, p: Payer) -> Result<(OBuilt, Account, crate::covered::Unentered)> {
+/// position's coins, to `rkey`.
+pub fn enter_off(lib: &[u8; 32], obj: &OLive<crate::backed::Marked>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position, crate::backed::Unentered)> {
     let m = &obj.s;
-    let ((leg, before), (after, fee, note, back)) = m.leg().zip(m.undone_back()).ok_or_else(|| Error::Invalid("the marked account has no leg to undo, or its coins are beyond what is counted".into()))?;
+    let ((leg, before), (after, fee, note, back)) = m.leg().zip(m.undone_back()).ok_or_else(|| Error::Invalid("the marked position has no leg to undo, or its coins are beyond what is counted".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    // (A written option's premium returns to the shard's owner, the account's second key, in the last output.)
+    // (A written option's premium returns to the reserve's holder, the position's second key, in the last output.)
     let args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(m.0.terms()), bv(before.to_vec()), bv(crate::thin::leg_bytes(&leg)), bv(m.moving())];
     let (id, lid) = enter_hash(&mut d, lib, obj, &m.hash(), "marked account", script, "KpfTEnterOff", "off", args, 0)?;
     d.out(obj.value - (back + fee) as u64, hash_spk(lib, &after.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.out(note.value() as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
 
-    // (No output of the fee: the account holds it less, and what the transaction leaves is its funder's. Beside the
-    // account and the note a block takes no small payment: review 51, F83.)
+    // (No output of the fee: the position holds it less, and what the transaction leaves is its funder's. Beside the
+    // position and the note a block takes no small payment: review 51, F83.)
     d.fund(p.funds, &p.change_to);
     if back > 0 {
         d.last(back, &m.0.b_key, "premium returned", &p.change_to);
@@ -3116,9 +3116,9 @@ pub fn enter_off(lib: &[u8; 32], obj: &OLive<crate::covered::Marked>, script: &L
     Ok((d.finish()?, after, note))
 }
 
-// ---------------------------------------------------------------- the notes of a shard held to its requirement
+// ---------------------------------------------------------------- the notes of a reserve held to its requirement
 
-/// The script that applies a note of so many legs to a shard that is not called: `KpfTLeft` of one, `KpfTLeftAll`
+/// The script that applies a note of so many legs to a reserve that is not called: `KpfTLeft` of one, `KpfTLeftAll`
 /// of two to six.
 pub fn left_script(legs: usize) -> &'static str {
     if legs == 1 {
@@ -3128,11 +3128,11 @@ pub fn left_script(legs: usize) -> &'static str {
     }
 }
 
-/// The script that applies a note of so many legs to this shard: a called shard's notes are applied by the twins
+/// The script that applies a note of so many legs to this reserve: a called reserve's notes are applied by the twins
 /// `KpfTLeftC` and `KpfTLeftAllC`, which count what is asked in its class; the others carry nothing of the classes
 /// (docs 17.8e).
-pub fn left_script_on(shard: &crate::reserve::Shard, legs: usize) -> &'static str {
-    match (shard.called != 0, legs == 1) {
+pub fn left_script_on(reserve: &crate::reserve::Reserve, legs: usize) -> &'static str {
+    match (reserve.called != 0, legs == 1) {
         (false, true) => "KpfTLeft",
         (false, false) => "KpfTLeftAll",
         (true, true) => "KpfTLeftC",
@@ -3140,16 +3140,16 @@ pub fn left_script_on(shard: &crate::reserve::Shard, legs: usize) -> &'static st
     }
 }
 
-/// The script a note's applying is built with: the one its shard's state asks for (`state`); or its twin, where
-/// the twin's copy is what is given (the twin then refuses the shard by its state: for whoever tests that).
+/// The script a note's applying is built with: the one its reserve's state asks for (`state`); or its twin, where
+/// the twin's copy is what is given (the twin then refuses the reserve by its state: for whoever tests that).
 fn of_pair(given: &LibScript, state: &'static str) -> &'static str {
     const PAIRS: [(&str, &str); 3] = [("KpfTLeft", "KpfTLeftC"), ("KpfTLeftAll", "KpfTLeftAllC"), ("KpfTMarkNote", "KpfTMarkNoteC")];
     PAIRS.iter().find_map(|(a, c)| if state == *a && given.s == *c { Some(*c) } else if state == *c && given.s == *a { Some(*a) } else { None }).unwrap_or(state)
 }
 
-/// The script that applies a note of a mark to this shard: `KpfTMarkNote`, or `KpfTMarkNoteC` for a called one.
-pub fn mark_script_on(shard: &crate::reserve::Shard) -> &'static str {
-    if shard.called != 0 {
+/// The script that applies a note of a mark to this reserve: `KpfTMarkNote`, or `KpfTMarkNoteC` for a called one.
+pub fn mark_script_on(reserve: &crate::reserve::Reserve) -> &'static str {
+    if reserve.called != 0 {
         "KpfTMarkNoteC"
     } else {
         "KpfTMarkNote"
@@ -3157,51 +3157,51 @@ pub fn mark_script_on(shard: &crate::reserve::Shard) -> &'static str {
 }
 
 /// `KpfTLeft.apply` or `KpfTLeftAll.apply` (`left_script`: the copy given is that script's): the note that legs
-/// left a covered account is applied to its shard, whole. Input 0 is the shard, input 2 the note; output 0 the
-/// shard without the legs, output 2 the note of the rest where the shard did not hold what was asked; what it paid
+/// left a reserve-backed position is applied to its reserve, whole. Input 0 is the reserve, input 2 the note; output 0 the
+/// reserve without the legs, output 2 the IOU where the reserve did not hold what was asked; what it paid
 /// is the last output, to the user's key.
-pub fn left_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Left>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Rest>)> {
-    let (next, at, paid, rest) = shard.s.left_holding(&note.s, note.value as i64)?;
-    left_apply_as(lib, shard, note, &at, next, paid, rest, script, p)
+pub fn left_apply(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Left>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Rest>)> {
+    let (next, at, paid, rest) = reserve.s.left_holding(&note.s, note.value as i64)?;
+    left_apply_as(lib, reserve, note, &at, next, paid, rest, script, p)
 }
 
-/// As `left_apply`, of a note by its kind (docs 17.8c): an account's own (`tag` 6), or a call's step's (`tag` 9,
-/// with what its young legs gained, `young`: `CallStep::young`). Returns the claim written where the shard did not
+/// As `left_apply`, of a note by its kind (docs 17.8c): a position's own (`tag` 6), or a call's step's (`tag` 9,
+/// with what its young legs gained, `young`: `CallClose::young`). Returns the claim written where the reserve did not
 /// pay, which under a call says its class.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn left_apply_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Claim>)> {
-    let (next, at, paid, claim) = shard.s.left_class(&note.s, tag, young, note.value as i64)?;
-    left_apply_as_c(lib, shard, note, tag, young, &at, next, paid, claim, script, p)
+pub fn left_apply_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Claim>)> {
+    let (next, at, paid, claim) = reserve.s.left_class(&note.s, tag, young, note.value as i64)?;
+    left_apply_as_c(lib, reserve, note, tag, young, &at, next, paid, claim, script, p)
 }
 
 /// As `left_apply_c`, with the rows named and the outputs said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn left_apply_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, at: &[usize], next: crate::reserve::Shard, paid: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Claim>)> {
-    left_apply_of(lib, shard, note, &note.s, note.s.hash_as(tag, young), tag, young, at, next, paid, claim, script, p)
+pub fn left_apply_as_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, at: &[usize], next: crate::reserve::Reserve, paid: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Claim>)> {
+    left_apply_of(lib, reserve, note, &note.s, note.s.hash_as(tag, young), tag, young, at, next, paid, claim, script, p)
 }
 
 /// As `left_apply`, with the rows named and the outputs said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments)]
-pub fn left_apply_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Left>, at: &[usize], next: crate::reserve::Shard, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Rest>)> {
-    let (b, next, claim) = left_apply_of(lib, shard, note, &note.s, note.s.hash(), crate::reserve::NOTE_LEFT, 0, at, next, paid, rest.map(|r| r.claim()), script, p)?;
+pub fn left_apply_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Left>, at: &[usize], next: crate::reserve::Reserve, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Rest>)> {
+    let (b, next, claim) = left_apply_of(lib, reserve, note, &note.s, note.s.hash(), crate::reserve::NOTE_LEFT, 0, at, next, paid, rest.map(|r| r.claim()), script, p)?;
     Ok((b, next, claim.map(|c| crate::reserve::Rest { sid: c.sid, key: c.key, amount: c.amount1 })))
 }
 
 /// `KpfTLeft.apply` on the note that a leg did not enter (`KpfTEnterOff` wrote it): the leg is taken out of the
-/// shard's books at its entry, and nothing is paid.
-pub fn unentered_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::covered::Unentered>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard)> {
+/// reserve's books at its entry, and nothing is paid.
+pub fn unentered_apply(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::backed::Unentered>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve)> {
     let left = note.s.as_left();
-    let (next, at, paid, rest) = shard.s.left(&left)?;
-    let (b, next, _) = left_apply_of(lib, shard, note, &left, note.s.hash(), crate::covered::NOTE_UNENTERED, 0, &at, next, paid, rest.map(|r| r.claim()), script, p)?;
+    let (next, at, paid, rest) = reserve.s.left(&left)?;
+    let (b, next, _) = left_apply_of(lib, reserve, note, &left, note.s.hash(), crate::backed::NOTE_UNENTERED, 0, &at, next, paid, rest.map(|r| r.claim()), script, p)?;
     Ok((b, next))
 }
 
-/// `KpfTLeftD.apply` (docs 17.8j, 9): a note that one option leg left is applied to its shard, which is not called
-/// and whose tree of dated rows is `books`. The shard and the books after, and the note of the rest where the
-/// shard did not hold what was asked.
-pub fn left_apply_d(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<crate::reserve::Left>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, Option<crate::reserve::Rest>)> {
-    let (next, after, at, paid, rest) = shard.s.left_d(books, &note.s, note.value as i64)?;
-    let b = if note.s.legs.len() == 1 { left_apply_d_of(lib, shard, books, note, &note.s, note.s.hash(), crate::reserve::NOTE_LEFT, next, paid, rest, script, p)? } else { left_apply_all_d_of(lib, shard, books, note, &at, next, paid, rest, script, p)? };
+/// `KpfTLeftD.apply` (docs 17.8j, 9): a note that one option leg left is applied to its reserve, which is not called
+/// and whose tree of dated rows is `books`. The reserve and the books after, and the IOU where the
+/// reserve did not hold what was asked.
+pub fn left_apply_d(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<crate::reserve::Left>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger, Option<crate::reserve::Rest>)> {
+    let (next, after, at, paid, rest) = reserve.s.left_d(ledger, &note.s, note.value as i64)?;
+    let b = if note.s.legs.len() == 1 { left_apply_d_of(lib, reserve, ledger, note, &note.s, note.s.hash(), crate::reserve::NOTE_LEFT, next, paid, rest, script, p)? } else { left_apply_all_d_of(lib, reserve, ledger, note, &at, next, paid, rest, script, p)? };
     Ok((b, next, after, rest))
 }
 
@@ -3209,17 +3209,17 @@ pub fn left_apply_d(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books:
 /// its futures legs (`at`, in their order) and the outputs said. Each option leg is shown its leaf, its place and
 /// its path in the books as the legs before it left them.
 #[allow(clippy::too_many_arguments)]
-pub fn left_apply_all_d_of(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<crate::reserve::Left>, at: &[usize], next: crate::reserve::Shard, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let (s, n) = (&shard.s, &note.s);
+pub fn left_apply_all_d_of(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<crate::reserve::Left>, at: &[usize], next: crate::reserve::Reserve, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let (s, n) = (&reserve.s, &note.s);
     if n.legs.len() < 2 || n.legs.len() > 6 {
         return invalid("a note of two to six legs");
     }
-    let (mut b, mut rows, mut leaves, mut places, mut besides) = (books.clone(), vec![], vec![], vec![], vec![]);
+    let (mut b, mut rows, mut leaves, mut places, mut besides) = (ledger.clone(), vec![], vec![], vec![], vec![]);
     let mut futures = at.iter();
     for l in &n.legs {
-        if crate::crow::option_of(l).is_some() {
-            let (head, units, basis) = crate::reserve::Shard::book_of_option(l)?;
-            let shown = b.shown(&head.key).ok_or_else(|| Error::Invalid("an option leg's series is not in the shard's books".into()))?;
+        if crate::backed_row::option_of(l).is_some() {
+            let (head, units, basis) = crate::reserve::Reserve::book_of_option(l)?;
+            let shown = b.shown(&head.key).ok_or_else(|| Error::Invalid("an option leg's series is not in the reserve's books".into()))?;
             leaves.extend(leaf138(&shown.row));
             places.extend(sm8(shown.place as i64));
             besides.extend(beside192(&shown.beside));
@@ -3239,10 +3239,10 @@ pub fn left_apply_all_d_of(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), bv(n.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(rows), bv(n.key.to_vec()), iv(n.asked), iv(crate::reserve::NOTE_LEFT), iv(0),
         bv(leaves), bv(places), bv(besides),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTLeftAllD", "apply", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTLeftAllD", "apply", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &n.hash()), "go", vec![iv(1), iv(1)], "note", 0);
     let taken = crate::reserve::held_for(n.asked, note.value as i64);
-    let value = (shard.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the shard would hold is beyond what is counted".into()))?;
+    let value = (reserve.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(value as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(left) = &rest {
@@ -3250,7 +3250,7 @@ pub fn left_apply_all_d_of(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    // (What the note's output holds above its least and what the reserve takes is its user's: docs 15.21.)
     let back = crate::reserve::back_for(n.asked, note.value as i64);
     if paid + back > 0 {
         d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
@@ -3260,10 +3260,10 @@ pub fn left_apply_all_d_of(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
 
 /// `KpfTLeftD.apply` on the note that an option leg did not enter (`KpfTEnterOff` wrote it): the leg is taken out
 /// of its dated row at its entry, and nothing is paid.
-pub fn unentered_apply_d(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<crate::covered::Unentered>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books)> {
+pub fn unentered_apply_d(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<crate::backed::Unentered>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger)> {
     let left = note.s.as_left();
-    let (next, after, _, paid, rest) = shard.s.left_d(books, &left, NOTE_MIN_OF_A_NOTE)?;
-    let b = left_apply_d_of(lib, shard, books, note, &left, note.s.hash(), crate::covered::NOTE_UNENTERED, next, paid, rest, script, p)?;
+    let (next, after, _, paid, rest) = reserve.s.left_d(ledger, &left, NOTE_MIN_OF_A_NOTE)?;
+    let b = left_apply_d_of(lib, reserve, ledger, note, &left, note.s.hash(), crate::backed::NOTE_UNENTERED, next, paid, rest, script, p)?;
     Ok((b, next, after))
 }
 
@@ -3272,21 +3272,21 @@ const NOTE_MIN_OF_A_NOTE: i64 = crate::reserve::NOTE_MIN;
 
 /// As `left_apply_d`, the note's kind and the outputs said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments)]
-pub fn left_apply_d_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, next: crate::reserve::Shard, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let s = &shard.s;
+pub fn left_apply_d_of<N>(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, next: crate::reserve::Reserve, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let s = &reserve.s;
     let [leg] = n.legs.as_slice() else { return invalid("a note of one option leg (several legs: with the note of several, docs 17.8j, 9)") };
-    let (head, _, _) = crate::reserve::Shard::book_of_option(leg)?;
-    let shown = books.shown(&head.key).ok_or_else(|| Error::Invalid("the leg's series is not in the shard's books".into()))?;
+    let (head, _, _) = crate::reserve::Reserve::book_of_option(leg)?;
+    let shown = ledger.shown(&head.key).ok_or_else(|| Error::Invalid("the leg's series is not in the reserve's books".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), bv(crate::thin::leg_bytes(leg)), iv(0), bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(0),
         bv(leaf138(&shown.row)), iv(shown.place as i64), bv(beside192(&shown.beside)),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTLeftD", "apply", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTLeftD", "apply", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &nhash), "go", vec![iv(1), iv(1)], "note", 0);
     let taken = crate::reserve::held_for(n.asked, note.value as i64);
-    let value = (shard.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the shard would hold is beyond what is counted".into()))?;
+    let value = (reserve.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(value as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(left) = &rest {
@@ -3294,7 +3294,7 @@ pub fn left_apply_d_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, 
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    // (What the note's output holds above its least and what the reserve takes is its user's: docs 15.21.)
     let back = crate::reserve::back_for(n.asked, note.value as i64);
     if paid + back > 0 {
         d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
@@ -3302,38 +3302,38 @@ pub fn left_apply_d_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, 
     d.finish()
 }
 
-/// `KpfTLeftDC.apply`, `KpfTLeftAllDC.apply` (docs 17.8j, C2): a note with option legs applied to a CALLED shard
-/// whose tree is `books`: an account's own (`tag` 6) or a call's step's (`tag` 9, with what its young legs gained).
-/// The shard and the books after, and the claim written, which says its class.
+/// `KpfTLeftDC.apply`, `KpfTLeftAllDC.apply` (docs 17.8j, C2): a note with option legs applied to a CALLED reserve
+/// whose tree is `books`: a position's own (`tag` 6) or a call's step's (`tag` 9, with what its young legs gained).
+/// The reserve and the books after, and the claim written, which says its class.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn left_apply_dc(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books, Option<crate::reserve::Claim>)> {
-    let (next, after, at, paid, claim) = shard.s.left_d_class(books, &note.s, tag, young, note.value as i64)?;
-    let b = left_apply_dc_of(lib, shard, books, note, &note.s, note.s.hash_as(tag, young), tag, young, &at, next, paid, claim, script, p)?;
+pub fn left_apply_dc(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger, Option<crate::reserve::Claim>)> {
+    let (next, after, at, paid, claim) = reserve.s.left_d_class(ledger, &note.s, tag, young, note.value as i64)?;
+    let b = left_apply_dc_of(lib, reserve, ledger, note, &note.s, note.s.hash_as(tag, young), tag, young, &at, next, paid, claim, script, p)?;
     Ok((b, next, after, claim))
 }
 
 /// As `left_apply_dc`, of the note that an option leg did not enter (tag 8: it asks nothing).
-pub fn unentered_apply_dc(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<crate::covered::Unentered>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, crate::books::Books)> {
+pub fn unentered_apply_dc(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<crate::backed::Unentered>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, crate::ledger::Ledger)> {
     let left = note.s.as_left();
-    let (next, after, at, paid, claim) = shard.s.left_d_class(books, &left, crate::reserve::NOTE_LEFT, 0, crate::reserve::NOTE_MIN)?;
-    let b = left_apply_dc_of(lib, shard, books, note, &left, note.s.hash(), crate::covered::NOTE_UNENTERED, 0, &at, next, paid, claim, script, p)?;
+    let (next, after, at, paid, claim) = reserve.s.left_d_class(ledger, &left, crate::reserve::NOTE_LEFT, 0, crate::reserve::NOTE_MIN)?;
+    let b = left_apply_dc_of(lib, reserve, ledger, note, &left, note.s.hash(), crate::backed::NOTE_UNENTERED, 0, &at, next, paid, claim, script, p)?;
     Ok((b, next, after))
 }
 
 /// As `left_apply_dc`, the note's hash and kind and the outputs said (for whoever tests what the scripts refuse).
 /// A note of one leg by `KpfTLeftDC`, of several by `KpfTLeftAllDC`.
 #[allow(clippy::too_many_arguments)]
-pub fn left_apply_dc_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, at: &[usize], next: crate::reserve::Shard, paid: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let s = &shard.s;
+pub fn left_apply_dc_of<N>(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, at: &[usize], next: crate::reserve::Reserve, paid: i64, claim: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let s = &reserve.s;
     if n.legs.is_empty() || n.legs.len() > 6 {
         return invalid("a note of one to six legs");
     }
-    let (mut b, mut rows, mut leaves, mut places, mut besides) = (books.clone(), vec![], vec![], vec![], vec![]);
+    let (mut b, mut rows, mut leaves, mut places, mut besides) = (ledger.clone(), vec![], vec![], vec![], vec![]);
     let mut futures = at.iter();
     for l in &n.legs {
-        if crate::crow::option_of(l).is_some() {
-            let (head, units, basis) = crate::reserve::Shard::book_of_option(l)?;
-            let shown = b.shown(&head.key).ok_or_else(|| Error::Invalid("an option leg's series is not in the shard's books".into()))?;
+        if crate::backed_row::option_of(l).is_some() {
+            let (head, units, basis) = crate::reserve::Reserve::book_of_option(l)?;
+            let shown = b.shown(&head.key).ok_or_else(|| Error::Invalid("an option leg's series is not in the reserve's books".into()))?;
             leaves.extend(leaf138(&shown.row));
             places.push(shown.place as i64);
             besides.extend(beside192(&shown.beside));
@@ -3351,7 +3351,7 @@ pub fn left_apply_dc_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving())];
     let name = if n.legs.len() == 1 {
-        if crate::crow::option_of(&n.legs[0]).is_none() {
+        if crate::backed_row::option_of(&n.legs[0]).is_none() {
             return invalid("a note of one futures leg is applied by the futures' script");
         }
         args.extend([bv(crate::thin::leg_bytes(&n.legs[0])), iv(0), bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(young), bv(leaves), iv(places[0]), bv(besides)]);
@@ -3360,17 +3360,17 @@ pub fn left_apply_dc_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
         args.extend([bv(n.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(rows.iter().flat_map(|r| sm8(*r)).collect()), bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(young), bv(leaves), bv(places.iter().flat_map(|r| sm8(*r)).collect()), bv(besides)]);
         "KpfTLeftAllDC"
     };
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, name, "apply", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, name, "apply", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &nhash), "go", vec![iv(1), iv(1)], "note", 0);
     let taken = crate::reserve::held_for(n.asked, note.value as i64);
-    let value = (shard.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the shard would hold is beyond what is counted".into()))?;
+    let value = (reserve.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(value as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(c) = &claim {
         d.out(c.value() as u64, hash_spk(lib, &c.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    // (What the note's output holds above its least and what the reserve takes is its user's: docs 15.21.)
     let back = crate::reserve::back_for(n.asked, note.value as i64);
     if paid + back > 0 {
         d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
@@ -3378,38 +3378,38 @@ pub fn left_apply_dc_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>,
     d.finish()
 }
 
-/// `KpfTLeftVoid.void`: a note of legs one of which is no leg of the shard's books is spent, the shard as it is
-/// (it is applied by nothing, and would end every draw). `k`: the leg that is not in the books (`Shard::gone_at`).
-pub fn left_void(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Left>, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    left_void_of(lib, shard, note, &note.s, note.s.hash(), crate::reserve::NOTE_LEFT, 0, k, script, p)
+/// `KpfTLeftVoid.void`: a note of legs one of which is no leg of the reserve's books is spent, the reserve as it is
+/// (it is applied by nothing, and would end every withdrawal). `k`: the leg that is not in the books (`Reserve::gone_at`).
+pub fn left_void(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Left>, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    left_void_of(lib, reserve, note, &note.s, note.s.hash(), crate::reserve::NOTE_LEFT, 0, k, script, p)
 }
 
 /// As `left_void`, of a note by its kind: a call's step's is tag 9, with what its young legs gained.
 #[allow(clippy::too_many_arguments)]
-pub fn left_void_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    left_void_of(lib, shard, note, &note.s, note.s.hash_as(tag, young), tag, young, k, script, p)
+pub fn left_void_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Left>, tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    left_void_of(lib, reserve, note, &note.s, note.s.hash_as(tag, young), tag, young, k, script, p)
 }
 
 /// As `left_void`, of the note that a leg did not enter.
-pub fn unentered_void(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::covered::Unentered>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    left_void_of(lib, shard, note, &note.s.as_left(), note.s.hash(), crate::covered::NOTE_UNENTERED, 0, 0, script, p)
+pub fn unentered_void(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::backed::Unentered>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    left_void_of(lib, reserve, note, &note.s.as_left(), note.s.hash(), crate::backed::NOTE_UNENTERED, 0, 0, script, p)
 }
 
-/// `KpfTLeftVoidD.void` (docs 17.8j, C3): a note one of whose option legs (`k`: `Shard::gone_at_d`) is no leg of the
-/// shard's tree `books` is spent, the shard as it is. Shown the leaf of the leg's key, or the leaf before where
-/// none stands. `tag`, `young` and the note's hash as it is (an account's own: 6, `Left::hash`; a call's step's: 9).
+/// `KpfTLeftVoidD.void` (docs 17.8j, C3): a note one of whose option legs (`k`: `Reserve::gone_at_d`) is no leg of the
+/// reserve's tree `books` is spent, the reserve as it is. Shown the leaf of the leg's key, or the leaf before where
+/// none stands. `tag`, `young` and the note's hash as it is (a position's own: 6, `Left::hash`; a call's step's: 9).
 #[allow(clippy::too_many_arguments)]
-pub fn left_void_d<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    use crate::books::Key;
-    let s = &shard.s;
+pub fn left_void_d<N>(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    use crate::ledger::Key;
+    let s = &reserve.s;
     if n.sid != s.sid || n.legs.is_empty() || n.legs.len() > 6 || k >= n.legs.len() {
-        return invalid("a note to this shard, of one to six legs, and one of them named");
+        return invalid("a note to this reserve, of one to six legs, and one of them named");
     }
     let l = &n.legs[k];
     // (The leaf of the leg's key; or, where none stands, the leaf before it; for a leg that is no leg, any.)
-    let key = crate::crow::option_of(l).map(|o| Key { market: l.market, day: o.day, of: if o.call { crate::books::OF_CALLS } else { crate::books::OF_PUTS }, strike: o.strike });
-    let shown = key.and_then(|k| books.shown(&k).or_else(|| books.before(&k).and_then(|r| books.shown(&r.key)))).or_else(|| books.shown(&Key::HEAD)).ok_or_else(|| Error::Invalid("the books have no leaf to show".into()))?;
-    let named = books.leaves.iter().flatten().find(|x| x.key != Key::HEAD && x.key.hash() == shown.row.next).map_or(Key::HEAD, |x| x.key);
+    let key = crate::backed_row::option_of(l).map(|o| Key { market: l.market, day: o.day, of: if o.call { crate::ledger::OF_CALLS } else { crate::ledger::OF_PUTS }, strike: o.strike });
+    let shown = key.and_then(|k| ledger.shown(&k).or_else(|| ledger.before(&k).and_then(|r| ledger.shown(&r.key)))).or_else(|| ledger.shown(&Key::HEAD)).ok_or_else(|| Error::Invalid("the books have no leaf to show".into()))?;
+    let named = ledger.leaves.iter().flatten().find(|x| x.key != Key::HEAD && x.key.hash() == shown.row.next).map_or(Key::HEAD, |x| x.key);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
@@ -3417,21 +3417,21 @@ pub fn left_void_d<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, book
         bv(n.legs.iter().flat_map(crate::thin::leg_bytes).collect()), iv(k as i64), bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(young),
         bv(leaf138(&shown.row)), iv(shown.place as i64), bv(beside192(&shown.beside)), bv(named.bytes()),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTLeftVoidD", "void", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTLeftVoidD", "void", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &nhash), "go", vec![iv(1), iv(1)], "note", 0);
     let more = crate::reserve::held_for(n.asked, note.value as i64);
-    let next = s.voided_d(books, n, note.value as i64).unwrap_or(*s);
-    d.out(shard.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    let next = s.voided_d(ledger, n, note.value as i64).unwrap_or(*s);
+    d.out(reserve.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
 #[allow(clippy::too_many_arguments)]
-fn left_void_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let s = &shard.s;
+fn left_void_of<N>(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, k: usize, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let s = &reserve.s;
     if n.sid != s.sid || n.legs.is_empty() || n.legs.len() > 6 || k >= n.legs.len() {
-        return invalid("a note to this shard, of one to six legs, and one of them named");
+        return invalid("a note to this reserve, of one to six legs, and one of them named");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
@@ -3439,13 +3439,13 @@ fn left_void_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()),
         bv(n.legs.iter().flat_map(crate::thin::leg_bytes).collect()), iv(k as i64), bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(young),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTLeftVoid", "void", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTLeftVoid", "void", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &nhash), "go", vec![iv(1), iv(1)], "note", 0);
-    // (The shard holds what the note held for it: `Shard::voided`. Where the leg named is a leg of the books the
-    // shard is written as it is, and the script refuses.)
+    // (The reserve holds what the note held for it: `Reserve::voided`. Where the leg named is a leg of the books the
+    // reserve is written as it is, and the script refuses.)
     let more = crate::reserve::held_for(n.asked, note.value as i64);
     let next = s.voided_holding(n, note.value as i64).unwrap_or(*s);
-    d.out(shard.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out(reserve.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
@@ -3453,8 +3453,8 @@ fn left_void_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &
 
 /// The applying of a note of legs whose object is `note` (its state's hash `nhash`, its kind `tag`).
 #[allow(clippy::too_many_arguments)]
-fn left_apply_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, at: &[usize], next: crate::reserve::Shard, paid: i64, rest: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Claim>)> {
-    let s = &shard.s;
+fn left_apply_of<N>(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<N>, n: &crate::reserve::Left, nhash: [u8; 32], tag: i64, young: i64, at: &[usize], next: crate::reserve::Reserve, paid: i64, rest: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Claim>)> {
+    let s = &reserve.s;
     if n.legs.is_empty() || at.len() != n.legs.len() {
         return invalid("a note of legs, and a row a leg");
     }
@@ -3468,19 +3468,19 @@ fn left_apply_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: 
     }
     // (The note's kind, and what a call's step's says its young legs gained: docs 17.8c.)
     args.extend([bv(n.key.to_vec()), iv(n.asked), iv(tag), iv(young)]);
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, of_pair(script, left_script_on(s, n.legs.len())), "apply", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, of_pair(script, left_script_on(s, n.legs.len())), "apply", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &nhash), "go", vec![iv(1), iv(1)], "note", 0);
-    // (Below zero, what is asked is what the account paid: the note holds it, and the shard takes what the note's
+    // (Below zero, what is asked is what the position paid: the note holds it, and the reserve takes what the note's
     // output holds above a note's least, and no more than the note says.)
     let taken = crate::reserve::held_for(n.asked, note.value as i64);
-    let value = (shard.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the shard would hold is beyond what is counted".into()))?;
+    let value = (reserve.value as i64).checked_sub(paid).and_then(|v| v.checked_add(taken)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(value as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(left) = &rest {
         d.out(left.value() as u64, hash_spk(lib, &left.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    // (What the note's output holds above its least and what the reserve takes is its user's: docs 15.21.)
     let back = crate::reserve::back_for(n.asked, note.value as i64);
     if paid + back > 0 {
         d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
@@ -3488,48 +3488,48 @@ fn left_apply_of<N>(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: 
     Ok((d.finish()?, next, rest))
 }
 
-/// `KpfTMarkNote.apply`: the note that a leg was marked is applied to its shard. Input 0 is the shard, input 2 the
-/// note; output 0 the shard, what its legs were entered at moved by what it paid or owes; output 2 the note of the
-/// rest where the shard did not hold what was asked; what it paid is the last output, to the user's key.
-pub fn mark_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Rest>)> {
-    let (next, paid, rest) = shard.s.marked(&note.s)?;
-    mark_apply_as(lib, shard, note, next, paid, rest, script, p)
+/// `KpfTMarkNote.apply`: the note that a leg was marked is applied to its reserve. Input 0 is the reserve, input 2 the
+/// note; output 0 the reserve, what its legs were entered at moved by what it paid or owes; output 2 the note of the
+/// rest where the reserve did not hold what was asked; what it paid is the last output, to the user's key.
+pub fn mark_apply(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Rest>)> {
+    let (next, paid, rest) = reserve.s.marked(&note.s)?;
+    mark_apply_as(lib, reserve, note, next, paid, rest, script, p)
 }
 
 /// As `mark_apply`, with the claim written, which under a call says its class (docs 17.8c).
 #[allow(clippy::type_complexity)]
-pub fn mark_apply_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Claim>)> {
-    let (next, paid, claim) = shard.s.marked_class(&note.s)?;
-    mark_apply_as_c(lib, shard, note, next, paid, claim, script, p)
+pub fn mark_apply_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Claim>)> {
+    let (next, paid, claim) = reserve.s.marked_class(&note.s)?;
+    mark_apply_as_c(lib, reserve, note, next, paid, claim, script, p)
 }
 
 /// As `mark_apply_as`, of the claim as it is given.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn mark_apply_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::MarkNote>, next: crate::reserve::Shard, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Rest>)> {
-    let (b, next, claim) = mark_apply_as_c(lib, shard, note, next, paid, rest.map(|r| r.claim()), script, p)?;
+pub fn mark_apply_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::MarkNote>, next: crate::reserve::Reserve, paid: i64, rest: Option<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Rest>)> {
+    let (b, next, claim) = mark_apply_as_c(lib, reserve, note, next, paid, rest.map(|r| r.claim()), script, p)?;
     Ok((b, next, claim.map(|c| crate::reserve::Rest { sid: c.sid, key: c.key, amount: c.amount1 })))
 }
 
 /// As `mark_apply_c`, with the outputs said (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub fn mark_apply_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::MarkNote>, next: crate::reserve::Shard, paid: i64, rest: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Claim>)> {
-    let (s, n) = (&shard.s, &note.s);
+pub fn mark_apply_as_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::MarkNote>, next: crate::reserve::Reserve, paid: i64, rest: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Claim>)> {
+    let (s, n) = (&reserve.s, &note.s);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(if of_pair(script, mark_script_on(s)) == "KpfTMarkNoteC" { s.books_open() } else { s.books_hash().to_vec() }), bv(s.moving()),
         bv(crate::thin::leg_bytes(&n.leg)), iv(n.entry), bv(n.key.to_vec()), iv(n.asked),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, of_pair(script, mark_script_on(s)), "apply", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, of_pair(script, mark_script_on(s)), "apply", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &n.hash()), "go", vec![iv(1), iv(1)], "note", 0);
-    let value = (shard.value as i64).checked_sub(paid).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the shard would hold is beyond what is counted".into()))?;
+    let value = (reserve.value as i64).checked_sub(paid).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(value as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(left) = &rest {
         d.out(left.value() as u64, hash_spk(lib, &left.hash()), Some((0, id)), "note", None);
     }
     d.fund(p.funds, &p.change_to);
-    // (What the note's output holds above its least and what the shard takes is its user's: docs 15.21.)
+    // (What the note's output holds above its least and what the reserve takes is its user's: docs 15.21.)
     let back = crate::reserve::back_for(n.asked, note.value as i64);
     if paid + back > 0 {
         d.last(paid + back, &n.key, "what the user is paid, and what the note held for it", &p.change_to);
@@ -3538,16 +3538,16 @@ pub fn mark_apply_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, not
 }
 
 /// `KpfTCTok.lapse`: a sale of tokens (kind 15) that stands and that nobody applied, as old as its life
-/// (`Stated::sale_life`), is ended by anyone: the account again, half of the bond to `ender`, half in the script's
+/// (`Statement::sale_life`), is ended by anyone: the position again, half of the bond to `ender`, half in the script's
 /// copy. `age`: the age the transaction says of the statement's output (the life, for whoever does not test).
-pub fn tok_lapse(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ender: [u8; 32], age: u64, p: Payer) -> Result<OBuilt> {
+pub fn tok_lapse(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, ender: [u8; 32], age: u64, p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
-    if c.kind != crate::covered::KIND_C_TOK_SOLD {
+    if c.kind != crate::backed::KIND_C_TOK_SOLD {
         return invalid("only a sale of tokens is ended as not applied");
     }
     let half = c.bond / 2;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = vec![bv(vec![0; 24]), bv(sm8(age as i64).to_vec()), iv(pinned::kit().object_len() as i64), bv(c.position.to_vec()), iv(c.t0), bv(c.arg.to_vec()), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.claimer.to_vec()), iv(c.window), iv(c.late), iv(c.held)];
+    let mut args = vec![bv(vec![0; 24]), bv(sm8(age as i64).to_vec()), iv(pinned::kit().object_len() as i64), bv(c.position.to_vec()), iv(c.t0), bv(c.arg.to_vec()), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.window), iv(c.late), iv(c.held)];
     args.push(bv(ender.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfTCTok", "lapse", args, age)?;
     d.out(obj.value - c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "object", None);
@@ -3577,35 +3577,35 @@ fn token_in(d: &mut ODraft, tokens: &OLive<crate::kob::TokenState>, next: &[crat
     Ok((i, id))
 }
 
-/// `KpfTAddSpot`: `amount` of the user's tokens `tokens` enter a covered account as a token leg at the discount
-/// `disc` (basis points), priced in units of `scale` up to `price_max`. Input 0 is the account, input 2 the
-/// tokens, input 3 the funder's first coin (which gives birth to the vault); output 0 the account with the leg,
+/// `KpfTAddSpot`: `amount` of the user's tokens `tokens` enter a reserve-backed position as a token leg at the discount
+/// `disc` (basis points), priced in units of `scale` up to `price_max`. Input 0 is the position, input 2 the
+/// tokens, input 3 the funder's first coin (which gives birth to the vault); output 0 the position with the leg,
 /// output 2 the vault, output 3 the tokens owned by the vault's id, output 4 the user's token change. The user
-/// and the shard's owner sign. Returns also the account after, the vault, the leg and the tokens' state.
+/// and the reserve's holder sign. Returns also the position after, the vault, the leg and the tokens' state.
 #[allow(clippy::too_many_arguments)]
-pub fn spot_add(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, tokens: &OLive<crate::kob::TokenState>, amount: i64, disc: i64, scale: i64, price_max: i64, p: Payer) -> Result<(OBuilt, Account, crate::covered::Vault, crate::cross::XLeg, crate::kob::TokenState)> {
-    let a = &account.s;
-    let rid = account.id.ok_or_else(|| Error::Invalid("the account carries no covenant id".into()))?;
+pub fn spot_add(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, tokens: &OLive<crate::kob::TokenState>, amount: i64, disc: i64, scale: i64, price_max: i64, p: Payer) -> Result<(OBuilt, Position, crate::backed::Vault, crate::cross::XLeg, crate::kob::TokenState)> {
+    let a = &position.s;
+    let rid = position.id.ok_or_else(|| Error::Invalid("the position carries no covenant id".into()))?;
     let tid = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
     let Some(coin) = p.funds.first() else { return invalid("tokens enter with a coin of the funder's: it gives birth to the vault") };
     if amount <= 0 || amount > tokens.s.amount || tokens.s.scheme != crate::kob::SCHEME_P2PK || tokens.s.owner != a.a_key {
         return invalid("the tokens are the user's own (owned by its key), and no fewer than enter");
     }
-    let token = crate::covered::TokenOf::reference(tid.as_bytes(), tokens.s.ext.as_bytes());
-    let vault = crate::covered::Vault { rid: rid.as_bytes(), token, amount };
+    let token = crate::backed::TokenOf::reference(tid.as_bytes(), tokens.s.ext.as_bytes());
+    let vault = crate::backed::Vault { rid: rid.as_bytes(), token, amount };
     // (The vault's id is of the coin that gives birth to it and of its output, the third: it is known before the
     // leg that names it is written.)
     let born = kaspa_consensus_core::tx::TransactionOutput { value: VAULT_VALUE, script_public_key: hash_spk(lib, &vault.hash()), covenant: None };
     let vid = kaspa_consensus_core::hashing::covenant_id::covenant_id(coin.outpoint, std::iter::once((2u32, &born)));
-    let leg = crate::cross::XLeg { market: token.market(), committee: vid.as_bytes(), scale, price_max, size: amount, dir: crate::covered::DIR_SPOT, entry: disc };
-    let next = a.spot_added(&leg, &token, account.daa as i64)?;
-    // An input that landed at or after the account's time: the funder's coin (input 3), or the account (0).
+    let leg = crate::cross::XLeg { market: token.market(), committee: vid.as_bytes(), scale, price_max, size: amount, dir: crate::backed::DIR_SPOT, entry: disc };
+    let next = a.spot_added(&leg, &token, position.daa as i64)?;
+    // An input that landed at or after the position's time: the funder's coin (input 3), or the position (0).
     let f = if coin.daa as i64 >= a.expiry {
         3
-    } else if account.daa as i64 >= a.expiry {
+    } else if position.daa as i64 >= a.expiry {
         0
     } else {
-        return invalid("the account says a time before which nothing is done on it at will: fund with a coin that landed at or after it");
+        return invalid("the position says a time before which nothing is done on it at will: fund with a coin that landed at or after it");
     };
     let custody = crate::kob::TokenState::covid(amount, vid, tokens.s.ext);
     let change = (tokens.s.amount > amount).then(|| crate::kob::TokenState::p2pk(tokens.s.amount - amount, tokens.s.owner, tokens.s.ext));
@@ -3614,10 +3614,10 @@ pub fn spot_add(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, to
         bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(a.legs_root().to_vec()), bv(a.moving()), bv(crate::thin::leg_bytes(&leg)),
         bv(token.id.to_vec()), bv(token.tpl.to_vec()), iv(token.pre), iv(token.suf), bv(token.ext.to_vec()), iv(2), iv(2), iv(3), iv(f), iv(3), Arg::Sig(a.a_key), Arg::Sig(a.b_key),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTAddSpot", "add", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTAddSpot", "add", args, 0)?;
     let states: Vec<crate::kob::TokenState> = std::iter::once(custody.clone()).chain(change.clone()).collect();
     let (ti, _) = token_in(&mut d, tokens, &states, Some(tokens.s.owner))?;
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     let vo = d.genesis_script(hash_spk(lib, &vault.hash()), VAULT_VALUE, 3, false, "vault");
     let co = d.out(VAULT_VALUE, custody.spk(), Some((ti as u16, tid)), "the vault's tokens", None);
@@ -3634,11 +3634,11 @@ pub fn spot_add(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, to
 /// `KpfTVaultPay`: a ticket is paid. Input 0 is the vault, input 2 the ticket, input 3 the vault's tokens; output
 /// 0 the tokens, owned by the ticket's key. The vault ends and the ticket is spent. `leg`: the token leg the
 /// ticket is of.
-pub fn vault_pay(lib: &[u8; 32], vault: &OLive<crate::covered::Vault>, ticket: &OLive<crate::covered::Ticket>, tokens: &OLive<crate::kob::TokenState>, leg: &crate::cross::XLeg, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::kob::TokenState)> {
-    let (v, t) = (&vault.s, &ticket.s);
+pub fn vault_pay(lib: &[u8; 32], vault: &OLive<crate::backed::Vault>, vault_note: &OLive<crate::backed::VaultNote>, tokens: &OLive<crate::kob::TokenState>, leg: &crate::cross::XLeg, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::kob::TokenState)> {
+    let (v, t) = (&vault.s, &vault_note.s);
     let vid = vault.id.ok_or_else(|| Error::Invalid("the vault carries no covenant id".into()))?;
     let tid = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
-    if crate::covered::chain_of_one(leg) != t.chain || leg.committee != vid.as_bytes() || leg.size != v.amount || ticket.id.map(|x| x.as_bytes()) != Some(v.rid) {
+    if crate::backed::chain_of_one(leg) != t.chain || leg.committee != vid.as_bytes() || leg.size != v.amount || vault_note.id.map(|x| x.as_bytes()) != Some(v.rid) {
         return invalid("the ticket is of the leg shown, under the id the vault says; the leg names this vault and its amount");
     }
     if tokens.s.amount != v.amount || tokens.s.owner != vid.as_bytes() || tokens.s.scheme != crate::kob::SCHEME_COVID || tid.as_bytes() != v.token.id {
@@ -3653,7 +3653,7 @@ pub fn vault_pay(lib: &[u8; 32], vault: &OLive<crate::covered::Vault>, ticket: &
         bv(crate::thin::leg_bytes(leg)), bv(t.key.to_vec()), iv(3), iv(0),
     ];
     let (_, lid) = enter_hash(&mut d, lib, vault, &v.hash(), "vault", script, "KpfTVaultPay", "pay", args, 0)?;
-    d.contract(ticket, OWhich::T(SLOT), pinned::kit().object(lib, &t.hash()), "go", vec![iv(1), iv(1)], "ticket", 0);
+    d.contract(vault_note, OWhich::T(SLOT), pinned::kit().object(lib, &t.hash()), "go", vec![iv(1), iv(1)], "ticket", 0);
     let (ti, _) = token_in(&mut d, tokens, std::slice::from_ref(&paid), None)?;
     d.out(tokens.value.max(VAULT_VALUE), paid.spk(), Some((ti as u16, tid)), "the tokens, to the ticket's key", None);
     keep(&mut d, script, lid)?;
@@ -3664,59 +3664,59 @@ pub fn vault_pay(lib: &[u8; 32], vault: &OLive<crate::covered::Vault>, ticket: &
     Ok((d.finish()?, paid))
 }
 
-/// `KpfTOwed.pay`: anyone pays `amount` of what a covered account owes its shard. Output 0 is the account, owing
+/// `KpfTOwed.pay`: anyone pays `amount` of what a reserve-backed position owes its reserve. Output 0 is the position, owing
 /// that much less; output 2 the note that holds the coins.
-pub fn owed_pay(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, amount: i64, p: Payer) -> Result<(OBuilt, Account, crate::reserve::Owed)> {
-    let (next, note) = account.s.owed_paid(amount)?;
-    let b = owed_pay_as(lib, account, script, amount, &next, &note, p)?;
+pub fn owed_pay(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, amount: i64, p: Payer) -> Result<(OBuilt, Position, crate::reserve::Owed)> {
+    let (next, note) = position.s.owed_paid(amount)?;
+    let b = owed_pay_as(lib, position, script, amount, &next, &note, p)?;
     Ok((b, next, note))
 }
 
 /// As `owed_pay`, with the outputs said (for whoever tests what the script refuses).
-pub fn owed_pay_as(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, amount: i64, next: &Account, note: &crate::reserve::Owed, p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
+pub fn owed_pay_as(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, amount: i64, next: &Position, note: &crate::reserve::Owed, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(amount)];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOwed", "pay", args, 0)?;
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTOwed", "pay", args, 0)?;
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.out(note.value() as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTOwed.apply`: a note of what was paid of what an account owed is applied to its shard. Input 0 is the
-/// shard, input 2 the note; output 0 the shard, holding that much more.
-pub fn owed_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Owed>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard)> {
-    let next = shard.s.paid_in(&note.s, note.value as i64)?;
-    Ok((owed_apply_as(lib, shard, note, next, script, p)?, next))
+/// `KpfTOwed.apply`: a note of what was paid of what a position owed is applied to its reserve. Input 0 is the
+/// reserve, input 2 the note; output 0 the reserve, holding that much more.
+pub fn owed_apply(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Owed>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve)> {
+    let next = reserve.s.paid_in(&note.s, note.value as i64)?;
+    Ok((owed_apply_as(lib, reserve, note, next, script, p)?, next))
 }
 
-/// As `owed_apply`, with the shard after said.
-pub fn owed_apply_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Owed>, next: crate::reserve::Shard, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let (s, n) = (&shard.s, &note.s);
+/// As `owed_apply`, with the reserve after said.
+pub fn owed_apply_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Owed>, next: crate::reserve::Reserve, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let (s, n) = (&reserve.s, &note.s);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.books_hash().to_vec()), bv(s.moving()), iv(n.amount)];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTOwed", "apply", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTOwed", "apply", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &n.hash()), "go", vec![iv(1), iv(1)], "note", 0);
     let more = (next.held - s.held).max(0);
-    d.out(shard.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out(reserve.value + more as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTLeft.rest`: a note of the rest is paid as far as the shard holds.
-pub fn rest_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, Option<crate::reserve::Rest>)> {
-    let (s, n) = (&shard.s, &note.s);
+/// `KpfTLeft.rest`: an IOU is paid as far as the reserve holds.
+pub fn rest_apply(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, Option<crate::reserve::Rest>)> {
+    let (s, n) = (&reserve.s, &note.s);
     let (next, paid, rest) = s.rest_paid(n)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), bv(n.key.to_vec()), iv(n.amount)];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTRest", "rest", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTRest", "rest", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &n.hash()), "go", vec![iv(1), iv(1)], "note", 0);
-    d.out((shard.value as i64 - paid) as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out((reserve.value as i64 - paid) as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(left) = &rest {
         d.out(left.value() as u64, hash_spk(lib, &left.hash()), Some((0, id)), "note", None);
@@ -3730,72 +3730,72 @@ pub fn rest_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &O
 
 // ---------------------------------------------------------------- a leg enters by a statement
 
-// ---------------------------------------------------------------- the draw
+// ---------------------------------------------------------------- the withdrawal
 
-/// `KpfTChange` for a draw: the shard's owner states that it draws `amount` at the prices `prices` (one a row).
+/// `KpfTChange` for a withdrawal: the reserve's holder states that it withdraws `amount` at the prices `prices` (one a row).
 /// After the dispute period anyone applies it (`stated_settle`); before, anyone disputes its end or the price of a
-/// row (`point_dispute`: the points 0 and 1 to 4), or ends it by a note to the shard that is not applied
+/// row (`point_dispute`: the points 0 and 1 to 4), or ends it by a note to the reserve that is not applied
 /// (`draw_note`).
-pub fn shard_draw(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, script: &LibScript, amount: i64, prices: [i64; 4], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::reserve::Draw)> {
-    let s = &shard.s;
-    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::thin::KIND_DRAW, &s.owner)?;
-    let (st, d) = s.draw(amount, prices, t0, shard.value as i64)?;
+pub fn reserve_withdraw(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, amount: i64, prices: [i64; 4], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::reserve::Draw)> {
+    let s = &reserve.s;
+    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::thin::KIND_RESERVE_WITHDRAW, &s.owner)?;
+    let (st, d) = s.draw(amount, prices, t0, reserve.value as i64)?;
     let said = trace_of(s, &d, st.kind)?.said();
-    Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
+    Ok((state_raw(lib, reserve, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
 }
 
-/// The trace a draw or a call says at the prices `dr` gives, one a row (docs 17.8b).
-fn trace_of(shard: &crate::reserve::Shard, dr: &crate::reserve::Draw, kind: i64) -> Result<crate::reserve::Traced> {
-    // (A shard whose tree has leaves says a row a leaf: its trace is made over its books, `Shard::traced_with`, and
+/// The trace a withdrawal or a call says at the prices `dr` gives, one a row (docs 17.8b).
+fn trace_of(reserve: &crate::reserve::Reserve, dr: &crate::reserve::Draw, kind: i64) -> Result<crate::reserve::Traced> {
+    // (A reserve whose tree has leaves says a row a leaf: its trace is made over its books, `Reserve::traced_with`, and
     // stated and answered by the builders that take a trace. Review T17, V4.)
-    if shard.root != crate::reserve::Shard::root_opened() {
-        return invalid("the shard's tree has leaves: its draw or call says its dated rows, by a trace made over its books");
+    if reserve.root != crate::reserve::Reserve::root_opened() {
+        return invalid("the reserve's tree has leaves: its withdrawal or call says its dated rows, by a trace made over its books");
     }
-    shard.traced(dr, kind == crate::reserve::KIND_CALL).ok_or_else(|| Error::Invalid("the shard's rows at these prices are beyond what a script computes: nobody states or answers this".into()))
+    reserve.traced(dr, kind == crate::reserve::KIND_CALL).ok_or_else(|| Error::Invalid("the reserve's rows at these prices are beyond what a script computes: nobody states or answers this".into()))
 }
 
-fn draw_open(obj: &OLive<Pointed>, shard: &crate::reserve::Shard, t: &crate::reserve::Traced) -> Result<()> {
+fn draw_open(obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, t: &crate::reserve::Traced) -> Result<()> {
     let c = &obj.s.st;
-    if (c.kind != crate::thin::KIND_DRAW && c.kind != crate::reserve::KIND_CALL) || c.arg != t.arg() || c.position != shard.hash() {
-        return invalid("the statement is not this draw, or this call, on this shard");
+    if (c.kind != crate::thin::KIND_RESERVE_WITHDRAW && c.kind != crate::reserve::KIND_CALL) || c.arg != t.arg() || c.position != reserve.hash() {
+        return invalid("the statement is not this withdraw, or this call, on this reserve");
     }
     Ok(())
 }
 
-/// `KpfTChange.state`: `claimer` (anyone) states a call of the shard at the prices `prices` of the time `t0`.
+/// `KpfTChange.state`: `claimer` (anyone) states a call of the reserve at the prices `prices` of the time `t0`.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_call(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, script: &LibScript, prices: [i64; 4], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, crate::reserve::Draw)> {
-    let s = &shard.s;
-    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &claimer)?;
-    let (st, d) = s.call(prices, t0, shard.value as i64, claimer)?;
+pub fn reserve_call(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, prices: [i64; 4], t0: i64, stater_key: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, crate::reserve::Draw)> {
+    let s = &reserve.s;
+    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &stater_key)?;
+    let (st, d) = s.call(prices, t0, reserve.value as i64, stater_key)?;
     let said = trace_of(s, &d, st.kind)?.said();
-    Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
+    Ok((state_raw(lib, reserve, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
 }
 
-/// As `shard_call`, of a shard whose tree of dated rows is `books`: the call says the trace made over them
-/// (`Shard::traced_with`; review T17, V4), and its outputs are the trace's (`call_trace_outs`).
+/// As `reserve_call`, of a reserve whose tree of dated rows is `books`: the call says the trace made over them
+/// (`Reserve::traced_with`; review T17, V4), and its outputs are the trace's (`call_trace_outs`).
 #[allow(clippy::too_many_arguments)]
-pub fn shard_call_with(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, books: &crate::books::Books, script: &LibScript, prices: [i64; 4], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, crate::reserve::Traced)> {
-    let s = &shard.s;
-    if books.root() != s.root {
-        return invalid("the books given are not the shard's tree");
+pub fn reserve_call_with(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, prices: [i64; 4], t0: i64, stater_key: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, crate::reserve::Traced)> {
+    let s = &reserve.s;
+    if ledger.root() != s.root {
+        return invalid("the books given are not the reserve's tree");
     }
-    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &claimer)?;
+    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &stater_key)?;
     if !crate::thin::statable_time(t0) {
         return invalid(format!("a call is stated at a time of the members' grid, a multiple of {} DAA (`KpfTChange`): {t0} is not", crate::thin::GRID));
     }
     let d = crate::reserve::Draw { amount: 0, prices: prices.into() };
-    let t = s.traced_with(books, &d, true, t0).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;
-    let held = shard.value as i64;
-    let outs = s.call_trace_outs(&t, &claimer, t0, held).ok_or_else(|| Error::Invalid("no call is due at these prices: the shard's equity, each price moved the tolerance in its favour, is at its lower level or above; or the shard is called; or a row that has a market has no price".into()))?;
-    let st = Stated { position: s.hash(), window: s.dispute_daa, late: s.t.late_daa, kind: crate::reserve::KIND_CALL, t0, arg: t.arg(), outs, bond: s.call_bond(), claimer, held };
-    Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &t.said(), s.form(), script, p)?, st, t))
+    let t = s.traced_with(ledger, &d, true, t0).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;
+    let held = reserve.value as i64;
+    let outs = s.call_trace_outs(&t, &stater_key, t0, held).ok_or_else(|| Error::Invalid("no call is due at these prices: the reserve's equity, each price moved the tolerance in its favour, is at its lower level or above; or the reserve is called; or a row that has a market has no price".into()))?;
+    let st = Statement { position: s.hash(), window: s.dispute_daa, late: s.t.late_daa, kind: crate::reserve::KIND_CALL, t0, arg: t.arg(), outs, bond: s.call_bond(), stater_key, held };
+    Ok((state_raw(lib, reserve, &s.fixed_hash(), &s.moving(), &st, &t.said(), s.form(), script, p)?, st, t))
 }
 
-/// The input that shows a covered account's time has come (`KpfTAddC`, `KpfTPass`): one that landed at or after the
-/// time before which nothing is done on the account at will. The first of the funder's coins (input 2), or the
-/// account itself (input 0). `Err` where neither did: the funder's coin is older than the account's last change
-/// and a lateness.
+/// The input that shows a reserve-backed position's time has come (`KpfTAddC`, `KpfTPass`): one that landed at or after the
+/// time before which nothing is done on the position at will. The first of the funder's coins (input 2), or the
+/// position itself (input 0). `Err` where neither did: the funder's coin is older than the position's last change
+/// and a max delay.
 fn at_will_input(time: i64, object_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
     // (Any of the funder's coins, not the first alone: they are the inputs from the third on, in their order.)
     if let Some(i) = funds.iter().position(|c| c.daa as i64 >= time) {
@@ -3803,22 +3803,22 @@ fn at_will_input(time: i64, object_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
     } else if object_daa as i64 >= time {
         Ok(0)
     } else {
-        invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it")
+        invalid("nothing is done on the position at will before the time it says: fund with a coin that landed at or after it")
     }
 }
 
-/// `KpfTPass.pass`: a covered account's user hands its side to the key `to` (docs 15.1): both sign, the taker (the
-/// funder here) pays the leaver `paid` in plain coins in the same transaction, and the account's output has stood
-/// a lateness. Nothing else of the account changes, and its shard is not shown.
-pub fn account_pass(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, to: [u8; 32], paid: i64, p: Payer) -> Result<(OBuilt, Account)> {
-    let a = &account.s;
-    let next = a.passed(to, account.daa as i64)?;
-    let f = at_will_input(a.expiry, account.daa, p.funds)?;
+/// `KpfTPass.pass`: a reserve-backed position's user hands its side to the key `to` (docs 15.1): both sign, the taker (the
+/// funder here) pays the leaver `paid` in plain coins in the same transaction, and the position's output has stood
+/// a max delay. Nothing else of the position changes, and its reserve is not shown.
+pub fn position_hand_over(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, to: [u8; 32], paid: i64, p: Payer) -> Result<(OBuilt, Position)> {
+    let a = &position.s;
+    let next = a.passed(to, position.daa as i64)?;
+    let f = at_will_input(a.expiry, position.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), bv(to.to_vec()), iv(f), Arg::Sig(a.a_key), Arg::Sig(to)]);
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTPass", "pass", args, 0)?;
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTPass", "pass", args, 0)?;
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if paid > 0 {
@@ -3827,69 +3827,69 @@ pub fn account_pass(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript
     Ok((d.finish()?, next))
 }
 
-/// `KpfTOffer.offer` (docs 15.13): a covered account's user offers it for `price`: the account again, its time a
-/// lateness after, and the note of the offer (output 2). The funder's first coin, or the account's output, landed
-/// at or after the account's time.
-pub fn account_offer(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, price: i64, p: Payer) -> Result<(OBuilt, Account, crate::covered::Offer)> {
-    account_offer_holding(lib, account, script, price, crate::reserve::NOTE_MIN, p)
+/// `KpfTOffer.offer` (docs 15.13): a reserve-backed position's user offers it for `price`: the position again, its time a
+/// max delay after, and the note of the offer (output 2). The funder's first coin, or the position's output, landed
+/// at or after the position's time.
+pub fn position_offer(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, price: i64, p: Payer) -> Result<(OBuilt, Position, crate::backed::Offer)> {
+    position_offer_holding(lib, position, script, price, crate::reserve::NOTE_MIN, p)
 }
 
-/// As `account_offer`, the note holding `coins` (a note's least, at the least). Whoever takes the account pays its
+/// As `position_offer`, the note holding `key coins` (a note's least, at the least). Whoever takes the position pays its
 /// user the price and what the note held, and `off` gives it back: what the note holds is its user's throughout.
 /// An output under an id weighs 4 x 10^12 over its value of a block's 500,000 (docs 15.21): a note of the least
 /// is two fifths of a block.
-pub fn account_offer_holding(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, price: i64, coins: i64, p: Payer) -> Result<(OBuilt, Account, crate::covered::Offer)> {
+pub fn position_offer_holding(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, price: i64, coins: i64, p: Payer) -> Result<(OBuilt, Position, crate::backed::Offer)> {
     if !(crate::reserve::NOTE_MIN..=crate::cross::MARGIN_MAX).contains(&coins) {
         return invalid("an offer's note holds a note's least at the least");
     }
-    let a = &account.s;
-    let (next, offer) = a.offered(price, account.daa as i64)?;
-    let f = at_will_input(a.expiry, account.daa, p.funds)?;
+    let a = &position.s;
+    let (next, offer) = a.offered(price, position.daa as i64)?;
+    let f = at_will_input(a.expiry, position.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(price), iv(f), Arg::Sig(a.a_key)]);
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOffer", "offer", args, 0)?;
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTOffer", "offer", args, 0)?;
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.out(coins as u64, hash_spk(lib, &offer.hash()), Some((0, id)), "offer", None);
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next, offer))
 }
 
-/// `KpfTOfferTake.take`: whoever takes the account the offer `note` is of (the key `to`, which signs) pays its user
-/// the price, and what the note held, in the last output. Input 0 the account, input 2 the note. The funder's
-/// first coin (input 3), the account or the note landed at or after the account's time.
-pub fn offer_take(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::covered::Offer>, script: &LibScript, to: [u8; 32], p: Payer) -> Result<(OBuilt, Account)> {
-    let a = &account.s;
-    let next = a.taken_by(&note.s, to, account.daa as i64)?;
-    let f = at_will_beside(a, account.daa, p.funds)?;
+/// `KpfTOfferTake.take`: whoever takes the position the offer `note` is of (the key `to`, which signs) pays its user
+/// the price, and what the note held, in the last output. Input 0 the position, input 2 the note. The funder's
+/// first coin (input 3), the position or the note landed at or after the position's time.
+pub fn offer_take(lib: &[u8; 32], position: &OLive<Position>, note: &OLive<crate::backed::Offer>, script: &LibScript, to: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
+    let a = &position.s;
+    let next = a.taken_by(&note.s, to, position.daa as i64)?;
+    let f = at_will_beside(a, position.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(note.s.price), bv(to.to_vec()), iv(f), Arg::Sig(to)];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOfferTake", "take", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTOfferTake", "take", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(1)], "offer", 0);
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    d.last(note.s.price + note.value as i64, &a.a_key, "the price, to the account's user", &p.change_to);
+    d.last(note.s.price + note.value as i64, &a.a_key, "the price, to the position's user", &p.change_to);
     Ok((d.finish()?, next))
 }
 
-/// `KpfTOfferOff.off`: the key of an offer's note spends it (the offer is withdrawn, or its account changed). What
+/// `KpfTOfferOff.off`: the key of an offer's note spends it (the offer is withdrawn, or its position changed). What
 /// the note held is in the transaction's change: the key signs the whole of it, and no script says where it goes.
-pub fn offer_off(lib: &[u8; 32], note: &OLive<crate::covered::Offer>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn offer_off(lib: &[u8; 32], note: &OLive<crate::backed::Offer>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let o = &note.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
-    args.extend([bv([&[0x20u8][..], &o.sid[..]].concat()), bv(o.account.to_vec()), bv(o.key.to_vec()), iv(o.price), Arg::Sig(o.key)]);
+    args.extend([bv([&[0x20u8][..], &o.sid[..]].concat()), bv(o.position.to_vec()), bv(o.key.to_vec()), iv(o.price), Arg::Sig(o.key)]);
     let (_, lid) = enter_hash(&mut d, lib, note, &o.hash(), "offer", script, "KpfTOfferOff", "off", args, 0)?;
     d.fund(p.funds, &p.change_to);
     keep(&mut d, script, lid)?;
     d.finish()
 }
 
-/// `KpfTBidOpen.open` (docs 15.14): a bid opened through an anchor of the registry, holding `coins`.
-pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate::covered::Bid, coins: u64, p: Payer) -> Result<OBuilt> {
+/// `KpfTBidOpen.open` (docs 15.14): a bid opened through an anchor of the registry, holding `key coins`.
+pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate::backed::Bid, coins: u64, p: Payer) -> Result<OBuilt> {
     if !bid.opens() || (coins as i64) < bid.value() {
         return invalid("a bid has a way (long or short), a price and units above nothing, and holds twice a note's least at the least");
     }
@@ -3901,37 +3901,37 @@ pub fn bid_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, bid: &crate
     d.finish()
 }
 
-/// `KpfTMeet.meet` (`own` false: nobody signs, anyone sends) and `KpfTHit.hit` (`own`: the account's user signs): an
-/// account that stands offered meets a bid (docs 15.24). Input 0 the account, input 2 the bid, input 3 the offer's
-/// note; output 0 the account in the bidder's hands, output 2 the bid again, less what it paid; the last output the
-/// account's user's: what it asked (or, where it signed, what the bid pays) and what its note held. The payer's
-/// first coin (input 4), the account or the bid landed at or after the account's time. What the transaction
+/// `KpfTMeet.meet` (`own` false: nobody signs, anyone sends) and `KpfTHit.hit` (`own`: the position's user signs): an
+/// position that stands offered meets a bid (docs 15.24). Input 0 the position, input 2 the bid, input 3 the offer's
+/// note; output 0 the position in the bidder's hands, output 2 the bid again, less what it paid; the last output the
+/// position's user's: what it asked (or, where it signed, what the bid pays) and what its note held. The payer's
+/// first coin (input 4), the position or the bid landed at or after the position's time. What the transaction
 /// leaves its payer is the meeting's fee.
-pub fn meet(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, script: &LibScript, own: bool, p: Payer) -> Result<(OBuilt, crate::covered::Met)> {
-    let a = &account.s;
-    if (account.value as i64) < a.a_margin {
-        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+pub fn meet(lib: &[u8; 32], position: &OLive<Position>, bid: &OLive<crate::backed::Bid>, note: &OLive<crate::backed::Offer>, script: &LibScript, own: bool, p: Payer) -> Result<(OBuilt, crate::backed::Met)> {
+    let a = &position.s;
+    if (position.value as i64) < a.a_margin {
+        return invalid("the position's output holds less than the coins its state says: no bid pays for them");
     }
-    let met = a.met(&bid.s, bid.value as i64, &note.s, account.daa as i64, own)?;
-    Ok((meet_as(lib, account, bid, note, &met, script, p)?, met))
+    let met = a.met(&bid.s, bid.value as i64, &note.s, position.daa as i64, own)?;
+    Ok((meet_as(lib, position, bid, note, &met, script, p)?, met))
 }
 
-/// As `meet`, with the outcome given (a test writes one the rule does not make).
-pub fn meet_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, met: &crate::covered::Met, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
-    // (Any of the payer's coins that landed at or after the account's time shows it, not the first alone: review
+/// As `bid match`, with the outcome given (a test writes one the rule does not make).
+pub fn meet_as(lib: &[u8; 32], position: &OLive<Position>, bid: &OLive<crate::backed::Bid>, note: &OLive<crate::backed::Offer>, met: &crate::backed::Met, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    // (Any of the payer's coins that landed at or after the position's time shows it, not the first alone: review
     // T24, K2. They are the inputs from the fifth on, in their order.)
     let f = if let Some(i) = p.funds.iter().position(|c| c.daa as i64 >= a.expiry) {
         4 + i as i64
-    } else if account.daa as i64 >= a.expiry {
+    } else if position.daa as i64 >= a.expiry {
         0
     } else if bid.daa as i64 >= a.expiry {
         2
     } else {
-        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
+        return invalid("nothing is done on the position at will before the time it says: fund with a coin that landed at or after it");
     };
     let b = &bid.s;
-    let [leg] = a.legs.as_slice() else { return invalid("a meeting is of an account of one leg") };
+    let [leg] = a.legs.as_slice() else { return invalid("a meeting is of a position of one leg") };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 3].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![
@@ -3941,77 +3941,77 @@ pub fn meet_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cove
     if met.own {
         args.push(Arg::Sig(a.a_key));
     }
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, if met.own { "KpfTHit" } else { "KpfTMeet" }, if met.own { "hit" } else { "meet" }, args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, if met.own { "KpfTHit" } else { "KpfTMeet" }, if met.own { "hit" } else { "meet" }, args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(2)], "note", 0);
-    d.out(account.value, hash_spk(lib, &met.next.hash()), Some((0, id)), "account", None);
+    d.out(position.value, hash_spk(lib, &met.next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     let less = u64::try_from(met.less()).ok().filter(|l| *l <= bid.value).ok_or_else(|| Error::Invalid("the bid holds less than the meeting takes of it".into()))?;
     d.out(bid.value - less, hash_spk(lib, &met.after.hash()), Some((0, id)), "bid", None);
     d.fund(p.funds, &p.change_to);
-    d.last(met.paid() + note.value as i64, &a.a_key, "what the account's user is paid, and what its note held", &p.change_to);
+    d.last(met.paid() + note.value as i64, &a.a_key, "what the position's user is paid, and what its note held", &p.change_to);
     d.finish()
 }
 
-/// `KpfTMeetPart.part` (docs 15.24): an account that stands offered has more units than a bid still takes: that
-/// many go to the bidder, and nobody signs. Input 0 the account, input 2 the bid, input 3 the offer's note; output
+/// `KpfTMeetPart.part` (docs 15.24): a position that stands offered has more units than a bid still takes: that
+/// many go to the bidder, and nobody signs. Input 0 the position, input 2 the bid, input 3 the offer's note; output
 /// 0 the part, the bidder's; output 2 the rest, its user's; output 3 the bid, with no unit left; output 4 the note
 /// of the rest; the last output the user's: the part of what it asked.
-pub fn meet_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::covered::MetPart)> {
-    let a = &account.s;
-    if (account.value as i64) < a.a_margin {
-        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+pub fn meet_part(lib: &[u8; 32], position: &OLive<Position>, bid: &OLive<crate::backed::Bid>, note: &OLive<crate::backed::Offer>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::backed::MetPart)> {
+    let a = &position.s;
+    if (position.value as i64) < a.a_margin {
+        return invalid("the position's output holds less than the coins its state says: no bid pays for them");
     }
-    let met = a.met_part(&bid.s, bid.value as i64, &note.s, account.daa as i64)?;
-    Ok((meet_part_as(lib, account, bid, note, &met, script, p)?, met))
+    let met = a.met_part(&bid.s, bid.value as i64, &note.s, position.daa as i64)?;
+    Ok((meet_part_as(lib, position, bid, note, &met, script, p)?, met))
 }
 
 /// As `meet_part`, with the outcome given (a test writes one the rule does not make).
-pub fn meet_part_as(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, note: &OLive<crate::covered::Offer>, met: &crate::covered::MetPart, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
+pub fn meet_part_as(lib: &[u8; 32], position: &OLive<Position>, bid: &OLive<crate::backed::Bid>, note: &OLive<crate::backed::Offer>, met: &crate::backed::MetPart, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
     let f = if let Some(i) = p.funds.iter().position(|c| c.daa as i64 >= a.expiry) {
         4 + i as i64
-    } else if account.daa as i64 >= a.expiry {
+    } else if position.daa as i64 >= a.expiry {
         0
     } else if bid.daa as i64 >= a.expiry {
         2
     } else {
-        return invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it");
+        return invalid("nothing is done on the position at will before the time it says: fund with a coin that landed at or after it");
     };
     let b = &bid.s;
-    let [leg] = a.legs.as_slice() else { return invalid("a meeting is of an account of one leg") };
+    let [leg] = a.legs.as_slice() else { return invalid("a meeting is of a position of one leg") };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 3].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(leg)), bv(a.moving()), bv(b.key.to_vec()),
         iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(note.s.price), iv(f),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTMeetPart", "part", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTMeetPart", "part", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(2)], "note", 0);
-    let c1 = u64::try_from(met.part.a_margin).ok().filter(|c| *c <= account.value).ok_or_else(|| Error::Invalid("the part holds more than the account".into()))?;
+    let c1 = u64::try_from(met.part.a_margin).ok().filter(|c| *c <= position.value).ok_or_else(|| Error::Invalid("the part holds more than the position".into()))?;
     d.out(c1, hash_spk(lib, &met.part.hash()), Some((0, id)), "the part", None);
     keep(&mut d, script, lid)?;
-    d.out(account.value - c1, hash_spk(lib, &met.rest.hash()), Some((0, id)), "the rest", None);
+    d.out(position.value - c1, hash_spk(lib, &met.rest.hash()), Some((0, id)), "the rest", None);
     let less = u64::try_from(met.ask + met.fee).ok().filter(|l| *l <= bid.value).ok_or_else(|| Error::Invalid("the bid holds less than the meeting takes of it".into()))?;
     d.out(bid.value - less, hash_spk(lib, &met.after.hash()), Some((0, id)), "bid", None);
     d.out(note.value, hash_spk(lib, &met.note.hash()), Some((0, id)), "note", None);
     d.fund(p.funds, &p.change_to);
-    d.last(met.ask, &a.a_key, "what the account's user is paid for the part", &p.change_to);
+    d.last(met.ask, &a.a_key, "what the position's user is paid for the part", &p.change_to);
     d.finish()
 }
 
-/// `KpfTBidFill.fill`: the user of an account of one futures leg hands it to the bid's key and is paid what it is
-/// worth at the bid's price, in the last output. Input 0 the account, input 2 the bid; output 0 the account in the
-/// bidder's hands, output 2 the bid again. The funder's first coin (input 3) or the account landed at or after the
-/// account's time. Returns also the account and the bid after, and what is paid.
-pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, script: &LibScript, p: Payer) -> Result<(OBuilt, Account, crate::covered::Bid, i64)> {
-    let a = &account.s;
-    if (account.value as i64) < a.a_margin {
-        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+/// `KpfTBidFill.fill`: the user of a position of one futures leg hands it to the bid's key and is paid what it is
+/// worth at the bid's price, in the last output. Input 0 the position, input 2 the bid; output 0 the position in the
+/// bidder's hands, output 2 the bid again. The funder's first coin (input 3) or the position landed at or after the
+/// position's time. Returns also the position and the bid after, and what is paid.
+pub fn bid_fill(lib: &[u8; 32], position: &OLive<Position>, bid: &OLive<crate::backed::Bid>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position, crate::backed::Bid, i64)> {
+    let a = &position.s;
+    if (position.value as i64) < a.a_margin {
+        return invalid("the position's output holds less than the coins its state says: no bid pays for them");
     }
-    let (next, after, pay) = a.filled(&bid.s, bid.value as i64, account.daa as i64)?;
-    let f = at_will_beside(a, account.daa, p.funds)?;
+    let (next, after, pay) = a.filled(&bid.s, bid.value as i64, position.daa as i64)?;
+    let f = at_will_beside(a, position.daa, p.funds)?;
     let b = &bid.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
@@ -4019,19 +4019,19 @@ pub fn bid_fill(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::cov
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
         iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(f), Arg::Sig(a.a_key),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBidFill", "fill", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTBidFill", "fill", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.out(bid.value - pay as u64, hash_spk(lib, &after.hash()), Some((0, id)), "bid", None);
     d.fund(p.funds, &p.change_to);
-    d.last(pay, &a.a_key, "what the bid pays the account's user", &p.change_to);
+    d.last(pay, &a.a_key, "what the bid pays the position's user", &p.change_to);
     Ok((d.finish()?, next, after, pay))
 }
 
 /// `KpfTBidOff.off`: the bidder spends its bid. What it held is in the transaction's change: the key signs the whole
 /// of it.
-pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::backed::Bid>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let b = &bid.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
@@ -4042,54 +4042,54 @@ pub fn bid_off(lib: &[u8; 32], bid: &OLive<crate::covered::Bid>, script: &LibScr
     d.finish()
 }
 
-/// The input that shows the account's time has come where a note or a bid stands at input 2: the funder's first
-/// coin (input 3), or the account itself.
-fn at_will_beside(a: &Account, account_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
+/// The input that shows the position's time has come where a note or a bid stands at input 2: the funder's first
+/// coin (input 3), or the position itself.
+fn at_will_beside(a: &Position, position_daa: u64, funds: &[KeyUtxo]) -> Result<i64> {
     // (Any of the funder's coins, not the first alone: they are the inputs from the fourth on, in their order.)
     if let Some(i) = funds.iter().position(|c| c.daa as i64 >= a.expiry) {
         Ok(3 + i as i64)
-    } else if account_daa as i64 >= a.expiry {
+    } else if position_daa as i64 >= a.expiry {
         Ok(0)
     } else {
-        invalid("nothing is done on the account at will before the time it says: fund with a coin that landed at or after it")
+        invalid("nothing is done on the position at will before the time it says: fund with a coin that landed at or after it")
     }
 }
 
-/// `KpfTOfferPart.part` (docs 15.14): `units` of an offered account of one futures leg taken by `to`, which signs and
+/// `KpfTOfferPart.part` (docs 15.14): `units` of an offered position of one futures leg taken by `to`, which signs and
 /// pays the price's part in the last output. Output 0 the part, output 2 the rest (its user's), output 3 the note
 /// of the rest. Returns also the part, the rest, the note and what is paid.
 #[allow(clippy::type_complexity)]
-pub fn offer_take_part(lib: &[u8; 32], account: &OLive<Account>, note: &OLive<crate::covered::Offer>, script: &LibScript, units: i64, to: [u8; 32], p: Payer) -> Result<(OBuilt, Account, Account, crate::covered::Offer, i64)> {
-    let a = &account.s;
-    let (part, rest, next, paid) = a.taken_part(&note.s, units, to, account.daa as i64)?;
-    let f = at_will_beside(a, account.daa, p.funds)?;
+pub fn offer_take_part(lib: &[u8; 32], position: &OLive<Position>, note: &OLive<crate::backed::Offer>, script: &LibScript, units: i64, to: [u8; 32], p: Payer) -> Result<(OBuilt, Position, Position, crate::backed::Offer, i64)> {
+    let a = &position.s;
+    let (part, rest, next, paid) = a.taken_part(&note.s, units, to, position.daa as i64)?;
+    let f = at_will_beside(a, position.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), iv(note.s.price), iv(units), bv(to.to_vec()), iv(f), Arg::Sig(to),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTOfferPart", "part", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTOfferPart", "part", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &note.s.hash()), "go", vec![iv(1), iv(1)], "offer", 0);
     d.out(part.a_margin as u64, hash_spk(lib, &part.hash()), Some((0, id)), "the part", None);
     keep(&mut d, script, lid)?;
-    d.out(account.value - part.a_margin as u64, hash_spk(lib, &rest.hash()), Some((0, id)), "the rest", None);
+    d.out(position.value - part.a_margin as u64, hash_spk(lib, &rest.hash()), Some((0, id)), "the rest", None);
     d.out(note.value, hash_spk(lib, &next.hash()), Some((0, id)), "offer of the rest", None);
     d.fund(p.funds, &p.change_to);
-    d.last(paid, &a.a_key, "the part's price, to the account's user", &p.change_to);
+    d.last(paid, &a.a_key, "the part's price, to the position's user", &p.change_to);
     Ok((d.finish()?, part, rest, next, paid))
 }
 
-/// `KpfTBidPart.part`: `units` of an account of one futures leg handed to a bid by its user's signature. Output 0 the
+/// `KpfTBidPart.part`: `units` of a position of one futures leg handed to a bid by its user's signature. Output 0 the
 /// part (the bidder's), output 2 the rest (its user's), output 3 the bid again. Returns also the part, the rest,
 /// the bid after and what the user is paid.
 #[allow(clippy::type_complexity)]
-pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate::covered::Bid>, script: &LibScript, units: i64, p: Payer) -> Result<(OBuilt, Account, Account, crate::covered::Bid, i64)> {
-    let a = &account.s;
-    if (account.value as i64) < a.a_margin {
-        return invalid("the account's output holds less than the coins its state says: no bid pays for them");
+pub fn bid_fill_part(lib: &[u8; 32], position: &OLive<Position>, bid: &OLive<crate::backed::Bid>, script: &LibScript, units: i64, p: Payer) -> Result<(OBuilt, Position, Position, crate::backed::Bid, i64)> {
+    let a = &position.s;
+    if (position.value as i64) < a.a_margin {
+        return invalid("the position's output holds less than the coins its state says: no bid pays for them");
     }
-    let (part, rest, after, pay) = a.filled_part(&bid.s, bid.value as i64, units, account.daa as i64)?;
-    let f = at_will_beside(a, account.daa, p.funds)?;
+    let (part, rest, after, pay) = a.filled_part(&bid.s, bid.value as i64, units, position.daa as i64)?;
+    let f = at_will_beside(a, position.daa, p.funds)?;
     let b = &bid.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
@@ -4097,59 +4097,59 @@ pub fn bid_fill_part(lib: &[u8; 32], account: &OLive<Account>, bid: &OLive<crate
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(crate::thin::leg_bytes(&a.legs[0])), bv(a.moving()), bv(b.key.to_vec()),
         iv(b.way), iv(b.price), iv(b.left), iv(b.cmax), iv(b.floor), iv(b.fmax), iv(b.upto), iv(units), iv(f), Arg::Sig(a.a_key),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTBidPart", "part", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTBidPart", "part", args, 0)?;
     d.contract(bid, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "bid", 0);
     d.out(part.a_margin as u64, hash_spk(lib, &part.hash()), Some((0, id)), "the part", None);
     keep(&mut d, script, lid)?;
-    d.out(account.value - part.a_margin as u64, hash_spk(lib, &rest.hash()), Some((0, id)), "the rest", None);
+    d.out(position.value - part.a_margin as u64, hash_spk(lib, &rest.hash()), Some((0, id)), "the rest", None);
     d.out(bid.value - pay as u64, hash_spk(lib, &after.hash()), Some((0, id)), "bid", None);
     d.fund(p.funds, &p.change_to);
-    d.last(pay, &a.a_key, "what the bid pays the account's user", &p.change_to);
+    d.last(pay, &a.a_key, "what the bid pays the position's user", &p.change_to);
     Ok((d.finish()?, part, rest, after, pay))
 }
 
-/// `KpfTLegMerge.merge` (docs 15.15): the user of a covered account makes its futures legs `i` < `k`, of one market
-/// and way, one. The funder's first coin, or the account's output, landed at or after the account's time.
-pub fn account_merge(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, i: usize, k: usize, p: Payer) -> Result<(OBuilt, Account)> {
-    let next = account.s.merged(i, k, account.daa as i64)?;
-    Ok((account_merge_as(lib, account, script, i, k, &next, p)?, next))
+/// `KpfTLegMerge.merge` (docs 15.15): the user of a reserve-backed position makes its futures legs `i` < `k`, of one market
+/// and way, one. The funder's first coin, or the position's output, landed at or after the position's time.
+pub fn position_net(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, i: usize, k: usize, p: Payer) -> Result<(OBuilt, Position)> {
+    let next = position.s.merged(i, k, position.daa as i64)?;
+    Ok((position_net_as(lib, position, script, i, k, &next, p)?, next))
 }
 
-/// As `account_merge`, with the account after given (a test writes one the rule does not make): the entry of its
+/// As `position_net`, with the position after given (a test writes one the rule does not make): the entry of its
 /// leg `i` is what the script is told, and its fee a unit a day.
-pub fn account_merge_as(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, i: usize, k: usize, next: &Account, p: Payer) -> Result<OBuilt> {
-    let a = &account.s;
-    let Some((told, unit)) = next.legs.get(i).map(|l| (l.entry, crate::covered::fee_unit(l))) else { return invalid("the account after has no such leg") };
-    let f = at_will_input(a.expiry, account.daa, p.funds)?;
+pub fn position_net_as(lib: &[u8; 32], position: &OLive<Position>, script: &LibScript, i: usize, k: usize, next: &Position, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    let Some((told, unit)) = next.legs.get(i).map(|l| (l.entry, crate::backed::fee_unit(l))) else { return invalid("the position after has no such leg") };
+    let f = at_will_input(a.expiry, position.daa, p.funds)?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(a.terms()), bv(a.legs.iter().flat_map(crate::thin::leg_bytes).collect()), bv(a.moving()), iv(i as i64), iv(k as i64), iv(told), iv(unit), iv(f), Arg::Sig(a.a_key)]);
-    let (id, lid) = enter_hash(&mut d, lib, account, &a.hash(), "account", script, "KpfTLegMerge", "merge", args, 0)?;
-    d.out(account.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
+    let (id, lid) = enter_hash(&mut d, lib, position, &a.hash(), "account", script, "KpfTLegMerge", "merge", args, 0)?;
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTJoinC.join`: two covered accounts of one user under one shard become one (docs 15.2), by the user's
-/// signature. The shard is shown and written again as it is (it is not called), and every object has stood a
-/// lateness.
-pub fn account_join(lib: &[u8; 32], first: &OLive<Account>, second: &OLive<Account>, shard: &OLive<crate::reserve::Shard>, script: &LibScript, p: Payer) -> Result<(OBuilt, Account)> {
-    let (a, b, s) = (&first.s, &second.s, &shard.s);
+/// `KpfTJoinC.join`: two reserve-backed positions of one user under one reserve become one (docs 15.2), by the user's
+/// signature. The reserve is shown and written again as it is (it is not called), and every object has stood a
+/// max delay.
+pub fn position_merge(lib: &[u8; 32], first: &OLive<Position>, second: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, p: Payer) -> Result<(OBuilt, Position)> {
+    let (a, b, s) = (&first.s, &second.s, &reserve.s);
     let next = a.joined(b, s)?;
     let late = a.t.late_daa.max(0);
-    let legs = |x: &Account| -> Vec<u8> { x.legs.iter().flat_map(crate::thin::leg_bytes).collect() };
+    let legs = |x: &Position| -> Vec<u8> { x.legs.iter().flat_map(crate::thin::leg_bytes).collect() };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 3].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(late).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(legs(a)), bv(a.moving()), bv(legs(b)), bv(b.moving()), bv(s.fixed_hash().to_vec()), bv(s.moving()), Arg::Sig(a.a_key),
     ];
     let (id, lid) = enter_hash(&mut d, lib, first, &a.hash(), "account", script, "KpfTJoinC", "join", args, late as u64)?;
-    d.contract(second, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "second account", late as u64);
-    d.contract(shard, OWhich::T(SLOT), pinned::kit().object(lib, &s.hash()), "go", vec![iv(1), iv(2)], "shard", late as u64);
+    d.contract(second, OWhich::T(SLOT), pinned::kit().object(lib, &b.hash()), "go", vec![iv(1), iv(1)], "second position", late as u64);
+    d.contract(reserve, OWhich::T(SLOT), pinned::kit().object(lib, &s.hash()), "go", vec![iv(1), iv(2)], "shard", late as u64);
     d.out(first.value + second.value, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     keep(&mut d, script, lid)?;
-    d.out(shard.value, hash_spk(lib, &s.hash()), Some((0, id)), "shard", None);
+    d.out(reserve.value, hash_spk(lib, &s.hash()), Some((0, id)), "shard", None);
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, next))
 }
@@ -4158,59 +4158,59 @@ pub fn account_join(lib: &[u8; 32], first: &OLive<Account>, second: &OLive<Accou
 /// or after the call's; or it stands as it was stated (not disputed, and not standing again) and landed at or
 /// after it. (A statement that stands again, or is disputed, is an object no older than the answer or the
 /// dispute: it is held to its own time. Review 54, F90.)
-pub fn after_call(st: &Stated, disputed: bool, landed: u64, call_time: i64) -> bool {
+pub fn after_call(st: &Statement, disputed: bool, landed: u64, call_time: i64) -> bool {
     st.t0 >= call_time || (!disputed && st.late < crate::thin::LATE_AGAIN && landed as i64 >= call_time)
 }
 
 /// What a statement on an object is shown as, standing or disputed: (the form, the hash of the object's state, the
 /// bonds it holds, the disputer's key, the point).
-fn stood_of(st: &Stated, pointed: Option<([u8; 32], i64)>) -> (i64, [u8; 32], i64, [u8; 32], i64) {
+fn stood_of(st: &Statement, pointed: Option<([u8; 32], i64)>) -> (i64, [u8; 32], i64, [u8; 32], i64) {
     match pointed {
         None => (1, st.hash(), st.bond, [0; 32], 0),
         Some((disputer, point)) => (2, Pointed { st: *st, disputer, point }.hash(), 2 * st.bond, disputer, point),
     }
 }
 
-/// `KpfTCStep.step`: anyone steps the covered account `account` under the call of its shard: every leg leaves at
-/// the call's price. `obj` is the account's object, or (`stood`) a statement of the account's own kinds on it,
+/// `KpfTCStep.step`: anyone steps the reserve-backed position `account` under the call of its reserve: every leg leaves at
+/// the call's price. `obj` is the position's object, or (`stood`) a statement of the position's own kinds on it,
 /// disputed or not, that landed at or after the call's time: it is ended, and its bonds go back. The funder adds
 /// the note's least (and has it back where the note is applied), and has what the transaction leaves: the fee.
 #[allow(clippy::too_many_arguments)]
-pub fn call_step<T>(lib: &[u8; 32], obj: &OLive<T>, account: &Account, stood: Option<(&Stated, Option<([u8; 32], i64)>)>, call: &OLive<crate::reserve::Called>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::covered::CallStep)> {
+pub fn call_close<T>(lib: &[u8; 32], obj: &OLive<T>, position: &Position, stood: Option<(&Statement, Option<([u8; 32], i64)>)>, call: &OLive<crate::reserve::Called>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::backed::CallClose)> {
     let bonds = stood.map(|(st, pointed)| stood_of(st, pointed).2).unwrap_or(0);
     if let Some((st, _)) = stood {
-        if st.position != account.hash() || !crate::covered::c_kind(st.kind) || !after_call(st, stood.is_some_and(|(_, q)| q.is_some()), obj.daa, call.s.time) {
-            return invalid("the statement is not one of this account's own kinds of the call's time or after: it stands, and is answered and applied as any");
+        if st.position != position.hash() || !crate::backed::c_kind(st.kind) || !after_call(st, stood.is_some_and(|(_, q)| q.is_some()), obj.daa, call.s.time) {
+            return invalid("the statement is not one of this position's own kinds of the call's time or after: it stands, and is answered and applied as any");
         }
     }
     let v = (obj.value as i64).checked_sub(bonds).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("the object holds less than its bonds".into()))?;
-    let over = stood.map(|(st, pointed)| (st.bond, st.claimer, pointed.is_some()));
-    let step = account.call_step_at(&call.s, v, over, obj.daa as i64).ok_or_else(|| Error::Invalid("no step of this account under this call: another shard's, no leg, or a leg of no row of the call".into()))?;
-    if script.s == "KpfTCStep1" && account.legs.len() != 1 {
-        return invalid("KpfTCStep1 steps an account of one leg: this one is stepped by KpfTCStep");
+    let over = stood.map(|(st, pointed)| (st.bond, st.stater_key, pointed.is_some()));
+    let step = position.call_close_at(&call.s, v, over, obj.daa as i64).ok_or_else(|| Error::Invalid("no step of this position under this call: another reserve's, no leg, or a leg of no row of the call".into()))?;
+    if script.s == "KpfTCStep1" && position.legs.len() != 1 {
+        return invalid("KpfTCStep1 steps a position of one leg: this one is liquidated by KpfTCStep");
     }
-    Ok((call_step_as(lib, obj, account, stood, call, &step, script, p)?, step))
+    Ok((call_close_as(lib, obj, position, stood, call, &step, script, p)?, step))
 }
 
-/// As `call_step`, with the outcome given (a test writes one the rule does not make).
+/// As `call_close`, with the outcome given (a test writes one the rule does not make).
 #[allow(clippy::too_many_arguments)]
-pub fn call_step_as<T>(lib: &[u8; 32], obj: &OLive<T>, account: &Account, stood: Option<(&Stated, Option<([u8; 32], i64)>)>, call: &OLive<crate::reserve::Called>, step: &crate::covered::CallStep, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn call_close_as<T>(lib: &[u8; 32], obj: &OLive<T>, position: &Position, stood: Option<(&Statement, Option<([u8; 32], i64)>)>, call: &OLive<crate::reserve::Called>, step: &crate::backed::CallClose, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let (form, h, _, dkey, point) = match stood {
-        None => (0, account.hash(), 0, [0; 32], 0),
+        None => (0, position.hash(), 0, [0; 32], 0),
         Some((st, pointed)) => stood_of(st, pointed),
     };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![
-        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(account.terms()), bv(account.legs.iter().flat_map(crate::thin::leg_bytes).collect()),
-        bv(step.at.iter().flat_map(|r| sm8(*r as i64)).collect()), bv(account.moving()), iv(call.s.time), bv(call.s.body()), iv(form),
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(position.terms()), bv(position.legs.iter().flat_map(crate::thin::leg_bytes).collect()),
+        bv(step.at.iter().flat_map(|r| sm8(*r as i64)).collect()), bv(position.moving()), iv(call.s.time), bv(call.s.body()), iv(form),
     ];
     match stood {
-        Some((st, _)) => args.extend([iv(st.kind), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()), iv(st.bond), bv(st.claimer.to_vec()), iv(st.window), iv(st.late), iv(st.held)]),
+        Some((st, _)) => args.extend([iv(st.kind), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()), iv(st.bond), bv(st.stater_key.to_vec()), iv(st.window), iv(st.late), iv(st.held)]),
         None => args.extend([iv(0), iv(0), bv(vec![0; 32]), bv(vec![0; 32]), iv(0), bv(vec![0; 32]), iv(0), iv(0), iv(0)]),
     }
     args.extend([bv(dkey.to_vec()), iv(point)]);
-    // (An account of one leg is stepped by the script of one leg where that is the copy given: a sixth of the
+    // (A position of one leg is liquidated by the script of one leg where that is the copy given: a sixth of the
     // other's lines. The other steps it as well.)
     let name = if script.s == "KpfTCStep1" { "KpfTCStep1" } else { "KpfTCStep" };
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "account", script, name, "step", args, 0)?;
@@ -4218,23 +4218,23 @@ pub fn call_step_as<T>(lib: &[u8; 32], obj: &OLive<T>, account: &Account, stood:
     d.out(call.value, hash_spk(lib, &call.s.hash()), Some((0, id)), "call", None);
     keep(&mut d, script, lid)?;
     d.out((crate::reserve::NOTE_MIN + step.pay) as u64, hash_spk(lib, &step.note_hash()), Some((0, id)), "note", None);
-    // (An account that holds token legs goes on with them: it holds its coins, and a KAS at the least, which
+    // (A position that holds token legs goes on with them: it holds its coins, and a KAS at the least, which
     // whoever steps puts in where the coins are less.)
     if let Some(next) = &step.after {
         d.out(next.a_margin.max(crate::reserve::OWING_KEEP) as u64, hash_spk(lib, &next.hash()), Some((0, id)), "account", None);
     }
     d.fund(p.funds, &p.change_to);
-    // The payments, the last the user's: the disputer's bond, the claimer's, the user. (No output of the fee: what
+    // The payments, the last the user's: the disputer's bond, the stater's, the user. (No output of the fee: what
     // the transaction leaves is its funder's.)
     let mut pays: Vec<(i64, [u8; 32], &str)> = vec![];
     if step.disputer_bond > 0 {
         pays.push((step.disputer_bond, dkey, "the disputer's bond"));
     }
     if let Some((st, _)) = stood.filter(|_| step.claimer_bond > 0) {
-        pays.push((step.claimer_bond, st.claimer, "the claimer's bond"));
+        pays.push((step.claimer_bond, st.stater_key, "the stater's bond"));
     }
     if step.user > 0 {
-        pays.push((step.user, account.a_key, "the user"));
+        pays.push((step.user, position.a_key, "the user"));
     }
     for (i, (v, k, what)) in pays.iter().enumerate() {
         if i == 0 {
@@ -4246,40 +4246,40 @@ pub fn call_step_as<T>(lib: &[u8; 32], obj: &OLive<T>, account: &Account, stood:
     d.finish()
 }
 
-/// `KpfTCallPay.claim` (docs 17.8c): anyone pays a claim its part of all its called shard ever held for its
-/// claims, once no row of the shard has a unit and the time of the claims has come (an input that landed then
-/// shows it: the funder's first coin, the claim or the shard). The claim is written again while it is not whole.
-/// Returns also the shard after, what is paid, and the claim as it goes on.
+/// `KpfTCallPay.claim` (docs 17.8c): anyone pays a claim its part of all its called reserve ever held for its
+/// claims, once no row of the reserve has a unit and the time of the claims has come (an input that landed then
+/// shows it: the funder's first coin, the claim or the reserve). The claim is written again while it is not whole.
+/// Returns also the reserve after, what is paid, and the claim as it goes on.
 #[allow(clippy::type_complexity)]
-pub fn claim_pay_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, i64, Option<crate::reserve::Claim>)> {
-    let landed = p.funds.first().map_or(0, |c| c.daa).max(note.daa).max(shard.daa) as i64;
-    let (next, paid, left) = shard.s.claim_paid_at(&note.s, landed)?;
-    Ok((claim_pay_as_c(lib, shard, note, next, paid, left, script, p)?, next, paid, left))
+pub fn claim_pay_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, i64, Option<crate::reserve::Claim>)> {
+    let landed = p.funds.first().map_or(0, |c| c.daa).max(note.daa).max(reserve.daa) as i64;
+    let (next, paid, left) = reserve.s.claim_paid_at(&note.s, landed)?;
+    Ok((claim_pay_as_c(lib, reserve, note, next, paid, left, script, p)?, next, paid, left))
 }
 
-/// As `claim_pay_c`, of a claim none of which was paid (a note of the rest).
-pub fn claim_pay(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard, i64)> {
+/// As `claim_pay_c`, of a claim none of which was paid (an IOU).
+pub fn claim_pay(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Rest>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve, i64)> {
     let c = OLive { s: note.s.claim(), value: note.value, id: note.id, op: note.op, daa: note.daa };
-    claim_pay_c(lib, shard, &c, script, p).map(|(b, next, paid, _)| (b, next, paid))
+    claim_pay_c(lib, reserve, &c, script, p).map(|(b, next, paid, _)| (b, next, paid))
 }
 
 /// As `claim_pay`, with the outcome given (the claim spent whole).
-pub fn claim_pay_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Rest>, next: crate::reserve::Shard, paid: i64, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn claim_pay_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Rest>, next: crate::reserve::Reserve, paid: i64, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let c = OLive { s: note.s.claim(), value: note.value, id: note.id, op: note.op, daa: note.daa };
-    claim_pay_as_c(lib, shard, &c, next, paid, None, script, p)
+    claim_pay_as_c(lib, reserve, &c, next, paid, None, script, p)
 }
 
-/// As `claim_pay_c`, with the outcome given: the shard after, what is paid, and the claim as it goes on.
+/// As `claim_pay_c`, with the outcome given: the reserve after, what is paid, and the claim as it goes on.
 #[allow(clippy::too_many_arguments)]
-pub fn claim_pay_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &OLive<crate::reserve::Claim>, next: crate::reserve::Shard, paid: i64, left: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let (s, n) = (&shard.s, &note.s);
+pub fn claim_pay_as_c(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, note: &OLive<crate::reserve::Claim>, next: crate::reserve::Reserve, paid: i64, left: Option<crate::reserve::Claim>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let (s, n) = (&reserve.s, &note.s);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    // (The input that shows the time: the latest of the funder's first coin (input 3), the claim (2), the shard.)
+    // (The input that shows the time: the latest of the funder's first coin (input 3), the claim (2), the reserve.)
     let coin = p.funds.first().map_or(0, |c| c.daa);
-    let f = if coin >= note.daa && coin >= shard.daa && !p.funds.is_empty() {
+    let f = if coin >= note.daa && coin >= reserve.daa && !p.funds.is_empty() {
         3
-    } else if note.daa >= shard.daa {
+    } else if note.daa >= reserve.daa {
         2
     } else {
         0
@@ -4288,9 +4288,9 @@ pub fn claim_pay_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), bv(n.key.to_vec()),
         iv(n.amount1), iv(n.paid1), iv(n.amount2), iv(n.paid2), iv(f),
     ];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTCallPay", "claim", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTCallPay", "claim", args, 0)?;
     d.contract(note, OWhich::T(SLOT), pinned::kit().object(lib, &n.hash()), "go", vec![iv(1), iv(1)], "claim", 0);
-    let value = (shard.value as i64).checked_sub(paid).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("the shard's output holds less than is paid".into()))?;
+    let value = (reserve.value as i64).checked_sub(paid).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("the reserve's output holds less than is paid".into()))?;
     d.out(value as u64, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     if let Some(left) = left {
@@ -4303,40 +4303,40 @@ pub fn claim_pay_as_c(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note
     d.finish()
 }
 
-/// `KpfTCallPay.off`: anyone ends the call of a shard no row of which has a unit and which owes nothing by claims:
-/// the shard not called, and the call spent (what it held returns to the shard's output).
-pub fn call_off(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, call: &OLive<crate::reserve::Called>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Shard)> {
-    let next = shard.s.call_off(&call.s)?;
-    Ok((call_off_as(lib, shard, call, next, script, p)?, next))
+/// `KpfTCallPay.off`: anyone ends the call of a reserve no row of which has a unit and which owes nothing by claims:
+/// the reserve not called, and the call spent (what it held returns to the reserve's output).
+pub fn call_off(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, call: &OLive<crate::reserve::Called>, script: &LibScript, p: Payer) -> Result<(OBuilt, crate::reserve::Reserve)> {
+    let next = reserve.s.call_off(&call.s)?;
+    Ok((call_off_as(lib, reserve, call, next, script, p)?, next))
 }
 
-/// As `call_off`, with the shard that goes on given.
-pub fn call_off_as(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, call: &OLive<crate::reserve::Called>, next: crate::reserve::Shard, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let s = &shard.s;
+/// As `call_off`, with the reserve that goes on given.
+pub fn call_off_as(lib: &[u8; 32], reserve: &OLive<crate::reserve::Reserve>, call: &OLive<crate::reserve::Called>, next: crate::reserve::Reserve, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let s = &reserve.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), iv(call.s.time), bv(crate::committee::blake2b(&call.s.body()).to_vec())];
-    let (id, lid) = enter_hash(&mut d, lib, shard, &s.hash(), "shard", script, "KpfTCallPay", "off", args, 0)?;
+    let (id, lid) = enter_hash(&mut d, lib, reserve, &s.hash(), "shard", script, "KpfTCallPay", "off", args, 0)?;
     d.contract(call, OWhich::T(SLOT), pinned::kit().object(lib, &call.s.hash()), "go", vec![iv(1), iv(1)], "call", 0);
-    d.out(shard.value + call.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
+    d.out(reserve.value + call.value, hash_spk(lib, &next.hash()), Some((0, id)), "shard", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
-/// `KpfTCallEnter.end`: anyone ends an entry (kind 10, on the account marked), standing or disputed, that landed
-/// at or after the time of the call of its shard: the marked account again, the bonds back.
+/// `KpfTCallEnter.end`: anyone ends an entry (kind 10, on the position marked), standing or disputed, that landed
+/// at or after the time of the call of its reserve: the marked position again, the bonds back.
 #[allow(clippy::too_many_arguments)]
-pub fn call_enter_end<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, marked: &crate::covered::Marked, call: &OLive<crate::reserve::Called>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    if st.kind != crate::covered::KIND_C_ENTER || st.position != marked.hash() || marked.0.shard != Some(call.s.sid) || !after_call(st, pointed.is_some(), obj.daa, call.s.time) {
-        return invalid("the statement is no entry on this marked account, under this call's shard, of the call's time or after");
+pub fn call_enter_end<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, marked: &crate::backed::Marked, call: &OLive<crate::reserve::Called>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    if st.kind != crate::backed::KIND_C_ENTER || st.position != marked.hash() || marked.0.reserve != Some(call.s.sid) || !after_call(st, pointed.is_some(), obj.daa, call.s.time) {
+        return invalid("the statement is no entry on this marked position, under this call's reserve, of the call's time or after");
     }
     let (form, h, bonds, dkey, point) = stood_of(st, pointed);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
         bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(marked.0.fixed_hash().to_vec()), bv(marked.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
-        iv(st.bond), bv(st.claimer.to_vec()), iv(st.window), iv(st.late), iv(st.held), iv(form), bv(dkey.to_vec()), iv(point), iv(call.s.time), bv(crate::committee::blake2b(&call.s.body()).to_vec()),
+        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.window), iv(st.late), iv(st.held), iv(form), bv(dkey.to_vec()), iv(point), iv(call.s.time), bv(crate::committee::blake2b(&call.s.body()).to_vec()),
     ];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated entry", script, "KpfTCallEnter", "end", args, 0)?;
     d.contract(call, OWhich::T(SLOT), pinned::kit().object(lib, &call.s.hash()), "go", vec![iv(1), iv(1)], "call", 0);
@@ -4345,108 +4345,108 @@ pub fn call_enter_end<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: O
     d.out(call.value, hash_spk(lib, &call.s.hash()), Some((0, id)), "call", None);
     d.fund(p.funds, &p.change_to);
     // (A bond of less than a note's least is not asked: it is the funder's.)
-    if st.bond >= crate::covered::PAY_MIN {
+    if st.bond >= crate::backed::PAY_MIN {
         match pointed {
             Some((disputer, _)) => {
                 d.last(st.bond, &disputer, "the disputer's bond", &p.change_to);
-                d.payout(st.bond, &st.claimer, "the claimer's bond");
+                d.payout(st.bond, &st.stater_key, "the stater's bond");
             }
             None => {
-                d.last(st.bond, &st.claimer, "the claimer's bond", &p.change_to);
+                d.last(st.bond, &st.stater_key, "the stater's bond", &p.change_to);
             }
         }
     }
     d.finish()
 }
 
-/// `KpfTCallEnd.answer`: the point 0 of a call is answered: whether the shard's equity, by the last row's sums of
-/// the trace, is below its lower level, and the outputs are the shard called, the call and the fee. No row is shown.
+/// `KpfTCallEnd.answer`: the point 0 of a call is answered: whether the reserve's equity, by the last row's sums of
+/// the trace, is below its lower level, and the outputs are the reserve called, the call and the fee. No row is shown.
 #[allow(clippy::too_many_arguments)]
-pub fn call_end(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, dr: &crate::reserve::Draw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    call_end_t(lib, obj, shard, &trace_of(shard, dr, crate::reserve::KIND_CALL)?, script, rkey, p, force)
+pub fn call_end(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, dr: &crate::reserve::Draw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    call_end_t(lib, obj, reserve, &trace_of(reserve, dr, crate::reserve::KIND_CALL)?, script, rkey, p, force)
 }
 
 /// As `call_end`, of the trace as it was said (for whoever answers a statement that is not the rule's).
 #[allow(clippy::too_many_arguments)]
-pub fn call_end_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, t: &crate::reserve::Traced, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    draw_open(obj, shard, t)?;
+pub fn call_end_t(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, t: &crate::reserve::Traced, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    draw_open(obj, reserve, t)?;
     let q = &obj.s;
     let c = &q.st;
     if c.kind != crate::reserve::KIND_CALL {
-        return invalid("the statement is a draw: its end is answered by `shard_end`");
+        return invalid("the statement is a withdrawal: its end is answered by `reserve_end`");
     }
-    if force.is_none() && shard.call_trace_end_judged(t, c.t0, c.held).is_none() {
+    if force.is_none() && reserve.call_trace_end_judged(t, c.t0, c.held).is_none() {
         return invalid("the trace's sums are beyond what a script computes: nobody answers this point, and the dispute lapses");
     }
-    let right = force.unwrap_or_else(|| shard.call_trace_end_right(t, &c.claimer, &c.outs, c.held, c.t0));
+    let right = force.unwrap_or_else(|| reserve.call_trace_end_right(t, &c.stater_key, &c.outs, c.held, c.t0));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = end_args(shard);
+    let mut args = end_args(reserve);
     args.extend(point_args_said(q, t.said(), 0, rkey, right));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTCallEnd", "answer", args, 0)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
 }
 
-fn shard_args(shard: &crate::reserve::Shard, who: Vec<u8>) -> Vec<Arg> {
-    vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(shard.terms()), bv(shard.rows_bytes()), bv(shard.books_head()), bv(shard.moving())]
+fn reserve_args(reserve: &crate::reserve::Reserve, who: Vec<u8>) -> Vec<Arg> {
+    vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.terms()), bv(reserve.rows_bytes()), bv(reserve.books_head()), bv(reserve.moving())]
 }
 
-/// What an end is shown of the shard: its terms, the books' hash and its moving part. No row (docs 17.8b).
-fn end_args(shard: &crate::reserve::Shard) -> Vec<Arg> {
-    vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(shard.terms()), bv(shard.books_hash().to_vec()), bv(shard.moving())]
+/// What an end is shown of the reserve: its terms, the books' hash and its moving part. No row (docs 17.8b).
+fn end_args(reserve: &crate::reserve::Reserve) -> Vec<Arg> {
+    vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.terms()), bv(reserve.books_hash().to_vec()), bv(reserve.moving())]
 }
 
-/// `KpfTShardEnd.answer`: the point 0 of a draw is answered: whether the shard holds its requirement, by the last
-/// row's sums of the trace, once the amount is drawn, and the outputs are that. No row is shown.
+/// `KpfTShardEnd.answer`: the point 0 of a withdrawal is answered: whether the reserve holds its requirement, by the last
+/// row's sums of the trace, once the amount is withdrawn, and the outputs are that. No row is shown.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_end(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, dr: &crate::reserve::Draw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    shard_end_t(lib, obj, shard, &trace_of(shard, dr, crate::thin::KIND_DRAW)?, script, rkey, p, force)
+pub fn reserve_end(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, dr: &crate::reserve::Draw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    reserve_end_t(lib, obj, reserve, &trace_of(reserve, dr, crate::thin::KIND_RESERVE_WITHDRAW)?, script, rkey, p, force)
 }
 
-/// As `shard_end`, of the trace as it was said.
+/// As `reserve_end`, of the trace as it was said.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_end_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, t: &crate::reserve::Traced, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    draw_open(obj, shard, t)?;
+pub fn reserve_end_t(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, t: &crate::reserve::Traced, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    draw_open(obj, reserve, t)?;
     let q = &obj.s;
     let c = &q.st;
-    if c.kind != crate::thin::KIND_DRAW {
+    if c.kind != crate::thin::KIND_RESERVE_WITHDRAW {
         return invalid("the statement is a call: its end is answered by `call_end`");
     }
-    if force.is_none() && shard.draw_trace_end_judged(t, &c.claimer, c.t0).is_none() {
+    if force.is_none() && reserve.draw_trace_end_judged(t, &c.stater_key, c.t0).is_none() {
         return invalid("the trace's sums are beyond what a script computes: nobody answers this point, and the dispute lapses");
     }
-    let right = force.unwrap_or_else(|| shard.draw_trace_end_right(t, &c.claimer, &c.outs, c.held, c.t0));
+    let right = force.unwrap_or_else(|| reserve.draw_trace_end_right(t, &c.stater_key, &c.outs, c.held, c.t0));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = end_args(shard);
+    let mut args = end_args(reserve);
     args.extend(point_args_said(q, t.said(), 0, rkey, right));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTShardEnd", "answer", args, 0)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
 }
 
-/// `KpfTShardRow.answer`: the point `at` (1 to 4) of a draw or of a call is answered: whether the trace's row is
+/// `KpfTShardRow.answer`: the point `at` (1 to 4) of a withdrawal or of a call is answered: whether the trace's row is
 /// the row of the books at its place, at the price the list has for it, and its sums the row before's and its own.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_row(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, dr: &crate::reserve::Draw, at: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    shard_row_t(lib, obj, shard, &trace_of(shard, dr, obj.s.st.kind)?, at, script, rkey, p, force)
+pub fn reserve_row(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, dr: &crate::reserve::Draw, at: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    reserve_row_t(lib, obj, reserve, &trace_of(reserve, dr, obj.s.st.kind)?, at, script, rkey, p, force)
 }
 
-/// As `shard_row`, of the trace as it was said.
+/// As `reserve_row`, of the trace as it was said.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_row_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, t: &crate::reserve::Traced, at: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    draw_open(obj, shard, t)?;
+pub fn reserve_row_t(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, t: &crate::reserve::Traced, at: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    draw_open(obj, reserve, t)?;
     let q = &obj.s;
     let c = &q.st;
     if !(1..=4).contains(&at) {
         return invalid("a row of a trace is a point 1 to 4");
     }
-    let judged = shard.trace_row_judged(t, at as usize, c.kind == crate::reserve::KIND_CALL);
+    let judged = reserve.trace_row_judged(t, at as usize, c.kind == crate::reserve::KIND_CALL);
     if force.is_none() && judged.is_none() {
         return invalid("the row's worth or a sum is beyond what a script computes: nobody answers this point, and the dispute lapses");
     }
@@ -4455,7 +4455,7 @@ pub fn shard_row_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve:
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = shard_args(shard, vec![0; 24]);
+    let mut args = reserve_args(reserve, vec![0; 24]);
     args.extend(point_args_said(q, t.said(), at, rkey, right));
     args.push(iv(c.kind));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTShardRow", "answer", args, 0)?;
@@ -4463,22 +4463,22 @@ pub fn shard_row_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve:
     Ok((d.finish()?, right))
 }
 
-/// `KpfTShardRowD.answer` (docs 17.8j, 6): the dated row `k` (from 1; the point 100 and k) of a draw's or a call's
-/// trace is answered, shown one leaf of the shard's tree `books` by its path: the head's leaf for the first row,
+/// `KpfTShardRowD.answer` (docs 17.8j, 6): the dated row `k` (from 1; the point 100 and k) of a withdrawal's or a call's
+/// trace is answered, shown one leaf of the reserve's tree `books` by its path: the head's leaf for the first row,
 /// and where no dated row is said; else the leaf whose key the row before carries.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_row_d(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, books: &crate::books::Books, t: &crate::reserve::Traced, k: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    use crate::books::Key;
-    draw_open(obj, shard, t)?;
+pub fn reserve_row_d(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, ledger: &crate::ledger::Ledger, t: &crate::reserve::Traced, k: i64, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    use crate::ledger::Key;
+    draw_open(obj, reserve, t)?;
     let q = &obj.s;
     let c = &q.st;
     if k < 1 {
         return invalid("a dated row of a trace is a point from 101");
     }
-    if books.root() != shard.root {
-        return invalid("the books shown are not the shard's");
+    if ledger.root() != reserve.root {
+        return invalid("the books shown are not the reserve's");
     }
-    let judged = shard.trace_dated_judged(books, t, k as usize, c.kind == crate::reserve::KIND_CALL, c.t0);
+    let judged = reserve.trace_dated_judged(ledger, t, k as usize, c.kind == crate::reserve::KIND_CALL, c.t0);
     if force.is_none() && judged.is_none() {
         return invalid("the row's worth or a sum is beyond what a script computes, the row before carries a hash that is no leaf's key, or the row is a call's of an ended day: nobody answers this point here, and the dispute lapses");
     }
@@ -4488,15 +4488,15 @@ pub fn shard_row_d(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve:
     }
     // (The leaf shown: the one the row before names; the head's for the first row, and where none is read.)
     let carried = if k >= 2 { t.dated.get(k as usize - 2).map(|r| r.nk) } else { None };
-    let key = carried.and_then(|h| books.leaves.iter().flatten().find(|r| r.key != Key::HEAD && r.key.hash() == h).map(|r| r.key)).unwrap_or(Key::HEAD);
-    let shown = books.shown(&key).ok_or_else(|| Error::Invalid("the leaf is not in the books".into()))?;
+    let key = carried.and_then(|h| ledger.leaves.iter().flatten().find(|r| r.key != Key::HEAD && r.key.hash() == h).map(|r| r.key)).unwrap_or(Key::HEAD);
+    let shown = ledger.shown(&key).ok_or_else(|| Error::Invalid("the leaf is not in the books".into()))?;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = shard_args(shard, vec![0; 24]);
+    let mut args = reserve_args(reserve, vec![0; 24]);
     args.extend(point_args_said(q, t.said(), k, rkey, right));
     args.push(iv(c.kind));
     args.extend([bv(leaf138(&shown.row)), iv(shown.place as i64), bv(beside192(&shown.beside))]);
     // (The day's leaf of the row shown, by a second path: read for a row of an ended day. D2.)
-    match books.shown(&Key::day_of(shown.row.key.market, shown.row.key.day)).filter(|_| shown.row.key.is_dated()) {
+    match ledger.shown(&Key::day_of(shown.row.key.market, shown.row.key.day)).filter(|_| shown.row.key.is_dated()) {
         Some(x) => args.extend([bv(leaf138(&x.row)), iv(x.place as i64), bv(beside192(&x.beside))]),
         None => args.extend([bv(vec![0u8; 138]), iv(0), bv(vec![0u8; 192])]),
     }
@@ -4505,39 +4505,39 @@ pub fn shard_row_d(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve:
     Ok((d.finish()?, right))
 }
 
-/// `KpfTShardPrice.answer`: the point `at` (5 and above: the price `at - 4` of the list) of a draw or of a call is
+/// `KpfTShardPrice.answer`: the point `at` (5 and above: the price `at - 4` of the list) of a withdrawal or of a call is
 /// answered with the committee's price for that market at the statement's time, in a citation. A point beyond the
 /// list is answered right with none; an entry out of its order, or of a day, wrong with none. A market in the list
-/// is plain: the citation is of that market and of the shard's committee, which the answer shows with the `seed`
-/// of the shard's opening (the shard's id is their hash with its terms and periods).
+/// is plain: the citation is of that market and of the reserve's committee, which the answer shows with the `seed`
+/// of the reserve's opening (the reserve's id is their hash with its terms and periods).
 #[allow(clippy::too_many_arguments)]
-pub fn shard_price(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, seed: [u8; 32], dr: &crate::reserve::Draw, at: i64, script: &LibScript, cite: Option<(&LibScript, &Cited)>, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    shard_price_t(lib, obj, shard, seed, &trace_of(shard, dr, obj.s.st.kind)?, at, script, cite, rkey, p, force)
+pub fn reserve_price(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, seed: [u8; 32], dr: &crate::reserve::Draw, at: i64, script: &LibScript, cite: Option<(&LibScript, &Cited)>, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    reserve_price_t(lib, obj, reserve, seed, &trace_of(reserve, dr, obj.s.st.kind)?, at, script, cite, rkey, p, force)
 }
 
-/// As `shard_price`, of the trace as it was said.
+/// As `reserve_price`, of the trace as it was said.
 #[allow(clippy::too_many_arguments)]
-pub fn shard_price_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserve::Shard, seed: [u8; 32], t: &crate::reserve::Traced, at: i64, script: &LibScript, cite: Option<(&LibScript, &Cited)>, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
-    draw_open(obj, shard, t)?;
+pub fn reserve_price_t(lib: &[u8; 32], obj: &OLive<Pointed>, reserve: &crate::reserve::Reserve, seed: [u8; 32], t: &crate::reserve::Traced, at: i64, script: &LibScript, cite: Option<(&LibScript, &Cited)>, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    draw_open(obj, reserve, t)?;
     let q = &obj.s;
     let c = &q.st;
     if !(5..=100).contains(&at) {
-        return invalid("a price of the list is a point from 5 to 100 (the points 1 to 4 are the rows': `shard_row`; from 101 the dated rows': `shard_row_d`)");
+        return invalid("a price of the list is a point from 5 to 100 (the points 1 to 4 are the rows': `reserve_row`; from 101 the dated rows': `reserve_row_d`)");
     }
     let e = (at - 4) as usize;
     let en = t.list.get(e - 1);
     // (Cited where the entry is in its order and of no day: else it is wrong with nothing cited.)
     let cited_for = en.filter(|x| (e < 2 || t.list[e - 2].below(x)) && x.day == 0);
-    // The committee the citation is of: the shard's, which its id is opened by.
+    // The committee the citation is of: the reserve's, which its id is opened by.
     let mut committee = [0u8; 32];
     let right = match (cited_for, cite) {
         (Some(x), Some((_, cited))) => {
             let n = &cited.note;
             committee = n.committee;
-            if !shard.is_of(&seed, &n.committee) || n.market != x.market || n.t0 != c.t0 || n.spread_bps * 4 > shard.t.g_bps {
-                return invalid("the citation is not of the shard's committee (its id opened by the seed) and the entry's market and the statement's time, or the committee's spread leaves the tolerance no margin");
+            if !reserve.is_of(&seed, &n.committee) || n.market != x.market || n.t0 != c.t0 || n.spread_bps * 4 > reserve.t.g_bps {
+                return invalid("the citation is not of the reserve's committee (its id opened by the seed) and the entry's market and the statement's time, or the committee's spread leaves the tolerance no margin");
             }
-            force.unwrap_or_else(|| shard.trace_price_right(t, e, n.price))
+            force.unwrap_or_else(|| reserve.trace_price_right(t, e, n.price))
         }
         (Some(_), None) => return invalid("the entry is in its order: its price is answered with a citation"),
         (None, Some(_)) => return invalid("the point is beyond the list, or its entry is out of its order or of a day: it is answered with no citation"),
@@ -4548,11 +4548,11 @@ pub fn shard_price_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserv
     }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, if cite.is_some() { 2 } else { 0 }, if cite.is_some() { 2 } else { 0 }].iter().flat_map(|w| sm8(*w)).collect();
-    let mut args = shard_args(shard, who);
+    let mut args = reserve_args(reserve, who);
     args.extend(point_args_said(q, t.said(), at, rkey, right));
     args.push(bv(seed.to_vec()));
     args.push(bv(committee.to_vec()));
-    // (Of a draw, or of a call: the statement's kind.)
+    // (Of a withdrawal, or of a call: the statement's kind.)
     args.push(iv(c.kind));
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTShardPrice", "answer", args, 0)?;
     let cited = match cite {
@@ -4563,76 +4563,76 @@ pub fn shard_price_t(lib: &[u8; 32], obj: &OLive<Pointed>, shard: &crate::reserv
     Ok((d.finish()?, right))
 }
 
-/// As `draw_note`, by a note that legs left a covered account (whatever it asks).
+/// As `draw_note`, by a note that legs left a reserve-backed position (whatever it asks).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_note_left<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, shard: &crate::reserve::Shard, note: &OLive<crate::reserve::Left>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+pub fn draw_note_left<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, reserve: &crate::reserve::Reserve, note: &OLive<crate::reserve::Left>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     let n = &note.s;
-    if n.sid != shard.sid {
-        return invalid("the note is to another shard");
+    if n.sid != reserve.sid {
+        return invalid("the note is to another reserve");
     }
     // (The legs are shown, and their chain is the note's: review 54, F87.)
     let legs: Vec<u8> = n.legs.iter().flat_map(crate::thin::leg_bytes).collect();
-    draw_note_of(lib, obj, st, pointed, shard, note, n.hash(), (crate::reserve::NOTE_LEFT, legs, n.key, n.asked), script, rkey, p)
+    draw_note_of(lib, obj, st, pointed, reserve, note, n.hash(), (crate::reserve::NOTE_LEFT, legs, n.key, n.asked), script, rkey, p)
 }
 
-/// As `draw_note`, by a note that a leg was marked, where it is one the shard would apply (review 60, F108).
+/// As `draw_note`, by a note that a leg was marked, where it is one the reserve would apply (review 60, F108).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_note_mark<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, shard: &crate::reserve::Shard, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
-    if shard.marked(&note.s).is_err() {
-        return invalid("the note is to another shard, or asks other than its leg gained between its two entries: the shard applies no such note, and it ends no draw");
+pub fn draw_note_mark<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, reserve: &crate::reserve::Reserve, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if reserve.marked(&note.s).is_err() {
+        return invalid("the note is to another reserve, or asks other than its leg gained between its two entries: the reserve applies no such note, and it ends no withdrawal");
     }
-    draw_note_mark_as(lib, obj, st, pointed, shard, note, script, rkey, p)
+    draw_note_mark_as(lib, obj, st, pointed, reserve, note, script, rkey, p)
 }
 
 /// As `draw_note_mark`, whatever the note says (for whoever tests what the script refuses).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_note_mark_as<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, shard: &crate::reserve::Shard, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+pub fn draw_note_mark_as<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, reserve: &crate::reserve::Reserve, note: &OLive<crate::reserve::MarkNote>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     let n = &note.s;
     let shown = [crate::thin::leg_bytes(&n.leg), sm8(n.entry).to_vec()].concat();
-    draw_note_of(lib, obj, st, pointed, shard, note, n.hash(), (crate::reserve::NOTE_MARK, shown, n.key, n.asked), script, rkey, p)
+    draw_note_of(lib, obj, st, pointed, reserve, note, n.hash(), (crate::reserve::NOTE_MARK, shown, n.key, n.asked), script, rkey, p)
 }
 
-/// As `draw_note`, by a note of the rest.
+/// As `draw_note`, by an IOU.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_note_rest<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, shard: &crate::reserve::Shard, note: &OLive<crate::reserve::Rest>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+pub fn draw_note_rest<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, reserve: &crate::reserve::Reserve, note: &OLive<crate::reserve::Rest>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     let n = &note.s;
-    if n.sid != shard.sid {
-        return invalid("the note is to another shard");
+    if n.sid != reserve.sid {
+        return invalid("the note is to another reserve");
     }
-    if n.amount > shard.owed {
-        return invalid("the shard owes less than the note asks: it was never counted, and ends no draw (it is spent for nothing)");
+    if n.amount > reserve.owed {
+        return invalid("the reserve owes less than the note asks: it was never counted, and ends no withdrawal (it is spent for nothing)");
     }
-    draw_note_of(lib, obj, st, pointed, shard, note, n.hash(), (crate::reserve::NOTE_REST, vec![], n.key, n.amount), script, rkey, p)
+    draw_note_of(lib, obj, st, pointed, reserve, note, n.hash(), (crate::reserve::NOTE_REST, vec![], n.key, n.amount), script, rkey, p)
 }
 
-/// An entry of a shard that ended and is not undone, as `KpfTDrawEntry` is shown it: the marked account it left,
-/// or the note that the leg did not enter. (An entry that stands or is disputed is not shown: it wrote the shard's
-/// time, and no draw is stated before it is settled or ended.)
+/// An entry of a reserve that ended and is not undone, as `KpfTDrawEntry` is shown it: the marked position it left,
+/// or the note that the leg did not enter. (An entry that stands or is disputed is not shown: it wrote the reserve's
+/// time, and no withdrawal is stated before it is settled or ended.)
 pub enum Pending<'a> {
-    Marked(&'a OLive<crate::covered::Marked>),
-    Note(&'a OLive<crate::covered::Unentered>),
+    Marked(&'a OLive<crate::backed::Marked>),
+    Note(&'a OLive<crate::backed::Unentered>),
 }
 
-/// `KpfTDrawEntry.end`: a stated draw (disputed at a point or not) is ended by an entry of its shard that is not
-/// settled, whenever it landed: the books the draw was stated on have a leg that may yet not have entered. The
-/// shard again; what is shown goes on as it is; the claimer's bond is lost, half to `rkey`.
+/// `KpfTDrawEntry.end`: a stated withdrawal (disputed at a point or not) is ended by an entry of its reserve that is not
+/// settled, whenever it landed: the books the withdrawal was stated on have a leg that may yet not have entered. The
+/// reserve again; what is shown goes on as it is; the stater's bond is lost, half to `rkey`.
 #[allow(clippy::too_many_arguments)]
-pub fn draw_entry<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, shard: &crate::reserve::Shard, pending: Pending, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
-    if st.kind != crate::thin::KIND_DRAW || st.position != shard.hash() {
-        return invalid("the statement is not a draw on this shard");
+pub fn draw_entry<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, reserve: &crate::reserve::Reserve, pending: Pending, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if st.kind != crate::thin::KIND_RESERVE_WITHDRAW || st.position != reserve.hash() {
+        return invalid("the statement is not a withdraw on this reserve");
     }
-    // (The form; the marked account's terms, the chain before its last leg and its moving part; the leg, of the
-    // account or of the note; a key; what the object's state is the hash of; its value. What is shown is opened:
+    // (The form; the marked position's terms, the chain before its last leg and its moving part; the leg, of the
+    // position or of the note; a key; what the object's state is the hash of; its value. What is shown is opened:
     // review 54, F87.)
     let (form, sid, eterms, eroot, emoving, eleg, ekey, nhash, value): (i64, [u8; 32], Vec<u8>, [u8; 32], Vec<u8>, Vec<u8>, [u8; 32], [u8; 32], u64) = match &pending {
         Pending::Marked(m) => {
-            let (leg, before) = m.s.leg().ok_or_else(|| Error::Invalid("the marked account has no leg".into()))?;
-            (0, m.s.0.shard.unwrap_or([0; 32]), m.s.0.terms(), before, m.s.moving(), crate::thin::leg_bytes(&leg), [0; 32], m.s.hash(), m.value)
+            let (leg, before) = m.s.leg().ok_or_else(|| Error::Invalid("the marked position has no leg".into()))?;
+            (0, m.s.0.reserve.unwrap_or([0; 32]), m.s.0.terms(), before, m.s.moving(), crate::thin::leg_bytes(&leg), [0; 32], m.s.hash(), m.value)
         }
         Pending::Note(n) => (3, n.s.sid, vec![0; 90], [0; 32], vec![0; 180], crate::thin::leg_bytes(&n.s.leg), n.s.key, n.s.hash(), n.value),
     };
-    if sid != shard.sid {
-        return invalid("what is shown is no entry of this shard that ended and is not undone");
+    if sid != reserve.sid {
+        return invalid("what is shown is no entry of this reserve that ended and is not undone");
     }
     let h = match pointed {
         None => st.hash(),
@@ -4643,8 +4643,8 @@ pub fn draw_entry<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Optio
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
-        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(shard.fixed_hash().to_vec()), bv(shard.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
-        iv(st.bond), bv(st.claimer.to_vec()), iv(st.window), iv(st.late), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.fixed_hash().to_vec()), bv(reserve.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
+        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.window), iv(st.late), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
         iv(form), bv(eterms), bv(eroot.to_vec()), bv(emoving), bv(eleg), bv(ekey.to_vec()), bv(rkey.to_vec()),
     ];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated draw", script, "KpfTDrawEntry", "end", args, 0)?;
@@ -4667,9 +4667,9 @@ pub fn draw_entry<T>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Optio
 /// `KpfTDrawNote.end` with the note given by its hash and by what the script is shown of it (its kind, the 84 bytes
 /// where a market stands, two numbers, a key, an amount).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn draw_note_of<T, N>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Option<([u8; 32], i64)>, shard: &crate::reserve::Shard, note: &OLive<N>, nhash: [u8; 32], shown: (i64, Vec<u8>, [u8; 32], i64), script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
-    if st.kind != crate::thin::KIND_DRAW || st.position != shard.hash() {
-        return invalid("the statement is not a draw on this shard");
+fn draw_note_of<T, N>(lib: &[u8; 32], obj: &OLive<T>, st: &Statement, pointed: Option<([u8; 32], i64)>, reserve: &crate::reserve::Reserve, note: &OLive<N>, nhash: [u8; 32], shown: (i64, Vec<u8>, [u8; 32], i64), script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if st.kind != crate::thin::KIND_RESERVE_WITHDRAW || st.position != reserve.hash() {
+        return invalid("the statement is not a withdraw on this reserve");
     }
     if note.daa >= obj.daa {
         return invalid("the note landed at or after the statement");
@@ -4683,8 +4683,8 @@ fn draw_note_of<T, N>(lib: &[u8; 32], obj: &OLive<T>, st: &Stated, pointed: Opti
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let args = vec![
-        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(shard.fixed_hash().to_vec()), bv(shard.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
-        iv(st.bond), bv(st.claimer.to_vec()), iv(st.window), iv(st.late), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
+        bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.fixed_hash().to_vec()), bv(reserve.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(st.outs.hash().to_vec()),
+        iv(st.bond), bv(st.stater_key.to_vec()), iv(st.window), iv(st.late), iv(st.held), iv(pointed.is_some() as i64), bv(pointed.map(|x| x.0).unwrap_or([0; 32]).to_vec()), iv(pointed.map(|x| x.1).unwrap_or(0)),
         iv(shown.0), bv(shown.1), bv(shown.2.to_vec()), iv(shown.3), bv(rkey.to_vec()),
     ];
     let (id, lid) = enter_hash(&mut d, lib, obj, &h, "stated draw", script, "KpfTDrawNote", "end", args, 0)?;
@@ -4747,7 +4747,7 @@ pub fn send(to: &[u8; 32], amount: u64, payload: Vec<u8>, p: Payer) -> Result<OB
 /// Keys as a builder is given them: as they are, or each replaced by another (`sign_apart`).
 pub type Swap<'a> = &'a dyn Fn([u8; 32]) -> [u8; 32];
 
-pub fn swap_position(x: Position, f: Swap) -> Position {
+pub fn swap_position(x: ThinPosition, f: Swap) -> ThinPosition {
     let mut y = x;
     (y.x.a_key, y.x.b_key) = (f(x.x.a_key), f(x.x.b_key));
     y

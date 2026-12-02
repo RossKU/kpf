@@ -1,5 +1,7 @@
 # KPF threat model (draft 1)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Companion to `DESIGN.md` (cited as `D§n`). References `[L]` (legacy KOB code) and `[K]` (read-only KOB checkout) as
 defined there. *(inference)* marks conclusions not stated by a source. Attack entries list: vector (V), precondition
 (P), impact (I), mitigation in the design (M), residual risk (R), test idea (T).

@@ -1,5 +1,7 @@
 # KPF review T1 (the thin family): incomplete
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Status
 
 **This round was not finished, and nothing in it is proven by a test.** I read `contracts/KpfSlot.sil`,

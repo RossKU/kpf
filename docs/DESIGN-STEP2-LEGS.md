@@ -1,28 +1,30 @@
 # Step 2 of the whole design: several legs between the same two, one margin a side (on paper)
 
+> The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Status: step 2 of `DESIGN-WHOLE.md` (WHOLE) Part 5 as its last two sections hold (3 December 2026), and only it:
 `DESIGN-BILATERAL-REST.md` (REST) Part 1 in the form its review narrowed (R2, R3, R6, R7; R4 by the founder's
 decision 2), with the two items `DESIGN-BILATERAL-STEP2.md` (STEP2) 16 gave this matter. On paper; read by no
-reviewer; nothing built or run; feature `two`, testnet-10 alone. **CHOSEN HERE** marks a choice with its reason.
+reviewer; nothing built or run; feature `bilateral`, testnet-10 alone. **CHOSEN HERE** marks a choice with its reason.
 STEP1 and HARDENING are `DESIGN-BILATERAL-STEP1.md` and `DESIGN-STEP1-HARDENING.md`; later sections hold over earlier.
 
 ## 0. What is built, and what it rests on
 
 | Script | | Its one operation | Who signs | Bytes now; after (estimate) |
 |---|---|---|---|---|
-| `KpfTGather2` | new | two accounts of the same two keys made one (3.2) | nobody | about 3,000 |
-| `KpfTNet2` | new | two legs of one market in one account set off or merged (3.3) | nobody | about 2,700 |
-| `KpfTPlace2` | changed | an order says whether it may be gathered across markets: its way 3 or 4 (3.1) | its owner | 842; 846 |
-| `KpfTMatch2` | changed | the two orders' marks into the account; a dispute period of 600 DAA at the least | nobody | 2,996; about 3,060 |
-| `KpfTChange2` | changed | the bond's floor of the cushion asked of the stater (T29-12); a take names no leg | the stater | 1,960; about 1,960 |
-| `KpfTStepEnd2` | changed | the count against the rows; a take that leaves the other side to be stepped is wrong | nobody | 1,979; about 2,150 |
-| `KpfTStepLiq2` | changed | an end of the whole of n legs; a step's fee bounded as R6 measured (3.5) | nobody | 2,412; about 2,900 |
+| `KpfTGather2` | new | two positions of the same two keys made one (3.2) | nobody | about 3,000 |
+| `KpfTNet2` | new | two legs of one market in one position set off or merged (3.3) | nobody | about 2,700 |
+| `KpfTPlace2` | changed | an order says whether it may be merged across markets: its way 3 or 4 (3.1) | its owner | 842; 846 |
+| `KpfTMatch2` | changed | the two orders' marks into the position; a dispute period of 600 DAA at the least | nobody | 2,996; about 3,060 |
+| `KpfTChange2` | changed | the bond's floor of the counter margin asked of the stater (T29-12); a withdrawal names no leg | the stater | 1,960; about 1,960 |
+| `KpfTStepEnd2` | changed | the count against the rows; a withdrawal that leaves the other side to be liquidated is wrong | nobody | 1,979; about 2,150 |
+| `KpfTStepLiq2` | changed | an end of the whole of n legs; a liquidation's fee bounded as R6 measured (3.5) | nobody | 2,412; about 2,900 |
 | `KpfTOff2`, `KpfTAdd2`, `KpfTBoth2`, `KpfTPass2`, `KpfTStepPrice2` | as built | (3.4) | | 1,370; 549; 420; 678; 1,599 |
 
 The generic scripts (`KpfTPoint`, `KpfTStepRow`, `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTCite`, the copies')
 serve n legs as they are (3.4). The default build and its library of 75 do not change (STEP1 10, S1).
 
-**Departures from WHOLE Part 5's row for step 2**: no `KpfTAgree2` (3.6); no leg left or stepped alone (3.5); no
+**Departures from WHOLE Part 5's row for step 2**: no `KpfTAgree2` (3.6); no leg closed or liquidated alone (3.5); no
 half to the disputer (8.1); no bond-rate floor of 1,000 (Z11: the founder's, not decided; 8.3); one library (7.2).
 
 **Rules of the reviews this step relies on and does not weaken.**
@@ -31,30 +33,30 @@ half to the disputer (8.1); no bond-rate floor of 1,000 (Z11: the founder's, not
 |---|---|---|
 | The form is the length; every range read is asked again, none relying on "a match wrote it" (S2); a forms test that proves something (T28-1); no trust in a fixed part's push bytes (T28-5) | STEP1 1.2, 10, 12 | 2.1 (no new length); 3.2, 3.3 check what they read, legs by place; 6 |
 | A registry of its own (tag 28); `keep` (S4); an addition of 0.2 KAS or more (S5) | STEP2 1.1; STEP1 10 | 4; unchanged |
-| No step over a statement, a take below the least payment refused (U1); a side's time written when it states (U2 i); a step by the other side's key alone (U2 iii) | STEP2 10 | 3.2 row 5 rests on (i); 3.5 on (iii) |
-| Kinds 3 and 4 take a first flag of 1, the entries no more than is held (U3); a due below 0.1 KAS to the other side (U4); an account holding less than its pot answered wrong | STEP2 10; 11, departures 3, 4; 2.7 | 3.5: every end here ends the account; 3.3; 3.2 row 10 |
-| The bond: twice the lesser margin (T29-1), no less than twice a cushion (T29-7), the cushion asked of the stater (T29-12) | STEP2 13, 14, 16 | 2.2 |
-| A hand-over waits for the side's own time and writes it (T29-2); a take's outputs held when stated (T29-6); a take that leaves the other side to be stepped is wrong (R9) | STEP2 13, 14, 16 | 3.2 row 5; 3.4 |
+| No liquidation over a statement, a withdrawal below the least payment refused (U1); a side cooldown written when it states (U2 i); a liquidation by the other side's key alone (U2 iii) | STEP2 10 | 3.2 row 5 rests on (i); 3.5 on (iii) |
+| Kinds 3 and 4 take a first flag of 1, the entries no more than is held (U3); a due below 0.1 KAS to the other side (U4); a position holding less than its pot answered wrong | STEP2 10; 11, departures 3, 4; 2.7 | 3.5: every end here ends the position; 3.3; 3.2 row 10 |
+| The bond: twice the lesser margin (T29-1), no less than twice a counter margin (T29-7), the counter margin asked of the stater (T29-12) | STEP2 13, 14, 16 | 2.2 |
+| A hand-over waits for the side's own cooldown and writes it (T29-2); a withdrawal's outputs held when stated (T29-6); a withdrawal that leaves the other side to be liquidated is wrong (R9) | STEP2 13, 14, 16 | 3.2 row 5; 3.4 |
 | A statement's time on the grid of 100 DAA; a dispute period of 600 at the least; half of a late or lapsed bond burned (T31-5) | HARDENING; WHOLE "Decided" 3 | 3.4; 3.1; the generic scripts as they are |
-| Anyone gathers only accounts never stated on, each leg checked (R2); with a coin after all four times (R3); across markets as the founder says (R4) | REST, its review | 3.2 |
-| The whole stepped only where the largest leg does not restore (R6); cushions scaled by what cancels (R7) | REST, its review | 3.5 (R6 not met by its letter: said there); 3.3 |
-| The tool gathers before it offers (R10); a lie lies of its legs (R11); two prices for one market's two legs are right (R12) | REST, its review | 5.3; 4; 3.4 |
+| Anyone merges only positions never stated on, each leg checked (R2); with a coin after all four times (R3); across markets as the founder says (R4) | REST, its review | 3.2 |
+| The whole liquidated only where the largest leg does not restore (R6); counter margins scaled by what cancels (R7) | REST, its review | 3.5 (R6 not met by its letter: said there); 3.3 |
+| The tool merges before it offers (R10); a lie lies of its legs (R11); two prices for one market's two legs are right (R12) | REST, its review | 5.3; 4; 3.4 |
 | Only what adds to a pot needs no signature; what splits one needs a price or both (F15, F16); what moves between margins (F18) | `DESIGN-COMMITTEE.md` 8a, lines 956-958 | 3.2, 3.3 |
 
 ## 1. What the step gives a user
 
-1. Accounts between the same two keys, never stated on, are made one by anybody: legs side by side, pots summed.
+1. Positions between the same two keys, never stated on, are made one by anybody: legs side by side, pots summed.
 2. Within one market always; across markets only where every order behind both said so (the mark: decision 2).
-3. Legs of one market are set off or merged by anybody, no price; two that cancel whole end the account at once.
-4. Then one floor for a take, one bond, one close alone, one step, one hand-over: each of the whole.
+3. Legs of one market are set off or merged by anybody, no price; two that cancel whole end the position at once.
+4. Then one floor for a withdrawal, one bond, one close alone, one liquidation, one hand-over: each of the whole.
 5. The user's own tool does it after each fill (5.3): one row a counterparty, with nothing signed.
 6. The cost: a lie nobody disputes takes all the two keys hold together (4); `--apart` keeps a position out.
-7. Not given: legs with different counterparties (a purse or a shard); a leg that leaves or is stepped alone (3.5).
+7. Not given: legs with different counterparties (an auto top-up or a reserve); a leg that closes or is liquidated alone (3.5).
 8. Six legs at the most; the tool keeps one leg a market, so six markets with one counterparty.
 9. A hedged book in one pot asks about 6.0 % of worth (1.9 % at a hundred times) against 11.4 (7.4) apart (P5).
-10. Z10: that book is of two markets, so it needs the mark, and at a jump one pot pays a winner no more than a purse.
+10. Z10: that book is of two markets, so it needs the mark, and at a jump one pot pays a winner no more than an auto top-up.
 
-Line 9 is `DESIGN-RESERVE-BEHIND-PAIRS.md`'s review, P5; line 10 WHOLE's Z10 (at its cushion and a hundred times one
+Line 9 is `DESIGN-RESERVE-BEHIND-PAIRS.md`'s review, P5; line 10 WHOLE's Z10 (at its counter margin and a hundred times one
 pot pays 40 % at a jump of 5 % and 20 % at 10 %). Line 7: WHOLE Part 7, "One pot or a purse"; and 3.2, row 5.
 
 ## 2. The layout
@@ -63,32 +65,32 @@ pot pays 40 % at a jump of 5 % and 20 % at 10 %). Line 7: WHOLE Part 7, "One pot
 
 | Bytes | At | Built (forms.md, "An account of two") | In this step |
 |---|---|---|---|
-| 120..138 | 121, 130 | A's ask (the cushion B keeps), B's ask (the cushion A keeps), of one leg | the cushions of the whole: summed by a gather, scaled down by a set-off (R7) |
-| 138..156 | 139, 148 | the prices promised of the one leg | the match's on an account of one leg; on an account a gather wrote, nothing promised: A's 0 and B's `MARGIN_MAX`, carried by a net |
-| 156..165 | 157 | the count of legs, 1 | the count, 1 to 6, and 1,000 more where the account may be gathered across markets (the mark) |
-| 165..183 | 166, 175 | the two sides' times | as built; both of nothing means never stated on and never handed on (3.2, row 5) |
+| 120..138 | 121, 130 | A's ask (the counter margin B keeps), B's ask (the counter margin A keeps), of one leg | the counter margins of the whole: summed by a merge, scaled down by a set-off (R7) |
+| 138..156 | 139, 148 | the prices promised of the one leg | the match's on a position of one leg; on a position a merge wrote, nothing promised: A's 0 and B's `MARGIN_MAX`, carried by a net |
+| 156..165 | 157 | the count of legs, 1 | the count, 1 to 6, and 1,000 more where the position may be merged across markets (the mark) |
+| 165..183 | 166, 175 | the two side cooldowns | as built; both of nothing means never stated on and never handed on (3.2, row 5) |
 
-The legs live where they did, in the fixed part's chain (forms.md, "The fixed part"; `two.rs` `Two::legs_root`,
-397); no list in the moving part. The gather and the net are shown every leg and fold them (`KpfTJoinC` 146-164); a
+The legs live where they did, in the fixed part's chain (forms.md, "The fixed part"; `bilateral.rs` `Bilateral::legs_root`,
+397); no list in the moving part. The merge and the net are shown every leg and fold them (`KpfTJoinC` 146-164); a
 statement shows its n rows; a row's answer one leg and the chain before it (`KpfTStepRow` 219-235).
 
 - **CHOSEN HERE: the mark in the count's number** (`n + 1000 m`, m 0 or 1), because the 183 bytes have no free
   place and a byte more is a new form (STEP1 1.2), and the count is read only by scripts this step changes or adds
-  (`KpfTStepEnd2` and `KpfTStepLiq2` line 215, the gather, the net), each taking `count % 1000` and `count / 1000`;
-  `KpfTAdd2` (line 113), `KpfTPass2` (135) and a take's end (`KpfTStepEnd2` 270, bytes 84..183) carry it.
-- **CHOSEN HERE: one cushion a side for the whole**, not one a leg: one a leg is a new length again, and the floor
-  of a take and the bond are of the whole (REST 1.3). A leg's own promise is then not kept apart.
+  (`KpfTStepEnd2` and `KpfTStepLiq2` line 215, the merge, the net), each taking `count % 1000` and `count / 1000`;
+  `KpfTAdd2` (line 113), `KpfTPass2` (135) and a withdrawal's end (`KpfTStepEnd2` 270, bytes 84..183) carry it.
+- **CHOSEN HERE: one counter margin a side for the whole**, not one a leg: one a leg is a new length again, and the floor
+  of a withdrawal and the bond are of the whole (REST 1.3). A leg's own promise is then not kept apart.
 - **CHOSEN HERE: nothing promised on several legs**, because no script of steps 2 to 6 reads a price promised
   (STEP2 2.6), a price is one leg's notion (REST 1.3), and writing it again where a net leaves one leg (REST 1.4)
-  costs a net some 200 bytes for no reader. `KpfTOut2` (step 7) is the first reader, of an account of one leg.
+  costs a net some 200 bytes for no reader. `KpfTOut2` (step 7) is the first reader, of a position of one leg.
 
 ### 2.2 The bond's floor (T29-12)
 
-`KpfTChange2` 220-227 take twice the greater of the lesser margin and the LESSER cushion. As STEP2 16 asks, the
-floor becomes the cushion asked of the stater (`who2`, line 175): where A states (its take or close, its step of B)
+`KpfTChange2` 220-227 take twice the greater of the lesser margin and the LESSER counter margin. As STEP2 16 asks, the
+floor becomes the counter margin asked of the stater (`who2`, line 175): where A states (its withdrawal or close, its liquidation of B)
 the one A keeps, at 130; where B states, at 121. A stater posts twice the rate of what it agreed to bring, a
-disputer (who posts the claimer's bond: `KpfTPoint` 142-143) twice the rate of its own ask at the most. Lines
-222-223 become one read; of n legs the cushions are the summed ones, and a set-off lowers both (3.3).
+disputer (who posts the stater's bond: `KpfTPoint` 142-143) twice the rate of its own ask at the most. Lines
+222-223 become one read; of n legs the counter margins are the summed ones, and a set-off lowers both (3.3).
 
 ### 2.3 The most legs: six
 
@@ -96,154 +98,154 @@ disputer (who posts the claimer's bond: `KpfTPoint` 142-143) twice the rate of i
 
 | | What | At six | Binds? |
 |---|---|---|---|
-| Loops | a script that reads every leg is unrolled to its most: `KpfTJoinC`'s loop of six (153-159) is in 1,625 bytes, `KpfTLegMerge`'s (241-248) in 2,190; the gather's body (a chain, a turn, a bound, a head) is about 150 bytes a leg | some 900 of the gather's 3,000 | **yes**: each leg past six is about 150 bytes in every gather and net, and 111 of its arguments |
+| Loops | a script that reads every leg is unrolled to its most: `KpfTJoinC`'s loop of six (153-159) is in 1,625 bytes, `KpfTLegMerge`'s (241-248) in 2,190; the merge's body (a chain, a turn, a bound, a head) is about 150 bytes a leg | some 900 of the merge's 3,000 | **yes**: each leg past six is about 150 bytes in every merge and net, and 111 of its arguments |
 | Rows | a statement says 116 + 112n bytes and each answer shows them (forms.md) | 788 bytes; a price answered about 8.6 kB | yes, with the loops |
-| Sums (F58) | a leg's worth at its limit is at most `MARGIN_MAX` = 2^60 - 1 (`thin.rs` `leg_size_ok`, 1243); the take's end adds A's margin and A's gain and takes it from the pot unclamped (`KpfTStepEnd2` 220-223), so n legs and a pot P fit 2^63 - 1 where n + P / `MARGIN_MAX` is at most 8 | a pot of up to twice `MARGIN_MAX`, 2.3 x 10^10 KAS, four fifths of all KAS there will be | no: seven still leave one `MARGIN_MAX` (F58's 17 legs were at half their limit: `REVIEW-T1b.md` 3954-3955) |
+| Sums (F58) | a leg's worth at its limit is at most `MARGIN_MAX` = 2^60 - 1 (`thin.rs` `leg_size_ok`, 1243); the withdrawal's end adds A's margin and A's gain and takes it from the pot unclamped (`KpfTStepEnd2` 220-223), so n legs and a pot P fit 2^63 - 1 where n + P / `MARGIN_MAX` is at most 8 | a pot of up to twice `MARGIN_MAX`, 2.3 x 10^10 KAS, four fifths of all KAS there will be | no: seven still leave one `MARGIN_MAX` (F58's 17 legs were at half their limit: `REVIEW-T1b.md` 3954-3955) |
 | Stack | a trace is one byte string whatever n; the twins' deepest runs were 106 to 118 of 244 (STEP2 11); a loop's locals are its own | unchanged | no |
 
-**CHOSEN HERE: six, because** the carried loops compile at six (`covered.rs` `C_LEGS_MAX`, line 132), F58 then
-needs no check of a sum in any script, and each leg more is paid in every gather, net and answer.
+**CHOSEN HERE: six, because** the carried loops compile at six (`backed.rs` `C_LEGS_MAX`, line 132), F58 then
+needs no check of a sum in any script, and each leg more is paid in every merge, net and answer.
 
 ## 3. The operations
 
 ### 3.1 The mark, at the order and at the match
 
 An order's `way` (forms.md, "An order of two") is 1 long or 2 short; **3 is a long and 4 a short that may be
-gathered across markets**. The order's state keeps its form; `push8(way)` carries the mark.
+merged across markets**. The order's state keeps its form; `push8(way)` carries the mark.
 
 | Script | Change | Lines |
 |---|---|---|
 | `KpfTPlace2` | the way 1 to 4 | 122 |
 | `KpfTOff2` | none: it hashes the way it is shown | 87-92 |
-| `KpfTMatch2` | one argument more, `g` from 0 to 3 (the long's mark, and twice the short's): the long's state hashed at way `1 + 2 (g % 2)`, the short's at `2 + 2 (g / 2)`, `g` itself 0 to 3; each rest written with its own way; the account's count written `1 + 1000 (g / 3)`, marked only where both are | 147-148; 276, 289; 266 |
-| `KpfTMatch2` | a dispute period below 600 DAA refused (decision 3; HARDENING A.1's constant for pairs) | 201 |
+| `KpfTMatch2` | one argument more, `g` from 0 to 3 (the long's mark, and twice the short's): the long's state hashed at way `1 + 2 (g % 2)`, the short's at `2 + 2 (g / 2)`, `g` itself 0 to 3; each rest written with its own way; the position's count written `1 + 1000 (g / 3)`, marked only where both are | 147-148; 276, 289; 266 |
+| `KpfTMatch2` | a dispute period below 600 DAA refused (decision 3; HARDENING A.1's constant for bilateral positions) | 201 |
 
 - **CHOSEN HERE: the way, because** it changes `KpfTPlace2` by one line and `KpfTOff2` not at all. Options: a field
   of its own after `end` (three scripts and the order's layout change); the template's terms, as WHOLE Part 6, 1
-  had it: both orders of a match hash one template, so marked and unmarked orders would never meet (the board in
-  two), and accounts of one market of different marks would be of different terms (N8: never gathered). That
+  had it: both orders of a match hash one template, so marked and unmarked orders would never match (the book in
+  two), and positions of one market of different marks would be of different terms (N8: never merged). That
   answers WHOLE's "Not known" 3: the terms are the wrong place.
 - **The stack.** `KpfTMatch2` asked 245 of 244 and was written again in blocks (STEP1 11); a 25th argument may pass
   244. If the compiler refuses it, the ways are computed inside the block of 146-149 and inside each rest's, and
   the periods' block (196-205) moves into the template's; `legs_match_mark` pins the count and the size.
-- **An order without the mark is never gathered across markets.** Only the match writes a mark of 1, and only
-  where `g` is 3; a gather writes the lesser of two marks (3.2); a net, a take (`KpfTChange2` 254, `KpfTStepEnd2`
+- **An order without the mark is never merged across markets.** Only the match writes a mark of 1, and only
+  where `g` is 3; a merge writes the lesser of two marks (3.2); a net, a withdrawal (`KpfTChange2` 254, `KpfTStepEnd2`
   270), an addition and a hand-over carry bytes 84..183 as they were. No script writes a 1 where a 0 was.
-- **The tool.** `two-order` marks by default (WHOLE Part 6, 1, as decided); `--market-only` writes way 1 or 2;
-  `--apart` places from a key of its own (4). Before the order is placed it says which (WHOLE 4.7): "its account
+- **The tool.** `order place` marks by default (WHOLE Part 6, 1, as decided); `--market-only` writes way 1 or 2;
+  `--apart` places from a key of its own (4). Before the order is placed it says which (WHOLE 4.7): "its position
   will be one margin with everything this key holds with whoever fills it, in this market [in every market]".
 
-### 3.2 The gather
+### 3.2 The merge
 
 `KpfTGather2.gather(who, ageb, slotLen, terms, legs1, moving1, legs2, moving2, f)`: nobody signs; the sender's
-coins pay the fees and the copy's 0.002 KAS; no tip (an account has no field to pay one from: REST 1.3).
+coins pay the fees and the copy's 0.002 KAS; no tip (a position has no field to pay one from: REST 1.3).
 
 | | Asked, and refused otherwise | Why |
 |---|---|---|
 | 1 | X1 at `who[0]`, X2 at `who[1] = who[2]`, two different inputs of one id; no other input under it, and one output | the book (`DESIGN-COMMITTEE.md` 8a, 819-839); T29-3 |
 | 2 | each state the slot's, hashed with `terms` and the chain of its legs shown (`legs1`, `legs2`: 111 bytes a leg, as many as its count says) | `KpfTJoinC` 136-164; S2 |
 | 3 | the same two keys, in the same places or the other way round; the other way, X2 is read turned: its sides swapped, each leg's way 3 - way | F9 (`DESIGN-COMMITTEE.md` 868); the match writes A as the long, so opposite positions of two keys stand the other way |
-| 4 | bytes 93..120 equal (lateness, dispute period, bond rate); one terms (both states hashed with the one shown) | N8; REST 1.3 |
-| 5 | **all four sides' times (166 and 175 of each) nothing** | R2. A statement binds the account with its stater's time written (`KpfTChange2` 233), at least 2,400 at a period of 600, and every end gives that account back (STEP2 13); a hand-over writes the side's (`KpfTPass2` 135). Only a match writes a time of nothing; a gather, a net and an addition carry it |
-| 6 | an input `f` landed at or after both times at will; the time written the later of the two and of each input's landing and the lateness | N1, F104: `KpfTLegMerge` `timeOf` (98-109) for each. **R3 holds by row 5**: every coin landed after times of nothing |
+| 4 | bytes 93..120 equal (max delay, dispute period, bond rate); one terms (both states hashed with the one shown) | N8; REST 1.3 |
+| 5 | **all four side cooldowns (166 and 175 of each) nothing** | R2. A statement binds the position with its stater's side cooldown written (`KpfTChange2` 233), at least 2,400 at a period of 600, and every end gives that position back (STEP2 13); a hand-over writes the side's (`KpfTPass2` 135). Only a match writes a side cooldown of nothing; a merge, a net and an addition carry it |
+| 6 | an input `f` landed at or after both position cooldowns; the position cooldown written the later of the two and of each input's landing and the max delay | N1, F104: `KpfTLegMerge` `timeOf` (98-109) for each. **R3 holds by row 5**: every coin landed after side cooldowns of nothing |
 | 7 | every leg of both: a scale from 1 to `SCALE_MAX`, a limit and a size above nothing, `size / scale <= MARGIN_MAX / limit - 1`; way 1 or 2; an entry from 1 to its limit | R2; F56 (`ARCHITECTURE-CLEARING.md` 236); `thin.rs` `leg_size_ok` 1243, `leg_kind_ok` 1237 without options |
 | 8 | each count from 1, the two together no more than six; each mark 0 or 1 | 2.3 |
 | 9 | **one market** (every leg's bytes 0..84, its market, committee, scale and limit, as X1's first leg's) **or both marks** | R4; decision 2 |
 | 10 | each input holding at least its two margins | STEP2 2.7 |
 | 11 | each summed margin no more than `MARGIN_MAX` | `KpfTJoinC` 172-173; F58's room (2.3) |
-| 12 | the output at X1's slot, the account below, holding at least what both inputs held; the copy goes on | REST 1.3 |
+| 12 | the output at X1's slot, the position below, holding at least what both inputs held; the copy goes on | REST 1.3 |
 
-| Of the one account | Is |
+| Of the one position | Is |
 |---|---|
-| keys, lateness, dispute period, bond rate | X1's (row 4) |
+| keys, max delay, dispute period, bond rate | X1's (row 4) |
 | legs (the root) | X1's, then X2's, turned where row 3 turns them, each with its own size, way and entry |
-| each margin; each cushion | the sum, X2's sides swapped where turned |
-| the time at will; the sides' times | row 6; nothing |
+| each margin; each counter margin | the sum, X2's sides swapped where turned |
+| the position cooldown; the side cooldowns | row 6; nothing |
 | the prices promised | nothing promised (2.1) |
-| the count | n1 + n2, and the mark where both accounts have it |
+| the count | n1 + n2, and the mark where both positions have it |
 
 - **It asks no price**: no entry is struck again and no coin moves between the margins.
-- **What a side is left unpaid never grows.** Write a side's raw due in account i (its margin and its gain at a
+- **What a side is left unpaid never grows.** Write a side's raw due in position i (its margin and its gain at a
   price) as x_i and the pot as p_i: apart it is left `max(0, x1 - p1) + max(0, x2 - p2)` unpaid, together
   `max(0, x1 + x2 - p1 - p2)`, which is no more; it receives less together only where it is itself bust in one of
   them (REST, its review, "What stands": a model of 200,000 random pairs). That is F13, accepted for one market on
   21 November 2026 (`DESIGN-COMMITTEE.md` 846-851) and across markets here only with the mark.
-- **A take's floor** after is of the summed worth and cushion (`KpfTStepEnd2` 233-254): no more than the two before.
-- **A hold, bounded**: an addition or a hand-over signed over either account is signed again; each gather makes two
-  one, at will, none follows a hand-over, and a stranger gathers only what the two keys' own orders made.
+- **A withdrawal's floor** after is of the summed worth and counter margin (`KpfTStepEnd2` 233-254): no more than the two before.
+- **A hold, bounded**: an addition or a hand-over signed over either position is signed again; each merge makes two
+  one, at will, none follows a hand-over, and a stranger merges only what the two keys' own orders made.
 
 | Finding of the frozen family (`DESIGN-COMMITTEE.md` 8a) | In this step |
 |---|---|
-| F11, 862-867: a false account merged is paid from the other's real margin | the registry of two (S3) and row 5: only accounts never stated on are gathered; what is left is section 4 |
-| F13, 846-851: a loss carried into another account's margin | by default within one market; across markets only with the mark, said before the order (3.1) |
-| F15, 910-914: an account nothing could leave | an account of several legs is closed alone, stepped, handed on and closed by both, of the whole; a leg alone later (3.5) |
-| F16, 936-945: a leg that leaves takes its own out of the netting | no leg leaves alone in this step |
-| F18, 946-955: what moved between margins escaped through a replacement | no script of this step replaces a side by its cushions (`KpfTPass2` hands the margin on; `KpfTOut2` is step 7, with R5); a net scales cushions down by what cancels and raises none |
+| F11, 862-867: a false position merged is paid from the other's real margin | the bilateral registry (S3) and row 5: only positions never stated on are merged; what is left is section 4 |
+| F13, 846-851: a loss carried into another position's margin | by default within one market; across markets only with the mark, said before the order (3.1) |
+| F15, 910-914: a position nothing could leave | a position of several legs is closed alone, liquidated, handed on and closed by both, of the whole; a leg alone later (3.5) |
+| F16, 936-945: a leg that closes takes its own out of the netting | no leg closes alone in this step |
+| F18, 946-955: what moved between margins escaped through a replacement | no script of this step replaces a side by its counter margins (`KpfTPass2` hands the margin on; `KpfTOut2` is step 7, with R5); a net scales counter margins down by what cancels and raises none |
 
 ### 3.3 The set-off and the merge
 
-`KpfTNet2.net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f)`: nobody signs. One account, its state the
+`KpfTNet2.net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f)`: nobody signs. One position, its state the
 slot's with all its legs shown (2 to 6), `0 <= ia < ib < n`, the two legs of one head (bytes 0..84), each of way 1
-or 2; `f` and the time at will as row 6 of the gather; held at least its pot; not under a statement (by its state).
+or 2; `f` and the position cooldown as row 6 of the merge; held at least its pot; not under a statement (by its state).
 
-| The two legs | Become | Coins | Cushions |
+| The two legs | Become | Coins | Counter margins |
 |---|---|---|---|
 | the same way | one leg at `ia`'s place of the summed size S (held to its bound, as `KpfTLegMerge` 156-158) at `ep`, the greatest price with `worth(S, ep) <= w < worth(S, ep + 1)`, w the two at their entries; `ib`'s left out | r = w - worth(S, ep) moves from A's margin to B's where A is long, from B's to A's where A is short (`KpfTMerge`, `DESIGN-COMMITTEE.md` 853-857) | as they were |
 | opposite ways, sizes that differ | the larger less u, the smaller's size, at its own entry and place; the other left out | m = worth(u, es) - worth(u, el) moves from B's margin to A's (el the entry of the leg A holds long, es the short's); a loss the other way | both scaled (R7) |
 | opposite, the same size, other legs stay | both left out, the count two less | m, as above | both scaled |
-| opposite, the same size, the only two legs | **the account ends**: nothing under the id; A's margin after m paid at `outputs.length - 1 - 4j`, B's at the one before, each from 0.1 KAS, a due below it added to the other's (U4); what the account holds beyond its pot is the sender's (STEP2 2.7) | m | |
+| opposite, the same size, the only two legs | **the position ends**: nothing under the id; A's margin after m paid at `outputs.length - 1 - 4j`, B's at the one before, each from 0.1 KAS, a due below it added to the other's (U4); what the position holds beyond its pot is the sender's (STEP2 2.7) | m | |
 
 - **No price; the rounding.** `worth` is the trace's own floor (`KpfTMatch2` 221; `KpfTStepRow`'s `quoteAt`): m is
   exact at the entries, and at any other price a side's worth before and after differ by a sompi at most, either
   way, which nobody chooses (a net costs fees far above it: STEP1 3.4). A merge's r goes to whom it disfavours.
 - **R7.** W is the worth of all the legs at their entries before the net; cancel is `worth(u, el) + worth(u, es)`,
   no more than W. The share `s = floor(cancel x 10,000 / W)` is computed on cancel and W each divided by
-  `k = W / 2^49 + 1`, so that no product passes 64 bits; each cushion c becomes `c - floor(c s / 10,000)` by the split
+  `k = W / 2^49 + 1`, so that no product passes 64 bits; each counter margin c becomes `c - floor(c s / 10,000)` by the split
   product of `KpfTStepEnd2` 234, rounded toward the side that asked it. A W of nothing leaves them.
 - **Refused below nothing**, as REST 1.4: a clamp would forgive a debt that other legs' gains might pay. **CHOSEN
-  HERE: not refused below its cushion, because** a take's floor and a step's threshold read a side's due (its margin
-  and its gain at the prices stated), which a net leaves as it was to a sompi; a margin below its cushion is where
-  every losing side stands; and the refusal would keep the cushions unscaled (R7's hostage) where the move is a loss.
+  HERE: not refused below its counter margin, because** a withdrawal's floor and a liquidation's threshold read a side's due (its margin
+  and its gain at the prices stated), which a net leaves as it was to a sompi; a margin below its counter margin is where
+  every losing side stands; and the refusal would keep the counter margins unscaled (R7's hostage) where the move is a loss.
 - The tool nets opposite legs first, then the same way, until one leg a market.
 
 ### 3.4 What every existing script reads of n legs
 
 | Script | What holds the count to 1 today | What it becomes | Bytes after; stack of 244 |
 |---|---|---|---|
-| `KpfTChange2` | nothing: it never reads 157; a take's first entry is built from the last row (241-254) and carries 84..183 | T29-12 in 222-223 (2.2); a take with a leg named (`said` 16..24 not nothing) refused when stated, as it is always wrong at its end (`KpfTStepEnd2` 211; T29-6's rule); kinds 3 and 4 as built (U3) | about 1,960; 106 measured, no local more |
+| `KpfTChange2` | nothing: it never reads 157; a withdrawal's first entry is built from the last row (241-254) and carries 84..183 | T29-12 in 222-223 (2.2); a withdrawal with a leg named (`said` 16..24 not nothing) refused when stated, as it is always wrong at its end (`KpfTStepEnd2` 211; T29-6's rule); kinds 3 and 4 as built (U3) | about 1,960; 106 measured, no local more |
 | `KpfTStepEnd2` | 215: `count != 1` | `count % 1000 != n`, n the trace's rows; R9 (below) | about 2,150; about 115 |
 | `KpfTStepLiq2` | 215 and 216: a count of 1, the leg named 1 | the count against the rows; the leg named 1 where n is 1 and 0 (the whole) where n is more (REST 1.5); the fee's base the greater of the two sides' worth in the LAST row (202-205), where 229-238 read the first; R6's bound (3.5) | about 2,900; about 125 |
 | `KpfTStepPrice2` | nothing: row i and leg i (186-200), the leg's committee and market (225) | none | 1,599; 111 |
 | `KpfTStepRow` (generic) | nothing: row i from row i - 1 and leg i (208-344); only a leg named is checked against `said` (262-286) | none: with the leg named 0 no row leaves, and the second chain, all legs struck, is read by no end of the whole | 2,694 |
-| `KpfTPass2` | nothing: the fixed part as a hash (79, 135) | none: a side of n legs is handed on whole, the summed cushions with it | 678; 40 |
+| `KpfTPass2` | nothing: the fixed part as a hash (79, 135) | none: a side of n legs is handed on whole, the summed counter margins with it | 678; 40 |
 | `KpfTAdd2`, `KpfTBoth2` | nothing (STEP1 5: "any number of legs") | none | 549; 420 |
 | `KpfTPoint`, `KpfTChangeSettle`, `KpfTChangeLate` | nothing: a statement as its hashes | none | as built |
 
 The stack does not grow with n (the end twins read the last rows at fixed places; a loop's locals are its own);
 the changes add at most six locals to runs measured at 106 to 118, and the compiler refuses past 244 (STEP2 11).
 
-- **R9, the take that leaves the other side to be stepped** (STEP2 16): after `KpfTStepEnd2` 263, the other side's
-  due at the prices stated (the pot less the taker's due, as 247 computes it) below its maintenance at the rate
-  less the tolerance, rounded up, with what it keeps whole (the step's own test, `KpfTStepLiq2` 277-280, 299) makes
-  the take wrong. The taker steps it instead (U2 iii). `two-take`'s refusal (STEP2 14) stays.
-- **A take over n legs** is of the whole: the floor of the summed worth (REST 1.5). Two legs of one market not set
+- **R9, the withdrawal that leaves the other side to be liquidated** (STEP2 16): after `KpfTStepEnd2` 263, the other side's
+  due at the prices stated (the pot less the withdrawing side's due, as 247 computes it) below its maintenance at the rate
+  less the tolerance, rounded up, with what it keeps whole (the liquidation's own test, `KpfTStepLiq2` 277-280, 299) makes
+  the withdrawal wrong. The withdrawing side liquidates it instead (U2 iii). `position withdraw`'s refusal (STEP2 14) stays.
+- **A withdrawal over n legs** is of the whole: the floor of the summed worth (REST 1.5). Two legs of one market not set
   off may be stated at two prices, each within the tolerance: that is right (R12), and the tool nets before it
   states. Every leg's price is of one `t0` on the grid (HARDENING), each answered against its own committee and
-  market (`KpfTStepPrice2` 225-228): an account of two markets is answered by two notes of one grid time.
+  market (`KpfTStepPrice2` 225-228): a position of two markets is answered by two price notes of one grid time.
 
 ### 3.5 A step of one leg: not in this step (R6)
 
-R6 asks that the whole be stepped only where stepping the largest leg would leave the side below its maintenance.
-That presupposes a step of one leg: a statement naming leg k of n with the account going on, its first entry held
+R6 asks that the whole be liquidated only where liquidating the largest leg would leave the side below its maintenance.
+That presupposes a partial liquidation: a statement naming leg k of n with the position going on, its first entry held
 when stated (REST 1.6). Options:
 
 | | Option | Costs | Leaves |
 |---|---|---|---|
-| a | REST 1.6 here: kinds 3 and 4 with a first entry of flag 0 held when stated, a branch where legs stay in `KpfTStepLiq2`, and R6's refusal | a second exception to U3 after T29-6; `KpfTChange2` about 2,450, `KpfTStepLiq2` about 3,200; and R6 with U2 (i) bars a winner that is made to step one leg from stating again, a second step among it, for two lives while the price moves (about 260 s at 100 and 600 DAA) | nothing of R6 |
-| b | the whole only; R6's measured harm on the fee bounded: a step of the whole pays the liquidation rate of its largest leg's worth where stepping that leg alone would have left the side at or above its maintenance less the tolerance, and of the summed worth where not | about 500 bytes in `KpfTStepLiq2` (a loop of six over the rows) | the loser's other legs closed at the stepper's prices within the tolerance |
+| a | REST 1.6 here: kinds 3 and 4 with a first entry of flag 0 held when stated, a branch where legs stay in `KpfTStepLiq2`, and R6's refusal | a second exception to U3 after T29-6; `KpfTChange2` about 2,450, `KpfTStepLiq2` about 3,200; and R6 with U2 (i) bars a winner that is made to liquidate one leg from stating again, a second liquidation among it, for two lives while the price moves (about 260 s at 100 and 600 DAA) | nothing of R6 |
+| b | the whole only; R6's measured harm on the fee bounded: a liquidation of the whole pays the liquidation rate of its largest leg's worth where liquidating that leg alone would have left the side at or above its maintenance less the tolerance, and of the summed worth where not | about 500 bytes in `KpfTStepLiq2` (a loop of six over the rows) | the loser's other legs closed at the liquidator's prices within the tolerance |
 | c | the whole only, the fee of the summed worth (REST 1.5) | none | all of R6's harm: up to six times the fee |
 
-**CHOSEN HERE: (b), because** a step of one leg is the leg that leaves alone (one branch for kinds 3 and 4), which
+**CHOSEN HERE: (b), because** a partial liquidation is the leg that closes alone (one branch for kinds 3 and 4), which
 this step does not give; the winner's two lives under (a) need their own design; and (b) computes R6's own
 predicate, which the later step turns from a fee into a refusal. In `KpfTStepLiq2`: a leg's worth is its row's less
 the row before's, the greater of the two sides' (229-238 read so); `fee1` the liquidation rate of the largest, at
@@ -253,121 +255,121 @@ the summed worth less that leg's (and what it keeps whole), the fee is `fee1`, e
 
 ### 3.6 A leg added by both: not in this step
 
-`KpfTAgree2` (REST 1.2) would add a leg at a price two agree, lower cushions beyond R7, mark accounts whose orders
+`KpfTAgree2` (REST 1.2) would add a leg at a price two agree, lower counter margins beyond R7, mark positions whose orders
 lacked it, and strike by both (WHOLE 2.5). **CHOSEN HERE: not now, because** everything this step promises comes
-from orders, the match, the gather and the net with no second signature, none of those uses is its promise, and a
+from orders, the match, the merge and the net with no second signature, none of those uses is its promise, and a
 writer of any legs under two keys is one more that row 5 must be read against (WHOLE, the last reader's seventh
-place). It goes with step 6, whose claim of no price settles at the last strike.
+place). It goes with step 6, whose fallback close settles at the last strike.
 
 ## 4. What a false statement nobody disputes can now take
 
 | | Before this step | After it |
 |---|---|---|
-| What it takes | all the margin of the side that does not watch, in the one account stated on (STEP2 14) | the same of the one account stated on, which by the tool's default holds all the two keys held together when it was stated: every market with the mark, the one market without |
-| What it writes | that account's legs struck again at any entries, or a root nobody opens (T29-9; R11) | the same, of all its legs |
-| What it reaches later | nothing | nothing: the lie writes its stater's time, so that account is gathered by nobody again (row 5), and later accounts of the two gather among themselves. R2's "one lapse poisons the key for good" is closed by the script |
+| What it takes | all the margin of the side that does not watch, in the one position stated on (STEP2 14) | the same of the one position stated on, which by the tool's default holds all the two keys held together when it was stated: every market with the mark, the one market without |
+| What it writes | that position's legs struck again at any entries, or a root nobody opens (T29-9; R11) | the same, of all its legs |
+| What it reaches later | nothing | nothing: the lie writes its stater's side cooldown, so that position is merged by nobody again (row 5), and later positions of the two merge among themselves. R2's "one lapse poisons the key for good" is closed by the script |
 
 **The limit, as it is: a side that does not watch, or leaves its keys with nobody who does, loses everything it
-holds with that counterparty under that key**: STEP2 14's "an account of two is watched", over all the accounts
-gathered. Under a registry of two an account is written only by a match of both keys' orders, a gather or a net of
+holds with that counterparty under that key**: STEP2 14's "an account of two is watched", over all the positions
+merged. Under a bilateral registry a position is written only by a match of both keys' orders, a merge or a net of
 such, a hand-over both sign, or a statement either could dispute (STEP2 1.3); nothing after a lie reaches into it.
 
 - **After a lie nobody disputed** (applied, and wrong by its rebuild: HARDENING, "The tool", `rebuilt_wrong`) the tool
   says "move to a new key" (WHOLE 4.7) and places nothing more from that key (R2's tool rule, kept; row 5 now holds
-  what it protected). **`--apart`**: an order from a key of its own, derived and kept by the tool; anyone gathers
-  only accounts of the same two keys, so another key is apart whatever anyone sends. `--market-only` keeps the
+  what it protected). **`--apart`**: an order from a key of its own, derived and kept by the tool; anyone merges
+  only positions of the same two keys, so another key is apart whatever anyone sends. `--market-only` keeps the
   other markets out of reach, not its own.
 
-## 5. The Rust side (feature `two`)
+## 5. The Rust side (feature `bilateral`)
 
-### 5.1 The model, `crates/kpf-protocol/src/two.rs`
+### 5.1 The model, `crates/kpf-protocol/src/bilateral.rs`
 
-- `MARK = 1_000`, `TWO_LEGS_MAX = 6` (for `thin.rs` `LEGS_MAX`, 1028, in `Two::check`), `TWO_DISPUTE_MIN = 600`.
-- `TwoOrder`: a way 1 to 4, `side_way()`, `marked()`; `two_match` writes the account's mark where both, refuses a
-  period below 600, writes each rest with its way. `Two` gains `mark: bool`; `moving()` writes `count + MARK *
+- `MARK = 1_000`, `BILATERAL_LEGS_MAX = 6` (for `thin.rs` `LEGS_MAX`, 1028, in `Bilateral::check`), `BILATERAL_DISPUTE_MIN = 600`.
+- `BilateralOrder`: a way 1 to 4, `side_way()`, `marked()`; `bilateral_match` writes the position's mark where both, refuses a
+  period below 600, writes each rest with its way. `Bilateral` gains `mark: bool`; `moving()` writes `count + MARK *
   mark`; `from_parts` splits them; `check` asks one to six legs, the count the legs', a mark of 0 or 1.
-- `Two::turned()`; `Two::gather(&self, x2, landed1, landed2, f_landed) -> Result<Two>` and `gather_refusal(...)`,
+- `Bilateral::turned()`; `Bilateral::merge(&self, x2, landed1, landed2, f_landed) -> Result<Bilateral>` and `merge_refusal(...)`,
   refusing 3.2's rows one by one, each with its reason.
-- `Two::net(ia, ib, ep, landed, f_landed) -> Result<TwoNet>`, `TwoNet::{Goes(Two), Ends { pay_a, pay_b, to_sender }}`;
+- `Bilateral::net(ia, ib, ep, landed, f_landed) -> Result<BilateralNet>`, `BilateralNet::{Goes(Bilateral), Ends { pay_a, pay_b, to_sender }}`;
   `merge_entry(sa, ea, sb, eb, scale) -> (ep, r)`; `scaled(c, cancel, w)`.
-- `two_bond(a_margin, b_margin, stater_cushion, rate)` (T29-12); `Two::ended` of n legs (the leg named 0 or 1, the
-  fee of 3.5); `Two::take_end_right` with R9; `change_refusal` refusing a take that names a leg.
+- `two_bond(a_margin, b_margin, stater_counter_margin, rate)` (T29-12); `Bilateral::ended` of n legs (the leg named 0 or 1, the
+  fee of 3.5); `Bilateral::take_end_right` with R9; `change_refusal` refusing a withdrawal that names a leg.
 - `unpaid(side, accounts, prices)`, what a side is left unpaid, for 6's property.
 
-### 5.2 Builders, `crates/kpf-protocol/src/two_build.rs`; the list, `two_artifacts.rs`
+### 5.2 Builders, `crates/kpf-protocol/src/bilateral_build.rs`; the list, `bilateral_artifacts.rs`
 
-`two_gather(lib, x1, x2, script, p) -> (OBuilt, Two)` and `two_gather_as` (any outputs, for the refusals);
-`two_net(lib, x, script, ia, ib, p) -> (OBuilt, TwoNet)` and `two_net_as`; `two_match` with the orders' ways;
-`gathers_of(accounts, key)` (the pairs of a folder the script takes, oldest first) and `nets_of(account)`.
-`TWO` grows from ten to twelve; `two_lib_names()` is the 75 and the twelve (7.2).
+`two_merge(lib, x1, x2, script, p) -> (OBuilt, Bilateral)` and `two_merge_as` (any outputs, for the refusals);
+`bilateral_net(lib, x, script, ia, ib, p) -> (OBuilt, BilateralNet)` and `bilateral_net_as`; `bilateral_match` with the orders' ways;
+`merges_of(accounts, key)` (the pairs of a folder the script takes, oldest first) and `nets_of(account)`.
+`BILATERAL` grows from ten to twelve; `bilateral_lib_names()` is the 75 and the twelve (7.2).
 
-### 5.3 Commands, `crates/kpf-cli/src/twocmds.rs`
+### 5.3 Commands, `crates/kpf-cli/src/bilateral_cmds.rs`
 
 ```
-  two-order   ... [--market-only] [--apart]   the mark by default (way 3 or 4), said before the order is placed
-  two-gather  --account FILE --account FILE    anyone: two accounts of the same two keys made one
-  two-net     --account FILE [--legs I,J]      anyone: two legs of one market set off or merged (the first pair)
-  two-watch   --keys K[,K] [--do gather,net,dispute,answer,settle] [--loop SECONDS]   every account of its keys
+  order place   ... [--market-only] [--apart]   the mark by default (way 3 or 4), said before the order is placed
+  position merge  --position FILE --position FILE    anyone: two positions of the same two keys made one
+  leg net     --position FILE [--legs I,J]      anyone: two legs of one market set off or merged (the first pair)
+  executor run   --keys K[,K] [--jobs merge,net,dispute,answer,apply] [--loop SECONDS]   every position of its keys
   two-positions --keys K                       one row a counterparty: a leg a market, both margins, the floor
-  two-take | two-leave | two-liq   as built, of n legs: a price a market, all of one grid tick
+  position withdraw | position close | position liquidate   as built, of n legs: a price a market, all of one grid time
 ```
 
-**What the user's tool does by itself.** Each pass of `two-watch` gathers, for every counterparty of its keys, the
-two oldest accounts the script takes, one transaction a pair, again a lateness later, until one account a
+**What the user's tool does by itself.** Each pass of `executor run` merges, for every counterparty of its keys, the
+two oldest positions the script takes, one transaction a pair, again a max delay later, until one position a
 counterparty (a second where six legs are full), then nets legs of one market, opposite ways first, funded by
 `--funder` (fees and 0.002 KAS). Either side's tool may send it; the later is refused at the node for a spent
-input. Nothing it is handing on is gathered, and from step 3 it gathers before it offers (R10).
+input. Nothing it is handing on is merged, and from step 3 it merges before it offers (R10).
 
 ## 6. Tests at the engine and at the command line
 
-In `crates/kpf-protocol/tests/two_legs.rs` and `crates/kpf-cli/tests/two3_cli.rs`; every refusal at its edge, a
+In `crates/kpf-protocol/tests/bilateral_legs.rs` and `crates/kpf-cli/tests/bilateral3_cli.rs`; every refusal at its edge, a
 sompi or a DAA either side, by the model and by the engine.
 
 - `legs_order_way`: ways 1 to 4 placed, 0 and 5 refused; ways 3 and 4 taken off and ended by `KpfTOff2`.
-- `legs_match_mark`: the four pairs of marks: the account marked only where both are, each rest keeping its way,
+- `legs_match_mark`: the four pairs of marks: the position marked only where both are, each rest keeping its way,
   to the byte; a `g` that opens neither state refused; a period of 599 refused, 600 taken; 25 arguments pinned.
-- `gather_two`: one market, the same way and opposite (turned), both orientations: 3.2's table to the sompi.
-- `gather_refused`: each of 3.2's rows broken alone: a third key; each of the four times at 1; `f` a block before
-  either time at will and the time written a DAA off; in either account a leg a unit past its bound, a scale of 0
+- `merge_two`: one market, the same way and opposite (turned), both orientations: 3.2's table to the sompi.
+- `merge_refused`: each of 3.2's rows broken alone: a third key; each of the four side cooldowns at 1; `f` a block before
+  either position cooldown and the time written a DAA off; in either position a leg a unit past its bound, a scale of 0
   and of `SCALE_MAX + 1`, a limit of 0, a way of 3, an entry of 0 and of its limit and one; legs not the root's; a
   count not the legs'; seven legs; a mark of 2; two markets with each of the three pairs short of both marks (taken
   with both); a byte of 93..120; a margin sum a sompi past `MARGIN_MAX`; an input a sompi short of its pot; the
   output a sompi short; a third input or an output more; one input twice; a statement or a point in either place.
-- **`gather_never_unpaid`**: the property "what a side is left unpaid never grows by a gather", over 200,000 random
-  pairs of accounts and prices on the accounts the builder writes, 2,000 of them run at the engine; and that a side
+- **`merge_never_unpaid`**: the property "what a side is left unpaid never grows by a gather", over 200,000 random
+  pairs of positions and prices on the positions the builder writes, 2,000 of them run at the engine; and that a side
   receives less only where it is bust in one of the two.
-- `gather_floor_bond`: a take's floor after is no more than the two before and no less than the summed cushions;
-  the bond is the sums' with the stater's cushion. `gather_chain`: three accounts in two gathers, the second a
-  block before the time at will refused. `gather_after_pass`: an account handed on refused by its side's time.
-- `gather_lie`: an undisputed false take on X1, then a gather of X1 refused; a gather, then an undisputed false take
+- `merge_floor_bond`: a withdrawal's floor after is no more than the two before and no less than the summed counter margins;
+  the bond is the sums' with the stater's counter margin. `gather_chain`: three positions in two merges, the second a
+  block before the position cooldown refused. `merge_after_pass`: a position handed on refused by its side cooldown.
+- `merge_lie`: an undisputed false withdrawal on X1, then a merge of X1 refused; a merge, then an undisputed false withdrawal
   on it takes both former margins (the limit, asserted as such).
-- `gather_random`: 1,000 random pairs (one to five legs, both orientations, marks, markets): the engine takes what
+- `merge_random`: 1,000 random pairs (one to five legs, both orientations, marks, markets): the engine takes what
   the model takes, and each taken one changed by a byte is refused.
 - `net_merge`, `net_setoff`: 4,000 random pairs each: `ep` and r, or u and m, to the sompi; each side's worth before
   and after within a sompi at 40 prices, its sign asserted. `net_ends`: the only two legs cancel: two payments at
-  their places, U4's fold, nothing under the id. `net_cushions`: R7 to the sompi, toward the asker; W of nothing.
+  their places, U4's fold, nothing under the id. `net_counter_margins`: R7 to the sompi, toward the asker; W of nothing.
 - `net_refused`: legs of two heads, a way of 3, `ia = ib`, `ib` past the count, `ep` a unit off either way, the
-  merged size a unit past its bound, a margin a sompi below nothing, the time at will, an output more.
+  merged size a unit past its bound, a margin a sompi below nothing, the position cooldown, an output more.
 - `legs_bond_stater`: B asked 20 KAS of A and A 5 of B: A states for twice the rate of 20, B of 5; a sompi off
-  refused. `legs_take_names_no_leg`: a take naming leg 1 or 2 refused when stated.
-- `legs_take`: three legs of two markets, at the floor of the whole and a sompi past it; `legs_take_leaves_stepped`:
-  R9 at its edge, both sides. `legs_end_whole`: a close alone and a step of three legs (the leg named 0); 1 refused
+  refused. `legs_take_names_no_leg`: a withdrawal naming leg 1 or 2 refused when stated.
+- `legs_take`: three legs of two markets, at the floor of the whole and a sompi past it; `legs_take_leaves_liquidated`:
+  R9 at its edge, both sides. `legs_end_whole`: a close alone and a liquidation of three legs (the leg named 0); 1 refused
   there, 0 refused on one leg. `legs_step_fee`: 3.5's bound a sompi either side of the restoring test.
 - `legs_count_rows`: n - 1 and n + 1 rows, the count one off: answered wrong. `legs_points`: each of the 2n + 1
   points answered right and wrong at six legs.
-- `legs_random`: 1,000 accounts of one to six legs, each kind: the model's statement right at every point, and each
+- `legs_random`: 1,000 positions of one to six legs, each kind: the model's statement right at every point, and each
   with one number off has a wrong point its script finds.
-- `legs_pass_add_both`: an account of three legs added to, handed on and closed by both, nothing else changed.
+- `legs_pass_add_both`: a position of three legs added to, handed on and closed by both, nothing else changed.
 - `two3_forms_apart`: T28-1's test over the library of 87 with real arguments: the two new scripts stop at their
   type or state shown 138, 171, 180, an order, an anchor, a statement or a point; each of the 75 stops on a 183 of
   three legs where it stopped on one.
-- `two3_library`: the 87 pass `two_lib_check` at 8 KAS a copy and are refused at 7 for storage mass; `KpfTCopy`
+- `two3_library`: the 87 pass `bilateral_lib_check` at 8 KAS a copy and are refused at 7 for storage mass; `KpfTCopy`
   copies the two new; every entry's count and size pinned.
-- `two3_cli`, the whole story: (a) A buys 2 from B at 16 and sells 1 to B at 17 in one market; `two-watch` gathers
-  (turned) and sets off: A long 1 at 16, one unit's gain moved to A, the cushions halved; (b) a sale of the other 1:
-  the account ends and both are paid; (c) two fills the same way merged; (d) two markets: `--market-only` accounts
-  refused by `two-gather`, marked ones gathered; (e) on an account of three legs a take, a close alone and, on
-  another, a step, each applied: coins in are coins out less the fees and 0.002 KAS a copy.
+- `two3_cli`, the whole story: (a) A buys 2 from B at 16 and sells 1 to B at 17 in one market; `executor run` merges
+  (turned) and sets off: A long 1 at 16, one unit's gain moved to A, the counter margins halved; (b) a sale of the other 1:
+  the position ends and both are paid; (c) two fills the same way merged; (d) two markets: `--market-only` positions
+  refused by `position merge`, marked ones merged; (e) on a position of three legs a withdrawal, a close alone and, on
+  another, a liquidation, each applied: coins in are coins out less the fees and 0.002 KAS a copy.
 
 ## 7. Sizes, and the library
 
@@ -379,16 +381,16 @@ estimates, a statement 112 bytes a row more.
 | Transaction | Built | One leg | Three | Six |
 |---|---|---|---|---|
 | a placement; a match | 1,892; 4,483 | 1.9 kB; about 4.55 | | |
-| a gather (of two accounts) | | | about 4.8 kB | about 5.2 |
+| a merge (of two positions) | | | about 4.8 kB | about 5.2 |
 | a net | | | about 4.2 kB | about 4.5 |
-| a take, a close, a step stated | 3,407; 3,448 | the same | about 3.65 kB | about 4.0 |
+| a withdrawal, a close, a liquidation stated | 3,407; 3,448 | the same | about 3.65 kB | about 4.0 |
 | applied | 2,656 to 2,749 | the same | the same | the same |
-| a take's end answered | 3,582 | about 3.75 kB | about 4.0 | about 4.3 |
-| a close's or a step's end answered | 4,016 | about 4.5 kB | about 4.75 | about 5.1 |
+| a withdrawal's end answered | 3,582 | about 3.75 kB | about 4.0 | about 4.3 |
+| a liquidation's or a close's end answered | 4,016 | about 4.5 kB | about 4.75 | about 5.1 |
 | a row answered; a price answered | 4,167; 7,989 | the same | about 4.4; 8.2 | about 4.7; 8.6 |
 
 Against the measure (1 kB good, 3 kB large: WHOLE 4.4), everything here but an addition, a hand-over, a close by
-both and a placement is above 3 kB; a gather is the largest new one. Not mended here (matter H).
+both and a placement is above 3 kB; a merge is the largest new one. Not mended here (matter H).
 
 ### 7.2 The library
 
@@ -402,7 +404,7 @@ is the most at 7" leaves out the genesis's other outputs). At 8 KAS the 87 are a
 | 2 | its own: the twelve, `KpfTPoint`, `KpfTStepRow`, `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTCite`, `KpfTNote`, `KpfTCopy`, `KpfTSweep`, `KpfTPay` (21) | 2 to 3 KAS | about 50 KAS |
 
 **CHOSEN HERE: 1, for this step, because** WHOLE 4.3 chose two libraries on REST's review's "a second library
-reads the same notes", and `KpfTCite` does not: it holds a cited note's output to its own library's id
+reads the same notes", and `KpfTCite` does not: it holds a cited price note's output to its own library's id
 (`KpfTCite.sil` line 64). A library of its own then needs every price note a citation reads written into it too
 (`KpfTNote` beside the committee's attest), which nobody has shown one attest can do for two libraries. Nothing of
 this step needs the split, and step 3's three scripts still fit at 8 KAS (90, about 460,000). The library made
@@ -414,38 +416,38 @@ before this step (LIVE-34's 85) is worth nothing for it: a new library and a new
 
 | Not done | Where |
 |---|---|
-| A leg that leaves alone; a step of one leg; R6 in full | a step after step 3, on its own paper: REST 1.6 with the winner's two lives (3.5) |
-| `KpfTAgree2`: a leg added, cushions lowered, a mark or a strike by both | with step 6 (3.6) |
+| A leg that closes alone; a partial liquidation; R6 in full | a step after step 3, on its own paper: REST 1.6 with the winner's two lives (3.5) |
+| `KpfTAgree2`: a leg added, counter margins lowered, a mark or a strike by both | with step 6 (3.6) |
 | The half of a wrong stater's bond to the disputer (WHOLE 2.1, row 4) | step 4, in every answerer of both forms at once: `KpfTStepRow` is one source in both, and three twins changed alone would leave a liar's own answer of a row point paid |
-| The floor of 1,000 on the bond rate; the pairs' library of its own | the founder (8.3, 1); after the notes (7.2) |
-| The board, an offered side, a fill; a hand-over additions do not hold (T29-8); the watch's own tick (T29-10) | step 3 |
-| Going out of the middle, a step handed on, delegation; options as legs; legs with other counterparties | step 7; a paper of its own; not in this form (a purse or a shard) |
+| The floor of 1,000 on the bond rate; the bilateral library of its own | the founder (8.3, 1); after the price notes (7.2) |
+| The book, an offered side, a fill; a hand-over additions do not hold (T29-8); the watch's own feed reading (T29-10) | step 3 |
+| Going out of the middle, a liquidation handed on, delegation; options as legs; legs with other counterparties | step 7; a paper of its own; not in this form (an auto top-up or a reserve) |
 
 ### 8.2 What a reviewer should attack first
 
 1. **"Never stated on"** (3.2, row 5): any path, of this library or the generic scripts, that leaves a 183 with
-   both sides' times nothing but a match, a gather or a net.
-2. **The turn**: every byte of X2 swapped, each leg's way turned; a turned gather that changes anyone's due.
-3. **The mark**: a 1 written where an order said nothing; an unmarked position gathered across markets.
+   both side cooldowns nothing but a match, a merge or a net.
+2. **The turn**: every byte of X2 swapped, each leg's way turned; a turned merge that changes anyone's due.
+3. **The mark**: a 1 written where an order said nothing; an unmarked position merged across markets.
 4. **The net**: m and r against the trace's floors; R7's division by k; a margin below nothing; an end's places.
-5. **R6 by the fee** (3.5): the restoring test against the step's own; a stepper that gains by it.
-6. **R9**: a right take answered wrong at the tolerance's edge; a taker that cannot then step.
+5. **R6 by the fee** (3.5): the restoring test against the liquidation's own; a liquidator that gains by it.
+6. **R9**: a right withdrawal answered wrong at the tolerance's edge; a stater that cannot then liquidate.
 7. **`KpfTMatch2`'s stack** with a 25th argument (3.1).
-8. **Holds by gathers** against a hand-over, an addition or a statement being sent (3.2): bounded, or not.
-9. **Section 4's limit**: a lie that reaches an account gathered after it, by any path.
+8. **Holds by merges** against a hand-over, an addition or a statement being sent (3.2): bounded, or not.
+9. **Section 4's limit**: a lie that reaches a position merged after it, by any path.
 10. **The count as `n + 1000 m`**: a reader that takes the field whole.
 
 ### 8.3 Open questions
 
 1. The floor of 1,000 basis points on the bond rate (WHOLE 2.4, Z11): the founder's; `KpfTMatch2` line 203.
-2. Is R6 by the fee (3.5 b) acceptable until the step of one leg, the loser's other legs closing at the stepper's
+2. Is R6 by the fee (3.5 b) acceptable until the partial liquidation, the loser's other legs closing at the liquidator's
    prices within the tolerance?
-3. Does one attest write a note into each of two libraries (7.2)? Then a library of its own costs about 50 KAS.
-4. An account handed on is gathered by nobody (row 5): acceptable, with no field to tell its time from a stater's?
-5. Within one market a marked and an unmarked account gather into an unmarked one: right?
+3. Does one attest write a price note into each of two libraries (7.2)? Then a library of its own costs about 50 KAS.
+4. A position handed on is merged by nobody (row 5): acceptable, with no field to tell its side cooldown from a stater's?
+5. Within one market a marked and an unmarked position merge into an unmarked one: right?
 6. The tool's default, the mark: is "may be gathered across markets" what a user means when it says nothing?
 7. Should a net that leaves one leg write its prices promised again now, not at step 7?
-8. No tip: does a counterparty whose tool never gathers leave the other to pay every gather?
+8. No tip: does a counterparty whose tool never merges leave the other to pay every merge?
 9. Should `KpfTChange2` also refuse a period below 600, as `KpfTChange` does (HARDENING A.1)?
 10. Should the disputer's half (8.1) come here, with `KpfTStepRow` changed in both libraries at once?
 
@@ -494,12 +496,12 @@ that the two hold under that key in that account.
 
 ## As built at the engine (read by no reviewer at the engine yet)
 
-Built behind the cargo feature `two`, as the review's section leaves the paper: two new scripts (`KpfTGather2`,
+Built behind the cargo feature `bilateral`, as the review's section leaves the paper: two new scripts (`KpfTGather2`,
 `KpfTNet2`) and six changed (`KpfTPlace2`, `KpfTMatch2`, `KpfTChange2`, `KpfTPass2`, `KpfTStepEnd2`,
-`KpfTStepLiq2`), pinned under `contracts/artifacts/two/` by `kpf-artifacts --features two` (its `check` passes with
-and without the feature; the default library of 75 and its artifacts unchanged); the model and builders in `two.rs`
-and `two_build.rs`; one library of 87 (`two_lib_names`, `TWO` of twelve); the commands in `twocmds.rs`; the tests in
-`kpf-protocol/tests/two_legs.rs` (35 at the engine) and `kpf-cli/tests/two3_cli.rs` (2). The default build is as it was: 956 tests passed, none failed (953 at the commit that counted it, and `auditT31_step1` of fourteen tests since: 956 before this step too); with `--features two` 1,083 passed and none failed (1,046 before: 35 at the engine and 2 at the command line more). `kpf-artifacts check` passes with and without the feature.
+`KpfTStepLiq2`), pinned under `contracts/artifacts/two/` by `kpf-artifacts --features bilateral` (its `check` passes with
+and without the feature; the default library of 75 and its artifacts unchanged); the model and builders in `bilateral.rs`
+and `bilateral_build.rs`; one library of 87 (`bilateral_lib_names`, `BILATERAL` of twelve); the commands in `bilateral_cmds.rs`; the tests in
+`kpf-protocol/tests/bilateral_legs.rs` (35 at the engine) and `kpf-cli/tests/bilateral3_cli.rs` (2). The default build is as it was: 956 tests passed, none failed (953 at the commit that counted it, and `auditT31_step1` of fourteen tests since: 956 before this step too); with `--features bilateral` 1,083 passed and none failed (1,046 before: 35 at the engine and 2 at the command line more). `kpf-artifacts check` passes with and without the feature.
 
 | Script | compiled, before | after | arguments | most of the stack a run asked (of 244) |
 |---|---|---|---|---|
@@ -519,44 +521,44 @@ over the rows (3.5 b) is about 730 of its bytes; `KpfTNet2`'s worth of every leg
 | Transaction (signed, as the mass calculator counts it) | one leg | three | six | storage mass |
 |---|---|---|---|---|
 | a placement (marked or not); a match of two marked orders, one rest | 1,904; 4,636 | | | 45,754; 12,678 |
-| a gather (the first's legs, the second's) | 4,263 (1 and 1) | 4,263 (3 and 1); 4,486 (1 and 3) | 4,263 (5 and 1) | 3,783 to 4,255 |
+| a merge (the first's legs, the second's) | 4,263 (1 and 1) | 4,263 (3 and 1); 4,486 (1 and 3) | 4,263 (5 and 1) | 3,783 to 4,255 |
 | a net (a set-off or a merge) | | 5,103 to 5,215 (2 or 3 legs) | 5,548 | 3,975 to 4,493 |
-| a net that ends the account (A and B paid) | | 5,120 to 5,172 (2 legs) | | 4,249 to 4,811 |
-| a take stated; a close alone stated | 3,484 | 3,709 | 4,045 | 3,960 to 4,683 |
-| a take applied | 2,692 | 2,692 | 2,693 | 14,397 to 17,299 |
-| a take's end answered (`KpfTStepEnd2`) | 3,793 | 4,018 | 4,355 | 5,121 to 24,016 |
-| a close's or a step's end answered (`KpfTStepLiq2`) | 4,903 | 5,128 | 5,465 | 5,121 to 24,016 |
+| a net that ends the position (A and B paid) | | 5,120 to 5,172 (2 legs) | | 4,249 to 4,811 |
+| a withdrawal stated; a close alone stated | 3,484 | 3,709 | 4,045 | 3,960 to 4,683 |
+| a withdrawal applied | 2,692 | 2,692 | 2,693 | 14,397 to 17,299 |
+| a withdrawal's end answered (`KpfTStepEnd2`) | 3,793 | 4,018 | 4,355 | 5,121 to 24,016 |
+| a liquidation's or a close's end answered (`KpfTStepLiq2`) | 4,903 | 5,128 | 5,465 | 5,121 to 24,016 |
 | a row answered; a price answered (with `KpfTCite`) | | | 4,730; 8,552 | 5,121; 8,939 |
 | a library of 87 at 8 KAS a copy | 7,922 | | | 440,023 of 500,000 |
-| a note written into a library | 5,769 | | | |
+| a price note written into a library | 5,769 | | | |
 
 At 7 KAS a copy the genesis of 87 is refused (a copy of 7 KAS is an output too small for its storage mass, 5,714
-grams), as 7.2 said. Against the measure (1 kB good, 3 kB large) a gather and a net are above 4 kB, the largest new
-transactions; the reviewer's estimate of about 3 kB for a gather of one leg was low by the second account's slot and
+grams), as 7.2 said. Against the measure (1 kB good, 3 kB large) a merge and a net are above 4 kB, the largest new
+transactions; the reviewer's estimate of about 3 kB for a merge of one leg was low by the second position's slot and
 the moving parts shown (4,263).
 
 **Departures from the paper (with its review), each with its reason.**
 
-1. **`Two` keeps `count` as the moving part has it** (`n + 1000 m`), where 5.1 gave it a field `mark`: the model reads
+1. **`Bilateral` keeps `count` as the moving part has it** (`n + 1000 m`), where 5.1 gave it a field `mark`: the model reads
    `legs_n()` and `marked()`. Every struct literal of the existing tests stays valid, and the model holds the bytes.
 2. **Nobody's path is a signature argument of 65 bytes whose last byte is not 1** (the tool sends 65 zero bytes):
    the ABI encodes a `sig` of 65 bytes alone, so an empty push could not be built. Both entries are one entry (one
    body: two entries would have doubled the script).
-3. **The funding coin landed after all four sides' times in both paths**, not only by both signatures (L1's R3): a
-   time may now be even (a hand-over's) where it was nothing, and R3's reason (a time spread by a gather) applies.
-   The time at will is two latenesses on in both paths (L3 names nobody's; by both it costs the two nothing).
-4. **A gather writes each side's later time, made odd where either was** (the paper wrote nothing): an odd time is a
-   stater's, so a gather by both of a stated account keeps it from being gathered by nobody after (an even later
+3. **The funding coin landed after all four side cooldowns in both paths**, not only by both signatures (L1's R3): a
+   side cooldown may now be even (a hand-over's) where it was nothing, and R3's reason (a side cooldown spread by a merge) applies.
+   The position cooldown is two max delays on in both paths (L3 names nobody's; by both it costs the two nothing).
+4. **A merge writes each side's later cooldown, made odd where either was** (the paper wrote nothing): an odd cooldown is a
+   stater's, so a merge by both of a stated position keeps it from being merged by nobody after (an even later
    time would have cleared the mark of a statement the victim's signature never undid). By nobody the times are
    nothing or even, and the later is even.
-5. **The same market or the same mark by both signatures too**: both keys agree to a gather, not to the next fill
-   of an unmarked order being gathered across markets by a stranger, which the induction of "Sizes" (an unmarked
-   account that may be gathered is of one market) needs.
-6. **A net by nobody asks both sides' times nothing or even** and its coin after the time at will alone (the sides'
-   times are only carried). By both, any times.
+5. **The same market or the same mark by both signatures too**: both keys agree to a merge, not to the next fill
+   of an unmarked order being merged across markets by a stranger, which the induction of "Sizes" (an unmarked
+   position that may be merged is of one market) needs.
+6. **A net by nobody asks both side cooldowns nothing or even** and its coin after the position cooldown alone (the side
+   cooldowns are only carried). By both, any side cooldowns.
 7. **The prices promised of one leg left (L5) are of that leg's own scale and limit**: the leg left after an equal
    set-off of three may be of another market than the pair.
-8. **A net that ends the account pays A at the last output and B at the one before, each only where paid and each at
+8. **A net that ends the position pays A at the last output and B at the one before, each only where paid and each at
    or after the count of inputs**; the builder writes a filler after B where A is not paid.
 9. **R6 by the fee (3.5 b)**: a leg's worth is the greater of the two sides' increments of its row, over the first
    six rows; "the summed worth less that leg's" is the side's worth less that greater increment, held at nothing.
@@ -564,78 +566,78 @@ the moving parts shown (4,263).
 10. **The test fixtures of `two_step2` and `auditT29_two` keep a dispute period of 50 DAA**, written by hand after
     the model's match at 600 (`STATED_DAA`): `KpfTChange2` holds no least period (8.3, question 9), and their times
     stay as they were but for the odd DAA. `two2_cli` migrated to 600 (a match asks it at the command line).
-11. **The commands.** `two-watch --dir DIR --do gather,net` (with `--keys`, and `--gather-script`/`--net-script`
+11. **The commands.** `executor run --dir DIR --jobs merge,net` (with `--keys`, and `--merge-script`/`--net-script`
     offline) where 5.3 wrote `--keys`: one transaction a pass (two in one pass would spend one funding coin twice).
     `--apart` derives a key a placement from the funder's secret and the anchor's outpoint and writes its key file
-    beside the others (`keys::write_key`). A statement on an account of several markets takes `--price` once a
-    market, in the order its legs name them. After a set-off `two-net` prints each side's surplus at `--price` and
-    the `two-take` that takes it, and sends nothing (L2: offered, not forced). Not built: `two-positions`, `--loop`.
-12. **Tests.** The paper's names are kept where a test is one (`gather_two`, `gather_refused`, `gather_never_unpaid`,
-    `gather_floor_bond` restricted by L7, `gather_lie`, `gather_after_pass`, `gather_random`, `gather_hold`,
-    `net_refused`, `net_ends`, `net_cushions` with L2's numbers, `net_random` for `net_merge` and `net_setoff`,
+    beside the others (`keys::write_key`). A statement on a position of several markets takes `--price` once a
+    market, in the order its legs name them. After a set-off `leg net` prints each side's surplus at `--price` and
+    the `position withdraw` that takes it, and sends nothing (L2: offered, not forced). Not built: `two-positions`, `--loop`.
+12. **Tests.** The paper's names are kept where a test is one (`merge_two`, `merge_refused`, `merge_never_unpaid`,
+    `merge_floor_bond` restricted by L7, `merge_lie`, `merge_after_pass`, `merge_random`, `merge_hold`,
+    `net_refused`, `net_ends`, `net_counter_margins` with L2's numbers, `net_random` for `net_merge` and `net_setoff`,
     `legs_order_way`, `legs_match_mark`, `legs_bond_stater`, `legs_take_names_no_leg`, `legs_take`,
-    `legs_take_leaves_stepped`, `legs_end_whole`, `legs_step_fee`, `legs_count_rows`, `legs_points`, `legs_random`,
-    `legs_pass_add_both`, `two3_forms_apart`, `two3_library`); more: `gather_times_parity`, `gather_legs_and_markets`,
+    `legs_take_leaves_liquidated`, `legs_end_whole`, `legs_step_fee`, `legs_count_rows`, `legs_points`, `legs_random`,
+    `legs_pass_add_both`, `two3_forms_apart`, `two3_library`); more: `merge_times_parity`, `merge_legs_and_markets`,
     `net_promised` (L5), `legs_parity_readers`, `legs_story_take_then_sell` (L1), `one_attestation_two_libraries`
     (L4), `legs_sizes_and_stack`, `net_promise_overflow`.
 
-**The readers of a side's time once a stater writes it odd** (item 4 of the brief; `legs_parity_readers`):
-`KpfTChange2` takes a statement of a grid time no earlier than the stater's time. At the testnet's lateness of 100
+**The readers of a side cooldown once a stater writes it odd** (item 4 of the brief; `legs_parity_readers`):
+`KpfTChange2` takes a statement of a grid time no earlier than the stater's side cooldown. At the testnet's max delay of 100
 and period of 600 the rule's time `t0 + 2,600` is on the grid: the next statement was of it and is now of the next
 grid time, 99 DAA after the odd time (refused at the rule's, taken 100 DAA later, at the engine). Where the rule's
-time is off the grid nothing changes. `KpfTPass2` hands the side on from its time: one DAA later. The gather and the
-net read the parity. `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2` and the generic scripts read no time of a side
-(the ends carry the bound account's 84..183). The time is a bound one DAA later than the rule's, never earlier: no
+time is off the grid nothing changes. `KpfTPass2` hands the side on from its side cooldown: one DAA later. The merge and the
+net read the parity. `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2` and the generic scripts read no side cooldown
+(the ends carry the bound position's 84..183). The time is a bound one DAA later than the rule's, never earlier: no
 statement, hand-over or end is earlier than before, and none is made impossible (each waits 100 DAA at the most).
 
-**Rules of the reviews relied on and not weakened**: STEP2 10 (U1: no step over a statement, a take below the least
-refused; U2 i: a side's time written when it states, now odd; U2 iii: a step by the other side's key alone; U3: kinds
+**Rules of the reviews relied on and not weakened**: STEP2 10 (U1: no liquidation over a statement, a withdrawal below the least
+refused; U2 i: a side cooldown written when it states, now odd; U2 iii: a liquidation by the other side's key alone; U3: kinds
 3 and 4 a first flag of 1, entries no more than held; U4: a due below 0.1 KAS to the other side, in the net's end
-too); 12 to 14 (T29-1: the bond of the lesser margin; T29-2: a hand-over from the side's own time; T29-6: a take's
-outputs held when stated, a take naming no leg added); 16 (T29-12 built; a take that leaves the other side to be
-stepped answered wrong, built); HARDENING (the grid of 100 in `KpfTChange2`; the least dispute period 600, now in
+too); 12 to 14 (T29-1: the bond of the lesser margin; T29-2: a hand-over from the side's own cooldown; T29-6: a withdrawal's
+outputs held when stated, a withdrawal naming no leg added); 16 (T29-12 built; a withdrawal that leaves the other side to be
+liquidated answered wrong, built); HARDENING (the grid of 100 in `KpfTChange2`; the least dispute period 600, now in
 `KpfTMatch2`); REST's review (R2 by the parity, R3 by the coin, R4 by the mark, R7, R9).
 
 **Hazards found (not named by the paper).**
 
 - **The prices promised of a net overflow at the scale's top** (`net_promise_overflow`): the match's formula
   `(c % z) scale` passes 64 bits where the leg left is above `2^63 / scale` (9.2 x 10^9 at a scale of 10^9: five
-  orders of the most units merged) and the cushion is large enough (above 92 KAS there). The script fails, so such
+  orders of the most units merged) and the counter margin is large enough (above 92 KAS there). The script fails, so such
   a net that leaves one leg is refused (the model refuses it too); it is no loss, a lock of that net alone. At the
   testnet's scale of 10^8 it needs ten times more. Options: the promise written by a split division (about 60
   bytes), or the sentinel kept where it would overflow.
-- **A take that leaves the other side to be stepped is now refused** (STEP2 16 built): a winner whose take would do
-  so steps instead; where its own time is written (it took a gain earlier) it waits for it. Existing tests moved their
+- **A withdrawal that leaves the other side to be liquidated is now refused** (STEP2 16 built): a winner whose withdrawal would do
+  so liquidates instead; where its own side cooldown is written (it withdrew a gain earlier) it waits for it. Existing tests moved their
   prices for it (below).
-- **A stranger's gathers spend a user's accounts once two latenesses**; a hand-over or an addition signed over an
-  account is signed again after each (L3 bounds it, it is not closed). `two-watch` sends one transaction a pass.
-- **An account whose count and chain disagree** (only a lie nobody disputed writes one, its stater's time odd) is
-  gathered only by both signatures; the gather shows the first by its last leg and does not count the legs behind
+- **A stranger's merges spend a user's positions once two max delays**; a hand-over or an addition signed over a
+  position is signed again after each (L3 bounds it, it is not closed). `executor run` sends one transaction a pass.
+- **A position whose count and chain disagree** (only a lie nobody disputed writes one, its stater's side cooldown odd) is
+  merged only by both signatures; the merge shows the first by its last leg and does not count the legs behind
   `prev1`, so the count it writes is the field's, not the chain's.
 
 **One attestation in two libraries (L4), at the engine** (`one_attestation_two_libraries`): the members sign
-(committee, market, time, price) and no library; one `Attestation` wrote a note into a second library by a second
-transaction (5,769 bytes, as in the first), and that note, cited in the second library, answered a price point of a
-statement on an account under it, right. So a library of its own for pairs (7.2, option 2) costs a second note
+(committee, market, time, price) and no library; one `Attestation` wrote a price note into a second library by a second
+transaction (5,769 bytes, as in the first), and that price note, cited in the second library, answered a price point of a
+statement on a position under it, right. So a library of its own for bilateral positions (7.2, option 2) costs a second price note
 transaction for each (market, time) a dispute needs there, from the same signatures; nothing of the members'
 signing changes.
 
 **The meaning of existing tests that changed.** `two_step1`: the library of 87, the sizes of `KpfTPlace2` (854) and
-`KpfTMatch2` (3,061), a placement of 1,904 and a match of 4,549 bytes; `two_forms_apart` lets a gather's `moving1`
-and `moving2` be of 183 bytes and lists the gather and the net among what takes an account. `two_step2`: a stater's
-time is `T0 + 401` (it was `T0 + 400`); a statement at A's time is of `T0 + 500` and one "before" of `T0 + 400`; a
-hand-over after A's take writes 7,101 (the parity kept) and N states from 7,200; B's take "at once" at 9.9 KAS
-where it was 9, and the small take at 1.2 where it was 1.5 (both would leave the other side to be stepped, now
-wrong); the random statements run 1,100 cases where they ran 1,000 (fewer takes are made); the library of 87 and the
-five's sizes. `auditT29_two`: the same times; the bond's floor is the stater's cushion (`two_bond` of four
-arguments, `bond_of(stater)`): `t29_12_bond_script_against_model` asserts the stater's cushion where it asserted the
-lesser, and `t29_random_takes` bounds a bond by the greater of the stater's margin and its cushion; T29-7's winner's
-take that leaves the loser below its maintenance is now refused by the tool and answered wrong at the engine (then,
+`KpfTMatch2` (3,061), a placement of 1,904 and a match of 4,549 bytes; `two_forms_apart` lets a merge's `moving1`
+and `moving2` be of 183 bytes and lists the merge and the net among what takes a position. `two_step2`: a stater's
+side cooldown is `T0 + 401` (it was `T0 + 400`); a statement at A's side cooldown is of `T0 + 500` and one "before" of `T0 + 400`; a
+hand-over after A's withdrawal writes 7,101 (the parity kept) and N states from 7,200; B's withdrawal "at once" at 9.9 KAS
+where it was 9, and the small withdrawal at 1.2 where it was 1.5 (both would leave the other side to be liquidated, now
+wrong); the random statements run 1,100 cases where they ran 1,000 (fewer withdrawals are made); the library of 87 and the
+five's sizes. `auditT29_two`: the same times; the bond's floor is the stater's counter margin (`two_bond` of four
+arguments, `bond_of(stater)`): `t29_12_bond_script_against_model` asserts the stater's counter margin where it asserted the
+lesser, and `t29_random_takes` bounds a bond by the greater of the stater's margin and its counter margin; T29-7's winner's
+withdrawal that leaves the loser below its maintenance is now refused by the tool and answered wrong at the engine (then,
 undisputed, applied as before); `t29_unwatched_false_statements`' false price is 11 KAS where it was 12 (at 12 the end
-is now wrong), moving 10 KAS of B's where it moved 20; a take naming its leg is refused when stated (it was stated
+is now wrong), moving 10 KAS of B's where it moved 20; a withdrawal naming its leg is refused when stated (it was stated
 and answered wrong); `t29_random_pass` writes the parity kept. `two_cli`: 87 scripts. `two2_cli`: a dispute period
-of 600 (A's time 33,601, applied from 31,610) and a forced price of 11.4 where it was 11.5 (at 11.5 the take now
-leaves B to be stepped). The L10 readers (`two.rs` `check`, `take_end_right`, `ended`; `auditT29_two` 635;
+of 600 (A's side cooldown 33,601, applied from 31,610) and a forced price of 11.4 where it was 11.5 (at 11.5 the withdrawal now
+leaves B to be liquidated). The L10 readers (`bilateral.rs` `check`, `take_end_right`, `ended`; `auditT29_two` 635;
 `two_step1` 1326) read `count % 1000` against the legs or the rows: a count of 2 on one leg is still wrong.
 
 **The code lines changed** (`tools/check-sil-comments.py` reports them by rule 7 until committed; no other rule is
@@ -643,13 +645,13 @@ broken, no warning): `KpfTPlace2` 125; `KpfTMatch2` 52, 56, 136, 156-159, 212, 2
 244; `KpfTPass2` 123; `KpfTStepEnd2` 35, 217, 272-284; `KpfTStepLiq2` 36, 218-221, 236-237, 241-252, 317-318, 320-324.
 The two new scripts pass every rule.
 
-**What is not tested.** Nothing on a node. A price answered with a citation on an account of two markets (each
+**What is not tested.** Nothing on a node. A price answered with a citation on a position of two markets (each
 market's committee: `legs_points` is of one market; `legs_random` checks the ends and the rows of two markets, not
-their prices). A price answered at the command line. `two-positions` and `two-watch --loop` (not built). The tool
-taking the surplus (it prints the command). A gather with a third object of its id among the inputs (an output more
+their prices). A price answered at the command line. `two-positions` and `executor run --loop` (not built). The tool
+taking the surplus (it prints the command). A merge with a third object of its id among the inputs (an output more
 and one input twice are). The default 75 shown a 183 of three legs (`two_forms_apart` shows one leg). `net_f18`.
-R6's predicate where a leg is an option (none is written in an account of two). A gather of two accounts whose
-summed cushions pass 64 bits (cushions are of worths within `MARGIN_MAX`).
+R6's predicate where a leg is an option (none is written in a bilateral position). A merge of two positions whose
+summed counter margins pass 64 bits (counter margins are of worths within `MARGIN_MAX`).
 
 ## Read at the engine (review T32; 3 December 2026; one reviewer; its eighteen tests in `auditT32_legs.rs`)
 

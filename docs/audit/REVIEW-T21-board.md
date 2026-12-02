@@ -1,5 +1,7 @@
 # Review T21: the board (15.13 to 15.16) and the rule of an ended leg after T20's third round
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 29 November 2026. Read: `KpfTBid.sil`, `KpfTOffer.sil` (`part`), `KpfTLegMerge.sil`, the rule's lines of
 `KpfTDayLeg.sil`, `Account::filled / parted / taken_part / filled_part / merged`, `Shard::day_end`, the builders of
 those, `trade_cmd`, `book_cmd`, `bid_open_cmd`, `chain_apply`, `exec_accounts_cmd`, `aobj::publish / published`.

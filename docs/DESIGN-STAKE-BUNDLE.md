@@ -1,5 +1,7 @@
 # KPF stake judge at scale: 1,000 stakers in one dispute (design note)
 
+> Names in this document are of its day (an earlier family, kept as it was written): see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Status: design only. Nothing here is built or measured unless a measurement is cited. Every size marked "estimate"
 must be replaced by the experiment of section 8 that measures it before any decision rests on it.
 

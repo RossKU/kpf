@@ -1,5 +1,7 @@
 # KPF review 2
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Scope: `contracts/KpfPair.sil` and `contracts/KpfOpen.sil` at commit `003ddea` (after the review 1 fixes), checked

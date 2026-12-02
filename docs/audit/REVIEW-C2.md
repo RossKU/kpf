@@ -1,5 +1,7 @@
 # KPF review C2 (the committee family after the fixes of review C1)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: the committee family as fixed on 2026-11-21 after review C1 and live run 3: `contracts/KpfRoster.sil`,

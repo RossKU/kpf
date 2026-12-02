@@ -1,8 +1,8 @@
 //! Research (docs/DESIGN-BILATERAL.md, section 8; 2 December 2026; a model, no script): where a user's coins are kept
 //! decides what is netted, and who is not paid at a jump. The same positions among the same users in three shapes:
 //!
-//!   A. an account a pair: two users, two margins, nothing counted together (the two-party account);
-//!   B. a hub: every user's legs in one account against one shard, which holds its requirement (today's form);
+//!   A. a position a pair: two users, two margins, nothing counted together (the bilateral position);
+//!   B. a hub: every user's legs in one position against one reserve, which holds its requirement (today's form);
 //!   C. a box a user: a user's coins in one place, its legs lines to other users' boxes, its margin asked on what
 //!      they come to together (the founder's question of 2 December: can it be solved at the root).
 //!
@@ -44,7 +44,7 @@ struct Out {
 /// Shape A. A side's margin is the rate of its line's worth; a line pays what its loser's margin holds.
 fn pairs(n: usize, lines: &[Line], rate: f64, jump: f64) -> Out {
     let worth: f64 = lines.iter().map(|l| l.units).sum();
-    let (net, gross) = books(n, lines);
+    let (net, gross) = ledger(n, lines);
     // What a user ends with: its margins, and on every line what the loser's margin of that line holds.
     let mut ends: Vec<f64> = gross.iter().map(|g| rate * g).collect();
     for l in lines {
@@ -67,7 +67,7 @@ fn short_of_users(n: usize, net: &[f64], margin: &[f64], ends: &[f64], jump: f64
 /// user is long with one and short with another, so the lines left are of what each user's units come to.
 fn pairs_made_few(n: usize, lines: &[Line], rate: f64, jump: f64) -> Out {
     let worth: f64 = lines.iter().map(|l| l.units).sum();
-    let (net, _) = books(n, lines);
+    let (net, _) = ledger(n, lines);
     let left: f64 = net.iter().map(|x| x.max(0.0)).sum();
     let longs = net.iter().filter(|x| **x > 1e-9).count();
     let unpaid = left * (jump - rate).max(0.0);
@@ -75,7 +75,7 @@ fn pairs_made_few(n: usize, lines: &[Line], rate: f64, jump: f64) -> Out {
 }
 
 /// A user's units together and apart.
-fn books(n: usize, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
+fn ledger(n: usize, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
     let (mut net, mut gross) = (vec![0.0; n], vec![0.0; n]);
     for l in lines {
         net[l.long] += l.units;
@@ -86,20 +86,20 @@ fn books(n: usize, lines: &[Line]) -> (Vec<f64>, Vec<f64>) {
     (net, gross)
 }
 
-/// Shape B. A user's margin is the rate of its units together and `gross` of its units apart; the shard holds
-/// `held` of a side of its books. A loser pays what its margin holds; the shard pays the rest as far as it holds;
+/// Shape B. A user's margin is the rate of its units together and `gross` of its units apart; the reserve holds
+/// `held` of a side of its books. A loser pays what its margin holds; the reserve pays the rest as far as it holds;
 /// beyond it the winners are paid at one share.
 fn hub(n: usize, lines: &[Line], rate: f64, gross: f64, held: f64, jump: f64) -> Out {
     let worth: f64 = lines.iter().map(|l| l.units).sum();
-    let (net, g) = books(n, lines);
+    let (net, g) = ledger(n, lines);
     let margin: Vec<f64> = (0..n).map(|u| rate * net[u].abs() + gross * g[u]).collect();
-    let shard = held * worth;
+    let reserve = held * worth;
     let short: f64 = (0..n).filter(|u| net[*u] < 0.0).map(|u| (-net[u] * jump - margin[u]).max(0.0)).sum();
-    let beyond = (short - shard).max(0.0);
+    let beyond = (short - reserve).max(0.0);
     let due: f64 = (0..n).filter(|u| net[*u] > 0.0).map(|u| net[u] * jump).sum();
     let hit = if beyond > 1e-9 { (0..n).filter(|u| net[*u] > 0.0).count() } else { 0 };
     let _ = due;
-    Out { coins: (margin.iter().sum::<f64>() + shard) / worth, unpaid: beyond / worth, hit, passed_on: 0 }
+    Out { coins: (margin.iter().sum::<f64>() + reserve) / worth, unpaid: beyond / worth, hit, passed_on: 0 }
 }
 
 /// Shape C. A user's box holds the rate of its units together and `gross` of its units apart. Every line is
@@ -107,7 +107,7 @@ fn hub(n: usize, lines: &[Line], rate: f64, gross: f64, held: f64, jump: f64) ->
 /// it holds and what it is itself paid (the payments that hold together, found by going round until they stand).
 fn boxes(n: usize, lines: &[Line], rate: f64, gross: f64, jump: f64) -> Out {
     let worth: f64 = lines.iter().map(|l| l.units).sum();
-    let (net, g) = books(n, lines);
+    let (net, g) = ledger(n, lines);
     let margin: Vec<f64> = (0..n).map(|u| rate * net[u].abs() + gross * g[u]).collect();
     // What a box owes in all: its lines as the short, at the jump.
     let owes: Vec<f64> = (0..n).map(|u| lines.iter().filter(|l| l.short == u).map(|l| l.units * jump).sum()).collect();
@@ -169,7 +169,7 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
             let c0 = boxes(n, &lines, rate, 0.0, jump);
             let c1 = boxes(n, &lines, rate, gross_rate, jump);
             let d = pairs_made_few(n, &lines, rate, jump);
-            // By the one measure: an account a pair as entered, made few, and a box a user (nothing on the
+            // By the one measure: a position a pair as entered, made few, and a box a user (nothing on the
             // gross) leave the same in all unpaid, what the users that lost did not hold. They differ in the coins
             // asked and in WHO is short: a box has users short whose own units lost nothing.
             assert!((d.coins - c0.coins).abs() < 1e-9 && d.passed_on == 0 && a.passed_on == 0);
@@ -180,10 +180,10 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
                 sum[i].2 += o.hit as f64;
                 sum[i].3 += o.passed_on as f64;
             }
-            // What holds in every world: a box a user asks no more coins than an account a pair, and the hub what
-            // the boxes ask and the shard besides; within a margin nobody is short in any shape.
+            // What holds in every world: a box a user asks no more coins than a position a pair, and the hub what
+            // the boxes ask and the reserve besides; within a margin nobody is short in any shape.
             assert!(c0.coins <= a.coins + 1e-9 && c1.coins <= b.coins + 1e-9);
-            // Users of one way each: a box is an account a pair in coins and in what is not paid, to the unit.
+            // Users of one way each: a box is a position a pair in coins and in what is not paid, to the unit.
             if one_way {
                 assert!((c0.coins - a.coins).abs() < 1e-9 && c0.passed_on == 0);
             }
@@ -193,7 +193,7 @@ fn the_same_positions_in_three_shapes_what_each_asks_and_who_is_not_paid() {
             let _ = &c1;
         }
         let w = worlds as f64;
-        for (name, s) in ["an account a pair", "a hub (a shard)", "a box a user, nothing asked on the gross", "a box a user, 1.75 % on the gross", "an account a pair, the positions made few"].iter().zip(&sum) {
+        for (name, s) in ["a position a pair", "a hub (a reserve)", "a box a user, nothing asked on the gross", "a box a user, 1.75 % on the gross", "a position a pair, the positions made few"].iter().zip(&sum) {
             println!(
                 "{}a jump of {:.0} %; {name}: coins asked {:.1} % of the lines' worth; not paid {:.2} % of it, to {:.1} users of 40; short for another's failing {:.1}",
                 if one_way { "users of one way each; " } else { "" },

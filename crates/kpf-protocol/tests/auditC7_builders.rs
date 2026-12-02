@@ -136,7 +136,7 @@ impl World {
         id[1] = n as u8;
         vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: TransactionId::from_bytes(id), index: 0 }, amount: 1_000 * KAS1 as u64, daa: 0, key }]
     }
-    /// A free judge stake of `owner`, accepted at `daa`.
+    /// A free judge stake of `owner`, accepted at `node daa`.
     fn stake(&self, owner: &Keypair, kas: i64, daa: u64) -> OLive<Js> {
         self.stake_of(&self.jm, owner, kas, daa)
     }
@@ -368,7 +368,7 @@ fn c7_holds_every_order_of_settling_the_charges_of_an_exit_settles_them_all() {
                     None => gone += 1,
                     Some(l) => {
                         if withdrawn < 3 {
-                            signed("exit-withdraw of what the charges left", &withdraw(&l, &w.fu(mek), &mek, RATE).expect("the withdraw"), &w.keys);
+                            signed("member withdraw of what the charges left", &withdraw(&l, &w.fu(mek), &mek, RATE).expect("the withdraw"), &w.keys);
                         }
                         assert_eq!(l.s.withdraw(l.s.release), Ok(l.s.amount));
                         withdrawn += 1;

@@ -1,17 +1,17 @@
-//! Review T24: `KpfTMeet` and `KpfTHit` (docs/ARCHITECTURE-CLEARING.md 15.24): `meet`, `hit`, what it is made of
-//! (`KpfTBidFill.fill` and `KpfTOfferTake.take`), the engine's `Account::met`, the builder `thin_build::meet`. A test named `k_N_...` is
+//! Review T24: `KpfTMeet` and `KpfTHit` (docs/ARCHITECTURE-CLEARING.md 15.24): `bid match`, `bid hit`, what it is made of
+//! (`KpfTBidFill.fill` and `KpfTOfferTake.take`), the engine's `Position::met`, the builder `thin_build::meet`. A test named `k_N_...` is
 //! the review's point N; one named `held_...` is something that was tried and held.
 
 use kaspa_consensus_core::tx::{CovenantBinding, TransactionId, TransactionOutpoint, TransactionOutput};
 use kaspa_consensus_core::Hash;
-use kpf_protocol::covered::{leg_more, Bid, Met, Offer};
+use kpf_protocol::backed::{leg_more, Bid, Met, Offer};
 use kpf_protocol::cmarket::CMarket;
 use kpf_protocol::cross::{XLeg, XTerms};
-use kpf_protocol::books::Key;
+use kpf_protocol::ledger::Key;
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
-use kpf_protocol::reserve::{Shard, ShardRow, NOTE_MIN, SHARD_CARRIER};
+use kpf_protocol::reserve::{Reserve, ReserveRow, NOTE_MIN, RESERVE_CARRIER};
 use kpf_protocol::state::{sm8, LONG, SHORT};
-use kpf_protocol::thin::Account;
+use kpf_protocol::thin::Position;
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{bv, iv, p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -87,12 +87,12 @@ fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     XLeg { market: m.id(), committee: held(&m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
 }
 
-fn seeded_t(w: &World, t: XTerms) -> OLive<Shard> {
-    let s = Shard { t, rows: [ShardRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
-    OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
+fn seeded_t(w: &World, t: XTerms) -> OLive<Reserve> {
+    let s = Reserve { t, rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
+    OLive { s, value: (s.held + RESERVE_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
 }
 
-/// What a case is made of: the account's and the bid's numbers.
+/// What a case is made of: the position's and the bid's numbers.
 #[derive(Clone)]
 struct Spec {
     keeper: i64,
@@ -117,10 +117,10 @@ fn spec(w: &World) -> Spec {
     Spec { keeper: w.terms().keeper_fee_min, coins: 20 * KAS1, units: 10, entry: P10, user: xk(&w.w), bidder: xk(&w.f), price: P10 / 10 * 12, ask: 35 * KAS1, bid_value: 100 * KAS1, left_units: 12, cmax: 3 * KAS1, floor: KAS1, fmax: 0, upto: 0, leg_fee: 0, way: LONG }
 }
 
-/// An account that stands offered, its note, a bid, the time of the sender's coin, the leg.
+/// A position that stands offered, its note, a bid, the time of the sender's coin, the leg.
 #[derive(Clone)]
 struct Cs {
-    acct: OLive<Account>,
+    pos: OLive<Position>,
     note: OLive<Offer>,
     bid: OLive<Bid>,
     at: u64,
@@ -134,16 +134,16 @@ fn make(w: &World, sp: &Spec) -> Option<Cs> {
     if sp.leg_fee > 0 {
         l1.committee = leg_more(6_000, 0, sp.leg_fee, 0);
     }
-    let shard = OLive { s: base.s.booked(&l1).ok()?, ..base.clone() };
-    let s = Account { t, legs: vec![l1], a_key: sp.user, b_key: xk(&w.c), a_margin: sp.coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let reserve = OLive { s: base.s.booked(&l1).ok()?, ..base.clone() };
+    let s = Position { t, legs: vec![l1], a_key: sp.user, b_key: xk(&w.c), a_margin: sp.coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, reserve: Some(reserve.s.sid) };
     let (next, offer) = s.offered(sp.ask, 6_100).ok()?;
     let landed = 6_110;
-    let acct = OLive { s: next, value: sp.coins as u64, id: shard.id, op: op(81), daa: landed };
-    let note = OLive { s: offer, value: NOTE_MIN as u64, id: shard.id, op: op(82), daa: landed };
-    let bid = Bid { sid: shard.s.sid, key: sp.bidder, tpl: Bid::template(&s.terms(), &l1), way: sp.way, price: sp.price, left: sp.left_units * l1.scale, cmax: sp.cmax, floor: sp.floor, fmax: sp.fmax, upto: sp.upto };
-    let bid = OLive { s: bid, value: sp.bid_value as u64, id: shard.id, op: op(83), daa: 6_010 };
-    let at = acct.s.expiry as u64;
-    Some(Cs { acct, note, bid, at, leg: l1 })
+    let pos = OLive { s: next, value: sp.coins as u64, id: reserve.id, op: op(81), daa: landed };
+    let note = OLive { s: offer, value: NOTE_MIN as u64, id: reserve.id, op: op(82), daa: landed };
+    let bid = Bid { sid: reserve.s.sid, key: sp.bidder, tpl: Bid::template(&s.terms(), &l1), way: sp.way, price: sp.price, left: sp.left_units * l1.scale, cmax: sp.cmax, floor: sp.floor, fmax: sp.fmax, upto: sp.upto };
+    let bid = OLive { s: bid, value: sp.bid_value as u64, id: reserve.id, op: op(83), daa: 6_010 };
+    let at = pos.s.expiry as u64;
+    Some(Cs { pos, note, bid, at, leg: l1 })
 }
 
 fn coin(cs: &Cs, who: &Keypair, n: u8) -> Vec<KeyUtxo> {
@@ -189,14 +189,14 @@ fn is_refused(b: &OBuilt, keys: &KeySet) -> bool {
 
 /// The base meeting of a case, built by the rule, and the rule's outcome.
 fn meeting(w: &World, cs: &Cs, sender: &[KeyUtxo], own: bool) -> (OBuilt, Met) {
-    meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script(if own { "KpfTHit" } else { "KpfTMeet" }), own, w.payer(&w.c, sender)).unwrap_or_else(|e| panic!("the rule's meeting: {e}"))
+    meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script(if own { "KpfTHit" } else { "KpfTMeet" }), own, w.payer(&w.c, sender)).unwrap_or_else(|e| panic!("the rule's meeting: {e}"))
 }
 fn forced(w: &World, cs: &Cs, m: &Met, sender: &[KeyUtxo]) -> Result<OBuilt, kpf_protocol::Error> {
-    meet_as(&w.lib, &cs.acct, &cs.bid, &cs.note, m, &w.script(if m.own { "KpfTHit" } else { "KpfTMeet" }), w.payer(&w.c, sender))
+    meet_as(&w.lib, &cs.pos, &cs.bid, &cs.note, m, &w.script(if m.own { "KpfTHit" } else { "KpfTMeet" }), w.payer(&w.c, sender))
 }
-/// What the rule makes of the account and the bid, said without `Account::met`: a fill's `next` and `after`.
+/// What the rule makes of the position and the bid, said without `Position::met`: a fill's `next` and `after`.
 fn rule_met(cs: &Cs) -> Met {
-    let (next, after, pay) = cs.acct.s.filled(&cs.bid.s, cs.bid.value as i64, cs.acct.daa as i64).expect("the bid fills the account");
+    let (next, after, pay) = cs.pos.s.filled(&cs.bid.s, cs.bid.value as i64, cs.pos.daa as i64).expect("the bid fills the position");
     Met { next, after, pay, ask: cs.note.s.price, fee: 0, own: false }
 }
 
@@ -270,13 +270,13 @@ fn statements(b: &str) -> Vec<String> {
     v
 }
 fn sil(name: &str) -> String {
-    // (The position family's sources are in `contracts/legacy/positions/`: the build with `legacy` reads them too.)
+    // (The thin position family's sources are in `contracts/legacy/positions/`: the build with `legacy` reads them too.)
     let at = |dir: &str| std::fs::read_to_string(format!("{}/../../contracts/{dir}{name}.sil", env!("CARGO_MANIFEST_DIR")));
     at("").or_else(|_| at("legacy/positions/")).unwrap()
 }
 
 /// K1 (line for line). Every `require` of `KpfTBidFill.fill` and of `KpfTOfferTake.take`, whitespace taken out, against the
-/// statements of `meet`'s entry and of `meets`: which are not there word for word. (The three lists are printed; the
+/// statements of `bid match`'s entry and of `meets`: which are not there word for word. (The three lists are printed; the
 /// asserts say what was read: each is accounted for in the report.)
 #[test]
 fn k_1_every_line_of_a_fill_and_a_taking_is_in_a_meeting_or_is_accounted_for() {
@@ -298,7 +298,7 @@ fn k_1_every_line_of_a_fill_and_a_taking_is_in_a_meeting_or_is_accounted_for() {
     }
     // The statements of a fill that a meeting does not have word for word: the third place (a meeting names three
     // objects, so it repeats nothing), the count of the id's inputs (two, three), the user's signature (a note stands
-    // for it; `hit` has it), the bid's output (it holds less by `less`, not by `pay`), the user's payment (what the
+    // for it; `bid hit` has it), the bid's output (it holds less by `less`, not by `pay`), the user's payment (what the
     // meeting says).
     let norm = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.split_whitespace().collect::<String>()).collect() };
     let fill_expected = norm(&[
@@ -310,7 +310,7 @@ fn k_1_every_line_of_a_fill_and_a_taking_is_in_a_meeting_or_is_accounted_for() {
     ]);
     assert_eq!(mf, fill_expected, "the lines of a fill that a meeting does not have");
     // A taking's: the third place, the counts, the taker's signature, the note's place (n for q), the note's price
-    // (`ask` for `price`), the account's output (c0 for c, `key` for `to`), the payment (`paid`, the note's input q).
+    // (`ask` for `price`), the position's output (c0 for c, `key` for `to`), the payment (`paid`, the note's input q).
     let take_expected = norm(&[
         "require(who.slice(16, 24) == who.slice(8, 16));",
         "require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(price)));",
@@ -336,7 +336,7 @@ fn k_1_every_line_of_a_fill_and_a_taking_is_in_a_meeting_or_is_accounted_for() {
         assert!(mine.contains(&l), "{line}");
     }
     // The helper functions are the bid's, word for word; the release too.
-    // (`signedBy` is `hit`'s alone: the meeting nobody signs has no use of it. `meets` is the same in both.)
+    // (`signedBy` is `bid hit`'s alone: the meeting nobody signs has no use of it. `meets` is the same in both.)
     for f in ["function p33(", "function i9(", "function slotOf(", "function goesOn(", "function signedBy(", "function spkOf(", "function timeOf(", "function feeOf(", "entry release("] {
         let (a, b) = (body(if f == "function signedBy(" { &hit_src } else { &meet_src }, f), body(&fill_src, f));
         let squash = |s: &str| -> String { s.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<String>().split_whitespace().collect() };
@@ -351,7 +351,7 @@ fn k_1_every_line_of_a_fill_and_a_taking_is_in_a_meeting_or_is_accounted_for() {
     // The place of the keeper's fee in the terms: the fifth of ten fields of nine bytes, after a push byte.
     let w = world();
     let t = XTerms { keeper_fee_min: 0x0102_0304_0506, ..w.terms() };
-    let a = Account { t, ..make(&w, &spec(&w)).unwrap().acct.s };
+    let a = Position { t, ..make(&w, &spec(&w)).unwrap().pos.s };
     assert_eq!((a.terms().len(), a.terms()[36], a.terms()[37..45].to_vec()), (90, 0x08, sm8(0x0102_0304_0506).to_vec()), "KEEPER_AT = 37");
     assert!(meet_src.contains("KEEPER_AT = 37"));
 }
@@ -359,7 +359,7 @@ fn k_1_every_line_of_a_fill_and_a_taking_is_in_a_meeting_or_is_accounted_for() {
 // ----------------------------------------------------------------------------------------------- 9: sizes
 
 /// K9. The bytes and the masses of a meeting and a user's own meeting, beside a fill and a taking of the same
-/// account.
+/// position.
 #[test]
 fn k_9_sizes_of_a_meeting_a_hit_a_fill_and_a_taking() {
     let w = world();
@@ -369,13 +369,13 @@ fn k_9_sizes_of_a_meeting_a_hit_a_fill_and_a_taking() {
     let sg = ok("a meeting", &b, &only(&w.c));
     println!("meet: size {} compute {} transient {} storage {} fee_mass {} priority {} | fee {} | {} in {} out", sg.mass.size, sg.mass.compute, sg.mass.transient, sg.mass.storage, sg.mass.fee_mass, sg.mass.priority_mass, sg.fee, sg.tx.inputs.len(), sg.tx.outputs.len());
     let mine = coin(&cs, &w.w, 91);
-    let (bh, mh) = meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
+    let (bh, mh) = meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
     let sh = ok("a hit", &bh, &only(&w.w));
     println!("hit : size {} compute {} transient {} storage {} fee_mass {} priority {} | fee {} | {} in {} out", sh.mass.size, sh.mass.compute, sh.mass.transient, sh.mass.storage, sh.mass.fee_mass, sh.mass.priority_mass, sh.fee, sh.tx.inputs.len(), sh.tx.outputs.len());
-    let (bf, _, _, pay) = bid_fill(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidFill"), w.payer(&w.w, &mine)).unwrap();
+    let (bf, _, _, pay) = bid_fill(&w.lib, &cs.pos, &cs.bid, &w.script("KpfTBidFill"), w.payer(&w.w, &mine)).unwrap();
     let sf = ok("a fill beside a standing note", &bf, &only(&w.w));
     println!("fill: size {} compute {} transient {} storage {} fee_mass {} priority {} | fee {} | {} in {} out | pays {}", sf.mass.size, sf.mass.compute, sf.mass.transient, sf.mass.storage, sf.mass.fee_mass, sf.mass.priority_mass, sf.fee, sf.tx.inputs.len(), sf.tx.outputs.len(), pay);
-    let (bt, _) = offer_take(&w.lib, &cs.acct, &cs.note, &w.script("KpfTOfferTake"), xk(&w.f), w.payer(&w.f, &[KeyUtxo { daa: cs.at, ..fund(xk(&w.f), 92) }])).unwrap();
+    let (bt, _) = offer_take(&w.lib, &cs.pos, &cs.note, &w.script("KpfTOfferTake"), xk(&w.f), w.payer(&w.f, &[KeyUtxo { daa: cs.at, ..fund(xk(&w.f), 92) }])).unwrap();
     let st = ok("a taking", &bt, &only(&w.f));
     println!("take: size {} compute {} transient {} storage {} fee_mass {} priority {} | fee {} | {} in {} out", st.mass.size, st.mass.compute, st.mass.transient, st.mass.storage, st.mass.fee_mass, st.mass.priority_mass, st.fee, st.tx.inputs.len(), st.tx.outputs.len());
     assert_eq!((met.pay, met.ask), (40 * KAS1, 35 * KAS1));
@@ -386,9 +386,9 @@ fn k_9_sizes_of_a_meeting_a_hit_a_fill_and_a_taking() {
 
 /// K2. The user: paid less, paid to another key, paid at another place, paid without its note's coins. The bidder's
 /// bid: short by a sompi, written with another field (each of the ten), not written, written twice, under another
-/// state of the bid's. The account: to the sender, to the user still, with another time, with other coins, short.
+/// state of the bid's. The position: to the sender, to the user still, with another time, with other coins, short.
 #[test]
-fn k_2_the_user_and_the_bidder_and_the_account_hold_to_the_rule_a_sompi_off() {
+fn k_2_the_user_and_the_bidder_and_the_position_hold_to_the_rule_a_sompi_off() {
     let w = world();
     let cs = make(&w, &spec(&w)).unwrap();
     let sender = coin(&cs, &w.c, 90);
@@ -396,7 +396,7 @@ fn k_2_the_user_and_the_bidder_and_the_account_hold_to_the_rule_a_sompi_off() {
     let (b, met) = meeting(&w, &cs, &sender, false);
     ok("the base", &b, &keys);
     let last = b.tx.outputs.len() - 1;
-    let user_spk = p2pk_spk(&cs.acct.s.a_key);
+    let user_spk = p2pk_spk(&cs.pos.s.a_key);
     assert_eq!(b.tx.outputs[last].script_public_key, user_spk);
     let mut tried = 0;
     let mut m = |what: &str, f: &dyn Fn(&mut OBuilt)| {
@@ -416,7 +416,7 @@ fn k_2_the_user_and_the_bidder_and_the_account_hold_to_the_rule_a_sompi_off() {
         t.tx.outputs.push(o);
         t.output_labels.push("extra".into());
     });
-    m("the account's input holding a sompi less than its coins", &|t| {
+    m("the position's input holding a sompi less than its coins", &|t| {
         t.entries[0].amount -= 1;
         t.tx.outputs[0].value -= 1;
     });
@@ -442,20 +442,20 @@ fn k_2_the_user_and_the_bidder_and_the_account_hold_to_the_rule_a_sompi_off() {
         t.tx.outputs[2].script_public_key = p2pk_spk(&xk(&w.f));
         t.tx.outputs[2].covenant = None;
     });
-    m("the bid's output in the account's place and the account's in the bid's", &|t| t.tx.outputs.swap(0, 2));
+    m("the bid's output in the position's place and the position's in the bid's", &|t| t.tx.outputs.swap(0, 2));
     m("a third output under the id: the note's state written again", &|t| {
         let cov = t.tx.outputs[2].covenant;
         let o = TransactionOutput { value: 5 * KAS1 as u64, script_public_key: out_spk(&w, &cs.note.s.hash()), covenant: cov };
         t.tx.outputs.insert(4, o);
         t.output_labels.insert(4, "note again".into());
     });
-    m("the account to the sender's key", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Account { a_key: xk(&w.c), ..met.next.clone() }.hash()));
-    m("the account left with its user", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Account { a_key: cs.acct.s.a_key, ..met.next.clone() }.hash()));
-    m("the account's time one more", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Account { expiry: met.next.expiry + 1, ..met.next.clone() }.hash()));
-    m("the account's time one less", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Account { expiry: met.next.expiry - 1, ..met.next.clone() }.hash()));
-    m("the account with a coin more", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Account { a_margin: met.next.a_margin + 1, ..met.next.clone() }.hash()));
-    m("the account with a unit less", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Account { legs: vec![XLeg { size: met.next.legs[0].size - 1, ..met.next.legs[0] }], ..met.next.clone() }.hash()));
-    m("the account's output a sompi short", &|t| t.tx.outputs[0].value -= 1);
+    m("the position to the sender's key", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Position { a_key: xk(&w.c), ..met.next.clone() }.hash()));
+    m("the position left with its user", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Position { a_key: cs.pos.s.a_key, ..met.next.clone() }.hash()));
+    m("the position's time one more", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Position { expiry: met.next.expiry + 1, ..met.next.clone() }.hash()));
+    m("the position's time one less", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Position { expiry: met.next.expiry - 1, ..met.next.clone() }.hash()));
+    m("the position with a coin more", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Position { a_margin: met.next.a_margin + 1, ..met.next.clone() }.hash()));
+    m("the position with a unit less", &|t| t.tx.outputs[0].script_public_key = out_spk(&w, &Position { legs: vec![XLeg { size: met.next.legs[0].size - 1, ..met.next.legs[0] }], ..met.next.clone() }.hash()));
+    m("the position's output a sompi short", &|t| t.tx.outputs[0].value -= 1);
     m("the copy not going on (a sompi short of its fee)", &|t| t.tx.outputs[1].value -= 1);
     println!("{tried} mutations refused");
     // The sender's gain is the fee: its coin and the fee less the network's and the copy's.
@@ -473,7 +473,7 @@ fn k_2_the_user_and_the_bidder_and_the_account_hold_to_the_rule_a_sompi_off() {
 }
 
 /// K2 (the bidder's bounds, which a meeting holds as a fill does). The builder is given an outcome the rule does not
-/// make: each bound of a bid broken by a sompi or a unit, and an account outside the bid's template. The same
+/// make: each bound of a bid broken by a sompi or a unit, and a position outside the bid's template. The same
 /// transaction with the bound held is accepted (the `held` row).
 #[test]
 fn k_2_the_bidder_is_bound_to_what_it_bid_and_to_nothing_else() {
@@ -502,11 +502,11 @@ fn k_2_the_bidder_is_bound_to_what_it_bid_and_to_nothing_else() {
             continue;
         };
         let sender = coin(&cs, &w.c, 90);
-        let built = meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &sender));
+        let built = meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &sender));
         assert_eq!(built.is_err(), refused_by_rule, "{what}: the builder's verdict");
         if refused_by_rule {
             // The engine, given the outcome a fill of the same would make (what the rule would be without the bound).
-            let mut m = Met { next: cs.acct.s.passed(sp.bidder, cs.acct.daa as i64).unwrap(), after: Bid { left: cs.bid.s.left - cs.leg.size, ..cs.bid.s }, pay: 40 * KAS1, ask: sp.ask, fee: 0, own: false };
+            let mut m = Met { next: cs.pos.s.passed(sp.bidder, cs.pos.daa as i64).unwrap(), after: Bid { left: cs.bid.s.left - cs.leg.size, ..cs.bid.s }, pay: 40 * KAS1, ask: sp.ask, fee: 0, own: false };
             if sp.bid_value < 40 * KAS1 + NOTE_MIN {
                 m.pay = sp.bid_value - NOTE_MIN;
             }
@@ -524,19 +524,19 @@ fn k_2_the_bidder_is_bound_to_what_it_bid_and_to_nothing_else() {
             println!("accepted: {what} (bid pays {})", sg.tx.outputs[2].value);
         }
     }
-    // The account outside the bid's template: the account is of another market, another scale, another limit,
+    // The position outside the bid's template: the position is of another market, another scale, another limit,
     // other terms; the bid is the same.
     let cs = make(&w, &base).unwrap();
     let sender = coin(&cs, &w.c, 90);
     let right = rule_met(&cs);
-    let other_leg = |l: XLeg| Bid { tpl: Bid::template(&cs.acct.s.terms(), &l), ..cs.bid.s };
+    let other_leg = |l: XLeg| Bid { tpl: Bid::template(&cs.pos.s.terms(), &l), ..cs.bid.s };
     let other_terms = XTerms { late_daa: w.terms().late_daa + 1, ..w.terms() };
     for (what, bad) in [
         ("the bid of another market", other_leg(fleg(&w, 1, 10, LONG, P10))),
         ("the bid of another scale", other_leg(XLeg { scale: cs.leg.scale * 2, ..cs.leg })),
         ("the bid of another limit", other_leg(XLeg { price_max: cs.leg.price_max - 1, ..cs.leg })),
-        ("the bid of other terms", Bid { tpl: Bid::template(&Account { t: other_terms, ..cs.acct.s.clone() }.terms(), &cs.leg), ..cs.bid.s }),
-        ("the bid of another shard", Bid { sid: [0x99; 32], ..cs.bid.s }),
+        ("the bid of other terms", Bid { tpl: Bid::template(&Position { t: other_terms, ..cs.pos.s.clone() }.terms(), &cs.leg), ..cs.bid.s }),
+        ("the bid of another reserve", Bid { sid: [0x99; 32], ..cs.bid.s }),
     ] {
         let cs2 = Cs { bid: OLive { s: bad, ..cs.bid.clone() }, ..cs.clone() };
         let m = Met { after: Bid { left: bad.left - cs.leg.size, ..bad }, ..right.clone() };
@@ -544,23 +544,23 @@ fn k_2_the_bidder_is_bound_to_what_it_bid_and_to_nothing_else() {
         let ins = refused(what, &t, &keys);
         println!("refused: {what} (inputs that fail: {ins:?})");
     }
-    // An account whose leg is an option, or whose count of legs says two while it holds one.
+    // A position whose leg is an option, or whose count of legs says two while it holds one.
     let o = XLeg { dir: 3, ..fleg(&w, 0, 10, LONG, P10) };
     let _ = o;
     let mut sp = base.clone();
     sp.way = LONG;
     let cs3 = make(&w, &sp).unwrap();
-    let bad_acct = Account { a_min_counter: 2, ..cs3.acct.s.clone() };
-    let cs4 = Cs { acct: OLive { s: bad_acct.clone(), ..cs3.acct.clone() }, note: OLive { s: Offer { account: bad_acct.hash(), ..cs3.note.s }, ..cs3.note.clone() }, ..cs3.clone() };
-    let m = Met { next: Account { a_key: sp.bidder, ..bad_acct.clone() }, ..rule_met(&cs3) };
+    let bad_pos = Position { a_min_counter: 2, ..cs3.pos.s.clone() };
+    let cs4 = Cs { pos: OLive { s: bad_pos.clone(), ..cs3.pos.clone() }, note: OLive { s: Offer { position: bad_pos.hash(), ..cs3.note.s }, ..cs3.note.clone() }, ..cs3.clone() };
+    let m = Met { next: Position { a_key: sp.bidder, ..bad_pos.clone() }, ..rule_met(&cs3) };
     let t = forced(&w, &cs4, &m, &coin(&cs4, &w.c, 90)).unwrap();
-    let ins = refused("an account that counts two legs and holds one", &t, &keys);
-    println!("refused: an account whose count of legs is two (inputs that fail: {ins:?})");
+    let ins = refused("a position that counts two legs and holds one", &t, &keys);
+    println!("refused: a position whose count of legs is two (inputs that fail: {ins:?})");
 }
 
 // ----------------------------------------------------------------------------------------------- 3: counts and the head
 
-/// K3. `who` and the counts: one input named twice; the objects in the wrong places; a bid or a note or the account
+/// K3. `who` and the counts: one input named twice; the objects in the wrong places; a bid or a note or the position
 /// under another id; an object more under the id (an input that nothing names).
 #[test]
 fn k_3_the_places_the_ids_and_the_counts() {
@@ -573,9 +573,9 @@ fn k_3_the_places_the_ids_and_the_counts() {
     for (what, who) in [
         ("the bid named twice", who_of(0, 2, 2)),
         ("the note named twice", who_of(0, 3, 3)),
-        ("the account named for the bid", who_of(0, 0, 3)),
-        ("the account named for the note", who_of(0, 2, 0)),
-        ("the account's place the bid's", who_of(2, 2, 3)),
+        ("the position named for the bid", who_of(0, 0, 3)),
+        ("the position named for the note", who_of(0, 2, 0)),
+        ("the position's place the bid's", who_of(2, 2, 3)),
         ("the places in a ring", who_of(2, 3, 0)),
         ("the bid and the note in each other's places", who_of(0, 3, 2)),
         ("the copy named as the bid", who_of(0, 1, 3)),
@@ -608,10 +608,10 @@ fn k_3_the_places_the_ids_and_the_counts() {
     for (what, cs2) in [
         ("a bid under another id", Cs { bid: OLive { id: other, ..cs.bid.clone() }, ..cs.clone() }),
         ("a note under another id", Cs { note: OLive { id: other, ..cs.note.clone() }, ..cs.clone() }),
-        ("an account under another id", Cs { acct: OLive { id: other, ..cs.acct.clone() }, ..cs.clone() }),
+        ("a position under another id", Cs { pos: OLive { id: other, ..cs.pos.clone() }, ..cs.clone() }),
         ("a bid under no id", Cs { bid: OLive { id: None, ..cs.bid.clone() }, ..cs.clone() }),
     ] {
-        match meet(&w.lib, &cs2.acct, &cs2.bid, &cs2.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &sender)) {
+        match meet(&w.lib, &cs2.pos, &cs2.bid, &cs2.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &sender)) {
             Err(e) => println!("(the builder: {what}: {e})"),
             Ok((t, _)) => {
                 let ins = refused(what, &t, &keys);
@@ -619,7 +619,7 @@ fn k_3_the_places_the_ids_and_the_counts() {
             }
         }
     }
-    // An object more under the id: another note of the same account (the user offered twice at another price: the
+    // An object more under the id: another note of the same position (the user offered twice at another price: the
     // same state is noted twice), spent beside, and named by nobody: its own `go` has no place to be named at.
     let mut t = b.clone();
     let extra = OLive { op: op(84), ..cs.note.clone() };
@@ -636,7 +636,7 @@ fn k_3_the_places_the_ids_and_the_counts() {
 /// K3 (static). What the library's scripts count of the registry's inputs. A script that names an object of the
 /// registry and asks `OpCovInputCount` of its id says how many it spends: a meeting spends three. Printed: every
 /// `OpCovInputCount(X) == N` of the library's scripts but the library's own id; asserted: three only in `KpfTMeet`,
-/// `KpfTHit` and `KpfTJoinC` (whose three are two accounts and a shard); no script asks four.
+/// `KpfTHit` and `KpfTJoinC` (whose three are two positions and a reserve); no script asks four.
 #[test]
 fn k_3_no_other_script_of_the_library_spends_three_objects_of_a_registry_but_a_join() {
     let mut threes = vec![];
@@ -664,8 +664,8 @@ fn k_3_no_other_script_of_the_library_spends_three_objects_of_a_registry_but_a_j
     }
     println!("three inputs of an id: {threes:?}");
     println!("scripts that count no id but the library's: {unchecked:?}");
-    // (The build with `legacy` has the position family's scripts in its library too: its `KpfTReplace` spends three
-    // objects of a registry, and no account. The claim is of the accounts' scripts.)
+    // (The build with `legacy` has the thin position family's scripts in its library too: its `KpfTReplace` spends three
+    // objects of a registry, and no position. The claim is of the positions' scripts.)
     threes.retain(|n| !kpf_protocol::thin_artifacts::POSITIONS.contains(n));
     assert_eq!(threes, vec!["KpfTJoinC", "KpfTMeet", "KpfTMeetPart", "KpfTHit"]);
     // Those that count none of a registry's: price notes and the library's own housekeeping.
@@ -678,10 +678,10 @@ fn k_3_no_other_script_of_the_library_spends_three_objects_of_a_registry_but_a_j
 
 // ----------------------------------------------------------------------------------------------- 4: the note
 
-/// K4. The note: of another account's state, of the account before the offer, of another price, of another key,
-/// a bid in its place; an account of another shard than the bid's; a note a lateness old.
+/// K4. The note: of another position's state, of the position before the offer, of another price, of another key,
+/// a bid in its place; a position of another reserve than the bid's; a note a max delay old.
 #[test]
-fn k_4_the_note_is_of_this_account_as_it_stands_by_its_key_at_the_price_asked() {
+fn k_4_the_note_is_of_this_position_as_it_stands_by_its_key_at_the_price_asked() {
     let w = world();
     let cs = make(&w, &spec(&w)).unwrap();
     let sender = coin(&cs, &w.c, 90);
@@ -689,14 +689,14 @@ fn k_4_the_note_is_of_this_account_as_it_stands_by_its_key_at_the_price_asked() 
     let right = rule_met(&cs);
     let rights = Met { fee: w.terms().keeper_fee_min.max(0).min(NOTE_MIN), ..right.clone() };
     ok("the base", &forced(&w, &cs, &rights, &sender).unwrap(), &keys);
-    let s0 = &cs.acct.s;
-    // A note of this account before the offer moved its time.
-    let before = Account { expiry: 0, ..s0.clone() };
+    let s0 = &cs.pos.s;
+    // A note of this position before the offer moved its time.
+    let before = Position { expiry: 0, ..s0.clone() };
     for (what, note) in [
-        ("a note of the account before its time moved", Offer { account: before.hash(), ..cs.note.s }),
-        ("a note of another account (a coin more)", Offer { account: Account { a_margin: s0.a_margin + 1, ..s0.clone() }.hash(), ..cs.note.s }),
+        ("a note of the position before its time moved", Offer { position: before.hash(), ..cs.note.s }),
+        ("a note of another position (a coin more)", Offer { position: Position { a_margin: s0.a_margin + 1, ..s0.clone() }.hash(), ..cs.note.s }),
         ("a note of the user's key changed", Offer { key: xk(&w.c), ..cs.note.s }),
-        ("a note of another shard", Offer { sid: [0x98; 32], ..cs.note.s }),
+        ("a note of another reserve", Offer { sid: [0x98; 32], ..cs.note.s }),
         ("a note of a price a sompi more", Offer { price: cs.note.s.price + 1, ..cs.note.s }),
         ("a note of a price a sompi less", Offer { price: cs.note.s.price - 1, ..cs.note.s }),
     ] {
@@ -713,23 +713,23 @@ fn k_4_the_note_is_of_this_account_as_it_stands_by_its_key_at_the_price_asked() 
     refused("an ask told a sompi over the note's", &t, &keys);
     let t = with_arg(&forced(&w, &cs, &rights, &sender).unwrap(), 14, iv(cs.note.s.price - 1));
     refused("an ask told a sompi under the note's", &t, &keys);
-    // An account of option leg (a call held): the way of the bid is 1 or 2.
+    // A position of option leg (a call held): the way of the bid is 1 or 2.
     let opt = XLeg { dir: 3, committee: leg_more(6_000, 6_400, P10 / 10 * 11, KAS1 / 2), ..fleg(&w, 0, 10, LONG, P10) };
     let t = XTerms { ..w.terms() };
     let base = seeded_t(&w, t);
-    let acct_opt = Account { t, legs: vec![opt], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: 20 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some(base.s.sid) };
-    let (next, offer) = acct_opt.offered(35 * KAS1, 6_100).unwrap();
+    let pos_opt = Position { t, legs: vec![opt], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: 20 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, reserve: Some(base.s.sid) };
+    let (next, offer) = pos_opt.offered(35 * KAS1, 6_100).unwrap();
     let cs5 = Cs {
-        acct: OLive { s: next.clone(), value: 20 * KAS1 as u64, id: base.id, op: op(81), daa: 6_110 },
+        pos: OLive { s: next.clone(), value: 20 * KAS1 as u64, id: base.id, op: op(81), daa: 6_110 },
         note: OLive { s: offer, value: NOTE_MIN as u64, id: base.id, op: op(82), daa: 6_110 },
-        bid: OLive { s: Bid { tpl: Bid::template(&acct_opt.terms(), &opt), ..cs.bid.s }, ..cs.bid.clone() },
+        bid: OLive { s: Bid { tpl: Bid::template(&pos_opt.terms(), &opt), ..cs.bid.s }, ..cs.bid.clone() },
         at: next.expiry as u64,
         leg: opt,
     };
-    let m = Met { next: Account { a_key: xk(&w.f), ..next.clone() }, after: Bid { left: cs5.bid.s.left - opt.size, ..cs5.bid.s }, pay: 40 * KAS1, ask: 35 * KAS1, fee: 0, own: false };
+    let m = Met { next: Position { a_key: xk(&w.f), ..next.clone() }, after: Bid { left: cs5.bid.s.left - opt.size, ..cs5.bid.s }, pay: 40 * KAS1, ask: 35 * KAS1, fee: 0, own: false };
     let t = forced(&w, &cs5, &m, &coin(&cs5, &w.c, 90)).unwrap();
-    let ins = refused("an account of an option leg", &t, &keys);
-    println!("refused: an account of an option leg (inputs that fail: {ins:?})");
+    let ins = refused("a position of an option leg", &t, &keys);
+    println!("refused: a position of an option leg (inputs that fail: {ins:?})");
 }
 
 // ----------------------------------------------------------------------------------------------- 5: the fee's edges
@@ -744,7 +744,7 @@ fn expected_fee(sp_user: [u8; 32], bidder: [u8; 32], keeper: i64, pay: i64, ask:
 
 /// K5. The keeper's fee at its edges, one by one: 0, below nothing, a note's least less one, a note's least, over,
 /// enormous; `pay - ask` of 0, 1, the fee less one, the fee, the fee and one; a bid of the user's own key; `pay` at
-/// exactly what the bid holds less a note's least. `Account::met`'s `fee`, `paid` and `less` against the engine's:
+/// exactly what the bid holds less a note's least. `Position::met`'s `fee`, `paid` and `less` against the engine's:
 /// accepted at the rule's, refused a sompi more taken from the bid or a sompi less paid.
 #[test]
 fn k_5_the_fee_at_every_edge_and_on_random_cases_is_the_models_to_the_sompi() {
@@ -761,7 +761,7 @@ fn k_5_the_fee_at_every_edge_and_on_random_cases_is_the_models_to_the_sompi() {
         let bidder = if x.below(4) == 0 { user } else { xk(&w.f) };
         let base = Spec { keeper, coins, price, bidder, ask: 35 * KAS1, bid_value: 1_000 * KAS1, ..spec(&w) };
         let Some(probe) = make(&w, &base) else { continue };
-        let Ok((_, _, pay)) = probe.acct.s.filled(&probe.bid.s, probe.bid.value as i64, probe.acct.daa as i64) else { continue };
+        let Ok((_, _, pay)) = probe.pos.s.filled(&probe.bid.s, probe.bid.value as i64, probe.pos.daa as i64) else { continue };
         if pay < NOTE_MIN + 2 {
             continue;
         }
@@ -846,21 +846,21 @@ fn k_5_edges_of_the_bid_and_the_ask() {
     // The ask over pay by a sompi.
     let cross = make(&w, &Spec { ask: 40 * KAS1 + 1, ..base.clone() }).unwrap();
     let sender = coin(&cross, &w.c, 90);
-    assert!(meet(&w.lib, &cross.acct, &cross.bid, &cross.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &sender)).is_err());
+    assert!(meet(&w.lib, &cross.pos, &cross.bid, &cross.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &sender)).is_err());
     let m = Met { ask: 40 * KAS1 + 1, fee: 0, ..rule_met(&cross) };
     refused("an ask a sompi over what the bid pays", &forced(&w, &cross, &m, &sender).unwrap(), &keys);
 }
 
 // ----------------------------------------------------------------------------------------------- 6: hit
 
-/// K6. `hit`: another key's signature; a transaction that pays the user the ask while it says `hit`; `ask` over what
-/// the bid pays; `meet` paying the user more than the ask while it takes `pay` out of the bid.
+/// K6. `bid hit`: another key's signature; a transaction that pays the user the ask while it says `bid hit`; `ask` over what
+/// the bid pays; `bid match` paying the user more than the ask while it takes `pay` out of the bid.
 #[test]
 fn k_6_a_hit_is_the_users_and_pays_what_the_bid_pays() {
     let w = world();
     let cs = make(&w, &spec(&w)).unwrap();
     let mine = coin(&cs, &w.w, 91);
-    let (b, met) = meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
+    let (b, met) = meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
     let keys_w = only(&w.w);
     let sg = ok("a hit signed by the user", &b, &keys_w);
     let last = b.tx.outputs.len() - 1;
@@ -887,7 +887,7 @@ fn k_6_a_hit_is_the_users_and_pays_what_the_bid_pays() {
     let mut t = b.clone();
     t.tx.outputs[2].value -= 1;
     refused("a hit leaving the bid a sompi short of what it held less pay", &t, &keys_w);
-    // `meet` (nobody signs) told to pay `pay` out of the bid and the user the ask: not a hit; the user is paid more
+    // `bid match` (nobody signs) told to pay `pay` out of the bid and the user the ask: not a hit; the user is paid more
     // than the rule's, the bid less: the sender's coin pays the difference. It is accepted: it is the sender's gift.
     let sender = coin(&cs, &w.c, 90);
     let (bm, mm) = meeting(&w, &cs, &sender, false);
@@ -895,25 +895,25 @@ fn k_6_a_hit_is_the_users_and_pays_what_the_bid_pays() {
     t.tx.outputs[last].value += 5 * KAS1 as u64;
     ok("a meeting that pays the user more than it asked (the sender's gift)", &t, &only(&w.c));
     let _ = mm;
-    // `hit` where the ask is over what the bid pays: refused (the ask must cross).
+    // `bid hit` where the ask is over what the bid pays: refused (the ask must cross).
     let cross = make(&w, &Spec { ask: 40 * KAS1 + 1, ..spec(&w) }).unwrap();
     let mine = coin(&cross, &w.w, 93);
-    assert!(meet(&w.lib, &cross.acct, &cross.bid, &cross.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).is_err());
+    assert!(meet(&w.lib, &cross.pos, &cross.bid, &cross.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).is_err());
     let m = Met { ask: 40 * KAS1 + 1, own: true, fee: 0, ..rule_met(&cross) };
-    let t = meet_as(&w.lib, &cross.acct, &cross.bid, &cross.note, &m, &w.script("KpfTHit"), w.payer(&w.w, &mine)).unwrap();
+    let t = meet_as(&w.lib, &cross.pos, &cross.bid, &cross.note, &m, &w.script("KpfTHit"), w.payer(&w.w, &mine)).unwrap();
     refused("a hit where the ask is over what the bid pays", &t, &keys_w);
     // A hit by the bidder's own key as the user's: the same key is both: pays the user pay, the bid is less by pay.
     let wash = make(&w, &Spec { bidder: xk(&w.w), ..spec(&w) }).unwrap();
     let mine = coin(&wash, &w.w, 94);
-    let (bw, mw) = meet(&w.lib, &wash.acct, &wash.bid, &wash.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
+    let (bw, mw) = meet(&w.lib, &wash.pos, &wash.bid, &wash.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
     ok("a hit of a user with itself", &bw, &keys_w);
     assert_eq!((mw.fee, mw.less()), (0, 40 * KAS1));
 }
 
 // ----------------------------------------------------------------------------------------------- 7: time
 
-/// K7. `f` names an input: one that landed before the account's time (refused), the bid or the note (accepted as the
-/// bid's landing allows), the copy; an input that is not there; and the time written into the account against a
+/// K7. `f` names an input: one that landed before the position's time (refused), the bid or the note (accepted as the
+/// bid's landing allows), the copy; an input that is not there; and the time written into the position against a
 /// fill's.
 #[test]
 fn k_7_the_input_that_shows_the_time_and_the_time_written() {
@@ -921,21 +921,21 @@ fn k_7_the_input_that_shows_the_time_and_the_time_written() {
     let sp = spec(&w);
     let cs = make(&w, &sp).unwrap();
     let late = w.terms().late_daa;
-    assert!(late > 10, "the lateness of these tests: {late}");
+    assert!(late > 10, "the max delay of these tests: {late}");
     let sender = coin(&cs, &w.c, 90);
     let keys = only(&w.c);
     let (b, met) = meeting(&w, &cs, &sender, false);
     let sg = ok("f is the sender's coin (4)", &b, &keys);
-    let expiry = cs.acct.s.expiry;
-    println!("the account's time {expiry}; its input landed {}; the bid {}; the note {}; the sender's coin {}", cs.acct.daa, cs.bid.daa, cs.note.daa, cs.at);
-    // The time written: the later of the account's time and its landing and a lateness.
-    assert_eq!(met.next.expiry, expiry.max(cs.acct.daa as i64 + late));
-    // The same as a fill of the same account writes.
-    let (fnext, _, _) = cs.acct.s.filled(&cs.bid.s, cs.bid.value as i64, cs.acct.daa as i64).unwrap();
-    assert_eq!(fnext.hash(), met.next.hash(), "a meeting writes the account as a fill does");
-    assert_eq!(fnext.hash(), Account { a_key: sp.bidder, ..cs.acct.s.clone() }.passed(sp.bidder, cs.acct.daa as i64).unwrap().hash());
+    let expiry = cs.pos.s.expiry;
+    println!("the position's time {expiry}; its input landed {}; the bid {}; the note {}; the sender's coin {}", cs.pos.daa, cs.bid.daa, cs.note.daa, cs.at);
+    // The time written: the later of the position's time and its landing and a max delay.
+    assert_eq!(met.next.expiry, expiry.max(cs.pos.daa as i64 + late));
+    // The same as a fill of the same position writes.
+    let (fnext, _, _) = cs.pos.s.filled(&cs.bid.s, cs.bid.value as i64, cs.pos.daa as i64).unwrap();
+    assert_eq!(fnext.hash(), met.next.hash(), "a meeting writes the position as a fill does");
+    assert_eq!(fnext.hash(), Position { a_key: sp.bidder, ..cs.pos.s.clone() }.passed(sp.bidder, cs.pos.daa as i64).unwrap().hash());
     let _ = sg;
-    for (f, what, should) in [(0, "the account's own input (landed before its time)", false), (1, "the copy (its landing is the library's)", false), (2, "the bid (landed before the account's time)", false), (3, "the note (landed with the account)", false), (4, "the sender's coin", true), (5, "an input that is not there", false)] {
+    for (f, what, should) in [(0, "the position's own input (landed before its time)", false), (1, "the copy (its landing is the library's)", false), (2, "the bid (landed before the position's time)", false), (3, "the note (landed with the position)", false), (4, "the sender's coin", true), (5, "an input that is not there", false)] {
         let t = with_arg(&b, 15, iv(f));
         match (should, run(&t, &keys)) {
             (true, Ok(_)) => {}
@@ -947,30 +947,30 @@ fn k_7_the_input_that_shows_the_time_and_the_time_written() {
         }
     }
     assert!(is_refused(&with_arg(&b, 15, iv(-1)), &keys), "f below nothing");
-    // The bid landed at or after the account's time: f = 2 is enough, and the builder takes it where the sender's
+    // The bid landed at or after the position's time: f = 2 is enough, and the builder takes it where the sender's
     // coin is early.
     let late_bid = Cs { bid: OLive { daa: expiry as u64, ..cs.bid.clone() }, ..cs.clone() };
     let early = vec![KeyUtxo { daa: 1, ..fund(xk(&w.c), 95) }];
-    let (b2, _) = meet(&w.lib, &late_bid.acct, &late_bid.bid, &late_bid.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &early)).unwrap();
-    ok("f = 2: the bid landed at the account's time, the sender's coin before it", &b2, &keys);
+    let (b2, _) = meet(&w.lib, &late_bid.pos, &late_bid.bid, &late_bid.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &early)).unwrap();
+    ok("f = 2: the bid landed at the position's time, the sender's coin before it", &b2, &keys);
     assert!(is_refused(&with_arg(&b2, 15, iv(4)), &keys), "the early coin as the proof");
-    // An account that has stood long (its input landed after its time and a lateness): the time written is the
-    // landing and a lateness.
-    let stood = Cs { acct: OLive { daa: expiry as u64 + 5 * late as u64, ..cs.acct.clone() }, ..cs.clone() };
-    let coins = vec![KeyUtxo { daa: stood.acct.daa, ..fund(xk(&w.c), 96) }];
-    let (b3, m3) = meet(&w.lib, &stood.acct, &stood.bid, &stood.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &coins)).unwrap();
-    assert_eq!(m3.next.expiry, stood.acct.daa as i64 + late);
-    ok("an account that has stood: its time is its landing and a lateness", &b3, &keys);
+    // A position that has stood long (its input landed after its time and a max delay): the time written is the
+    // landing and a max delay.
+    let stood = Cs { pos: OLive { daa: expiry as u64 + 5 * late as u64, ..cs.pos.clone() }, ..cs.clone() };
+    let coins = vec![KeyUtxo { daa: stood.pos.daa, ..fund(xk(&w.c), 96) }];
+    let (b3, m3) = meet(&w.lib, &stood.pos, &stood.bid, &stood.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &coins)).unwrap();
+    assert_eq!(m3.next.expiry, stood.pos.daa as i64 + late);
+    ok("a position that has stood: its time is its landing and a max delay", &b3, &keys);
     let mut t = b3.clone();
-    t.tx.outputs[0].script_public_key = out_spk(&w, &Account { expiry: expiry + late, ..m3.next.clone() }.hash());
-    refused("the account's time written as if it had not stood", &t, &keys);
+    t.tx.outputs[0].script_public_key = out_spk(&w, &Position { expiry: expiry + late, ..m3.next.clone() }.hash());
+    refused("the position's time written as if it had not stood", &t, &keys);
 }
 
 // ----------------------------------------------------------------------------------------------- 8: the builder
 
-/// Moves the account of a built meeting from input 0 to input `j`, `j` of the sender's coins before it; the copy's
+/// Moves the position of a built meeting from input 0 to input `j`, `j` of the sender's coins before it; the copy's
 /// output follows the copy, and the outputs are laid out so that the user's payment stands at `len - 1 - 4j`.
-fn account_at(b: &OBuilt, j: usize) -> OBuilt {
+fn position_at(b: &OBuilt, j: usize) -> OBuilt {
     assert!(j >= 1);
     let mut t = b.clone();
     let n_in = b.tx.inputs.len();
@@ -983,26 +983,26 @@ fn account_at(b: &OBuilt, j: usize) -> OBuilt {
     t.entries = order.iter().map(|i| b.entries[*i].clone()).collect();
     t.plans = order.iter().map(|i| b.plans[*i].clone()).collect();
     t.input_labels = order.iter().map(|i| b.input_labels[*i].clone()).collect();
-    let (acct_in, copy_in, bid_in, note_in) = (j, j + 1, j + 2, j + 3);
-    set_go(&mut t, acct_in, copy_in as i64, 0);
+    let (pos_in, copy_in, bid_in, note_in) = (j, j + 1, j + 2, j + 3);
+    set_go(&mut t, pos_in, copy_in as i64, 0);
     set_go(&mut t, bid_in, copy_in as i64, 1);
     set_go(&mut t, note_in, copy_in as i64, 2);
-    t = with_arg_at(&t, copy_in, 0, bv(&who_of(acct_in as i64, bid_in as i64, note_in as i64)));
+    t = with_arg_at(&t, copy_in, 0, bv(&who_of(pos_in as i64, bid_in as i64, note_in as i64)));
     t = with_arg_at(&t, copy_in, 15, iv(0));
-    // The outputs: the account first, the copy at its input's index, the bid, the change, fillers, the user's payment at
+    // The outputs: the position first, the copy at its input's index, the bid, the change, fillers, the user's payment at
     // len - 1 - 4j and four more fillers after it for each place.
     let old = &b.tx.outputs;
-    let (acct_o, copy_o, bid_o, user_o) = (old[0].clone(), old[1].clone(), old[2].clone(), old[old.len() - 1].clone());
+    let (pos_o, copy_o, bid_o, user_o) = (old[0].clone(), old[1].clone(), old[2].clone(), old[old.len() - 1].clone());
     let change_o = old[3].clone();
     let len = (n_in + 4 * j + 1).max(copy_in + 3);
     let m = len - 1 - 4 * j;
     let filler = TransactionOutput { value: KAS1 as u64, script_public_key: change_o.script_public_key.clone(), covenant: None };
     let mut outs: Vec<Option<(TransactionOutput, String)>> = vec![None; len];
     let bind = |o: &TransactionOutput, a: u16| TransactionOutput { covenant: o.covenant.map(|c| CovenantBinding { authorizing_input: a, covenant_id: c.covenant_id }), ..o.clone() };
-    outs[0] = Some((bind(&acct_o, acct_in as u16), "account".into()));
+    outs[0] = Some((bind(&pos_o, pos_in as u16), "account".into()));
     outs[copy_in] = Some((bind(&copy_o, copy_in as u16), "copy".into()));
     let mut free = (0..len).filter(|i| outs[*i].is_none() && *i != m).collect::<Vec<_>>().into_iter();
-    outs[free.next().unwrap()] = Some((bind(&bid_o, acct_in as u16), "bid".into()));
+    outs[free.next().unwrap()] = Some((bind(&bid_o, pos_in as u16), "bid".into()));
     let ci = free.next().unwrap();
     outs[ci] = Some((change_o.clone(), "change".into()));
     outs[m] = Some((user_o, "user".into()));
@@ -1012,13 +1012,13 @@ fn account_at(b: &OBuilt, j: usize) -> OBuilt {
     t.tx.outputs = outs.iter().map(|o| o.as_ref().unwrap().0.clone()).collect();
     t.output_labels = outs.iter().map(|o| o.as_ref().unwrap().1.clone()).collect();
     t.change = Some(ci);
-    // The bid must come before the change but after the account among the id's outputs: the first free slot is it.
+    // The bid must come before the change but after the position among the id's outputs: the first free slot is it.
     t
 }
 
-/// K8. The builder's places: the account at input 0, the copy at 1, the bid at 2, the note at 3, the sender's first
+/// K8. The builder's places: the position at input 0, the copy at 1, the bid at 2, the note at 3, the sender's first
 /// coin at 4, whatever the number of the sender's coins; the user's payment is the last output; with several coins
-/// and fillers it still is. And the account at another input than 0 (the script's own arithmetic, which the builder
+/// and fillers it still is. And the position at another input than 0 (the script's own arithmetic, which the builder
 /// does not use): the payment at `len - 1 - 4j`, nowhere else.
 #[test]
 fn k_8_the_places_of_a_meeting_and_the_users_payment_at_any_input() {
@@ -1030,20 +1030,20 @@ fn k_8_the_places_of_a_meeting_and_the_users_payment_at_any_input() {
         assert_eq!(b.input_labels[..5], ["account", "KpfTMeet", "bid", "note", "funding"].map(String::from), "{:?}", b.input_labels);
         let sg = ok(&format!("{k} coins"), &b, &only(&w.c));
         let last = sg.tx.outputs.len() - 1;
-        assert_eq!((sg.tx.outputs[last].script_public_key.clone(), sg.tx.outputs[last].value), (p2pk_spk(&cs.acct.s.a_key), (met.ask + cs.note.value as i64) as u64));
+        assert_eq!((sg.tx.outputs[last].script_public_key.clone(), sg.tx.outputs[last].value), (p2pk_spk(&cs.pos.s.a_key), (met.ask + cs.note.value as i64) as u64));
         assert!(last >= sg.tx.inputs.len(), "the user's payment is at or after the inputs' count: {last} {}", sg.tx.inputs.len());
         println!("{k} coins: {} inputs, {} outputs; the user's payment at {last}", sg.tx.inputs.len(), sg.tx.outputs.len());
     }
-    // The account at input j: the user's payment at len - 1 - 4j.
+    // The position at input j: the user's payment at len - 1 - 4j.
     let coins: Vec<KeyUtxo> = (0..3).map(|i| KeyUtxo { daa: cs.at, ..fund(xk(&w.c), 110 + i as u8) }).collect();
     let (b, _) = meeting(&w, &cs, &coins, false);
     for j in [1usize, 2, 3] {
-        let t = account_at(&b, j);
-        let sg = ok(&format!("the account at input {j}"), &t, &only(&w.c));
+        let t = position_at(&b, j);
+        let sg = ok(&format!("the position at input {j}"), &t, &only(&w.c));
         let m = sg.tx.outputs.len() - 1 - 4 * j;
-        println!("the account at input {j}: {} inputs {} outputs; the user's payment at {m}", sg.tx.inputs.len(), sg.tx.outputs.len());
-        assert_eq!(sg.tx.outputs[m].script_public_key, p2pk_spk(&cs.acct.s.a_key));
-        // The payment elsewhere: at the last output (the place of an account at input 0), or to another key, or short.
+        println!("the position at input {j}: {} inputs {} outputs; the user's payment at {m}", sg.tx.inputs.len(), sg.tx.outputs.len());
+        assert_eq!(sg.tx.outputs[m].script_public_key, p2pk_spk(&cs.pos.s.a_key));
+        // The payment elsewhere: at the last output (the place of a position at input 0), or to another key, or short.
         let mut bad = t.clone();
         let l = bad.tx.outputs.len();
         bad.tx.outputs.swap(m, l - 1);
@@ -1058,7 +1058,7 @@ fn k_8_the_places_of_a_meeting_and_the_users_payment_at_any_input() {
         bad.tx.outputs.pop();
         bad.output_labels.pop();
         refused(&format!("j = {j}: an output fewer (the place moves)"), &bad, &only(&w.c));
-        // A payment that stands before the inputs' count (m below it): the account at j, outputs too few.
+        // A payment that stands before the inputs' count (m below it): the position at j, outputs too few.
         let mut few = t.clone();
         let n_in = few.tx.inputs.len();
         let keep = n_in + 4 * j; // len - 1 - 4j = n_in - 1 < n_in
@@ -1079,21 +1079,21 @@ fn k_8_the_places_of_a_meeting_and_the_users_payment_at_any_input() {
 
 // ----------------------------------------------------------------------------------------------- 7b: meeting twice
 
-/// K2 (two meetings in one transaction, and the same bid met by two accounts). Both are refused by the counts of the
+/// K2 (two meetings in one transaction, and the same bid met by two positions). Both are refused by the counts of the
 /// registry's inputs (three, and two outputs); shown here with the second meeting's objects added to the first.
 #[test]
-fn k_2_a_bid_met_by_two_accounts_in_one_transaction_is_refused() {
+fn k_2_a_bid_met_by_two_positions_in_one_transaction_is_refused() {
     let w = world();
     let cs = make(&w, &spec(&w)).unwrap();
     let sender = coin(&cs, &w.c, 90);
     let (b, _) = meeting(&w, &cs, &sender, false);
-    // A second account (another outpoint) and its note, spent beside, the bid named by both: the id's inputs are five.
+    // A second position (another outpoint) and its note, spent beside, the bid named by both: the id's inputs are five.
     let mut t = b.clone();
-    for (n, h) in [(84u8, cs.acct.s.hash()), (85, cs.note.s.hash())] {
+    for (n, h) in [(84u8, cs.pos.s.hash()), (85, cs.note.s.hash())] {
         let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, &h);
         let spk = kaspa_txscript::pay_to_script_hash_script(&redeem);
         t.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(n), vec![], 0, 0));
-        t.entries.push(kaspa_consensus_core::tx::UtxoEntry::new(NOTE_MIN as u64, spk, 6_110, false, cs.acct.id));
+        t.entries.push(kaspa_consensus_core::tx::UtxoEntry::new(NOTE_MIN as u64, spk, 6_110, false, cs.pos.id));
         t.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfSlot"), redeem, entry: "go", args: vec![iv(1), iv(0)] });
         t.input_labels.push("a second object".into());
     }
@@ -1105,7 +1105,7 @@ fn k_2_a_bid_met_by_two_accounts_in_one_transaction_is_refused() {
 
 /// K8 (Low; corrected after the review, and this test turned round by the author). The builder took the time's
 /// proof from the sender's FIRST coin only (`p.funds.first()`): a sender whose first coin is old and whose second
-/// landed after the account's time was told "fund with a coin that landed at or after it", where the script takes
+/// landed after the position's time was told "fund with a coin that landed at or after it", where the script takes
 /// the second as `f`. It takes any of the sender's coins now.
 #[test]
 fn k_8_the_builder_takes_any_of_the_senders_coins_that_landed_late_enough() {
@@ -1114,20 +1114,20 @@ fn k_8_the_builder_takes_any_of_the_senders_coins_that_landed_late_enough() {
     let keys = only(&w.c);
     let old = KeyUtxo { daa: 1, ..fund(xk(&w.c), 120) };
     let fresh = KeyUtxo { daa: cs.at, ..fund(xk(&w.c), 121) };
-    let r = meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &[old.clone(), fresh.clone()]));
+    let r = meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &[old.clone(), fresh.clone()]));
     let (b2, _) = r.expect("an old first coin and a fresh second: the builder shows the time by the second");
     ok("the builder's own: f = 5, the second coin", &b2, &keys);
     let both_old = [old.clone(), KeyUtxo { daa: 2, ..fund(xk(&w.c), 122) }];
-    assert!(meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &both_old)).is_err(), "no coin landed late enough: refused by the builder");
+    assert!(meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &both_old)).is_err(), "no coin landed late enough: refused by the builder");
     // The same transaction with the fresh coin first, then its two coins exchanged and `f` the second input.
-    let (b, _) = meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &[fresh.clone(), old.clone()])).unwrap();
+    let (b, _) = meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTMeet"), false, w.payer(&w.c, &[fresh.clone(), old.clone()])).unwrap();
     let mut t = b.clone();
     t.tx.inputs.swap(4, 5);
     t.entries.swap(4, 5);
     t.plans.swap(4, 5);
     t.input_labels.swap(4, 5);
     let t = with_arg(&t, 15, iv(5));
-    ok("f = 5: the second coin, which landed after the account's time, the first being old", &t, &keys);
+    ok("f = 5: the second coin, which landed after the position's time, the first being old", &t, &keys);
 }
 
 /// K2 (held). A note that holds more than a note's least: the user is paid all of it; the sender cannot take any.
@@ -1152,8 +1152,8 @@ fn held_a_note_that_holds_more_is_all_the_users() {
 
 // ----------------------------------------------------------------------------------------------- 3b, 4b, 6b
 
-/// K3. A fill of the same account and bid, its script's copy added beside the meeting (the objects named by both:
-/// `who` of the fill is the account, the bid, the bid). Each script holds the other off by its count of the id's
+/// K3. A fill of the same position and bid, its script's copy added beside the meeting (the objects named by both:
+/// `who` of the fill is the position, the bid, the bid). Each script holds the other off by its count of the id's
 /// inputs: the meeting's copy passes and the fill's does not, so the transaction is refused.
 #[test]
 fn k_3_a_fill_beside_a_meeting_of_the_same_three_is_refused() {
@@ -1162,7 +1162,7 @@ fn k_3_a_fill_beside_a_meeting_of_the_same_three_is_refused() {
     let sender = coin(&cs, &w.c, 90);
     let (b, _) = meeting(&w, &cs, &sender, false);
     let user_coin = coin(&cs, &w.w, 91);
-    let (bf, _, _, _) = bid_fill(&w.lib, &cs.acct, &cs.bid, &w.script("KpfTBidFill"), w.payer(&w.w, &user_coin)).unwrap();
+    let (bf, _, _, _) = bid_fill(&w.lib, &cs.pos, &cs.bid, &w.script("KpfTBidFill"), w.payer(&w.w, &user_coin)).unwrap();
     // The fill's copy: its input 1 and its output 1; its `fill` entry, told the places of the meeting's inputs.
     let mut t = b.clone();
     let at = t.tx.inputs.len();
@@ -1176,7 +1176,7 @@ fn k_3_a_fill_beside_a_meeting_of_the_same_three_is_refused() {
     }
     t.plans.push(plan);
     t.input_labels.push("KpfTBidFill copy".into());
-    // Its output at its own index; the user's payment stays last, at the place of the account at input 0.
+    // Its output at its own index; the user's payment stays last, at the place of the position at input 0.
     let mut copy_out = bf.tx.outputs[1].clone();
     copy_out.covenant = copy_out.covenant.map(|c| CovenantBinding { authorizing_input: at as u16, covenant_id: c.covenant_id });
     let l = t.tx.outputs.len();
@@ -1191,27 +1191,27 @@ fn k_3_a_fill_beside_a_meeting_of_the_same_three_is_refused() {
     assert!(ins.contains(&at), "the fill's copy is the one that fails: {ins:?}");
 }
 
-/// K4. An account of two legs (its state is of two, the legs shown are the first's): the chain of one leg is not the
-/// account's.
+/// K4. A position of two legs (its state is of two, the legs shown are the first's): the chain of one leg is not the
+/// position's.
 #[test]
-fn k_4_an_account_of_two_legs_is_not_met_by_showing_one() {
+fn k_4_a_position_of_two_legs_is_not_met_by_showing_one() {
     let w = world();
     let cs = make(&w, &spec(&w)).unwrap();
     let sender = coin(&cs, &w.c, 90);
     let keys = only(&w.c);
     let (b, _) = meeting(&w, &cs, &sender, false);
-    let two = Account { legs: vec![cs.acct.s.legs[0], fleg(&w, 1, 3, SHORT, P10)], a_min_counter: 2, ..cs.acct.s.clone() };
+    let two = Position { legs: vec![cs.pos.s.legs[0], fleg(&w, 1, 3, SHORT, P10)], a_min_counter: 2, ..cs.pos.s.clone() };
     let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, &two.hash());
     let mut t = b.clone();
     t.entries[0].script_public_key = kaspa_txscript::pay_to_script_hash_script(&redeem);
     if let OPlan::Contract { redeem: r, .. } = &mut t.plans[0] {
         *r = redeem;
     }
-    let ins = refused("an account of two legs shown as one", &t, &keys);
-    println!("refused: an account of two legs shown as one (inputs that fail: {ins:?})");
+    let ins = refused("a position of two legs shown as one", &t, &keys);
+    println!("refused: a position of two legs shown as one (inputs that fail: {ins:?})");
 }
 
-/// K6. `hit` on random cases: accepted at what the bid pays, a sompi less to the user or from the bid refused, and
+/// K6. `bid hit` on random cases: accepted at what the bid pays, a sompi less to the user or from the bid refused, and
 /// an ask above pay refused.
 #[test]
 fn k_6_random_hits_pay_what_the_bid_pays_to_the_sompi() {
@@ -1226,14 +1226,14 @@ fn k_6_random_hits_pay_what_the_bid_pays_to_the_sompi() {
         let bidder = if x.below(3) == 0 { xk(&w.w) } else { xk(&w.f) };
         let base = Spec { keeper, coins, price, bidder, bid_value: 1_000 * KAS1, ..spec(&w) };
         let Some(probe) = make(&w, &base) else { continue };
-        let Ok((_, _, pay)) = probe.acct.s.filled(&probe.bid.s, probe.bid.value as i64, probe.acct.daa as i64) else { continue };
+        let Ok((_, _, pay)) = probe.pos.s.filled(&probe.bid.s, probe.bid.value as i64, probe.pos.daa as i64) else { continue };
         if pay < NOTE_MIN + 2 {
             continue;
         }
         let ask = [NOTE_MIN, pay - 1, pay, pay / 2 + NOTE_MIN / 2][x.below(4) as usize].clamp(NOTE_MIN, pay);
         let Some(cs) = make(&w, &Spec { ask, bid_value: pay + NOTE_MIN + x.below(3), ..base }) else { continue };
         let mine = coin(&cs, &w.w, 91);
-        let (b, met) = meet(&w.lib, &cs.acct, &cs.bid, &cs.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
+        let (b, met) = meet(&w.lib, &cs.pos, &cs.bid, &cs.note, &w.script("KpfTHit"), true, w.payer(&w.w, &mine)).unwrap();
         assert_eq!((met.fee, met.paid(), met.less()), (0, pay, pay), "case {n}");
         let sg = ok(&format!("hit {n}"), &b, &keys);
         let last = sg.tx.outputs.len() - 1;
@@ -1250,7 +1250,7 @@ fn k_6_random_hits_pay_what_the_bid_pays_to_the_sompi() {
     assert!(n_ok > 80, "{n_ok}");
 }
 
-/// K8 (Low, the loop). `exec-accounts --do meet` (and `all`) sends a meeting that pays its sender nothing: a user met
+/// K8 (Low, the loop). `executor run --jobs match` (and `all`) sends a meeting that pays its sender nothing: a user met
 /// with itself, or one whose terms' fee of a keeper is 0. It costs the sender the network's fee and the copy's
 /// 0.002 KAS. Shown here as the sender's balance.
 #[test]

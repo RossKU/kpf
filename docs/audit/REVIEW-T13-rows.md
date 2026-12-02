@@ -1,5 +1,7 @@
 # Review T13: the account's side, stage 1, as built (commit 8dbae87)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Tests: `crates/kpf-protocol/tests/auditT13_rows.rs`, 15 tests, all pass. A test named `t13_wN_...` shows the
 finding WN as it stands: it passes while the finding is open and fails, saying "WN is closed", when it is
 fixed. `t13_held_...` is of what was attacked and held. Below, "engine" was run through the script engine;

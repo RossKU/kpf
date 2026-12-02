@@ -12,25 +12,25 @@ premium a unit. Its way is 3 (a call the user holds), 4 (a call it wrote), 5 (a 
 (a put it wrote).
 
 Its row is no row of the four. It is the leaf of its key (its market, its day, calls or puts, its
-strike) in the shard's tree of dated rows, shown by its path. No entry puts a row in.
+strike) in the reserve's tree of dated rows, shown by its path. No entry puts a row in.
 
-The row takes the clearing side's units (the size where the user wrote the option, the size below
+The row takes the reserve side's units (the size where the user wrote the option, the size below
 nothing where it holds it), the size, and what the leg is worth exercised at its entry signed the
-same way. So does the shard's one number of what its legs were entered at.
+same way. So does the reserve's one number of what its legs were entered at.
 
-The row's gate: what the shard holds, less what it owes, is at least what the row alone is asked
+The row's gate: what the reserve holds, less what it owes, is at least what the row alone is asked
 with the leg, at the leg's entry, at the upper rate, with the rate on its gross. Or the row is
 asked no more with the leg.
 
 ## What a row is asked alone
 
-Docs 17.8j, 7. What the shard holds, less what it owes, is at least what this row alone is asked
+Docs 17.8j, 7. What the reserve holds, less what it owes, is at least what this row alone is asked
 with the leg, at the leg's own entry, at the upper rate. Or the row is asked no more with the leg
 than without it.
 
 What a row is asked alone:
 
-- Where the clearing side wrote, what its net is worth exercised at the worse end less the same
+- Where the reserve side wrote, what its net is worth exercised at the worse end less the same
   now.
 - Where it holds, what it is worth now less the same at the worse end, and all of it where the
   strike is between the ends.
@@ -44,21 +44,21 @@ The entry's stack has 244 places and none to spare, and a call of a function tak
 number is named once and written over, what is read once is not named, and a number is read and a
 push written in place.
 
-## The shard's time
+## The reserve's time
 
 The same as in KpfTEnterS: see `docs/spec/scripts/KpfTEnterS.md`.
 
 ## Notes of the reviews
 
 - The entry's time is not ahead of the chain: review 58, F105.
-- A lateness of the mark of a statement that stands again, or more, is no lateness: review 50, F79.
-- A leg of another committee in the books would be a row nobody but its maker prices: review 51,
+- A max delay of the mark of a statement that stands again, or more, is no max delay: review 50, F79.
+- A leg of another committee in the ledger would be a row nobody but its maker prices: review 51,
   F80.
-- The day is more than T after the statement's time, where T is twice a lateness and a dispute
-  period. The row holds the same. Held here, no option of a nearer day is in the shard's books at
+- The day is more than T after the statement's time, where T is twice a max delay and a dispute
+  period. The row holds the same. Held here, no option of a nearer day is in the reserve's ledger at
   all. Review T18, U3.
 - An option the user writes: what its entry adds is its premium, exactly: the premium a unit by the
-  units. It returns to the shard's owner where the entry is undone (KpfTEnterOff). Docs 17.8j, B2;
+  units. It returns to the reserve's holder where the entry is undone (KpfTEnterOff). Docs 17.8j, B2;
   review T16, Z9.
-- The shard's time and the entries of times ahead of the chain: reviews 56 and 57, F100, F103.
-- A note's least at the least, as a covered account's other statements: review 56, F100, F102.
+- The reserve's time and the entries of times ahead of the chain: reviews 56 and 57, F100, F103.
+- A note's least at the least, as a reserve-backed position's other statements: review 56, F100, F102.

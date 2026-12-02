@@ -1,6 +1,6 @@
-//! The commands of the two-step price-evidence paths (DESIGN 4.5d): `propose-close` (P5), `propose-liquidate` (P6),
+//! The commands of the two-step price-evidence paths (DESIGN 4.5d): `legacy propose-close` (P5), `legacy propose-liquidate` (P6),
 //! `challenge`, `cure`, `finalize`, `watch` (pending claims against the user's pairs), `evidence` (the check of an order
-//! against a pair or a pending part) and `kob-file` (an order file from a redeem script). Everything is offline unless
+//! against a pair or a pending part) and `legacy kob-file` (an order file from a redeem script). Everything is offline unless
 //! `--node` is given; nothing is submitted without `--submit`.
 //!
 //! An evidence transaction contains a real fill of a KOB order and moves tokens: the executor (the funder) BUYS the
@@ -519,7 +519,7 @@ pub fn finalize_cmd(a: &Args) -> R<()> {
             kas(pay)
         );
         println!(
-            "  a part whose two sides have one owner cannot be liquidated (DESIGN 4.5e); the winner closes it alone (coop-close with its key twice) or lists a side and sells it from DAA S' + 4R (S' the forfeited part's DAA); a buyer enters healthy at its own price"
+            "  a part whose two sides have one owner cannot be liquidated (DESIGN 4.5e); the winner closes it alone (legacy coop-close with its key twice) or lists a side and sells it from DAA S' + 4R (S' the forfeited part's DAA); a buyer enters healthy at its own price"
         );
     }
     let fk = funder_and_keys(a, true)?.expect("funder");
@@ -682,7 +682,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     None => " before a finalize lands".to_string(),
                 };
                 println!(
-                    "    CURE{by}: the {} cures it, its funder paying {} KAS in all ({} KAS of margin; bound to {} KAS): kpf cure --pending {wf} --pair {pf} --key {lk} --funder {funder}{node_flag} --submit",
+                    "    CURE{by}: the {} cures it, its funder paying {} KAS in all ({} KAS of margin; bound to {} KAS): kpf legacy cure --pending {wf} --pair {pf} --key {lk} --funder {funder}{node_flag} --submit",
                     side_word(lw.w.side),
                     kas(lw.w.cure_total(lw.value)),
                     kas(lw.w.cure_add()),
@@ -714,7 +714,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     };
                     let seller = if lw.w.counter_is_ask() { String::new() } else { format!(" --seller {}", a.get("seller").unwrap_or("YOUR-TOKENS.json")) };
                     println!("    REFUTES IT: {of}{wait}. Run:");
-                    println!("      kpf challenge --pending {wf} --evidence {of}{seller} --funder {funder}{node_flag} --submit");
+                    println!("      kpf legacy challenge --pending {wf} --evidence {of}{seller} --funder {funder}{node_flag} --submit");
                 } else {
                     let why = if !kind_ok {
                         format!("it is {}; this claim needs {}", if lw.w.counter_is_ask() { "a bid" } else { "an ask" }, if lw.w.counter_is_ask() { "an ask" } else { "a bid" })
@@ -733,7 +733,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     println!("    {of}: does not refute it: {why}");
                 }
             }
-            println!("    after the window anyone may end it: kpf finalize --pending {wf} --funder {funder}{node_flag} --submit");
+            println!("    after the window anyone may end it: kpf legacy finalize --pending {wf} --funder {funder}{node_flag} --submit");
         }
         found += watch_locks(a, pf, o, p, &lock_cands, &orders, &mut node, net, now, funder, &node_flag, &mut entry)?;
         report.push(entry);
@@ -847,7 +847,7 @@ fn counter_evidence(a: &Args, file: &KobFile, node: &mut Option<Node<WsTransport
                 m.kc_bps,
                 fmt_units(w.w.n as i128, sc)
             ),
-            (true, true, _) if refutes => println!("  REFUTES the claim now: kpf challenge --pending <file> --evidence <this order>"),
+            (true, true, _) if refutes => println!("  REFUTES the claim now: kpf legacy challenge --pending <file> --evidence <this order>"),
             (true, true, _) => println!("  its quote contradicts the claim; it refutes it once the problems above are gone"),
         }
     }
@@ -858,7 +858,7 @@ fn counter_evidence(a: &Args, file: &KobFile, node: &mut Option<Node<WsTransport
     }
 }
 
-// ---------------------------------------------------------------- kob-file
+// ---------------------------------------------------------------- legacy kob-file
 
 pub fn kob_file_cmd(a: &Args) -> R<()> {
     a.only(&["redeem", "outpoint", "amount", "daa", "covenant-id", "custody", "out", "node"])?;
@@ -1174,7 +1174,7 @@ fn watch_locks(
             if *ok {
                 let seller = if ll.l.counter_is_ask() { String::new() } else { format!(" --seller {}", a.get("seller").unwrap_or("YOUR-TOKENS.json")) };
                 println!("    DISPUTES IT: {of} at {} KAS (the {victim_side} would receive the cover, {} KAS). Run:", kas(*q), kas(ll.l.victim_pay()));
-                println!("      kpf dispute --lock {lf} --evidence {of}{seller} --funder {funder}{node_flag} --submit");
+                println!("      kpf legacy dispute --lock {lf} --evidence {of}{seller} --funder {funder}{node_flag} --submit");
             } else {
                 println!("    {of}: does not dispute it: {why}");
             }

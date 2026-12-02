@@ -1,5 +1,7 @@
 # Live run 28: a holding fee on a node; more copies of a script and eight hand-overs at one moment (testnet-10, 30 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live28/` (not in the repository), with the release build of `b056cd7`: a new
 library of 65 scripts (one copy of each, 6 KAS a copy, with a fee pool), a registry of 8 anchors, one shard (held
 60 KAS, a dispute period of 200 DAA) and one loop, `exec-accounts --do all`, on the feed of XAG/KAS. The funder

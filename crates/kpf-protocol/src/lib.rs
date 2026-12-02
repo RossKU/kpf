@@ -5,7 +5,7 @@
 //!
 //! The family being built is the thin one: [`thin`] (the model of its objects) and [`thin_artifacts`] (its pinned
 //! scripts, `contracts/artifacts/`). The modules below that are not `thin*` are the committee (live: the prices every script
-//! reads), the shared types of positions and accounts (`state`, `cross`, `cmarket`, `kob`, ...) and the builders of the three
+//! reads), the shared types of positions and positions (`state`, `cross`, `cmarket`, `kob`, ...) and the builders of the three
 //! earlier families, which the command line still drives. The one nobody uses is `sim`, in `legacy/` and built only with
 //! the feature `legacy`.
 //!
@@ -20,7 +20,7 @@
 //!   guaranteed fast settlement (DESIGN 4.5f): guarantee, dispute, release.
 //! - [`pending`]: the pure math of the two-step paths: bond, cure and forfeit bounds, the pending state, what each branch pays.
 //! - [`lock`]: guaranteed fast settlement (DESIGN 4.5f): the cover, the lock a guarantee needs, what a dispute and a release pay.
-//! - [`verify`]: every input through the rusty-kaspa v2.1.0 script engine, with consensus metering.
+//! - [`node verify`]: every input through the rusty-kaspa v2.1.0 script engine, with consensus metering.
 //! - [`bond`]: the underwriting slot of oracle-only markets (`docs/DESIGN-ORACLE-IMPL.md`) as a pure model of
 //!   `KpfBond` and of its stand-in pair and order: the ring, the bounds, the acceptance rule of every entry.
 //! - [`judge`]: the stake judge (`docs/DESIGN-ORACLE-IMPL.md`, second slice) as a pure model of `KpfStake` and of its
@@ -32,7 +32,7 @@
 //!
 //! A claim on price evidence is two transactions (DESIGN 4.5d). `KpfPair.propose` (P5 unilateral close, P6 liquidation)
 //! moves the part into a `KpfPending` with a bond; `KpfPending.challenge` refutes it with counter-evidence, `cure` lets the
-//! threatened side add the margin it needs, `finalize` settles it after the window (a close at its quote, a liquidation as
+//! threatened side add the margin it needs, `finalize` settles it after the dispute period (a close at its quote, a liquidation as
 //! forfeit and keep). Proposals and challenges are built by [`evidence`]: the transaction embeds the fill of a live KOB
 //! `KobAsk` / `KobBid`, its counterparty (the executor buys the ask's tokens, or sells its own tokens into the bid) and the
 //! token program's inputs and outputs, so that every input passes its own script. KOB's builder
@@ -47,19 +47,19 @@
 pub mod legacy;
 #[cfg(feature = "legacy")]
 pub use legacy::sim;
-pub mod aobj;
+pub mod posobj;
 pub mod artifacts;
 pub mod bond;
-pub mod books;
+pub mod ledger;
 pub mod build;
 pub mod cite;
 pub mod cmarket;
 pub mod committee;
 pub mod committee_artifacts;
 pub mod committee_build;
-pub mod covered;
+pub mod backed;
 pub mod cross;
-pub mod crow;
+pub mod backed_row;
 pub mod error;
 pub mod evidence;
 pub mod fixtures;
@@ -79,12 +79,12 @@ pub mod thin_artifacts;
 pub mod thin_build;
 pub mod thin_read;
 pub mod tx;
-#[cfg(feature = "two")]
-pub mod two;
-#[cfg(feature = "two")]
-pub mod two_artifacts;
-#[cfg(feature = "two")]
-pub mod two_build;
+#[cfg(feature = "bilateral")]
+pub mod bilateral;
+#[cfg(feature = "bilateral")]
+pub mod bilateral_artifacts;
+#[cfg(feature = "bilateral")]
+pub mod bilateral_build;
 pub mod verify;
 
 pub use error::{Error, Result};

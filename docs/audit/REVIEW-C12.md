@@ -1,5 +1,7 @@
 # KPF review C12 (the fixes of review C11 in `cosign`)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `crates/kpf-cli/src/ocmds.rs` `cosign_cmd` as rewritten, `crates/kpf-protocol/src/oracle_build.rs`

@@ -677,7 +677,7 @@ impl EvidenceReport {
 }
 
 /// Checks an order against a market the way `KpfPair.evQuote` does (DESIGN 3.3, 4.5b), and says why it cannot serve.
-/// `daa` is the DAA score at which the transaction would be proven; with `None` only the time-free conditions and the
+/// `node daa` is the DAA score at which the transaction would be proven; with `None` only the time-free conditions and the
 /// first usable DAA are reported. No pair clock: see [`check_evidence_on`].
 pub fn check_evidence(ev: &Evidence, m: &Market, daa: Option<u64>) -> EvidenceReport {
     check_evidence_on(ev, m, None, daa)
@@ -685,7 +685,7 @@ pub fn check_evidence(ev: &Evidence, m: &Market, daa: Option<u64>) -> EvidenceRe
 
 /// [`check_evidence`] for a pair whose evidence clock starts at `clock` (DESIGN 4.5c, `LivePair::clock`): the rest
 /// counts only from `max(exposed, clock)`, the order must have stayed fillable until that rest ends, and the order is
-/// reported dead (`dead`) when it is soft-expired at the DAA the transaction would land (the later of `daa` and the
+/// reported dead (`dead`) when it is soft-expired at the DAA the transaction would land (the later of `node daa` and the
 /// end of the rest).
 pub fn check_evidence_on(ev: &Evidence, m: &Market, clock: Option<i64>, daa: Option<u64>) -> EvidenceReport {
     let mut problems: Vec<String> = vec![];

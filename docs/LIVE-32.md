@@ -1,5 +1,7 @@
 # Live run 32: a bid met by parts of an offered account, by a loop (testnet-10, 30 November 2026)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Driven by a subagent from `run/live32/` (not in the repository), with the release build of `d855f23`: a library
 of 68 scripts (with `KpfTMeetPart`), a registry of 8 anchors, a shard of 60 KAS on the XAG/KAS market of run 27,
 its owner's loop, and a loop of a third key (`exec-accounts --do meet`). 21 transactions; never more than three

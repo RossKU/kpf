@@ -1,5 +1,7 @@
 # Live run 3: a committee market on testnet-10
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 Date 2026-11-21. Network testnet-10, node `ws://<tn10-node>:18210` (JSON wRPC; the node the KOB soak uses), the
 committee family as first built (before review C1's fixes). One funder key paid for everything; three seat keys, a
 long and a short key signed what only they can sign. Every transaction below was built, verified locally, and

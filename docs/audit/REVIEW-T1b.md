@@ -1,5 +1,7 @@
 # KPF review T1b (the thin family): property tests
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 21 November 2026. Scope: `contracts/KpfSlot.sil`, `contracts/KpfT*.sil` (15 scripts, 19 entries),
 `kpf_protocol::thin` (the codec) and, for three findings, `kpf_protocol::thin_build`. Everything below was run; an
 invariant is said to hold only where a test of this review built the violating transaction and the engine refused it.

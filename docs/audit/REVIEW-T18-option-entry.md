@@ -1,5 +1,7 @@
 # Review T18: an option enters and leaves a shard's books (17.8j, B1 to B3), at the engine
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 **Status after the second round (see "Second round" at the end): U1, U2 and U5 are closed; U3 is closed for the
 day's bound and open for the rest (steps C and D); U4 stands. Two new findings, W1 (Medium) and W2 (Medium). The
 file has 19 tests now, all passing against the working tree with the fixes. What follows down to "Second round" is

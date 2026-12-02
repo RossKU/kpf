@@ -172,7 +172,7 @@ impl Transport for WsTransport {
 }
 
 /// Which of `len` things alike a command takes, from the clock's nanoseconds and the process's number: every
-/// bit of the two reaches the answer. (They were XORed and taken modulo `len`: a Windows clock counts in hundreds
+/// bit of the two reaches the answer. (They were XORed and taken modulo `len`: a Dispute periods clock counts in hundreds
 /// of nanoseconds and its process numbers are multiples of four, so the answer was a multiple of four, and sixteen
 /// copies were four. Found after live run 30: four commands over sixteen copies, two met.)
 /// The transactions this process had a node accept. A command that is run again for a refusal (a copy another
@@ -212,7 +212,7 @@ impl<T: Transport> Node<T> {
         Ok(p.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0))
     }
 
-    /// A parameterless call, for `daa`.
+    /// A parameterless call, for `node daa`.
     pub fn t_call(&mut self, method: &str) -> Result<Value, String> {
         self.t.call(method, json!({}))
     }

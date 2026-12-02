@@ -1,5 +1,7 @@
 # Review T14: the option leg in an account (17.8i), and a step by what is asked (17.8h, commit 1f89ec0)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 On paper. Nothing was run, built or edited but this file. Numbers in the scenarios are in one unit (read them
 as sompi or KAS alike); the rates are the model's: the upper rate 5.5 %, the lower 4.5 %, the tolerance g
 0.5 %, the liquidation fee 0.5 % (the last is assumed, where a scenario needs it).

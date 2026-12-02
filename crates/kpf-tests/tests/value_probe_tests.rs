@@ -1,4 +1,4 @@
-//! Research probe R3 (`docs/RESEARCH-UNIFIED-MARGIN.md`): an account of many legs valued by one small script
+//! Research probe R3 (`docs/RESEARCH-UNIFIED-MARGIN.md`): a position of many legs valued by one small script
 //! (`contracts/probes/R3Value.sil`) that the scripts of operations would rely on by being spent beside it. The
 //! question is what a leg costs in bytes and whether the stack grows with the legs (the engine holds 244 items, and
 //! the scripts that value two legs in line stand at that limit).
@@ -55,11 +55,11 @@ fn legs(n: usize) -> Vec<Leg> {
 }
 
 #[test]
-fn r3_an_account_of_many_legs_is_valued_by_one_small_script() {
+fn r3_a_position_of_many_legs_is_valued_by_one_small_script() {
     let art = compile("probes/R3Value.sil", &[int(1)]);
     let script = bytecode(&art).len();
     println!("R3Value: {script} bytes of script (a loop of at most 16 legs)");
-    // The same script written for fewer legs at most: a transaction carries the one that fits its account.
+    // The same script written for fewer legs at most: a transaction carries the one that fits its position.
     for k in [2usize, 4, 8] {
         let small = compile(&format!("probes/R3Value{k}.sil"), &[int(1)]);
         let l = legs(k);

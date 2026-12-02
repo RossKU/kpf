@@ -1,5 +1,7 @@
 # KPF review C1 (the committee family, first round)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: the committee family as it stands in the working tree on 2026-11-21 (untracked, never reviewed):

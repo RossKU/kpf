@@ -71,7 +71,7 @@ fn opt(a: &Args, name: &str, d: i64) -> R<i64> {
     int_or(a, name, d)
 }
 
-/// `oracle-market`: a market block from a feed definition (testnet defaults, each overridable), with its id and the
+/// `legacy oracle-market`: a market block from a feed definition (testnet defaults, each overridable), with its id and the
 /// worst-case figures of an example pair.
 pub fn market_cmd(a: &Args) -> R<()> {
     a.only(&["feed", "out", "rho-bps", "step-daa", "term-daa", "tail-daa", "rate-daa", "slot-unbond-daa", "mu-bps", "stake-age-daa", "stake-unbond-daa", "round-daa", "burn-bps", "min-stake", "scale", "price-max", "mmr-bps", "g-bps", "liq-fee-bps", "keeper-fee-min", "min-size", "carrier", "idle-daa", "window-daa", "late-daa", "quiet-daa", "sigma-bps", "beta-bps", "bond-min", "json", "feed-template"])?;
@@ -122,7 +122,7 @@ pub fn market_cmd(a: &Args) -> R<()> {
         },
     };
     m.check().map_err(|x| format!("the parameters fail the contracts' bounds: {x}"))?;
-    let out = PathBuf::from(a.get("out").unwrap_or("kpf-out/oracle-market.json"));
+    let out = PathBuf::from(a.get("out").unwrap_or("kpf-out/legacy oracle-market.json"));
     write_json(&out, &market_json(&m))?;
     println!("market id   {}", to_hex(&m.id()));
     println!("feed hash   {}", to_hex(&m.feed_hash));
@@ -139,7 +139,7 @@ fn words(m: &OMarket, pair: Option<(i64, i64, i64, i64, i64, i64)>) -> String {
     let mut s = String::new();
     s += &format!("This market prices an underlying in KAS (sompi per whole unit of {} base units). It is not approved, listed or verified by anyone: anyone can create a market.\n", p.scale);
     let dur = |d: i64| if d < 3_600 * DAA_PER_SECOND { format!("{:.1} min", d as f64 / DAA_PER_SECOND as f64 / 60.0) } else { h(d) };
-    s += &format!("Liquidation prices come only from each pair's underwriter: whoever vouches a price can move margin from one party to the other. A false price stands unless someone contests it within {} ({} DAA) of the claim landing; with a window that short only an automated watcher can contest, so run one (kpf oracle-watch --feed-price, your own or a service).\n", dur(p.challenge_daa), p.challenge_daa);
+    s += &format!("Liquidation prices come only from each pair's underwriter: whoever vouches a price can move margin from one party to the other. A false price stands unless someone contests it within {} ({} DAA) of the claim landing; with a window that short only an automated watcher can contest, so run one (kpf legacy oracle-watch --feed-price, your own or a service).\n", dur(p.challenge_daa), p.challenge_daa);
     s += &format!("{}\n", two_moment_rule(m));
     let j = &m.judge;
     s += &format!(
@@ -154,7 +154,7 @@ fn words(m: &OMarket, pair: Option<(i64, i64, i64, i64, i64, i64)>) -> String {
     s += &format!("A new market has no judge for its first {}: no stake can count before it is that old, so a claim made earlier cannot be contested.\n", h(j.age));
     s += &format!("A contest that lands after the window is ignored for the verdict, but the part still waits for the dispute (at least {}): a late contest delays a claim for the price of its fees.\n", h(j.round));
     s += &format!("An underwriter may underwrite up to {} times its bond. Its bond is never paid to you in this version: a refuted claim costs its proposer the claim's bond ({} % of the cover, at least {} KAS), {} % of it to the disputer and the rest to the wronged party.\n", m.bond.rho_bps as f64 / 1e4, p.sigma_bps as f64 / 100.0, k(p.bond_min), p.beta_bps as f64 / 100.0);
-    s += &format!("A side is liquidated (it forfeits its whole margin to the other side) when a vouched price, moved {} % in its favour, is past its trigger at {} % maintenance. Each party may close its own side (or part of it) at any time at the price it states for the present, posting its own bond, with no underwriter and no counterparty (kpf oracle-close): it settles {} after it lands at that price moved {} % against the closer, unless contested and refuted; a party below its maintenance at its own price cannot close (it adds margin first, or is liquidated).\n", p.g_bps as f64 / 100.0, p.mmr_bps as f64 / 100.0, dur(p.challenge_daa), p.g_bps as f64 / 100.0);
+    s += &format!("A side is liquidated (it forfeits its whole margin to the other side) when a vouched price, moved {} % in its favour, is past its trigger at {} % maintenance. Each party may close its own side (or part of it) at any time at the price it states for the present, posting its own bond, with no underwriter and no counterparty (kpf legacy oracle-close): it settles {} after it lands at that price moved {} % against the closer, unless contested and refuted; a party below its maintenance at its own price cannot close (it adds margin first, or is liquidated).\n", p.g_bps as f64 / 100.0, p.mmr_bps as f64 / 100.0, dur(p.challenge_daa), p.g_bps as f64 / 100.0);
     s += &format!("The cover runs for a term of {} and is renewed by the underwriter at the agreed premium, taken half from each side's margin. If the underwriter stops, each party still closes its own side at the feed; once {} has passed after its cover's expiry (the lapse after {}, then {} more by the calendar; amending the pair does not postpone it), anyone settles it at its entry price, which pays the side the feed favours less than its own close would.\n", h(m.bond.term), h(m.bond.tail + p.idle_daa), h(m.bond.tail), h(p.idle_daa));
     s += &format!("Until a party acts on the pair after its cover's expiry, the underwriter can still renew it late, even once the settle is due: each late renewal charges a full premium for a term that has partly or wholly passed and moves the settle date one term ({}) later; a renewal landing more than a term after the expiry it renews is the last. Any party entry after the expiry (an amend is enough) makes the pair unrenewable and fixes the settle date. A pair handed over, restored or cured after its expiry is never renewed.\n", h(m.bond.term));
     s += "Each side may add margin, and be cured, up to its own half of the cover rate from the entry price (the short up to half above it, rounded down, the long the rest below it), whatever the other side or a newcomer does; a side opened beyond its half keeps its bound but cannot widen it.\n";
@@ -185,7 +185,7 @@ fn words(m: &OMarket, pair: Option<(i64, i64, i64, i64, i64, i64)>) -> String {
     s
 }
 
-/// `oracle-check`: what a wallet checks before showing a market: the feed definition's hash is the block's, the id is
+/// `legacy oracle-check`: what a wallet checks before showing a market: the feed definition's hash is the block's, the id is
 /// the block's, the bounds hold, the text renders plainly; then the parameters and the worst case in words. Refuses a
 /// market that fails the bounds or whose feed text does not match.
 pub fn check_cmd(a: &Args) -> R<()> {
@@ -279,8 +279,8 @@ fn order_of(a: &Args, flag: &str, node: &mut Option<Node<WsTransport>>, net: Net
 /// The funder's key, every key file, and the funding UTXOs (a `--funding` file or the node).
 pub(crate) fn funding(a: &Args, net: Network, node: &mut Option<Node<WsTransport>>) -> R<([u8; 32], KeySet, Vec<KeyUtxo>)> {
     // `--partial FILE`: the funder is another party, on another machine. `--funder` is then its public key or address,
-    // its plain UTXOs are read from the node or from the funding file it gave (`kpf utxos --out`), and the inputs they
-    // become are left unsigned for it (`cosign`).
+    // its plain UTXOs are read from the node or from the funding file it gave (`kpf node utxos --out`), and the inputs they
+    // become are left unsigned for it (`key sign`).
     let f = if a.has("partial") {
         let who = a.need("funder").map_err(|_| "--partial needs --funder <the co-signer's address, public key or key file>".to_string())?;
         crate::cmds::Funder { key: keys::party(who, net)?, keys: keys::keyset(&a.all("key"))? }
@@ -374,7 +374,7 @@ pub(crate) fn finish(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Netw
     finish_with(a, title, b, keys, net, node, a.has("submit"))
 }
 
-/// `finish` with the submission decided by the caller (`vouch` and `oracle-close` sign and submit in one step).
+/// `finish` with the submission decided by the caller (`vouch` and `legacy oracle-close` sign and submit in one step).
 fn finish_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut Option<Node<WsTransport>>, submit: bool) -> R<()> {
     if let Some(path) = a.get("partial") {
         if submit {
@@ -391,7 +391,7 @@ fn finish_with(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, n
         }
         write_json(Path::new(path), &json!({ "format": "kpf-partial/1", "title": title, "network": net.name(), "partial": serde_json::to_value(&part).map_err(e)? }))?;
         println!("written: {path}");
-        println!("every signature of yours is in it and holds only for this transaction. Give the file to the owner of the unsigned input(s), who reads what it does and sends it: `kpf cosign --tx {path} --key KEY --node URL --submit`. Until it is sent, respending one of your own inputs takes your offer back");
+        println!("every signature of yours is in it and holds only for this transaction. Give the file to the owner of the unsigned input(s), who reads what it does and sends it: `kpf key sign --tx {path} --key KEY --node URL --submit`. Until it is sent, respending one of your own inputs takes your offer back");
         return Ok(());
     }
     let sg = b.sign(keys).map_err(e)?;
@@ -482,7 +482,7 @@ pub(crate) fn out_dir(a: &Args, dry: bool) -> PathBuf {
     }
 }
 
-const BUILD: &[&str] = &["funder", "funding", "key", "node", "fee-rate", "out-dir", "no-save", "submit", "daa", "partial", "no-publish", "tick-log"];
+const BUILD: &[&str] = &["funder", "funding", "key", "node", "fee-rate", "out-dir", "no-save", "submit", "daa", "partial", "no-publish", "feed-log"];
 
 pub(crate) fn only(a: &Args, extra: &[&str]) -> R<()> {
     let mut v: Vec<&str> = BUILD.to_vec();
@@ -527,7 +527,7 @@ pub fn unbond_cmd(a: &Args) -> R<()> {
     finish(a, "unbond the slot", &built, &keys, net, &mut node)
 }
 
-/// `withdraw-bond`: an unbonding slot `U` old, its whole value to `--to` (default the owner).
+/// `legacy withdraw-bond`: an unbonding slot `U` old, its whole value to `--to` (default the owner).
 pub fn withdraw_bond_cmd(a: &Args) -> R<()> {
     only(a, &["slot", "to"])?;
     let net = network(a)?;
@@ -594,7 +594,7 @@ pub fn order_risk_lines(o: &OOpen) -> Vec<String> {
     v
 }
 
-/// `oracle-order`: an order of one side, escrowing its margin, its tip, its half of the first premium and a carrier.
+/// `legacy oracle-order`: an order of one side, escrowing its margin, its tip, its half of the first premium and a carrier.
 pub fn order_cmd(a: &Args) -> R<()> {
     only(a, &["market", "side", "size", "limit", "rate", "expiry", "owner", "min-counter-rate", "min-fill", "tip", "active-from", "slot", "underwriter", "any-slot", "prem-max", "escrow"])?;
     // Review 9 (R9-F1): accepting any slot is a choice the user makes explicitly, with its consequence printed.
@@ -604,7 +604,7 @@ pub fn order_cmd(a: &Args) -> R<()> {
         (Some(h), false) => hex32(h)?,
         (None, true) => [0; 32],
         (None, false) => {
-            return Err("oracle-order needs --slot SLOT_ID (the one underwriting slot this order accepts) or --any-slot (any slot of the market may fill it and set its cover's terms within your --prem-max)".into())
+            return Err("legacy oracle-order needs --slot SLOT_ID (the one underwriting slot this order accepts) or --any-slot (any slot of the market may fill it and set its cover's terms within your --prem-max)".into())
         }
     };
     let net = network(a)?;
@@ -657,7 +657,7 @@ pub fn order_cmd(a: &Args) -> R<()> {
     for l in order_risk_lines(&o) {
         println!("{l}");
     }
-    finish(a, "oracle-order", &b, &keys, net, &mut node)
+    finish(a, "legacy oracle-order", &b, &keys, net, &mut node)
 }
 
 /// `--uw-utxo FILE`: one plain UTXO of the slot owner (a funding file; the first entry of that key) that joins the
@@ -669,7 +669,7 @@ fn uw_utxo(a: &Args, owner: &[u8; 32]) -> R<Option<KeyUtxo>> {
     Ok(Some(u))
 }
 
-/// `oracle-open`: two orders and the underwriter's slot open a pair (the underwriter's key signs the bind).
+/// `legacy oracle-open`: two orders and the underwriter's slot open a pair (the underwriter's key signs the bind).
 pub fn open_cmd(a: &Args) -> R<()> {
     only(a, &["long", "short", "slot", "n", "x", "cover-rate", "premium", "expiry", "uw-utxo"])?;
     let net = network(a)?;
@@ -686,14 +686,14 @@ pub fn open_cmd(a: &Args) -> R<()> {
     let fu: Vec<KeyUtxo> = fu.into_iter().filter(|u| extra.as_ref().is_none_or(|x| x.outpoint != u.outpoint)).collect();
     let (b, p) = open_with(&lo, &so, &sl, &terms, &fu, &fk, rate(a)?, extra.as_ref()).map_err(e)?;
     println!("pair [{} .. {}] KAS of {} units, cover {} KAS until DAA {xe}", fmt_kas(p.bl as i128), fmt_kas(p.bs as i128), fmt_units(p.size as i128, sc as i128), fmt_kas(p.cover_of(p.size) as i128));
-    finish(a, "oracle-open", &b, &keys, net, &mut node)
+    finish(a, "legacy oracle-open", &b, &keys, net, &mut node)
 }
 
 // ---------------------------------------------------------------- claims
 
 /// The judge's rule every claim of the family is held to (review 11; the feed definition's `time:` and `disagreement:`
 /// lines say it for each market): a claim is true only if its price lies within g of the feed both at t0 and at P, the
-/// DAA it landed at. Printed by `vouch`, `oracle-close`, `contest`, `deposit` and `oracle-market`.
+/// DAA it landed at. Printed by `vouch`, `legacy oracle-close`, `contest`, `deposit` and `legacy oracle-market`.
 pub fn two_moment_rule(m: &OMarket) -> String {
     format!(
         "A claim is true only if its price lies within {} % of the feed both at its t0 (the DAA it names) and at P (the DAA of the block that accepted it), each mapped to that block's timestamp, and neither moment falls in a closed session; the judge (and every staker voting) decides by this rule. A delay between t0 and P costs nothing unless the feed moved by more than g meanwhile.",
@@ -701,7 +701,7 @@ pub fn two_moment_rule(m: &OMarket) -> String {
     )
 }
 
-/// The staleness rule of `vouch` and `oracle-close` (review 11, R11-N2): `t0` is the node's DAA when the claim is built
+/// The staleness rule of `vouch` and `legacy oracle-close` (review 11, R11-N2): `t0` is the node's DAA when the claim is built
 /// (or `--t0`, which must not lie in the future nor more than lateDaa back), and the claim is signed and submitted in the
 /// same step when a node is given.
 fn fresh_t0(a: &Args, m: &OMarket, now: u64) -> R<i64> {
@@ -723,7 +723,7 @@ fn fresh_t0(a: &Args, m: &OMarket, now: u64) -> R<i64> {
 /// `vouch`: the underwriter vouches a liquidation and proposes it. `--vouch` is the underwriter's own UTXO (a funding file
 /// of one P2PK UTXO of its key): it funds what the claim adds to the contract outputs (the bond, and the carrier of the
 /// new part when `--n` is below the pair's size) and what is left of it goes back to the underwriter; the funder pays the
-/// network fee. A close is no longer vouched (review 11): it is the party's own (`oracle-close`). `t0` is the node's DAA
+/// network fee. A close is no longer vouched (review 11): it is the party's own (`legacy oracle-close`). `t0` is the node's DAA
 /// (a `--t0` older than lateDaa is refused), and with `--node` the claim is signed and submitted in one step (`--dry-run`
 /// writes it without sending).
 pub fn vouch_cmd(a: &Args) -> R<()> {
@@ -734,7 +734,7 @@ pub fn vouch_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let kind = match a.need("kind")? {
         "liquidate" | "liquidation" => KIND_LIQ,
-        "close" => return Err("a close is the party's own since review 11 and carries no underwriter input: kpf oracle-close --pair P.json --side long|short --price P --key PARTY".into()),
+        "close" => return Err("a close is the party's own since review 11 and carries no underwriter input: kpf legacy oracle-close --pair P.json --side long|short --price P --key PARTY".into()),
         k => return Err(format!("--kind liquidate, not `{k}`")),
     };
     let sd = side(a.need("side")?)?;
@@ -786,7 +786,7 @@ pub fn vouch_cmd(a: &Args) -> R<()> {
     finish_with(a, "vouch: a liquidation claim", &b, &keys, net, &mut node, submit)
 }
 
-/// `oracle-close` (review 11, R11-F1): a party closes its own side (or `--n` of it) at the price it states for the
+/// `legacy oracle-close` (review 11, R11-F1): a party closes its own side (or `--n` of it) at the price it states for the
 /// present, posting its own bond; no underwriter and no counterparty sign. It settles W after it lands at that price
 /// moved by g against the closer, unless it is contested and refuted (the bond then goes to the other party and the
 /// disputer). Refused when the closer is below its maintenance at that price (it must add margin first). `t0` is the
@@ -821,7 +821,7 @@ pub fn oracle_close_cmd(a: &Args) -> R<()> {
     );
     println!("{} A close at a price that is not true at both moments is refuted when contested and costs you the bond.", two_moment_rule(m));
     let submit = node.is_some() && !a.has("dry-run");
-    finish_with(a, "oracle-close: a party's own close", &b, &keys, net, &mut node, submit)
+    finish_with(a, "legacy oracle-close: a party's own close", &b, &keys, net, &mut node, submit)
 }
 
 /// A transaction body file: a `kpf-tx/1` file this tool wrote (`transaction`), a node's `rpc` object, or the bare
@@ -942,17 +942,17 @@ pub fn resolve_cmd(a: &Args) -> R<()> {
     finish(a, "resolve", &b, &keys, net, &mut node)
 }
 
-/// `oracle-cure`: the loser of a pending liquidation adds the margin that clears it and repays the underwriter.
+/// `legacy oracle-cure`: the loser of a pending liquidation adds the margin that clears it and repays the underwriter.
 pub fn cure_cmd(a: &Args) -> R<()> {
     only(a, &["pending"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let w = pending_of(a, "pending", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    finish(a, "oracle-cure", &cure(&w, &fu, &fk, rate(a)?).map_err(e)?.0, &keys, net, &mut node)
+    finish(a, "legacy oracle-cure", &cure(&w, &fu, &fk, rate(a)?).map_err(e)?.0, &keys, net, &mut node)
 }
 
-/// `oracle-finalize`: a pending part W old, or a decided one at once: settle, or restore a refuted or void claim.
+/// `legacy oracle-finalize`: a pending part W old, or a decided one at once: settle, or restore a refuted or void claim.
 pub fn finalize_cmd(a: &Args) -> R<()> {
     only(a, &["pending"])?;
     let net = network(a)?;
@@ -961,7 +961,7 @@ pub fn finalize_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, s) = finalize(&w, &fu, &fk, rate(a)?).map_err(e)?;
     println!("settlement: {s:?}");
-    finish(a, "oracle-finalize", &b, &keys, net, &mut node)
+    finish(a, "legacy oracle-finalize", &b, &keys, net, &mut node)
 }
 
 /// `renew`: the underwriter renews up to 7 pairs of its slot in one bind (its key signs).
@@ -985,17 +985,17 @@ pub fn renew_cmd(a: &Args) -> R<()> {
     finish(a, "renew", &renew_with(&pairs, &sl, t, &fu, &fk, rate(a)?, extra.as_ref()).map_err(e)?.0, &keys, net, &mut node)
 }
 
-/// `lapse-settle`: a pair whose cover lapsed and that is idle settles at its entry price (anyone).
+/// `legacy lapse-settle`: a pair whose cover lapsed and that is idle settles at its entry price (anyone).
 pub fn lapse_cmd(a: &Args) -> R<()> {
     only(a, &["pair"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let lp = pair_of(a, "pair", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    finish(a, "lapse-settle", &lapse_settle(&lp, &fu, &fk, rate(a)?).map_err(e)?, &keys, net, &mut node)
+    finish(a, "legacy lapse-settle", &lapse_settle(&lp, &fu, &fk, rate(a)?).map_err(e)?, &keys, net, &mut node)
 }
 
-/// `settle-pool`: a resolved dispute's pool pays its winners and forfeits its losers (up to 7 receipts), then (with
+/// `legacy settle-pool`: a resolved dispute's pool pays its winners and forfeits its losers (up to 7 receipts), then (with
 /// `--close`) closes.
 pub fn settle_pool_cmd(a: &Args) -> R<()> {
     only(a, &["pool", "receipt"])?;
@@ -1010,7 +1010,7 @@ pub fn settle_pool_cmd(a: &Args) -> R<()> {
 
 // ---------------------------------------------------------------- the judge stake's exit
 
-/// `stake-unbond`: the owner's free stake (a stake returned by `settle-pool` is one) starts leaving; it counts nowhere
+/// `legacy stake-unbond`: the owner's free stake (a stake returned by `legacy settle-pool` is one) starts leaving; it counts nowhere
 /// from then on. `--key` is the owner's.
 pub fn stake_unbond_cmd(a: &Args) -> R<()> {
     only(a, &["stake"])?;
@@ -1022,11 +1022,11 @@ pub fn stake_unbond_cmd(a: &Args) -> R<()> {
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, _) = stake_unbond(&st, &fu, &fk, rate(a)?).map_err(e)?;
-    println!("The stake of {} KAS stops counting now and can be withdrawn {} DAA after the unbonding transaction is accepted (kpf stake-withdraw).", fmt_kas(st.value as i128), st.s.m.p.unbond);
-    finish(a, "stake-unbond: the stake starts leaving", &b, &keys, net, &mut node)
+    println!("The stake of {} KAS stops counting now and can be withdrawn {} DAA after the unbonding transaction is accepted (kpf legacy stake-withdraw).", fmt_kas(st.value as i128), st.s.m.p.unbond);
+    finish(a, "legacy stake-unbond: the stake starts leaving", &b, &keys, net, &mut node)
 }
 
-/// `stake-withdraw`: an unbonding stake that is `unbond` DAA old pays its whole value, less the fee, to `--to` (default
+/// `legacy stake-withdraw`: an unbonding stake that is `unbond` DAA old pays its whole value, less the fee, to `--to` (default
 /// the owner). `--key` is the owner's; no funder is needed.
 pub fn stake_withdraw_cmd(a: &Args) -> R<()> {
     only(a, &["stake", "to"])?;
@@ -1034,7 +1034,7 @@ pub fn stake_withdraw_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let st = stake_at(a.need("stake")?, &mut node, net)?;
     if st.s.status != STATUS_UNBONDING {
-        return Err(format!("--stake is {}: only an unbonding stake withdraws (run kpf stake-unbond first)", stake_state_words(&st.s)));
+        return Err(format!("--stake is {}: only an unbonding stake withdraws (run kpf legacy stake-unbond first)", stake_state_words(&st.s)));
     }
     let keys = crate::cmds::funder_and_keys(a, false)?.expect("keys").keys;
     let to = match a.get("to") {
@@ -1042,7 +1042,7 @@ pub fn stake_withdraw_cmd(a: &Args) -> R<()> {
         None => st.s.owner,
     };
     println!("withdrawable from DAA {} (the stake's UTXO DAA {} + the unbonding delay {})", st.daa + st.s.m.p.unbond as u64, st.daa, st.s.m.p.unbond);
-    finish(a, "stake-withdraw: the stake leaves", &stake_withdraw(&st, &to, rate(a)?).map_err(e)?, &keys, net, &mut node)
+    finish(a, "legacy stake-withdraw: the stake leaves", &stake_withdraw(&st, &to, rate(a)?).map_err(e)?, &keys, net, &mut node)
 }
 
 fn stake_state_words(s: &Js) -> &'static str {
@@ -1059,7 +1059,7 @@ fn stake_state_words(s: &Js) -> &'static str {
 
 // ---------------------------------------------------------------- the pair's price-free exits
 
-/// `oracle-amend`: a party lists its side for a hand-over (`--price P`, the ask of a long or the bid of a short) or
+/// `legacy oracle-amend`: a party lists its side for a hand-over (`--price P`, the ask of a long or the bid of a short) or
 /// unlists it. `--key` is that side's owner; the pair's UTXO must be quietDaa old.
 pub fn oracle_amend_cmd(a: &Args) -> R<()> {
     only(a, &["pair", "side", "price", "min-part", "tip", "unlist"])?;
@@ -1075,10 +1075,10 @@ pub fn oracle_amend_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, _) = amend(&lp, sd, ask, min_part, tip, &fu, &fk, rate(a)?).map_err(e)?;
     println!("The pair's UTXO must be {} DAA old (quietDaa); it is DAA {}, so from DAA {}.", lp.s.m.p.quiet_daa, lp.daa, lp.daa as i64 + lp.s.m.p.quiet_daa);
-    finish(a, if a.has("unlist") { "oracle-amend: unlist" } else { "oracle-amend: list" }, &b, &keys, net, &mut node)
+    finish(a, if a.has("unlist") { "legacy oracle-amend: unlist" } else { "legacy oracle-amend: list" }, &b, &keys, net, &mut node)
 }
 
-/// `oracle-transfer`: the whole of a listed side changes hands at `--x` to `--entrant` (default the funder), who posts
+/// `legacy oracle-transfer`: the whole of a listed side changes hands at `--x` to `--entrant` (default the funder), who posts
 /// the bound `--nb` and funds the new pair. The leaver is paid out of the pair at `x`. `--key` is not needed: no party
 /// signs a transfer (the listing is the leaver's consent).
 pub fn oracle_transfer_cmd(a: &Args) -> R<()> {
@@ -1103,10 +1103,10 @@ pub fn oracle_transfer_cmd(a: &Args) -> R<()> {
     };
     let (b, part) = transfer(&lp, sd, x, nb, entrant, &fu, &fk, rate(a)?).map_err(e)?;
     println!("new pair [{} .. {}] KAS of {} units; the entrant is {}", fmt_kas(part.bl as i128), fmt_kas(part.bs as i128), fmt_units(part.size as i128, part.m.p.scale as i128), to_hex(&entrant));
-    finish(a, "oracle-transfer: a side changes hands", &b, &keys, net, &mut node)
+    finish(a, "legacy oracle-transfer: a side changes hands", &b, &keys, net, &mut node)
 }
 
-/// `oracle-mutual-close`: both sides are listed and the listings cross (long ask <= `--x` <= short bid): anyone closes
+/// `legacy oracle-mutual-close`: both sides are listed and the listings cross (long ask <= `--x` <= short bid): anyone closes
 /// the whole pair at `--x`.
 pub fn oracle_mutual_close_cmd(a: &Args) -> R<()> {
     only(a, &["pair", "x"])?;
@@ -1119,10 +1119,10 @@ pub fn oracle_mutual_close_cmd(a: &Args) -> R<()> {
         return Err(format!("the listings do not cross at {} KAS (long ask {}, short bid {}; 0 is unlisted)", fmt_kas(x as i128), fmt_kas(p.long_ask as i128), fmt_kas(p.short_bid as i128)));
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    finish(a, "oracle-mutual-close", &mutual_close(&lp, x, &fu, &fk, rate(a)?).map_err(e)?, &keys, net, &mut node)
+    finish(a, "legacy oracle-mutual-close", &mutual_close(&lp, x, &fu, &fk, rate(a)?).map_err(e)?, &keys, net, &mut node)
 }
 
-/// `oracle-coop-close`: both owners sign; the long gets `--long-pay` KAS, the short the rest less the fee.
+/// `legacy oracle-coop-close`: both owners sign; the long gets `--long-pay` KAS, the short the rest less the fee.
 /// `--key` twice: the long's and the short's.
 pub fn oracle_coop_close_cmd(a: &Args) -> R<()> {
     only(a, &["pair", "long-pay"])?;
@@ -1135,12 +1135,12 @@ pub fn oracle_coop_close_cmd(a: &Args) -> R<()> {
     }
     let keys = crate::cmds::funder_and_keys(a, false)?.expect("keys").keys;
     println!("both owners' keys are needed: long {} and short {}", to_hex(&lp.s.long_key), to_hex(&lp.s.short_key));
-    finish(a, "oracle-coop-close", &coop_close(&lp, long_pay as u64, rate(a)?).map_err(e)?, &keys, net, &mut node)
+    finish(a, "legacy oracle-coop-close", &coop_close(&lp, long_pay as u64, rate(a)?).map_err(e)?, &keys, net, &mut node)
 }
 
 // ---------------------------------------------------------------- inspect
 
-/// `inspect` of an oracle-market object: what it is, its state in words, and (for a file) its UTXO.
+/// `inspect` of an legacy oracle-market object: what it is, its state in words, and (for a file) its UTXO.
 pub fn inspect_oracle(a: &Args, o: &OObj, rs: &[u8], file: Option<&ObjFile>, net: Network) -> R<()> {
     if let OObj::C(c) = o {
         return crate::ccmds::inspect_committee(a, c, rs, file, net);
@@ -1248,7 +1248,7 @@ pub fn inspect_oracle(a: &Args, o: &OObj, rs: &[u8], file: Option<&ObjFile>, net
 
 // ---------------------------------------------------------------- watch
 
-/// `oracle-watch`: for the key `--me`, every claim against it and the time left to contest, its pairs' underwriter
+/// `legacy oracle-watch`: for the key `--me`, every claim against it and the time left to contest, its pairs' underwriter
 /// cover expiry and what follows it, and the disputes it has stake in, from object files (`--object`, `--scan DIR`).
 /// With `--node` every object's DAA score and value are read from the node; without it a DAA read from a file is shown
 /// as unchecked (review 6).
@@ -1279,7 +1279,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
         let Ok(mut of) = ObjFile::load(&f) else { continue };
         let Ok(obj) = OObj::decode(&of.redeem) else { continue };
         // Review 6 (note 3): the DAA score decides whether a claim is valid and when its window ends, so it is read from
-        // the node whenever one is given; a file's own `daa` is marked as unchecked.
+        // the node whenever one is given; a file's own `node daa` is marked as unchecked.
         let unchecked = match node.as_mut() {
             Some(n) => {
                 if let Err(x) = crate::cmds::refresh(n, &mut of, net) {
@@ -1331,18 +1331,18 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                             if w.side == LONG { "long" } else { "short" },
                             fmt_kas(w.quote as i128),
                             if valid { "" } else { " (void: it will restore the part; the bond goes back to the underwriter)" },
-                            if t <= until { format!("contest until DAA {until} ({} DAA left): kpf contest --pending {f} --stake <your aged stake>", until - t) } else { "the contest window has ended".into() },
+                            if t <= until { format!("contest until DAA {until} ({} DAA left): kpf legacy contest --pending {f} --stake <your aged stake>", until - t) } else { "the contest window has ended".into() },
                             p + w.m.p.challenge_daa
                         )
                     }
-                    (PENDING, None) => format!("a pending {what}: its DAA is unknown (run kpf status --update)"),
+                    (PENDING, None) => format!("a pending {what}: its DAA is unknown (run kpf node status --update)"),
                     (CONTESTED, Some(c)) if c >= w.clock + w.m.p.challenge_daa => format!(
                         "a contested {what}, but the contest landed at DAA {c}, after the window (it ended at DAA {}): the verdict will be ignored and the claim settles as if uncontested once its dispute resolves (kpf resolve)",
                         w.clock + w.m.p.challenge_daa - 1
                     ),
                     (CONTESTED, _) => format!("a contested {what}: resolves when its dispute's round closes (kpf resolve)"),
-                    (UPHELD, _) => format!("an upheld {what}: finalize at once (kpf oracle-finalize --pending {f})"),
-                    _ => format!("a refuted {what}: finalize at once to restore the part and pay the bond (kpf oracle-finalize --pending {f})"),
+                    (UPHELD, _) => format!("an upheld {what}: finalize at once (kpf legacy oracle-finalize --pending {f})"),
+                    _ => format!("a refuted {what}: finalize at once to restore the part and pay the bond (kpf legacy oracle-finalize --pending {f})"),
                 };
                 rows.push((f.clone(), msg));
             }
@@ -1384,7 +1384,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                         let st = if s.start == -1 { daa.unwrap_or(0) } else { s.start };
                         format!("a dispute: {} leads (YES {} KAS, NO {} KAS); it resolves from DAA {}", if s.side == YES { "YES" } else { "NO" }, fmt_kas(s.yes as i128), fmt_kas(s.no as i128), st + s.m.p.round)
                     }
-                    8 => "a resolved pool: settle the receipts (kpf settle-pool)".into(),
+                    8 => "a resolved pool: settle the receipts (kpf legacy settle-pool)".into(),
                     4 => format!("your free stake of {} KAS", fmt_kas(of.amount as i128)),
                     _ => format!("your unbonding stake of {} KAS", fmt_kas(of.amount as i128)),
                 };
@@ -1426,7 +1426,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// The prefix of the error `oracle-watch` ends with when a claim must be contested now (`main` exits with code 3).
+/// The prefix of the error `legacy oracle-watch` ends with when a claim must be contested now (`main` exits with code 3).
 pub const CONTEST_NOW: &str = "CONTEST NOW";
 
 #[cfg(test)]
@@ -1516,7 +1516,7 @@ mod tests {
         // Offline: refused, and the message says what fixes it.
         let none: &mut Option<Node<Mock>> = &mut None;
         let err = stake_from(&fresh, none, net).unwrap_err();
-        assert!(err.contains("has no `daa`") && err.contains("--node"), "{err}");
+        assert!(err.contains("has no `node daa`") && err.contains("--node"), "{err}");
         // Offline with a DAA in the file: used as it is.
         assert_eq!(stake_from(&stale, none, net).unwrap().daa, 5);
         // With a node: filled in, and a stale score replaced; one query per object.
@@ -1532,7 +1532,7 @@ mod tests {
     /// order's worst case, one carrier however many parts.
     #[test]
     fn order_texts_state_the_part_floor_and_the_whole_order_bound() {
-        let a = args(&["oracle-order", "--any-slot", "--escrow", "3000"]);
+        let a = args(&["legacy oracle-order", "--any-slot", "--escrow", "3000"]);
         assert!(a.has("any-slot"));
         assert_eq!(a.get("escrow"), Some("3000"));
         assert!(args(&["vouch", "--void-ok"]).has("void-ok"));
@@ -1618,7 +1618,7 @@ fn part_of(o: &OObj, keys: &KeySet) -> Option<i64> {
     }
 }
 
-/// `cosign`: the owner of the plain inputs a `--partial` transaction left unsigned reads what the transaction does,
+/// `key sign`: the owner of the plain inputs a `--partial` transaction left unsigned reads what the transaction does,
 /// signs them and (with `--submit`) sends it. What is printed is read from the transaction itself, before and after
 /// the signing: every output is named by its script and its covenant binding (yours, an object of a pinned template
 /// with its state, another address, or a script the tool does not know), never by the labels or the title the file
@@ -1628,7 +1628,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let path = a.need("tx")?;
-    // Review C14 (C14-F1, C14-N1): the markets the co-signer checked (`c-check`), and the present.
+    // Review C14 (C14-F1, C14-N1): the markets the co-signer checked (`market check`), and the present.
     let refs = a.all("market").iter().map(|f| crate::ccmds::checked_market(f)).collect::<R<Vec<_>>>()?;
     let known: Vec<([u8; 32], [u8; 32])> = refs.iter().map(|m| (m.id(), m.committee_id)).collect();
     let t = if a.has("daa") || node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
@@ -1714,7 +1714,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
                             // An account carries terms of its own: with the market files, only those its markets
                             // give (review C15, C15-F1).
                             if let (false, kpf_protocol::committee_build::CObj::Cross(x)) = (known.is_empty(), c) {
-                                crate::ccmds::account_of_markets(x, &refs).map_err(|x| format!("REFUSED: output {i} is an account and {x}. Nothing was signed"))?;
+                                crate::ccmds::position_of_markets(x, &refs).map_err(|x| format!("REFUSED: output {i} is an account and {x}. Nothing was signed"))?;
                             }
                             if let (Some(t), Some(u)) = (t, until) {
                                 if u <= t {
@@ -1726,7 +1726,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
                         // and how long it takes to leave.
                         OObj::Stake(js) => println!(
                             "judge stake of {}
-       CHECK: under the judge block {}: a stake counts from {} DAA of age and leaves {} DAA after unbonding ({}); rounds of {} DAA, mu {} %, burn {} %, least stake {} KAS. Compare the block's id with the one your committee names (`committee-show`)",
+       CHECK: under the judge block {}: a stake counts from {} DAA of age and leaves {} DAA after unbonding ({}); rounds of {} DAA, mu {} %, burn {} %, least stake {} KAS. Compare the block's id with the one your committee names (`committee show`)",
                             p2pk_address(&js.owner, net),
                             to_hex(&js.m.id),
                             js.m.p.age,
@@ -1794,7 +1794,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
         println!("WARNING: {} KAS go into objects none of whose keys is yours, or in which your part holds nothing: sign only if you mean to give them", fmt_kas(foreign as i128));
     }
     if a.has("submit") {
-        println!("(sent in this run: to read first and send later, run `cosign` without --submit)");
+        println!("(sent in this run: to read first and send later, run `key sign` without --submit)");
     }
     finish_signed(a, "cosign", &sg, net, &mut node, a.has("submit"))
 }

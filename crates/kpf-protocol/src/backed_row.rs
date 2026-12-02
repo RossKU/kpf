@@ -1,9 +1,9 @@
-//! The row of a covered account's trace as `docs/ARCHITECTURE-CLEARING.md` 17.8h and 17.8i have it: 256
+//! The row of a reserve-backed position's trace as `docs/ARCHITECTURE-CLEARING.md` 17.8h and 17.8i have it: 256
 //! bytes, twenty-four numbers and two chains, and the head of a statement that the rows compute with. The model of
 //! the row's arithmetic, with the scripts' integers. Not yet what the scripts read: the row that is built is
-//! `thin::Row` (120 bytes) and `covered::c_row_after`; this takes its place with stage 1 of 17.8h.
+//! `thin::Row` (120 bytes) and `backed::c_row_after`; this takes its place with stage 1 of 17.8h.
 //!
-//! - What an account is asked is what it can lose by a move of the rate, the legs of one market that stand next to
+//! - What a position is asked is what it can lose by a move of the rate, the legs of one market that stand next to
 //!   one another counted together (17.4). A leg adds to two sums what it gains from the price `a` to the two ends
 //!   of a move of the rate, L and U; a leg of another market than the one before closes the group: R grows by the
 //!   larger of nothing, what the sum down lost and what the sum up lost.
@@ -12,7 +12,7 @@
 //! - Stage 1 has futures legs and token legs: the options' numbers (PA, PS, PO) are nothing.
 
 use crate::committee::blake2b;
-use crate::covered::{add, rate_down, rate_up, sub, worth, DIR_SPOT, KIND_C_MARK, KIND_C_STEP};
+use crate::backed::{add, rate_down, rate_up, sub, worth, DIR_SPOT, KIND_C_MARK, KIND_C_LIQUIDATE};
 use crate::cross::XLeg;
 use crate::state::{int8, sm8, BPS, LONG, SHORT};
 use crate::thin::leg_bytes;
@@ -24,8 +24,8 @@ pub const NS_HELD_LEAVES: i64 = 256;
 /// The length of what a statement's head says for its rows: the rate, the tolerance, T and the lines.
 pub const CHEAD_LEN: usize = 32;
 
-/// What a statement says for its rows to compute with, and its end holds to the account's terms and times: the
-/// rate (the maintenance and the tolerance), the tolerance, T (twice a lateness and a dispute period), and the
+/// What a statement says for its rows to compute with, and its end holds to the position's terms and times: the
+/// rate (the maintenance and the tolerance), the tolerance, T (twice a max delay and a dispute period), and the
 /// lines of the held options (a bit a leg; nothing in stage 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CHead {
@@ -105,7 +105,7 @@ pub fn ends(a: i64, rate: i64) -> Option<(i64, i64)> {
     Some((sub(a, d)?.max(0), add(a, d)?))
 }
 
-/// What a covered account's option leg says (docs 17.2, 17.8i): where a futures leg says its way, 3 a call the
+/// What a reserve-backed position's option leg says (docs 17.2, 17.8i): where a futures leg says its way, 3 a call the
 /// user holds, 4 a call it wrote, 5 a put it holds, 6 a put it wrote; and in its 32 bytes, after the time it
 /// entered, its day, its strike and its premium a unit. Its entry is the market's price where it entered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +189,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     if !(0..=BPS).contains(&head.rate) || !(0..=BPS).contains(&head.tolerance) || head.lines < 0 {
         return Some(None);
     }
-    if kind == KIND_C_STEP {
+    if kind == KIND_C_LIQUIDATE {
         // (The script takes the two differences before it compares: a price whose distance does not fit is
         // answered by neither verdict. Review T13, W5.)
         let (over, under) = (sub(q, a)?, sub(a, q)?);
@@ -236,7 +236,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
         // An option leg (docs 17.8i; review T14's list). Wrong before anything: a strike out of its market's
         // range, a premium below nothing, a day at or before the statement's time (an ended leg leaves by the
         // day's transaction), and where a leaving or a mark names it (nobody exercises before the day).
-        if o.strike <= 0 || o.strike > l.price_max || o.premium < 0 || o.premium > l.price_max || o.day <= t0 || ((kind == crate::covered::KIND_C_LEAVE || kind == KIND_C_MARK) && part != Part::Stays) || matches!(part, Part::Marked(_)) {
+        if o.strike <= 0 || o.strike > l.price_max || o.premium < 0 || o.premium > l.price_max || o.day <= t0 || ((kind == crate::backed::KIND_C_LEG_CLOSE || kind == KIND_C_MARK) && part != Part::Stays) || matches!(part, Part::Marked(_)) {
             return Some(None);
         }
         let wk = worth(l.size, l.scale, o.strike)?;
@@ -257,7 +257,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
         // The two sums: exact; a held option whose strike is between the ends, along its line (in a step the
         // line of nothing, whatever the head says); within T of its day, each no more than nothing.
         let (mut dl, mut du) = if between(lo, up) {
-            if kind != KIND_C_STEP && (head.lines >> i) & 1 == 1 { (sub(ex(lo)?, va)?, sub(ex(up)?, va)?) } else { (sub(0, va)?, sub(0, va)?) }
+            if kind != KIND_C_LIQUIDATE && (head.lines >> i) & 1 == 1 { (sub(ex(lo)?, va)?, sub(ex(up)?, va)?) } else { (sub(0, va)?, sub(0, va)?) }
         } else {
             (sub(v(lo)?, va)?, sub(v(up)?, va)?)
         };
@@ -315,7 +315,7 @@ pub fn crow_after(kind: i64, head: &CHead, t0: i64, i: usize, before: &CRow, leg
     let s = |x: i64| if l.dir == LONG { Some(x) } else { sub(0, x) };
     let (lo, up) = ends(a, head.rate)?;
     // (What it gained is less by what it owes for being held to the statement's time: docs 15.19.)
-    let fee = crate::covered::fee_at(l, t0)?;
+    let fee = crate::backed::fee_at(l, t0)?;
     let d = sub(s(sub(w, worth(l.size, l.scale, l.entry)?)?)?, fee)?;
     let dl = s(sub(worth(l.size, l.scale, lo)?, w)?)?;
     let du = s(sub(worth(l.size, l.scale, up)?, w)?)?;

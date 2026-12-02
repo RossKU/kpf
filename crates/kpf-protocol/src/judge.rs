@@ -8,7 +8,7 @@
 //! less a burn. No contract can know a global total, so nothing here is a vote of all stake.
 //!
 //! The model describes whole transactions ([`JTx`]: inputs with the UTXO each spends and how, outputs with their
-//! scripts) and [`verify`] returns, per input, exactly what that input's script accepts (every `require`, and a failure
+//! scripts) and [`node verify`] returns, per input, exactly what that input's script accepts (every `require`, and a failure
 //! on any 64-bit overflow). The engine tests build the same [`JTx`] as a real transaction and require the same verdict
 //! input by input (`judge_attack_tests`), so the model and the contracts are held together step by step; the property
 //! tests (`tests/judge_model.rs`) play whole games on the model through [`World`].
@@ -752,7 +752,7 @@ impl World {
         let u = &self.utxos[&h];
         JIn { id: h, utxo: u.out.clone(), daa: u.daa, seq, spend, signer, sighash }
     }
-    /// Applies `tx`, accepted at DAA `daa`: removes its inputs, adds its outputs, returns their handles. The caller
+    /// Applies `tx`, accepted at DAA `node daa`: removes its inputs, adds its outputs, returns their handles. The caller
     /// checks acceptance first; this refuses a spent or unknown input.
     pub fn apply(&mut self, tx: &JTx, daa: i64) -> Result<Vec<u64>, String> {
         for i in &tx.ins {
@@ -803,7 +803,7 @@ pub const FEE: i64 = 1_000_000;
 
 /// A table where disputes are played: a world, the judge market, the funder's key seed. The builders return the
 /// transaction shape each path uses (indices are those the engine tests and the tooling use); acceptance is
-/// [`verify`]'s business.
+/// [`node verify`]'s business.
 #[derive(Clone, Debug)]
 pub struct Arena {
     pub w: World,
@@ -819,11 +819,11 @@ impl Arena {
     pub fn fund(&mut self) -> u64 {
         self.w.add(JOut { script: Script::Key(self.funder), value: 100_000_000_000_000, cov: None }, 0)
     }
-    /// A free stake of key `seed`, accepted at `daa`.
+    /// A free stake of key `seed`, accepted at `node daa`.
     pub fn stake(&mut self, seed: u8, value: i64, daa: i64) -> u64 {
         self.w.add(JOut { script: Script::Stake(Js::free(key_of(seed), self.m)), value, cov: None }, daa)
     }
-    /// A pending stand-in claim of covenant id `id`, accepted at `daa`.
+    /// A pending stand-in claim of covenant id `id`, accepted at `node daa`.
     pub fn claim(&mut self, id: [u8; 32], owner: u8, daa: i64) -> u64 {
         let c = ClaimStub { m: self.m, owner: key_of(owner), status: CLAIM_PENDING };
         self.w.add(JOut { script: Script::Claim(c), value: 100_000_000, cov: Some(id) }, daa)
@@ -1005,7 +1005,7 @@ impl Arena {
         JTx { ins, outs, lock: 0 }
     }
 
-    /// Applies an accepted transaction at DAA `daa`; returns the outputs' handles.
+    /// Applies an accepted transaction at DAA `node daa`; returns the outputs' handles.
     pub fn apply(&mut self, tx: &JTx, daa: i64) -> Vec<u64> {
         self.w.apply(tx, daa).expect("inputs live")
     }

@@ -1,5 +1,7 @@
 # KPF review C16 (`cosign`: the account's terms, and the verdict on the reading)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `crates/kpf-cli/src/ccmds.rs` (`checked_market`, `account_of_markets`, `terms_of`, the "terms:" line of

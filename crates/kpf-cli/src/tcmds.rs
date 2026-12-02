@@ -12,7 +12,7 @@ use kpf_protocol::cross::{SIDE_A, SIDE_B};
 use kpf_protocol::error::{from_hex, hex32, to_hex};
 use kpf_protocol::network::{p2pk_address, p2sh_address, spk_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPartial};
-use kpf_protocol::thin::{Position, LiqState, Order, Rest, TObj, Template};
+use kpf_protocol::thin::{ThinPosition, LiqState, Order, Rest, TObj, Template};
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{self as tb, LibScript, Payer};
 use kpf_protocol::tx::{p2pk_key, KeySet};
@@ -60,19 +60,19 @@ pub(crate) fn live<T>(l: &Loaded, s: T, need_daa: bool) -> R<OLive<T>> {
     Ok(OLive { s, value: l.f.amount, id: (l.f.covenant_id != Hash::default()).then_some(l.f.covenant_id), op: l.f.op, daa })
 }
 
-pub(crate) fn position_of(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Position)> {
+pub(crate) fn position_of(a: &Args, node: &mut N, net: Network) -> R<(Loaded, ThinPosition)> {
     let l = load(a, "position", node, net)?;
     match l.obj {
-        TObj::Position(x) => Ok((l, x)),
+        TObj::ThinPosition(x) => Ok((l, x)),
         o => Err(format!("--position is a {}, not a position", o.kind())),
     }
 }
 
 /// The copy of `name` given as `--script`, which must be of the library `lib`.
 pub(crate) fn script_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
-    // (E6, docs 11 and 15.17: the position family's scripts are in no library of this build.)
+    // (E6, docs 11 and 15.17: the thin position family's scripts are in no library of this build.)
     if !pinned::SCRIPTS.contains(&name) {
-        return Err(format!("REFUSED: {name} is a script of the position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): an account does this (`acct-...`, `stated-...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
+        return Err(format!("REFUSED: {name} is a script of the thin position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): a position does this (`acct-...`, `stated-...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
     }
     let Some(path) = a.get("script") else {
         // No file: a live copy is found at the node (every copy of a script is at one address, under the library's
@@ -188,14 +188,14 @@ pub(crate) fn write_made_as(id: kaspa_consensus_core::tx::TransactionId, daa: Op
 
 /// The keys of an object's parties.
 pub(crate) fn parties(o: &TObj) -> Vec<[u8; 32]> {
-    let of = |a: &Position| vec![a.x.a_key, a.x.b_key];
+    let of = |a: &ThinPosition| vec![a.x.a_key, a.x.b_key];
     match o {
-        TObj::Position(a) => of(a),
+        TObj::ThinPosition(a) => of(a),
         TObj::Claim(c) => of(&c.position),
         TObj::Disputed(d) => [of(&d.claim.position), vec![d.disputer]].concat(),
         TObj::Liq(l) => [of(&l.liq.position), vec![l.liq.liquidator]].concat(),
         TObj::ExitClaim(q) => of(&q.position),
-        TObj::Change(c) => [of(&c.position), vec![c.claimer], c.disputer.into_iter().collect()].concat(),
+        TObj::Change(c) => [of(&c.position), vec![c.stater_key], c.disputer.into_iter().collect()].concat(),
         TObj::Order(o) => vec![o.owner],
         TObj::Anchor => vec![],
     }
@@ -206,7 +206,7 @@ use tb::{swap_position as sw_position, swap_funds as sw_funds, Swap as Sw};
 pub const THIN_PARTIAL: &str = "kpf-thin-partial/1";
 
 /// `done` for a transaction that two users sign, which `--partial FILE` writes signed by the keys at hand only: the
-/// other signs it on its own machine (`cosign`). `mk` builds the transaction with the keys it is given.
+/// other signs it on its own machine (`key sign`). `mk` builds the transaction with the keys it is given.
 ///
 /// (What a script that waits for a signature costs to run is measured on a twin: `thin_build::sign_apart`.) `spent` are the states of the objects the transaction spends: with those it makes they
 /// go into the file, where the co-signer's tool reads them and holds each to the script of its input or output.
@@ -255,10 +255,10 @@ fn done_by(a: &Args, title: &str, mk: &dyn Fn(Sw) -> R<OBuilt>, keys: &KeySet, n
     if !a.has("no-save") {
         // What it makes, for this machine: files of UTXOs that exist once the last signer has sent the transaction.
         write_made(&part.tx, made, lib, net, &out_dir(a, true))?;
-        println!("the files above are of what the transaction makes: they hold once the co-signer has sent it (`kpf status --object FILE --node URL`)");
+        println!("the files above are of what the transaction makes: they hold once the co-signer has sent it (`kpf node status --object FILE --node URL`)");
     }
-    println!("the signatures of the keys given here (--key) are in it, and hold only for this transaction. Give the file to whoever must still sign, who reads what it does and signs: `kpf cosign --tx {path} --lib GENESIS-tx.json --key KEY --node URL --submit`");
-    println!("NOTE: whoever holds the file with the last signature sends it when it likes, for as long as every input is unspent: a transaction has no last day. To take your signature back, spend one of its inputs before it is sent (whichever lands first stands): a coin of yours among them, or the position itself (`pos-add-margin` writes it anew; an anchor is not yours to move, so for an opening it is your coin)");
+    println!("the signatures of the keys given here (--key) are in it, and hold only for this transaction. Give the file to whoever must still sign, who reads what it does and signs: `kpf key sign --tx {path} --lib GENESIS-tx.json --key KEY --node URL --submit`");
+    println!("NOTE: whoever holds the file with the last signature sends it when it likes, for as long as every input is unspent: a transaction has no last day. To take your signature back, spend one of its inputs before it is sent (whichever lands first stands): a coin of yours among them, or the position itself (`legacy pos-add-margin` writes it anew; an anchor is not yours to move, so for an opening it is your coin)");
     Ok(())
 }
 
@@ -266,7 +266,7 @@ fn done_by(a: &Args, title: &str, mk: &dyn Fn(Sw) -> R<OBuilt>, keys: &KeySet, n
 /// under `dry-run/` unless the node accepted it.
 pub(crate) fn done(a: &Args, title: &str, b: &OBuilt, keys: &KeySet, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made]) -> R<()> {
     if a.has("partial") {
-        return Err(format!("{title} is not written partly signed: `--partial` is for what two users sign (pos-open, pos-close --mutual, pos-join, pos-leave)"));
+        return Err(format!("{title} is not written partly signed: `--partial` is for what two users sign (legacy pos-open, legacy pos-close --mutual, legacy pos-join, legacy pos-leave)"));
     }
     let sg = b.sign(keys).map_err(e)?;
     let submit = a.has("submit");
@@ -295,11 +295,11 @@ pub(crate) fn word(side: i64) -> &'static str {
 
 pub(crate) fn show(o: &TObj, lib: &[u8; 32], landed: Option<u64>, net: Network) {
     if let TObj::Anchor = o {
-        println!("anchor of a registry of the library {}: the way in for an order (order-place) or a position (pos-open)", to_hex(lib));
+        println!("anchor of a registry of the library {}: the way in for an order (legacy order-place) or a position (legacy pos-open)", to_hex(lib));
         return;
     }
     let position = match o {
-        TObj::Position(a) => a,
+        TObj::ThinPosition(a) => a,
         TObj::Claim(c) => &c.position,
         TObj::Disputed(d) => &d.claim.position,
         TObj::Liq(l) => &l.liq.position,
@@ -325,9 +325,9 @@ pub(crate) fn show(o: &TObj, lib: &[u8; 32], landed: Option<u64>, net: Network) 
     println!("claims: a dispute period of {} DAA, a bond of {} KAS ({} basis points of the pot); an exit claim waits {} DAA", position.dispute_daa, fmt_kas(position.bond() as i128), position.bond_bps, position.exit_daa());
     if let TObj::ExitClaim(q) = o {
         println!("side {} states: the committee signed no price of one of the position's markets since DAA {}", word(q.side), q.since);
-        println!("ended by a signed price of each market signed at DAA {} or after (`pos-refute`); else settled at the entries once it is {} DAA old: a {} KAS, b the rest", q.since, position.exit_daa(), fmt_kas((position.x.a_margin + if q.side == SIDE_A { q.bond } else { 0 }) as i128));
+        println!("ended by a signed price of each market signed at DAA {} or after (`legacy pos-refute`); else settled at the entries once it is {} DAA old: a {} KAS, b the rest", q.since, position.exit_daa(), fmt_kas((position.x.a_margin + if q.side == SIDE_A { q.bond } else { 0 }) as i128));
         if let Some(d) = landed {
-            println!("landed at DAA {d}: {}", if q.of_the_past(d) { "it speaks of the past" } else { "BEFORE its own `since`: ended by anyone with `pos-late`" });
+            println!("landed at DAA {d}: {}", if q.of_the_past(d) { "it speaks of the past" } else { "BEFORE its own `since`: ended by anyone with `legacy pos-late`" });
         }
         return;
     }
@@ -335,7 +335,7 @@ pub(crate) fn show(o: &TObj, lib: &[u8; 32], landed: Option<u64>, net: Network) 
         let q = &l.liq;
         match l.state {
             LiqState::Claimed => {}
-            LiqState::Disputed(d) => println!("disputed by {}: decided by whoever shows the committee's prices for its time (`pos-prove` if it is within the rule there, `pos-refute` if not: the loser's bond is shared by the winner and the committee); unanswered after the dispute period it is void, with both bonds back (`pos-lapse`)", p2pk_address(&d, net)),
+            LiqState::Disputed(d) => println!("disputed by {}: decided by whoever shows the committee's prices for its time (`legacy pos-prove` if it is within the rule there, `legacy pos-refute` if not: the loser's bond is shared by the winner and the committee); unanswered after the dispute period it is void, with both bonds back (`legacy pos-lapse`)", p2pk_address(&d, net)),
             LiqState::Proved => println!("proved by its liquidator: settled once it is a dispute period old again, unless the side cures"),
         }
         println!("liquidation of side {} stated by {}: a fee of {} KAS, a cure adds {} KAS, at the prices {} / {} of the time at DAA {}", word(q.side), p2pk_address(&q.liquidator, net), fmt_kas(q.fee as i128), fmt_kas(q.add as i128), q.a[0], q.a[1], q.t0);
@@ -345,48 +345,48 @@ pub(crate) fn show(o: &TObj, lib: &[u8; 32], landed: Option<u64>, net: Network) 
             None => println!("CHECK: FALSE. The rule does not liquidate this side at these prices: unless the committee's prices differ, a dispute refutes this claim"),
         }
         if let (Some(d), LiqState::Claimed) = (landed, l.state) {
-            println!("landed at DAA {d}: {}", if q.in_time(d) { "in time" } else { "LATE (neither settled nor disputed: ended with `pos-late`)" });
+            println!("landed at DAA {d}: {}", if q.in_time(d) { "in time" } else { "LATE (neither settled nor disputed: ended with `legacy pos-late`)" });
         }
         return;
     }
     if let TObj::Change(c) = o {
-        println!("stated by {} for the time at DAA {}: a change of kind {} with a bond of {} KAS; the position becomes:", p2pk_address(&c.claimer, net), c.t0, c.kind, fmt_kas(c.bond as i128));
+        println!("stated by {} for the time at DAA {}: a change of kind {} with a bond of {} KAS; the position becomes:", p2pk_address(&c.stater_key, net), c.t0, c.kind, fmt_kas(c.bond as i128));
         for out in c.outs.list() {
             println!("  {} KAS {}", fmt_kas(out.value as i128), if out.key { format!("to {}", p2pk_address(&out.to, net)) } else { format!("in the position, with the state {}", to_hex(&out.to)) });
         }
         match c.disputer {
-            Some(d) => println!("disputed by {}: decided by whoever shows the committee's prices for its time in a citation (`take-answer`); unanswered after the dispute period it lapses, and both bonds return", p2pk_address(&d, net)),
-            None => println!("nothing is computed on the chain: applied after the dispute period of {} DAA (`change-settle`) unless it is disputed (`change-dispute`) or answered at once with a citation (`take-answer`)", c.position.dispute_daa),
+            Some(d) => println!("disputed by {}: decided by whoever shows the committee's prices for its time in a citation (`legacy take-answer`); unanswered after the dispute period it lapses, and both bonds return", p2pk_address(&d, net)),
+            None => println!("nothing is computed on the chain: applied after the dispute period of {} DAA (`legacy change-settle`) unless it is disputed (`legacy change-dispute`) or answered at once with a citation (`legacy take-answer`)", c.position.dispute_daa),
         }
         if let Some(d) = landed {
-            println!("landed at DAA {d}: {}", if c.in_time(d) { "in time" } else { "OUT OF ITS TIME (ended with `change-late`)" });
+            println!("landed at DAA {d}: {}", if c.in_time(d) { "in time" } else { "OUT OF ITS TIME (ended with `legacy change-late`)" });
         }
         return;
     }
     let claim = match o {
-        TObj::Position(_) | TObj::Liq(_) | TObj::ExitClaim(_) | TObj::Change(_) | TObj::Order(_) | TObj::Anchor => return,
+        TObj::ThinPosition(_) | TObj::Liq(_) | TObj::ExitClaim(_) | TObj::Change(_) | TObj::Order(_) | TObj::Anchor => return,
         TObj::Claim(c) => c,
         TObj::Disputed(d) => {
-            println!("disputed by {}: decided by whoever shows the committee's prices for its time (`pos-prove` if they give at least the amount, `pos-refute` if not: the loser's bond is shared by the winner and the committee); unanswered after the dispute period it is void, with both bonds back (`pos-lapse`)", p2pk_address(&d.disputer, net));
+            println!("disputed by {}: decided by whoever shows the committee's prices for its time (`legacy pos-prove` if they give at least the amount, `legacy pos-refute` if not: the loser's bond is shared by the winner and the committee); unanswered after the dispute period it is void, with both bonds back (`legacy pos-lapse`)", p2pk_address(&d.disputer, net));
             &d.claim
         }
     };
     println!("stated by side {}: owed {} KAS at the prices {} / {} of the time at DAA {}", word(claim.side), fmt_kas(claim.amount as i128), claim.a[0], claim.a[1], claim.t0);
     match position.owed(claim.side, claim.a) {
-        Some(v) if v == claim.amount => println!("CHECK: the amount is what the rule gives at these prices, the claimer's own, counted the tolerance worse for it. A dispute is decided at the prices the committee signs for that time"),
-        Some(v) if claim.amount < v => println!("CHECK: the amount is {} KAS less than the rule gives at these prices, the claimer's own", fmt_kas((v - claim.amount) as i128)),
-        Some(v) => println!("CHECK: FALSE. The rule gives {} KAS at these prices: unless the committee's prices are better for the claimer, a dispute refutes this claim", fmt_kas(v as i128)),
+        Some(v) if v == claim.amount => println!("CHECK: the amount is what the rule gives at these prices, the stater's own, counted the tolerance worse for it. A dispute is decided at the prices the committee signs for that time"),
+        Some(v) if claim.amount < v => println!("CHECK: the amount is {} KAS less than the rule gives at these prices, the stater's own", fmt_kas((v - claim.amount) as i128)),
+        Some(v) => println!("CHECK: FALSE. The rule gives {} KAS at these prices: unless the committee's prices are better for the stater, a dispute refutes this claim", fmt_kas(v as i128)),
         None => println!("CHECK: FALSE. The rule allows this side no close at these prices: unless the committee's prices differ, a dispute refutes this claim"),
     }
     if let Some(d) = landed {
-        println!("landed at DAA {d}: {}", if claim.in_time(d) { "in time" } else { "LATE (neither settled nor disputed: ended with `pos-late`)" });
+        println!("landed at DAA {d}: {}", if claim.in_time(d) { "in time" } else { "LATE (neither settled nor disputed: ended with `legacy pos-late`)" });
     }
 }
 
 /// The signed price and the prices a claim states: the committee's, when the epoch tables and the members' signed prices are given
 /// (`--epoch-table1 --signed-price1 ...`), so that the claim can be proved if disputed; else as typed (`--t0 --p1 --p2`), with a
 /// warning.
-pub(crate) fn stated_price(a: &Args, x: &Position, node: &mut N, net: Network) -> R<(i64, [i64; 2])> {
+pub(crate) fn stated_price(a: &Args, x: &ThinPosition, node: &mut N, net: Network) -> R<(i64, [i64; 2])> {
     if a.has("epoch-table1") {
         let t1 = crate::ccmds::x_att(a, 1, &x.x, node, net)?;
         // An epoch table serves its epoch's signed prices until one epoch after the epoch's end, when anyone may retire it: the
@@ -410,7 +410,7 @@ pub(crate) fn stated_price(a: &Args, x: &Position, node: &mut N, net: Network) -
     Ok((t0, [price(a, "p1")?, if x.x.legs[1].size > 0 { price(a, "p2")? } else { 0 }]))
 }
 
-/// The library `--lib` names: the file of its genesis transaction (`lib-create` writes it: `<txid>-tx.json`), which
+/// The library `--lib` names: the file of its genesis transaction (`library create` writes it: `<txid>-tx.json`), which
 /// is read and checked (`thin_build::lib_check`: every output under the id is one of the family's scripts), or a
 /// bare id, which is taken only with `--lib-unchecked` (review T1b, F4: a position in a library with one script
 /// more than the family's is anybody's).
@@ -472,12 +472,12 @@ pub(crate) fn anchor_of(a: &Args, lib: &[u8; 32], node: &mut N, net: Network) ->
         // Review T1b, F14: as the library's (F4). A registry whose genesis wrote a position beside its anchors holds an
         // position nobody signed, which anyone merges into a real one.
         None if a.has("registry-unchecked") => println!("WARNING: the registry of this anchor ({}) was NOT checked (--registry-unchecked)", l.f.covenant_id),
-        None => return Err("REFUSED: the anchor's registry is not checked. Give the file of the registry's genesis transaction (--registry <txid>-tx.json: `registry-create` writes it), which is read and held to anchors and nothing else; or --registry-unchecked, if you checked it yourself".into()),
+        None => return Err("REFUSED: the anchor's registry is not checked. Give the file of the registry's genesis transaction (--registry <txid>-tx.json: `registry create` writes it), which is read and held to anchors and nothing else; or --registry-unchecked, if you checked it yourself".into()),
     }
     live(&l, (), false)
 }
 
-/// `lib-check`: reads the genesis transaction of a library and says whether a position can be opened in it; with
+/// `library check`: reads the genesis transaction of a library and says whether a position can be opened in it; with
 /// `--registry`, the genesis of a registry of it as well.
 pub fn lib_check_cmd(a: &Args) -> R<()> {
     a.only(&["lib", "lib-unchecked", "registry"])?;
@@ -494,7 +494,7 @@ pub fn lib_check_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `lib-status`: what of a library (and, with `--registry`, of a registry of it) is at the node this moment: the live copies
+/// `library status`: what of a library (and, with `--registry`, of a registry of it) is at the node this moment: the live copies
 /// of each script and the anchors. One query.
 pub fn lib_status_cmd(a: &Args) -> R<()> {
     a.only(&["lib", "lib-unchecked", "registry", "node", "network"])?;
@@ -505,7 +505,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         Some(path) => Some(tb::registry_check(&tx_file(path)?, &lib).map_err(|x| format!("{path}: {x}"))?),
         None => None,
     };
-    let Some(n) = &mut node else { return Err("lib-status reads the node: give --node URL".into()) };
+    let Some(n) = &mut node else { return Err("library status reads the node: give --node URL".into()) };
     let of = fee_pool_terms(a)?;
     let mut addrs = fee_pool_addrs(of.as_ref(), net);
     let anchor = tb::object_spk(&lib, &TObj::Anchor);
@@ -529,9 +529,9 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         Some(of) => {
             let above: i128 = copies.iter().map(|c| (c.value as i128 - of.floor as i128).max(0)).sum();
             let ready = copies.iter().filter(|c| !pinned::COLLECTORS.contains(&c.s) && kpf_protocol::thin::swept(c.value as i64, of.floor).is_some()).count();
-            println!("oracle fees (for the committee {}): {} KAS in the copies above the {} KAS each keeps; {ready} of them hold enough to sweep (fee-sweep)", to_hex(&of.committee), fmt_kas(above), fmt_kas(of.floor as i128));
+            println!("oracle fees (for the committee {}): {} KAS in the copies above the {} KAS each keeps; {ready} of them hold enough to sweep (fees sweep)", to_hex(&of.committee), fmt_kas(above), fmt_kas(of.floor as i128));
             match &fee_pool {
-                Some(p) => println!("fee pool: {} KAS above its floor (fee-pay shares it among the committee's members)", fmt_kas(p.value as i128 - of.floor as i128)),
+                Some(p) => println!("fee pool: {} KAS above its floor (fees pay shares it among the committee's members)", fmt_kas(p.value as i128 - of.floor as i128)),
                 None => println!("fee pool: not at the node this moment (in a transaction not yet in a block)"),
             }
         }
@@ -543,10 +543,10 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `registry-create`: a registry of the library `--lib`: `--copies` anchors under one covenant id. Every order and position
+/// `registry create`: a registry of the library `--lib`: `--copies` anchors under one covenant id. Every order and position
 /// that enters through them is under that id.
 pub fn registry_create_cmd(a: &Args) -> R<()> {
-    only(a, &["lib", "lib-unchecked", "copies", "value"])?;
+    only(a, &["lib", "lib-unchecked", "copies", "carrier"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let lib = lib_of(a)?;
@@ -554,35 +554,35 @@ pub fn registry_create_cmd(a: &Args) -> R<()> {
     let copies = int_or(a, "copies", 4)? as usize;
     // (5 KAS an anchor where none is said: an anchor goes on in every opening, and one of 1 KAS is 40,000 of a
     // block's 500,000. Docs 15.21.)
-    let value = if a.has("value") { price(a, "value")? as u64 } else { 500_000_000 };
+    let value = if a.has("carrier") { price(a, "carrier")? as u64 } else { 500_000_000 };
     let (b, registry) = tb::registry_genesis(&lib, copies, value, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("registry {}: {copies} anchors of the library {}, {} KAS each (an anchor goes on as it is)", to_hex(&registry), to_hex(&lib), fmt_kas(value as i128));
     debug_assert_eq!(tb::registry_check(&b.tx, &lib).ok(), Some(registry));
     let made: Vec<Made> = tb::registry_anchors(&b.tx, &lib, 0).iter().map(|x| Made::Obj(x.op.index as usize, TObj::Anchor)).collect();
-    done(a, "registry-create", &b, &keys, net, &mut node, &lib, &made)
+    done(a, "registry create", &b, &keys, net, &mut node, &lib, &made)
 }
 
-/// `lib-create`: a library, `--copies` of each script of the family under one covenant id.
+/// `library create`: a library, `--copies` of each script of the family under one covenant id.
 pub fn lib_create_cmd(a: &Args) -> R<()> {
-    only(a, &["copies", "value", "committee"])?;
+    only(a, &["copies", "carrier", "committee"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let copies = int_or(a, "copies", 2)? as usize;
-    let value = if a.has("value") { price(a, "value")? as u64 } else { 1_000_000_000 };
+    let value = if a.has("carrier") { price(a, "carrier")? as u64 } else { 1_000_000_000 };
     let committee = match a.get("committee") {
         Some(r) => Some(hex32(r).map_err(|x| format!("--committee: {x} (the id of the committee the library's oracle fees are for)"))?),
         None => None,
     };
     let (b, lib) = tb::lib_genesis_for(copies, value, committee, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     match committee {
-        Some(r) => println!("oracle fees: every operation leaves {} KAS in the copy of the script it used; they gather in the library's fee pool for the committee {} (fee-sweep, fee-pay). A copy keeps {} KAS", fmt_kas(kpf_protocol::thin::ORACLE_FEE as i128), to_hex(&r), fmt_kas(value as i128)),
+        Some(r) => println!("oracle fees: every operation leaves {} KAS in the copy of the script it used; they gather in the library's fee pool for the committee {} (fees sweep, fees pay). A copy keeps {} KAS", fmt_kas(kpf_protocol::thin::ORACLE_FEE as i128), to_hex(&r), fmt_kas(value as i128)),
         None => println!("NOTE: no --committee: this library has no fee pool, and what its operations leave in the copies ({} KAS each) stays there for good", fmt_kas(kpf_protocol::thin::ORACLE_FEE as i128)),
     }
     println!("library {}: {copies} copies of {} scripts, {} KAS each (they stay there: a script goes on as it is)", to_hex(&lib), pinned::SCRIPTS.len(), fmt_kas(value as i128));
     let made: Vec<Made> = tb::lib_scripts(&b.tx, 0).iter().map(|s| Made::Script(s.op.index as usize, s.s)).collect();
     debug_assert_eq!(tb::lib_check(&b.tx).ok(), Some(lib));
-    done(a, "lib-create", &b, &keys, net, &mut node, &lib, &made)
+    done(a, "library create", &b, &keys, net, &mut node, &lib, &made)
 }
 
 /// What the genesis `--lib` names says of its fee pool (none: a bare id, or a library without one).
@@ -626,10 +626,10 @@ fn fee_pool_now(a: &Args, node: &mut N, net: Network, lib: &[u8; 32]) -> R<(Vec<
     Ok((copies, fee_pool))
 }
 
-/// The most copies one `lib-copy` writes, a transaction after another.
+/// The most copies one `library copy` writes, a transaction after another.
 pub const COPY_AT_ONCE: i64 = 200;
 
-/// `lib-copy --copy NAME [--count K]` (docs 15.20, 15.22 (a)): K more copies of the script NAME of the library (one,
+/// `library copy --copy NAME [--count K]` (docs 15.20, 15.22 (a)): K more copies of the script NAME of the library (one,
 /// where no count is said), each holding what the copy they are of holds, paid by the funder. Every operation
 /// spends a copy of its script and an output is spent once a block: the copies of a script are the operations of
 /// it one block takes. Of the copies at the node the one that holds least is copied. Anyone. A transaction writes
@@ -691,10 +691,10 @@ fn lib_copy_once(a: &Args, k: i64) -> R<()> {
     if want != "KpfTCopy" {
         made.push(Made::Script(1, of.s));
     }
-    done(a, "lib-copy", &b, &keys, net, &mut node, &lib, &made)
+    done(a, "library copy", &b, &keys, net, &mut node, &lib, &made)
 }
 
-/// `fee-sweep`: what gathered in a copy of a script of the library (the one that holds the most, or a copy of
+/// `fees sweep`: what gathered in a copy of a script of the library (the one that holds the most, or a copy of
 /// `--copy NAME`) moves to the library's fee pool; the sender keeps one part in twenty. Anyone.
 pub fn fee_sweep_cmd(a: &Args) -> R<()> {
     only(a, &["lib", "lib-unchecked", "copy"])?;
@@ -713,10 +713,10 @@ pub fn fee_sweep_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, moved, to_fee_pool) = tb::sweep(&lib, &fee_pool, sweeper, best, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("swept: {} KAS out of a copy of {}: {} KAS to the fee pool (which then holds {} KAS above its floor), {} KAS the sender's before the fee", fmt_kas(moved as i128), best.s, fmt_kas(to_fee_pool as i128), fmt_kas(fee_pool.value as i128 + to_fee_pool as i128 - fee_pool.s.floor as i128), fmt_kas((moved - to_fee_pool) as i128));
-    done(a, "fee-sweep", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfTSweep"), Made::Script(2, best.s)])
+    done(a, "fees sweep", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfTSweep"), Made::Script(2, best.s)])
 }
 
-/// `fee-pay`: the library's fee pool is paid to the members of its committee, each by its weight; the sender keeps one part
+/// `fees pay`: the library's fee pool is paid to the members of its committee, each by its weight; the sender keeps one part
 /// in twenty. `--epoch-table` is an epoch table of the committee and `--signed-price` (once a member) the signed prices of any one time of
 /// its dispute period a quorum signed: the epoch table's member table is who is paid. Anyone.
 pub fn fee_pay_cmd(a: &Args) -> R<()> {
@@ -753,11 +753,11 @@ pub fn fee_pay_cmd(a: &Args) -> R<()> {
     }
     let pot = (fee_pool.value as i64 - fee_pool.s.floor).min(kpf_protocol::thin::ORACLE_FEE_POT_MAX);
     println!("paid: {} KAS to {} members by their weights; {} KAS the sender's before the fee; {} KAS stay in the fee pool", fmt_kas(paid as i128), shares.len(), fmt_kas((pot / kpf_protocol::thin::ORACLE_FEE_CUT) as i128), fmt_kas((fee_pool.value as i64 - fee_pool.s.floor - paid - pot / kpf_protocol::thin::ORACLE_FEE_CUT) as i128));
-    done(a, "fee-pay", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfTPay")])
+    done(a, "fees pay", &b, &keys, net, &mut node, &lib, &[Made::Script(1, "KpfTPay")])
 }
 
-/// `pos-open`: a position between `--a` and `--b` in the library `--lib`, through `--anchor` (an anchor of its registry)
-/// and `--script` (a copy of `KpfTOpen`); both parties sign (`--key`). It is with the flags of `x-open` for its legs and
+/// `legacy pos-open`: a position between `--a` and `--b` in the library `--lib`, through `--anchor` (an anchor of its registry)
+/// and `--script` (a copy of `KpfTOpen`); both parties sign (`--key`). It is with the flags of `legacy x-open` for its legs and
 /// margins. The funder pays A's margin, the carrier and the fee; `--b-funding` (the counterparty's listed UTXOs, its
 /// key among `--key`) pays B's margin, else the funder pays that too. The position's state is published in the
 /// transaction unless `--private`.
@@ -774,7 +774,7 @@ pub fn open_cmd(a: &Args) -> R<()> {
     // What each party asks of whoever takes the other's place later: by default what the other posts now (review
     // T1b, F12: a position that asks nothing has its counterparty replaced by one without margin).
     let min_counter = |n: &str, other: i64| -> R<i64> { if a.has(n) { price(a, n) } else { Ok(other) } };
-    let position = Position { x, dispute_daa: int_or(a, "dispute-daa", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)?, a_min_counter: min_counter("a-min-counter-margin", x.b_margin)?, b_min_counter: min_counter("b-min-counter-margin", x.a_margin)? };
+    let position = ThinPosition { x, dispute_daa: int_or(a, "dispute-daa", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)?, a_min_counter: min_counter("a-min-counter-margin", x.b_margin)?, b_min_counter: min_counter("b-min-counter-margin", x.a_margin)? };
     let bf = match a.get("b-funding") {
         Some(p) => funding_utxos(&parse_utxos(&read_json(p)?)?, &x.b_key),
         None => vec![],
@@ -786,12 +786,12 @@ pub fn open_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &lib, "KpfTOpen", &mut node, net)?;
     let r = rate(a)?;
     let mk = |f: Sw| tb::open(&lib, &anchor, &s, &sw_position(position, f), &sw_funds(&bf, f), &f(x.b_key), !a.has("private"), Payer { funds: &sw_funds(&fu, f), change_to: f(fk), rate: r }).map_err(e);
-    show(&TObj::Position(position), &lib, None, net);
+    show(&TObj::ThinPosition(position), &lib, None, net);
     println!("{}", if a.has("private") { "the state is NOT published: only who holds this file can test a claim on the position" } else { "the state is published in the transaction: anybody can test a claim on the position" });
-    done_by(a, "pos-open", &mk, &keys, net, &mut node, &lib, &[Made::Obj(0, TObj::Position(position)), Made::Script(1, "KpfTOpen"), Made::Obj(2, TObj::Anchor)], &[TObj::Anchor])
+    done_by(a, "legacy pos-open", &mk, &keys, net, &mut node, &lib, &[Made::Obj(0, TObj::ThinPosition(position)), Made::Script(1, "KpfTOpen"), Made::Obj(2, TObj::Anchor)], &[TObj::Anchor])
 }
 
-/// `pos-show`: a position, a claim or a disputed claim, and for a claim whether what it states is the rule's.
+/// `legacy pos-show`: a position, a claim or a disputed claim, and for a claim whether what it states is the rule's.
 pub fn show_cmd(a: &Args) -> R<()> {
     a.only(&["object", "node", "network", "lib", "lib-unchecked", "registry"])?;
     let net = network(a)?;
@@ -817,7 +817,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
     Ok(())
 }
 
-/// `pos-add-margin`: the owner of `--side` adds `--amount` to its margin.
+/// `legacy pos-add-margin`: the owner of `--side` adds `--amount` to its margin.
 pub fn add_cmd(a: &Args) -> R<()> {
     only(a, &["position", "script", "side", "amount"])?;
     let net = network(a)?;
@@ -827,11 +827,11 @@ pub fn add_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, next) = tb::add(&l.lib, &live(&l, x, false)?, &s, side_of(a.need("side")?)?, price(a, "amount")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("margin: a {} KAS, b {} KAS", fmt_kas(next.x.a_margin as i128), fmt_kas(next.x.b_margin as i128));
-    done(a, "pos-add-margin", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(next)), Made::Script(1, "KpfTAdd")])
+    done(a, "legacy pos-add-margin", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(next)), Made::Script(1, "KpfTAdd")])
 }
 
-/// `pos-close`: `--side` states what it is owed at the prices `--p1` `--p2` of the time `--t0` and posts the bond.
-/// The amount is what the rule gives at the prices stated, counted the tolerance worse for the claimer; `--amount` states
+/// `legacy pos-close`: `--side` states what it is owed at the prices `--p1` `--p2` of the time `--t0` and posts the bond.
+/// The amount is what the rule gives at the prices stated, counted the tolerance worse for the stater; `--amount` states
 /// another (more than the committee's prices give, and a dispute refutes it).
 pub fn close_cmd(a: &Args) -> R<()> {
     only(a, &["position", "script", "side", "t0", "p1", "p2", "amount", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
@@ -845,10 +845,10 @@ pub fn close_cmd(a: &Args) -> R<()> {
     let (b, claim) = tb::close(&l.lib, &live(&l, x, false)?, &s, side_of(a.need("side")?)?, t0, prices, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&TObj::Claim(claim), &l.lib, None, net);
     println!("settled as stated once it is {} DAA old, unless somebody disputes it", x.dispute_daa);
-    done(a, "pos-close", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Claim(claim)), Made::Script(1, "KpfTClose")])
+    done(a, "legacy pos-close", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Claim(claim)), Made::Script(1, "KpfTClose")])
 }
 
-/// `pos-settle`: anyone settles a claim or a liquidation nobody disputed (or a proved liquidation) that landed in
+/// `legacy pos-settle`: anyone settles a claim or a liquidation nobody disputed (or a proved liquidation) that landed in
 /// time, once it is a dispute period old.
 pub fn settle_cmd(a: &Args) -> R<()> {
     only(a, &["claim", "script"])?;
@@ -862,7 +862,7 @@ pub fn settle_cmd(a: &Args) -> R<()> {
             let b = tb::settle(&l.lib, &live(&l, c, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
             let (pa, pb) = c.settle_pay(l.f.amount as i64);
             println!("pays a {} KAS, b {} KAS", fmt_kas(pa as i128), fmt_kas(pb as i128));
-            done(a, "pos-settle", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTSettle")])
+            done(a, "legacy pos-settle", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTSettle")])
         }
         TObj::Liq(q) => {
             let s = script_of(a, &l.lib, "KpfTLiqSettle", &mut node, net)?;
@@ -870,7 +870,7 @@ pub fn settle_cmd(a: &Args) -> R<()> {
             let b = tb::liq_settle(&l.lib, &live(&l, q, q.state == LiqState::Claimed)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
             let (mine, rest) = q.liq.settle_pay(l.f.amount as i64);
             println!("pays the liquidator {} KAS, the other party {} KAS", fmt_kas(mine as i128), fmt_kas(rest as i128));
-            done(a, "pos-settle", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTLiqSettle")])
+            done(a, "legacy pos-settle", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTLiqSettle")])
         }
         TObj::ExitClaim(q) => {
             let s = script_of(a, &l.lib, "KpfTExitEnd", &mut node, net)?;
@@ -878,14 +878,14 @@ pub fn settle_cmd(a: &Args) -> R<()> {
             let b = tb::exit_settle(&l.lib, &live(&l, q, true)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
             let (pa, pb) = q.settle_pay(l.f.amount as i64);
             println!("settled at the entries: pays a {} KAS, b {} KAS", fmt_kas(pa as i128), fmt_kas(pb as i128));
-            done(a, "pos-settle", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTExitEnd")])
+            done(a, "legacy pos-settle", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTExitEnd")])
         }
-        TObj::Disputed(_) => Err("--claim is disputed: it is decided with the committee's prices (`pos-prove`, `pos-refute`) or ended with `pos-lapse`".into()),
+        TObj::Disputed(_) => Err("--claim is disputed: it is decided with the committee's prices (`legacy pos-prove`, `legacy pos-refute`) or ended with `legacy pos-lapse`".into()),
         o => Err(format!("--claim is a {}, not a claim", o.kind())),
     }
 }
 
-/// `pos-late`: the funder ends a claim or a liquidation that landed later than lateDaa after its time, or before
+/// `legacy pos-late`: the funder ends a claim or a liquidation that landed later than lateDaa after its time, or before
 /// it (and an exit claim of a time to come): the position again, the claim's bond shared by the funder and the
 /// party the claim was made against.
 pub fn late_cmd(a: &Args) -> R<()> {
@@ -908,10 +908,10 @@ pub fn late_cmd(a: &Args) -> R<()> {
         TObj::ExitClaim(q) => tb::exit_early(&l.lib, &live(&l, q, true)?, &s, fk, payer).map_err(e)?,
         _ => unreachable!("named above"),
     };
-    done(a, "pos-late", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(back)), Made::Script(1, name)])
+    done(a, "legacy pos-late", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(back)), Made::Script(1, name)])
 }
 
-/// `pos-dispute`: the funder (or `--disputer`) asks for the proof of a claim or a liquidation and posts a bond as
+/// `legacy pos-dispute`: the funder (or `--disputer`) asks for the proof of a claim or a liquidation and posts a bond as
 /// large as its own.
 pub fn dispute_cmd(a: &Args) -> R<()> {
     only(a, &["claim", "script", "disputer"])?;
@@ -931,7 +931,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         None => fk,
     };
     if truth {
-        println!("WARNING: what this claim states is what the rule gives at its prices. If the committee's prices for that time are no worse for the claimer, it is proved and this bond of {} KAS is lost", fmt_kas(bond as i128));
+        println!("WARNING: what this claim states is what the rule gives at its prices. If the committee's prices for that time are no worse for the stater, it is proved and this bond of {} KAS is lost", fmt_kas(bond as i128));
     }
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, next) = match l.obj {
@@ -945,11 +945,11 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         }
         _ => unreachable!("named above"),
     };
-    println!("disputed by {} with a bond of {} KAS; ended with `pos-lapse` once it is {dispute_daa} DAA old, unless proved", p2pk_address(&who, net), fmt_kas(bond as i128));
-    done(a, "pos-dispute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, next), Made::Script(1, name)])
+    println!("disputed by {} with a bond of {} KAS; ended with `legacy pos-lapse` once it is {dispute_daa} DAA old, unless proved", p2pk_address(&who, net), fmt_kas(bond as i128));
+    done(a, "legacy pos-dispute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, next), Made::Script(1, name)])
 }
 
-/// `pos-lapse`: anyone ends a disputed claim or liquidation nobody proved within the dispute period.
+/// `legacy pos-lapse`: anyone ends a disputed claim or liquidation nobody proved within the dispute period.
 pub fn lapse_cmd(a: &Args) -> R<()> {
     only(a, &["claim", "script"])?;
     let net = network(a)?;
@@ -972,16 +972,16 @@ pub fn lapse_cmd(a: &Args) -> R<()> {
         if matches!(l.obj, TObj::Liq(_)) {
             println!("the position again; nobody showed the committee's prices for the liquidation or against it, and nothing is decided: the disputer has its bond of {} KAS back and the liquidator its {} KAS", fmt_kas(to_d as i128), fmt_kas(to_o as i128));
         } else {
-            println!("the position again; nobody showed the committee's price for the claim or against it, and nothing is decided: the disputer has its bond of {} KAS back and the claimer its {} KAS", fmt_kas(to_d as i128), fmt_kas(to_o as i128));
+            println!("the position again; nobody showed the committee's price for the claim or against it, and nothing is decided: the disputer has its bond of {} KAS back and the stater its {} KAS", fmt_kas(to_d as i128), fmt_kas(to_o as i128));
         }
     }
-    done(a, "pos-lapse", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(back)), Made::Script(1, name)])
+    done(a, "legacy pos-lapse", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(back)), Made::Script(1, name)])
 }
 
-/// `pos-refute` of a disputed claim: anyone answers a dispute against the claim, with the committee's signed prices for the claim's
+/// `legacy pos-refute` of a disputed claim: anyone answers a dispute against the claim, with the committee's signed prices for the claim's
 /// time (`--epoch-table1 --signed-price1 ...`, and the second leg's): a price the claim states is further than twice
 /// the position's tolerance from the committee's. The position again; the disputer has its bond back, the funder
-/// half of the claimer's, and the other half stays in the library's script.
+/// half of the stater's, and the other half stays in the library's script.
 fn refute_disputed(a: &Args) -> R<()> {
     only(a, &["claim", "script", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2", "t0"])?;
     let net = network(a)?;
@@ -1006,10 +1006,10 @@ fn refute_disputed(a: &Args) -> R<()> {
     if let Some((_, to_d, to_r, kept)) = pay {
         println!("refuted: the position again; the disputer has its bond of {} KAS back, the funder {} KAS (half of the bond of who claimed), and {} KAS stay in the library's script: the committee's", fmt_kas(to_d as i128), fmt_kas(to_r as i128), fmt_kas(kept as i128));
     }
-    done(a, "pos-refute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(back)), Made::Script(1, name)])
+    done(a, "legacy pos-refute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(back)), Made::Script(1, name)])
 }
 
-/// `pos-liquidate`: the funder (or `--liquidator`) states that `--side` is below its maintenance at the prices
+/// `legacy pos-liquidate`: the funder (or `--liquidator`) states that `--side` is below its maintenance at the prices
 /// `--p1` `--p2` of the time `--t0`, and posts the bond. The fee and the cure are what the rule gives; `--fee` and
 /// `--add` state others (outside the rule at the committee's prices, and a dispute refutes them).
 pub fn liquidate_cmd(a: &Args) -> R<()> {
@@ -1038,10 +1038,10 @@ pub fn liquidate_cmd(a: &Args) -> R<()> {
     let (b, q) = tb::liquidate(&l.lib, &live(&l, x, false)?, &s, side_of(a.need("side")?)?, t0, prices, stated, who, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&TObj::Liq(q), &l.lib, None, net);
     println!("settled once it is {} DAA old, unless the side cures it or somebody disputes it", x.dispute_daa);
-    done(a, "pos-liquidate", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Liq(q)), Made::Script(1, "KpfTLiq")])
+    done(a, "legacy pos-liquidate", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Liq(q)), Made::Script(1, "KpfTLiq")])
 }
 
-/// `pos-cure`: the side a liquidation names adds what it asks and has its position again. Its key signs. A
+/// `legacy pos-cure`: the side a liquidation names adds what it asks and has its position again. Its key signs. A
 /// liquidation nobody disputed is cured once it is half a dispute period old, a proved one at any time, a disputed one not
 /// at all (its liquidator proves it first, or it lapses).
 pub fn cure_cmd(a: &Args) -> R<()> {
@@ -1054,10 +1054,10 @@ pub fn cure_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, next) = tb::cure(&l.lib, &live(&l, q, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("cured with {} KAS: margin a {} KAS, b {} KAS", fmt_kas(q.liq.add as i128), fmt_kas(next.x.a_margin as i128), fmt_kas(next.x.b_margin as i128));
-    done(a, "pos-cure", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(next)), Made::Script(1, "KpfTCure")])
+    done(a, "legacy pos-cure", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(next)), Made::Script(1, "KpfTCure")])
 }
 
-/// `pos-close --mutual`: the two parties end the position, `--to-a` to A and the rest (or `--to-b`) to B. Both keys sign.
+/// `legacy pos-close --mutual`: the two parties end the position, `--to-a` to A and the rest (or `--to-b`) to B. Both keys sign.
 pub fn close_both_cmd(a: &Args) -> R<()> {
     only(a, &["position", "script", "to-a", "to-b", "mutual"])?;
     let net = network(a)?;
@@ -1070,12 +1070,12 @@ pub fn close_both_cmd(a: &Args) -> R<()> {
     let (lx, r) = (live(&l, x, false)?, rate(a)?);
     let mk = |f: Sw| tb::both_close(&l.lib, &OLive { s: sw_position(x, f), ..lx }, &s, to_a, to_b, Payer { funds: &sw_funds(&fu, f), change_to: f(fk), rate: r }).map_err(e);
     println!("pays a {} KAS, b {} KAS", fmt_kas(to_a as i128), fmt_kas(to_b as i128));
-    done_by(a, "pos-close --mutual", &mk, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTBoth")], &[TObj::Position(x)])
+    done_by(a, "legacy pos-close --mutual", &mk, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTBoth")], &[TObj::ThinPosition(x)])
 }
 
-/// `pos-prove`: the claimer of a disputed claim, or the liquidator of a disputed liquidation, answers with the
+/// `legacy pos-prove`: the stater of a disputed claim, or the liquidator of a disputed liquidation, answers with the
 /// committee's signatures: an epoch table of each leg's committee (`--epoch-table1`, `--epoch-table2`) and the members' signed prices of
-/// the claim's signed price (`--signed-price1 FILE` once a member, `--signed-price2 ...`). A proved claim is paid at once (its claimer the
+/// the claim's signed price (`--signed-price1 FILE` once a member, `--signed-price2 ...`). A proved claim is paid at once (its stater the
 /// amount and both bonds); a proved liquidation waits a dispute period again and its liquidator has the disputer's bond.
 pub fn prove_cmd(a: &Args) -> R<()> {
     only(a, &["claim", "script", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2", "t0"])?;
@@ -1097,22 +1097,22 @@ pub fn prove_cmd(a: &Args) -> R<()> {
         TObj::Disputed(d) => {
             let b = tb::prove(&l.lib, &live(&l, d, false)?, &s, (&t1.0, &t1.1), second, payer).map_err(e)?;
             let (pa, pb, kept) = d.prove_pay(l.f.amount as i64);
-            println!("proved: pays a {} KAS, b {} KAS (the claimer has its bond and half of the disputer's; {} KAS, the other half, stays in the library's script: the committee's)", fmt_kas(pa as i128), fmt_kas(pb as i128), fmt_kas(kept as i128));
-            done(a, "pos-prove", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, name)])
+            println!("proved: pays a {} KAS, b {} KAS (the stater has its bond and half of the disputer's; {} KAS, the other half, stays in the library's script: the committee's)", fmt_kas(pa as i128), fmt_kas(pb as i128), fmt_kas(kept as i128));
+            done(a, "legacy pos-prove", &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, name)])
         }
         TObj::Liq(q) => {
             let (b, next) = tb::liq_prove(&l.lib, &live(&l, q, false)?, &s, (&t1.0, &t1.1), second, payer).map_err(e)?;
             let (to_l, kept) = q.prove_pay();
             println!("proved: the liquidator has half of the disputer's bond, {} KAS ({} KAS, the other half, stays in the library's script: the committee's); settled once it is {} DAA old, unless the side cures", fmt_kas(to_l as i128), fmt_kas(kept as i128), position.dispute_daa);
-            done(a, "pos-prove", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Liq(next)), Made::Script(1, name)])
+            done(a, "legacy pos-prove", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Liq(next)), Made::Script(1, name)])
         }
         _ => unreachable!("named above"),
     }
 }
 
-/// `pos-exit`: the owner of `--side` states that the committee signed no price of one of the position's markets since
+/// `legacy pos-exit`: the owner of `--side` states that the committee signed no price of one of the position's markets since
 /// `--since` (default: now), and posts the bond. The way out of a market whose committee stopped: settled at the
-/// entries after the position's exit time, unless somebody shows the prices (`pos-refute`).
+/// entries after the position's exit time, unless somebody shows the prices (`legacy pos-refute`).
 pub fn exit_cmd(a: &Args) -> R<()> {
     only(a, &["position", "script", "side", "since"])?;
     let net = network(a)?;
@@ -1126,10 +1126,10 @@ pub fn exit_cmd(a: &Args) -> R<()> {
     };
     let (b, q) = tb::exit(&l.lib, &live(&l, x, false)?, &s, side_of(a.need("side")?)?, since, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&TObj::ExitClaim(q), &l.lib, None, net);
-    done(a, "pos-exit", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ExitClaim(q)), Made::Script(1, "KpfTExit")])
+    done(a, "legacy pos-exit", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ExitClaim(q)), Made::Script(1, "KpfTExit")])
 }
 
-/// `pos-refute`: the funder (or `--refuter`) ends an exit claim with the prices it denies: an epoch table of each leg's
+/// `legacy pos-refute`: the funder (or `--refuter`) ends an exit claim with the prices it denies: an epoch table of each leg's
 /// committee and the members' signed prices of a signed price at or after the claim's `since` (`--epoch-table1 --signed-price1 ...`,
 /// `--epoch-table2 --signed-price2 ...`, `--t0` if the files hold several signed prices).
 pub fn refute_cmd(a: &Args) -> R<()> {
@@ -1154,7 +1154,7 @@ pub fn refute_cmd(a: &Args) -> R<()> {
     if let Some((_, to_e, to_o)) = q.end_pay(l.f.amount as i64) {
         println!("ended: the committee signed after DAA {}. The position again; {} KAS to {}, {} KAS to the other party", q.since, fmt_kas(to_e as i128), p2pk_address(&who, net), fmt_kas(to_o as i128));
     }
-    done(a, "pos-refute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(back)), Made::Script(1, "KpfTExitRefute")])
+    done(a, "legacy pos-refute", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(back)), Made::Script(1, "KpfTExitRefute")])
 }
 
 /// An order read from its file, with the template the file carries (checked against the order's hash of it).
@@ -1171,9 +1171,9 @@ fn order_of(a: &Args, flag: &str, node: &mut N, net: Network) -> R<(Loaded, Orde
     Ok((l, o, t))
 }
 
-/// `order-place`: an order of the funder (or `--owner`) in the library `--lib`: long or short `--size` units of the
+/// `legacy order-place`: an order of the funder (or `--owner`) in the library `--lib`: long or short `--size` units of the
 /// market `--market1` at `--limit` or better, with `--margin` and a `--tip` for whoever matches it, until `--expiry`.
-/// The position it would become takes the market's terms and `--dispute-daa`, `--bond-bps`, `--exit-daa`; an order matches
+/// The position it would become takes the market's terms and `--dispute-period`, `--bond-bps`, `--exit-daa`; an order matches
 /// only one of the same market and the same values. What a match leaves rests, unless `--no-rest`; a match takes at
 /// least `--min-fill` units of it (or all that is left; by default a tenth of it, or all of an order that does not rest),
 /// and it asks `--min-counter-margin` of margin of the other side (by default as much as its own).
@@ -1190,7 +1190,7 @@ pub fn order_place_cmd(a: &Args) -> R<()> {
         None => fk,
     };
     let size = crate::args::parse_amount(a.need("size")?, scale)?;
-    // `--no-rest`: taken whole or not at all (its least fill is its size).
+    // `--no-rest`: taken whole or not at all (its min fill is its size).
     let rest = !a.has("no-rest");
     let margin = price(a, "margin")?;
     let o = Order {
@@ -1202,7 +1202,7 @@ pub fn order_place_cmd(a: &Args) -> R<()> {
         margin,
         tip: if a.has("tip") { price(a, "tip")? } else { 0 },
         expiry: a.need("expiry")?.parse::<i64>().map_err(|_| "--expiry is a DAA, an integer".to_string())?,
-        // Review T1b, F8: without a least fill an order is cut up, or ended, by a fill of one unit. By default an
+        // Review T1b, F8: without a min fill an order is cut up, or ended, by a fill of one unit. By default an
         // order that does not rest is taken whole and one that rests a tenth at a time.
         min_fill: if a.has("min-fill") { crate::args::parse_amount(a.need("min-fill")?, scale)? } else if rest { (size / 10).max(1) } else { size },
         // Review T1b, F6: what the order asks the other side to post. By default as much as its owner posts.
@@ -1213,14 +1213,14 @@ pub fn order_place_cmd(a: &Args) -> R<()> {
     let b = tb::order_place(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&TObj::Order(o), &lib, None, net);
     if o.tip == 0 {
-        println!("NOTE: the order carries no tip. Whoever matches it pays the match's fee (about 0.0072 KAS) and keeps the two orders' tips: an executor that looks for a gain (`exec-run`) leaves alone a match whose tips do not cover it");
+        println!("NOTE: the order carries no tip. Whoever matches it pays the match's fee (about 0.0072 KAS) and keeps the two orders' tips: an executor that looks for a gain (`legacy exec-run`) leaves alone a match whose tips do not cover it");
     }
     // Review T1b, F13: anyone merges the positions of the same two users, and takes a user out of two that cancel.
     println!("NOTE: the margin of this order is not the most it can lose. Its position is one pot with your other positions of this market against the same counterparty once anyone merges them, and with an opposite position of yours once anyone takes you out of the two");
-    done(a, "order-place", &b, &keys, net, &mut node, &lib, &[Made::OrderOf(0, o, tpl), Made::Script(1, "KpfTPlace"), Made::Obj(2, TObj::Anchor)])
+    done(a, "legacy order-place", &b, &keys, net, &mut node, &lib, &[Made::OrderOf(0, o, tpl), Made::Script(1, "KpfTPlace"), Made::Obj(2, TObj::Anchor)])
 }
 
-/// `order-match`: the funder matches the long order `--long` and the short order `--short` for `--size` units at
+/// `legacy order-match`: the funder matches the long order `--long` and the short order `--short` for `--size` units at
 /// `--price`: a position between their owners; the two tips' shares stay in the funder's change. With `--into
 /// POSITION --leaver a|b` the match is made into that position: its party a or b leaves by its own order (a by the
 /// short one, b by the long one) and the other order's owner takes its place, in one transaction.
@@ -1239,14 +1239,14 @@ pub fn order_match_cmd(a: &Args) -> R<()> {
         let t = now(a, &mut node)? as i64;
         for (o, which) in [(&lo, "long"), (&so, "short")] {
             if t >= o.expiry {
-                return Err(format!("REFUSED: the {which} order ended at DAA {} (now {t}): its owner expects it back, not matched. `order-expire` returns it", o.expiry));
+                return Err(format!("REFUSED: the {which} order ended at DAA {} (now {t}): its owner expects it back, not matched. `legacy order-expire` returns it", o.expiry));
             }
         }
     }
     if a.has("into") || a.has("leaver") {
         let side = side_of(a.need("leaver")?)?;
         let xl = load(a, "into", &mut node, net)?;
-        let TObj::Position(x) = xl.obj else { return Err(format!("--into is a {}, not a position", xl.obj.kind())) };
+        let TObj::ThinPosition(x) = xl.obj else { return Err(format!("--into is a {}, not a position", xl.obj.kind())) };
         if xl.lib != ll.lib || Template::of(&x) != tpl {
             return Err("--into is not a position of the orders' library and template".into());
         }
@@ -1256,7 +1256,7 @@ pub fn order_match_cmd(a: &Args) -> R<()> {
         let (b, r) = tb::replace(&ll.lib, &live(&xl, x, false)?, &live(&ll, lo, false)?, &live(&sl, so, false)?, &s, n, price(a, "price")?, side, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
         println!("side {} leaves the position by its order: it is paid {} KAS (its margin in the position, its order's, and {} KAS the price moved its way)", word(side), fmt_kas(r.to_leaver as i128), fmt_kas(r.gain as i128));
         match r.z {
-            Some((z, _)) => show(&TObj::Position(z), &ll.lib, None, net),
+            Some((z, _)) => show(&TObj::ThinPosition(z), &ll.lib, None, net),
             None => println!("the newcomer is the one that stays: nothing is written of these units, and it is paid {} KAS", fmt_kas(r.to_stayer as i128)),
         }
         println!("the tips {} KAS (the sender's: they are in its change)", fmt_kas(r.tips as i128));
@@ -1268,26 +1268,26 @@ pub fn order_match_cmd(a: &Args) -> R<()> {
             if k <= 3 { k - 1 } else { 4 }
         };
         for (o, _) in [r.rest, r.z].into_iter().flatten() {
-            made.push(Made::Obj(next(), TObj::Position(o)));
+            made.push(Made::Obj(next(), TObj::ThinPosition(o)));
         }
         for o in [r.long, r.short] {
             if let Rest::Order(o, _) = o {
                 made.push(Made::OrderOf(next(), o, tpl));
             }
         }
-        return done(a, "order-match", &b, &keys, net, &mut node, &ll.lib, &made);
+        return done(a, "legacy order-match", &b, &keys, net, &mut node, &ll.lib, &made);
     }
     let s = script_of(a, &ll.lib, "KpfTMatch", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let n = crate::args::parse_amount(a.need("size")?, tpl.scale)?;
     let (b, m) = tb::order_match(&ll.lib, &tpl, &live(&ll, lo, false)?, &live(&sl, so, false)?, &s, n, price(a, "price")?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&TObj::Position(m.position), &ll.lib, None, net);
+    show(&TObj::ThinPosition(m.position), &ll.lib, None, net);
     let say = |r: &Rest| match r {
         Rest::Nothing => "used up".to_string(),
         Rest::Order(o, v) => format!("{} units rest, holding {} KAS", o.size, fmt_kas(*v as i128)),
     };
     println!("the long order: {}; the short order: {}; the tips {} KAS (the sender's: they are in its change)", say(&m.long), say(&m.short), fmt_kas(m.tips as i128));
-    let mut made = vec![Made::Obj(0, TObj::Position(m.position)), Made::Script(2, "KpfTMatch")];
+    let mut made = vec![Made::Obj(0, TObj::ThinPosition(m.position)), Made::Script(2, "KpfTMatch")];
     let long_rests = matches!(m.long, Rest::Order(..));
     if let Rest::Order(o, _) = m.long {
         made.push(Made::OrderOf(1, o, tpl));
@@ -1295,10 +1295,10 @@ pub fn order_match_cmd(a: &Args) -> R<()> {
     if let Rest::Order(o, _) = m.short {
         made.push(Made::OrderOf(if long_rests { 3 } else { 1 }, o, tpl));
     }
-    done(a, "order-match", &b, &keys, net, &mut node, &ll.lib, &made)
+    done(a, "legacy order-match", &b, &keys, net, &mut node, &ll.lib, &made)
 }
 
-/// `order-cancel`: the owner takes its order back (its key signs). `order-expire`: anyone returns an order to its
+/// `legacy order-cancel`: the owner takes its order back (its key signs). `legacy order-expire`: anyone returns an order to its
 /// owner from its expiry on.
 pub fn order_cancel_cmd(a: &Args) -> R<()> {
     order_end(a, true)
@@ -1318,10 +1318,10 @@ fn order_end(a: &Args, signed: bool) -> R<()> {
     let payer = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let b = if signed { tb::order_cancel(&l.lib, &live(&l, o, false)?, &s, payer) } else { tb::order_expire(&l.lib, &live(&l, o, false)?, &s, payer) }.map_err(e)?;
     println!("{} KAS back to {}", fmt_kas(l.f.amount as i128), p2pk_address(&o.owner, net));
-    done(a, if signed { "order-cancel" } else { "order-expire" }, &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTCancel")])
+    done(a, if signed { "legacy order-cancel" } else { "legacy order-expire" }, &b, &keys, net, &mut node, &l.lib, &[Made::Script(1, "KpfTCancel")])
 }
 
-/// `pos-merge`: two positions of the same two parties (`--position`, `--with`: the same market and terms, the same
+/// `legacy pos-merge`: two positions of the same two parties (`--position`, `--with`: the same market and terms, the same
 /// sides, one registry) become one. Anyone sends it, nobody signs, and whoever sends it keeps the library's merge share of what the two held (half from each
 /// party's margin); at every price each party is owed what the two positions owed it, to the rounding of a quote.
 pub fn merge_cmd(a: &Args) -> R<()> {
@@ -1330,19 +1330,19 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l1, x1) = position_of(a, &mut node, net)?;
     let l2 = load(a, "with", &mut node, net)?;
-    let TObj::Position(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
+    let TObj::ThinPosition(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
     if l1.lib != l2.lib {
         return Err("the two positions are in two libraries".into());
     }
     let s = script_of(a, &l1.lib, "KpfTMerge", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, out) = tb::merge(&l1.lib, &live(&l1, x1, false)?, &live(&l2, x2, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&TObj::Position(out), &l1.lib, None, net);
+    show(&TObj::ThinPosition(out), &l1.lib, None, net);
     println!("merged: one position of the two; the sender keeps {} KAS of what they held", fmt_kas(kpf_protocol::thin::MERGE_TIP as i128));
-    done(a, "pos-merge", &b, &keys, net, &mut node, &l1.lib, &[Made::Obj(0, TObj::Position(out)), Made::Script(2, "KpfTMerge")])
+    done(a, "legacy pos-merge", &b, &keys, net, &mut node, &l1.lib, &[Made::Obj(0, TObj::ThinPosition(out)), Made::Script(2, "KpfTMerge")])
 }
 
-/// `pos-novate`: a user leaves two positions that cancel each other (`--position`, `--with`, in either order: in one it
+/// `legacy pos-novate`: a user leaves two positions that cancel each other (`--position`, `--with`, in either order: in one it
 /// is long, its A; in the other short, its B; the same market and terms). The two it faced face each other from the
 /// second position's entry, for the units both positions have; the user is paid its two margins and what the price
 /// moved between the two entries, which the margin of the one that stays short gives up (or takes). Anyone sends it and
@@ -1354,7 +1354,7 @@ pub fn novate_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l1, x1) = position_of(a, &mut node, net)?;
     let l2 = load(a, "with", &mut node, net)?;
-    let TObj::Position(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
+    let TObj::ThinPosition(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
     if l1.lib != l2.lib {
         return Err("the two positions are in two libraries".into());
     }
@@ -1365,7 +1365,7 @@ pub fn novate_cmd(a: &Args) -> R<()> {
     let moved = if nv.transfer >= 0 { format!("{} KAS of it from", fmt_kas(nv.transfer as i128)) } else { format!("after {} KAS to", fmt_kas(-nv.transfer as i128)) };
     println!("the user that leaves is paid {} KAS ({moved} the margin of the one that stays short); the sender keeps {} KAS", fmt_kas(nv.to_leaver as i128), fmt_kas(kpf_protocol::thin::NOVATE_TIP as i128));
     match nv.z {
-        Some((z, _)) => show(&TObj::Position(z), &l1.lib, None, net),
+        Some((z, _)) => show(&TObj::ThinPosition(z), &l1.lib, None, net),
         None => println!("the two that stay are one user: it is paid {} KAS, and no position is written for these units", fmt_kas(nv.to_stayer as i128)),
     }
     for (r, which) in [(nv.rest_x, "first"), (nv.rest_y, "second")] {
@@ -1373,12 +1373,12 @@ pub fn novate_cmd(a: &Args) -> R<()> {
             println!("what is left of the {which} position goes on: {} units, holding {} KAS", r.x.legs[0].size, fmt_kas(v as i128));
         }
     }
-    let mut m: Vec<Made> = made.iter().map(|(i, position)| Made::Obj(*i, TObj::Position(*position))).collect();
+    let mut m: Vec<Made> = made.iter().map(|(i, position)| Made::Obj(*i, TObj::ThinPosition(*position))).collect();
     m.push(Made::Script(2, "KpfTNovate"));
-    done(a, "pos-novate", &b, &keys, net, &mut node, &l1.lib, &m)
+    done(a, "legacy pos-novate", &b, &keys, net, &mut node, &l1.lib, &m)
 }
 
-/// `pos-join`: two positions of the same two users in two markets (`--position`, `--with`: the same terms and registry,
+/// `legacy pos-join`: two positions of the same two users in two markets (`--position`, `--with`: the same terms and registry,
 /// one leg each) become one position of two legs: one pot of margin for both markets, closed and liquidated on the
 /// whole. Both users sign (`--key`: a position of two legs is not merged, joined again, or left through a sale;
 /// it ends by a close of both markets or by both signatures). No price is shown: each leg keeps its size and entry.
@@ -1388,7 +1388,7 @@ pub fn join_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l1, x1) = position_of(a, &mut node, net)?;
     let l2 = load(a, "with", &mut node, net)?;
-    let TObj::Position(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
+    let TObj::ThinPosition(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
     if l1.lib != l2.lib {
         return Err("the two positions are in two libraries".into());
     }
@@ -1397,27 +1397,27 @@ pub fn join_cmd(a: &Args) -> R<()> {
     let (v1, v2, r) = (live(&l1, x1, false)?, live(&l2, x2, false)?, rate(a)?);
     let mk = |f: Sw| tb::join(&l1.lib, &OLive { s: sw_position(x1, f), ..v1 }, &OLive { s: sw_position(x2, f), ..v2 }, &s, Payer { funds: &sw_funds(&fu, f), change_to: f(fk), rate: r }).map(|x| x.0).map_err(e);
     let out = kpf_protocol::thin::joined(&x1, &x2).map_err(e)?;
-    show(&TObj::Position(out), &l1.lib, None, net);
+    show(&TObj::ThinPosition(out), &l1.lib, None, net);
     println!("joined: one position of two legs; the sender keeps {} KAS of what the two held", fmt_kas(kpf_protocol::thin::MERGE_TIP as i128));
     println!("NOTE: a position of two legs is not merged, joined again, or left one market at a time through a sale: it ends by a close of both markets at the committee's prices, or by both signatures");
-    done_by(a, "pos-join", &mk, &keys, net, &mut node, &l1.lib, &[Made::Obj(0, TObj::Position(out)), Made::Script(2, "KpfTJoin")], &[TObj::Position(x1), TObj::Position(x2)])
+    done_by(a, "legacy pos-join", &mk, &keys, net, &mut node, &l1.lib, &[Made::Obj(0, TObj::ThinPosition(out)), Made::Script(2, "KpfTJoin")], &[TObj::ThinPosition(x1), TObj::ThinPosition(x2)])
 }
 
 /// The two positions `--position` and `--with` of one library.
-fn two(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Position, Loaded, Position)> {
+fn two(a: &Args, node: &mut N, net: Network) -> R<(Loaded, ThinPosition, Loaded, ThinPosition)> {
     let (l1, x1) = position_of(a, node, net)?;
     let l2 = load(a, "with", node, net)?;
-    let TObj::Position(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
+    let TObj::ThinPosition(x2) = l2.obj else { return Err(format!("--with is a {}, not a position", l2.obj.kind())) };
     if l1.lib != l2.lib {
         return Err("the two positions are in two libraries".into());
     }
     Ok((l1, x1, l2, x2))
 }
 
-/// `pos-turn`: the same position written the other way round: `--mode users` (its two users change places, and each
+/// `legacy pos-turn`: the same position written the other way round: `--mode users` (its two users change places, and each
 /// leg's direction turns) or `--mode legs` (its two legs change places). Nothing is owed to anybody that was not. It
-/// is for the commands that read a position one way: `pos-leave` takes the first leg of the position whose A sells,
-/// `pos-fold` folds into the first leg. Anyone, once the position is 100 DAA old.
+/// is for the commands that read a position one way: `legacy pos-leave` takes the first leg of the position whose A sells,
+/// `legacy pos-fold` folds into the first leg. Anyone, once the position is 100 DAA old.
 pub fn turn_cmd(a: &Args) -> R<()> {
     only(a, &["position", "script", "mode"])?;
     let net = network(a)?;
@@ -1431,12 +1431,12 @@ pub fn turn_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfTTurn", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, out) = tb::turn(&l.lib, &live(&l, x, false)?, &s, users, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&TObj::Position(out), &l.lib, None, net);
+    show(&TObj::ThinPosition(out), &l.lib, None, net);
     println!("turned: the same position, its {} in each other's places", if users { "users" } else { "legs" });
-    done(a, "pos-turn", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::Position(out)), Made::Script(1, "KpfTTurn")])
+    done(a, "legacy pos-turn", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(out)), Made::Script(1, "KpfTTurn")])
 }
 
-/// `pos-fold`: the position `--with` (one leg, the same two users, the market of `--position`'s first leg) is folded
+/// `legacy pos-fold`: the position `--with` (one leg, the same two users, the market of `--position`'s first leg) is folded
 /// into that leg: added when it is the same way, set against it when it is the other. `--position` is of one leg or of
 /// two. Anyone sends it, nobody signs.
 pub fn fold_cmd(a: &Args) -> R<()> {
@@ -1447,12 +1447,12 @@ pub fn fold_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l1.lib, "KpfTFold", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, out) = tb::fold(&l1.lib, &live(&l1, x1, false)?, &live(&l2, x2, false)?, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    show(&TObj::Position(out), &l1.lib, None, net);
+    show(&TObj::ThinPosition(out), &l1.lib, None, net);
     println!("folded: the second position is in the first's first leg; the sender keeps {} KAS of what the two held", fmt_kas(kpf_protocol::thin::MERGE_TIP as i128));
-    done(a, "pos-fold", &b, &keys, net, &mut node, &l1.lib, &[Made::Obj(0, TObj::Position(out)), Made::Script(2, "KpfTFold")])
+    done(a, "legacy pos-fold", &b, &keys, net, &mut node, &l1.lib, &[Made::Obj(0, TObj::ThinPosition(out)), Made::Script(2, "KpfTFold")])
 }
 
-/// `pos-leave`: the first leg of `--position` (two legs; its A is the user that sells) goes to the third user of
+/// `legacy pos-leave`: the first leg of `--position` (two legs; its A is the user that sells) goes to the third user of
 /// `--with` (one leg, of that leg's market, in which the user holds the other way what it holds in the leg). The
 /// third user and the position's other user face each other from `--with`'s entry. The user is paid its margin in
 /// `--with`; its margin in the position stays there, with what it made on the leg, behind the leg it keeps. The
@@ -1471,18 +1471,18 @@ pub fn leave_cmd(a: &Args) -> R<()> {
     let moved = if lv.gain >= 0 { format!("{} KAS to its margin there from the other's", fmt_kas(lv.gain as i128)) } else { format!("{} KAS from its margin there to the other's", fmt_kas(-lv.gain as i128)) };
     println!("the leg leaves the position: {} units; the user that sold is paid {} KAS (its margin in the second position, less the sender's {} KAS), and {moved}", lv.n, fmt_kas(lv.to_leaver as i128), fmt_kas(kpf_protocol::thin::NOVATE_TIP as i128));
     println!("-- the position after");
-    show(&TObj::Position(lv.x_after.0), &l1.lib, None, net);
+    show(&TObj::ThinPosition(lv.x_after.0), &l1.lib, None, net);
     println!("-- the position of the two that face each other");
-    show(&TObj::Position(lv.z.0), &l1.lib, None, net);
-    let mut m = vec![Made::Obj(0, TObj::Position(lv.x_after.0)), Made::Obj(1, TObj::Position(lv.z.0)), Made::Script(2, "KpfTLeave")];
+    show(&TObj::ThinPosition(lv.z.0), &l1.lib, None, net);
+    let mut m = vec![Made::Obj(0, TObj::ThinPosition(lv.x_after.0)), Made::Obj(1, TObj::ThinPosition(lv.z.0)), Made::Script(2, "KpfTLeave")];
     if let Some((r, v)) = lv.rest_y {
         println!("what is left of the second position goes on: {} units, holding {} KAS", r.x.legs[0].size, fmt_kas(v as i128));
-        m.push(Made::Obj(3, TObj::Position(r)));
+        m.push(Made::Obj(3, TObj::ThinPosition(r)));
     }
-    done_by(a, "pos-leave", &mk, &keys, net, &mut node, &l1.lib, &m, &[TObj::Position(x1), TObj::Position(x2)])
+    done_by(a, "legacy pos-leave", &mk, &keys, net, &mut node, &l1.lib, &m, &[TObj::ThinPosition(x1), TObj::ThinPosition(x2)])
 }
 
-/// `cosign` for a transaction of the thin family that `--partial` wrote: whoever must still sign reads what it does,
+/// `key sign` for a transaction of the thin family that `--partial` wrote: whoever must still sign reads what it does,
 /// signs, and (when nothing is left open) sends it. What is printed is read from the transaction: every input and
 /// output is a plain coin, a script of the library, or an object whose state the file gives and whose script that
 /// state makes; anything else is refused. The inputs are looked up at the node (one query): a signature covers the
@@ -1671,7 +1671,7 @@ pub fn cosign_cmd(a: &Args, v: &Value) -> R<()> {
         w["partial"] = serde_json::to_value(&more).map_err(e)?;
         write_json(std::path::Path::new(out), &w)?;
         println!("signed, and still to be signed by {}: written to {out}", left.join(", "));
-        println!("NOTE: whoever holds that file with the last signature sends it when it likes, for as long as every input is unspent. To take your signature back, spend one of its inputs before it is sent (whichever lands first stands): a coin of yours among them, or the position itself (`pos-add-margin` writes it anew; an anchor is not yours to move, so for an opening it is your coin)");
+        println!("NOTE: whoever holds that file with the last signature sends it when it likes, for as long as every input is unspent. To take your signature back, spend one of its inputs before it is sent (whichever lands first stands): a coin of yours among them, or the position itself (`legacy pos-add-margin` writes it anew; an anchor is not yours to move, so for an opening it is your coin)");
         return Ok(());
     }
     let mut sg = more.finished().map_err(e)?;

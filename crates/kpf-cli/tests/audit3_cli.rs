@@ -29,7 +29,7 @@ fn holds_token_amounts_are_exact_for_a_non_decimal_scale() {
     assert_eq!(parse_amount("7s", 400_000).unwrap(), 7, "exact base units with the s suffix");
 }
 
-/// R3-T3, fixed. `kpf utxos --out` writes each UTXO with its `covenantId` (and its script); the simple file shape now
+/// R3-T3, fixed. `kpf node utxos --out` writes each UTXO with its `covenantId` (and its script); the simple file shape now
 /// reads both back, so `funding_utxos` refuses a covenant-bound UTXO from the tool's own file as the node path does.
 #[test]
 fn holds_saved_funding_file_keeps_the_covenant_flag() {
@@ -38,7 +38,7 @@ fn holds_saved_funding_file_keeps_the_covenant_flag() {
     let cov = "44".repeat(32);
     let saved = json!([{ "txid": txid, "index": 0, "amount": 800_000_000u64, "daa": 5, "covenantId": cov }]);
     let list = parse_utxos(&saved).unwrap();
-    assert!(list[0].covenant_id.is_some(), "the covenant id written by `kpf utxos --out` is kept");
+    assert!(list[0].covenant_id.is_some(), "the covenant id written by `kpf node utxos --out` is kept");
     assert!(funding_utxos(&list, &key).is_empty(), "and the covenant UTXO is not funding");
     let mut spk = String::from("000020");
     spk.push_str(&hex(&[0x22u8; 32]));
@@ -56,8 +56,8 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// R3-T4, fixed. An object or KOB order file without `daa` is read as "unknown", never as DAA 0, and every use that
-/// depends on the DAA (a pair, an order, evidence) refuses it with a plain reason. A file with `daa` loads as before.
+/// R3-T4, fixed. An object or KOB order file without `node daa` is read as "unknown", never as DAA 0, and every use that
+/// depends on the DAA (a pair, an order, evidence) refuses it with a plain reason. A file with `node daa` loads as before.
 #[test]
 fn holds_object_file_without_daa_is_refused() {
     let p = kpf_protocol::fixtures::pair(kpf_protocol::fixtures::pubkey(1), kpf_protocol::fixtures::pubkey(2));
@@ -68,14 +68,14 @@ fn holds_object_file_without_daa_is_refused() {
     let o = ObjFile::from_json(&v).unwrap();
     assert_eq!(o.daa, None);
     let e = o.live_pair().unwrap_err();
-    assert!(e.contains("no `daa`") && e.contains("not read as 0"), "{e}");
+    assert!(e.contains("no `node daa`") && e.contains("not read as 0"), "{e}");
     v["daa"] = json!(null);
     assert!(ObjFile::from_json(&v).unwrap().live_pair().is_err());
     v["daa"] = json!(77);
     assert_eq!(ObjFile::from_json(&v).unwrap().live_pair().unwrap().daa, 77);
 }
 
-/// R3-T5 (Windows), fixed. `keygen` now reports what it actually did about the key file's permissions: when `icacls`
+/// R3-T5 (Windows), fixed. `key create` now reports what it actually did about the key file's permissions: when `icacls`
 /// fails (here: a USERNAME that is not an account) it prints a WARNING that the file keeps its inherited permissions,
 /// instead of claiming "mode 600 / current user". The test writes a throw-away key under the build directory and
 /// removes it.
@@ -87,7 +87,7 @@ fn holds_keygen_reports_the_permissions_it_set() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("k.json");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_kpf"))
-        .args(["keygen", "--out", path.to_str().unwrap(), "--allow-in-repo"])
+        .args(["key", "create", "--out", path.to_str().unwrap(), "--allow-in-repo"])
         .env("USERNAME", "no-such-account-r3")
         .output()
         .unwrap();

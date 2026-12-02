@@ -1,4 +1,4 @@
-//! The oracle-market builders (`kpf_protocol::oracle_build`) on the pinned artifacts: every transaction shape of a
+//! The legacy oracle-market builders (`kpf_protocol::oracle_build`) on the pinned artifacts: every transaction shape of a
 //! market's life, signed, metered and balanced, passes `verify::verify` (the engine with consensus metering, the fee
 //! floor, outputs not above inputs, the storage-mass commitment, the block limits); the pinned manifest and checksums
 //! agree with the sources; the codecs invert each other; and fixed TEST-ONLY keys and inputs give fixed transactions

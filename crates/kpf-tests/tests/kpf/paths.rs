@@ -65,7 +65,7 @@ impl Live {
     pub fn handover_from(&self) -> u64 {
         self.p.handover_from(self.daa).max(0) as u64
     }
-    /// This pair in a UTXO of DAA score `daa`.
+    /// This pair in a UTXO of DAA score `node daa`.
     pub fn at(mut self, daa: u64) -> Live {
         self.daa = daa;
         self

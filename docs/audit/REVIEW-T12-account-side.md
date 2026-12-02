@@ -1,5 +1,7 @@
 # Review T12: the account's side, how it is built (17.8h)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 27 November 2026. A review of a design on paper. Nothing was run (no cargo, no test, no network): every number
 below is worked by hand from the scripts and the model as they read.
 

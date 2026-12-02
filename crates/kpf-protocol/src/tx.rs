@@ -160,7 +160,7 @@ pub struct LiveLock {
     pub l: Lock,
     pub value: u64,
     pub op: TransactionOutpoint,
-    /// F, the lock's DAA score: the dispute window and the release age count from it.
+    /// F, the lock's DAA score: the dispute period and the release age count from it.
     pub daa: u64,
 }
 
@@ -458,7 +458,7 @@ pub fn target_fee(r: &MassReport, rate: u64, mode: FeeMode) -> u64 {
     }
 }
 
-/// Smallest compute budget whose allowance covers `units` script units.
+/// Smallest compute budget whose payout limit covers `units` script units.
 pub fn budget_for_units(units: u64) -> u16 {
     ComputeBudget::checked_covering_script_units(ScriptUnits(units)).map(|b| b.value()).unwrap_or(u16::MAX)
 }
@@ -759,7 +759,7 @@ impl Built {
         for (i, u) in units.iter().enumerate() {
             let budget = match u {
                 Ok(u) => budget_for_units(*u),
-                // A failing input cannot be measured; `verify` reports why. Commit a generous budget.
+                // A failing input cannot be measured; `node verify` reports why. Commit a generous budget.
                 Err(_) => 2_000,
             };
             tx.inputs[i].compute_commit = ComputeBudget(budget).into();

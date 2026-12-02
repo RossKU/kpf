@@ -1,5 +1,7 @@
 # KPF review C7 (the fix of C6-F1, and a last sweep of the judged slash)
 
+> Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
+
 ## Scope and method
 
 Target: `takeOf(w, st, rest)` in `contracts/KpfRoster.sil` and `contracts/KpfExit.sil` (a slash leaves 1 KAS while

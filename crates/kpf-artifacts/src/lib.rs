@@ -279,29 +279,29 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_oracle(&r));
     files.extend(generate_committee(&r));
     files.extend(generate_thin(&r));
-    #[cfg(feature = "two")]
-    files.extend(generate_two(&r));
+    #[cfg(feature = "bilateral")]
+    files.extend(generate_bilateral(&r));
     files
 }
 
-/// The twelve scripts of accounts of two, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md and
-/// DESIGN-STEP2-LEGS.md; the feature `two`): pinned under `contracts/artifacts/two/` with a manifest and `SHA256SUMS`
+/// The twelve scripts of bilateral positions, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md and
+/// DESIGN-STEP2-LEGS.md; the feature `bilateral`): pinned under `contracts/artifacts/two/` with a manifest and `SHA256SUMS`
 /// of their own, in no library of the default build (review S1). Each is compiled as a library holds it (version 1);
 /// `KpfTStepPrice2` with the address of the default library's `KpfTCite` before it, as `KpfTStepPrice` is.
-#[cfg(feature = "two")]
-pub const TWO: [&str; 12] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2", "KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2", "KpfTGather2", "KpfTNet2"];
+#[cfg(feature = "bilateral")]
+pub const BILATERAL: [&str; 12] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2", "KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2", "KpfTGather2", "KpfTNet2"];
 
-#[cfg(feature = "two")]
-fn generate_two(r: &Path) -> Vec<(String, String)> {
-    let srcs: Vec<String> = TWO.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+#[cfg(feature = "bilateral")]
+fn generate_bilateral(r: &Path) -> Vec<(String, String)> {
+    let srcs: Vec<String> = BILATERAL.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     // (What reads a citation holds the citing input to the pinned KpfTCite's script, as `generate_thin` does.)
     let cite = kpf_protocol::tx::p2sh_spk(kpf_protocol::thin_artifacts::kit().script("KpfTCite").expect("KpfTCite is pinned"));
     let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
-    let arts: Vec<SilAbiArtifact> = TWO.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfTStepPrice2" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
+    let arts: Vec<SilAbiArtifact> = BILATERAL.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfTStepPrice2" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut contracts = serde_json::Map::new();
-    for (i, n) in TWO.iter().enumerate() {
+    for (i, n) in BILATERAL.iter().enumerate() {
         contracts.insert(
             n.to_string(),
             json!({
@@ -314,19 +314,20 @@ fn generate_two(r: &Path) -> Vec<(String, String)> {
     let manifest = json!({
         "format": "kpf-artifacts/two-1",
         "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        // (The pinned manifest names the feature as it was when it was written: it is renamed with the next library.)
         "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --features two --jobs 2 -- write",
         "contracts": contracts,
     });
     let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
     let mut sums = String::new();
-    for (i, n) in TWO.iter().enumerate() {
+    for (i, n) in BILATERAL.iter().enumerate() {
         sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
     }
-    for (i, n) in TWO.iter().enumerate() {
+    for (i, n) in BILATERAL.iter().enumerate() {
         sums.push_str(&format!("{}  artifacts/two/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
     }
     sums.push_str(&format!("{}  artifacts/two/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
-    let mut files: Vec<(String, String)> = TWO.iter().zip(jsons).map(|(n, j)| (format!("artifacts/two/{n}.json"), j)).collect();
+    let mut files: Vec<(String, String)> = BILATERAL.iter().zip(jsons).map(|(n, j)| (format!("artifacts/two/{n}.json"), j)).collect();
     files.push(("artifacts/two/manifest.json".into(), manifest_text));
     files.push(("artifacts/two/SHA256SUMS".into(), sums));
     files
@@ -336,7 +337,7 @@ fn tag_of(a: &SilAbiArtifact, entry: &str) -> [u8; 4] {
     *a.contracts.values().next().expect("one contract").entries[entry].dispatch_tag.as_bytes()
 }
 
-/// The oracle-market family (docs/DESIGN-ORACLE-IMPL.md, third slice), pinned under `contracts/legacy/artifacts/oracle/` with
+/// The legacy oracle-market family (docs/DESIGN-ORACLE-IMPL.md, third slice), pinned under `contracts/legacy/artifacts/oracle/` with
 /// its own manifest and `SHA256SUMS`: the slot `KpfBond`, the judge `KpfStake`, and `KpfPendingO`, `KpfPairO`,
 /// `KpfOpenO`, each compiled with the build constants of the ones it pins (KpfOpenO -> KpfPairO -> KpfPendingO ->
 /// KpfStake; KpfPairO, KpfOpenO -> KpfBond).
@@ -494,7 +495,7 @@ fn generate_committee(r: &Path) -> Vec<(String, String)> {
     let pair = compile("KpfPairC", &srcs[4], &sp.ctor_with(&consts));
     consts.pair_tpl = facts(&pair).0;
     let open = compile("KpfOpenC", &srcs[5], &samples::order(&m, LONG, k1).ctor_with(&consts));
-    // The cross-margin account pins its pending claim and the epoch table, as the pair does.
+    // The cross-margin position pins its pending claim and the epoch table, as the pair does.
     let xs = kpf_protocol::cross::samples::cross();
     let pendx = compile("KpfPendingX", &srcs[7], &kpf_protocol::cross::samples::pending(&xs).ctor());
     let xc = kpf_protocol::cross::XConsts { pendx_tpl: facts(&pendx).0, epoch_table_tpl: tt, epoch_table_pre: tp, epoch_table_suf: ts, attest_tag: consts.attest_tag };
@@ -607,29 +608,29 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
     let pool_code = code(&compile("KpfFeePool", srcs.last().expect("the fee pool"), &[ArtifactValue::Bytes(state.to_vec())]));
     assert_eq!(pool_code.len() - state_at - 32, DAY_SUF_LEN, "the fee pool's script: KpfTDay is written for this length");
     let day_writer = [epoch_table[0].clone(), epoch_table[1].clone(), epoch_table[2].clone(), epoch_table[3].clone(), ArtifactValue::Bytes(pool_code[..state_at].to_vec()), ArtifactValue::Bytes(pool_code[state_at + 32..].to_vec()), ArtifactValue::Int(1)];
-    // (What reads or writes an object of that form, a shard's note of a day among them: `KpfTDayIn`.)
+    // (What reads or writes an object of that form, a reserve's note of a day among them: `KpfTDayIn`.)
     let day_reader = [day_writer[4].clone(), day_writer[5].clone(), ArtifactValue::Int(1)];
     // What reads a citation holds the citing input to KpfTCite's script (compiled before it in the list).
     let mut cite_spk: Vec<ArtifactValue> = vec![];
     for i in 1..names.len() {
-        // The merge is compiled with what its sender keeps (the library's, the same for every account in it).
+        // The merge is compiled with what its sender keeps (the library's, the same for every position in it).
         let merge = [ArtifactValue::Int(kpf_protocol::thin::MERGE_TIP), ArtifactValue::Int(1)];
         let novate = [ArtifactValue::Int(kpf_protocol::thin::NOVATE_TIP), ArtifactValue::Int(1)];
-        let purse = [ArtifactValue::Bytes(state.to_vec())];
-        let ctor: &[ArtifactValue] = if names[i] == "KpfFeePool" { &purse } else if names[i] == "KpfNote" { &note_ctor } else if names[i] == "KpfTNote" { &note_writer } else if names[i] == "KpfTDay" { &day_writer } else if names[i] == "KpfTDayIn" { &day_reader } else if names[i] == "KpfTCite" { &cite } else if names[i] == "KpfTTake" || names[i] == "KpfTStepPrice" || names[i] == "KpfTShardPrice" { &cite_spk } else if names[i].ends_with("Prove") || names[i].ends_with("Refute") || names[i] == "KpfTPay" { &epoch_table } else if names[i] == "KpfTMerge" || names[i] == "KpfTJoin" || names[i] == "KpfTFold" { &merge } else if names[i] == "KpfTLeave" { &novate } else if names[i] == "KpfTNovate" { &novate } else { &[ArtifactValue::Int(1)] };
+        let fee_pool = [ArtifactValue::Bytes(state.to_vec())];
+        let ctor: &[ArtifactValue] = if names[i] == "KpfFeePool" { &fee_pool } else if names[i] == "KpfNote" { &note_ctor } else if names[i] == "KpfTNote" { &note_writer } else if names[i] == "KpfTDay" { &day_writer } else if names[i] == "KpfTDayIn" { &day_reader } else if names[i] == "KpfTCite" { &cite } else if names[i] == "KpfTTake" || names[i] == "KpfTStepPrice" || names[i] == "KpfTShardPrice" { &cite_spk } else if names[i].ends_with("Prove") || names[i].ends_with("Refute") || names[i] == "KpfTPay" { &epoch_table } else if names[i] == "KpfTMerge" || names[i] == "KpfTJoin" || names[i] == "KpfTFold" { &merge } else if names[i] == "KpfTLeave" { &novate } else if names[i] == "KpfTNovate" { &novate } else { &[ArtifactValue::Int(1)] };
         arts.push(compile(names[i], &srcs[i], ctor));
         if names[i] == "KpfTCite" {
             let spk = kpf_protocol::tx::p2sh_spk(&code(arts.last().expect("KpfTCite")));
             cite_spk = vec![ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat()), ArtifactValue::Int(1)];
         }
     }
-    // The purse is an object as KpfSlot is, with one value: the scripts read its state's hash where they read an
+    // The fee pool is an object as KpfSlot is, with one value: the scripts read its state's hash where they read an
     // object's.
-    let purse_code = code(arts.last().expect("the purse"));
-    let other = code(&compile("KpfFeePool", srcs.last().expect("the purse"), &[ArtifactValue::Bytes([0x5b; 32].to_vec())]));
-    assert_eq!(purse_code.len(), other.len(), "KpfFeePool's length does not depend on its value");
-    let d: Vec<usize> = (0..purse_code.len()).filter(|i| purse_code[*i] != other[*i]).collect();
-    assert!(d.len() == 32 && d[0] == state_at && d[31] == state_at + 31, "the purse's state is where an object's is");
+    let fee_pool_code = code(arts.last().expect("the fee pool"));
+    let other = code(&compile("KpfFeePool", srcs.last().expect("the fee pool"), &[ArtifactValue::Bytes([0x5b; 32].to_vec())]));
+    assert_eq!(fee_pool_code.len(), other.len(), "KpfFeePool's length does not depend on its value");
+    let d: Vec<usize> = (0..fee_pool_code.len()).filter(|i| fee_pool_code[*i] != other[*i]).collect();
+    assert!(d.len() == 32 && d[0] == state_at && d[31] == state_at + 31, "the fee pool's state is where an object's is");
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let mut contracts = serde_json::Map::new();
     for (i, n) in names.iter().enumerate() {
