@@ -650,3 +650,35 @@ taking the surplus (it prints the command). A gather with a third object of its 
 and one input twice are). The default 75 shown a 183 of three legs (`two_forms_apart` shows one leg). `net_f18`.
 R6's predicate where a leg is an option (none is written in an account of two). A gather of two accounts whose
 summed cushions pass 64 bits (cushions are of worths within `MARGIN_MAX`).
+
+## Read at the engine (review T32; 3 December 2026; one reviewer; its eighteen tests in `auditT32_legs.rs`)
+
+**Verdict: step 2 stands at the engine once the corrections below are in. No way was found to take another's
+coins.**
+
+**Found sound** (the engine against the model, and for the two new scripts against the reviewer's own reading
+of their arithmetic): 3,000 random gathers (384 taken, 149 of them by both keys; the value kept exactly,
+margins and cushions summed; 540 forgeries of "the last leg and the chain before it" refused); 3,000 random
+nets (609 taken: 227 merges, 345 set-offs, 37 ends) and 20,000 more at the model (the margins' sum kept; a
+side's due moves by a sompi at the most; nobody profits by rounding); 1,500 statements on one to six legs of
+every kind with margins at each rule's edge (892 right, 608 wrong); the bond is the stater's to the sompi; the
+rule that a take leaving the other side to be stepped is wrong and the step agree in 60,000 cases, so there is
+no price at which a winner can do neither; of 64 combinations of ways and marks exactly the four valid make an
+account; nothing flips an odd time; signatures of five other kinds refused; 135 parameters of the 87 refuse an
+account of three legs as one of one leg.
+
+| | | What happens | To do |
+|---|---|---|---|
+| T32-2 | medium | EITHER side's statement shuts an account out of every gather by nobody. So the COUNTERPARTY makes one right take of 0.1 KAS on an account, and its owner's later hedge sits in a second account that neither gathers nor nets with the first without the counterparty's signature: at the engine the counterparty then steps the hedge for a fee of 0.51 KAS where the two together, flat, could not be stepped at all | Said by the tool before an order is signed. **The corrections of this round: a gather and a net signed by ONE side whose own time is nothing or even in both accounts** (the other side's odd time is its own doing and cannot shut this side out) |
+| T32-5 | medium (L2, now in numbers) | The loser needs nobody for this: B buys 10 at 10, later sells 9 at 7.6, and anyone's net realises B's loss: B's margin falls from 22.42 to 0.82 KAS and the cushions from 8.42 to 0.50; B's false close then stakes **0.20 KAS** (4.48 before the net), and with nobody disputing it was applied: B was paid the whole pot, 44.84 KAS, and A nothing | Step 4's bond (a share of what a statement pays its stater beyond its margin). Until then the tool TAKES a winner's surplus after a net by itself, where it only printed the command |
+| T32-3 | low to medium | The time at will is two latenesses after the INPUTS landed, not after the new account lands: a stranger respends an account once a lateness (gather, net, gather, net at 7,000, 7,100, 7,200, 7,300 all taken): a stater's window is 100 DAA, not "a lateness and more", and a hand-over of two signatures is killed each time. About 147 KAS a day holds hand-overs for as long as the victim has resting orders to fill | One line in each of the two scripts: the funding coin landed two latenesses after each account's own landing |
+| T32-4 | low | The promised prices' overflow is reached with ordinary fills at the testnet's scale: the merge of the 49th fill of the largest size (one leg of 980 units worth 18,620 KAS) is refused by nobody and by both. Only that net is locked: on the two legs left a take, a close alone and a step are stated and answered right | The sentinel written where the arithmetic would pass 64 bits (about 20 bytes) |
+| T32-6 | low | After its own take a winner neither takes again (a take that leaves the other side to be stepped is wrong) nor steps (its time) for 2,700 DAA (270 s), 100 more than before parity. Only its own statement writes its time: the loser cannot lengthen it | Said to users |
+| T32-7 | low (T29-9, as before) | A lie nobody disputed wrote an account whose count and chain disagree: every statement on it is then answered wrong and no net takes it; only a close by both ends it, and the tool cannot load such a file to offer one | The tool loads it for `two-close` |
+| T32-1 | low | Checks no test of the builder's pinned (the gather's and the net's places of `who`; nothing under the id at a net that ends; signatures of other kinds on the path of both) | Pinned by the reviewer's tests |
+
+**What a user is told that the tool did not say**: the counterparty can split your margin with a take of 0.1
+KAS (until the one-side gather above); after a net take your surplus at once; anyone respends your account
+every lateness; after your own take you neither take nor step for 270 s; "one leg a market" can stop at two
+legs.
+

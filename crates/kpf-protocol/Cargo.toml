@@ -383,3 +383,8 @@ required-features = ["two"]
 name = "two_legs"
 path = "tests/two_legs.rs"
 required-features = ["two"]
+
+[[test]]
+name = "auditT32_legs"
+path = "tests/auditT32_legs.rs"
+required-features = ["two"]
