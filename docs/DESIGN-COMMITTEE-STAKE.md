@@ -491,3 +491,19 @@ against 0.24 of dues: absence is provable only by an ask); no double use of one 
 7. Should a price point nobody answers still pay its disputer half? Yes keeps the watch paid; no removes an
    accomplice's profit that the grid has mostly removed already.
 
+## Decided (3 December 2026; by the author, under the founder's standing word "the recommendations, for now"; none is built against, each may be said again)
+
+| | The question | Decided |
+|---|---|---|
+| 1 | A seat's weight capped at a number the committee names | **Yes**, when the roster's scripts are next opened; until then the tool shows the fewest seats that make a quorum |
+| 2 | The fee pool paid by weight | **As it is** (by weight). The founder's reason to deposit above the cap waits for a rent of allotments, which is not designed |
+| 3 | A proven lie removes the whole seat | **No**: the forfeit as built (a bought judge would remove honest seats) |
+| 4 | Allotments (a committee's deposit as the size of what it decides) | **Not now.** To be designed again with a price and a fall back to the allowance, after question 5 has an answer and after step 5 (the allowance) is built |
+| 5 | Who pays the judge's standing stake | **Nobody yet; left open on purpose** until there are several committees. Until then the tool shows, before a user signs, what the committee and its judge have at stake against what stands under that committee (`RESEARCH-ORACLE-FAILURES.md`, its first measure) |
+| 6 | A slashed stake | **Burned, as built** (paid by allotment it returns to a custodian's own shards) |
+| 7 | A price point nobody answers pays its disputer half | **Yes, as built**: the watch stays paid; with the grid in the scripts a citation exists for every time a statement can be of |
+| | A price kept on chain before a shard pays (`DESIGN-BOND-BEHIND.md`, its review B6) | **No**: the goal's third row stays (the committee signs where a statement is disputed). The grid gives most of it: members publish every grid time |
+
+Nothing here waits on the founder. What it changes in the order of building: nothing; the tool's two showings
+(the fewest seats of a quorum; stake against what stands under a committee) go with step 3's tool work.
+
