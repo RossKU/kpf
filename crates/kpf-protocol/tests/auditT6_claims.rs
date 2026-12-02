@@ -95,7 +95,7 @@ impl World {
     }
     /// A shard of the clearing party's (`c`), 100 KAS, no row (as `thin_draw.rs`'s `bare`).
     fn bare(&self) -> OLive<Shard> {
-        let s = Shard { t: self.terms(), rows: [ShardRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Claims::default(), root: Shard::root_opened(), dgross: 0 };
+        let s = Shard { t: self.terms(), rows: [ShardRow::EMPTY; 4].into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Claims::default(), root: Shard::root_opened(), dgross: 0 };
         OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     /// The statement `st` stated on the shard (its bytes `said`), landed at 6,510.
@@ -141,7 +141,7 @@ fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
     legs.iter().map(|l| if l.dir == kpf_protocol::covered::DIR_SPOT { *l } else { kpf_protocol::covered::leg_entered(l, t) }).collect()
 }
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 #[allow(dead_code)]
@@ -474,7 +474,7 @@ fn t6_b1_the_model_is_the_scripts_arithmetic_on_random_shards_and_claims() {
     let base = seeded(&w);
     let mut r = Rng(0x7_6c1a_1a55);
     let due = shard_of(&base, 0, 0, 0, 0, 0).s.claims_time().unwrap();
-    assert_eq!(due, CALLED + w.terms().late_daa + 3 * 50);
+    assert_eq!(due, CALLED + w.terms().late_daa + 3 * 600);
     let (mut paid, mut waits, mut whole, mut broken, mut nothing) = (0, 0, 0, 0, 0);
     let mut hows = std::collections::BTreeMap::new();
     let (mut worst1, mut worst2) = (0f64, 0f64);
@@ -1229,7 +1229,7 @@ fn t6_b3_no_claim_is_paid_before_the_time_whatever_input_is_named_and_the_period
     let shard = shard_of(&base, 50 * KAS1, 30 * KAS1, 0, 0, 0);
     let claim = claim_of(&base, xk(&w.w), 12 * KAS1, 0, 0, 0);
     let due = shard.s.claims_time().unwrap();
-    assert_eq!(due, CALLED + 100 + 150);
+    assert_eq!(due, CALLED + 100 + 1_800);
     let o = shard.s.claim_paid_at(&claim.s, due).unwrap();
     assert!(shard.s.claim_paid_at(&claim.s, due - 1).is_err());
     let b = pay_tx(&w, &shard, &claim, &o, due).unwrap();

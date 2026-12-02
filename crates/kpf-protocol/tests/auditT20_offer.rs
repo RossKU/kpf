@@ -99,7 +99,7 @@ fn world() -> World {
 
 /// A shard of no leg that holds 100 KAS, opened by `seed`, under the covenant id of the byte `id`.
 fn shard_of(w: &World, seed: &[u8; 32], id: u8, n: u8) -> OLive<Shard> {
-    let s = Shard { t: w.terms(), rows: [ShardRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(seed, &w.markets[0].committee_id);
+    let s = Shard { t: w.terms(), rows: [ShardRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(seed, &w.markets[0].committee_id);
     OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([id; 32])), op: op(n), daa: 6_100 }
 }
 fn seeded(w: &World) -> OLive<Shard> {
@@ -109,7 +109,7 @@ fn live(base: &OLive<Shard>, s: Shard) -> OLive<Shard> {
     OLive { s, value: (s.held + SHARD_CARRIER) as u64, ..base.clone() }
 }
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {

@@ -100,7 +100,7 @@ impl World {
     fn shard(&self) -> OLive<Shard> {
         let scale = self.markets[0].p.scale;
         let rows = [ShardRow::of(self.head(0), -60 * scale, 140 * scale), ShardRow::of(self.head(1), 10 * scale, 30 * scale), ShardRow::EMPTY, ShardRow::EMPTY];
-        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
+        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
         OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -177,7 +177,7 @@ fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
 }
 
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 
@@ -251,7 +251,7 @@ use silverscript_abi::ArtifactValue;
 
 /// T of docs 17.9 with the terms of these tests: twice a lateness (100) and a dispute period (50): 300.
 fn t_young(w: &World) -> i64 {
-    2 * (w.terms().late_daa + 50)
+    2 * (w.terms().late_daa + 600)
 }
 
 /// The shard called at the time `time` at `prices`, and its call, as objects (what the settlement of a call writes).
@@ -380,7 +380,8 @@ fn t3_f116_the_owners_young_leg_asks_nothing_and_the_honest_claim_is_paid_whole(
     let ff = [fund(xk(&w.f), 36)];
     let fee = base.s.t.keeper_fee_min;
     let t = t_young(&w);
-    assert_eq!(t, 300);
+    // (Step 1: T is twice a lateness and a dispute period of 600; it was 300 at 50.)
+    assert_eq!(t, 1_400);
     let (honest, big) = (fleg(&w, 0, 5, LONG, P10), fleg(&w, 0, 1_000, LONG, P10));
     let books = base.s.booked(&honest).unwrap().booked(&big).unwrap();
     let shard = OLive { s: Shard { held: 20 * KAS1, ..books }, value: (20 * KAS1 + SHARD_CARRIER) as u64, ..base.clone() };
@@ -553,8 +554,9 @@ fn t3_b1_an_entrys_time_is_within_a_lateness_of_its_landing_where_the_leg_comes_
     let ap = signed("the entry of the time 6,410 that landed at 6,510, applied", &b, &w.keys);
     assert_eq!((leg_time(&said.leg), leg_time(&after.legs[0]), &ap.tx.outputs[0].script_public_key), (T0 - 90, T0 - 90, &hash_spk(&w.lib, &after.hash())));
     assert!(stated_settle(&w.lib, &OLive { daa: 6_511, ..live.clone() }, &settle, w.payer(&w.f, &ff)).is_err() && !accepted(&landed(&b, 0, 6_511), &w.keys), "a block later than a lateness");
-    // The time that account's next statement of its user's is held to: 400 after the entry's time, T is 300.
-    assert_eq!((after.b_min_counter - leg_time(&after.legs[0]), t_young(&w)), (400, 300));
+    // The time that account's next statement of its user's is held to: 2,600 after the entry's time, T is 1,400
+    // (step 1: dispute periods of 600; 400 and 300 at 50).
+    assert_eq!((after.b_min_counter - leg_time(&after.legs[0]), t_young(&w)), (2_600, 1_400));
 }
 
 /// B1 and B3 (a): what carries a leg from one account to another, or rewrites it, carries its time. At the engine:
@@ -568,7 +570,7 @@ fn t3_b1_an_entrys_time_is_within_a_lateness_of_its_landing_where_the_leg_comes_
 ///  - a split (`KpfTCSplit`, `KpfTCRow`): the new account's leg is the leg; a split that names the leg by a chain
 ///    of another time has its row answered wrong.
 /// And a mark and a split are a user's statements: stated at or after the account's time, which an entry writes
-/// 400 blocks after its own (twice a lateness and two dispute periods), T being 300. No leg is marked or split
+/// 2,600 blocks after its own (twice a lateness and two dispute periods), T being 1,400. No leg is marked or split
 /// while it is young.
 #[test]
 fn t3_b1_b3_a_join_a_hand_over_a_mark_and_a_split_carry_the_legs_time() {
@@ -815,8 +817,8 @@ fn t3_b2_an_account_has_its_shards_periods_and_the_step_reads_the_accounts() {
     assert!(accepted(&by_hand(&plain).unwrap(), &w.keys), "(control) an entry written by hand");
     for (what, odd) in [
         ("no dispute period", Account { dispute_daa: 0, ..plain.s.clone() }),
-        ("a dispute period a block shorter", Account { dispute_daa: 49, ..plain.s.clone() }),
-        ("a longer dispute period", Account { dispute_daa: 51, ..plain.s.clone() }),
+        ("a dispute period a block shorter", Account { dispute_daa: 599, ..plain.s.clone() }),
+        ("a longer dispute period", Account { dispute_daa: 601, ..plain.s.clone() }),
         ("another bond rate", Account { bond_bps: 999, ..plain.s.clone() }),
     ] {
         let b = by_hand(&OLive { s: odd, ..plain.clone() });
@@ -886,8 +888,9 @@ fn t3_b3_a_calls_time_is_within_a_lateness_before_its_landing_at_the_callers_cho
         assert!(accepted(&b, &w.keys));
         st.note.asked
     };
-    assert_eq!((asks(6_150, 6_500), asks(6_150, 6_410)), (30 * KAS1, 0), "L3: a leg 360 blocks old where the call landed is young by the time the caller says");
-    assert_eq!((asks(6_410, 6_710), asks(6_410, 6_610), asks(6_410, 6_709)), (30 * KAS1, 0, 0), "L2: an entry a lateness back is old 200 blocks after its landing");
+    // (Step 1: T is 1,400 at dispute periods of 600, where it was 300 at 50: the times are moved by it.)
+    assert_eq!((asks(5_050, 6_500), asks(5_050, 6_410)), (30 * KAS1, 0), "L3: a leg 1,420 blocks old where the call landed is young by the time the caller says");
+    assert_eq!((asks(6_410, 7_810), asks(6_410, 7_710), asks(6_410, 7_809)), (30 * KAS1, 0, 0), "L2: an entry a lateness back is old 1,300 blocks after its landing");
 }
 
 /// Finding L1 (Medium). The rule of 17.9 is in `KpfTCStep` and nowhere else: a leg that leaves a called shard's
@@ -912,8 +915,10 @@ fn t3_finding_l1_a_young_legs_gain_is_a_claim_where_its_user_leaves_by_statement
     let (ff, fw) = ([fund(xk(&w.f), 36)], [fund(xk(&w.w), 37)]);
     let raw = fleg(&w, 0, 10, LONG, P10);
     let te = T0 - t + 1;
-    let quiet = te + 2 * (w.terms().late_daa + 2 * 50);
-    assert_eq!((te, quiet), (6_201, 6_601));
+    // (Step 1: T and the account's time are of dispute periods of 600: 5,101 and 7,701, where they were 6,201 and
+    // 6,601 at 50.)
+    let quiet = te + 2 * (w.terms().late_daa + 2 * 600);
+    assert_eq!((te, quiet), (5_101, 7_701));
     let shard = OLive { s: Shard { held: 10 * KAS1, ..base.s.booked(&raw).unwrap() }, value: (10 * KAS1 + SHARD_CARRIER) as u64, ..base.clone() };
     let x = cov(&w, &shard, &[leg_entered(&raw, te)], 50 * KAS1);
     let acct = OLive { s: Account { b_min_counter: quiet, ..x.s.clone() }, ..x };
@@ -1145,7 +1150,7 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_step() {
     // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
     assert_eq!(sizes, vec![("KpfTCStep", 7_413), ("KpfTEnterS", 3152), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244), ("KpfTStepPrice", 1838)]);
     let books: Vec<(&str, usize)> = ["KpfTShardOpen", "KpfTCallPay", "KpfTShardEnd", "KpfTShardPrice", "KpfTCallEnd"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
-    assert_eq!(books, vec![("KpfTShardOpen", 789), ("KpfTCallPay", 2461), ("KpfTShardEnd", 1891), ("KpfTShardPrice", 2367), ("KpfTCallEnd", 1963)]);
+    assert_eq!(books, vec![("KpfTShardOpen", 801), ("KpfTCallPay", 2461), ("KpfTShardEnd", 1891), ("KpfTShardPrice", 2367), ("KpfTCallEnd", 1963)]);
     let base = seeded(&w);
     let (f, ff) = ([fund(xk(&w.w), 33)], [fund(xk(&w.f), 36)]);
     let leg = fleg(&w, 0, 10, LONG, P10);

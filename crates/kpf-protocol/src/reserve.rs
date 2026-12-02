@@ -1249,6 +1249,8 @@ pub const KIND_CALL: i64 = 11;
 pub const NOTE_CALL: i64 = 11;
 /// A call's bond is no more than so many of the terms' least fee of a keeper.
 pub const CALL_BOND_FEES: i64 = 100;
+/// A call's bond is no less than what the shard holds divided by this, whatever the cap (step 1; T30 H4).
+pub const CALL_HELD_DIV: i64 = 100;
 /// A draw's bond is this at the least.
 pub const DRAW_BOND_MIN: i64 = 100_000_000;
 /// What a call holds, out of its shard's carrier.
@@ -1562,12 +1564,19 @@ impl Shard {
         Ok((Stated { position: self.hash(), window: self.dispute_daa, late: self.t.late_daa, kind: KIND_DRAW, t0, arg: t.arg(), outs, bond: self.bond(), claimer: self.owner, held }, d))
     }
 
-    /// The bond of a call: the shard's, no more than a hundred times the terms' least fee of a keeper, and no less
-    /// than a note's least (`KpfTChange`: a shard that holds nothing is called still, and a large one by anyone).
+    /// The bond of a call: the shard's, no more than a hundred times the terms' least fee of a keeper, then no less
+    /// than a hundredth of what the shard holds, and no less than a note's least (`KpfTChange`: a shard that holds
+    /// nothing is called still, and a large one by anyone; the floor of a hundredth wins over the cap, step 1, T30
+    /// H4: a false call stakes a hundredth of what it can take, however large the shard).
     pub fn call_bond(&self) -> i64 {
         // (The cap where it is a number a script computes: review 54, F91.)
         let b = self.shell().bond();
-        (if self.t.keeper_fee_min <= i64::MAX / CALL_BOND_FEES { b.min(CALL_BOND_FEES * self.t.keeper_fee_min) } else { b }).max(NOTE_MIN)
+        (if self.t.keeper_fee_min <= i64::MAX / CALL_BOND_FEES { b.min(CALL_BOND_FEES * self.t.keeper_fee_min) } else { b }).max(self.held / CALL_HELD_DIV).max(NOTE_MIN)
+    }
+
+    /// Whether `claimer` may state `kind` on this shard (`KpfTChange`, step 1): a draw its owner alone, a call anyone.
+    pub fn may_state(&self, kind: i64, claimer: &[u8; 32]) -> bool {
+        crate::thin::may_state(kind, &self.owner, &[0; 32], claimer)
     }
 
     /// `KpfTCallEnd`, step by step, before the outputs are looked at: whether a call at the prices `d` says (and

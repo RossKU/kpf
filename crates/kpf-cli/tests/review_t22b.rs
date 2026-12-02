@@ -33,10 +33,10 @@ fn world_b(h: &mut H, tag: &str) -> W {
     let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "4"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "600"]);
     let shard0 = h.obj(&d, "shard", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
-    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "600"]);
     let account0 = h.obj(&d, "covered account", 33_110);
     let fund = h.p(&format!("funding-{tag}-entry.json"));
     std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_e100u64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
@@ -121,7 +121,9 @@ fn t22b_b1_the_loop_disputes_a_statement_that_stood_again_and_its_own_step() {
     for name in ["KpfTChangeSettle", "KpfTChangeLate", "KpfTChange", "KpfTPoint", "KpfTCRow"] {
         script(&h, name);
     }
-    let round = |h: &mut H, files: &[&str], what: &str, now: &str, price: &str| -> (String, String) {
+    // (Step 1: who sends a round. A step is stated by the account's user or its shard's owner alone: the loop that
+    // steps is the owner's, `exec`.)
+    let round = |h: &mut H, files: &[&str], what: &str, now: &str, price: &str, by: &str| -> (String, String) {
         h.n += 1;
         let folder = h.p(&format!("xdir{}", h.n));
         std::fs::create_dir_all(&folder).unwrap();
@@ -129,25 +131,26 @@ fn t22b_b1_the_loop_disputes_a_statement_that_stood_again_and_its_own_step() {
             std::fs::copy(f, std::path::Path::new(&folder).join(std::path::Path::new(f).file_name().unwrap())).unwrap();
         }
         let (fund, out) = (h.funding(100_000), h.p(&format!("keep{}", h.n)));
-        let text = h.ok(&["exec-accounts", "--do", what, "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--market", &w.market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
+        let text = h.ok(&["exec-accounts", "--do", what, "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--market", &w.market, "--price", price, "--rounds", "1", "--now", now, "--daa", now, "--scripts", &w.lib_dir, "--funder", by, "--funding", &fund, "--out-dir", &out]);
         (text, format!("{out}/dry-run"))
     };
     // 1. A leaving stated at 12 (the committee's price of its time, say: the statement is right), disputed at its
-    // first row and answered right: it stands again, landed at 41,030, its last time to dispute 41,150.
+    // first row and answered right: it stands again, landed at 41,030, its last time to dispute 41,700.
     let (ld, _) = h.build(&w.me, &["acct-leave", "--account", &w.account1, "--leg", "1", "--prices", "12", "--t0", "41000", "--script", &script(&h, "KpfTChange")]);
     let wrong = h.obj(&ld, "statement", 41_010);
     let (d, _) = h.build(&w.watch, &["stated-dispute", "--stated", &wrong, "--point", "1", "--script", &script(&h, "KpfTPoint")]);
     let (d, out) = h.build(&w.me, &["stated-answer", "--stated", &h.obj(&d, "disputed statement", 41_020), "--script", &script(&h, "KpfTCRow")]);
     assert!(out.contains("is RIGHT"), "{out}");
     let again = h.obj(&d, "statement", 41_030);
-    let (out, _) = round(&mut h, &[&again, &w.shard1], "settle,dispute", "41040", "10");
+    let (out, _) = round(&mut h, &[&again, &w.shard1], "settle,dispute", "41040", "10", &w.watch);
     assert!(!out.contains("stated-dispute"), "closed: a statement that was answered right is not disputed again: {out}");
     // 2. The loop's own step at 7.8 (below the maintenance of the account), then a round at 7.4 (5 % under): its own
     // statement is 5 % from the round's price, and is disputed by the same funder.
-    let (out, d) = round(&mut h, &[&w.account1, &w.shard1], "liq", "41000", "7.8");
+    let (out, d) = round(&mut h, &[&w.account1, &w.shard1], "liq", "41000", "7.8", &w.exec);
     assert!(out.contains("KEPT: acct-liq"), "{out}");
-    let step = h.obj(&d, "statement", 41_005);
-    let (out, _) = round(&mut h, &[&step, &w.shard1], "settle,dispute", "41050", "7.4");
+    // (Of the grid's time 40,900, landed within its lateness.)
+    let step = h.obj(&d, "statement", 40_910);
+    let (out, _) = round(&mut h, &[&step, &w.shard1], "settle,dispute", "41050", "7.4", &w.exec);
     assert!(!out.contains("stated-dispute"), "closed: the loop does not dispute the step it stated itself: {out}");
 }
 
@@ -174,21 +177,22 @@ fn t22b_b3_the_watch_is_off_where_the_price_is_gone_or_the_market_is_not_said() 
         std::fs::copy(&w.shard1, format!("{folder}/shard.json")).unwrap();
         folder
     };
-    // The control: with the price and the market the statement is not applied (and is disputed while it can be).
+    // The control: with the price and the market the statement is not applied (and is disputed while it can be). (Step
+    // 1: the rounds are at 41,800, after its last time to dispute, 41,700, as 41,200 was after 41,150 at 50.)
     let folder = folder_of(&mut h);
     let (fund, out) = (h.funding(100_000), h.p("keep-control"));
-    let text = h.ok(&["exec-accounts", "--do", "settle,dispute", "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--market", &w.market, "--price", "10", "--rounds", "1", "--now", "41200", "--daa", "41200", "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
+    let text = h.ok(&["exec-accounts", "--do", "settle,dispute", "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--market", &w.market, "--price", "10", "--rounds", "1", "--now", "41800", "--daa", "41800", "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
     assert!(text.contains("this loop does not apply it") && !text.contains("KEPT"), "{text}");
     // The feed's file is empty (a feed that stopped, or a reader between its two writes): the same statement is applied.
     let empty = h.p("price-empty.txt");
     std::fs::write(&empty, "").unwrap();
     let folder = folder_of(&mut h);
     let (fund, out) = (h.funding(100_000), h.p("keep-empty"));
-    let text = h.ok(&["exec-accounts", "--do", "settle,dispute", "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--market", &w.market, "--price-file", &empty, "--rounds", "1", "--now", "41200", "--daa", "41200", "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
+    let text = h.ok(&["exec-accounts", "--do", "settle,dispute", "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--market", &w.market, "--price-file", &empty, "--rounds", "1", "--now", "41800", "--daa", "41800", "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
     assert!(text.contains("the round has no price to hold it to") && !text.contains("KEPT"), "closed: with no price this round the loop applies no watched statement: {text}");
     // No `--market`, with `dispute` asked for and a price: the same.
     let folder = folder_of(&mut h);
     let (fund, out) = (h.funding(100_000), h.p("keep-nomarket"));
-    let text = h.fail(&["exec-accounts", "--do", "settle,dispute", "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--price", "10", "--rounds", "1", "--now", "41200", "--daa", "41200", "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
+    let text = h.fail(&["exec-accounts", "--do", "settle,dispute", "--bond-max", "10", "--dir", &folder, "--shard", &w.shard1, "--price", "10", "--rounds", "1", "--now", "41800", "--daa", "41800", "--scripts", &w.lib_dir, "--funder", &w.watch, "--funding", &fund, "--out-dir", &out]);
     assert!(text.contains("--market FILE and --price"), "closed: `dispute` with no market is refused: {text}");
 }

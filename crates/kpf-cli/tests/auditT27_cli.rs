@@ -32,10 +32,10 @@ fn world(h: &mut H) -> W {
     let (bd, _) = h.build(&funder, &["registry-create", "--lib", &genesis, "--copies", "2"]);
     let (registry, anchors) = (tx_file(&bd), h.objs(&bd, "anchor", 33_060));
     let script = |h: &H, name: &str| h.obj(&lib_dir, &format!("script-{name}"), 33_050);
-    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "50"]);
+    let (d, out) = h.build(&exec, &["shard-open", "--lib", &genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfTShardOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-daa", "600"]);
     let shard0 = h.obj(&d, "shard", 33_100);
     let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the shard's seed").to_string();
-    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "50"]);
+    let (d, _) = h.build(&me, &["acct-open", "--shard", &shard0, "--anchor", &anchors[1], "--script", &script(h, "KpfTOpenC"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-daa", "600"]);
     let account0 = h.obj(&d, "covered account", 33_110);
     let fund = h.p("funding-entry.json");
     std::fs::write(&fund, serde_json::to_string(&json!([{ "txid": format!("{:064x}", 0x5eed_ffffu64), "index": 0, "amount": 100_000u64 * 100_000_000, "daa": 33_155 }])).unwrap()).unwrap();
@@ -63,8 +63,8 @@ fn round(h: &mut H, w: &W, files: &[&str], what: &str, now: &str, extra: &[&str]
     (text, format!("{out}/dry-run"))
 }
 
-/// A leaving stated at the entry price (the leg 1, at 10, time 40,100, landed 40,110), applied by the loop at 40,300: the
-/// note file (landed 40,310) and the folder of the shard's file, re-stamped.
+/// A leaving stated at the entry price (the leg 1, at 10, time 40,100, landed 40,110), applied by the loop at 40,800 (step
+/// 1: after a dispute period of 600): the note file (landed 40,810) and the folder of the shard's file, re-stamped.
 fn leaving_applied(h: &mut H, w: &W) -> (String, String) {
     let change = h.obj(&w.lib_dir, "script-KpfTChange", 33_050);
     let account1 = h.obj(&w.account_dir, "covered account", 40_000);
@@ -72,18 +72,20 @@ fn leaving_applied(h: &mut H, w: &W) -> (String, String) {
     let leaving = h.obj(&ld, "statement", 40_110);
     // Before its dispute period is over the loop does nothing; with `--do notes` alone it does not apply it either.
     let (out, _) = round(h, w, &[&leaving, &w.shard1], "settle,notes", "40130", &[]);
-    assert!(!out.contains("KEPT"), "the statement stood 20 of its 50: {out}");
-    let (out, _) = round(h, w, &[&leaving, &w.shard1], "notes", "40300", &[]);
+    assert!(!out.contains("KEPT"), "the statement stood 20 of its 600: {out}");
+    let (out, _) = round(h, w, &[&leaving, &w.shard1], "settle,notes", "40700", &[]);
+    assert!(!out.contains("KEPT"), "the statement stood 590 of its 600: {out}");
+    let (out, _) = round(h, w, &[&leaving, &w.shard1], "notes", "40800", &[]);
     assert!(!out.contains("KEPT"), "`--do notes` alone applies no statement: {out}");
     // Applied: the account without the leg and the note that it left, the user paid the bond less the 5 KAS.
-    let (out, d) = round(h, w, &[&leaving, &w.shard1], "settle,notes", "40300", &[]);
+    let (out, d) = round(h, w, &[&leaving, &w.shard1], "settle,notes", "40800", &[]);
     assert!(out.contains("KEPT: stated-settle") && !out.contains("KEPT: shard-note"), "the statement is applied, and the note does not exist yet: {out}");
     let user_has = paid(&d, &w.me);
     assert!(user_has < 5 * KAS, "the user has the bond less the 5 KAS the note holds for it: {user_has}");
     let note_value = 5 * KAS + 20_000_000;
     assert!(outputs(&read(&tx_file(&d))).iter().any(|o| o["value"].as_u64() == Some(note_value)), "the note holds 5.2 KAS");
-    let note = h.obj(&d, "note that legs left", 40_310);
-    let shard = h.obj(&std::path::Path::new(&w.shard1).parent().unwrap().display().to_string(), "shard", 40_310);
+    let note = h.obj(&d, "note that legs left", 40_810);
+    let shard = h.obj(&std::path::Path::new(&w.shard1).parent().unwrap().display().to_string(), "shard", 40_810);
     (note, shard)
 }
 
@@ -98,7 +100,7 @@ fn t27_l6_the_loop_applies_a_leaving_and_its_note_pays_the_user_the_5_kas() {
     let w = world(&mut h);
     let (note, shard) = leaving_applied(&mut h, &w);
     // A loop that was not asked for notes applies none of them.
-    let (out, _) = round(&mut h, &w, &[&note, &shard], "settle,late,liq", "40400", &[]);
+    let (out, _) = round(&mut h, &w, &[&note, &shard], "settle,late,liq", "40900", &[]);
     assert!(!out.contains("KEPT"), "a loop that was not asked for notes applies none: {out}");
     // The note applied: the user has the 5 KAS the note held for it (and what the shard pays, which is nothing at the
     // entry price).
@@ -115,7 +117,7 @@ fn t27_1_the_loop_applies_a_note_from_the_scripts_folder_as_it_applies_a_stateme
     let mut h = H::new("t27notes");
     let w = world(&mut h);
     let (note, shard) = leaving_applied(&mut h, &w);
-    let (out, d) = round(&mut h, &w, &[&note, &shard], "settle,notes", "40400", &[]);
+    let (out, d) = round(&mut h, &w, &[&note, &shard], "settle,notes", "40900", &[]);
     assert!(out.contains("KEPT: shard-note"), "T27-1: the loop knows the folder of scripts and applies the note: {out}");
     assert!(paid(&d, &w.me) >= 5 * KAS);
 }

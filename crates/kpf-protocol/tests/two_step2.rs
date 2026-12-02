@@ -570,7 +570,8 @@ fn two2_registry() {
     fails_at_anchor("KpfTPlace2 through an anchor of 7", &swap_in(&w, &pb, 0, &seven, 6_000), &w.keys, 1, &seven, &eight);
     // The three that spend an anchor of 7, shown an anchor of 28.
     let anchor7: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(70), daa: 6_000 };
-    let (sb, _) = thb::shard_open(&w.lib, &anchor7, &w.script("KpfTShardOpen"), terms(), w.market.committee_id, xk(&w.b), 50 * KAS, 0, 50, 100, w.payer(&w.b, &coin(&w.b, 4))).expect("a shard");
+    // (Step 1: `KpfTShardOpen`, shared with the default library, opens no shard of a dispute period below 600.)
+    let (sb, _) = thb::shard_open(&w.lib, &anchor7, &w.script("KpfTShardOpen"), terms(), w.market.committee_id, xk(&w.b), 50 * KAS, 0, 600, 100, w.payer(&w.b, &coin(&w.b, 4))).expect("a shard");
     ok("a shard through an anchor of 7", &sb, &w.keys);
     fails_at_anchor("KpfTShardOpen through an anchor of 28", &swap_in(&w, &sb, 0, &eight, 6_000), &w.keys, 1, &eight, &seven);
     let cov = kpf_protocol::thin::Account { t: terms(), legs: vec![], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: Some(thb::shard_id(&anchor7, &w.market.committee_id, &kpf_protocol::reserve::Shard::opened(terms(), xk(&w.b), 50 * KAS, 0, 50, 100, [0; 32]))) };

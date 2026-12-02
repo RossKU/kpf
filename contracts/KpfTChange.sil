@@ -10,10 +10,11 @@ pragma silverscript ^0.1.0;
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, claimer,
 //         form, s)
-//       The claimer signs (s). `outs` is one to four outputs, the first the
-//       object as it goes on or a payment and the others payments. `said` holds
-//       what the kind states. Both are shown, and the object keeps their
-//       hashes.
+//       The claimer signs (s), and it is the key its kind asks. The object's
+//       dispute period is 600 DAA or more. `outs` is one to four outputs, the
+//       first the object as it goes on or a payment and the others payments.
+//       `said` holds what the kind states. Both are shown, and the object
+//       keeps their hashes.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -114,6 +115,9 @@ contract KpfTChange(int init_version) {
     // of the statement that writes the note (docs/ARCHITECTURE-CLEARING.md,
     // 15.21).
     int constant NOTE_BACK = 500000000;
+    // The least dispute period of an object that takes a statement. A watch
+    // has at least this long to dispute one that is not the rule's.
+    int constant DISPUTE_MIN = 600;
 
     // The number of 8 bytes at `at` in b.
     function iAt(byte[] b, int at) : int {
@@ -166,6 +170,21 @@ contract KpfTChange(int init_version) {
         require(sb[64] == SIGHASH_ALL);
         require(checkSig(s, pubkey(claimer)));
 
+        // Who states. A draw is the shard's owner's and the user's own kinds
+        // are the user's, the object's first key. A step and a sale are the
+        // user's or the second key's, which KpfTEnterS holds to be the
+        // shard's owner. A call is anyone's.
+        if (kind >= 5 && kind != 11) {
+            if (claimer != byte[32](mv.slice(1, 33))) {
+                require(kind == 9 || kind == 15);
+                require(claimer == byte[32](mv.slice(34, 66)));
+            }
+        }
+
+        // The dispute period. It is DISPUTE_MIN or more.
+        int window = iAt(mv, DISPUTE_AT);
+        require(window >= DISPUTE_MIN);
+
         // Lateness. The position's lateness is not below zero, and it is below
         // 499999999999, the mark of a statement that stands again. A statement
         // with a lateness at the mark or above it would be read as standing
@@ -197,6 +216,10 @@ contract KpfTChange(int init_version) {
                 int cap = 100 * iAt(form, CALL_FEE_AT);
                 if (bond > cap) { bond = cap; }
             }
+            // A call's floor. Its bond is no less than a hundredth of what
+            // the shard holds, whatever the cap.
+            int heldb = iAt(mv, AMARGIN_AT) / 100;
+            if (bond < heldb) { bond = heldb; }
         }
 
         // Bond floors. Where no age can be asked, the bond is the price of a
@@ -324,7 +347,7 @@ contract KpfTChange(int init_version) {
 
         // The change. The object goes on under the hash of the change, and it
         // holds the bond more. The copy goes on.
-        becomes(j, rs, slotLen, changeHash(position, kind, t0, blake2b(said), blake2b(outs), bond, claimer, iAt(mv, DISPUTE_AT), iAt(mv, LATE_AT), tx.inputs[j].value), tx.inputs[j].value + bond);
+        becomes(j, rs, slotLen, changeHash(position, kind, t0, blake2b(said), blake2b(outs), bond, claimer, window, iAt(mv, LATE_AT), tx.inputs[j].value), tx.inputs[j].value + bond);
         require(int(ageb) >= 0);
         goesOn();
     }

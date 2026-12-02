@@ -22,12 +22,36 @@ The kinds a statement can be of: each has scripts that answer its dispute.
 Kind 10, a leg that enters a covered account, is stated by KpfTEnterS alone. Kind 6 is no kind any
 more.
 
+## Who states, and the least dispute period (step 1)
+
+`docs/DESIGN-STEP1-HARDENING.md`. An object whose dispute period is below `DISPUTE_MIN` (600 DAA) takes
+no statement of any kind: a watch of the whole registry has at least that long to dispute a statement that
+is not the rule's (review T30, H1). The claimer is the key its kind asks, read from the moving part:
+
+| Kind | Stated by |
+|---|---|
+| 5 | the shard's first key, its owner |
+| 7, 8, 12, 13, 14 | the covered account's first key, its user |
+| 9, 15 | the user, or the account's second key: the clearing party, which `KpfTEnterS` holds to be the shard's owner at every entry |
+| 11 | anyone |
+| 1 to 4 | not held here (their answers hold the side) |
+
+The script is not shown the shard of an account, so "the owner" of a step and a sale is the key the
+account names as its second; an account with no leg was opened by both its keys (`KpfTOpenC`). A shard
+whose owner a draw wrote anew leaves its accounts' second key as it was.
+
+The time of a statement is not held to the members' grid: that part of step 1 was not built (the grid is
+a parameter of `member-run`); the tool states at the grid's times alone.
+
 ## The bond
 
 A call (kind 11) is stated on a shard by anyone: its bond is the shard's, no more than a hundred
 times the terms' least fee of a keeper, and no less than a note's least (a shard that holds nothing
 is called still). The cap where it is a number: terms of a fee beyond anything cap nothing (review
-54, F91).
+54, F91). After the cap the bond is raised to a hundredth of what the shard holds where that is more:
+the floor wins over the cap, so that a false call stakes a hundredth of what it can take however large
+the shard (step 1; review T30, H4; the last reading, Z1). With the testnet's fee of 0.1 KAS the cap is
+10 KAS, and the floor is above it from a shard of 1,000 KAS.
 
 A draw's bond is a KAS at the least: what a round of a draw that is not the rule's costs its owner
 is half of it, and no age holds a draw (a third party makes a shard's output young at will) (review

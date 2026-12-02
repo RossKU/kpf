@@ -133,7 +133,7 @@ fn cov(w: &World, legs: &[XLeg], coins: i64) -> OLive<Account> {
     cov_owing(w, legs, coins, 0)
 }
 fn cov_owing(w: &World, legs: &[XLeg], coins: i64, owes: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(SID) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(SID) };
     OLive { s, value: coins as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(80), daa: 6_100 }
 }
 
@@ -221,12 +221,12 @@ fn t13_w1_closed_a_due_account_with_a_token_leg_and_a_partly_hedged_group_is_ste
         assert!(last.gain + last.m < 0 && m + tk + last.gain + last.m < 0, "the account is due at {price}");
         // Named, the short (it gained while the long lost) and the token leg: no step.
         for skip in [2i64, 3] {
-            assert!(acct.s.c_state(KIND_C_STEP, 0, skip, &a, T0, coins, xk(&w.f)).is_err(), "a step that names leg {skip} at {price}");
+            assert!(acct.s.c_state(KIND_C_STEP, 0, skip, &a, T0, coins, xk(&w.c)).is_err(), "a step that names leg {skip} at {price}");
         }
         // Named, the long: it leaves alone; the coins pay what they hold above a note's least, no fee, and the
         // account owes the rest. The engine takes the end right, and not wrong.
         let lost = 10 * (P10 - price);
-        let (s, o, e) = ruled(&w, &acct, KIND_C_STEP, 0, 1, &a, &w.f).expect("W1 is open: no step names the long");
+        let (s, o, e) = ruled(&w, &acct, KIND_C_STEP, 0, 1, &a, &w.c).expect("W1 is open: no step names the long");
         let after = o.after.clone().unwrap();
         assert_eq!(after.legs, vec![short, tok]);
         assert_eq!((after.a_margin, after.b_margin, s.amount, o.note.clone().unwrap().asked, e), (NOTE_MIN, lost - m, 0, -m, (true, false)), "at {price}");
@@ -235,7 +235,7 @@ fn t13_w1_closed_a_due_account_with_a_token_leg_and_a_partly_hedged_group_is_ste
         let next = OLive { s: after.clone(), value: after.a_margin as u64, ..acct.clone() };
         // (The account now holds a note's least and its statement's bond is the least bond: the answer of its
         // disputed end fits a block since a quarter of a bond is paid apart only from 0.1 KAS. Docs 17.8h, X1.)
-        let (s2, o2, e2) = ruled(&w, &next, KIND_C_STEP, 0, 1, &[price, P10], &w.f).expect("the short is named, the long gone");
+        let (s2, o2, e2) = ruled(&w, &next, KIND_C_STEP, 0, 1, &[price, P10], &w.c).expect("the short is named, the long gone");
         assert_eq!(e2, (true, false), "X1 is open: the end of a step on an account that holds a note's least is not answered");
         let after2 = o2.after.clone().unwrap();
         assert_eq!((after2.legs.clone(), s2.amount, after2.a_margin, o2.note.clone().map(|n| n.asked)), (vec![tok], 0, NOTE_MIN, Some(0)), "the second step at {price}");
@@ -243,11 +243,11 @@ fn t13_w1_closed_a_due_account_with_a_token_leg_and_a_partly_hedged_group_is_ste
         // And the tokens of an account that owes are sold.
         let last2 = OLive { s: after2.clone(), value: after2.a_margin as u64, ..acct.clone() };
         // (At or after the time the account says: a step that made it owe wrote it. 16.18.)
-        assert!(last2.s.b_min_counter > T0 && last2.s.c_state(kpf_protocol::covered::KIND_C_TOK_SOLD, 0, 1, &[P10], last2.s.b_min_counter, last2.value as i64, xk(&w.f)).is_ok(), "the tokens of an account that owes are sold");
+        assert!(last2.s.b_min_counter > T0 && last2.s.c_state(kpf_protocol::covered::KIND_C_TOK_SOLD, 0, 1, &[P10], last2.s.b_min_counter, last2.value as i64, xk(&w.c)).is_ok(), "the tokens of an account that owes are sold");
     }
     // The same legs with the tokens' 0.8 KAS as coins: stepped at once, of every leg.
     let plain = cov(&w, &[long, short], coins + 8 * KAS1 / 10);
-    let (_, o, e) = ruled(&w, &plain, KIND_C_STEP, 0, 1, &[P10 * 9 / 10; 2], &w.f).expect("a step");
+    let (_, o, e) = ruled(&w, &plain, KIND_C_STEP, 0, 1, &[P10 * 9 / 10; 2], &w.c).expect("a step");
     assert_eq!((o.after.is_none(), e), (true, (true, false)));
     println!("T13 W1 (closed): long 10, short 9, a tenth of a token, coins 0.5 KAS above a note's least: due at 9 and at 8, the long named leaves alone and the account owes the rest; then the short; then the tokens are sold");
 }
@@ -327,8 +327,9 @@ fn walked(w: &World) -> Vec<(&'static str, OLive<Account>, i64, CSaid)> {
 }
 
 fn claimer_of<'a>(w: &'a World, kind: i64) -> &'a Keypair {
+    // (Step 1, the founder's decision 5: a step is stated by the account's user or its shard's owner.)
     if kind == KIND_C_STEP {
-        &w.f
+        &w.c
     } else {
         &w.w
     }
@@ -592,7 +593,7 @@ fn t13_w2_closed_the_fee_does_not_turn_a_step_of_one_leg_into_a_step_of_every_le
     let w = world();
     let legs = [fleg(&w, 0, 100, LONG, P10), fleg(&w, 0, 48, SHORT, P10)];
     let a = [P10 * 995 / 1_000; 2];
-    let step = |m: i64| cov(&w, &legs, NOTE_MIN + m).s.c_state(KIND_C_STEP, 0, 1, &a, T0, NOTE_MIN + m, xk(&w.f)).ok().map(|(_, s, o)| (o.after.is_some(), s.amount));
+    let step = |m: i64| cov(&w, &legs, NOTE_MIN + m).s.c_state(KIND_C_STEP, 0, 1, &a, T0, NOTE_MIN + m, xk(&w.c)).ok().map(|(_, s, o)| (o.after.is_some(), s.amount));
     let edge = up_of(52 * a[0], 550) - up_of(48 * a[0], 550);
     let whole = 4_975 * KAS1 / 1_000;
     for m in [5 * KAS1, 5 * KAS1 + edge - 1, 5 * KAS1 + edge, 5 * KAS1 + edge + 1, 8 * KAS1, 5 * KAS1 + whole, 12 * KAS1, 20 * KAS1, 25 * KAS1] {
@@ -602,7 +603,7 @@ fn t13_w2_closed_the_fee_does_not_turn_a_step_of_one_leg_into_a_step_of_every_le
     assert_eq!(step(5 * KAS1 - 1), Some((false, 5 * KAS1 - 1 - 26 * KAS1 / 10)), "the coins do not pay the long: every leg leaves, the fee what is left when the 2.6 they lost together are paid");
     // At the engine, either side of where the fee turned it.
     for m in [5 * KAS1 + edge - 1, 5 * KAS1 + edge, 12 * KAS1] {
-        let (_, o, e) = ruled(&w, &cov(&w, &legs, NOTE_MIN + m), KIND_C_STEP, 0, 1, &a, &w.f).unwrap();
+        let (_, o, e) = ruled(&w, &cov(&w, &legs, NOTE_MIN + m), KIND_C_STEP, 0, 1, &a, &w.c).unwrap();
         assert_eq!((o.after.is_some(), e), (true, (true, false)));
     }
     println!("T13 W2 (closed): the long leaves alone at every amount of coins that pays it; the fee is its worth's or what the coins hold beyond its loss");
@@ -624,12 +625,12 @@ fn t13_w3_closed_a_step_by_what_is_asked() {
     let m = 21 * KAS1 / 10;
     let acct = cov(&w, &legs, NOTE_MIN + m);
     // The cure: the small leg leaves, for the fee of its worth (0.5 % of 9.6).
-    let (_, cure, e) = ruled(&w, &acct, KIND_C_STEP, 0, 4, &a, &w.f).expect("the step that names the small leg");
+    let (_, cure, e) = ruled(&w, &acct, KIND_C_STEP, 0, 4, &a, &w.c).expect("the step that names the small leg");
     assert_eq!(e, (true, false));
     let after = cure.after.clone().unwrap();
     let fee = 48 * KAS1 / 1_000;
     assert_eq!((cure.fee, after.legs.len(), after.a_margin, cure.note.unwrap().asked), (fee, 3, NOTE_MIN + m - 4 * KAS1 / 10 - fee, -4 * KAS1 / 10), "W3 is open: the step that cures pays nothing");
-    assert!((1..=3).all(|k| after.c_state(KIND_C_STEP, 0, k, &a[..3], T0, after.a_margin, xk(&w.f)).is_err()), "cured: no step is due on what stays");
+    assert!((1..=3).all(|k| after.c_state(KIND_C_STEP, 0, k, &a[..3], T0, after.a_margin, xk(&w.c)).is_err()), "cured: no step is due on what stays");
     // The hedge's short named (the coins do not pay it): every leg leaves, for the fee of what is asked: 6.193 KAS
     // (the hedge nothing; 5.5 % of 103 and of 9.6), so 0.563. The band is the entries' part, the tolerance of the
     // gross worth (11.563 of 2,312.6), and the leaving's, of the net (0.563): the 2.6 the legs gained together
@@ -638,18 +639,18 @@ fn t13_w3_closed_a_step_by_what_is_asked() {
     let asked = last.closed().unwrap().0;
     let (fee_all, band_all) = (asked * 50 / 550, up_of(last.w, 50) + (asked * 50 + 549) / 550);
     assert_eq!((asked, fee_all, band_all), (6_193 * KAS1 / 1_000, 563 * KAS1 / 1_000, 11_563 * KAS1 / 1_000 + 563 * KAS1 / 1_000));
-    let (_, end, e) = ruled(&w, &acct, KIND_C_STEP, 0, 2, &a, &w.f).expect("the step that names the hedge's short");
+    let (_, end, e) = ruled(&w, &acct, KIND_C_STEP, 0, 2, &a, &w.c).expect("the step that names the hedge's short");
     assert_eq!(e, (true, false));
     assert_eq!((end.after.is_none(), end.fee, end.paid, end.note.unwrap().asked), (true, fee_all, NOTE_MIN + m - fee_all, 0), "W3 is open: every leg for all the coins");
     // (A leg that gained is not named while a leg that stays has lost.)
-    assert!(acct.s.c_state(KIND_C_STEP, 0, 1, &a, T0, NOTE_MIN + m, xk(&w.f)).is_err() && acct.s.c_state(KIND_C_STEP, 0, 3, &a, T0, NOTE_MIN + m, xk(&w.f)).is_err());
+    assert!(acct.s.c_state(KIND_C_STEP, 0, 1, &a, T0, NOTE_MIN + m, xk(&w.c)).is_err() && acct.s.c_state(KIND_C_STEP, 0, 3, &a, T0, NOTE_MIN + m, xk(&w.c)).is_err());
     // With a tenth of a KAS less the account is still due after the small leg left. The long of market 1, which
     // would have to leave, gained beside the hedge's short, which has lost alone: it is not named (review T14, O2:
     // each alone, until a row has what the legs that stay lost a group at a time); the hedge's short takes every
     // leg, for the fee of the net.
-    let (_, _, o) = cov(&w, &legs, NOTE_MIN + 2 * KAS1).s.c_state(KIND_C_STEP, 0, 4, &a, T0, NOTE_MIN + 2 * KAS1, xk(&w.f)).unwrap();
+    let (_, _, o) = cov(&w, &legs, NOTE_MIN + 2 * KAS1).s.c_state(KIND_C_STEP, 0, 4, &a, T0, NOTE_MIN + 2 * KAS1, xk(&w.c)).unwrap();
     let left = o.after.unwrap();
-    let again: Vec<Option<bool>> = (1..=3).map(|k| left.c_state(KIND_C_STEP, 0, k, &a[..3], T0, left.a_margin, xk(&w.f)).ok().map(|v| v.2.after.is_none())).collect();
+    let again: Vec<Option<bool>> = (1..=3).map(|k| left.c_state(KIND_C_STEP, 0, k, &a[..3], T0, left.a_margin, xk(&w.c)).ok().map(|v| v.2.after.is_none())).collect();
     assert_eq!(again, vec![None, Some(true), None], "the hedge's long and the long of market 1 are not named; the hedge's short takes every leg");
     println!("T13 W3 (closed): the step that cures pays the fee of its leg ({fee}); the step that names the hedge's short takes every leg for the fee of what is asked ({fee_all}), its band {band_all} (the entries' part and the leaving's)");
 }
@@ -674,11 +675,11 @@ fn edge(w: &World, what: &str, legs: &[XLeg], need: i64, kind: i64, amount: i64,
 /// A step is due with coins of `most` and not with a sompi more (the same statement on the richer account: wrong).
 fn due_edge(w: &World, what: &str, legs: &[XLeg], owes: i64, most: i64, skip: i64, a: &[i64]) -> kpf_protocol::covered::COutcome {
     let poor = cov_owing(w, legs, most, owes);
-    let (s, o, e) = ruled(w, &poor, KIND_C_STEP, 0, skip, a, &w.f).unwrap_or_else(|| panic!("{what}: not due with {most}"));
+    let (s, o, e) = ruled(w, &poor, KIND_C_STEP, 0, skip, a, &w.c).unwrap_or_else(|| panic!("{what}: not due with {most}"));
     assert_eq!(e, (true, false), "{what}: due");
     let rich = cov_owing(w, legs, most + 1, owes);
-    assert!((1..=legs.len() as i64).all(|k| rich.s.c_state(KIND_C_STEP, 0, k, a, T0, most + 1, xk(&w.f)).is_err()), "{what}: a sompi more, by the model");
-    assert_eq!(handed(w, &rich, KIND_C_STEP, &s, &w.f), (Some(false), (false, true)), "{what}: a sompi more, at the engine");
+    assert!((1..=legs.len() as i64).all(|k| rich.s.c_state(KIND_C_STEP, 0, k, a, T0, most + 1, xk(&w.c)).is_err()), "{what}: a sompi more, by the model");
+    assert_eq!(handed(w, &rich, KIND_C_STEP, &s, &w.c), (Some(false), (false, true)), "{what}: a sompi more, at the engine");
     o
 }
 
@@ -748,24 +749,24 @@ fn t13_held_the_ends_at_their_edges_a_sompi_either_side() {
     // leaves alone, for no fee; with a sompi less the coins do not pay it and every leg leaves.
     let two = [long, fleg(&w, 1, 5, LONG, P10)];
     let a2 = [P10 * 95 / 100, P10 * 106 / 100];
-    let (_, o, e) = ruled(&w, &cov(&w, &two, NOTE_MIN + k(500)), KIND_C_STEP, 0, 1, &a2, &w.f).unwrap();
+    let (_, o, e) = ruled(&w, &cov(&w, &two, NOTE_MIN + k(500)), KIND_C_STEP, 0, 1, &a2, &w.c).unwrap();
     assert_eq!((e, o.after.map(|x| (x.legs.len(), x.a_margin)), o.fee), ((true, false), Some((1, NOTE_MIN)), 0));
-    let (s, o, e) = ruled(&w, &cov(&w, &two, NOTE_MIN + k(500) - 1), KIND_C_STEP, 0, 1, &a2, &w.f).unwrap();
+    let (s, o, e) = ruled(&w, &cov(&w, &two, NOTE_MIN + k(500) - 1), KIND_C_STEP, 0, 1, &a2, &w.c).unwrap();
     assert_eq!((e, o.after.is_none(), o.fee, o.note.unwrap().asked), ((true, false), true, k(74), -k(200)));
     // (That statement, of every leg and its fee, on the account a sompi richer: wrong.)
-    assert_eq!(handed(&w, &cov(&w, &two, NOTE_MIN + k(500)), KIND_C_STEP, &s, &w.f), (Some(false), (false, true)));
+    assert_eq!(handed(&w, &cov(&w, &two, NOTE_MIN + k(500)), KIND_C_STEP, &s, &w.c), (Some(false), (false, true)));
     // E1's account: a long that gained 3 beside a short that lost 8, coins 5. Named, the long: wrong. Named, the
     // short: every leg, and the shard is paid the 5 the two lost together.
     let e1 = [fleg(&w, 0, 10, LONG, P10), fleg(&w, 1, 10, SHORT, P10)];
     let ae = [P10 * 103 / 100, P10 * 108 / 100];
     let x = cov(&w, &e1, NOTE_MIN + k(500));
-    assert!(x.s.c_state(KIND_C_STEP, 0, 1, &ae, T0, x.value as i64, xk(&w.f)).is_err());
+    assert!(x.s.c_state(KIND_C_STEP, 0, 1, &ae, T0, x.value as i64, xk(&w.c)).is_err());
     let q = x.s.c_step_prices(&ae).unwrap();
     for fee in [0, k(51), k(52)] {
         let s = CSaid { amount: fee, skip: 1, lc: chain_of_one(&e1[0]), head: x.s.c_head(), rows: x.s.c_trace_step(&ae, &q, 1).unwrap() };
-        assert_eq!(handed(&w, &x, KIND_C_STEP, &s, &w.f), (Some(false), (false, true)), "E1: the leg that gained named while another lost");
+        assert_eq!(handed(&w, &x, KIND_C_STEP, &s, &w.c), (Some(false), (false, true)), "E1: the leg that gained named while another lost");
     }
-    let (_, o, e) = ruled(&w, &x, KIND_C_STEP, 0, 2, &ae, &w.f).unwrap();
+    let (_, o, e) = ruled(&w, &x, KIND_C_STEP, 0, 2, &ae, &w.c).unwrap();
     assert_eq!((e, o.after.is_none(), o.note.unwrap().asked, o.fee), ((true, false), true, -k(500), 0));
     n += 3 + 3 + 1;
 
@@ -1032,7 +1033,7 @@ fn walk(w: &World, seed: u64, accounts: usize, tolerance: i64, policy: i64, move
                 for bend in &bends {
                     let a = stated_prices(w, &x.legs, &p, bend.as_ref());
                     for skip in 1..=x.legs.len() as i64 {
-                        if let Ok((_, s, o)) = x.c_state(KIND_C_STEP, 0, skip, &a, t, x.a_margin, xk(&w.f)) {
+                        if let Ok((_, s, o)) = x.c_state(KIND_C_STEP, 0, skip, &a, t, x.a_margin, xk(&w.c)) {
                             right.push((s, o));
                         }
                     }
@@ -1079,7 +1080,9 @@ fn walk(w: &World, seed: u64, accounts: usize, tolerance: i64, policy: i64, move
                 }
             }
             // The user: a statement of its own, at prices that serve it.
-            t += 1_000;
+            // (Step 1: a user states again twice a statement's life after its last, 2,600 at periods of 600: a round
+            // is 3,000, where it was 1,000 at 50.)
+            t += 3_000;
             let act = r.range(0, 6);
             let mut done = false;
             for bend in &bends {
@@ -1197,7 +1200,7 @@ fn t13_held_a_hedge_that_took_all_and_a_hedge_stated_the_tolerance_off() {
     let t = bare.b_min_counter;
     for price in [P10 * 15 / 10, P10 * 15 / 10 / 1_000 * 1_005, P10 * 15 / 10 / 1_000 * 995, P10 / 2] {
         let a = [price; 2];
-        assert!((1..=2).all(|k| bare.c_state(KIND_C_STEP, 0, k, &a, t, NOTE_MIN, xk(&w.f)).is_err()), "a hedge is due at {price}");
+        assert!((1..=2).all(|k| bare.c_state(KIND_C_STEP, 0, k, &a, t, NOTE_MIN, xk(&w.c)).is_err()), "a hedge is due at {price}");
         assert!(bare.c_state(KIND_C_TAKE, 1, 0, &a, t, NOTE_MIN, xk(&w.w)).is_err());
         assert!((1..=2).all(|k| bare.c_state(KIND_C_LEAVE, 0, k, &a, t, NOTE_MIN, xk(&w.w)).is_err() && bare.c_state(KIND_C_MARK, 0, k, &a, t, NOTE_MIN, xk(&w.w)).is_err() && bare.c_state(KIND_C_SPLIT, NOTE_MIN, k, &a, t, NOTE_MIN, xk(&w.w)).is_err()));
         let (_, _, o) = bare.c_state(KIND_C_LEAVE, 0, ALL, &a, t, NOTE_MIN, xk(&w.w)).expect("every leg leaves");
@@ -1212,7 +1215,7 @@ fn t13_held_a_hedge_that_took_all_and_a_hedge_stated_the_tolerance_off() {
     let y = o.after.unwrap();
     let t = y.b_min_counter;
     // (No step at any price that may be stated.)
-    assert!([lo, P10 * 11 / 10, hi].iter().all(|p| (1..=2).all(|k| y.c_state(KIND_C_STEP, 0, k, &[*p; 2], t, y.a_margin, xk(&w.f)).is_err())));
+    assert!([lo, P10 * 11 / 10, hi].iter().all(|p| (1..=2).all(|k| y.c_state(KIND_C_STEP, 0, k, &[*p; 2], t, y.a_margin, xk(&w.c)).is_err())));
     let (_, _, o) = y.c_state(KIND_C_LEAVE, 0, 2, &[lo; 2], t, y.a_margin, xk(&w.w)).expect("the short leaves at the lowest price");
     let paid_shard = -o.note.unwrap().asked;
     let z = o.after.unwrap();

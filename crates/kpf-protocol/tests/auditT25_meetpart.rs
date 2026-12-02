@@ -102,7 +102,7 @@ fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
 }
 
 fn seeded_t(w: &World, t: XTerms) -> OLive<Shard> {
-    let s = Shard { t, rows: [ShardRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
+    let s = Shard { t, rows: [ShardRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
     OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
 }
 
@@ -153,7 +153,7 @@ fn make(w: &World, sp: &Spec) -> Option<Cs> {
         l1.committee = leg_more(6_000, 0, sp.leg_fee, 0);
     }
     let shard = OLive { s: base.s.booked(&l1).ok()?, ..base.clone() };
-    let s = Account { t, legs: vec![l1], a_key: sp.user, b_key: xk(&w.c), a_margin: sp.coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t, legs: vec![l1], a_key: sp.user, b_key: xk(&w.c), a_margin: sp.coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some(shard.s.sid) };
     let (next, offer) = s.offered(sp.ask, 6_100).ok()?;
     let acct = OLive { s: next, value: sp.coins as u64, id: shard.id, op: op(81), daa: sp.landed as u64 };
     let note = OLive { s: offer, value: sp.note_value as u64, id: shard.id, op: op(82), daa: sp.landed as u64 };
@@ -610,7 +610,7 @@ fn p_2_the_bidder_is_bound_to_what_it_bid_and_to_nothing_else() {
     let opt = XLeg { dir: 3, committee: leg_more(6_000, 6_400, P10 / 10 * 11, KAS1 / 2), ..fleg(&w, 0, 10, LONG, P10) };
     let t_opt = w.terms();
     let base_opt = seeded_t(&w, t_opt);
-    let acct_opt = Account { t: t_opt, legs: vec![opt], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: 20 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some(base_opt.s.sid) };
+    let acct_opt = Account { t: t_opt, legs: vec![opt], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: 20 * KAS1, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 1, b_min_counter: 0, shard: Some(base_opt.s.sid) };
     let (next_opt, offer_opt) = acct_opt.offered(35 * KAS1, 6_100).unwrap();
     let cs_opt = Cs {
         acct: OLive { s: next_opt.clone(), value: 20 * KAS1 as u64, id: base_opt.id, op: op(81), daa: 6_110 },

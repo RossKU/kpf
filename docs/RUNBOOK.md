@@ -42,14 +42,15 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
 **Before entering.**
 1. `kpf board-risk --shard FILE --market M.json --committee R.json --price KAS`: who prices the market, with what
    at stake, and what a price moves under the shard (15.27).
-2. `kpf acct-show --object SHARD.json`: it prints "a statement on it waits N DAA and posts B KAS" (`acmds.rs`
-   2721, 2733). **No command refuses a period below 600 DAA** (THREAT_MODEL-WHOLE TK3): check N by hand and do
-   not enter below 600. Remember X15: the shard can be emptied whatever N is.
+2. `kpf acct-show --object SHARD.json`: it prints "a statement on it waits N DAA and posts B KAS". Since step 1
+   (`docs/DESIGN-STEP1-HARDENING.md`) the scripts take no statement on an object of N below 600 and the tool opens,
+   enters and states on none. A shard of a library made before step 1 is worth nothing. Remember X15: step 1 does
+   not make a shard safe (a leg nobody entered, a mark below nothing, a false call, an owner's own outputs).
 3. `kpf book --dir DIR --shard FILE --market M.json --price-file FEED` for the board.
 
 **Opening and entering.**
 1. `kpf acct-open --shard FILE --a YOURKEY --b OWNER-KEY --a-margin KAS --seed FILE --market1 M.json --registry
-   R-tx.json` (5 KAS at least). Do not pass `--dispute-daa` (accepted, not in the HELP, no floor: `acmds.rs` 3178-3187).
+   R-tx.json` (5 KAS at least). Do not pass `--dispute-daa` (accepted, not in the HELP; below 600 refused).
 2. A leg: `kpf acct-enter --account FILE --shard FILE --seed FILE --market M.json --dir long|short --units N
    --price KAS --key OWNER-KEY [--fee-bps N]` (the owner signs too), or `kpf buy --dir DIR --shard FILE --market
    M.json --units N --limit KAS [--pay-max KAS] [--into FILE]` (`--pay-max` bounds what an offer's coins cost: Z6).
@@ -63,21 +64,21 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    --account FILE` (no wait, no committee), or `kpf acct-offer --account FILE --price KAS` (ended by `offer-off
    --offer FILE`; until you end it, it is taken at its price however stale: BO1), or `kpf acct-pass --account
    FILE --to KEY` (both sign), or `kpf acct-leave --account FILE --leg N --tick-log FEED` (a statement: anyone
-   disputes it within its period; then `stated-settle --stated FILE`).
+   disputes it within its period; then `stated-settle --stated FILE`). Every statement is of a time of the members'
+   grid (a multiple of 100 DAA): a `--t0` off it is refused, and `--tick-log` takes the feed's last tick on it.
 4. Under a silent committee (section 6.5), do not state on a covered account: a disputed price point that no
    citation answers costs you the whole bond (X14).
 
-**What you cannot do.** Stop a stranger's step or sale on your account except by disputing it in time (CS4,
-CS14); be paid for a gain the shard has not got (a note of the rest waits); move the account to another shard
-(no script does: `DESIGN-SHARD-SERVICES.md` review).
+**What you cannot do.** Stop your shard's owner's false step or sale on your account except by disputing it in
+time (a stranger states neither since step 1); be paid for a gain the shard has not got (a note of the rest
+waits); move the account to another shard (no script does: `DESIGN-SHARD-SERVICES.md` review).
 
 ## 2. A shard's owner
 
 **Opening.**
 1. `kpf shard-open --market1 M.json --held KAS --lib GENESIS-tx.json --registry REGISTRY-tx.json [--anchor
-   FILE] --dispute-daa 600 [--bond-bps 1000]`. The tool takes any period (TK3): never below 600 DAA, the least
-   the papers ask (`DESIGN-STATEMENT-HARDENING.md` 2.4, T30 H1). `shard-open` refuses terms the rules do not mean
-   (T23 L4).
+   FILE] --dispute-daa 600 [--bond-bps 1000]`. Below 600 DAA the tool and `KpfTShardOpen` refuse it (step 1;
+   T30 H1). `shard-open` refuses terms the rules do not mean (T23 L4).
 2. Hold little (X15). `kpf shard-fund --shard FILE --amount KAS` adds.
 3. Price X12 yourself until a leaving is checked on one side: the `--fee-bps` you sign on entries and the spread
    of the loop's `--do take` (open row X12).
@@ -99,14 +100,18 @@ price is more than `--watch-bps` from the round's (`--bond-max` required, and `-
 takes offers worth taking (`--take-max` required); `meet` (in the code, `KEEP_DO` 562, not in the HELP) meets
 crossing orders. `--do all` is every act.
 
-**What the loop does NOT do** (`acmds.rs` 578; K1; THREAT_MODEL-WHOLE TK1, TK2):
-- It answers no dispute. A right statement of yours (a draw, a call) that is disputed is answered by hand
-  (section 6.2), or it lapses at your cost.
-- It disputes only accounts of its own shard, of futures legs of the round's market, by price. It passes a
-  stranger's draw on your shard (X15 ii), a note written on an account of another shard that your shard will pay
-  (X15 i, H1), a take or a mark that writes legs (X15 iii), a stranger's step that pays itself (X15 iv), tokens.
-  No command: by hand, read every statement under the registry in `DIR` (`kpf acct-show --object FILE`) and
-  dispute with `kpf stated-dispute --stated FILE --point N` within its period.
+**What the loop does since step 1** (`docs/DESIGN-STEP1-HARDENING.md`): `answer` answers at once any disputed
+end or row of a statement in `DIR`, yours or another's (a shield of a right point is undone); `dispute` disputes
+any statement in `DIR`, on any shard's account or shard, whose end or a row is wrong whatever the prices are
+(rebuilt with its own prices), and by price those on accounts of futures legs of the round's market; `liq` steps
+only accounts whose user or shard's owner the funder is, at a time of the members' grid.
+
+**What the loop does NOT do**:
+- It answers no disputed PRICE: a right statement of yours whose price point is disputed is answered by hand with
+  a citation (section 6.2), or it lapses at your cost (half of the bond burned since step 1, half to the disputer).
+- It stops a lie only where it runs within the lie's period (600 DAA at the least) with a bond of at most
+  `--bond-max`: the scripts still apply what nobody disputes (X15 iii, iv by the owner, a mark below nothing, a
+  false call: step 4). A gap in the watch is a gap in the shard (`docs/DESIGN-WHOLE.md` 2.7 b).
 - It applies nothing in a round with no price, and applies no statement on the shard itself: that is yours
   (`stated-settle --stated FILE --shard FILE`).
 

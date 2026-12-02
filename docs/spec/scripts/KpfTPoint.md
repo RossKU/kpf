@@ -94,10 +94,20 @@ to show (a market nobody prices would else let a leg in at any price, or count a
 any price, for a bond that comes back: reviews 38 and 45). The statement is ended; the disputer has
 its bond and half of the claimer's, and the other half stays in this script's copy."
 
+Step 1 (`docs/DESIGN-STEP1-HARDENING.md`; `DESIGN-COMMITTEE-LIMITS.md` K1, K2; the last reading, Z8):
+the other half is BURNED, not kept in the copy. The copy's half was swept to the fee pool and paid to
+the committee's members by weight, so a silence of the members paid them; and a half left to no output
+is the fee of whoever sends the lapse. `lapse` now asks, of kinds 5 and up but 10: the disputer's bond
+and half of the claimer's at the last output (`m`), the other half at the output before it (`m - 1`) to
+the burn script (P2SH of `OP_RETURN`, the `BURN` of `KpfCommittee`, `KpfExit` and `KpfStake`), and what a
+note would have held back to the claimer at `m - 2`. The copy gains the operation's fee alone. The half
+burned is 0.1 KAS at the least (a bond of these kinds is 0.2 KAS at the least), so no dust rule is needed.
+
 Of a statement that legs leave (kind 8) or that a leg is marked (kind 13) the bond has in it 5 KAS
 (`NOTE_BACK`) that the statement's note would have held for its user
 (docs/ARCHITECTURE-CLEARING.md, 15.21). They are no part of what an unanswered point costs: `lapse`
-pays them back to the claimer, at the output before the disputer's, and the halves are of the rest.
+pays them back to the claimer, at the output two before the disputer's (before the burn), and the
+halves are of the rest.
 A statement that was right loses, where nobody answers, what it lost before.
 
 The text above `kind >= 5 && kind != 10` in `lapse`: "(An entry of the new form, kind 10, is two

@@ -88,7 +88,7 @@ impl World {
         let p = &self.markets[0].p;
         let t = XTerms { term: p.term, mmr_bps: p.mmr_bps, g_bps: p.g_bps, liq_fee_bps: p.liq_fee_bps, keeper_fee_min: p.keeper_fee_min, carrier: p.carrier, idle_daa: p.idle_daa, grace_daa: p.grace_daa, late_daa: p.late_daa, quiet_daa: p.quiet_daa };
         let legs = (0..n).map(|i| { let m = &self.markets[i]; XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: (3 + i as i64) * m.p.scale, dir: if i % 2 == 0 { LONG } else { SHORT }, entry: P10 } }).collect();
-        let s = Account { t, legs, a_key: xk(&self.a), b_key: xk(&self.b), a_margin: 40 * n as i64 * KAS1, b_margin: 60 * n as i64 * KAS1, expiry: 6_000 + p.term, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
+        let s = Account { t, legs, a_key: xk(&self.a), b_key: xk(&self.b), a_margin: 40 * n as i64 * KAS1, b_margin: 60 * n as i64 * KAS1, expiry: 6_000 + p.term, dispute_daa: 600, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
         s.check().unwrap();
         OLive { value: (s.pot() + KAS1) as u64, s, id: Some(Hash::from_bytes([0x72; 32])), op: op(11), daa: 6_100 }
     }

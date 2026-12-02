@@ -95,7 +95,7 @@ impl World {
     fn shard(&self) -> OLive<Shard> {
         let scale = self.markets[0].p.scale;
         let rows = [ShardRow::of(self.head(0), -60 * scale, 140 * scale), ShardRow::of(self.head(1), 10 * scale, 30 * scale), ShardRow::EMPTY, ShardRow::EMPTY];
-        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
+        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &self.markets[0].committee_id);
         OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -220,6 +220,13 @@ fn the_owner_draws_what_is_above_the_requirement_and_no_more() {
     ];
     for (what, lie, d) in lies {
         assert!(!s.draw_end_right(&d, &lie.claimer, &lie.outs, shard.value as i64, T0), "{what}");
+        // (Step 1: a draw by another key than the owner's is refused when stated, where its end was answered wrong.)
+        if lie.claimer != xk(&w.c) {
+            let fw = [fund(xk(&w.w), 30)];
+            let b = state_raw(&w.lib, &shard, &s.fixed_hash(), &s.moving(), &lie, &said(&shard.s, &d), s.form(), &w.script("KpfTChange"), w.payer(&w.w, &fw)).unwrap();
+            assert!(!accepted(&b, &w.keys), "{what}: refused when stated");
+            continue;
+        }
         let q = w.pointed(&w.stated(&shard, &lie, &said(&shard.s, &d)), 0);
         let (b, right) = shard_end(&w.lib, &q, s, &d, &w.script("KpfTShardEnd"), xk(&w.w), w.payer(&w.w, &f), None).unwrap();
         assert!(!right, "{what}");
@@ -358,7 +365,7 @@ fn a_shard_takes_a_draw_and_no_other_statement_and_an_account_takes_no_draw() {
         assert!(!accepted(&b, &w.keys), "a draw is stated with {what}");
     }
     // A draw stated on a covered account (an object of 171 bytes with a second key): refused.
-    let account = Account { t: w.terms(), legs: vec![], a_key: xk(&w.c), b_key: xk(&w.w), a_margin: 50 * KAS1, b_margin: 0, expiry: 9_000_000, dispute_daa: 50, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0, shard: Some(s.sid) };
+    let account = Account { t: w.terms(), legs: vec![], a_key: xk(&w.c), b_key: xk(&w.w), a_margin: 50 * KAS1, b_margin: 0, expiry: 9_000_000, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0, shard: Some(s.sid) };
     let live = OLive { s: (), value: 50 * KAS1 as u64, id: shard.id, op: op(14), daa: 6_100 };
     let on = Stated { position: account.hash(), ..st };
     let b = state_raw(&w.lib, &live, &account.fixed_hash(), &account.moving(), &on, &said(s, &d), account.form(), &w.script("KpfTChange"), w.payer(&w.c, &f)).unwrap();
@@ -397,13 +404,12 @@ fn a_shard_too_large_to_compute_is_drawn_from_by_no_answer() {
     let b = point_lapse(&w.lib, &q, &w.script("KpfTPoint"), w.payer(&w.w, &f)).unwrap();
     let sg = signed("draw nobody can answer lapses", &b, &w.keys);
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (shard.value, &hash_spk(&w.lib, &s.hash())), "the shard again");
-    // A draw that is wrong before any worth is computed (another key than the owner's) is answered wrong all the same.
+    // A draw that is wrong before any worth is computed (another key than the owner's): its end would be answered
+    // wrong all the same; since step 1 it is refused when stated.
     let lie = Stated { claimer: xk(&w.w), outs: Outs::of(&[Out { key: false, to: s.drawn(KAS1, T0).hash(), value: shard.value as i64 - KAS1 }, Out { key: true, to: xk(&w.w), value: KAS1 }]).unwrap(), ..st };
     assert_eq!(s.draw_end_judged(&d, &lie.claimer, T0), Some(false));
-    let q = w.pointed(&w.stated(&shard, &lie, &t.said()), 0);
-    let (b, right) = shard_end_t(&w.lib, &q, s, &t, &w.script("KpfTShardEnd"), xk(&w.w), w.payer(&w.w, &f), None).unwrap();
-    assert!(!right);
-    signed("draw of a shard too large, by another key, answered wrong", &b, &w.keys);
+    let b = state_raw(&w.lib, &shard, &s.fixed_hash(), &s.moving(), &lie, &t.said(), s.form(), &w.script("KpfTChange"), w.payer(&w.w, &f)).unwrap();
+    assert!(!accepted(&b, &w.keys), "a draw of a shard too large, by another key: refused when stated");
 }
 
 struct Rng(u64);
@@ -545,7 +551,7 @@ fn what_is_kept_of_a_shard_a_note_and_a_draw_reads_back_as_it_was_written() {
     let s = &shard.s;
     let (st, d) = s.draw(KAS1, PRICES, T0, shard.value as i64).unwrap();
     let leg = XLeg { market: w.markets[0].id(), committee: w.markets[0].committee_id, scale: w.markets[0].p.scale, price_max: w.markets[0].p.price_max, size: 500 * w.markets[0].p.scale, dir: LONG, entry: P10 };
-    let account = Account { t: w.terms(), legs: vec![leg, XLeg { dir: -LONG, ..leg }], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: 50 * KAS1, b_margin: 3, expiry: 9_000_000, dispute_daa: 50, bond_bps: 1_000, a_min_counter: 7, b_min_counter: 9, shard: Some(s.sid) };
+    let account = Account { t: w.terms(), legs: vec![leg, XLeg { dir: -LONG, ..leg }], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: 50 * KAS1, b_margin: 3, expiry: 9_000_000, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 7, b_min_counter: 9, shard: Some(s.sid) };
     let plain = Account { shard: None, legs: vec![], ..account.clone() };
     let all = vec![
         AObj::Shard(*s),
@@ -835,7 +841,7 @@ fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
 }
 
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 
@@ -848,6 +854,13 @@ fn acct_stated(w: &World, acct: &OLive<Account>, st: &Stated, said: &[u8]) -> OL
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "the statement is stated: {:?}", v.errors());
     nth(&sg, 0, *st, 6_510)
+}
+
+/// Whether the statement `st` on the account is taken when stated (step 1: not by a key its kind is not stated by).
+fn acct_state_taken(w: &World, acct: &OLive<Account>, st: &Stated, said: &[u8]) -> bool {
+    let who = if st.claimer == xk(&w.c) { &w.c } else if st.claimer == xk(&w.f) { &w.f } else { &w.w };
+    let f = [fund(xk(who), 34)];
+    account_state(&w.lib, acct, &w.script("KpfTChange"), st, said, w.payer(who, &f)).is_ok_and(|b| accepted(&b, &w.keys))
 }
 
 /// The end of a statement, disputed and answered: the model's verdict is taken, the other refused.
@@ -1014,7 +1027,7 @@ fn a_step_of_a_covered_accounts_liquidation_takes_a_leg_that_lost_or_every_leg()
     let a = [P10 * 95 / 100, P10];
     let acct = cov(&w, &shard, &legs, 99 * KAS1 / 10);
     let fee = 95 * KAS1 / 10_000 * liq;
-    let (live, s, o, sg) = c_applied(&w, "a step: the leg that lost leaves", &acct, KIND_C_STEP, 0, 1, &a, &w.f);
+    let (live, s, o, sg) = c_applied(&w, "a step: the leg that lost leaves", &acct, KIND_C_STEP, 0, 1, &a, &w.c);
     let (after, note) = (o.after.clone().unwrap(), o.note.clone().unwrap());
     assert_eq!((s.amount, o.fee, note.asked, after.a_margin, after.legs.clone()), (fee, fee, -5 * KAS1, 99 * KAS1 / 10 - 5 * KAS1 - fee, vec![legs[1]]));
     assert_eq!((sg.tx.outputs[0].value, out_of(&sg, &hash_spk(&w.lib, &note.hash())).1), ((99 * KAS1 / 10 - 5 * KAS1 - fee) as u64, (NOTE_MIN + 5 * KAS1) as u64));
@@ -1024,22 +1037,22 @@ fn a_step_of_a_covered_accounts_liquidation_takes_a_leg_that_lost_or_every_leg()
     let lie = Stated { arg: more.arg(), ..live.s };
     end_answered(&w, "a step with another fee", &acct, &acct_stated(&w, &acct, &lie, &more.said()), &more, false);
     // Naming the leg that did not lose, while the other lost: no step.
-    assert!(c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_STEP, 0, 2, &a, T0, xk(&w.f), w.payer(&w.f, &f)).is_err());
+    assert!(c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_STEP, 0, 2, &a, T0, xk(&w.c), w.payer(&w.c, &f)).is_err());
     // A user that stands is not stepped (10 KAS more).
-    assert!(c_state(&w.lib, &cov(&w, &shard, &legs, 199 * KAS1 / 10), &w.script("KpfTChange"), KIND_C_STEP, 0, 1, &a, T0, xk(&w.f), w.payer(&w.f, &f)).is_err());
+    assert!(c_state(&w.lib, &cov(&w, &shard, &legs, 199 * KAS1 / 10), &w.script("KpfTChange"), KIND_C_STEP, 0, 1, &a, T0, xk(&w.c), w.payer(&w.c, &f)).is_err());
 
     // The coins do not pay what the leg named lost (5.1 KAS; at 9.5 and 9: 5 and 2 lost; a note's least stays): every
     // leg leaves. The coins pay 4.9 of the 7, and nothing is left for a fee.
     let low = [P10 * 95 / 100, P10 * 9 / 10];
     let small = cov(&w, &shard, &legs, 51 * KAS1 / 10);
-    let (live, s, o, sg) = c_applied(&w, "a step: every leg leaves", &small, KIND_C_STEP, 0, 1, &low, &w.f);
+    let (live, s, o, sg) = c_applied(&w, "a step: every leg leaves", &small, KIND_C_STEP, 0, 1, &low, &w.c);
     let note = o.note.clone().unwrap();
     assert_eq!((o.after.clone(), o.fee, o.paid, note.asked, note.legs.clone()), (None, 0, NOTE_MIN, -(51 * KAS1 / 10 - NOTE_MIN), legs.clone()));
     assert_eq!(out_of(&sg, &hash_spk(&w.lib, &note.hash())).1, (51 * KAS1 / 10) as u64);
     // (Docs 17.4, 17.8h.) With 5.3 the coins pay the leg named, and no fee before what the other lost: it leaves
     // alone, for no fee: the account lacks less after it than before (it is asked for one leg, not two).
     let mid = cov(&w, &shard, &legs, 53 * KAS1 / 10);
-    let (_, s1, o1, _) = c_applied(&w, "a step: the leg named leaves alone, for no fee", &mid, KIND_C_STEP, 0, 1, &low, &w.f);
+    let (_, s1, o1, _) = c_applied(&w, "a step: the leg named leaves alone, for no fee", &mid, KIND_C_STEP, 0, 1, &low, &w.c);
     let after1 = o1.after.clone().unwrap();
     assert_eq!((after1.legs.clone(), after1.a_margin, s1.amount, o1.note.clone().unwrap().asked), (vec![legs[1]], 53 * KAS1 / 10 - 5 * KAS1, 0, -5 * KAS1));
     end_answered(&w, "a step in which every leg leaves", &small, &live, &s, true);
@@ -1048,7 +1061,7 @@ fn a_step_of_a_covered_accounts_liquidation_takes_a_leg_that_lost_or_every_leg()
     // KAS, long 10 from 10 at 9.5: 5 lost, and the fee of 95.
     let one = vec![legs[0]];
     let single = cov(&w, &OLive { s: base.s.booked(&one[0]).unwrap(), ..base.clone() }, &one, 9 * KAS1);
-    let (_, s, o, _) = c_applied(&w, "a step on an account of one leg", &single, KIND_C_STEP, 0, 1, &a[..1], &w.f);
+    let (_, s, o, _) = c_applied(&w, "a step on an account of one leg", &single, KIND_C_STEP, 0, 1, &a[..1], &w.c);
     let after = o.after.clone().unwrap();
     assert_eq!((after.legs.len(), after.a_min_counter, after.a_margin, s.amount, o.note.clone().unwrap().asked), (0, 0, 9 * KAS1 - 5 * KAS1 - fee, fee, -5 * KAS1));
     assert_eq!(after.b_min_counter, 0, "a step writes no time");
@@ -1087,7 +1100,7 @@ fn a_covered_account_counts_its_legs_and_says_the_time_before_which_its_user_sta
     let low = [P10 * 9 / 10, P10 * 11 / 10];
     let poor = cov(&w, &base, &legs, 6 * KAS1);
     let poor = OLive { s: Account { b_min_counter: T0 + 1_000, ..poor.s.clone() }, ..poor };
-    let (_, _, o, _) = c_applied(&w, "a step before the account's time", &poor, KIND_C_STEP, 0, 1, &low, &w.f);
+    let (_, _, o, _) = c_applied(&w, "a step before the account's time", &poor, KIND_C_STEP, 0, 1, &low, &w.c);
     assert!(o.after.is_none(), "every leg left: the coins do not pay what both lost");
     // A leaving of one leg counts one less, and writes the time.
     let (_, _, o, _) = c_applied(&w, "a leaving that counts a leg less", &acct, KIND_C_LEAVE, 0, 2, &a, &w.w);
@@ -1232,7 +1245,7 @@ fn on_random_covered_accounts_the_end_is_the_models() {
             _ => g.range(1, n as i64),
         };
         let amount = if kind == KIND_C_TAKE { (coins * g.range(1, 40) / 100).max(1) } else { 0 };
-        let who = if kind == KIND_C_STEP { &w.f } else { &w.w };
+        let who = if kind == KIND_C_STEP { &w.c } else { &w.w };
         let Ok((_, st, s, _)) = c_state(&w.lib, &acct, &w.script("KpfTChange"), kind, amount, skip, &a, T0, xk(who), w.payer(who, &f)) else {
             refused += 1;
             continue;
@@ -1268,7 +1281,7 @@ fn a_statement_lives_no_longer_than_its_lateness_and_two_dispute_periods() {
     let (b, st, s, o) = c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_LEAVE, 0, 1, &a, T0, xk(&w.w), w.payer(&w.w, &[fund(xk(&w.w), 33)])).unwrap();
     let live = nth(&signed("a leaving stated", &b, &w.keys), 0, st, 6_510);
     let last = st.last_dispute();
-    assert_eq!((last, st.again().late, st.again().lateness(), st.again().last_dispute(), st.again().again()), (T0 + acct.s.t.late_daa + 50, kpf_protocol::thin::LATE_AGAIN + acct.s.t.late_daa, acct.s.t.late_daa, last, st.again()));
+    assert_eq!((last, st.again().late, st.again().lateness(), st.again().last_dispute(), st.again().again()), (T0 + acct.s.t.late_daa + 600, kpf_protocol::thin::LATE_AGAIN + acct.s.t.late_daa, acct.s.t.late_daa, last, st.again()));
     // Its end is disputed in time, and answered right by a third party (the funder): a quarter of the disputer's
     // bond each to the claimer and to it, half to the copy.
     let q = w.pointed(&live, 0);
@@ -1282,7 +1295,7 @@ fn a_statement_lives_no_longer_than_its_lateness_and_two_dispute_periods() {
     assert!(point_dismiss(&w.lib, &q, &w.script("KpfTPoint"), xk(&w.f), w.payer(&w.f, &f)).is_err(), "a dispute in time is not dismissed");
     // The statement that stands again, written at the last time to dispute: applied at once. Written before it:
     // after a dispute period.
-    for (daa, age) in [(last as u64, 0u64), (last as u64 - 1, 50)] {
+    for (daa, age) in [(last as u64, 0u64), (last as u64 - 1, 600)] {
         let again = nth(&sg, 0, st.again(), daa);
         let b = stated_settle(&w.lib, &again, &w.script("KpfTChangeSettle"), w.payer(&w.f, &f)).unwrap();
         assert_eq!(b.tx.inputs[0].sequence, age, "written at {daa}");
@@ -1421,7 +1434,7 @@ fn an_entry_is_refused_or_answered_wrong_and_a_gain_is_margin_for_it() {
     let leg = fleg(&w, 0, 10, LONG, P10);
     let f = [fund(xk(&w.w), 33)];
     let enter = w.script("KpfTEnterS");
-    let life = w.terms().late_daa + 100;
+    let life = w.terms().late_daa + 2 * 600;
     let other_committee = XLeg { committee: [0x99; 32], ..leg };
     // A statement made by hand: the marked account, the trace, the account it becomes.
     let by_hand = |acct: &OLive<Account>, m: Marked, prices: &[i64], shard: &OLive<Shard>, r: usize| {
@@ -1437,7 +1450,7 @@ fn an_entry_is_refused_or_answered_wrong_and_a_gain_is_margin_for_it() {
         let said = CEnterSaid { add: m.0.a_margin - acct.s.a_margin, r: r as i64, leg: l, head: m.0.c_head(), place: rows.len() as i64, rows };
         let after = Account { b_min_counter: T0 + 2 * life, ..m.0.clone() };
         let held = acct.value as i64 + said.add;
-        let st = Stated { position: m.hash(), window: 50, late: w.terms().late_daa, kind: KIND_C_ENTER, t0: T0, arg: said.arg(), outs: Outs::of(&[Out { key: false, to: after.hash(), value: held }]).unwrap(), bond: m.0.bond(), claimer: xk(&w.w), held };
+        let st = Stated { position: m.hash(), window: 600, late: w.terms().late_daa, kind: KIND_C_ENTER, t0: T0, arg: said.arg(), outs: Outs::of(&[Out { key: false, to: after.hash(), value: held }]).unwrap(), bond: m.0.bond(), claimer: xk(&w.w), held };
         let mut next = shard.s;
         next.rows[r] = ShardRow::of(RowHead::of(&raw), next.rows[r].net + if l.dir == LONG { -l.size } else { l.size }, next.rows[r].gross + l.size);
         next.basis += if l.dir == LONG { -(l.size / l.scale * l.entry) } else { l.size / l.scale * l.entry };
@@ -1510,7 +1523,7 @@ fn an_entry_is_refused_or_answered_wrong_and_a_gain_is_margin_for_it() {
         let m = mark(&acct.s, bad);
         let rows = vec![kpf_protocol::crow::CRow { a: bad.entry, q: bad.entry, ..kpf_protocol::crow::CRow::ZERO }];
         let said = CEnterSaid { add: 0, r: 0, leg: bad, head: kpf_protocol::crow::CHead { rate: 550, tolerance: 50, t: 0, lines: 0 }, place: rows.len() as i64, rows };
-        let st = Stated { position: m.hash(), window: 50, late: w.terms().late_daa, kind: KIND_C_ENTER, t0: T0, arg: said.arg(), outs: Outs::of(&[Out { key: false, to: m.0.hash(), value: acct.value as i64 }]).unwrap(), bond: m.0.bond(), claimer: xk(&w.w), held: acct.value as i64 };
+        let st = Stated { position: m.hash(), window: 600, late: w.terms().late_daa, kind: KIND_C_ENTER, t0: T0, arg: said.arg(), outs: Outs::of(&[Out { key: false, to: m.0.hash(), value: acct.value as i64 }]).unwrap(), bond: m.0.bond(), claimer: xk(&w.w), held: acct.value as i64 };
         let b = c_enter_state_as(&w.lib, &acct, &shard, &enter, SEED, w.markets[0].committee_id, &st, &said, &shard.s, w.payer(&w.w, &f));
         assert!(b.is_err() || !accepted(&b.unwrap(), &w.keys), "{what}");
     }
@@ -2154,7 +2167,7 @@ fn a_called_shards_accounts_are_stepped_its_claims_paid_at_one_share_and_its_cal
     let (c1, c3) = (as_claim(&c1), as_claim(&c3));
     let held = sh3.s.held;
     let due = sh3.s.claims_time().unwrap();
-    assert_eq!(due, T0 + w.terms().late_daa + 3 * 50);
+    assert_eq!(due, T0 + w.terms().late_daa + 3 * 600);
     assert!(claim_pay_c(&w.lib, &sh3, &c1, &pay_s, w.payer(&w.f, &ff)).is_err(), "before the time of the claims");
     let (next, paid, left) = sh3.s.claim_paid_at(&c1.s, due).unwrap();
     let b = claim_pay_as_c(&w.lib, &sh3, &c1, next, paid, left, &pay_s, w.payer(&w.f, &ff));
@@ -2681,6 +2694,11 @@ fn a_leg_leaves_an_account_for_one_of_its_own_and_each_of_the_two_stands() {
         // (Stated with the outputs of the rule where it has any; else with those of the split above.)
         let outs = judged.map(|o| o.outs).unwrap_or(o.outs);
         let st = Stated { position: acct.s.hash(), window: acct.s.dispute_daa, late: acct.s.t.late_daa, kind: KIND_C_SPLIT, t0, arg: s.arg(), outs, bond: acct.s.c_bond(), claimer, held: acct.value as i64 };
+        // (Step 1: by a key its kind is not stated by, refused when stated, where its end was answered wrong.)
+        if !kpf_protocol::thin::may_state(st.kind, &acct.s.a_key, &acct.s.b_key, &st.claimer) {
+            assert!(!acct_state_taken(&w, &acct, &st, &s.said()), "{what}: refused when stated");
+            return;
+        }
         let live = acct_stated(&w, &acct, &st, &s.said());
         end_answered(&w, what, &acct, &live, &s, want);
     };
@@ -2849,6 +2867,11 @@ fn a_gain_is_taken_out_of_a_leg_that_stays_and_the_band_is_taken_once() {
         // (Stated with the outputs of the rule where it has any; else with those of the first mark above.)
         let outs = judged.map(|o| o.outs).unwrap_or(o1.outs);
         let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind: KIND_C_MARK, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond_for(KIND_C_MARK, 0), claimer, held: x.value as i64 };
+        // (Step 1: by a key its kind is not stated by, refused when stated, where its end was answered wrong.)
+        if !kpf_protocol::thin::may_state(st.kind, &x.s.a_key, &x.s.b_key, &st.claimer) {
+            assert!(!acct_state_taken(&w, x, &st, &s.said()), "{what}: refused when stated");
+            return;
+        }
         let live = acct_stated(&w, x, &st, &s.said());
         end_answered(&w, what, x, &live, &s, want);
     };
@@ -3009,6 +3032,11 @@ fn a_token_leg_counts_as_coins_at_a_discount_and_is_named_by_no_statement_of_the
         assert_eq!(judged.is_some(), want, "{what}: the model");
         let outs = judged.map(|o| o.outs).unwrap_or(o.outs);
         let st = Stated { position: acct.s.hash(), window: acct.s.dispute_daa, late: acct.s.t.late_daa, kind: KIND_C_TAKE, t0: T0, arg: s.arg(), outs, bond: acct.s.c_bond(), claimer: xk(&w.w), held: acct.value as i64 };
+        // (Step 1: by a key its kind is not stated by, refused when stated, where its end was answered wrong.)
+        if !kpf_protocol::thin::may_state(st.kind, &acct.s.a_key, &acct.s.b_key, &st.claimer) {
+            assert!(!acct_state_taken(&w, &acct, &st, &s.said()), "{what}: refused when stated");
+            return;
+        }
         let live = acct_stated(&w, &acct, &st, &s.said());
         end_answered(&w, what, &acct, &live, &s, want);
     };
@@ -3072,16 +3100,16 @@ fn a_token_leg_counts_as_coins_at_a_discount_and_is_named_by_no_statement_of_the
     // The standing: at 9.8 the long has lost 200 KAS. With 10 KAS alone the user is a step's; with the tokens,
     // which count 800, it is not. At 9.5 (500 lost) it is, with the tokens too.
     let mild = [P10 * 98 / 100, P10];
-    assert!(bare_acct.s.c_state(KIND_C_STEP, 0, 1, &mild[..1], T0, bare_acct.value as i64, xk(&w.f)).is_ok(), "a step's without the tokens");
-    assert!(acct.s.c_state(KIND_C_STEP, 0, 1, &mild, T0, acct.value as i64, xk(&w.f)).is_err(), "not a step's with them");
+    assert!(bare_acct.s.c_state(KIND_C_STEP, 0, 1, &mild[..1], T0, bare_acct.value as i64, xk(&w.c)).is_ok(), "a step's without the tokens");
+    assert!(acct.s.c_state(KIND_C_STEP, 0, 1, &mild, T0, acct.value as i64, xk(&w.c)).is_err(), "not a step's with them");
     let down = [P10 * 95 / 100, P10];
-    assert!(acct.s.c_state(KIND_C_STEP, 0, 1, &down, T0, acct.value as i64, xk(&w.f)).is_ok(), "a step's at 9.5, with the tokens too");
+    assert!(acct.s.c_state(KIND_C_STEP, 0, 1, &down, T0, acct.value as i64, xk(&w.c)).is_ok(), "a step's at 9.5, with the tokens too");
     // (Its coins do not pay the leg, and it holds tokens: the account is not taken whole. The leg leaves, the coins
     // pay what they can, and the account owes the rest: docs 16.18. A step of every leg is not stated of it.)
     let few = cov(&w, &shard, &[long, tleg(&w, 1, 10)], 10 * KAS1);
     assert!(few.s.c_trace(&down, 1).unwrap()[1].tk == counted(10, P10));
-    assert!(few.s.c_state(KIND_C_STEP, 0, ALL, &down, T0, few.value as i64, xk(&w.f)).is_err(), "every leg, while tokens are held");
-    let (live, said, o, sg) = c_applied(&w, "a step of a leg the coins do not pay, on an account that holds tokens", &few, KIND_C_STEP, 0, 1, &down, &w.f);
+    assert!(few.s.c_state(KIND_C_STEP, 0, ALL, &down, T0, few.value as i64, xk(&w.c)).is_err(), "every leg, while tokens are held");
+    let (live, said, o, sg) = c_applied(&w, "a step of a leg the coins do not pay, on an account that holds tokens", &few, KIND_C_STEP, 0, 1, &down, &w.c);
     let owing = o.after.clone().unwrap();
     let paid = 10 * KAS1 - NOTE_MIN;
     assert_eq!((owing.legs.clone(), owing.a_margin, owing.b_margin, o.fee, said.amount), (vec![tleg(&w, 1, 10)], NOTE_MIN, 500 * KAS1 - paid, 0, 0));
@@ -3089,14 +3117,14 @@ fn a_token_leg_counts_as_coins_at_a_discount_and_is_named_by_no_statement_of_the
     assert_eq!((o.note.clone().unwrap().asked, sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (-paid, NOTE_MIN as u64, &hash_spk(&w.lib, &owing.hash())));
     end_answered(&w, "a step that makes an account owe", &few, &live, &said, true);
     // (The same step said with a fee the coins do not pay, or of an account that then owes nothing: wrong.)
-    assert_eq!(few.s.c_end(KIND_C_STEP, &CSaid { amount: KAS1, ..said.clone() }, &xk(&w.f), few.value as i64, T0), Some(None));
+    assert_eq!(few.s.c_end(KIND_C_STEP, &CSaid { amount: KAS1, ..said.clone() }, &xk(&w.c), few.value as i64, T0), Some(None));
     // An account that owes is stepped again, and does nothing else of these kinds.
     let two_long = cov(&w, &shard, &[long, fleg(&w, 0, 100, LONG, P10), tleg(&w, 1, 10)], 10 * KAS1);
     let a3d = [P10 * 95 / 100, P10 * 95 / 100, P10];
-    let (_, _, o1) = two_long.s.c_state(KIND_C_STEP, 0, 1, &a3d, T0, two_long.value as i64, xk(&w.f)).unwrap();
+    let (_, _, o1) = two_long.s.c_state(KIND_C_STEP, 0, 1, &a3d, T0, two_long.value as i64, xk(&w.c)).unwrap();
     let mid = o1.after.unwrap();
     assert!(mid.b_margin > 0 && mid.legs.len() == 2 && mid.c_check().is_ok());
-    let (_, _, o2) = mid.c_state(KIND_C_STEP, 0, 1, &a3d[1..], T0, NOTE_MIN, xk(&w.f)).unwrap();
+    let (_, _, o2) = mid.c_state(KIND_C_STEP, 0, 1, &a3d[1..], T0, NOTE_MIN, xk(&w.c)).unwrap();
     assert_eq!(o2.after.unwrap().b_margin, mid.b_margin + 50 * KAS1, "what the second leg lost is owed too");
     assert!(mid.c_state(KIND_C_TAKE, 1, 0, &a3d[1..], T0 + 1_000, NOTE_MIN, xk(&w.w)).is_err() && mid.passed(xk(&w.f), 7_000).is_err() && mid.owes_nothing().is_err());
 
@@ -3179,6 +3207,11 @@ fn tokens_leave_by_their_users_statement_or_are_sold_in_a_step_and_either_writes
         assert_eq!(judged.is_some(), want, "{what}: the model");
         let outs = judged.map(|o| o.outs).unwrap_or(o.outs);
         let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond_for(kind, 0), claimer, held: x.value as i64 };
+        // (Step 1: by a key its kind is not stated by, refused when stated, where its end was answered wrong.)
+        if !kpf_protocol::thin::may_state(st.kind, &x.s.a_key, &x.s.b_key, &st.claimer) {
+            assert!(!acct_state_taken(&w, x, &st, &s.said()), "{what}: refused when stated");
+            return;
+        }
         let live = acct_stated(&w, x, &st, &s.said());
         end_answered(&w, what, x, &live, &s, want);
     };
@@ -3211,7 +3244,7 @@ fn tokens_leave_by_their_users_statement_or_are_sold_in_a_step_and_either_writes
     signed("tokens leave: the token leg's row answered right", &b, &w.keys);
 
     // An account that owes nothing is sold from by nobody; and one that owes takes no tokens out.
-    assert!(rich.s.c_state(KIND_C_TOK_SOLD, 0, 2, &a, T0, rich.value as i64, xk(&w.f)).is_err());
+    assert!(rich.s.c_state(KIND_C_TOK_SOLD, 0, 2, &a, T0, rich.value as i64, xk(&w.c)).is_err());
 }
 
 /// An account that owes its shard (docs 16.18): anyone sells a token leg of it, the shard paid first; anyone pays
@@ -3241,9 +3274,9 @@ fn an_account_that_owes_is_sold_from_or_paid_for_and_does_nothing_else() {
 
     // The sale: the claimer pays the leg's worth less the fee's rate; 30 KAS of it to the shard, by a note that
     // holds them; the rest is the account's coins. The account owes nothing after, and holds no leg.
-    let (live, said, o, sg) = c_applied(&w, "a sale of a token leg of an account that owes", &ower, KIND_C_TOK_SOLD, 0, 1, &a, &w.f);
+    let (live, said, o, sg) = c_applied(&w, "a sale of a token leg of an account that owes", &ower, KIND_C_TOK_SOLD, 0, 1, &a, &w.c);
     let (after, ticket, owed) = (o.after.clone().unwrap(), o.ticket.unwrap(), o.owed.unwrap());
-    assert_eq!((said.amount, ticket, owed), (pay, Ticket { chain: chain_of_one(&tok), key: xk(&w.f) }, Owed { sid: shard.s.sid, amount: owes }));
+    assert_eq!((said.amount, ticket, owed), (pay, Ticket { chain: chain_of_one(&tok), key: xk(&w.c) }, Owed { sid: shard.s.sid, amount: owes }));
     assert_eq!((after.legs.len(), after.a_margin, after.b_margin, after.a_min_counter), (0, NOTE_MIN + pay - owes, 0, 0));
     assert_eq!((live.s.bond, live.value), (pay / 100, ower.value + (pay / 100) as u64), "a sale's bond is a hundredth of what it pays; the statement holds nothing of the payment");
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), ((NOTE_MIN + pay - owes) as u64, &hash_spk(&w.lib, &after.hash())));
@@ -3255,6 +3288,11 @@ fn an_account_that_owes_is_sold_from_or_paid_for_and_does_nothing_else() {
         assert_eq!(judged.is_some(), want, "{what}: the model");
         let outs = judged.map(|o| o.outs).unwrap_or(o.outs);
         let st = Stated { position: x.s.hash(), window: x.s.dispute_daa, late: x.s.t.late_daa, kind: KIND_C_TOK_SOLD, t0: T0, arg: s.arg(), outs, bond: x.s.c_bond_for(KIND_C_TOK_SOLD, amount), claimer, held: x.value as i64 };
+        // (Step 1: by a key its kind is not stated by, refused when stated, where its end was answered wrong.)
+        if !kpf_protocol::thin::may_state(st.kind, &x.s.a_key, &x.s.b_key, &st.claimer) {
+            assert!(!acct_state_taken(&w, x, &st, &s.said()), "{what}: refused when stated");
+            return;
+        }
         let live = acct_stated(&w, x, &st, &s.said());
         end_answered(&w, what, x, &live, &s, want);
     };
@@ -3264,7 +3302,7 @@ fn an_account_that_owes_is_sold_from_or_paid_for_and_does_nothing_else() {
     sale_lie("a sale before the account's time", &OLive { s: Account { b_min_counter: T0 + 1, ..ower.s.clone() }, ..ower.clone() }, pay, xk(&w.f), false);
     // (Where more is owed than is paid, all of it is the shard's, and the account still owes.)
     let deep = OLive { s: Account { b_margin: 500 * KAS1, ..whole.s.clone() }, ..whole.clone() };
-    let (_, _, od) = deep.s.c_state(KIND_C_TOK_SOLD, 0, 1, &a, T0, deep.value as i64, xk(&w.f)).unwrap();
+    let (_, _, od) = deep.s.c_state(KIND_C_TOK_SOLD, 0, 1, &a, T0, deep.value as i64, xk(&w.c)).unwrap();
     assert_eq!((od.after.clone().unwrap().b_margin, od.after.unwrap().a_margin, od.owed.unwrap().amount), (500 * KAS1 - pay, NOTE_MIN, pay));
 
     // The note of what was paid is applied to the shard: it holds that much more. One whose output holds less
@@ -3419,7 +3457,7 @@ fn what_a_leg_that_gained_asks_is_set_against_what_its_account_owes() {
     // The account owes 200: below its level whatever the long gained and the tokens count. The long is stepped:
     // its note asks nothing, and the account owes that much less.
     let ower = OLive { s: Account { b_margin: 200 * KAS1, ..whole.s.clone() }, ..whole.clone() };
-    let (live, said, o, sg) = c_applied(&w, "a step of a leg that gained, on an account that owes", &ower, KIND_C_STEP, 0, 1, &a, &w.f);
+    let (live, said, o, sg) = c_applied(&w, "a step of a leg that gained, on an account that owes", &ower, KIND_C_STEP, 0, 1, &a, &w.c);
     let after = o.after.clone().unwrap();
     assert_eq!((o.note.clone().unwrap().asked, after.b_margin, after.a_margin, after.legs.clone(), o.fee), (0, 200 * KAS1 - asks, 5 * KAS1 - fee, vec![tok], fee));
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), ((5 * KAS1 - fee) as u64, &hash_spk(&w.lib, &after.hash())));
@@ -3429,9 +3467,9 @@ fn what_a_leg_that_gained_asks_is_set_against_what_its_account_owes() {
     let little = OLive { s: Account { b_margin: 2 * KAS1, ..whole.s.clone() }, ..whole.clone() };
     let rows = little.s.c_trace(&a, 1).unwrap();
     let s = CSaid { amount: 0, skip: 1, lc: kpf_protocol::covered::chain_of_one(&long), head: little.s.c_head(), rows };
-    assert_eq!(little.s.c_end(KIND_C_STEP, &CSaid { amount: fee, ..s }, &xk(&w.f), little.value as i64, T0), Some(None));
+    assert_eq!(little.s.c_end(KIND_C_STEP, &CSaid { amount: fee, ..s }, &xk(&w.c), little.value as i64, T0), Some(None));
     let some = OLive { s: Account { b_margin: 100 * KAS1 + 5 * KAS1, ..whole.s.clone() }, ..whole.clone() };
-    let (_, _, o) = some.s.c_state(KIND_C_STEP, 0, 1, &a, T0, some.value as i64, xk(&w.f)).unwrap();
+    let (_, _, o) = some.s.c_state(KIND_C_STEP, 0, 1, &a, T0, some.value as i64, xk(&w.c)).unwrap();
     assert_eq!((o.note.unwrap().asked, o.after.unwrap().b_margin), (0, 105 * KAS1 - asks));
 }
 
@@ -3557,7 +3595,7 @@ fn under_a_call_the_young_legs_of_an_account_ask_nothing() {
     let (_, call) = called_objs(&shard, p13, 6_600);
     assert_eq!(call.s.time, T0);
     let step_s = w.script("KpfTCStep");
-    let t = 2 * (w.terms().late_daa + 50);
+    let t = 2 * (w.terms().late_daa + 600);
     let (old, young) = (T0 - t, T0 - t + 1);
     let acct = |legs: Vec<XLeg>| cov(&w, &shard, &legs, 40 * KAS1);
     let at = |l: &XLeg, time: i64| kpf_protocol::covered::leg_entered(l, time);
@@ -3823,7 +3861,7 @@ fn what_the_young_legs_of_an_account_gained_is_a_claim_of_the_second_class() {
     let b = left_apply_as_c(&w.lib, &called, &own_note, NOTE_LEFT, 0, &[0], Shard { owed: asked, claims: Claims::default(), ..shl }, 0, Some(Claim { amount1: asked, amount2: 0, ..cl.unwrap() }), &w.script(left_script_on(&(&called).s, (&own_note).s.legs.len())), w.payer(&w.f, &ff));
     assert!(b.is_err() || !accepted(&b.unwrap().0, &w.keys), "a young leg's leaving counted of the first class");
     // (And of a leg that entered T before the call: of the first.)
-    let old_own = OLive { s: Left { legs: entered(&[user_leg], T0 - 2 * (w.terms().late_daa + 50)), ..own_note.s.clone() }, ..own_note.clone() };
+    let old_own = OLive { s: Left { legs: entered(&[user_leg], T0 - 2 * (w.terms().late_daa + 600)), ..own_note.s.clone() }, ..own_note.clone() };
     let (b, sho, co) = left_apply_c(&w.lib, &called, &old_own, NOTE_LEFT, 0, &w.script(left_script_on(&(&called).s, (&old_own).s.legs.len())), w.payer(&w.f, &ff)).unwrap();
     signed("an old leg's own leaving, applied to its called shard: a claim of the first class", &b, &w.keys);
     assert_eq!((sho.owed, sho.claims.owed2, co.map(|c| (c.amount1, c.amount2))), (asked, 0, Some((asked, 0))));
@@ -4087,9 +4125,9 @@ fn legs_of_one_market_next_to_one_another_are_asked_what_they_can_lose_together(
     // A step is due by one price a group. The hedge with a KAS above a note's least loses nothing at any price:
     // it is not due (by the lower rate on what its legs are worth it was, with 220 KAS of them). A long alone that
     // lost 5 at 9.5, with 9: due by the price a lower rate below, which its row says.
-    assert!(c_state(&w.lib, &cov(&w, &shard, &[long, short], NOTE_MIN + KAS1), &w.script("KpfTChange"), KIND_C_STEP, 0, 1, &a, T0, xk(&w.f), w.payer(&w.f, &fw)).is_err(), "a hedge is not due");
+    assert!(c_state(&w.lib, &cov(&w, &shard, &[long, short], NOTE_MIN + KAS1), &w.script("KpfTChange"), KIND_C_STEP, 0, 1, &a, T0, xk(&w.c), w.payer(&w.c, &fw)).is_err(), "a hedge is not due");
     let alone = cov(&w, &shard, &[long], NOTE_MIN + 9 * KAS1);
-    let (lv, s9, o, _) = c_applied(&w, "a step due by one price", &alone, KIND_C_STEP, 0, 1, &[P10 * 95 / 100], &w.f);
+    let (lv, s9, o, _) = c_applied(&w, "a step due by one price", &alone, KIND_C_STEP, 0, 1, &[P10 * 95 / 100], &w.c);
     let dq = P10 * 95 / 100 * 450 / 10_000;
     assert_eq!((s9.rows[0].a, s9.rows[0].q, s9.rows[0].m, s9.rows[0].gain), (P10 * 95 / 100, P10 * 95 / 100 - dq, -10 * dq, -5 * KAS1));
     assert_eq!(o.note.unwrap().asked, -5 * KAS1);
@@ -4196,16 +4234,16 @@ fn an_option_leg_is_asked_its_premium_and_what_it_can_lose_with_its_group() {
     let held = oleg(&w, 0, 3, 10, P10 * 11 / 10, P10, far, KAS1 / 2);
     let low = [P10 * 95 / 100; 2];
     let due = cov(&w, &shard, &[long, held], NOTE_MIN + 12 * KAS1);
-    let (lv, s9, o, _) = c_applied(&w, "a step: a long leaves from beside a held call", &due, KIND_C_STEP, 0, 1, &low, &w.f);
+    let (lv, s9, o, _) = c_applied(&w, "a step: a long leaves from beside a held call", &due, KIND_C_STEP, 0, 1, &low, &w.c);
     let after = o.after.clone().unwrap();
     let fee = 475 * KAS1 / 1_000;
     assert_eq!((after.legs.clone(), after.a_margin, s9.amount, o.note.clone().unwrap().asked), (vec![held], NOTE_MIN + 12 * KAS1 - 5 * KAS1 - fee, fee, -5 * KAS1));
     end_answered(&w, "a step: a long leaves from beside a held call", &due, &lv, &s9, true);
-    assert!(after.c_state(KIND_C_STEP, 0, 1, &low[..1], T0, after.a_margin, xk(&w.f)).is_err(), "the held call alone, its premium in the coins, is not due");
+    assert!(after.c_state(KIND_C_STEP, 0, 1, &low[..1], T0, after.a_margin, xk(&w.c)).is_err(), "the held call alone, its premium in the coins, is not due");
     // The held call named, the long staying: a held option is named alone only beside held options: every leg
     // leaves. The coins pay the 5 the long lost, then the call's premium of 5, then the fee of what was asked
     // (5.225 and the premium, by the fee's rate over the rate).
-    let (lv, s9, o, _) = c_applied(&w, "a step: a held call named beside a long takes every leg", &due, KIND_C_STEP, 0, 2, &low, &w.f);
+    let (lv, s9, o, _) = c_applied(&w, "a step: a held call named beside a long takes every leg", &due, KIND_C_STEP, 0, 2, &low, &w.c);
     let fee_all = (5_225 * KAS1 / 1_000 + 5 * KAS1) * 50 / 550;
     assert_eq!((o.after.is_none(), s9.rows[1].ns, s9.amount, o.note.clone().unwrap().asked, o.paid), (true, 256 + 1, fee_all, -10 * KAS1, NOTE_MIN + 2 * KAS1 - fee_all));
     end_answered(&w, "a step: a held call named beside a long takes every leg", &due, &lv, &s9, true);
@@ -4218,13 +4256,13 @@ fn an_option_leg_is_asked_its_premium_and_what_it_can_lose_with_its_group() {
     let dear = oleg(&w, 0, 3, 10, P10 * 12 / 10, P10, far, KAS1);
     let up = [P10 * 105 / 100; 2];
     let o3 = cov(&w, &shard, &[long, dear], NOTE_MIN + 61 * KAS1 / 10);
-    let (lv, s9, o, _) = c_applied(&w, "a step: a leg that gained beside a premium the coins do not hold", &o3, KIND_C_STEP, 0, 1, &up, &w.f);
+    let (lv, s9, o, _) = c_applied(&w, "a step: a leg that gained beside a premium the coins do not hold", &o3, KIND_C_STEP, 0, 1, &up, &w.c);
     let band = s9.rows[1].band().unwrap();
     assert_eq!((band, s9.rows[1].gain, s9.rows[1].po), (105 * KAS1 / 100, 5 * KAS1, 10 * KAS1));
     assert_eq!((o.after.is_none(), o.note.clone().unwrap().asked, s9.amount, o.paid), (true, -605 * KAS1 / 100, 5 * KAS1 / 100, NOTE_MIN));
     end_answered(&w, "a step: a leg that gained beside a premium the coins do not hold", &o3, &lv, &s9, true);
     // With coins that hold the premium the account is not due.
-    assert!(cov(&w, &shard, &[long, dear], NOTE_MIN + 10 * KAS1).s.c_state(KIND_C_STEP, 0, 1, &up, T0, NOTE_MIN + 10 * KAS1, xk(&w.f)).is_err());
+    assert!(cov(&w, &shard, &[long, dear], NOTE_MIN + 10 * KAS1).s.c_state(KIND_C_STEP, 0, 1, &up, T0, NOTE_MIN + 10 * KAS1, xk(&w.c)).is_err());
 
     // A put held against a long. Far from its day the user's statement counts it along its line of being
     // exercised: the two are asked nothing but the premium. Within T of its day it is counted only where it
@@ -4826,17 +4864,18 @@ fn a_calls_step_takes_an_option_leg_at_what_it_is_worth_exercised() {
     let call = OLive { s: Called { sid: base.s.sid, time: ctime, heads: [h, RowHead::default(), RowHead::default(), RowHead::default()].into(), prices: [p12, 0, 0, 0].into() }, value: CALL_HOLD as u64, id: base.id, op: op(91), daa: 6_500 };
     let f = [fund(xk(&w.f), 36)];
     let step_s = w.script("KpfTCStep");
-    // (Every leg says the time it entered: 6,000, more than T before the call's time.)
-    let long = kpf_protocol::covered::leg_entered(&fleg(&w, 0, 10, LONG, P10), 6_000);
+    // (Every leg says the time it entered: 4,000, more than T before the call's time: T is 1,400 at step 1's
+    // dispute periods of 600, where it was 300 and the legs entered at 6,000.)
+    let long = kpf_protocol::covered::leg_entered(&fleg(&w, 0, 10, LONG, P10), 4_000);
     let opt = |way: i64, strike: i64, time: i64, d: i64| XLeg { committee: kpf_protocol::covered::leg_more(time, d, strike, KAS1 / 2), ..oleg(&w, 0, way, 10, strike, P10, d, KAS1 / 2) };
     let mut said = vec![];
     for (what, legs, gain, young) in [
-        ("a long and a call held at 11", vec![long, opt(3, P10 / 10 * 11, 6_000, day)], 30 * KAS1, 0),
-        ("a long and a call written at 11", vec![long, opt(4, P10 / 10 * 11, 6_000, day)], 10 * KAS1, 0),
-        ("a long and a put held at 9", vec![long, opt(5, P10 / 10 * 9, 6_000, day)], 20 * KAS1, 0),
-        ("a put written at 13 alone", vec![opt(6, P10 / 10 * 13, 6_000, day)], 20 * KAS1, 0),
-        ("a call held at 11 alone", vec![opt(3, P10 / 10 * 11, 6_000, day)], 10 * KAS1, 0),
-        // (Young: entered at 6,300, the call's time 6,400 and T 300. Its 10 KAS less the band, twice the
+        ("a long and a call held at 11", vec![long, opt(3, P10 / 10 * 11, 4_000, day)], 30 * KAS1, 0),
+        ("a long and a call written at 11", vec![long, opt(4, P10 / 10 * 11, 4_000, day)], 10 * KAS1, 0),
+        ("a long and a put held at 9", vec![long, opt(5, P10 / 10 * 9, 4_000, day)], 20 * KAS1, 0),
+        ("a put written at 13 alone", vec![opt(6, P10 / 10 * 13, 4_000, day)], 20 * KAS1, 0),
+        ("a call held at 11 alone", vec![opt(3, P10 / 10 * 11, 4_000, day)], 10 * KAS1, 0),
+        // (Young: entered at 6,300, the call's time 6,400 and T 1,400. Its 10 KAS less the band, twice the
         // tolerance of the underlying's larger worth, 120 KAS: 1.2.)
         ("a long and a young call held at 11", vec![long, opt(3, P10 / 10 * 11, 6_300, day)], 20 * KAS1, 10 * KAS1 - 12 * KAS1 / 10),
     ] {
@@ -4854,16 +4893,16 @@ fn a_calls_step_takes_an_option_leg_at_what_it_is_worth_exercised() {
     // An option whose day is at or before the call's time stays in its account, as a token leg does: the long is
     // stepped, and the option leaves at its day's price (`KpfTDayLeg`). Review T19, second round.
     for d in [ctime, ctime - 1] {
-        let ended = opt(3, P10 / 10 * 11, 6_000, d);
+        let ended = opt(3, P10 / 10 * 11, 4_000, d);
         let acct = cov(&w, &base, &[long, ended], 60 * KAS1);
         let (b, step) = call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).unwrap();
         assert!(accepted(&b, &w.keys), "an option of the day {d} under a call of {ctime}");
         assert_eq!((step.note.legs.clone(), step.note.asked, step.after.as_ref().map(|a| a.legs.clone())), (vec![long], 20 * KAS1, Some(vec![ended])));
     }
     // (An account of ended options alone is stepped by nothing: no leg of it leaves.)
-    let acct = cov(&w, &base, &[opt(3, P10 / 10 * 11, 6_000, ctime)], 60 * KAS1);
+    let acct = cov(&w, &base, &[opt(3, P10 / 10 * 11, 4_000, ctime)], 60 * KAS1);
     assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_err());
-    let acct = cov(&w, &base, &[long, opt(3, P10 / 10 * 11, 6_000, ctime + 1)], 60 * KAS1);
+    let acct = cov(&w, &base, &[long, opt(3, P10 / 10 * 11, 4_000, ctime + 1)], 60 * KAS1);
     assert!(call_step(&w.lib, &acct, &acct.s, None, &call, &step_s, w.payer(&w.f, &f)).is_ok_and(|(b, _)| accepted(&b, &w.keys)), "an option of the day after the call's time");
     println!("C1: {said:#?}");
 }
@@ -4891,14 +4930,14 @@ fn a_called_shard_with_option_legs_is_stepped_applied_paid_and_ended() {
     let (ctime, p12) = (6_400, P10 / 10 * 12);
     let k11 = Key { market: h.key.market, day, of: OF_CALLS, strike: P10 / 10 * 11 };
     let f = [fund(xk(&w.f), 36)];
-    // The books: listed, and the three legs entered at 6,000 (long before the call).
-    let long = kpf_protocol::covered::leg_entered(&fleg(&w, 0, 10, LONG, P10), 6_000);
-    let opt = |way: i64| XLeg { committee: kpf_protocol::covered::leg_more(6_000, day, P10 / 10 * 11, KAS1 / 2), ..oleg(&w, 0, way, 10, P10 / 10 * 11, P10, day, KAS1 / 2) };
+    // The books: listed, and the three legs entered at 4,000 (long before the call: T is 1,400 at step 1).
+    let long = kpf_protocol::covered::leg_entered(&fleg(&w, 0, 10, LONG, P10), 4_000);
+    let opt = |way: i64| XLeg { committee: kpf_protocol::covered::leg_more(4_000, day, P10 / 10 * 11, KAS1 / 2), ..oleg(&w, 0, way, 10, P10 / 10 * 11, P10, day, KAS1 / 2) };
     let (held_call, written_call) = (opt(3), opt(4));
     let (s1, b1) = base.s.row_in(&Books::opened(), k11, scale, h.price_max, 0, 1, Some(2)).unwrap();
-    let s2 = s1.entered(&long, 0, 6_000).unwrap();
-    let (s3, b3) = Shard { expiry: 0, ..s2 }.entered_d(&b1, &held_call, 6_000).unwrap();
-    let (s4, b4) = Shard { expiry: 0, ..s3 }.entered_d(&b3, &written_call, 6_000).unwrap();
+    let s2 = s1.entered(&long, 0, 4_000).unwrap();
+    let (s3, b3) = Shard { expiry: 0, ..s2 }.entered_d(&b1, &held_call, 4_000).unwrap();
+    let (s4, b4) = Shard { expiry: 0, ..s3 }.entered_d(&b3, &written_call, 4_000).unwrap();
     assert_eq!((b4.row(&k11).unwrap().net, s4.dgross, s4.rows[0].gross), (0, 20 * scale, 10 * scale));
     // Called at 12.
     let (called_s, call_s) = Shard { held: 50 * KAS1, ..s4 }.called_at_with(&b4, [p12, 0, 0, 0], ctime, 0);

@@ -87,7 +87,7 @@ impl World {
     fn shard(&self) -> OLive<Shard> {
         let scale = self.markets[0].p.scale;
         let rows = [ShardRow::of(self.head(0), -60 * scale, 140 * scale), ShardRow::of(self.head(1), 10 * scale, 30 * scale), ShardRow::EMPTY, ShardRow::EMPTY];
-        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
+        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
         OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     #[allow(dead_code)]
@@ -157,7 +157,7 @@ fn seeded(w: &World) -> OLive<Shard> {
 }
 
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 
@@ -431,28 +431,29 @@ fn t2_a2_an_owing_account_is_sold_from_or_paid_for() {
     assert_eq!(held.s.legs, vec![tleg]);
     let a = [P10];
 
-    // Make it owe 30 KAS (what a step on its futures would have left). A sale (kind 15) by anyone (w.f).
+    // Make it owe 30 KAS (what a step on its futures would have left). A sale (kind 15) by the shard's owner (w.c:
+    // step 1, the founder's decision 5, where it was anyone's, w.f).
     let owes = 30 * KAS1;
     let ower = OLive { s: Account { b_margin: owes, ..held.s.clone() }, ..held.clone() };
     assert!(ower.s.c_check().is_ok() && ower.s.owes_nothing().is_err());
     // An owing account takes nothing out by its user and is handed to nobody.
     assert!(ower.s.c_state(KIND_C_TOK_OUT, 0, 1, &a, T0, ower.value as i64, xk(&w.w)).is_err(), "an owing account takes no tokens out");
 
-    let (live, said, o, sg2) = c_applied(&w, "a token leg of an owing account sold", &ower, KIND_C_TOK_SOLD, 0, 1, &a, &w.f);
+    let (live, said, o, sg2) = c_applied(&w, "a token leg of an owing account sold", &ower, KIND_C_TOK_SOLD, 0, 1, &a, &w.c);
     let (after, ticket, owed) = (o.after.clone().unwrap(), o.ticket.unwrap(), o.owed.unwrap());
-    assert_eq!(ticket.key, xk(&w.f), "the ticket is the claimer's");
+    assert_eq!(ticket.key, xk(&w.c), "the ticket is the claimer's");
     assert_eq!((after.legs.len(), after.b_margin), (0, 0), "the account owes nothing after and holds no leg");
     end_answered(&w, "the sale", &ower, &live, &said, true);
 
-    // The vault pays the claimer (w.f), not the user.
+    // The vault pays the claimer (w.c), not the user.
     let (k, _) = out_of(&sg2, &hash_spk(&w.lib, &ticket.hash()));
     let ticket_live = nth(&sg2, k, ticket, 6_900);
     let custody_live = OLive { daa: 6_900, ..custody_live };
     let vault_live = OLive { daa: 6_900, ..vault_live };
-    let ff = [fund(xk(&w.f), 62)];
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &ticket_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.f, &ff)).unwrap();
+    let ff = [fund(xk(&w.c), 62)];
+    let (b, paid) = vault_pay(&w.lib, &vault_live, &ticket_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.c, &ff)).unwrap();
     let sg3 = run("the vault pays the sale's claimer", &b, &w.keys);
-    assert_eq!(paid.owner, xk(&w.f), "the tokens go to the claimer");
+    assert_eq!(paid.owner, xk(&w.c), "the tokens go to the claimer");
     assert!(sg3.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "the vault ends");
 
     // The note of what was paid applies to the shard.
@@ -547,18 +548,18 @@ fn t2_a2_under_a_call_the_account_goes_on_with_its_token_leg_then_is_sold_from()
     // writes a future quiet time; we advance past it -- the token leg and its vault binding are unchanged.)
     let owing = OLive { s: Account { b_min_counter: 0, ..after.clone() }, ..nth(&sgs, 0, after.clone(), 6_700) };
     let a = [P10];
-    let (live, said, o, sg2) = c_applied(&w, "a token leg of the owing account sold after a call's step", &owing, KIND_C_TOK_SOLD, 0, 1, &a, &w.f);
+    let (live, said, o, sg2) = c_applied(&w, "a token leg of the owing account sold after a call's step", &owing, KIND_C_TOK_SOLD, 0, 1, &a, &w.c);
     let ticket = o.ticket.unwrap();
-    assert_eq!(ticket.key, xk(&w.f), "the ticket is the claimer's");
+    assert_eq!(ticket.key, xk(&w.c), "the ticket is the claimer's");
     end_answered(&w, "the sale after a call's step", &owing, &live, &said, true);
     let (k, _) = out_of(&sg2, &hash_spk(&w.lib, &ticket.hash()));
     let ticket_live = nth(&sg2, k, ticket, 6_900);
     let custody_live = OLive { daa: 6_900, ..custody_live };
     let vault_live = OLive { daa: 6_900, ..vault_live };
-    let ff2 = [fund(xk(&w.f), 62)];
-    let (b, paid) = vault_pay(&w.lib, &vault_live, &ticket_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.f, &ff2)).unwrap();
+    let ff2 = [fund(xk(&w.c), 62)];
+    let (b, paid) = vault_pay(&w.lib, &vault_live, &ticket_live, &custody_live, &tleg, &w.script("KpfTVaultPay"), w.payer(&w.c, &ff2)).unwrap();
     let sg3 = run("the vault pays the sale's claimer, after a call's step", &b, &w.keys);
-    assert_eq!(paid.owner, xk(&w.f));
+    assert_eq!(paid.owner, xk(&w.c));
     assert!(sg3.tx.outputs.iter().all(|x| x.covenant.is_none_or(|c| c.covenant_id != vid)), "the vault ends");
 }
 

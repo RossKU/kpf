@@ -39,6 +39,9 @@ contract KpfTShardOpen(int init_version) {
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
+    // The least dispute period. KpfTChange states nothing on an object of a
+    // shorter one.
+    int constant DISPUTE_MIN = 600;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -143,6 +146,10 @@ contract KpfTShardOpen(int init_version) {
         int held = int(byte[8](mv.slice(67, 75)));
         require(held > 0);
         require(held <= MARGIN_MAX);
+
+        // The dispute period. It is DISPUTE_MIN or more, so that the shard and
+        // every account under it take statements.
+        require(int(byte[8](mv.slice(103, 111))) >= DISPUTE_MIN);
 
         // The books. Four empty rows. The books' hash holds the sum of their
         // gross units, which is nothing, their hash, the root of a tree of

@@ -126,7 +126,7 @@ fn world() -> World {
 
 /// A shard of 100 KAS with no leg, owned by `owner`, whose id is what an account and an entry hold it to.
 fn seeded_by(w: &World, owner: [u8; 32]) -> OLive<Shard> {
-    let s = Shard { t: w.terms(), rows: [ShardRow::EMPTY; 4].into(), owner, held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
+    let s = Shard { t: w.terms(), rows: [ShardRow::EMPTY; 4].into(), owner, held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &w.markets[0].committee_id);
     OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
 }
 fn seeded(w: &World) -> OLive<Shard> {
@@ -137,7 +137,7 @@ fn live(base: &OLive<Shard>, s: Shard) -> OLive<Shard> {
 }
 /// A covered account of the user `a` under `shard`, the shard's owner its side B, landed at 6,100.
 fn cov_by(w: &World, shard: &OLive<Shard>, a: [u8; 32], b: [u8; 32], legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: a, b_key: b, a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: a, b_key: b, a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
@@ -733,7 +733,9 @@ fn t27_l6_kind_9_a_step_stated_by_a_keeper_holds_no_5_kas_for_a_note() {
     // A long of 10 units at 10 (worth 100 KAS) with 3 KAS: below its maintenance at that price.
     let leg = leg_entered(&fleg_raw(&w, 0, 10, LONG, P10), 0);
     let acct = cov(&w, &base, &[leg], 3 * KAS1);
-    let keeper = &w.f;
+    // (Step 1, the founder's decision 5: a step is stated by the account's user or its shard's owner, not by a keeper
+    // of no key of the account. The owner states it here; the bond is what this test is of.)
+    let keeper = &w.c;
     let fk = [fund(xk(keeper), 43)];
     let a = vec![P10];
     let (b, st, said, o) = c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_STEP, 0, 1, &a, T0, xk(keeper), w.payer(keeper, &fk)).expect("a step is stated on an account below its maintenance");
@@ -750,10 +752,11 @@ fn t27_l6_kind_9_a_step_stated_by_a_keeper_holds_no_5_kas_for_a_note() {
     assert!(raw(&st).is_ok_and(|b| accepted(&b, &w.keys)), "control");
     assert!(raw(&Stated { bond: st.bond + NOTE_BACK, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "the rule's bond and 5 KAS more");
     assert!(raw(&Stated { bond: st.bond - 1, ..st }).map_or(true, |b| !accepted(&b, &w.keys)), "a sompi less");
-    // Settled by another key: the keeper is paid its whole bond and the step's fee, and the note holds no 5 KAS.
+    // Settled by another key (the user's: the owner states it here): the keeper is paid its whole bond and the
+    // step's fee, and the note holds no 5 KAS.
     let live_st = nth(&sg, 0, st, 6_510);
-    let fc = [fund(xk(&w.c), 44)];
-    let sb = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.c, &fc)).expect("the settlement is built");
+    let fc = [fund(xk(&w.w), 44)];
+    let sb = stated_settle(&w.lib, &live_st, &w.script("KpfTChangeSettle"), w.payer(&w.w, &fc)).expect("the settlement is built");
     let ssg = signed("a step applied", &sb, &w.keys);
     assert_eq!(paid_to(&ssg, &xk(keeper)), (st.bond + o.fee) as u64, "the keeper has its whole bond and the fee back, to the sompi");
     assert!(!ssg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&xk(keeper)) && x.value == (st.bond - NOTE_BACK) as u64), "no part of the bond is held back for a note");
@@ -765,9 +768,9 @@ fn t27_l6_kind_9_a_step_stated_by_a_keeper_holds_no_5_kas_for_a_note() {
     let b7 = account_state(&w.lib, &acct, &w.script("KpfTChange"), &st7, &s7.said(), w.payer(keeper, &fk)).unwrap();
     let sg7 = signed("a step stated of a time ahead", &b7, &w.keys);
     let late = nth(&sg7, 0, st7, 6_510);
-    let lb = stated_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.c), w.payer(&w.c, &fc)).unwrap();
+    let lb = stated_late(&w.lib, &late, &w.script("KpfTChangeLate"), xk(&w.w), w.payer(&w.w, &fc)).unwrap();
     let lsg = signed("a step ended as late", &lb, &w.keys);
-    assert!(lsg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&xk(&w.c)) && x.value == (st7.bond / 2) as u64), "whoever ends it is paid half of the bond");
+    assert!(lsg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&xk(&w.w)) && x.value == (st7.bond / 2) as u64), "whoever ends it is paid half of the bond");
     assert!(!lsg.tx.outputs.iter().any(|x| x.script_public_key == p2pk_spk(&xk(keeper)) && x.value >= st7.bond as u64 / 2), "the keeper has nothing back");
     assert_eq!(lsg.tx.outputs[0].value, acct.value, "the account again");
     println!("T27 L6 kind 9: a step's bond is {} sompi (a leaving's of the same account {}); applied, the keeper is paid {} (bond and fee {}); the note holds {}", st.bond, acct.s.c_bond_for(KIND_C_LEAVE, 0), paid_to(&ssg, &xk(keeper)), st.bond + o.fee, ssg.tx.outputs[nk].value);

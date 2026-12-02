@@ -154,7 +154,7 @@ fn cov(w: &World, legs: &[XLeg], coins: i64) -> OLive<Account> {
     cov_owing(w, legs, coins, 0)
 }
 fn cov_owing(w: &World, legs: &[XLeg], coins: i64, owes: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(SID) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: owes, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(SID) };
     OLive { s, value: coins as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(80), daa: 6_100 }
 }
 /// The account as a statement's outcome leaves it, as an output.
@@ -221,8 +221,9 @@ fn handed(w: &World, acct: &OLive<Account>, kind: i64, s: &CSaid, claimer: &Keyp
 }
 
 fn claimer_of<'a>(w: &'a World, kind: i64) -> &'a Keypair {
+    // (Step 1, the founder's decision 5: a step and a sale are stated by the account's user or its shard's owner.)
     if kind == KIND_C_STEP || kind == KIND_C_TOK_SOLD {
-        &w.f
+        &w.c
     } else {
         &w.w
     }
@@ -288,8 +289,8 @@ fn t15_y1_beside_a_token_leg_a_take_reaches_the_premium_and_a_step_then_asks_nob
         // An account that holds a note's least beside the two (its coins paid a loss, say). A step, the token
         // stated the tolerance low: due. The option named leaves alone, and the account owes its premium.
         let next = cov(&w, &[option, tok], NOTE_MIN);
-        assert!(next.s.c_state(KIND_C_STEP, 0, 1, &[P10, P10], T0, next.value as i64, xk(&w.f)).is_err(), "{what}: not due at the market's price");
-        let (s9, o9, e9) = ruled(&w, &next, KIND_C_STEP, 0, 1, &[P10, low], &w.f).expect("due with the token stated the tolerance low");
+        assert!(next.s.c_state(KIND_C_STEP, 0, 1, &[P10, P10], T0, next.value as i64, xk(&w.c)).is_err(), "{what}: not due at the market's price");
+        let (s9, o9, e9) = ruled(&w, &next, KIND_C_STEP, 0, 1, &[P10, low], &w.c).expect("due with the token stated the tolerance low");
         let end = o9.after.clone().unwrap();
         let note = o9.note.clone().unwrap();
         assert_eq!(e9, (true, false), "{what}: the end of the step at the engine");
@@ -487,8 +488,8 @@ fn due_edge(w: &World, what: &str, legs: &[XLeg], owes: i64, most: i64, skip: i6
     let (s, o, e) = ruled2(w, &poor, KIND_C_STEP, 0, skip, a, None).unwrap_or_else(|| panic!("{what}: not due with {most}"));
     assert_eq!(e, (true, false), "{what}: due");
     let rich = cov_owing(w, legs, most + 1, owes);
-    assert!((1..=legs.len() as i64).all(|k| stmt(&rich.s, KIND_C_STEP, 0, k, a, T0, most + 1, None, xk(&w.f)).unwrap().is_none()), "{what}: a sompi more, by the model");
-    assert_eq!(handed(w, &rich, KIND_C_STEP, &s, &w.f), (Some(false), (false, true)), "{what}: a sompi more, at the engine");
+    assert!((1..=legs.len() as i64).all(|k| stmt(&rich.s, KIND_C_STEP, 0, k, a, T0, most + 1, None, xk(&w.c)).unwrap().is_none()), "{what}: a sompi more, by the model");
+    assert_eq!(handed(w, &rich, KIND_C_STEP, &s, &w.c), (Some(false), (false, true)), "{what}: a sompi more, at the engine");
     (s, o)
 }
 
@@ -527,14 +528,14 @@ fn t15_y2_a_held_option_that_lost_beside_a_leg_that_has_not_and_a_token_leg_take
         // is paid or owed what it lost and its premium. The long (it has not lost while the put has) and the
         // token leg are named by no step.
         for skip in [1i64, 3] {
-            assert!(whole.s.c_state(KIND_C_STEP, 0, skip, &a, T0, coins, xk(&w.f)).is_err() && stmt(&whole.s, KIND_C_STEP, 0, skip, &a, T0, coins, None, xk(&w.f)).unwrap().is_none(), "no step of leg {skip} at {price}");
+            assert!(whole.s.c_state(KIND_C_STEP, 0, skip, &a, T0, coins, xk(&w.c)).is_err() && stmt(&whole.s, KIND_C_STEP, 0, skip, &a, T0, coins, None, xk(&w.c)).unwrap().is_none(), "no step of leg {skip} at {price}");
         }
         let rows = whole.s.c_trace_at(KIND_C_STEP, T0, &whole.s.c_head(), &a, &q, |i, _| if i == 0 { Part::Leaves } else { Part::Stays }).unwrap();
         for fee in [0, KAS1 / 100] {
             let s = CSaid { amount: fee, skip: 1, lc: chain_of_one(&whole.s.legs[0]), head: whole.s.c_head(), rows: rows.clone() };
-            assert_eq!(handed(&w, &whole, KIND_C_STEP, &s, &w.f), (Some(false), (false, true)), "the end of a step of the long at {price}");
+            assert_eq!(handed(&w, &whole, KIND_C_STEP, &s, &w.c), (Some(false), (false, true)), "the end of a step of the long at {price}");
         }
-        assert!(whole.s.c_state(KIND_C_STEP, 0, 2, &a, T0, coins, xk(&w.f)).is_ok(), "Y2 (closed): `c_state` states the step of the put at {price}");
+        assert!(whole.s.c_state(KIND_C_STEP, 0, 2, &a, T0, coins, xk(&w.c)).is_ok(), "Y2 (closed): `c_state` states the step of the put at {price}");
         let (s, o, e) = ruled2(&w, &whole, KIND_C_STEP, 0, 2, &a, None).expect("Y2 (closed): the put named takes a step");
         let end = o.after.clone().expect("the put leaves alone");
         let asked = o.note.clone().unwrap().asked;
@@ -615,8 +616,8 @@ fn t15_y6_how_the_model_states_a_step_a_split_and_a_token_leg_named() {
     let mut missed = 0;
     for m in [k(100), k(241), k(243), k(500), k(799)] {
         let x = cov(&w, &two, NOTE_MIN + m).s;
-        let due = stmt(&x, KIND_C_STEP, 0, 1, &at, T0, NOTE_MIN + m, None, xk(&w.f)).unwrap().is_some();
-        let stated = x.c_state(KIND_C_STEP, 0, 1, &at, T0, NOTE_MIN + m, xk(&w.f)).is_ok();
+        let due = stmt(&x, KIND_C_STEP, 0, 1, &at, T0, NOTE_MIN + m, None, xk(&w.c)).unwrap().is_some();
+        let stated = x.c_state(KIND_C_STEP, 0, 1, &at, T0, NOTE_MIN + m, xk(&w.c)).is_ok();
         assert!(due, "due with coins {m}");
         assert!(stated, "Y6 (closed): (a) `c_state` states the step that is due with coins {m}");
         missed += usize::from(!stated);
@@ -642,7 +643,7 @@ fn t15_y6_how_the_model_states_a_step_a_split_and_a_token_leg_named() {
     // (A step: a call written far out of the money whose premium the coins do not hold, and a tenth of a token:
     // due. The token leg is named by no step.)
     let due_tok = cov(&w, &[oleg(&w, 0, CALL_WRITTEN, 10, P10 * 13 / 10, P10, FAR, KAS1 / 5), tleg_c(&w, 1, 10)], NOTE_MIN);
-    assert!(due_tok.s.c_state(KIND_C_STEP, 0, 2, &[P10; 2], T0, due_tok.value as i64, xk(&w.f)).is_err(), "Y6 (closed): (c) `c_state` states no step that names a token leg");
+    assert!(due_tok.s.c_state(KIND_C_STEP, 0, 2, &[P10; 2], T0, due_tok.value as i64, xk(&w.c)).is_err(), "Y6 (closed): (c) `c_state` states no step that names a token leg");
     println!("T15 Y6 (closed): (a) every due step is stated by `c_state`; (b) a split is stated by the lines that ask least of it; (c) no leaving, split or step that names a token leg is stated");
 }
 
@@ -673,17 +674,17 @@ fn x_step_prices(x: &Account, a: &[i64]) -> (i64, i64) {
 fn t15_held_the_day_approaching_entries_the_tolerance_off_and_the_cap_of_a_legs_fee() {
     let w = world();
     let k = |hundredths: i64| hundredths * KAS1 / 100;
-    // (b)
-    let day = T0 + 301;
+    // (b) (T is twice a lateness and a dispute period: 1,400 at step 1's 600, where it was 300 at 50.)
+    let day = T0 + 2 * (w.terms().late_daa + 600) + 1;
     let legs = [fleg(&w, 0, 10, LONG, P10), oleg(&w, 0, PUT_HELD, 10, P10, P10, day, KAS1 / 10)];
     let x = cov(&w, &legs, NOTE_MIN + k(130)).s;
     let a = [P10; 2];
     assert!(stmt(&x, KIND_C_TAKE, k(30), 0, &a, T0, x.a_margin, None, xk(&w.w)).unwrap().is_some(), "more than T off: asked its premium alone");
-    assert!((1..=2).all(|s| stmt(&x, KIND_C_STEP, 0, s, &a, T0, x.a_margin, None, xk(&w.f)).unwrap().is_none()), "more than T off: no step");
+    assert!((1..=2).all(|s| stmt(&x, KIND_C_STEP, 0, s, &a, T0, x.a_margin, None, xk(&w.c)).unwrap().is_none()), "more than T off: no step");
     assert!(stmt(&x, KIND_C_TAKE, 1, 0, &a, T0 + 1, x.a_margin, None, xk(&w.w)).unwrap().is_none(), "within T: the long is asked whole");
-    let (_, _, o) = stmt(&x, KIND_C_STEP, 0, 1, &a, T0 + 1, x.a_margin, None, xk(&w.f)).unwrap().expect("within T: due with no price moved");
+    let (_, _, o) = stmt(&x, KIND_C_STEP, 0, 1, &a, T0 + 1, x.a_margin, None, xk(&w.c)).unwrap().expect("within T: due with no price moved");
     assert_eq!((o.after.clone().map(|y| (y.legs, y.a_margin)), o.fee, o.note.unwrap().asked), (Some((vec![legs[1]], NOTE_MIN + k(100))), k(30), 0));
-    let (_, s, o) = stmt(&x, KIND_C_STEP, 0, 2, &a, T0 + 1, x.a_margin, None, xk(&w.f)).unwrap().expect("the put named");
+    let (_, s, o) = stmt(&x, KIND_C_STEP, 0, 2, &a, T0 + 1, x.a_margin, None, xk(&w.c)).unwrap().expect("the put named");
     assert_eq!((o.after.is_none(), o.fee, o.note.unwrap().asked, o.paid, s.rows[1].closed().unwrap().0), (true, k(30), -k(100), NOTE_MIN, k(550)));
     // (d)
     let pair = [oleg(&w, 0, CALL_HELD, 10, P10 * 9 / 10, P10 / 1_000 * 995, FAR, KAS1 / 10), oleg(&w, 0, CALL_WRITTEN, 10, P10 * 9 / 10, P10 / 1_000 * 1_005, FAR, KAS1 / 10)];
@@ -694,13 +695,13 @@ fn t15_held_the_day_approaching_entries_the_tolerance_off_and_the_cap_of_a_legs_
     let three = [fleg(&w, 0, 100, LONG, P10), fleg(&w, 1, 100, LONG, P10), fleg(&w, 2, 100, SHORT, P10)];
     let at = [P10 / 1_000 * 999, P10 / 100 * 108, P10 / 100 * 108];
     let z = cov(&w, &three, NOTE_MIN + k(600)).s;
-    let (_, s, o) = stmt(&z, KIND_C_STEP, 0, 1, &at, T0, z.a_margin, None, xk(&w.f)).unwrap().expect("due");
+    let (_, s, o) = stmt(&z, KIND_C_STEP, 0, 1, &at, T0, z.a_margin, None, xk(&w.c)).unwrap().expect("due");
     let fee = k(499) + k(1) / 2;
     let left = o.after.clone().unwrap();
     assert_eq!((s.rows[2].ls, o.fee, left.a_margin, left.legs.len()), (k(8000), fee, NOTE_MIN + k(600) - k(100) - fee, 2), "the fee of the leg named is taken beside a leg that lost 80 alone");
     let down = [at[1] - up_of(at[1], 450), at[2]];
     let unpaid = |acct: &Account| {
-        let (_, s, o) = (1..=2).find_map(|skip| stmt(acct, KIND_C_STEP, 0, skip, &down, T0, acct.a_margin, None, xk(&w.f)).unwrap().filter(|v| v.2.after.is_none())).expect("every leg leaves");
+        let (_, s, o) = (1..=2).find_map(|skip| stmt(acct, KIND_C_STEP, 0, skip, &down, T0, acct.a_margin, None, xk(&w.c)).unwrap().filter(|v| v.2.after.is_none())).expect("every leg leaves");
         -s.rows[1].gain + o.note.unwrap().asked
     };
     let with_fee = unpaid(&left);
@@ -782,7 +783,7 @@ fn t15_held_the_ends_with_premiums_at_their_edges_a_sompi_either_side() {
         let (s, o, e) = ruled2(&w, &cov(&w, &pair, NOTE_MIN + m), KIND_C_STEP, 0, 1, &low, None).unwrap();
         assert_eq!((e, s.amount, o.after.map(|x| x.a_margin)), ((true, false), fee, Some(NOTE_MIN + m - k(500) - fee)), "the fee of the long with coins {m}: no more than the coins hold beyond the premium that stays");
         // (A sompi more of fee: wrong.)
-        assert_eq!(handed(&w, &cov(&w, &pair, NOTE_MIN + m), KIND_C_STEP, &CSaid { amount: fee + 1, ..s }, &w.f), (Some(false), (false, true)));
+        assert_eq!(handed(&w, &cov(&w, &pair, NOTE_MIN + m), KIND_C_STEP, &CSaid { amount: fee + 1, ..s }, &w.c), (Some(false), (false, true)));
         n += 2;
     }
     // (With coins a sompi under the 5 it lost: every leg, in the order loss, premium, fee: nothing for the premium.)
@@ -794,7 +795,7 @@ fn t15_held_the_ends_with_premiums_at_their_edges_a_sompi_either_side() {
     for (m, pay, fee) in [(k(700), k(700), 0), (k(1000), k(1000), 0), (k(1000) + 1, k(1000), 1), (k(1000) + fee_all, k(1000), fee_all), (k(1300), k(1000), fee_all)] {
         let (s, o, e) = ruled2(&w, &cov(&w, &pair, NOTE_MIN + m), KIND_C_STEP, 0, 2, &low, None).unwrap();
         assert_eq!((e, o.after.is_none(), s.amount, o.note.unwrap().asked, o.paid), ((true, false), true, fee, -pay, NOTE_MIN + m - pay - fee), "every leg with coins {m}: loss, premium, fee");
-        assert_eq!(handed(&w, &cov(&w, &pair, NOTE_MIN + m), KIND_C_STEP, &CSaid { amount: fee + 1, ..s }, &w.f), (Some(false), (false, true)));
+        assert_eq!(handed(&w, &cov(&w, &pair, NOTE_MIN + m), KIND_C_STEP, &CSaid { amount: fee + 1, ..s }, &w.c), (Some(false), (false, true)));
         n += 2;
     }
     // E13. A held call named beside a written call (far out of the money: nothing lost): every leg; beside only
@@ -832,7 +833,7 @@ fn t15_held_the_ends_with_premiums_at_their_edges_a_sompi_either_side() {
     for (m, fee) in [(k(701) + 1, 1), (k(701) + fee_opt, fee_opt), (k(799), fee_opt)] {
         let (s, o, e) = ruled2(&w, &cov(&w, &two, NOTE_MIN + m), KIND_C_STEP, 0, 1, &at, None).unwrap();
         assert_eq!((e, s.amount, o.after.map(|x| x.a_margin)), ((true, false), fee, Some(NOTE_MIN + m - k(201) - fee)), "the fee of a held call named alone with coins {m}");
-        assert_eq!(handed(&w, &cov(&w, &two, NOTE_MIN + m), KIND_C_STEP, &CSaid { amount: fee + 1, ..s }, &w.f), (Some(false), (false, true)));
+        assert_eq!(handed(&w, &cov(&w, &two, NOTE_MIN + m), KIND_C_STEP, &CSaid { amount: fee + 1, ..s }, &w.c), (Some(false), (false, true)));
         n += 2;
     }
     let (_, _) = due_edge(&w, "two held calls", &two, 0, NOTE_MIN + k(800) - 1, 1, &at);
@@ -1023,10 +1024,10 @@ fn option_walk(w: &World, seed: u64, accounts: usize, tokens: bool, moves: i64, 
                         if x.legs[skip as usize - 1].dir == DIR_SPOT {
                             continue;
                         }
-                        match stmt(&x, KIND_C_STEP, 0, skip, &a, t, x.a_margin, None, xk(&w.f)) {
+                        match stmt(&x, KIND_C_STEP, 0, skip, &a, t, x.a_margin, None, xk(&w.c)) {
                             Ok(Some((_, s, o))) => {
                                 out.due_seen += 1;
-                                if x.c_state(KIND_C_STEP, 0, skip, &a, t, x.a_margin, xk(&w.f)).is_err() {
+                                if x.c_state(KIND_C_STEP, 0, skip, &a, t, x.a_margin, xk(&w.c)).is_err() {
                                     out.not_stated += 1;
                                 }
                                 right.push((skip, s, o));
@@ -1363,10 +1364,11 @@ fn random_legs(w: &World, r: &mut Rng, most: i64) -> (Vec<XLeg>, Vec<i64>) {
                 18 if r.range(0, 3) == 0 => r.pick(&[0i64, -5, mk.p.price_max + 1]),
                 _ => lo + r.range(0, (up - lo).max(1) + 1),
             };
+            // (The edges of T: 1,400 at step 1's dispute periods of 600, where they were of 300 at 50.)
             let day = match r.range(0, 16) {
-                0 => T0 + 300,
-                1 => T0 + 301,
-                2 => T0 + 299,
+                0 => T0 + 1_400,
+                1 => T0 + 1_401,
+                2 => T0 + 1_399,
                 3 => T0 + 1,
                 4 => T0 + 2,
                 5 if r.range(0, 2) == 0 => r.pick(&[T0, T0 - 1, 6_001]),

@@ -101,7 +101,7 @@ impl World {
     fn shard(&self) -> OLive<Shard> {
         let scale = self.markets[0].p.scale;
         let rows = [ShardRow::of(self.head(0), -60 * scale, 140 * scale), ShardRow::of(self.head(1), 10 * scale, 30 * scale), ShardRow::EMPTY, ShardRow::EMPTY];
-        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
+        let s = Shard { t: self.terms(), rows: rows.into(), owner: xk(&self.c), held: 100 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: -500 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 };
         OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 }
     }
     fn cited(&self, i: usize, price: i64) -> Cited {
@@ -178,7 +178,7 @@ fn entered(legs: &[XLeg], t: i64) -> Vec<XLeg> {
 }
 
 fn cov(w: &World, shard: &OLive<Shard>, legs: &[XLeg], coins: i64) -> OLive<Account> {
-    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 50, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
+    let s = Account { t: w.terms(), legs: legs.to_vec(), a_key: xk(&w.w), b_key: xk(&w.c), a_margin: coins, b_margin: 0, expiry: 0, dispute_daa: 600, bond_bps: 1_000, a_min_counter: legs.len() as i64, b_min_counter: 0, shard: Some(shard.s.sid) };
     OLive { s, value: coins as u64, id: shard.id, op: op(80), daa: 6_100 }
 }
 
@@ -250,9 +250,9 @@ use kpf_protocol::oracle_build::OPlan;
 use kpf_protocol::tx::Arg;
 use silverscript_abi::ArtifactValue;
 
-/// T of docs 17.9 with the terms of these tests: twice a lateness (100) and a dispute period (50): 300.
+/// T of docs 17.9 with the terms of these tests: twice a lateness (100) and a dispute period (600, step 1): 1,400.
 fn t_young(w: &World) -> i64 {
-    2 * (w.terms().late_daa + 50)
+    2 * (w.terms().late_daa + 600)
 }
 
 /// The shard called at the time `time` at `prices`, and its call, as objects (what the settlement of a call writes).
@@ -486,14 +486,14 @@ fn t7_b1_ii_a_pair_entered_and_one_side_leaving_leaves_a_row_the_gate_never_saw(
     assert!(!naked.call_due(&[p13, 0, 0, 0]) && !naked.call_due(&[hi, 0, 0, 0]) && !naked.call_due(&[lo, 0, 0, 0]), "S1 is open: a call is due at once, at either edge");
     println!("T7 B1 (ii): the gate asked {} KAS for the owner's long of 1,000 units at 12.935 (8.63 % of 13,000); the short entered at no cost; hedged, the owner drew {}; the short left and was paid {}: the row is one-sided and the shard holds {} KAS ({} % of the row's worth at 13), with an equity of {} over its lower level {} and no call due. The owner's own coins in the shard: {} (it paid in {}, drew {}, was paid {}).", kas(need1), kas(can), kas(paid_short), kas(naked.held), naked.held * 100 / (1_005 * p13), kas(eq13), kas(lower13), kas(naked.held - 20 * KAS1), kas(need1 - 20 * KAS1), kas(can), kas(paid_short));
 
-    // The call. (T is 300: a leg entered at T0 - 300 is old at a call of T0, one entered at T0 - 100 young.)
+    // The call. (T is 1,400: a leg entered at T0 - 1_400 is old at a call of T0, one entered at T0 - 100 young.)
     let shard = OLive { s: Shard { expiry: 0, ..naked }, value: (naked.held + SHARD_CARRIER) as u64, ..base.clone() };
     let up10 = p13 / 1_000 * 1_100 / 1_000 * 1_005;
     let mut rows = vec![];
     for (price, moved) in [(hi, "none"), (up10, "10 % up")] {
         for (a_old, u_old) in [(true, true), (true, false), (false, true), (false, false)] {
-            let a = own_acct(&w, &shard, &entered(&[own_long], if a_old { T0 - 300 } else { T0 - 100 }), 800 * KAS1, 81);
-            let u = cov(&w, &shard, &entered(&[user_leg], if u_old { T0 - 300 } else { T0 - 100 }), 20 * KAS1);
+            let a = own_acct(&w, &shard, &entered(&[own_long], if a_old { T0 - 1_400 } else { T0 - 100 }), 800 * KAS1, 81);
+            let u = cov(&w, &shard, &entered(&[user_leg], if u_old { T0 - 1_400 } else { T0 - 100 }), 20 * KAS1);
             let what = format!("S1: the price moved {moved}, the owner's long {}, the user's leg {}", if a_old { "old" } else { "young" }, if u_old { "old" } else { "young" });
             // (The owner's claim is shown first.)
             let p = play(&w, &what, &shard, &[&a, &u], [price, 0, 0, 0], T0);
@@ -605,7 +605,7 @@ fn t7_b2_the_class_where_a_note_is_applied_is_the_rules_and_no_other() {
     let base = bare(&w);
     let ff = [fund(xk(&w.f), 36)];
     let key = xk(&w.w);
-    let (old_t, young_t) = (T0 - 300, T0 - 299);
+    let (old_t, young_t) = (T0 - 1_400, T0 - 1_399);
     let l = [fleg(&w, 0, 10, LONG, P10), fleg(&w, 1, 4, SHORT, P10), fleg(&w, 0, 3, SHORT, P10 * 11 / 10)];
     let (mut taken, mut refused, mut lies, mut first, mut second, mut both) = (0, 0, 0, 0, 0, 0);
     for legs_n in [1usize, 3] {
@@ -632,7 +632,7 @@ fn t7_b2_the_class_where_a_note_is_applied_is_the_rules_and_no_other() {
                             let holds = NOTE_MIN + (-asked).max(0);
                             let live = OLive { s: note.clone(), value: holds as u64, id: base.id, op: op(75), daa: 6_050 };
                             // The rule, written here.
-                            let is_young = |x: &XLeg| called && leg_time(x) > T0 - 300;
+                            let is_young = |x: &XLeg| called && leg_time(x) > T0 - 1_400;
                             let (any, all) = (legs.iter().any(is_young), legs.iter().all(is_young));
                             assert_eq!((any, all), (called && ages != 0, called && ages == 1), "{what}");
                             let valid = (tag == 6 && young == 0) || (tag == 9 && called && young >= 0 && (young == 0 || any) && (asked <= 0 || !all));
@@ -731,7 +731,7 @@ fn t7_b4_a_marks_note_is_counted_in_its_class_and_the_books_are_shown_as_they_ar
     let leg0 = fleg(&w, 0, 10, LONG, P10);
     let script = w.script("KpfTMarkNote");
     let asked = 100 * KAS1;
-    for (what, time, paid_before, called, want) in [("an old leg", T0 - 300, 0, true, (0, asked, 0)), ("a young leg", T0 - 299, 0, true, (0, 0, asked)), ("an old leg after a claim was paid", T0 - 300, KAS1, true, (0, 0, asked)), ("a young leg after a claim was paid", T0 - 299, KAS1, true, (0, 0, asked)), ("a young leg, the shard not called", T0 - 299, 0, false, (20 * KAS1, 80 * KAS1, 0))] {
+    for (what, time, paid_before, called, want) in [("an old leg", T0 - 1_400, 0, true, (0, asked, 0)), ("a young leg", T0 - 1_399, 0, true, (0, 0, asked)), ("an old leg after a claim was paid", T0 - 1_400, KAS1, true, (0, 0, asked)), ("a young leg after a claim was paid", T0 - 1_399, KAS1, true, (0, 0, asked)), ("a young leg, the shard not called", T0 - 1_399, 0, false, (20 * KAS1, 80 * KAS1, 0))] {
         let books = base.s.booked(&leg0).unwrap();
         let s = if called { Shard { held: 20 * KAS1, called: T0, owed: 9 * KAS1, claims: Claims { paid1: paid_before, owed2: 2 * KAS1, paid2: 0 }, ..books } } else { Shard { held: 20 * KAS1, ..books } };
         let shard = OLive { s, value: (s.held + SHARD_CARRIER) as u64, ..base.clone() };

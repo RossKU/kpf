@@ -996,6 +996,23 @@ pub const KIND_ACCOUNT_LIQ: i64 = 3;
 pub const KIND_ACCOUNT_LEAVE: i64 = 4;
 /// A draw from a shard by its owner (`KpfTShardEnd`, `KpfTShardPrice`, `KpfTDrawNote`; `crate::reserve`).
 pub const KIND_DRAW: i64 = 5;
+
+/// The least dispute period of an object `KpfTChange` takes a statement on, and of a shard `KpfTShardOpen` opens
+/// (step 1; review T30, H1): a watch of the whole registry has at least this long to dispute a statement that is not
+/// the rule's.
+pub const DISPUTE_MIN: i64 = 600;
+
+/// Whether `claimer` may state `kind` on an object whose first key is `first` (a shard's owner; a covered account's
+/// user) and whose second is `second` (a covered account's clearing party, which `KpfTEnterS` holds to be its
+/// shard's owner at every entry; nothing for a shard): `KpfTChange`'s "who states" (step 1; T30 H1, the founder's
+/// decision 5). A draw and a covered account's own kinds by the first key; a step and a sale by the first or the
+/// second; a call, and the kinds below a draw, by anyone.
+pub fn may_state(kind: i64, first: &[u8; 32], second: &[u8; 32], claimer: &[u8; 32]) -> bool {
+    if kind < KIND_DRAW || kind == crate::reserve::KIND_CALL || claimer == first {
+        return true;
+    }
+    (kind == crate::covered::KIND_C_STEP || kind == crate::covered::KIND_C_TOK_SOLD) && claimer == second
+}
 /// The most legs the tools give an account (no script counts them: an answer is of one leg).
 pub const LEGS_MAX: usize = 64;
 

@@ -29,6 +29,22 @@ A number is 8 bytes after `0x08`.
 | 129..138 | B's ask: the user's time | |
 | 138..171 | `push(sid)`: the shard that covers it | `push(sid)`: its own id |
 
+### Who states, and the least dispute period (step 1)
+
+`KpfTChange` reads both from the moving part it is shown (`docs/DESIGN-STEP1-HARDENING.md`):
+
+- **The dispute period** (102..111) of the object stated on is 600 DAA or more (`DISPUTE_MIN`), of every form,
+  or no statement is taken. `KpfTShardOpen` opens no shard of less. `KpfTOpenC` holds an account's periods to
+  its shard's id alone, so an account of a shorter period names no shard that can be opened: it takes no leg and
+  no statement, and its user ends it (`KpfTAcctEnd`).
+- **The claimer** is held to the object's keys. On a shard, A (1..33) is the owner: a draw (kind 5) is its
+  alone; a call (11) is anyone's. On a covered account, A is the user: its own kinds (7, 8, 12, 13, 14) are A's
+  alone; a step (9) and a sale (15) are A's or B's (34..66). `KpfTChange` is not shown the shard: B is the
+  owner as `KpfTEnterS` holds it at every entry of a leg (`mv[33..66]` equals the shard's `[0..33]`), which is
+  the owner's key at that time. The kinds below 5 are held to no key here.
+- **A call's bond** is no less than a hundredth of A's margin (66..75, what the shard holds), after the cap of a
+  hundred keeper's fees: the floor wins.
+
 ## An account of two
 
 Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP1.md` and `-STEP2.md`): `KpfTMatch2`

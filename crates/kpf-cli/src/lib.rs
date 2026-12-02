@@ -29,7 +29,8 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node; --script FILE names one.
   The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small writes it.
   shard-open       --market1 M.json --held KAS --lib GENESIS-tx.json --registry REGISTRY-tx.json [--anchor FILE]
-                   [--dispute-daa N] [--bond-bps N]   a shard: what covers the accounts opened under it
+                   [--dispute-daa N] [--bond-bps N]   a shard: what covers the accounts opened under it (a dispute
+                   period of 600 DAA at the least: no shard and no account of less is opened, entered or stated on)
   shard-fund | shard-draw   --shard FILE --amount KAS [--keep KAS --prices FILE --t0 DAA]   its owner adds or takes
   acct-open        --shard FILE --a KEY --b OWNER-KEY --a-margin KAS --seed FILE --market1 M.json --registry R-tx.json
                    an account with no leg, holding the user's coins (5 KAS at the least)
@@ -41,7 +42,10 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   acct-leave       --account FILE --leg N --prices FILE [--t0 DAA]   a leg leaves at a price (stated; anyone may
                    dispute it within the dispute period). acct-mark, acct-split, acct-liq, acct-end likewise
                    (a statement with --tick-log FILE and no --t0, no --prices: of the feed's last tick of the
-                   chain's clock and at its reading, as `tools/feed --tick` writes them; docs 15.23)
+                   chain's clock on the members' grid and at its reading, as `tools/feed --tick` writes them; docs
+                   15.23). Every statement is of a time of the members' grid, a multiple of 100 DAA (a --t0 off it is
+                   refused); a covered account's own kinds are stated by its user, a step and a sale by its user or
+                   its shard's owner, a draw by the shard's owner, a call by anyone
   acct-pass        --account FILE --to KEY [--paid KAS]   the account to another key, at once, both signing
   acct-merge | acct-join   --account FILE --leg N --with N | --with FILE   two legs made one; two accounts made one
   acct-gather      --account FILE --with FILE [--with FILE ...] --shard FILE [--wait-for 60]   the accounts joined one
@@ -72,9 +76,12 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
   shard-call | acct-call-step | shard-call-end   a shard that cannot pay is called; each account takes its step
   shard-row | shard-day | day-note | acct-day-end   option rows, a day's price, legs that ended that day
   exec-accounts    --dir DIR --shard FILE --market M.json --registry R-tx.json --node URL --funder KEY [--submit]
-                   [--do settle,late,lapse,dismiss,notes,days,liq,dispute,take | all] [--every 10] [--rounds N] [--take-max KAS]
+                   [--do settle,late,lapse,dismiss,notes,days,liq,dispute,answer,take | all] [--every 10] [--rounds N] [--take-max KAS]
                    [--bond-max KAS] [--price KAS | --price-file FILE] [--watch-bps N]   an Executor's loop: it reads the
-                   chain into DIR and does what is due (docs 15.17, 15.18)
+                   chain into DIR and does what is due (docs 15.17, 15.18). dispute: every statement of the registry
+                   whose end or a row is wrong (rebuilt), or whose price is off the round's; answer: every disputed
+                   end or row answered at once (a price asks a citation: by hand); liq: of the accounts whose user or
+                   shard's owner the funder is, at a time of the grid
   exec-offers      --dir DIR --shard FILE --market M.json --price KAS --take-max KAS   offers worth taking, taken
   acct-show        --object FILE [--prices FILE]   what an account, a shard, a bid, an offer or a statement says
   acct-read        --tx FILE --dir DIR   the files of what a transaction made. candles: --dir DIR --market M.json

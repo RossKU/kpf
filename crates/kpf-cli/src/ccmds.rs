@@ -844,9 +844,15 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     let k = keys::load(std::path::Path::new(key_path))?;
     let kp = secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &k.secret).map_err(e)?;
     let dir = PathBuf::from(a.get("dir").unwrap_or("kpf-out/signed-prices"));
-    let (grid, lag, keep) = (int_or(a, "grid", 100)?, int_or(a, "lag", 20)?, int_or(a, "keep", 200)?);
+    let (grid, lag, keep) = (int_or(a, "grid", crate::acmds::GRID_DAA)?, int_or(a, "lag", 20)?, int_or(a, "keep", 200)?);
     if grid < 10 || lag < 0 || keep < 1 {
         return Err("--grid is at least 10 DAA, --lag at least 0, --keep at least 1".into());
+    }
+    // (Step 1: the tool states at the times of a grid of `GRID_DAA` alone, and a disputed price is answered only by a
+    // citation of the statement's own time: a member's grid divides it, or the member signs times nobody states at
+    // and not those that are stated at. Z2.)
+    if crate::acmds::GRID_DAA % grid != 0 {
+        return Err(format!("REFUSED: --grid {grid} does not divide {}, the grid every statement of the tool is of: the member would not sign the times a disputed price is answered at", crate::acmds::GRID_DAA));
     }
     if !(a.has("price") || a.has("price-file") || a.has("price-cmd")) {
         return Err("give the feed: --price-file FILE, --price-cmd COMMAND or --price P".into());

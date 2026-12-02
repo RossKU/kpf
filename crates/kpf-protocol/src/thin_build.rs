@@ -1981,6 +1981,18 @@ fn stated_head(age: u64, c: &Stated, outs_whole: bool) -> Vec<Arg> {
     ]
 }
 
+/// What `KpfTChange` refuses before anything is computed (step 1): an object of a dispute period below
+/// [`crate::thin::DISPUTE_MIN`], and a claimer that is not the key the kind asks (`crate::thin::may_state`).
+pub fn stated_by(first: &[u8; 32], second: &[u8; 32], dispute_daa: i64, kind: i64, claimer: &[u8; 32]) -> Result<()> {
+    if dispute_daa < crate::thin::DISPUTE_MIN {
+        return invalid(format!("the object's dispute period is {dispute_daa} DAA: no statement is taken on an object of less than {} (a watch has that long to dispute one)", crate::thin::DISPUTE_MIN));
+    }
+    if !crate::thin::may_state(kind, first, second, claimer) {
+        return invalid("the claimer is not the key this kind is stated by: a draw by the shard's owner, a covered account's own kinds by its user, a step and a sale by its user or its shard's owner");
+    }
+    Ok(())
+}
+
 /// `KpfTChange.state` on an account: the statement `st` as it is given (its claimer signs).
 pub fn account_state(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, st: &Stated, said: &[u8], p: Payer) -> Result<OBuilt> {
     let a = &account.s;
@@ -2170,14 +2182,18 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
         // (What of the claimer's bond is a note's is no part of what the point costs: it goes back. Docs 15.21.)
         let back = crate::reserve::note_back(c.kind, c.bond);
         let half = (c.bond - back) / 2;
-        keep_with(&mut d, script, lid, c.bond - back - half)?;
+        // (The other half is burned, at the output before the disputer's: neither the copy nor a fee takes it, so no
+        // pool pays the committee's members for a silence and no sender takes it as its fee. Step 1; K1, K2, Z8.)
+        let burned = lapse_burned(c);
+        keep(&mut d, script, lid)?;
         d.fund(p.funds, &p.change_to);
         if back > 0 {
             d.last(back, &c.claimer, "what the statement's note would have held, back to the claimer", &p.change_to);
-            d.payout(c.bond + half, &q.disputer, "the disputer's bond, and half of the rest of the claimer's");
+            d.out(burned as u64, crate::lock::burn_spk(), None, "half of the claimer's bond, burned", None);
         } else {
-            d.last(c.bond + half, &q.disputer, "the disputer's bond, and half of the claimers'", &p.change_to);
+            d.last_script(burned as u64, crate::lock::burn_spk(), "half of the claimer's bond, burned", &p.change_to);
         }
+        d.payout(c.bond + half, &q.disputer, "the disputer's bond, and half of the rest of the claimer's");
         return Ok(d.finish()?);
     }
     keep(&mut d, script, lid)?;
@@ -2185,6 +2201,17 @@ pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: 
     d.last(c.bond, &c.claimer, "the claimer's bond", &p.change_to);
     d.payout(c.bond, &q.disputer, "the disputer's bond");
     Ok(d.finish()?)
+}
+
+/// What `KpfTPoint.lapse` burns of a lapsed point's claimer's bond (kinds 5 and up but an entry): the half that is
+/// not the disputer's, of the bond less what its note would have held. Nothing for the other kinds (both bonds back).
+pub fn lapse_burned(c: &Stated) -> i64 {
+    if c.kind >= crate::thin::KIND_DRAW && c.kind != crate::covered::KIND_C_ENTER {
+        let back = crate::reserve::note_back(c.kind, c.bond);
+        c.bond - back - (c.bond - back) / 2
+    } else {
+        0
+    }
 }
 
 /// The least quarter of a bond that a right answer pays to who answered (`ends` of the answering scripts): two
@@ -2679,6 +2706,7 @@ pub fn account_take_by(lib: &[u8; 32], account: &OLive<Account>, script: &LibScr
 /// `claimer`), at the prices `a`, one a leg.
 #[allow(clippy::too_many_arguments)]
 pub fn c_state(lib: &[u8; 32], account: &OLive<Account>, script: &LibScript, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, crate::covered::CSaid, crate::covered::COutcome)> {
+    stated_by(&account.s.a_key, &account.s.b_key, account.s.dispute_daa, kind, &claimer)?;
     let (st, s, o) = account.s.c_state(kind, amount, skip, a, t0, account.value as i64, claimer)?;
     Ok((account_state(lib, account, script, &st, &s.said(), p)?, st, s, o))
 }
@@ -3674,6 +3702,7 @@ pub fn rest_apply(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, note: &O
 /// (`draw_note`).
 pub fn shard_draw(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, script: &LibScript, amount: i64, prices: [i64; 4], t0: i64, p: Payer) -> Result<(OBuilt, Stated, crate::reserve::Draw)> {
     let s = &shard.s;
+    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::thin::KIND_DRAW, &s.owner)?;
     let (st, d) = s.draw(amount, prices, t0, shard.value as i64)?;
     let said = trace_of(s, &d, st.kind)?.said();
     Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
@@ -3701,6 +3730,7 @@ fn draw_open(obj: &OLive<Pointed>, shard: &crate::reserve::Shard, t: &crate::res
 #[allow(clippy::too_many_arguments)]
 pub fn shard_call(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, script: &LibScript, prices: [i64; 4], t0: i64, claimer: [u8; 32], p: Payer) -> Result<(OBuilt, Stated, crate::reserve::Draw)> {
     let s = &shard.s;
+    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &claimer)?;
     let (st, d) = s.call(prices, t0, shard.value as i64, claimer)?;
     let said = trace_of(s, &d, st.kind)?.said();
     Ok((state_raw(lib, shard, &s.fixed_hash(), &s.moving(), &st, &said, s.form(), script, p)?, st, d))
@@ -3714,6 +3744,7 @@ pub fn shard_call_with(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, boo
     if books.root() != s.root {
         return invalid("the books given are not the shard's tree");
     }
+    stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &claimer)?;
     let d = crate::reserve::Draw { amount: 0, prices: prices.into() };
     let t = s.traced_with(books, &d, true, t0).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;
     let held = shard.value as i64;

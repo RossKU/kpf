@@ -184,7 +184,7 @@ fn world() -> World {
     x.b_key = xk(&b);
     x.a_margin = 2_000 * KAS1;
     x.b_margin = 3_000 * KAS1;
-    let position = Position { x, dispute_daa: 50, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0 };
+    let position = Position { x, dispute_daa: 600, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0 };
     let (af, bf) = (vec![fund(xk(&a), 201, 2_500)], vec![fund(xk(&b), 202, 3_100)]);
     // The registry: two anchors under one id. The position enters through one, signed by its two parties.
     let bfunds = vec![fund(xk(&f), 203, 1_000)];

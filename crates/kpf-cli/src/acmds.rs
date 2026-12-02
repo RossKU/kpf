@@ -559,7 +559,76 @@ fn off_price(on: &Host, said: &[u8], m: &[u8; 32], p: i64, w_bps: i64) -> Option
 }
 
 /// What a round of `exec-accounts` does, by `--do` (docs 15.17).
-const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismiss", "notes", "days", "liq", "meet"];
+const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "answer", "lapse", "dismiss", "notes", "days", "liq", "meet"];
+
+/// Whether the point `point` of a statement on `on` is one the tool computes (an end or a row; on a shard the end or
+/// one of its four rows): such a point is answered without a citation, and is wrong or right whatever the committee's
+/// prices are. A point beyond a trace is a row's (it is answered right, as of nothing).
+fn computed_point(on: &Host, said: &[u8], point: i64) -> bool {
+    match on {
+        Host::Shard(_) => (0..=SHARD_ROWS as i64).contains(&point),
+        Host::Account(x) if x.shard.is_some() => point == 0 || point % 2 == 1 || kpf_protocol::covered::CSaid::read(said).is_some_and(|s| (point as usize + 1) / 2 > s.rows.len()),
+        Host::Marked(_) => point == 0 || point % 2 == 1 || kpf_protocol::covered::CEnterSaid::read(said).is_some_and(|s| (point as usize + 1) / 2 > s.rows.len()),
+        Host::Account(_) => point == 0 || point % 2 == 1 || ATake::read(said).is_some_and(|t| (point as usize + 1) / 2 > t.rows.len()),
+    }
+}
+
+/// The script that answers the computed point `point` of a statement of `kind` on `on` (as `stated-answer` picks it).
+fn answer_script(on: &Host, kind: i64, point: i64) -> &'static str {
+    match on {
+        Host::Shard(_) if point == 0 && kind == kpf_protocol::reserve::KIND_CALL => "KpfTCallEnd",
+        Host::Shard(_) if point == 0 => "KpfTShardEnd",
+        Host::Shard(_) => "KpfTShardRow",
+        Host::Account(x) if x.shard.is_some() && point == 0 => match kind {
+            kpf_protocol::covered::KIND_C_SPLIT => "KpfTCSplit",
+            kpf_protocol::covered::KIND_C_MARK => "KpfTCMark",
+            kpf_protocol::covered::KIND_C_TOK_OUT | kpf_protocol::covered::KIND_C_TOK_SOLD => "KpfTCTok",
+            _ => "KpfTCEnd",
+        },
+        Host::Marked(_) if point == 0 => "KpfTCEnter",
+        Host::Account(x) if x.shard.is_some() => "KpfTCRow",
+        Host::Marked(_) => "KpfTCRow",
+        Host::Account(_) if point == 0 && kind == KIND_ACCOUNT_TAKE => "KpfTStepEnd",
+        Host::Account(_) if point == 0 => "KpfTStepLiq",
+        Host::Account(_) => "KpfTStepRow",
+    }
+}
+
+/// The first point of a statement that is wrong whatever the committee's prices are: its end or a row, rebuilt with
+/// the prices it states itself, so that no price point is the one found (step 1: what a watch of the whole registry
+/// disputes of any statement, docs/DESIGN-WHOLE.md Part 5). `None`: none is; or its rows are not one a leg and its
+/// end is not found wrong (the tool rebuilds no more of it, and a trace that would panic the model is not read).
+fn rebuilt_wrong(on: &Host, st: &Stated, said: &[u8]) -> Option<i64> {
+    let run = || -> Option<i64> {
+        let c: Vec<i64> = match on {
+            Host::Shard(_) => Draw::read(said)?.prices.iter().copied().collect(),
+            Host::Account(x) if x.shard.is_some() => {
+                let s = kpf_protocol::covered::CSaid::read(said)?;
+                if s.rows.len() != x.legs.len() {
+                    return (x.c_end_judged(st.kind, &s, &st.claimer, &st.outs, st.held, st.t0) == Some(false)).then_some(0);
+                }
+                s.rows.iter().map(|r| r.a).collect()
+            }
+            Host::Marked(m) => {
+                let s = kpf_protocol::covered::CEnterSaid::read(said)?;
+                if s.rows.len() != m.0.legs.len() {
+                    return None;
+                }
+                s.rows.iter().map(|r| r.a).collect()
+            }
+            Host::Account(x) => {
+                let tk = ATake::read(said)?;
+                if tk.rows.len() != x.legs.len() {
+                    return None;
+                }
+                tk.rows.iter().map(|r| r.a).collect()
+            }
+        };
+        let p = wrong_point(on, st, said, &c).ok().flatten()?;
+        computed_point(on, said, p).then_some(p)
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).ok().flatten()
+}
 
 /// A round of an Executor's housekeeping over its folder `dir`, under the shard of the file `shard_file` (docs
 /// 15.17). Each is the command anyone runs by hand, with the funder's coins: a statement on an account of the shard
@@ -575,7 +644,15 @@ const KEEP_DO: &[&str] = &["take", "late", "settle", "dispute", "lapse", "dismis
 /// the round's market whose price is more than `--watch-bps` (200) from the round's is not applied by this loop,
 /// and with `dispute` its price is disputed (a bond of no more than `--bond-max`): the shard pays what a wrong
 /// leaving takes.
-/// What it does not do: dispute a statement, or answer a dispute (`stated-dispute`, `stated-answer`, by hand).
+/// Step 1 (docs/DESIGN-STEP1-HARDENING.md): with `dispute` it watches every statement of the registry in the folder,
+/// on any account and any shard, not only its own shard's: one whose end or a row is wrong whatever the committee's
+/// prices are (rebuilt with its own prices; also one that stands again, which a shield answered right) is disputed
+/// at that point, as one whose price is beyond `--watch-bps` is on accounts of the round's market. With `answer` a
+/// disputed end or row of any statement of the registry is answered at once, the funder's own or another's (K1; a
+/// shield of a right point is undone while its statement can still be disputed: Z7). A step is stated only on an
+/// account whose user or shard's owner the funder is, and of a time of the members' grid.
+/// What it does not do: answer a disputed PRICE (it asks a citation of the statement's time: by hand, `note-write`
+/// and `stated-answer --note`), or apply a statement of another shard.
 fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &str, price_now: Option<&str>, wanted: &[&str]) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
@@ -645,7 +722,8 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
         let landed = l.f.daa.unwrap_or(0) as i64;
         let mut b = base.clone();
         let (title, r): (&str, R<()>) = match &l.obj {
-            AObj::Stated { on, st, said } if of_shard(on) && landed > 0 => {
+            AObj::Stated { on, st, said } if landed > 0 && (of_shard(on) || wanted.contains(&"dispute")) => {
+                let mine = of_shard(on);
                 b.set("stated", path);
                 // (A statement whose price is beyond `--watch-bps` of the round's, whatever the committee's is
                 // within that reach: this loop does not apply it, and with `dispute` disputes its price while a
@@ -664,17 +742,22 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     (Some(m), Some(p)) if watch => off_price(on, said, &m.id(), p, watch_bps),
                     _ => None,
                 };
+                // (Step 1: wrong at its end or a row whatever the committee's prices are, rebuilt with its own: on
+                // any account or shard of the registry, standing again or not, and not the funder's own.)
+                let rebuilt = if wanted.contains(&"dispute") && me != Some(st.claimer) { rebuilt_wrong(on, st, said) } else { None };
                 // (A round that was to have a price and has none applies no watched statement: B3.)
                 let blind = watch && priced && p_now.is_none() && m.as_ref().is_some_and(|m| watched(on, &m.id()).is_some());
                 let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
                 if !st.in_time(landed as u64) {
-                    if !wanted.contains(&"late") { continue }
+                    if !mine || !wanted.contains(&"late") { continue }
                     copy(&mut b, "KpfTChangeLate");
                     ("stated-late", late_cmd(&b))
-                } else if blind {
-                    println!("keep: {name} is not applied by this loop: the round has no price to hold it to");
+                } else if blind && rebuilt.is_none() {
+                    if mine {
+                        println!("keep: {name} is not applied by this loop: the round has no price to hold it to");
+                    }
                     continue;
-                } else if let Some(point) = off {
+                } else if let Some(point) = rebuilt.or(off) {
                     let at = if a.has("now") { now } else { daa_now(&mut node).unwrap_or(i64::MAX) };
                     // (A hundred DAA are kept for the dispute to be built and to land: one that lands after the
                     // last time to dispute is dismissed, and its bond lost. B2.)
@@ -682,7 +765,8 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                         // (A dispute's bond is the statement's. A leaving's and a mark's have in them the 5 KAS
                         // their note holds for its user: docs 15.21.)
                         let why = if wanted.contains(&"dispute") && st.bond > bond_max { format!(": its bond of {} KAS is over --bond-max", fmt_kas(st.bond as i128)) } else { String::new() };
-                        println!("keep: {name} states a price more than {watch_bps} basis points from {whose}: this loop does not apply it{why} (`stated-dispute --point {point}` while it can be disputed)");
+                        let what = if rebuilt.is_some() { format!("is wrong at its point {point} whatever the committee's prices are (its end or a row, rebuilt)") } else { format!("states a price more than {watch_bps} basis points from {whose}") };
+                        println!("keep: {name} {what}: this loop does not apply it{why} (`stated-dispute --point {point}` while it can be disputed)");
                         continue;
                     }
                     b.set("point", &point.to_string());
@@ -690,21 +774,34 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     ("stated-dispute", dispute_cmd(&b))
                 } else {
                     let age = if landed < st.last_dispute() { st.window } else { 0 };
-                    if !wanted.contains(&"settle") || now < landed + age + 2 { continue }
+                    if !mine || !wanted.contains(&"settle") || now < landed + age + 2 { continue }
                     copy(&mut b, "KpfTChangeSettle");
                     ("stated-settle", settle_cmd(&b))
                 }
             }
-            AObj::Pointed { on, q, .. } if of_shard(on) && landed > 0 => {
+            AObj::Pointed { on, q, said } if landed > 0 && (of_shard(on) || wanted.contains(&"answer")) => {
+                let mine = of_shard(on);
                 b.set("stated", path);
-                copy(&mut b, "KpfTPoint");
+                let name = std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path);
                 if landed > q.st.last_dispute() {
                     // (A dispute that landed after the last time to dispute neither lapses nor is answered: it is
                     // dismissed, at once. Review T22, A2.)
-                    if !wanted.contains(&"dismiss") { continue }
+                    if !mine || !wanted.contains(&"dismiss") { continue }
+                    copy(&mut b, "KpfTPoint");
                     ("stated-dismiss", dismiss_cmd(&b))
+                } else if wanted.contains(&"answer") && computed_point(on, said, q.point) {
+                    // (Step 1: a disputed end or row, of any statement of the registry, answered at once by the
+                    // tool's own computation. Right, the statement stands again, while it can still be disputed (a
+                    // shield of a right point undone: Z7); wrong, the object again, half the claimer's bond to the
+                    // funder. The funder's own statement is so answered (K1).)
+                    copy(&mut b, answer_script(on, q.st.kind, q.point));
+                    ("stated-answer", answer_cmd(&b))
                 } else {
-                    if !wanted.contains(&"lapse") || now < landed + q.st.window + 2 { continue }
+                    if wanted.contains(&"answer") && me == Some(q.st.claimer) && now < landed + q.st.window {
+                        println!("keep: {name}, a statement of the funder's, is disputed at its price point {}: this loop answers no price (it asks a citation of DAA {}): by hand, `kpf note-write --stated {path}` with the members' signed prices of that time, then `kpf stated-answer --stated {path} --note NOTE --seed SEED --node URL`, before DAA {}, or it lapses and the bond is lost", q.point, q.st.t0, landed + q.st.window);
+                    }
+                    if !mine || !wanted.contains(&"lapse") || now < landed + q.st.window + 2 { continue }
+                    copy(&mut b, "KpfTPoint");
                     ("stated-lapse", lapse_cmd(&b))
                 }
             }
@@ -744,7 +841,15 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                     }
                 };
                 let prices = vec![*p; x.legs.len()];
-                let Some((k, bond)) = (1..=x.legs.len() as i64).find_map(|k| x.c_state(kpf_protocol::covered::KIND_C_STEP, 0, k, &prices, at - 10, l.f.amount as i64, [0; 32]).ok().map(|s| (k, s.0.bond))) else { continue };
+                // (Step 1: a step is of a time of the members' grid, the last no later than ten DAA ago.)
+                let t0 = (at - 10).div_euclid(GRID_DAA) * GRID_DAA;
+                let Some((k, bond)) = (1..=x.legs.len() as i64).find_map(|k| x.c_state(kpf_protocol::covered::KIND_C_STEP, 0, k, &prices, t0, l.f.amount as i64, [0; 32]).ok().map(|s| (k, s.0.bond))) else { continue };
+                // (Step 1, the founder's decision 5: a step on a covered account is its user's or its shard's
+                // owner's alone. Executors do not compete for it.)
+                if me != Some(x.a_key) && me != Some(x.b_key) {
+                    println!("keep: a step on {} is due, and is stated by its user or its shard's owner alone: the funder is neither", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path));
+                    continue;
+                }
                 if bond > bond_max {
                     println!("keep: a step on {} asks a bond of {} KAS, over --bond-max: not stated", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path), fmt_kas(bond as i128));
                     continue;
@@ -752,9 +857,9 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
                 b.set("account", path);
                 b.set("prices", &vec![*ps; x.legs.len()].join(","));
                 b.set("leg", &k.to_string());
-                // (With a node the step's time is the command's own, of the moment it is built.)
+                // (With a node the step's time is the command's own, of the moment it is built: a time of the grid.)
                 if a.has("now") {
-                    b.set("t0", &(at - 10).to_string());
+                    b.set("t0", &t0.to_string());
                 }
                 copy(&mut b, "KpfTChange");
                 ("acct-liq", liq_cmd(&b))
@@ -861,7 +966,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &ALoaded, sid: [u8; 32], shard_file: &s
 /// whoever runs the loop keeps written) or is `--price`; `--take-max` is required. `--shard FILE` says the shard the
 /// Executor serves (any file of it: the round uses the one the folder has now); another's shard under the registry
 /// is none of its business (review T21, Z5). Without `--submit` each round shows what it would send.
-/// `--do LIST` (of take, late, settle, lapse, notes, days, liq, or `all`; `take` alone where none is said): what a round
+/// `--do LIST` (of take, late, settle, dispute, answer, lapse, dismiss, notes, days, liq, meet, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn exec_accounts_cmd(a: &Args) -> R<()> {
     a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "shard", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "do", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "meet-min"])?;
@@ -2560,6 +2665,112 @@ fn t0_of(a: &Args) -> R<i64> {
     a.need("t0")?.parse::<i64>().map_err(|_| "--t0 is the DAA score the statement prices at, an integer".to_string())
 }
 
+/// The members' grid (docs/DESIGN-STEP1-HARDENING.md): `member-run` signs the times that are whole multiples of its
+/// `--grid`, by default this. A disputed price is answered only by a citation of the statement's own time, so a
+/// statement of a time off the grid has a price no citation answers where the members sign the grid alone (Z2): the
+/// tool states at the grid's times alone. No script holds a time to it (step 1 did not build that part: the grid is
+/// a parameter of `member-run`, not a constant of any script).
+pub(crate) const GRID_DAA: i64 = 100;
+
+/// `t0` where it is a time of the members' grid; refused otherwise, with the grid's times on either side.
+pub(crate) fn on_grid(t0: i64) -> R<i64> {
+    if t0.rem_euclid(GRID_DAA) != 0 {
+        let below = t0.div_euclid(GRID_DAA) * GRID_DAA;
+        return Err(format!("REFUSED: the time {t0} is off the members' grid of {GRID_DAA} DAA: a disputed price is answered only by a citation of the statement's own time, and members sign the grid's times alone (`member-run --grid {GRID_DAA}`). State at {below} or {}", below + GRID_DAA));
+    }
+    Ok(t0)
+}
+
+/// The least dispute period (`KpfTChange`, `KpfTShardOpen`; step 1): an object of a shorter one is refused here, with
+/// what it is.
+pub(crate) fn period_holds(what: &str, period: i64) -> R<()> {
+    let least = kpf_protocol::thin::DISPUTE_MIN;
+    if period < least {
+        return Err(format!("REFUSED: {what} has a dispute period of {period} DAA, below {least}: `KpfTChange` takes no statement on such an object and `KpfTShardOpen` opens no such shard (a watch of the whole registry has at least {least} DAA to dispute a statement that is not the rule's)"));
+    }
+    Ok(())
+}
+
+/// As `tick_pick`, for a statement (`KpfTChange`): the feed's last tick that is a time of the members' grid, read
+/// within eight seconds, and its reading. A feed whose last tick of any time is fresh is waited for, twelve seconds at
+/// the most, until a tick of the grid comes; one whose last tick is old states nothing. Picked once a command.
+pub(crate) fn grid_tick_pick(a: &Args) -> R<(i64, i64)> {
+    static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
+    PICK.get_or_init(|| {
+        let f = a.need("tick-log")?;
+        for k in 0..30 {
+            if k > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            let text = std::fs::read_to_string(f).map_err(|x| format!("--tick-log {f}: {x}"))?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
+            let ticks: Vec<(i64, i64, i64)> = text
+                .lines()
+                .rev()
+                .take(200)
+                .filter_map(|line| {
+                    let v = serde_json::from_str::<Value>(line).ok()?;
+                    let (tick, t) = (v.get("tick")?.as_i64()?, v.get("t")?.as_i64()?);
+                    let mut pa = Args::default();
+                    pa.set("price", &v.get("p")?.to_string());
+                    price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
+                })
+                .collect();
+            let (tick, t, _) = *ticks.first().ok_or_else(|| format!("--tick-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
+            if now - t > 8_000 {
+                return Err(format!("REFUSED: the feed's last tick ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
+            }
+            if let Some((tick, _, p)) = ticks.iter().find(|(tick, t, _)| tick.rem_euclid(GRID_DAA) == 0 && now - t <= 8_000) {
+                println!("the feed's tick {tick}: the statement is of that time, at {} KAS", fmt_kas(*p as i128));
+                return Ok((*tick, *p));
+            }
+        }
+        Err(format!("REFUSED: the feed's log {f} has no tick of the members' grid (a multiple of {GRID_DAA} DAA) read in the last eight seconds, and none came in twelve: run the feed with ticks whose spacing divides {GRID_DAA}"))
+    })
+    .clone()
+}
+
+/// The prices of a statement (`KpfTChange`): `--prices`, or with `--tick-log` the reading of the feed's last tick of
+/// the members' grid, one a leg (of one market).
+fn stated_prices(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
+    if !a.has("prices") && a.has("tick-log") {
+        return Ok(vec![grid_tick_pick(a)?.1; n]);
+    }
+    prices_of(a, n, what)
+}
+
+/// The time of a statement (`KpfTChange`), a time of the members' grid: `--t0`, which is one; or the feed's last tick
+/// of the grid (`--tick-log`); or, with a node, the last time of the grid no later than ten DAA ago where the
+/// statement still lands within its lateness `late` of it (sixty DAA are kept for that), else the next, waited for
+/// (twelve seconds at the most: a statement does not land before its time).
+fn stated_t0(a: &Args, node: &mut N, late: i64) -> R<i64> {
+    if a.has("t0") {
+        return on_grid(t0_of(a)?);
+    }
+    if a.has("tick-log") {
+        let tick = grid_tick_pick(a)?.0;
+        if let Ok(now) = daa_now(node) {
+            if now < tick || now - tick > late - 30 {
+                return Err(format!("REFUSED: the feed's tick {tick} is {} DAA from the chain's time: a statement lands within its lateness of its time; run the command again", now - tick));
+            }
+        }
+        return Ok(tick);
+    }
+    let now = daa_now(node)?;
+    let below = (now - 10).div_euclid(GRID_DAA) * GRID_DAA;
+    if now - below <= late - 60 {
+        return Ok(below);
+    }
+    let next = below + GRID_DAA;
+    for _ in 0..24 {
+        if daa_now(node)? >= next {
+            return Ok(next);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err(format!("REFUSED: the chain did not reach the grid's time {next} in twelve seconds: run the command again"))
+}
+
 /// The chain's DAA score now, as the node says it.
 fn daa_now(node: &mut N) -> R<i64> {
     let n = node.as_mut().ok_or("--t0 is the DAA score the statement prices at (or --node URL: the chain's time is taken)")?;
@@ -2862,10 +3073,14 @@ pub fn shard_open_cmd(a: &Args) -> R<()> {
     if t.g_bps < 0 || t.mmr_bps > 10_000 || t.mmr_bps < t.g_bps.saturating_mul(3) || t.liq_fee_bps < 0 || t.liq_fee_bps > t.mmr_bps - t.g_bps {
         return Err(format!("the market's terms open no shard: the tolerance ({} bps) is nothing or more, the maintenance rate ({} bps) three tolerances or more and the whole at the most, and the liquidation fee ({} bps) within the maintenance rate less the tolerance", t.g_bps, t.mmr_bps, t.liq_fee_bps));
     }
+    // (Step 1: no shard of a dispute period below 600 DAA, which `KpfTShardOpen` refuses: every statement on it, and
+    // on every account under it, would be refused. Z12.)
+    let dispute_daa = int_or(a, "dispute-daa", kpf_protocol::thin::DISPUTE_MIN)?;
+    period_holds("--dispute-daa", dispute_daa)?;
     let anchor = anchor_of(a, &lib, &mut node, net)?;
     let s = script_of(a, &lib, "KpfTShardOpen", &mut node, net)?;
     // (A shard is of one committee: the market's, whose prices every account under it is counted at.)
-    let (b, shard) = tb::shard_open(&lib, &anchor, &s, terms_of(&m, None), m.committee_id, fk, price(a, "held")?, 0, int_or(a, "dispute-daa", 600)?, int_or(a, "bond-bps", 1_000)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, shard) = tb::shard_open(&lib, &anchor, &s, terms_of(&m, None), m.committee_id, fk, price(a, "held")?, 0, dispute_daa, int_or(a, "bond-bps", 1_000)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     show(&AObj::Shard(shard), net);
     println!("seed {} (an account under this shard is opened with it and the market's file: acct-open --seed --market1; the shard's id is the hash of it, of the committee, and of the terms and periods every account under it has)", to_hex(&tb::shard_seed(&anchor)));
     adone(a, "shard-open", &b, &keys, net, &mut node, &lib, &[AObj::Shard(shard)], &["KpfTShardOpen"])
@@ -2893,11 +3108,15 @@ pub fn shard_draw_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
+    period_holds("the shard", shard.dispute_daa)?;
     let p: [i64; SHARD_ROWS] = prices_of(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
     let amount = if a.has("amount") { price(a, "amount")? } else { (shard.draw_max(&p) - price_or(a, "keep", 0)?).max(0) };
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, d) = tb::shard_draw(&l.lib, &alive(&l, shard, false)?, &s, amount, p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    if fk != shard.owner {
+        return Err("REFUSED: a draw is stated by the shard's owner alone (the funder is not): `KpfTChange` refuses it".into());
+    }
+    let (b, st, d) = tb::shard_draw(&l.lib, &alive(&l, shard, false)?, &s, amount, p, on_grid(t0_of(a)?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let said = shard.traced(&d, false).ok_or("the shard's rows at these prices are beyond what is counted")?.said();
     let o = AObj::Stated { on: Host::Shard(shard), st, said };
     show(&o, net);
@@ -3086,11 +3305,12 @@ pub fn shard_call_cmd(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, shard) = shard_of(a, &mut node, net)?;
+    period_holds("the shard", shard.dispute_daa)?;
     let books = books_of(a, "shard", &shard)?;
-    let p: [i64; SHARD_ROWS] = prices_of(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
+    let p: [i64; SHARD_ROWS] = stated_prices(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, t0_auto(a, &mut node, None)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, stated_t0(a, &mut node, shard.t.late_daa)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Shard(shard), st, said: t.said() };
     show(&o, net);
     adone(a, "shard-call", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
@@ -3184,6 +3404,9 @@ pub fn open_cmd(a: &Args) -> R<()> {
         return Err("REFUSED: --b is not the owner of --shard: the shard applies no note of such an account and pays nothing it owes".into());
     }
     holds(a, "an account", price(a, "a-margin")?, HOLD)?;
+    // (Step 1: an account of a dispute period below 600 DAA takes no statement; one of a shard of one names a shard
+    // of a library made before step 1, which is worth nothing.)
+    period_holds("the account", int_or(a, "dispute-daa", shard.dispute_daa)?)?;
     let x = Account { t: shard.t, legs: vec![], a_key, b_key, a_margin: price(a, "a-margin")?, b_margin: 0, expiry: 0, dispute_daa: int_or(a, "dispute-daa", shard.dispute_daa)?, bond_bps: int_or(a, "bond-bps", shard.bond_bps)?, a_min_counter: 0, b_min_counter: 0, shard: Some(shard.sid) };
     // (An account has its shard's terms and periods: the dispute period and the bond rate are the shard's unless
     // given, and given otherwise the opening is refused. The shard's id is opened by its seed and its committee.)
@@ -3201,10 +3424,15 @@ pub fn open_cmd(a: &Args) -> R<()> {
 /// is the claimer: the account's user for a take and a leaving, anyone for a step.
 #[allow(clippy::too_many_arguments)]
 fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoaded, x: Account, node: &mut N, net: Network) -> R<()> {
-    let p = prices_of(a, x.legs.len(), "the account")?;
+    period_holds("the account", x.dispute_daa)?;
+    let p = stated_prices(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
-    let t0 = t0_auto(a, node, None)?;
+    // (Who states, step 1: a covered account's own kinds its user; a step and a sale its user or its shard's owner.)
+    if !kpf_protocol::thin::may_state(kind, &x.a_key, &x.b_key, &fk) {
+        return Err(format!("REFUSED: {title} on this account is stated by its user{} alone, and the funder is neither: `KpfTChange` refuses it", if kind == kpf_protocol::covered::KIND_C_STEP || kind == kpf_protocol::covered::KIND_C_TOK_SOLD { " or its shard's owner" } else { "" }));
+    }
+    let t0 = stated_t0(a, node, x.t.late_daa)?;
     if kind != kpf_protocol::covered::KIND_C_STEP {
         quiet_over(&x, t0)?;
     }
@@ -3254,6 +3482,9 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     }
     let (l, x) = account_of(a, &mut node, net)?;
     let (ls, shard) = shard_of(a, &mut node, net)?;
+    // (Step 1: a leg enters no account that takes no statement, nor under a shard of a library made before it.)
+    period_holds("the account", x.dispute_daa)?;
+    period_holds("the shard", shard.dispute_daa)?;
     let m = cmarket_from(a.need("market")?)?.0;
     // (An option leg: `--kind` call or put, `--side` held or written, of the day `--day`, at the strike `--strike`,
     // for the premium `--premium` a unit. Its entry, `--price`, is the market's price where it enters.)
@@ -3500,12 +3731,13 @@ pub fn take_cmd(a: &Args) -> R<()> {
     if x.shard.is_some() {
         return c_state_cmd(a, "acct-take", kpf_protocol::covered::KIND_C_TAKE, price(a, "amount")?, 0, l, x, &mut node, net);
     }
+    period_holds("the account", x.dispute_daa)?;
     let sd = side_of(a.need("side")?)?;
     let p = prices_of(a, x.legs.len(), "the account")?;
     let amount = if a.has("amount") { price(a, "amount")? } else { (x.take_max(sd, &p) - price_or(a, "keep", 0)?).max(0) };
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, tk) = tb::account_take_by(&l.lib, &alive(&l, x.clone(), false)?, &s, sd, amount, &p, t0_of(a)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, tk) = tb::account_take_by(&l.lib, &alive(&l, x.clone(), false)?, &s, sd, amount, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Account(x), st, said: tk.said() };
     show(&o, net);
     adone(a, "acct-take", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])
@@ -3521,10 +3753,11 @@ pub fn leave_cmd(a: &Args) -> R<()> {
     if x.shard.is_some() {
         return c_state_cmd(a, "acct-leave", kpf_protocol::covered::KIND_C_LEAVE, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
     }
+    period_holds("the account", x.dispute_daa)?;
     let p = prices_of(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, tk, stepped) = tb::account_leave(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, t0_of(a)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, tk, stepped) = tb::account_leave(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     if stepped.owed > 0 {
         println!("the pot does not hold all of side A's gain: {} KAS are owed by the shard", fmt_kas(stepped.owed as i128));
     }
@@ -3544,10 +3777,11 @@ pub fn liq_cmd(a: &Args) -> R<()> {
     if x.shard.is_some() {
         return c_state_cmd(a, "acct-liq", kpf_protocol::covered::KIND_C_STEP, 0, int_or(a, "leg", 1)?, l, x, &mut node, net);
     }
+    period_holds("the account", x.dispute_daa)?;
     let p = prices_of(a, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, tk) = tb::account_liq(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, t0_of(a)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, st, tk) = tb::account_liq(&l.lib, &alive(&l, x.clone(), false)?, &s, side_of(a.need("side")?)?, int_or(a, "leg", 1)?, &p, on_grid(t0_of(a)?)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = AObj::Stated { on: Host::Account(x), st, said: tk.said() };
     show(&o, net);
     adone(a, "acct-liq", &b, &keys, net, &mut node, &l.lib, &[o], &["KpfTChange"])

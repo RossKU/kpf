@@ -14,7 +14,8 @@ pragma silverscript ^0.1.0;
 //   lapse(the same)
 //       Anyone, after the dispute period. The position is again, and both bonds
 //       go back. Of a kind 5 and up other than 10, the disputer has its bond
-//       and half of the claimer's, as the prices are the claimer's to show.
+//       and half of the claimer's, as the prices are the claimer's to show,
+//       and the other half is burned.
 //   dismiss(the same, rkey)
 //       Anyone, for a dispute that landed after the last time to dispute. The
 //       statement stands again, and the disputer's bond is lost.
@@ -45,6 +46,8 @@ contract KpfTPoint(int init_version) {
     // disputed, and it is not held to it again. The lateness itself is what
     // is above the mark.
     int constant LATE_AGAIN = 499999999999;
+    // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
+    byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -178,26 +181,29 @@ contract KpfTPoint(int init_version) {
         // Whose bond. Of a kind 5 and up other than 10 the prices are the
         // claimer's to show, so an unanswered point costs the claimer. The
         // disputer has its bond and half of the claimer's, and the other half
-        // stays in the copy. The reason is in docs/spec/scripts/KpfTPoint.md.
+        // is burned. The reason is in docs/spec/scripts/KpfTPoint.md.
         if (kind >= 5 && kind != 10) {
             // What a note would have held. The bond of a statement that legs
             // leave (8) or that a leg is marked (13) has NOTE_BACK in it for
             // the note it writes. It is no part of what an unanswered point
-            // costs. The claimer is paid it back, at the output before the
-            // last.
+            // costs. The claimer is paid it back, at the output two before
+            // the last.
             int back = 0;
             if ((kind == 8 || kind == 13) && bond > NOTE_BACK) { back = NOTE_BACK; }
             int half = (bond - back) / 2;
-            require(m >= tx.inputs.length);
+            require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(dkey))));
             require(tx.outputs[m].value >= bond + half);
+
+            // The burn. The other half of the claimer's bond goes to the burn
+            // script at the output before the disputer's. No copy keeps it.
+            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2SH(BURN)));
+            require(tx.outputs[m - 1].value >= bond - back - half);
             if (back > 0) {
-                require(m - 1 >= tx.inputs.length);
-                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
-                require(tx.outputs[m - 1].value >= back);
+                require(m - 2 >= tx.inputs.length);
+                require(tx.outputs[m - 2].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
+                require(tx.outputs[m - 2].value >= back);
             }
-            int self = this.activeInputIndex;
-            require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + bond - back - half);
         } else {
             // Both bonds back. A kind 10 is two parties' trade, so a price of
             // it that nobody answers ends it at nobody's cost. With a committee

@@ -109,7 +109,7 @@ impl World {
     }
     /// An account of A against B that no shard covers.
     fn account(&self, legs: Vec<XLeg>, am: i64, bm: i64) -> OLive<Account> {
-        let s = Account { t: self.terms(), legs, a_key: xk(&self.a), b_key: xk(&self.b), a_margin: am, b_margin: bm, expiry: 6_000 + self.markets[0].p.term, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
+        let s = Account { t: self.terms(), legs, a_key: xk(&self.a), b_key: xk(&self.b), a_margin: am, b_margin: bm, expiry: 6_000 + self.markets[0].p.term, dispute_daa: 600, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
         s.check().unwrap();
         OLive { value: (s.pot() + KAS1) as u64, s, id: Some(Hash::from_bytes([0x72; 32])), op: op(11), daa: 6_100 }
     }
@@ -246,7 +246,7 @@ fn random_account(w: &World, r: &mut Rng, margins: (i64, i64)) -> (Account, Vec<
         legs.push(l);
         p.push(tenth(r) + r.range(0, 999));
     }
-    let x = Account { t: w.terms(), legs, a_key: xk(&w.a), b_key: xk(&w.b), a_margin: r.range(margins.0, margins.1) * KAS1, b_margin: r.range(margins.0, margins.1) * KAS1, expiry: 9_000_000, dispute_daa: 50, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
+    let x = Account { t: w.terms(), legs, a_key: xk(&w.a), b_key: xk(&w.b), a_margin: r.range(margins.0, margins.1) * KAS1, b_margin: r.range(margins.0, margins.1) * KAS1, expiry: 9_000_000, dispute_daa: 600, bond_bps: 100, a_min_counter: 0, b_min_counter: 0, shard: None };
     (x, p)
 }
 
@@ -525,7 +525,7 @@ fn the_price_of_a_row_of_options_is_answered_with_its_underlying_s() {
     // (A row of calls on market 1: its key has the market plain, a day and a strike. Docs 17.8d.)
     let ohead = RowHead { key: kpf_protocol::books::Key { market: m.id(), day: 9_000, of: kpf_protocol::books::OF_CALLS, strike: 1 }, scale, price_max: m.p.price_max };
     // A shard that counts options on 20 units of market 1, and holds 50 KAS.
-    let s = Shard { t: w.terms(), rows: [ShardRow::of(ohead, 20 * scale, 20 * scale), ShardRow::EMPTY, ShardRow::EMPTY, ShardRow::EMPTY].into(), owner: xk(&w.b), held: 50 * KAS1, expiry: 0, dispute_daa: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 200 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &m.committee_id);
+    let s = Shard { t: w.terms(), rows: [ShardRow::of(ohead, 20 * scale, 20 * scale), ShardRow::EMPTY, ShardRow::EMPTY, ShardRow::EMPTY].into(), owner: xk(&w.b), held: 50 * KAS1, expiry: 0, dispute_daa: 600, bond_bps: 1_000, sid: [0x5d; 32], basis: 200 * KAS1, called: 0, owed: 0, claims: Default::default(), root: Shard::root_opened(), dgross: 0 }.seeded(&SEED, &m.committee_id);
     let shard = OLive { s, value: (s.held + SHARD_CARRIER) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(12), daa: 6_100 };
     let stated = |st: &Stated, said: &[u8]| -> OLive<Stated> {
         let f = [fund(xk(&w.b), 30)];
