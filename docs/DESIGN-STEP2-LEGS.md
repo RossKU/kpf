@@ -803,3 +803,30 @@ beyond its margin); until then the surplus taken at once, and the window of case
 window of case 3 (R3: the counterparty steps the owner's other account within its own time). Not verified: anything on
 a node (the take spending the net's unconfirmed output; the tool's coin sent to itself at the hold); `two-watch
 --take-surplus` with `--tick-log`.
+
+## The corrections read at the engine (review T32, second round; 3 December 2026; `auditT32_legs.rs` of twenty-four tests)
+
+**Verdict: yes for testnet-10 with the founder's own keys; as the base of step 3 once T32-8 is said to users
+and T32-9 corrected (both done the same day, below). Nothing found takes another's coins.**
+
+**What stands**: the argument for one side signing alone (every end gives back the bound account with the
+stater's time odd; parity never returns to even over 20,000 cases of the model and gathers at the engine; a
+newcomer inherits the parity; a lie of count and chain spreads only onto the liar or a newcomer that took the
+lied side); signatures (one side's in the other's place refused; a funder's coin's signature in a side's place
+refused); the hold's edge exact for nobody and for one side, both signatures not held; the sentinel at the
+boundary of 64 bits to the unit; 2,000 random gathers and 2,000 random nets with the four signers, the engine
+as the model in each; the tool's `--take-surplus` takes the funder's side's surplus and no more, never a take
+that leaves the other side to be stepped.
+
+| | | What happens | Done |
+|---|---|---|---|
+| T32-8 | medium | The tool's own advice turns back on its user: a side that takes its surplus after a set-off has STATED, so its time is odd for good, and its key alone never gathers a later hedge into that account (the counterparty's key may, if it chooses): at the engine the counterparty then steps the hedge for 0.23 KAS where the two together, flat, could not be stepped. No cheap script answer: a stater that gathers alone reopens R2 (its own lie) | **Said by the tool** before a take and with `--take-surplus`: a take hands the gathering of that account to the counterparty; where the position is to be hedged later, close it alone and open anew in place of the take. The lasting answer is step 4's bond, after which a surplus need not be taken out for safety |
+| T32-9 | low to medium | The hold delayed a HEDGE by two latenesses after it landed (450 DAA to one leg) while the counterparty's step needs no wait: a side near its maintenance that sells its position back was stepped on the first account, rightly by the script, where together it could not have been | **Corrected** (by the author; `KpfTGather2` 2,445 bytes, `KpfTNet2` 3,843; read by no reviewer): the hold is of accounts that carry a time at will alone (written by a gather, a net or an addition). An account fresh from its match joins at once; the one account they make is held two latenesses at every respend after. A stranger has one unheld respend of an account nothing has touched |
+| T32-10 | low | The order of nets chooses whether the sentinel is written (three legs of about 922 units or more) | With step 7: going out of the middle computes the promise again where it finds the sentinel |
+
+**The window after the counterparty's own take** (T32-2's remainder): until the counterparty's time, its
+statement's time and 2,601 DAA, an owner's key alone does not gather that account, and the counterparty opens
+the window again every 2,700 DAA for about 0.02 KAS of fees. It comes of R3 (the funding coin after every
+side's time), which is what keeps a stepped side from spreading a time over its hedge. Said by the tool; not
+closed.
+

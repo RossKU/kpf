@@ -1576,8 +1576,10 @@ pub fn gather_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) 
         return Some("no input shown landed at or after both times at will and the four sides' times");
     }
     let late2 = a.t.late_daa.saturating_mul(2);
-    if by != By::Both && [x1.landed, x2.landed].iter().any(|l| f_landed < l.saturating_add(late2)) {
-        return Some("no input shown landed two latenesses after each account did: only both signatures respend an account sooner");
+    // (Review T32-9: an account that carries no time at will was touched by no gather, net or addition: it joins at
+    // once, so that a hedge is one account with what it hedges before a step of either lands.)
+    if by != By::Both && [(a.at_will, x1.landed), (b.at_will, x2.landed)].iter().any(|(w, l)| *w != 0 && f_landed < l.saturating_add(late2)) {
+        return Some("no input shown landed two latenesses after each account that carries a time at will did: only both signatures respend such an account sooner");
     }
     None
 }
@@ -1751,8 +1753,8 @@ impl Two {
         if f_landed < self.at_will {
             return bad("no input shown landed at or after the time at will");
         }
-        if by != By::Both && f_landed < landed.saturating_add(self.t.late_daa.saturating_mul(2)) {
-            return bad("no input shown landed two latenesses after the account did: only both signatures respend an account sooner");
+        if by != By::Both && self.at_will != 0 && f_landed < landed.saturating_add(self.t.late_daa.saturating_mul(2)) {
+            return bad("no input shown landed two latenesses after the account did: only both signatures respend an account that carries a time at will sooner");
         }
         let will = self.at_will.max(landed.checked_add(2 * self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         if after.is_empty() {

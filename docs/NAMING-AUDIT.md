@@ -570,3 +570,11 @@ by itself, after step 2 is pushed and before step 3 begins; batch 2 (section 5.3
 scripts' file names) with the next library. No alias of an old name is kept. Records of live runs and of
 reviews are not rewritten: each gets a pointer to this table at its head.
 
+**Who holds a reserve** (said after the founder's question, the same day: "so it is the one that runs a reserve
+passively?"). A reserve is the object; whoever holds one is a participant that is cross. The two ways to run
+it have a word each, by what the holder DOES and not by what it holds: a **cross trader** chooses its own legs
+and their time (active); a **clearing party** takes the other side of what comes, by its terms, and is paid a
+spread and a holding fee (passive). Both are held to the same requirement and watched alike. Today only an
+owner that signs each entry exists; a reserve that takes entries by rule is research (`RESEARCH-PASSIVE-SHARD.md`
+and its review: not yet a form).
+

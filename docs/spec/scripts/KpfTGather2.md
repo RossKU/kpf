@@ -28,7 +28,8 @@ together six at the most, and the marks equal, 0 or 1 (L9). Without the mark eve
 first's last leg's market, committee, scale and limit: an account without the mark that may be gathered is of one
 market by induction (every multi-leg account was written by a gather or a net). Each input holds its two margins;
 each summed margin is within `MARGIN_MAX`. An input `f` landed at or after both times at will and the four sides'
-times (R3), and unless both sign two latenesses after each account landed (review T32-3: a stranger, or one side,
+times (R3), and unless both sign two latenesses after each account THAT CARRIES A TIME AT WILL landed (review T32-9:
+an account no gather, net or addition has touched joins at once; review T32-3: a stranger, or one side,
 respends an account once in two latenesses at the most; both together at will).
 
 **What is written.** The first's keys and periods; the legs' chain going on from the first's with the second's legs
@@ -46,6 +47,6 @@ account a lie wrote has its stater's time odd and is gathered by both keys alone
 200,000 random pairs). **The limit**: a lie nobody disputes on the gathered account takes all the two hold under
 that key in it (`gather_lie`).
 
-**Sizes and stack.** 2,403 bytes compiled (2,336 before review T32), 12 arguments. A gather of two accounts of one
+**Sizes and stack.** 2,445 bytes compiled (2,336 before review T32, 2,403 before its second round), 12 arguments. A gather of two accounts of one
 leg is 4,330 bytes, of three legs and one 4,330, of one and three legs 4,553 (the second's legs are shown). The most
 stack a run asked: 172 of 244.

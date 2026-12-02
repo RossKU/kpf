@@ -247,15 +247,16 @@ contract KpfTNet2(int init_version) {
         }
 
         // The time. Input f landed at or after the time at will, and unless
-        // both sign two latenesses after the account did. The time written
-        // is the later of it and the account's landing and two latenesses.
+        // both sign two latenesses after an account that carries a time at
+        // will did. The time written is the later of it and the account's
+        // landing and two latenesses.
         require(f >= 0);
         require(f < tx.inputs.length);
         int will = iAt(mv, 85);
         require(OpTxInputDaaScore(f) >= will);
         int w2 = OpTxInputDaaScore(j) + iAt(mv, 94) + iAt(mv, 94);
         if (s1[64] != SIGHASH_ALL || s2[64] != SIGHASH_ALL) {
-            require(OpTxInputDaaScore(f) >= w2);
+            if (will != 0) { require(OpTxInputDaaScore(f) >= w2); }
         }
         if (w2 > will) { will = w2; }
 

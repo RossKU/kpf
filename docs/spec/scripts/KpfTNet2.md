@@ -11,7 +11,7 @@ pays the fees and the copy's 0.002 KAS.
 **What is held.** One object at `who[0]` (the three places name it), its state the slot's with every leg shown (2
 to 6, `count % 1000`), `ia < ib < n`, the two legs of one head (bytes 0..84: market, committee, scale, limit) and
 each of way 1 or 2. The account holds its two margins. An input `f` landed at or after the time at will, and
-unless both sign two latenesses after the account landed (review T32-3).
+unless both sign two latenesses after an account that carries a time at will landed (reviews T32-3, T32-9).
 
 | The two legs | Become | What moves |
 |---|---|---|
@@ -43,5 +43,5 @@ the count of legs left with the mark as it was, the sides' times as they were. I
 **Rounding.** `m` is exact at the entries; at any other price each side's worth before and after differs by a sompi
 at most (`net_random`, 8,000 cases at 40 prices).
 
-**Sizes and stack.** 3,837 bytes compiled (3,660 before review T32), 12 arguments. A net of two or three legs is
+**Sizes and stack.** 3,843 bytes compiled (3,660 before review T32, 3,837 before its second round), 12 arguments. A net of two or three legs is
 5,280 to 5,392 bytes, of six 5,725; one that ends the account 5,297 to 5,349. The most stack a run asked: 148 of 244.

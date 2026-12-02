@@ -226,8 +226,9 @@ contract KpfTGather2(int init_version) {
 
         // The time. Input f landed at or after both times at will and the
         // four sides' times. Unless both sign, it landed two latenesses after
-        // each account did. The time at will written is the later of the two
-        // and of each account's landing and two latenesses.
+        // each account that carries a time at will did: an account no gather,
+        // net or addition has touched joins at once. The time at will written
+        // is the later of the two and of each landing and two latenesses.
         require(f >= 0);
         require(f < tx.inputs.length);
         int fl = OpTxInputDaaScore(f);
@@ -242,8 +243,8 @@ contract KpfTGather2(int init_version) {
         int w1 = OpTxInputDaaScore(j1) + late + late;
         int w2 = OpTxInputDaaScore(j2) + late + late;
         if (s1[64] != SIGHASH_ALL || s2[64] != SIGHASH_ALL) {
-            require(fl >= w1);
-            require(fl >= w2);
+            if (iAt(m1, 85) != 0) { require(fl >= w1); }
+            if (iAt(m2, 85) != 0) { require(fl >= w2); }
         }
         if (w1 > will) { will = w1; }
         if (w2 > will) { will = w2; }

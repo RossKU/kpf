@@ -99,7 +99,7 @@ a match writes 0, and a hand-over keeps the parity it finds, so a side's time is
 has never stated on the account. `KpfTGather2` and `KpfTNet2` by nobody's signature take only accounts whose sides'
 times are both nothing or even; by one side's key alone (review T32-2), accounts where that side's own time is
 nothing or even (in both of a gather), the other side's any; both keys' signatures take any. Unless both sign, each
-shows an input that landed two latenesses after each account it takes (T32-3). A gather writes each side's later
+shows an input that landed two latenesses after each account it takes that carries a time at will (T32-3, T32-9). A gather writes each side's later
 time, made odd where either was. The odd time is a bound one DAA later than the rule's: the next statement, of the
 grid and no earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it
 is on it; a hand-over waits one DAA more.

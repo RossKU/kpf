@@ -339,7 +339,8 @@ fn gather_two() {
         let (l1, l2) = (w.live(a1, a1.pot() + KAS, 6_000, 100 + 2 * k as u32), w.live(a2, a2.pot(), 6_050, 101 + 2 * k as u32));
         let (b, one) = w.gather(&l1, &l2, false, 110 + k as u32, 6_250).expect("a gather");
         let sg = ok("a gather", &b, &w.keys);
-        refused_at("a gather a DAA before two latenesses after the later landing", &with_daa(&b, 3, 6_249), &w.keys, 2);
+        // (Review T32-9: accounts that carry no time at will join with the first coin shown, held to nothing.)
+        assert!(accepted(&with_daa(&b, 3, 6_051), &w.keys), "two accounts no gather touched join at once");
         let (failed, d) = deepest(&sg, 2);
         assert!(!failed && d < 244);
         most = most.max(d);
@@ -867,18 +868,20 @@ fn net_promised() {
 }
 
 /// The review's L3 and T32-3: a gather and a net by nobody, or by one side's key alone, show an input that landed two
-/// latenesses after each account they take did, and move the time at will two latenesses on (an addition one); by both
-/// they are held to the time at will alone. So a stranger respends an account once in two latenesses: a stater has two
+/// latenesses after each account they take did WHERE THAT ACCOUNT CARRIES A TIME AT WILL (review T32-9: one that no
+/// gather, net or addition touched joins at once, so that a hedge is one account with what it hedges before a step of
+/// either lands), and move the time at will two latenesses on (an addition one); by both they are held to the time at
+/// will alone. So a stranger respends an account once in two latenesses after its first respend: a stater has two
 /// latenesses from each respend's landing. Each a DAA before refused. And what it does to the tool's own loop.
 #[test]
 fn gather_hold() {
     let w = world();
     let (x1, x2, x3) = (w.ab(10, P10, false), w.ab(4, P10, false), w.matched(&w.m1, &w.b, &w.a, 2, P10 * 11 / 10, 10 * KAS, 10 * KAS, false));
     let (l1, l2) = (w.live(&x1, x1.pot(), 6_000, 740), w.live(&x2, x2.pot(), 6_100, 741));
-    assert!(Two::gather(&shown(&l1), &shown(&l2), 6_299, false).is_err(), "a DAA before two latenesses after the later landing");
+    assert!(Two::gather(&shown(&l1), &shown(&l2), 6_101, false).is_ok(), "two accounts no gather touched join at once (T32-9)");
     let (gb, one) = w.gather(&l1, &l2, false, 742, 6_300).expect("a gather");
     let gs = ok("gathered", &gb, &w.keys);
-    refused_at("a gather a DAA before two latenesses after the later landing", &with_daa(&gb, 3, 6_299), &w.keys, 2);
+    assert!(accepted(&with_daa(&gb, 3, 6_101), &w.keys), "with the first coin after the later landing");
     assert_eq!(one.at_will, 6_100 + 2 * LATE, "two latenesses after the later landing");
     // The gathered account lands at 6,350. Its time at will (6,300) is past, yet the next gather or net by nobody, or
     // by one side alone, waits until 6,550, two latenesses after it landed (before T32-3 it went at 6,350).
@@ -1854,7 +1857,7 @@ fn two3_library() {
     println!("at 7 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 7 KAS a copy the genesis of 87 is more storage mass than a block takes");
     let sizes: Vec<usize> = TWO.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_403, 3_837], "the compiled sizes");
+    assert_eq!(sizes, [854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843], "the compiled sizes");
     let args = [("KpfTPlace2", "place", 15), ("KpfTMatch2", "match", 25), ("KpfTChange2", "state", 12), ("KpfTStepEnd2", "answer", 19), ("KpfTStepLiq2", "answer", 20), ("KpfTPass2", "pass", 10), ("KpfTGather2", "gather", 12), ("KpfTNet2", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::two_artifacts::base(n).expect("pinned");
