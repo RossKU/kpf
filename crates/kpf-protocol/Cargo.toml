@@ -300,6 +300,10 @@ name = "auditT30_statements"
 path = "tests/auditT30_statements.rs"
 
 [[test]]
+name = "auditT31_step1"
+path = "tests/auditT31_step1.rs"
+
+[[test]]
 name = "research_committee_cap"
 path = "tests/research_committee_cap.rs"
 
