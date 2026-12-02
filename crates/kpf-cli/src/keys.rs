@@ -65,6 +65,26 @@ pub fn generate(path: &Path, net: Network, allow_in_repo: bool) -> Result<KeyFil
     Ok(KeyFile { secret, public, permissions })
 }
 
+/// A key file of the secret `secret` written as `generate` writes one (the feature `two`'s `two-order --apart`: a key
+/// derived by the tool). An existing file of the same secret is read back; another is refused.
+#[cfg(feature = "two")]
+pub(crate) fn write_key(path: &Path, secret: &[u8; 32], net: Network) -> Result<KeyFile, String> {
+    if path.exists() {
+        let k = load(path)?;
+        return if k.secret == *secret { Ok(k) } else { Err(format!("{} exists and holds another key", path.display())) };
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let public = pubkey_of(secret).map_err(|e| e.to_string())?;
+    let doc = json!({
+        "format": "kpf-key/1", "network": net.name(), "secretKey": to_hex(secret), "publicKey": to_hex(&public),
+        "address": p2pk_address(&public, net),
+    });
+    let permissions = write_private(path, &serde_json::to_string_pretty(&doc).expect("json"))?;
+    Ok(KeyFile { secret: *secret, public, permissions })
+}
+
 #[cfg(unix)]
 fn write_private(path: &Path, text: &str) -> Result<String, String> {
     use std::io::Write;

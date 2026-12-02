@@ -34,3 +34,18 @@ shard stands behind an account of two, and what the pot cannot pay a side is nob
 the most a run asked of the stack was 118 of 244. An end applied with three payments and a bond is 2,749 bytes, of
 storage mass 37,216; at the least (three payments of 0.1 KAS and a bond of 0.2 KAS) 353,763 of a block's 500,000:
 one such end a block (review U4).
+
+## Several legs (docs/DESIGN-STEP2-LEGS.md 3.4, 3.5 and its last section)
+
+**An end of the whole.** The count less its mark is the number of rows; the leg named is 1 where the account has
+one leg and 0, every leg, where it has several (no leg leaves alone in this step). The fee's base is the greater of
+the two sides' worth in the last row (it read the first row: the same of one leg).
+
+**The fee of the largest leg (3.5 b; R6 by the fee, not by its letter).** A leg's worth is what its row added to
+either side's worth, the greater of the two; `wl` the largest, over the first six rows. Where the side's due less
+the liquidation rate of `wl` (at most its margin) stands at or above the maintenance less the tolerance of its
+summed worth less `wl`, with what it keeps whole, the fee is that one; else the liquidation rate of the whole. Of one
+leg the two are the same. The loser's other legs close at the stepper's prices within the tolerance: said as it is.
+
+3,298 bytes compiled (2,412 before; the loop of six over the rows is about 730 of them). The most stack a run asked:
+122 of 244.

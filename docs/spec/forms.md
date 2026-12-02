@@ -57,12 +57,13 @@ A number is 8 bytes after `0x08`.
 
 ## An account of two
 
-Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP1.md` and `-STEP2.md`): `KpfTMatch2`
-writes it, `KpfTAdd2`, `KpfTBoth2`, `KpfTChange2`, `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2` and
-`KpfTPass2` open it (each by its type, `byte[183]`). `KpfTAdd2` writes it again with a margin raised, `KpfTPass2`
-with a key handed on and that side's time written, and a take applied (`KpfTChangeSettle`, as `KpfTStepEnd2` holds
-it, and `KpfTChange2` since review T29-6) with margins and an entry moved. No script of the default build's library
-takes it.
+Of the build with the feature `two` alone (`docs/DESIGN-BILATERAL-STEP1.md`, `-STEP2.md` and
+`docs/DESIGN-STEP2-LEGS.md`): `KpfTMatch2` writes it, `KpfTAdd2`, `KpfTBoth2`, `KpfTChange2`, `KpfTStepEnd2`,
+`KpfTStepLiq2`, `KpfTStepPrice2`, `KpfTPass2`, `KpfTGather2` (two of them) and `KpfTNet2` open it (each by its type,
+`byte[183]`). `KpfTAdd2` writes it again with a margin raised, `KpfTPass2` with a key handed on and that side's time
+written, a take applied (`KpfTChangeSettle`, as `KpfTStepEnd2` holds it, and `KpfTChange2` since review T29-6) with
+margins and entries moved, `KpfTGather2` two of them as one and `KpfTNet2` with two legs set off or merged. No
+script of the default build's library takes it.
 
 Its moving part is 183 bytes: the 138 of a position (84..93 the time at will, as a covered account
 has it), then the two prices promised, the count of legs and a time a side. The form is the length:
@@ -80,18 +81,39 @@ has it), then the two prices promised, the count of legs and a time a side. The 
 | 111..120 | 112 | the bond rate | from the template |
 | 120..129 | 121 | A's ask: the cushion B keeps in a take | A's cushion |
 | 129..138 | 130 | B's ask: the cushion A keeps in a take | B's cushion |
-| 138..147 | 139 | A's price: up to it A was promised that B is not bust | A's price |
-| 147..156 | 148 | B's price: down to it B was promised that A is not bust | B's price |
-| 156..165 | 157 | the count of legs | 1 |
+| 138..147 | 139 | A's price: up to it A was promised that B is not bust (of one leg; nothing promised of several: 0) | A's price |
+| 147..156 | 148 | B's price: down to it B was promised that A is not bust (of several legs: `MARGIN_MAX`) | B's price |
+| 156..165 | 157 | the count of legs, 1 to 6, and 1,000 more with the mark (below) | 1, or 1,001 where both orders carry the mark |
 | 165..174 | 166 | A's time: before it A states nothing and A's side is handed on to nobody | 0 |
 | 174..183 | 175 | B's time | 0 |
 
 A side's time is written when it states (`KpfTChange2`): the statement binds the account with the stater's
-time set to `t0 + 2 (lateness + 2 dispute periods)`, and every end that gives the account back (wrong, lapsed,
+time set to `t0 + 2 (lateness + 2 dispute periods) + 1`, and every end that gives the account back (wrong, lapsed,
 late) gives that one. The stater is the side said for a take (kind 2) and a close alone (kind 4), the other side
 for a step (kind 3). A hand-over of the side (`KpfTPass2`) waits for it and writes it again: the later of it and
-the account's landing and the lateness (review T29-2). Only the side moves its time; an addition moves the time
-at will alone (84..93), which holds no hand-over.
+the account's landing and the lateness (review T29-2), one DAA more where that would change its parity. Only the
+side moves its time; an addition moves the time at will alone (84..93), which holds no hand-over.
+
+**The parity** (`docs/DESIGN-STEP2-LEGS.md`, the review's L1). `t0` is a multiple of 100, so a stater's time is odd;
+a match writes 0, and a hand-over keeps the parity it finds, so a side's time is even (or nothing) exactly where it
+has never stated on the account. `KpfTGather2` and `KpfTNet2` by nobody's signature take only accounts whose sides'
+times are both nothing or even; both keys' signatures take any. A gather writes each side's later time, made odd
+where either was. The odd time is a bound one DAA later than the rule's: the next statement, of the grid and no
+earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it is on it;
+a hand-over waits one DAA more.
+
+**The count and the mark.** The count at 157 is `n + 1000 m`: `n` the legs (1 to 6), `m` 1 where every order
+behind the account carried the mark (its way 11 or 12) and 0 otherwise. `KpfTMatch2` writes `1 + 1000 m`, marked
+only where both orders are; `KpfTGather2` writes the sum of the two counts and the mark (the two marks equal, 0 or
+1); `KpfTNet2` the legs left and the mark as it was; a take, an addition and a hand-over carry it. The readers
+(`KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTGather2`, `KpfTNet2`) take `count % 1000` and `count / 1000`. No script writes
+a mark where none was. Without the mark an account's legs are of one market (each gather by nobody holds the
+second's legs to the first's last leg's market).
+
+**The prices promised of several legs.** An account a gather writes promises nothing: A's price 0 and B's
+`MARGIN_MAX` (the sentinel). A net that leaves one leg writes the two prices again from that leg's entry and the
+cushions as a match writes them, each on the side of the entry where its side gains (A short: A's below the
+entry); one that leaves several carries them. No script reads them in this step.
 
 "At" is where a number's 8 bytes begin. Its fixed part is a covered account's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer
@@ -110,7 +132,7 @@ where `push8(x)` is `0x08` and the 8 bytes of `x`. No other object's state begin
 |---|---|
 | `tpl` | the hash of the template, below |
 | `owner` | the key that placed it and signed |
-| `way` | 1 long, 2 short |
+| `way` | 1 long, 2 short; 11 a long and 12 a short with the mark: its account may be gathered across markets (the leg's way stays 1 or 2: 3 and 4 are a leg's option codes) |
 | `left` | the units left, 1 to 2,000,000,000 |
 | `limit` | a long fills at it or below, a short at it or above |
 | `margin` | what it brings for the units left, in all |
@@ -122,8 +144,9 @@ where `push8(x)` is `0x08` and the 8 bytes of `x`. No other object's state begin
 
 The template, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
 the scale (at 157) and the price limit (at 166); the lateness (at 175, the terms' at 73), the
-dispute period (at 184) and the bond rate (at 193). Two orders meet only where both hashed the same
-201 bytes. The leg a match writes is the template's 90..174, then the units, 1 (long) and the price.
+dispute period (at 184, 600 DAA at the least since several legs) and the bond rate (at 193). Two orders meet only
+where both hashed the same 201 bytes; a marked and an unmarked order of one template meet, and the account is
+unmarked. The leg a match writes is the template's 90..174, then the units, 1 (long) and the price.
 
 ## An anchor of two
 
@@ -141,21 +164,23 @@ state is a stated change's, as `KpfTChange` writes one:
 where `t0` is a multiple of 100 DAA (the members' grid, as `KpfTChange`'s; review T31), `position` is the account's
 state with the stater's time written, `window` and `late` the account's
 dispute period and lateness, and `held` what the account's output held. `bond` is twice the lesser of the two
-margins, and no less than twice the lesser of the two cushions, at the account's bond rate, rounded down, and
-0.2 KAS at the least (review T29-1: not the pot's, which either side raises by adding to its own margin; T29-7:
-not below the cushions', which nothing moves after the match); a dispute posts the same. A point of it disputed is
+margins, and no less than twice the cushion the other side asked of the stater (130 where A states, 121 where B
+does), at the account's bond rate, rounded down, and 0.2 KAS at the least (review T29-1: not the pot's, which
+either side raises by adding to its own margin; T29-7 and T29-12: not below what the stater agreed to bring); a
+dispute posts the same. A set-off scales the cushions down by the share of worth that cancels. A point of it disputed is
 `blake2b(push8(11) + push(c0) + push(dkey) + push8(point))` (`KpfTPoint`). The kinds are those of an account no
 shard covers, told apart from them by the length of the moving part `position` hashes:
 
 | Kind | What | Stated by | Its first entry | Answered at its end by |
 |---|---|---|---|---|
-| 2 | a take | the side said | the account as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the claimer after it | `KpfTStepEnd2` |
-| 3 | a step: the leg leaves, the account ends | the other side | a payment (flag 1) | `KpfTStepLiq2` |
+| 2 | a take of the whole, naming no leg (refused when stated otherwise) | the side said | the account as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the claimer after it | `KpfTStepEnd2` |
+| 3 | a step: every leg leaves, the account ends | the other side | a payment (flag 1) | `KpfTStepLiq2` |
 | 4 | a close alone: the same, no fee | the side said | a payment (flag 1) | `KpfTStepLiq2` |
 
 `said` is 116 bytes and rows of 112: the side, the amount (the fee of a step) and the leg that leaves (0 for a
-take, 1 for an end), 8 bytes each; the market of the leg that leaves as a leg has it (84 bytes) and side B's units
-in it (8), all zero for a take; then the rows. A row is the price stated (8), A's gain over the legs up to it
+take; for an end 1 where the account has one leg, 0, every leg, where it has several), 8 bytes each; the market of
+the leg that leaves as a leg has it (84 bytes) and side B's units in it (8), all zero for a take and an end of
+several; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
 (8), the worth each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
 `KpfTStepRow` (2i - 1) and `KpfTStepPrice2` (2i, with a citation).

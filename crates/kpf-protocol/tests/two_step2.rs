@@ -29,6 +29,9 @@ use kpf_protocol::tx::{bv, iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 
 const KAS: i64 = 100_000_000;
+/// The dispute period of the accounts these tests state on (docs/DESIGN-STEP2-LEGS.md: a match asks 600 at the least
+/// now; the accounts are written by hand with the period of 50 these tests were written of).
+const STATED_DAA: i64 = 50;
 const SC: i64 = 100_000_000;
 /// 10 KAS a unit.
 const P10: i64 = 1_000_000_000;
@@ -86,7 +89,7 @@ impl W {
         Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
     }
     fn tpl(&self) -> TwoTemplate {
-        TwoTemplate { t: terms(), market: self.market.id(), committee: self.market.committee_id, scale: SC, price_max: self.market.p.price_max, dispute_daa: 50, bond_bps: 1_000 }
+        TwoTemplate { t: terms(), market: self.market.id(), committee: self.market.committee_id, scale: SC, price_max: self.market.p.price_max, dispute_daa: 600, bond_bps: 1_000 }
     }
     /// The account of A long `units` units at `x` against B, A bringing `am` and B `bm` (asks and keeps: the
     /// maintenance), as a match writes it.
@@ -94,7 +97,9 @@ impl W {
         let t = self.tpl();
         let l = TwoOrder { tpl: t.hash(), owner: xk(&self.a), way: LONG, left: units * SC, limit: x, margin: am, tip: 0, ask: 0, keep: 0, least: 0, end: 0 };
         let s = TwoOrder { owner: xk(&self.b), way: SHORT, margin: bm, ..l };
-        two_match(&t, &l, am.max(NOTE_MIN), &s, bm.max(NOTE_MIN), units * SC, x).expect("the model's match").account
+        // (docs/DESIGN-STEP2-LEGS.md: a template's dispute period is 600 at the least. The statements here keep the
+        // period of 50 they were written of: an account written by hand, which no match writes now.)
+        Two { dispute_daa: STATED_DAA, ..two_match(&t, &l, am.max(NOTE_MIN), &s, bm.max(NOTE_MIN), units * SC, x).expect("the model's match").account }
     }
     /// The base account: A long 10 units at 10 KAS, 20 KAS of margin a side, live under the registry's id.
     fn base(&self) -> OLive<Two> {
@@ -328,7 +333,8 @@ fn two2_take() {
     println!("a take stated: {} bytes, storage mass {}", sg.mass.size, sg.mass.storage);
     let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
     assert_eq!(st.position, bound.hash(), "the statement binds the account with A's time written");
-    assert_eq!((bound.a_time, bound.b_time), (T0 + 2 * (100 + 2 * 50), 0));
+    // (docs/DESIGN-STEP2-LEGS.md, the review's L1: a stater's time is written odd, the rule's and one DAA more.)
+    assert_eq!((bound.a_time, bound.b_time), (T0 + 2 * (100 + 2 * 50) + 1, 0));
     assert_eq!(st.bond, 4 * KAS, "twice the lesser margin at the bond rate (review T29-1): the pot's on a balanced account");
     assert_eq!(bound.wrong_point(KIND_ACCOUNT_TAKE, &tk, &st.claimer, &st.outs, st.held, &at(p)), None, "the statement is the rule's");
     // Applied, nobody disputing it.
@@ -341,7 +347,7 @@ fn two2_take() {
     assert_eq!((after.a_margin, after.b_margin), (20 * KAS + 10 * KAS - max, 10 * KAS));
     assert_eq!(after.legs[0].entry, p);
     assert_eq!((after.a_cushion, after.b_cushion, after.a_price, after.b_price), (x.a_cushion, x.b_cushion, x.a_price, x.b_price), "cushions and prices carried unchanged");
-    assert_eq!((after.a_time, after.b_time), (T0 + 400, 0));
+    assert_eq!((after.a_time, after.b_time), (T0 + 401, 0));
     // Disputed at its end: answered right.
     let (ab, right) = end_answer(&w, &acct, &st, &tk, None);
     assert!(right);
@@ -363,7 +369,7 @@ fn two2_ends_core() {
     assert_eq!(st.claimer, xk(&w.b), "a step on A is B's");
     ok("a step stated", &b, &w.keys);
     let bound = x.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0);
-    assert_eq!((bound.a_time, bound.b_time), (0, T0 + 400), "the stater's time is B's");
+    assert_eq!((bound.a_time, bound.b_time), (0, T0 + 401), "the stater's time is B's (odd: docs/DESIGN-STEP2-LEGS.md, L1)");
     println!("a step: {e:?}");
     let live = w.stated(&acct, &st, &tk.said());
     let sg = ok("a step applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 41))).expect("applied"), &w.keys);
@@ -413,7 +419,7 @@ fn take_outs(b: &Two, side: i64, amount: i64, rows: &[Row], held: i64, claimer: 
 /// the rule says of it.
 #[allow(clippy::too_many_arguments)]
 fn raw_stated(x: &Two, kind: i64, tk: &ATake, outs: Outs, t0: i64, held: i64, claimer: [u8; 32]) -> Stated {
-    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond(), claimer, held }
+    Stated { position: x.bound(kind, tk.side, t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: x.bond_of(stater_of(kind, tk.side)), claimer, held }
 }
 
 /// The take of `amount` by `side` at `p` as it is given.
@@ -605,8 +611,10 @@ fn two2_state() {
     assert!(states(&w, &acct, &sst, &stk.said()), "a step");
     assert_eq!(st.bond, 4 * KAS);
     // The bond at the least: an account of 1 KAS (its rate's bond 0.1 KAS).
+    // (At 1.2 KAS, where it was 1.5: at 1.5 B has nothing left, and a take that leaves the other side to be stepped is
+    // wrong since several legs: docs/DESIGN-STEP2-LEGS.md 3.4, STEP2 16.)
     let small = w.live(w.two(1, P10 / 10, KAS / 2, KAS / 2), 0, 302);
-    let (s2, t2) = small.s.take(SIDE_A, KAS / 5, &at(P10 * 15 / 100), T0, small.value as i64).expect("a small take");
+    let (s2, t2) = small.s.take(SIDE_A, KAS / 5, &at(P10 * 12 / 100), T0, small.value as i64).expect("a small take");
     assert_eq!(s2.bond, NOTE_MIN, "a note's least at the least");
     assert!(states(&w, &small, &s2, &t2.said()));
     assert!(!states(&w, &small, &Stated { bond: s2.bond - 1, ..s2 }, &t2.said()), "a bond a sompi below the least");
@@ -681,12 +689,14 @@ fn two2_time() {
     let sg = ok("applied", &tb::two_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
     let after = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()));
-    assert_eq!((after.a_time, after.b_time), (T0 + 400, 0));
+    assert_eq!((after.a_time, after.b_time), (T0 + 401, 0));
     let next = at_daa(&w, &after, sg.tx.outputs[0].value as i64, 7_000, 303);
     let held = next.value as i64;
     // A, before its time: refused by the model and by KpfTChange2. (Review T31-9: a statement of two is of a time of the members' grid: the last time of the
-    // grid before A's, T0 + 300, and A's own, T0 + 400, where they were a DAA before it and it.)
-    let t1 = T0 + 300;
+    // grid before A's, T0 + 300, and A's own, T0 + 400, where they were a DAA before it and it. Since several legs A's
+    // time is odd, T0 + 401 (docs/DESIGN-STEP2-LEGS.md, L1): the last time of the grid before it is T0 + 400, and the
+    // first at or after it T0 + 500.)
+    let t1 = T0 + 400;
     assert!(after.take(SIDE_A, KAS, &at(p), t1, held).is_err());
     let (r1, rt1) = raw_take(&after, SIDE_A, KAS, p, t1, held);
     assert!(!states(&w, &next, &r1, &rt1.said()), "A's take before its time");
@@ -696,16 +706,18 @@ fn two2_time() {
     assert!(!states(&w, &next, &r2, &rt2.said()), "A's close before its time");
     let (r3, rt3) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &pays, t1 + 100, held, after.a_key);
     assert!(states(&w, &next, &r3, &rt3.said()), "A's close at its time");
-    let (ok1, okt) = after.take(SIDE_A, KAS, &at(p), T0 + 400, held).expect("A at its time");
+    let (ok1, okt) = after.take(SIDE_A, KAS, &at(p), T0 + 500, held).expect("A at its time");
     assert!(states(&w, &next, &ok1, &okt.said()), "A's take at its time");
     // B at once, a take; and a step of A by B at once. (Review T31-9: a statement of two is of a time of the members' grid: of T0, where they were of T0 + 1.)
-    let (b1, bt) = after.take(SIDE_B, KAS, &at(P10 * 9 / 10), T0, held).expect("B takes at once");
+    // (At 9.9 KAS, where it was 9: at 9 A has nothing left, and since several legs a take that leaves the other side
+    // to be stepped is wrong: B steps A instead, below. docs/DESIGN-STEP2-LEGS.md 3.4.)
+    let (b1, bt) = after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0, held).expect("B takes at once");
     assert!(states(&w, &next, &b1, &bt.said()), "B states at once");
     // (After the take A holds 20 KAS from 11; at 9.2 it has 2 KAS of 92 KAS of worth.)
     let low = P10 * 92 / 100;
     let (s1, stk, _) = after.liq(SIDE_A, &at(low), T0, held).expect("B steps A at once");
     assert!(states(&w, &next, &s1, &stk.said()), "a step on A by B at once");
-    assert_eq!(x.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0).b_time, T0 + 400, "the step writes B's time");
+    assert_eq!(x.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0).b_time, T0 + 401, "the step writes B's time");
 }
 
 /// 2.6: A takes down to the larger of its maintenance with the tolerance and the cushion B asked, and not a sompi
@@ -1089,7 +1101,9 @@ fn two2_pass_stayer() {
 }
 
 /// N, A's newcomer, states only from A's time on (review T29-2: the hand-over writes it, the later of A's time and a
-/// lateness after the account landed: 7,100 here, past the take's T0 + 400); A's key states and signs a close no more.
+/// lateness after the account landed: 7,100 here, past the take's T0 + 401, and 7,101 since several legs: the
+/// hand-over keeps the parity of the side's time, odd as its statement wrote it); A's key states and signs a close no
+/// more.
 #[test]
 fn two2_pass_then() {
     let w = world();
@@ -1104,13 +1118,14 @@ fn two2_pass_then() {
     let live = nth(&sg, 0, after.clone(), 7_000);
     let (b, next) = tb::two_pass(&w.lib, &live, &w.script("KpfTPass2"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 91))).expect("handed over");
     let sg = ok("handed over", &b, &w.keys);
-    assert_eq!(next.a_time, 7_100);
+    assert_eq!(next.a_time, 7_101);
     let held = sg.tx.outputs[0].value as i64;
     let nl = nth(&sg, 0, next.clone(), 7_100);
-    assert!(next.take(SIDE_A, KAS, &at(p), 7_099, held).is_err());
-    let (r1, rt1) = raw_take(&next, SIDE_A, KAS, p, 7_099, held);
+    // (Of the grid: 7,100, the last grid time before A's 7,101, refused; 7,200 taken.)
+    assert!(next.take(SIDE_A, KAS, &at(p), 7_100, held).is_err());
+    let (r1, rt1) = raw_take(&next, SIDE_A, KAS, p, 7_100, held);
     assert!(!states(&w, &nl, &r1, &rt1.said()), "N before A's time");
-    let (ok1, okt) = next.take(SIDE_A, KAS, &at(p), 7_100, held).expect("N at A's time");
+    let (ok1, okt) = next.take(SIDE_A, KAS, &at(p), 7_200, held).expect("N at A's time");
     assert!(states(&w, &nl, &ok1, &okt.said()), "N at A's time");
     assert!(!states(&w, &nl, &Stated { claimer: x.a_key, ..ok1 }, &okt.said()), "A's key states no more");
     let both = tb::two_both(&w.lib, &nl, &w.script("KpfTBoth2"), held / 2, held - held / 2, w.payer(&w.f, &coin(&w.f, 92))).expect("built");
@@ -1131,7 +1146,7 @@ fn random_two(w: &W, r: &mut Rng, more: i64) -> Option<Two> {
     let am = cushion(wth, sa, 500) + r.range(0, more * KAS);
     let bm = cushion(wth, la, 500) + r.range(0, more * KAS);
     let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| TwoOrder { tpl: t.hash(), owner, way, left: units * SC, limit: x, margin, tip: 0, ask, keep: 10_000, least: 0, end: 0 };
-    two_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| m.account)
+    two_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| Two { dispute_daa: STATED_DAA, ..m.account })
 }
 
 /// Review U5 and 6.4's `two2_random`: 1,000 random accounts and prices, each kind. The model's statement is right at
@@ -1142,7 +1157,9 @@ fn two2_random() {
     let w = world();
     let mut r = Rng(0x2b2b_0002);
     let (mut made, mut ends, mut rows) = (0, 0, 0);
-    for i in 0..1_000u32 {
+    // (1,100 where it was 1,000: since several legs a take that leaves the other side to be stepped is refused, and
+    // fewer random takes are made.)
+    for i in 0..1_100u32 {
         let Some(x) = random_two(&w, &mut r, 40) else { continue };
         let entry = x.legs[0].entry;
         let p = (entry + r.range(-entry / 5, entry / 5)).max(1);
@@ -1247,7 +1264,7 @@ fn two2_random_state() {
             }
         }
         let Some(o) = Outs::read(&outs) else { continue };
-        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: x.bond(), claimer, held };
+        let st = Stated { position: x.bound(kind, side.max(1), t0).hash(), window: x.dispute_daa, late: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: o, bond: x.bond_of(stater_of(kind, side.clamp(1, 2))), claimer, held };
         let want = change_refusal(&x, kind, t0, &said, &outs, &claimer, held).is_none();
         // (A step's time is its stater's: the account bound is the model's for kinds 2 to 4.)
         let st = if (2..=4).contains(&kind) && (side == 1 || side == 2) { Stated { position: x.bound(kind, side, t0).hash(), ..st } } else { st };
@@ -1419,9 +1436,10 @@ fn two2_holds() {
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &bound.hash()), "{what}: the account as bound, A's time written");
         let again = at_daa(&w, &bound, sg.tx.outputs[0].value as i64, 7_000, 350);
         // (Review T31-9: a statement of two is of a time of the members' grid: the last time of the grid before A's, where it was a DAA before it.)
-        let (r1, rt1) = raw_take(&bound, SIDE_A, KAS, p, T0 + 300, again.value as i64);
+        // (Since several legs A's time is T0 + 401, odd: the grid's T0 + 400 is before it, T0 + 500 the first at or after.)
+        let (r1, rt1) = raw_take(&bound, SIDE_A, KAS, p, T0 + 400, again.value as i64);
         assert!(!states(&w, &again, &r1, &rt1.said()), "{what}: A states again before its time");
-        let (r2, rt2) = bound.take(SIDE_A, KAS, &at(p), T0 + 400, again.value as i64).expect("at its time");
+        let (r2, rt2) = bound.take(SIDE_A, KAS, &at(p), T0 + 500, again.value as i64).expect("at its time");
         assert!(states(&w, &again, &r2, &rt2.said()), "{what}: A at its time");
     };
     // A's wrong take, answered wrong (A's second key disputed it: whoever it is, the time stays).
@@ -1490,7 +1508,7 @@ fn two2_silence() {
     assert_eq!((sg.tx.outputs[m - 1].value as i64, sg.tx.outputs[m].value as i64), (st.bond, st.bond), "the right claimer has its bond back and nothing more");
     let bound = x.bound(KIND_ACCOUNT_TAKE, SIDE_A, T0);
     let again = at_daa(&w, &bound, acct.value as i64, 7_000, 360);
-    let (r, rt) = bound.take(SIDE_A, 10 * KAS, &at(p), T0 + 400, acct.value as i64).expect("again, at its time");
+    let (r, rt) = bound.take(SIDE_A, 10 * KAS, &at(p), T0 + 500, acct.value as i64).expect("again, at its time");
     assert!(states(&w, &again, &r, &rt.said()), "A states again from its time");
 }
 
@@ -1576,12 +1594,14 @@ fn two2_story() {
 #[test]
 fn two2_library() {
     let w = world();
-    assert_eq!(two_lib_names().len(), 85);
-    assert_eq!(two_lib_check(&w.genesis).expect("the library of 85"), w.lib);
-    let five = &TWO[5..];
+    // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4.)
+    assert_eq!(two_lib_names().len(), 87);
+    assert_eq!(two_lib_check(&w.genesis).expect("the library of 87"), w.lib);
+    let five = &TWO[5..10];
     assert_eq!(five, ["KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [1_960, 1_979, 2_412, 1_599, 678], "the compiled sizes (review T29: KpfTChange2 and KpfTPass2; review T31: KpfTChange2 holds the members' grid, 1,960 from 1,952)");
+    // (Several legs: KpfTChange2 1,919, KpfTStepEnd2 2,189, KpfTStepLiq2 3,298, KpfTPass2 701: docs/DESIGN-STEP2-LEGS.md.)
+    assert_eq!(sizes, [1_919, 2_189, 3_298, 1_599, 701], "the compiled sizes (review T29: KpfTChange2 and KpfTPass2; review T31: KpfTChange2 holds the members' grid, 1,960 from 1,952)");
     let args = [("KpfTChange2", "state", 12), ("KpfTStepEnd2", "answer", 19), ("KpfTStepLiq2", "answer", 20), ("KpfTStepPrice2", "answer", 22), ("KpfTPass2", "pass", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::two_artifacts::base(n).expect("pinned");
@@ -1700,5 +1720,5 @@ fn two2_pass_raced() {
     let mut early = add3.clone();
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);
     refused_at("B's third addition a DAA before the new time", &early, &w.keys, 1);
-    assert_eq!(added2.bond(), x.bond(), "what B adds to itself moves no bond");
+    assert_eq!((added2.bond_of(SIDE_A), added2.bond_of(SIDE_B)), (x.bond_of(SIDE_A), x.bond_of(SIDE_B)), "what B adds to itself moves no bond");
 }

@@ -215,12 +215,11 @@ contract KpfTChange2(int init_version) {
         // bond rate, rounded down, and a note's least at the least. What a
         // side adds to its own margin moves no bond, so that neither side is
         // asked more than twice the rate of its own margin to state or to
-        // dispute, the least aside. The lesser of the two cushions is the
-        // least it is of: a side that lost its margin states for no less.
+        // dispute, the least aside. The cushion the other side asked of the
+        // stater is the least it is of: what the stater agreed to bring.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
-        int keep = iAt(mv, AKEEP_AT);
-        if (iAt(mv, BKEEP_AT) < keep) { keep = iAt(mv, BKEEP_AT); }
+        int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
         if (keep > lesser) { lesser = keep; }
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
@@ -228,18 +227,21 @@ contract KpfTChange2(int init_version) {
 
         // The stater's time. The account the statement binds has the stater's
         // time written: t0 and twice the longest a statement lives, its
-        // lateness and two dispute periods. The other side's is as it was.
+        // lateness and two dispute periods, and one more. It is odd, which
+        // tells it from a time a hand-over writes. The other side's is as it
+        // was.
         int window = iAt(mv, DISPUTE_AT);
-        byte[] bound = mv.slice(0, timeAt) + byte[]((t0 + 2 * (late + 2 * window)) as byte[8]) + mv.slice(timeAt + 8, 183);
+        byte[] bound = mv.slice(0, timeAt) + byte[]((t0 + 2 * (late + 2 * window) + 1) as byte[8]) + mv.slice(timeAt + 8, 183);
 
         // A take's outputs. They are those its end holds it to. The first is
         // the account as the statement binds it, its leg at the price of the
         // last row and A's gain there moved to A's margin, the amount out of
         // the side's margin, no margin below zero, holding the amount less. The
-        // second is the amount to the claimer. A step's and a close's first
-        // entry is a payment, as the account ends.
+        // second is the amount to the claimer. A take names no leg. A step's
+        // and a close's first entry is a payment, as the account ends.
         if (kind == 2) {
             require(said.length >= 228);
+            require(int(byte[8](said.slice(16, 24))) == 0);
             byte[] row = said.slice(said.length - 112, said.length);
             int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
             int bm = iAt(mv, BMARGIN_AT) - iAt(row, 8);

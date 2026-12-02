@@ -1,0 +1,346 @@
+pragma silverscript ^0.1.0;
+
+// KpfTNet2 sets off or merges two legs of one market in an account of two.
+// No price is read. Legs of the same way become one, at the greatest entry at
+// which the sum is worth no more than the two at their entries, and what the
+// rounding leaves moves to the side it disfavours. Legs of opposite ways
+// cancel by the smaller's size: what the cancelled units owe at their entries
+// moves between the margins, and both cushions are scaled down by the share
+// of the account's worth at entries that cancels. Two legs that cancel whole,
+// where they are all the account has, end it: each side is paid its margin.
+// Nobody signs where both sides' times are nothing or even. Both keys sign
+// where they are not.
+//
+// Entries:
+//   net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, f, sa, sb)
+//       Anyone sends it. The legs shown are all the account's. The legs at
+//       ia < ib are netted. `ep` is the merged leg's entry, and 0 where the
+//       two cancel. Input f landed at or after the time at will. `sa` and
+//       `sb` are 65 bytes of nothing where nobody signs, or A's and B's,
+//       each of the whole.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfTSweep.
+//
+// No margin falls below zero. Where one leg is left, the prices promised are
+// written again from its entry and the cushions, as a match writes them.
+// Where several are left they are as they were. Nothing is done on the
+// account at will for two latenesses after it landed.
+// Reads: an account of two, its moving part of 183 bytes.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-STEP2-LEGS.md, 3.3 and its last section.
+// Rationale: docs/spec/scripts/KpfTNet2.md.
+contract KpfTNet2(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
+    // collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant MARGIN_MAX = 1152921504606846975;
+    int constant BPS = 10000;
+    // The mark in the count of legs.
+    int constant MARK = 1000;
+    // The least a payment pays. A due below it is added to the other side's.
+    int constant PAY_MIN = 10000000;
+    // The divisor of the worth that keeps a share's product within 64 bits.
+    int constant SHARE_UNIT = 562949953421312;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // What n units are worth at the price x of a market of the scale sc.
+    function worth(int n, int x, int sc) : int {
+        int q = n / sc;
+        int m = n % sc;
+        return q * x + m * (x / sc) + (m * (x % sc)) / sc;
+    }
+
+    // A cushion less its share s in basis points, rounded toward its asker.
+    function cut(int c, int s) : int {
+        int q = c / BPS;
+        return c - q * s - ((c % BPS) * s) / BPS;
+    }
+
+    // The slot at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    entry net(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, byte[183] moving, int ia, int ib, int ep, int f, sig sa, sig sb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+
+        // The legs shown. The account has two to six, and the legs shown are
+        // all of them, 111 bytes each. `ia` and `ib` name two of them, the
+        // first before the second.
+        int n = iAt(mv, 157) % MARK;
+        require(n >= 2);
+        require(n <= 6);
+        require(legs.length == 111 * n);
+        require(ia >= 0);
+        require(ia < ib);
+        require(ib < n);
+        byte[] la = legs.slice(111 * ia, 111 * ia + 111);
+        byte[] lb = legs.slice(111 * ib, 111 * ib + 111);
+
+        // The pair. The two legs are of one market, committee, scale and
+        // limit, and each is long or short, 1 or 2, for side A.
+        require(la.slice(0, 84) == lb.slice(0, 84));
+        int wa = iAt(la, 94);
+        int wb = iAt(lb, 94);
+        require(wa == 1 || wa == 2);
+        require(wb == 1 || wb == 2);
+        int sc = iAt(la, 67);
+        int lim = iAt(la, 76);
+        int za = iAt(la, 85);
+        int zb = iAt(lb, 85);
+        int ea = iAt(la, 103);
+        int eb = iAt(lb, 103);
+
+        // The net. `na` and `nb` are what stands at the two places after,
+        // empty for none. `d` is what moves from B's margin to A's, a loss
+        // where it is below zero, and `cancel` the worth that cancels.
+        byte[] na = mv.slice(0, 0);
+        byte[] nb = mv.slice(0, 0);
+        int d = 0;
+        int cancel = 0;
+        if (wa == wb) {
+            // The same way. One leg of the summed size at `ep`, within the
+            // bound a leg is held to, at `la`'s place. `ep` is the greatest
+            // price at which the sum is worth no more than the two at their
+            // entries. What the two are worth beyond it moves from the margin
+            // of the side that holds the leg long to the other's.
+            int size = za + zb;
+            require(size / sc <= MARGIN_MAX / lim - 1);
+            require(ep > 0);
+            require(ep <= lim);
+            int w = worth(za, ea, sc) + worth(zb, eb, sc);
+            int we = worth(size, ep, sc);
+            require(we <= w);
+            require(worth(size, ep + 1, sc) > w);
+            na = la.slice(0, 85) + byte[](size as byte[8]) + la.slice(93, 103) + byte[](ep as byte[8]);
+            d = we - w;
+            if (wa == 2) { d = w - we; }
+        } else {
+            // Opposite ways. The smaller size u cancels: A owes or is owed
+            // the cancelled units' worth at the short's entry less at the
+            // long's. What is left of the larger stays at its place and entry.
+            require(ep == 0);
+            int u = za;
+            if (zb < u) { u = zb; }
+            int el = ea;
+            int es = eb;
+            if (wa == 2) {
+                el = eb;
+                es = ea;
+            }
+            int wes = worth(u, es, sc);
+            int wel = worth(u, el, sc);
+            d = wes - wel;
+            cancel = wes + wel;
+            if (za > u) { na = la.slice(0, 85) + byte[]((za - u) as byte[8]) + la.slice(93, 111); }
+            if (zb > u) { nb = lb.slice(0, 85) + byte[]((zb - u) as byte[8]) + lb.slice(93, 111); }
+        }
+
+        // The chains. `after` is the legs after, the pair replaced by what
+        // stands at their places, and `left` their number. `g` is the chain
+        // of the legs as they stand and `g2` of the legs after. `wt` is what
+        // every leg is worth at its entry.
+        byte[] after = legs.slice(0, 111 * ia) + na + legs.slice(111 * ia + 111, 111 * ib) + nb + legs.slice(111 * ib + 111, legs.length);
+        int left = after.length / 111;
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[32] g = byte[32](z8 + z8 + z8 + z8);
+        byte[32] g2 = g;
+        int wt = 0;
+        for (x, 0, 6, 6) {
+            if (x < n) {
+                byte[] lx = legs.slice(111 * x, 111 * x + 111);
+                g = blake2b(byte[](g) + lx);
+                int zs = int(byte[8](lx.slice(85, 93)));
+                int sx = int(byte[8](lx.slice(67, 75)));
+                int xe = int(byte[8](lx.slice(103, 111)));
+                wt = wt + (zs / sx) * xe + (zs % sx) * (xe / sx) + ((zs % sx) * (xe % sx)) / sx;
+            }
+            if (x < left) {
+                g2 = blake2b(byte[](g2) + after.slice(111 * x, 111 * x + 111));
+            }
+        }
+
+        // The account. Its state is the one its slot carries, with the chain
+        // of the legs shown. It holds at least its two margins.
+        require(blake2b(p33(blake2b(tb + p33(g))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        int am = iAt(mv, 67) + d;
+        int bm = iAt(mv, 76) - d;
+        require(tx.inputs[j].value >= iAt(mv, 67) + iAt(mv, 76));
+
+        // No margin falls below zero. A debt the other legs' gains might pay
+        // is not forgiven.
+        require(am >= 0);
+        require(bm >= 0);
+
+        // Who may. Where `sa` is no signature of the whole, its last byte not
+        // 1, nobody signs, and both sides' times are nothing or even.
+        // Otherwise A and B both sign the whole.
+        byte[] s1 = byte[](sa);
+        if (s1[64] != SIGHASH_ALL) {
+            require(iAt(mv, 166) % 2 == 0);
+            require(iAt(mv, 175) % 2 == 0);
+        } else {
+            signedBy(sa, mv.slice(1, 33));
+            signedBy(sb, mv.slice(34, 66));
+        }
+
+        // The time. Input f landed at or after the time at will. The time
+        // written is the later of it and the account's landing and two
+        // latenesses.
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        int will = iAt(mv, 85);
+        require(OpTxInputDaaScore(f) >= will);
+        int w2 = OpTxInputDaaScore(j) + iAt(mv, 94) + iAt(mv, 94);
+        if (w2 > will) { will = w2; }
+
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        if (left == 0) {
+            // The end. Nothing stays under the id. A's margin is paid at the
+            // last output, B's at the one before, each from PAY_MIN and after
+            // every input's index: a due below it is added to the other
+            // side's. What the account holds beyond its margins is whoever
+            // sends it.
+            require(OpCovOutputCount(id) == 0);
+            int m = tx.outputs.length - 1 - 4 * j;
+            if (am < PAY_MIN) {
+                bm = bm + am;
+                am = 0;
+            }
+            if (bm < PAY_MIN) {
+                am = am + bm;
+                bm = 0;
+            }
+            if (am > 0) {
+                require(m >= tx.inputs.length);
+                require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
+                require(tx.outputs[m].value >= am);
+            }
+            if (bm > 0) {
+                require(m - 1 >= tx.inputs.length);
+                require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(34, 66))))));
+                require(tx.outputs[m - 1].value >= bm);
+            }
+        } else {
+            // The cushions. Each is less its share of what cancels: the
+            // worth cancelled over the worth of every leg at its entry, each
+            // divided first by one more than the worth's count of SHARE_UNIT.
+            int ca = iAt(mv, 121);
+            int cb = iAt(mv, 130);
+            if (cancel > 0) {
+                int k = wt / SHARE_UNIT + 1;
+                int s = ((cancel / k) * BPS) / (wt / k);
+                ca = cut(ca, s);
+                cb = cut(cb, s);
+            }
+
+            // The prices promised. Of one leg left, `after`, A's is its entry
+            // moved by what A's cushion covers of its units toward where A
+            // gains, at most its limit and not below zero, and B's the other
+            // way. Of several they are as they were.
+            int pa = iAt(mv, 139);
+            int pb = iAt(mv, 148);
+            if (left == 1) {
+                int x0 = iAt(after, 103);
+                int z = iAt(after, 85);
+                int sc1 = iAt(after, 67);
+                int l1 = iAt(after, 76);
+                int da = (ca / z) * sc1 + ((ca % z) * sc1) / z;
+                int db = (cb / z) * sc1 + ((cb % z) * sc1) / z;
+                if (iAt(after, 94) == 2) {
+                    da = 0 - da;
+                    db = 0 - db;
+                }
+                pa = x0 + da;
+                pb = x0 - db;
+                if (pa > l1) { pa = l1; }
+                if (pa < 0) { pa = 0; }
+                if (pb > l1) { pb = l1; }
+                if (pb < 0) { pb = 0; }
+            }
+
+            // The account goes on. One object stays under its id, with the
+            // chain `g2`, the margins, the time at will, the cushions, the
+            // prices, the count of legs left and the mark. The rest is as it
+            // was. It holds at least what it held.
+            require(OpCovOutputCount(id) == 1);
+            int c = OpCovOutputIdx(id, 0);
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g2))) + mv.slice(0, 66) + i9(am) + i9(bm) + i9(will) + mv.slice(93, 120) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(left + MARK * (iAt(mv, 157) / MARK)) + mv.slice(165, 183))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= tx.inputs[j].value);
+        }
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for
+    // the rest. Only KpfTSweep and KpfTCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

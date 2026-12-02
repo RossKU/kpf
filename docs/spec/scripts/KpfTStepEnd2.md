@@ -31,3 +31,15 @@ back, half of the claimer's to who answered).
 
 **Sizes.** 1,979 bytes compiled (estimate 2,150). An answer is 3,582 bytes, of storage mass 24,016. 19 arguments;
 the most a run asked of the stack was 112 of 244.
+
+## Several legs (docs/DESIGN-STEP2-LEGS.md 3.4 and its last section)
+
+**The count against the rows**: the account's count less its mark (`count % 1000`) is the number of rows; it was
+held to 1.
+
+**A take that leaves the other side to be stepped is wrong** (STEP2 16, carried here): the other side's due at the
+prices stated (the pot less the taker's due, which a take does not move) below its maintenance at the rate less the
+tolerance, rounded up, with what it keeps whole less what the pot (where it is A) or A's margin (where it is B)
+could not pay it: the step's own test (`KpfTStepLiq2`). The taker steps it instead. `two-take` refuses such a take.
+
+2,189 bytes compiled (1,979 before). The most stack a run asked: 116 of 244.

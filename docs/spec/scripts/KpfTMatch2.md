@@ -61,3 +61,17 @@ an account needs 0.41 KAS at the least. The tool writes 5 KAS (docs 15.21).
   owners that hashed such bytes meet so. A template's form is the tool's; a script of step 2 does
   not trust a fixed part's push bytes.
 - T28-7: this page, and the two forms in `forms.md`.
+
+## Several legs (docs/DESIGN-STEP2-LEGS.md 3.1 and its last section)
+
+**The mark.** An order's way is 1 or 2, or 11 or 12 with the mark (the review's L8: 3 and 4 are a leg's option codes).
+A 25th argument `g` (0 to 3: 1 the long's mark, 2 the short's) says which: the long's state is hashed at way `1 + 10
+(g % 2)`, the short's at `2 + 10 (g / 2)`, so a `g` that is not the orders' opens neither state. Each rest is
+written with its own way. The account's count is `1 + 1000 (g / 3)`: marked only where both orders are. The leg's
+own way stays 1 (A long).
+
+**The least dispute period.** A template's dispute period is 600 DAA at the least (the design's decision 3), 864,000
+at the most.
+
+**The stack.** With 25 arguments it compiled at its first writing (the compiler refuses past 244); a run asked 119
+places at the most. 3,061 bytes compiled (2,996 before); a match of two marked orders with one rest is 4,636 bytes.

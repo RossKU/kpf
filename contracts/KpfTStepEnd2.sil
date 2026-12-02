@@ -1,11 +1,11 @@
 pragma silverscript ^0.1.0;
 
 // KpfTStepEnd2 answers the point 0 of a take (kind 2) on an account of two,
-// the end of the trace. The end is right when the account has one leg and
-// holds its pot, the last row's chain is its legs', the claimer is the side's
-// key, the amount is a payment, no margin falls below zero, the side keeps
-// its floor, and `outs` is exactly the account after the take and the amount
-// to the claimer.
+// the end of the trace. The end is right when the account has a leg a row
+// and holds its pot, the last row's chain is its legs', the claimer is the
+// side's key, the amount is a payment, no margin falls below zero, the side
+// keeps its floor, the other side is not left to be stepped, and `outs` is
+// exactly the account after the take and the amount to the claimer.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
@@ -31,6 +31,8 @@ contract KpfTStepEnd2(int init_version) {
     int constant MMR_AT = 10;
     // Where the terms hold the tolerance g.
     int constant G_AT = 19;
+    // The mark in the count of legs.
+    int constant MARK = 1000;
     // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
     // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
@@ -205,14 +207,14 @@ contract KpfTStepEnd2(int init_version) {
 
         // The legs. The trace has a row, a take leaves no leg out, and the last
         // row's chain is the account's legs'. Neither side's worth is below
-        // zero. The account has one leg.
+        // zero. The account's count, less its mark, is the number of rows.
         int ok = 1;
         if (n < 1) { ok = 0; }
         if (skip != 0) { ok = 0; }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
-        if (int(byte[8](mv.slice(157, 165))) != 1) { ok = 0; }
+        if (int(byte[8](mv.slice(157, 165))) % MARK != n) { ok = 0; }
 
         // The margins. A's gain at the prices stated has moved to A's margin,
         // and B's margin is the rest of the pot. `due` is what A is owed,
@@ -261,6 +263,25 @@ contract KpfTStepEnd2(int init_version) {
         if (am < 0) { ok = 0; }
         if (bm < 0) { ok = 0; }
         if (due - amount < floor) { ok = 0; }
+
+        // The other side. A take that leaves it below its maintenance less
+        // the tolerance at the prices stated is wrong: the taker steps it
+        // instead. Its due is the pot less the taker's, which a take does not
+        // move. What it keeps whole is less what the pot or the taker's
+        // margin could not pay it, as a step counts it.
+        int ow = int(byte[8](row.slice(24, 32)));
+        int ox = int(byte[8](row.slice(40, 48)));
+        int cut = 0 - aMargin - gain;
+        if (side != SIDE_A) {
+            ow = int(byte[8](row.slice(16, 24)));
+            ox = int(byte[8](row.slice(32, 40)));
+            cut = aMargin + gain - pot;
+        }
+        if (cut > 0) { ox = ox - cut; }
+        if (ox < 0) { ox = 0; }
+        int lo = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) - int(byte[8](tb.slice(G_AT, G_AT + 8)));
+        if (lo < 0) { lo = 0; }
+        if (pot - due < (ow / BPS) * lo + ((ow % BPS) * lo + BPS - 1) / BPS + ox) { ok = 0; }
 
         // The outputs. `outs` is exactly the account with the entry at the
         // price stated and those margins, the rest of it as it is bound, the

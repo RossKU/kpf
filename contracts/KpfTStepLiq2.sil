@@ -3,7 +3,7 @@ pragma silverscript ^0.1.0;
 // KpfTStepLiq2 answers the point 0 of a statement that ends an account of
 // two: a step (kind 3), stated by the other side's key on a side below its
 // maintenance, for the liquidation fee, or a close alone (kind 4), stated by
-// the side's own key. The one leg leaves at the price stated, and the account
+// the side's own key. Every leg leaves at the price stated, and the account
 // ends: each side is paid its due and the stepper its fee.
 //
 // Entries:
@@ -32,6 +32,8 @@ contract KpfTStepLiq2(int init_version) {
     int constant G_AT = 19;
     // Where the terms hold the liquidation rate.
     int constant LIQFEE_AT = 28;
+    // The mark in the count of legs.
+    int constant MARK = 1000;
     // What every operation leaves in the copy it used. KpfTSweep and KpfTPay
     // collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
@@ -205,15 +207,18 @@ contract KpfTStepLiq2(int init_version) {
         int extra2 = int(byte[8](row.slice(40, 48)));
 
         // The legs. The trace has a row, the last row's chain is the account's
-        // legs', and neither side's worth is below zero. The account has one
-        // leg, and the leg that leaves is that one.
+        // legs', and neither side's worth is below zero. The account's count,
+        // less its mark, is the number of rows. The leg named is the one leg
+        // where there is one, and 0, every leg, where there are more.
         int ok = 1;
         if (n < 1) { ok = 0; }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (worth < 0) { ok = 0; }
         if (worth2 < 0) { ok = 0; }
-        if (int(byte[8](mv.slice(157, 165))) != 1) { ok = 0; }
-        if (skip != 1) { ok = 0; }
+        if (int(byte[8](mv.slice(157, 165))) % MARK != n) { ok = 0; }
+        int named = 0;
+        if (n == 1) { named = 1; }
+        if (skip != named) { ok = 0; }
 
         // The side. The first worth and what it keeps whole are the side's, and
         // the second are the other side's. A side that is neither A nor B is
@@ -226,15 +231,25 @@ contract KpfTStepLiq2(int init_version) {
             extra2 = int(byte[8](row.slice(32, 40)));
         }
 
-        // The leg that leaves. Its worth is what its row, the first, added to
-        // either side's worth. A futures leg adds it to both sides.
-        int wk = 0;
-        if (ok == 1) {
-            wk = int(byte[8](rows.slice(16, 24)));
-            int wk2 = int(byte[8](rows.slice(24, 32)));
-            if (wk < 0) { ok = 0; }
-            if (wk2 < 0) { ok = 0; }
-            if (wk2 > wk) { wk = wk2; }
+        // The worth that leaves. It is the greater of the two sides' worth in
+        // the last row. A futures leg adds its worth to both sides.
+        int wk = worth;
+        if (worth2 > wk) { wk = worth2; }
+
+        // The largest leg. A leg's worth is what its row added to either
+        // side's worth, the greater of the two. `wl` is the largest of them.
+        int wl = 0;
+        int xa = 0;
+        int xb = 0;
+        for (i, 0, 6, 6) {
+            if (i < n) {
+                int ya = int(byte[8](rows.slice(112 * i + 16, 112 * i + 24)));
+                int yb = int(byte[8](rows.slice(112 * i + 24, 112 * i + 32)));
+                if (ya - xa > wl) { wl = ya - xa; }
+                if (yb - xb > wl) { wl = yb - xb; }
+                xa = ya;
+                xb = yb;
+            }
         }
 
         // The margins. The pot is the two margins, and the account holds it.
@@ -294,11 +309,19 @@ contract KpfTStepLiq2(int init_version) {
         int fee = 0;
         if (kind == 3) {
             // A step. The side is below its maintenance at any price within the
-            // tolerance. The fee is the liquidation rate of the worth of the
-            // leg, or all the side's margin where that is less.
+            // tolerance. The fee is the liquidation rate of the worth that
+            // leaves, or all the side's margin where that is less. Where the
+            // side would stand at its maintenance less the tolerance had the
+            // largest leg alone left for its own fee, the fee is that one.
             if (mine >= lo) { ok = 0; }
-            fee = (wk / BPS) * int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8))) + ((wk % BPS) * int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)))) / BPS;
+            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+            fee = (wk / BPS) * liq + ((wk % BPS) * liq) / BPS;
             if (fee > mine) { fee = mine; }
+            int f1 = (wl / BPS) * liq + ((wl % BPS) * liq) / BPS;
+            if (f1 > mine) { f1 = mine; }
+            int w1 = worth - wl;
+            if (w1 < 0) { w1 = 0; }
+            if (mine - f1 >= (w1 / BPS) * rate + ((w1 % BPS) * rate + BPS - 1) / BPS + extra) { fee = f1; }
         } else {
             // A close alone. The side stands at its maintenance counted the
             // tolerance more, or the other side is below its own counted the

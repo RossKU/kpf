@@ -284,12 +284,12 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The ten scripts of accounts of two, steps 1 and 2 (docs/DESIGN-BILATERAL-STEP1.md and -STEP2.md; the feature
-/// `two`): pinned under `contracts/artifacts/two/` with a manifest and `SHA256SUMS` of their own, in no library of
-/// the default build (review S1). Each is compiled as a library holds it (version 1); `KpfTStepPrice2` with the
-/// address of the default library's `KpfTCite` before it, as `KpfTStepPrice` is.
+/// The twelve scripts of accounts of two, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md and
+/// DESIGN-STEP2-LEGS.md; the feature `two`): pinned under `contracts/artifacts/two/` with a manifest and `SHA256SUMS`
+/// of their own, in no library of the default build (review S1). Each is compiled as a library holds it (version 1);
+/// `KpfTStepPrice2` with the address of the default library's `KpfTCite` before it, as `KpfTStepPrice` is.
 #[cfg(feature = "two")]
-pub const TWO: [&str; 10] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2", "KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2"];
+pub const TWO: [&str; 12] = ["KpfTPlace2", "KpfTMatch2", "KpfTOff2", "KpfTAdd2", "KpfTBoth2", "KpfTChange2", "KpfTStepEnd2", "KpfTStepLiq2", "KpfTStepPrice2", "KpfTPass2", "KpfTGather2", "KpfTNet2"];
 
 #[cfg(feature = "two")]
 fn generate_two(r: &Path) -> Vec<(String, String)> {

@@ -4,7 +4,9 @@ pragma silverscript ^0.1.0;
 // registry of two through an anchor of its own tag, in its owner's name, and
 // holds its margin and a tip for whoever moves it. No price is read.
 // The order's state is blake2b of the tag 26 and:
-//   - the hash of its template, its owner's key and its way, 1 long, 2 short
+//   - the hash of its template, its owner's key and its way, 1 long, 2 short,
+//     and 11 and 12 the same with the mark: the account it makes may be
+//     gathered with others of the two keys across markets
 //   - left, the units it still takes, and its limit price
 //   - the margin and the tip for what is left
 //   - ask, the cushion it asks of the other side, and keep, the most
@@ -117,9 +119,10 @@ contract KpfTPlace2(int init_version) {
         // promise in its key's name.
         signedBy(s, byte[](owner));
 
-        // The way and the units. The order is long or short, of 1 to SIZE_MAX
-        // units, and its limit is above zero.
-        require(way == 1 || way == 2);
+        // The way and the units. The order is long or short, 1 or 2, or 11 or
+        // 12 with the mark. It is of 1 to SIZE_MAX units, and its limit is
+        // above zero.
+        require(way == 1 || way == 2 || way == 11 || way == 12);
         require(left > 0);
         require(left <= SIZE_MAX);
         require(limit > 0);

@@ -112,13 +112,15 @@ contract KpfTPass2(int init_version) {
         // of the other side's. Input f landed at or after it. The time written
         // there is the later of it and the landing of the account's input and
         // the lateness: a side is handed on twice in a row at the most, then a
-        // lateness between two. The time at will is the additions'.
+        // lateness between two. It keeps the parity of the side's time, odd
+        // where the side has stated. The time at will is the additions'.
         require(f >= 0);
         require(f < tx.inputs.length);
         int wt = int(byte[8](mv.slice(tAt, tAt + 8)));
         require(OpTxInputDaaScore(f) >= wt);
         int w = OpTxInputDaaScore(j) + int(byte[8](mv.slice(LATE_AT, LATE_AT + 8)));
         if (w > wt) { wt = w; }
+        if ((wt - int(byte[8](mv.slice(tAt, tAt + 8)))) % 2 != 0) { wt = wt + 1; }
 
         // Who signs. The side's key signs, and so does the newcomer. No side is
         // handed to a key nobody has, or to anyone without leave.

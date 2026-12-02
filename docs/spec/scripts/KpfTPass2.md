@@ -40,3 +40,11 @@ adder's coins stay its margin, and move no bond (review T29-1).
 
 **Sizes.** 678 bytes compiled (665 before review T29; estimate 750). A hand-over is 1,921 bytes, of storage mass
 14,774. 10 arguments; the most a run asked of the stack was 41 of 244.
+
+## Several legs (docs/DESIGN-STEP2-LEGS.md, the review's L1)
+
+**The parity kept.** The time written is the later of the side's and the account's landing and the lateness, one
+DAA more where that would change the parity of the side's time: a side that stated keeps an odd time, one that never
+did an even one, so that anyone gathers an account handed on and only both keys one a statement bound. A side of n
+legs is handed on whole, the summed cushions with it. 701 bytes compiled (678 before); the most stack a run asked:
+41 of 244.

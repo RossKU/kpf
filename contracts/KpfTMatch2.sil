@@ -4,17 +4,20 @@ pragma silverscript ^0.1.0;
 // futures leg. Nobody signs. The long order's owner is A and the short's B.
 // Each order brings its share of margin, and each side's margin is at least
 // the cushion the other asked. What is left of an order is written again.
+// An order of way 11 or 12 carries the mark, and the account is marked where
+// both orders are: it may be gathered with others of the two across markets.
 // The orders' template is 201 bytes:
 //   - the ten terms, then the leg's market, committee, scale and price limit
 //   - the lateness, the dispute period and the bond rate of the account
 //
 // Entries:
 //   match(who, ageb, slotLen, tpl, lk, ll, lp, lm, lt, la, lkeep, ln, le,
-//         sk, sl, sp, sm, st, sa, skeep, sn, se, n, x)
+//         sk, sl, sp, sm, st, sa, skeep, sn, se, n, x, g)
 //       Anyone sends it. The long order is at who[0] and the short one at
 //       who[1]. `lk` to `le` are the long's fields after its way, and `sk`
-//       to `se` the short's. Units n are matched at the price x. The tips'
-//       shares are the sender's.
+//       to `se` the short's. Units n are matched at the price x. `g` is 1
+//       where the long carries the mark, 2 where the short does, 3 where
+//       both do and 0 where neither does. The tips' shares are the sender's.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -44,8 +47,13 @@ contract KpfTMatch2(int init_version) {
     int constant LOCK_TIME_THRESHOLD = 500000000000;
     // The mark of a statement that stands again. A lateness is below it.
     int constant LATE_AGAIN = 499999999999;
-    // The longest dispute period, a day at ten blocks a second.
+    // The shortest dispute period and the longest, a day at ten blocks a
+    // second.
+    int constant DISPUTE_MIN = 600;
     int constant WINDOW_MAX = 864000;
+    // The mark in the count of legs: the account may be gathered across
+    // markets.
+    int constant MARK = 1000;
     // Where the template has the maintenance rate, the terms' lateness, the
     // leg's scale and price limit, and the account's three periods.
     int constant MMR_AT = 10;
@@ -125,7 +133,7 @@ contract KpfTMatch2(int init_version) {
         require(endAt < LOCK_TIME_THRESHOLD);
     }
 
-    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, int ll, int lp, int lm, int lt, int la, int lkeep, int ln, int le, byte[32] sk, int sl, int sp, int sm, int st, int sa, int skeep, int sn, int se, int n, int x) {
+    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, int ll, int lp, int lm, int lt, int la, int lkeep, int ln, int le, byte[32] sk, int sl, int sp, int sm, int st, int sa, int skeep, int sn, int se, int n, int x, int g) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -139,13 +147,16 @@ contract KpfTMatch2(int init_version) {
         byte[] r2 = slotOf(j2, slotLen);
 
         // The orders. Both are of the template shown, the long one of way 1
-        // and the short one of way 2. They are of two keys. Each block below
-        // keeps what its helpers use to itself, within the stack's room.
+        // and the short one of way 2, or 11 and 12 where `g` says they carry
+        // the mark. They are of two keys. Each block below keeps what its
+        // helpers use to itself, within the stack's room.
         byte[] t = byte[](tpl);
         byte[32] th = blake2b(t);
         {
-            require(orderHash(th, lk, 1, ll, lp, lm, lt, la, lkeep, ln, le) == byte[32](r1.slice(STATE_AT, STATE_AT + 32)));
-            require(orderHash(th, sk, 2, sl, sp, sm, st, sa, skeep, sn, se) == byte[32](r2.slice(STATE_AT, STATE_AT + 32)));
+            require(g >= 0);
+            require(g <= 3);
+            require(orderHash(th, lk, 1 + 10 * (g % 2), ll, lp, lm, lt, la, lkeep, ln, le) == byte[32](r1.slice(STATE_AT, STATE_AT + 32)));
+            require(orderHash(th, sk, 2 + 10 * (g / 2), sl, sp, sm, st, sa, skeep, sn, se) == byte[32](r2.slice(STATE_AT, STATE_AT + 32)));
         }
         require(byte[](lk) != byte[](sk));
 
@@ -188,8 +199,8 @@ contract KpfTMatch2(int init_version) {
 
         // The terms and the periods. The maintenance rate is above zero and
         // at most BPS. The lateness is the terms', not below zero and below
-        // LATE_AGAIN. The dispute period is 1 to WINDOW_MAX and the bond rate
-        // 1 to BPS.
+        // LATE_AGAIN. The dispute period is DISPUTE_MIN to WINDOW_MAX and the
+        // bond rate 1 to BPS.
         int mmr = int(byte[8](t.slice(MMR_AT, MMR_AT + 8)));
         require(mmr > 0);
         require(mmr <= BPS);
@@ -198,7 +209,7 @@ contract KpfTMatch2(int init_version) {
             require(late == iAt(t, TERMS_LATE_AT));
             require(late >= 0);
             require(late < LATE_AGAIN);
-            require(iAt(t, DISPUTE_AT) >= 1);
+            require(iAt(t, DISPUTE_AT) >= DISPUTE_MIN);
             require(iAt(t, DISPUTE_AT) <= WINDOW_MAX);
             require(iAt(t, BOND_AT) >= 1);
             require(iAt(t, BOND_AT) <= BPS);
@@ -257,23 +268,24 @@ contract KpfTMatch2(int init_version) {
         if (sl - n > 0) { sr = 1; }
 
         // The account. It is the first output of the id, with one leg, A
-        // long n at x. It holds the two margins.
+        // long n at x. It holds the two margins. Its count is 1, and MARK
+        // more where both orders carry the mark.
         require(OpCovOutputCount(id) == 1 + lr + sr);
         {
             int ao = OpCovOutputIdx(id, 0);
             byte[] z8 = byte[](0 as byte[8]);
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(z8 + z8 + z8 + z8 + t.slice(90, 174) + i9(n) + i9(1) + i9(x))));
-            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(1) + i9(0) + i9(0)), slotLen));
+            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(1 + MARK * (g / 3)) + i9(0) + i9(0)), slotLen));
             require(tx.outputs[ao].value >= am + bm);
         }
 
-        // The long order. What rests of it is the next output of the id,
-        // holding a note's least or more. Used up, what it held beyond its
-        // shares is paid to its owner at its index from PAY_MIN.
+        // The long order. What rests of it is the next output of the id, of
+        // its own way, holding a note's least or more. Used up, what it held
+        // beyond its shares is paid to its owner at its index from PAY_MIN.
         if (lr == 1) {
             int lo = OpCovOutputIdx(id, 1);
             require(lv >= NOTE_MIN);
-            require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, 1, ll - n, lp, lm - am, lt - lf, la, lkeep, ln, le), slotLen));
+            require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, 1 + 10 * (g % 2), ll - n, lp, lm - am, lt - lf, la, lkeep, ln, le), slotLen));
             require(tx.outputs[lo].value >= lv);
         } else {
             if (lv >= PAY_MIN) {
@@ -286,7 +298,7 @@ contract KpfTMatch2(int init_version) {
         if (sr == 1) {
             int so = OpCovOutputIdx(id, 1 + lr);
             require(sv >= NOTE_MIN);
-            require(tx.outputs[so].scriptPubKey == spkOf(r2, orderHash(th, sk, 2, sl - n, sp, sm - bm, st - sf, sa, skeep, sn, se), slotLen));
+            require(tx.outputs[so].scriptPubKey == spkOf(r2, orderHash(th, sk, 2 + 10 * (g / 2), sl - n, sp, sm - bm, st - sf, sa, skeep, sn, se), slotLen));
             require(tx.outputs[so].value >= sv);
         } else {
             if (sv >= PAY_MIN) {

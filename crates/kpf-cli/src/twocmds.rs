@@ -1,5 +1,5 @@
-//! The commands of accounts of two, steps 1 and 2 (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11, -STEP2.md 6.3; the feature
-//! `two`). As every
+//! The commands of accounts of two, steps 1 and 2 and several legs (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11,
+//! -STEP2.md 6.3, DESIGN-STEP2-LEGS.md 5.3; the feature `two`). As every
 //! command of the account family: offline unless `--node` is given, nothing submitted without `--submit`, every
 //! transaction verified in the script engine first, a copy of a script and an anchor found at the node where no file
 //! names one, the funder's coins read from the node or from `--funding`, and the files of what a transaction makes
@@ -50,12 +50,17 @@ Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, -STEP1 and -STEP2; the b
   network is refused. An account of two ends by both signatures, by a close alone or by a step by the other side;
   a side states nothing again for twice the life of a statement (its time, written when it states).
   two-lib          [--anchors N] [--script-value KAS] | --lib GENESIS-tx.json   a library of the default build's 75
-                   scripts and the ten (85), and a registry of two of it, anchors of tag 28 (with --lib: a registry
-                   of that library alone)
+                   scripts and the twelve (87), and a registry of two of it, anchors of tag 28 (with --lib: a
+                   registry of that library alone)
   two-order        --market M.json --way long|short --units N --limit KAS --margin KAS [--ask-bps N] [--keep-bps N]
                    [--tip KAS] [--least N] [--end DAA | --days N] [--dispute-daa 600] [--bond-bps 1000] [--small]
+                   [--market-only] [--apart]
                    --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE)   an order for an account of
-                   two, in the funder's name. An end is checked against the present (--daa NOW, or the node's). The
+                   two, in the funder's name. MARKED by default (way 11 or 12): its account may be gathered with every
+                   account of this key and the counterparty's, in every market whose orders were marked too;
+                   --market-only (way 1 or 2) in this market alone; --apart places it from a key of its own, derived
+                   from the funder's and written beside the files (never gathered with the funder's own). The dispute
+                   period is 600 DAA at the least. An end is checked against the present (--daa NOW, or the node's). The
                    most the account can pay its owner is the other side's margin, at least the cushion the order
                    asks (--ask-bps; 0 asks the maintenance). --keep-bps: the most cushion its owner is held to (0:
                    the maintenance). ONLY two-off protects an order whose limit is stale or whose end is past: until
@@ -97,11 +102,21 @@ Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, -STEP1 and -STEP2; the b
                    at the price, and what the funder's tool sends of it. A --price further than the tolerance from
                    the tick, or from the statement's own price, is refused unless --force; --do dispute asks
                    --tick-log
+  two-watch        --dir DIR --do gather,net [--keys K,K] [--gather-script FILE] [--net-script FILE]   one pass over
+                   the funder's accounts in DIR: two of one counterparty gathered, else two legs of one market netted
+                   (opposite ways first), by nobody's signature; one transaction a pass
+  two-gather       --account FILE --account FILE [--both [--partial FILE]]   anyone: two accounts of the same two
+                   keys (one market, or both marked) made one at the first's slot, legs side by side, margins and
+                   cushions summed, no price; nobody signs where neither side ever stated on them, both keys sign
+                   (--both) where one did
+  two-net          --account FILE [--legs I,J] [--both [--partial FILE]] [--price KAS | --tick-log FILE]   anyone: two
+                   legs of one market set off (the cushions scaled down by what cancels) or merged; two that cancel
+                   whole end the account. After a set-off each side's surplus at the price is offered, not sent
 ";
 
 /// The commands here that send one transaction: sent again where the node refused it for an output another
 /// transaction spent, and this try sent nothing (`run`, docs 15.20). `two-lib` sends two.
-pub const AGAIN: [&str; 15] = ["two-order", "two-match", "two-off", "two-end", "two-add", "two-close", "two-take", "two-leave", "two-liq", "two-dispute", "two-answer", "two-settle", "two-late", "two-lapse", "two-dismiss"];
+pub const AGAIN: [&str; 17] = ["two-order", "two-match", "two-off", "two-end", "two-add", "two-close", "two-take", "two-leave", "two-liq", "two-dispute", "two-answer", "two-settle", "two-late", "two-lapse", "two-dismiss", "two-gather", "two-net"];
 
 /// The least the tool writes under an id (docs 15.21), unless `--small`.
 const TOOL_MIN: i64 = 500_000_000;
@@ -126,7 +141,7 @@ fn opts_with(a: &Args, extra: &[&str], partial: bool) -> R<Network> {
 }
 
 /// The library `--lib` names: the file of its genesis (`two-lib` writes it: `<txid>-tx.json`), read and held to the
-/// 85 scripts and nothing else (`two_lib_check`), or a bare id with `--lib-unchecked` alone.
+/// 87 scripts and nothing else (`two_lib_check`), or a bare id with `--lib-unchecked` alone.
 fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
     if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -137,7 +152,7 @@ fn lib_of(a: &Args) -> R<[u8; 32]> {
         return hex32(v).map_err(e);
     }
     let id = tb::two_lib_check(&tx_file(v)?).map_err(|x| format!("{v}: {x}"))?;
-    println!("library {}: its genesis writes the 85 scripts of a library with accounts of two and nothing else under its id", to_hex(&id));
+    println!("library {}: its genesis writes the 87 scripts of a library with accounts of two and nothing else under its id", to_hex(&id));
     Ok(id)
 }
 
@@ -289,7 +304,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::two_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "two-lib: a library with accounts of two", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} (85 scripts: the default build's 75 and KpfTPlace2, KpfTMatch2, KpfTOff2, KpfTAdd2, KpfTBoth2, KpfTChange2, KpfTStepEnd2, KpfTStepLiq2, KpfTStepPrice2, KpfTPass2; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
+        println!("library {} (87 scripts: the default build's 75 and KpfTPlace2, KpfTMatch2, KpfTOff2, KpfTAdd2, KpfTBoth2, KpfTChange2, KpfTStepEnd2, KpfTStepLiq2, KpfTStepPrice2, KpfTPass2, KpfTGather2, KpfTNet2; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `two-lib --lib`
         // with the genesis' file makes the registry alone.)
@@ -305,16 +320,19 @@ pub fn lib_cmd(a: &Args) -> R<()> {
 
 /// `two-order`: an order of two in the funder's name, through an anchor of the registry.
 pub fn order_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["market", "way", "units", "limit", "margin", "ask-bps", "keep-bps", "tip", "least", "end", "days", "dispute-daa", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small"])?;
+    let net = opts(a, &["market", "way", "units", "limit", "margin", "ask-bps", "keep-bps", "tip", "least", "end", "days", "dispute-daa", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart"])?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = TwoTemplate { t, market, committee, scale, price_max, dispute_daa: int_or(a, "dispute-daa", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
     tpl.tool_check().map_err(e)?;
-    let way = match a.need("way")? {
+    let side_way = match a.need("way")? {
         "long" => LONG,
         "short" => SHORT,
         w => return Err(format!("--way is long or short, not `{w}`")),
     };
+    // The mark by default (docs/DESIGN-STEP2-LEGS.md 3.1, decided): way 11 or 12; --market-only writes 1 or 2.
+    let marked = !a.has("market-only");
+    let way = TwoOrder::way_of(side_way, marked);
     let left = parse_amount(a.need("units")?, scale)?;
     let (margin, tip) = (price(a, "margin")?, if a.has("tip") { price(a, "tip")? } else { 0 });
     if margin + tip < TOOL_MIN && !a.has("small") {
@@ -345,9 +363,30 @@ pub fn order_cmd(a: &Args) -> R<()> {
     };
     let anchor = anchor_two_of(a, &lib, &mut node, net)?;
     let s = script_in(a, &lib, "KpfTPlace2", &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let o = TwoOrder { tpl: tpl.hash(), owner: fk, way, left, limit: price(a, "limit")?, margin, tip, ask: int_or(a, "ask-bps", 0)?, keep: int_or(a, "keep-bps", 0)?, least, end };
+    let (fk, mut keys, fu) = funding(a, net, &mut node)?;
+    // --apart: a key of its own, derived from the funder's secret and this anchor's outpoint, and written beside the
+    // files (docs/DESIGN-STEP2-LEGS.md 4): anyone gathers only accounts of the same two keys.
+    let owner = if a.has("apart") {
+        let k = crate::keys::load(Path::new(a.need("funder")?))?;
+        let secret = blake2b(&[&b"kpf two apart key"[..], &k.secret, &anchor.op.transaction_id.as_bytes(), &anchor.op.index.to_le_bytes()].concat());
+        let dir = out_dir(a, false);
+        let kf = crate::keys::write_key(&dir.join(format!("apart-{}.key.json", &to_hex(&kpf_protocol::tx::pubkey_of(&secret).map_err(e)?)[..16])), &secret, net)?;
+        keys.add_secret(&secret).map_err(e)?;
+        println!("--apart: the order is placed from a key of its own, {} (its file is written beside the others; keep it: it signs for this account)", p2pk_address(&kf.public, net));
+        kf.public
+    } else {
+        fk
+    };
+    let o = TwoOrder { tpl: tpl.hash(), owner, way, left, limit: price(a, "limit")?, margin, tip, ask: int_or(a, "ask-bps", 0)?, keep: int_or(a, "keep-bps", 0)?, least, end };
     o.check().map_err(e)?;
+    // What the order's account will be, said before it is placed (WHOLE 4.7).
+    if marked {
+        println!("MARKED: its account will be one margin with everything this key holds with whoever fills it, in every market whose orders were marked too (--market-only keeps it to this market; --apart to a key of its own)");
+        println!("{MARKED_NOTE}");
+    } else {
+        println!("its account will be one margin with everything this key holds with whoever fills it, in this market");
+    }
+    println!("{LEGS_LIMITS}");
     let b = tb::two_place(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     sent(a, "two-order", &sg, net, &mut node, &lib, &[Made2::Obj(0, TwoObj::Order(o), Some(tpl)), Made2::Script(1, "KpfTPlace2"), Made2::Obj(2, TwoObj::Anchor, None)])?;
@@ -360,7 +399,7 @@ pub fn order_cmd(a: &Args) -> R<()> {
 fn orders_in(dir: &str, way: i64, node: &mut N, net: Network) -> R<Vec<String>> {
     let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
     files.sort();
-    Ok(files.into_iter().filter(|p| order_at(p, node, net).is_ok_and(|(_, o, _)| o.way == way)).collect())
+    Ok(files.into_iter().filter(|p| order_at(p, node, net).is_ok_and(|(_, o, _)| o.side_way() == way)).collect())
 }
 
 /// `two-match`: the funder matches the long order and the short one (`--long`, `--short`; or the one of each way
@@ -386,7 +425,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
     if t2 != tpl || sl.lib != ll.lib {
         return Err("the two orders are not of one template and one library".into());
     }
-    if l.way != LONG || s.way != SHORT {
+    if l.side_way() != LONG || s.side_way() != SHORT {
         return Err("--long is a long order and --short a short one".into());
     }
     // F7: no script can show that a time has not come, so the tool refuses an order past its end.
@@ -437,6 +476,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
         }
     }
     let w = kpf_protocol::two::worth(n, x, tpl.scale);
+    println!("{}", if m.account.marked() { "the account is MARKED (both orders were): it may be gathered across markets" } else { "the account is of this market alone (an order was not marked)" });
     println!("an account of two: A long {} units at {} KAS, worth {} KAS; A's margin {}, B's {}; the cushions {} (B keeps) and {} (A keeps); the prices promised {} and {}", fmt_kas(n as i128 * 100_000_000 / tpl.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.account.a_margin as i128), fmt_kas(m.account.b_margin as i128), fmt_kas(m.account.a_cushion as i128), fmt_kas(m.account.b_cushion as i128), fmt_kas(m.account.a_price as i128), fmt_kas(m.account.b_price as i128));
     sent(a, "two-match", &sg, net, &mut node, &ll.lib, &made)
 }
@@ -697,7 +737,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     if a.has("tick-log") && x.t.g_bps < 25 {
         println!("NOTE: the account's tolerance is {} basis points: two readers of one tick differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
     }
-    let prices = vec![p; x.legs.len()];
+    let prices = market_prices(a, &x, p)?;
     let stater = stater_of(kind, side);
     if t0 < x.time_of(stater).unwrap_or(0) {
         let d = x.time_of(stater).unwrap_or(0) - t0;
@@ -726,6 +766,9 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     };
     let on = x.bound(kind, side, t0);
     show_stated(&on, &st, &tk, None);
+    if x.legs.len() > 1 {
+        println!("of the whole: {} legs, one price a market of one grid time; no leg leaves alone. {LEGS_LIMITS}", x.legs.len());
+    }
     let sg = b.sign(&keys).map_err(e)?;
     let title = match kind {
         KIND_ACCOUNT_TAKE => "two-take",
@@ -733,6 +776,28 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
         _ => "two-leave",
     };
     sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, TwoObj::Stated { on, st, said: tk.said() }, None), Made2::Script(1, "KpfTChange2")])
+}
+
+/// The prices of a statement on `x`, one a leg: `--price KAS` for every leg, or (several legs, several markets) `--price`
+/// once a market, in the order the account's legs first name the markets (docs/DESIGN-STEP2-LEGS.md 5.3: a price a
+/// market, all of one grid time).
+fn market_prices(a: &Args, x: &Two, p: i64) -> R<Vec<i64>> {
+    let given = a.all("price");
+    if given.len() <= 1 {
+        return Ok(vec![p; x.legs.len()]);
+    }
+    let mut markets: Vec<[u8; 32]> = vec![];
+    for l in &x.legs {
+        if !markets.contains(&l.market) {
+            markets.push(l.market);
+        }
+    }
+    if given.len() != markets.len() {
+        return Err(format!("--price is given {} times and the account's legs are of {} markets: once a market, in the order its legs name them", given.len(), markets.len()));
+    }
+    let ps: Vec<i64> = given.iter().map(|v| crate::args::kas(v).map_err(|m| format!("--price: {m}"))).collect::<R<Vec<_>>>()?;
+    println!("a price a market: {}", ps.iter().map(|v| format!("{} KAS", fmt_kas(*v as i128))).collect::<Vec<_>>().join(", "));
+    Ok(x.legs.iter().map(|l| ps[markets.iter().position(|m| *m == l.market).expect("a market")]).collect())
 }
 
 /// `two-dispute`: the funder disputes one point of the statement `--stated` with a bond as large as the claimer's:
@@ -930,6 +995,9 @@ pub fn pass_cmd(a: &Args) -> R<()> {
     let (held_to, asked) = if side == SIDE_A { (x.b_cushion, x.a_cushion) } else { (x.a_cushion, x.b_cushion) };
     println!("side {} to {}: the newcomer is held to the cushion of {} KAS ({} basis points of the worth at the entry), and holds the stayer to {} KAS ({} basis points); the margin, the leg and the prices are as they were", side_word(side), p2pk_address(&to, net), fmt_kas(held_to as i128), held_to as i128 * 10_000 / w as i128, fmt_kas(asked as i128), asked as i128 * 10_000 / w as i128);
     println!("the newcomer pays the leaver {} KAS in the same transaction; the side's time is DAA {} after it (DAA {} before): its newcomer states, and hands it on again, from then (docs/DESIGN-BILATERAL-STEP2.md 13, T29-2)", fmt_kas(paid as i128), next.time_of(side).unwrap_or(0), x.time_of(side).unwrap_or(0));
+    if x.legs.len() > 1 {
+        println!("the side of all {} legs is handed on whole. {LEGS_LIMITS}", x.legs.len());
+    }
     let made = [Made2::Obj(0, TwoObj::Account(next.clone()), None), Made2::Script(1, "KpfTPass2")];
     let Some(path) = a.get("partial") else {
         let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
@@ -1114,8 +1182,11 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `two-answer --note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn watch_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["account", "stated", "price", "t0", "do", "script", "force"])?;
+    let net = opts(a, &["account", "stated", "price", "t0", "do", "script", "force", "dir", "keys", "gather-script", "net-script"])?;
     let mut node = connect(a)?;
+    if a.has("dir") {
+        return watch_dir(a, net, &mut node);
+    }
     let wants: Vec<&str> = a.get("do").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
     if let Some(bad) = wants.iter().find(|w| !["dispute", "answer", "settle"].contains(w)) {
         return Err(format!("--do takes dispute, answer and settle, not `{bad}`"));
@@ -1217,5 +1288,239 @@ pub fn watch_cmd(a: &Args) -> R<()> {
             }
         }
     }
+    Ok(())
+}
+
+// ================================================================ several legs (docs/DESIGN-STEP2-LEGS.md 5.3; its last section holds)
+//
+// `two-gather` (two accounts of the same two keys made one), `two-net` (two legs of one market set off or merged),
+// each by nobody's signature where every side's time is nothing or even, and with `--both` by both keys' for any
+// times (partly signed with `--partial`, landed by `two-cosign`); `two-watch --dir DIR --do gather,net`, one pass that
+// gathers and nets the funder's accounts with each counterparty by itself.
+
+/// What a user has after this step, to the letter (docs/DESIGN-STEP2-LEGS.md, its last paragraph): every message that
+/// tells a user what it is about to sign or send of several legs says it.
+pub const LEGS_LIMITS: &str = "WHAT YOU HAVE (docs/DESIGN-STEP2-LEGS.md): your fills with one counterparty in one market become one account of one leg by the tool's loop, with one margin a side; in different markets only where both orders were marked, and then one margin behind all of them. A side that has ever stated on an account (a gain taken is a statement) gathers that account again only with the other side's signature, or after the account is closed and opened anew. No market's position leaves a gathered account alone. A lie nobody disputes takes all that the two hold under that key in that account.";
+
+/// Of a marked order (the review's L6): an account of two markets is stated at one grid time for every leg, each price
+/// answered by its own committee.
+pub const MARKED_NOTE: &str = "NOTE: a statement on an account of several markets is of one grid time for every leg, each price answered by its own market's committee: where one committee does not sign that time, a dispute of its price lapses, and the weakest committee holds steps on every leg (docs/DESIGN-STEP2-LEGS.md, L6)";
+
+/// The two accounts `--account` names twice, in their order.
+fn two_accounts(a: &Args, node: &mut N, net: Network) -> R<[(Loaded, Two); 2]> {
+    let paths = a.all("account");
+    let [p1, p2] = paths.as_slice() else { return Err("give --account FILE twice: the first account and the second".into()) };
+    let mut out = vec![];
+    for p in [p1, p2] {
+        let l = load(p, node, net)?;
+        let TwoObj::Account(x) = l.obj.clone() else { return Err(format!("{p} is an {}, not an account of two", l.obj.kind())) };
+        out.push((l, x));
+    }
+    let [x1, x2]: [(Loaded, Two); 2] = out.try_into().map_err(|_| "two accounts".to_string())?;
+    if x1.0.lib != x2.0.lib {
+        return Err("the two accounts are of two libraries".into());
+    }
+    Ok([x1, x2])
+}
+
+fn legs_line(x: &Two) -> String {
+    x.legs.iter().map(|l| format!("{} {} at {} KAS", if l.dir == LONG { "A long" } else { "A short" }, fmt_kas(l.size as i128 * 100_000_000 / l.scale.max(1) as i128), fmt_kas(l.entry as i128))).collect::<Vec<_>>().join("; ")
+}
+
+/// A transaction of two, sent as it is (both keys here, or nobody's), or written partly signed for the other key
+/// (`--partial FILE`: `two-cosign` lands it), as `two-pass` does.
+#[allow(clippy::too_many_arguments)]
+fn sent_or_partial(a: &Args, title: &str, mk: &dyn Fn(thb::Swap) -> R<kpf_protocol::oracle_build::OBuilt>, keys: &kpf_protocol::tx::KeySet, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made2], states: &[TwoObj]) -> R<()> {
+    let Some(path) = a.get("partial") else {
+        let sg = mk(&|k| k)?.sign(keys).map_err(e)?;
+        return sent(a, title, &sg, net, node, lib, made);
+    };
+    if a.has("submit") {
+        return Err("--partial writes a transaction for the other key to sign last: it is not submitted here (drop --submit)".into());
+    }
+    let (part, size) = thb::sign_apart(&|f| mk(f).map_err(kpf_protocol::Error::Invalid), keys).map_err(e)?;
+    println!("== {title} (partly signed)");
+    println!("txid {}  bytes {size} when whole", part.tx.id());
+    for (i, k) in part.open.iter().map(|(i, k)| (*i, *k)).chain(part.open_sigs.iter().map(|(i, _, k)| (*i, *k))) {
+        println!("  in {i}: waits for the signature of {}", p2pk_address(&k, net));
+    }
+    let v = serde_json::json!({
+        "format": TWO_PARTIAL,
+        "title": title,
+        "network": net.name(),
+        "library": to_hex(lib),
+        "partial": serde_json::to_value(&part).map_err(e)?,
+        "states": states.iter().map(|o| to_hex(&o.encode())).collect::<Vec<_>>(),
+    });
+    write_json(Path::new(path), &v)?;
+    println!("written: {path}");
+    println!("the other key signs last and lands it: `kpf two-cosign --tx {path} --lib GENESIS-tx.json --key KEY --node URL --submit`");
+    Ok(())
+}
+
+/// `two-gather`: the two accounts `--account FILE --account FILE` (of the same two keys and terms) made one at the
+/// first's slot (`KpfTGather2`): by nobody's signature where every side's time is nothing or even, by both keys' with
+/// `--both` for any times. The funder pays the fees and the copy's 0.002 KAS.
+pub fn gather_cmd(a: &Args) -> R<()> {
+    let net = opts_with(a, &["account", "both", "script"], true)?;
+    let mut node = connect(a)?;
+    let [(l1, x1), (l2, x2)] = two_accounts(a, &mut node, net)?;
+    let (d1, d2) = (l1.f.known_daa()?, l2.f.known_daa()?);
+    let both = a.has("both");
+    let (s1, s2) = (OLive { daa: d1, ..live(&l1, x1.clone()) }, OLive { daa: d2, ..live(&l2, x2.clone()) });
+    fn shown(x: &OLive<Two>) -> kpf_protocol::two::Shown<'_> {
+        kpf_protocol::two::Shown { x: &x.s, held: x.value as i64, landed: x.daa as i64 }
+    }
+    if let Some(why) = kpf_protocol::two::gather_refusal(&shown(&s1), &shown(&s2), i64::MAX, both) {
+        return Err(format!("REFUSED: {why}. Nothing is sent"));
+    }
+    if !both && !(x1.never_stated() && x2.never_stated()) {
+        return Err("REFUSED: a side of these accounts has stated (its time is odd): they are gathered only with both keys' signatures (--both)".into());
+    }
+    let script = script_in(a, &l1.lib, "KpfTGather2", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if both && !a.has("partial") && !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
+        return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key); or --partial FILE for the other to sign last".into());
+    }
+    let r = rate(a)?;
+    let lib = l1.lib;
+    let (_, one) = tb::two_gather(&lib, &s1, &s2, &script, both, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
+        let sw = |x: &OLive<Two>| OLive { s: Two { a_key: f(x.s.a_key), b_key: f(x.s.b_key), ..x.s.clone() }, ..x.clone() };
+        tb::two_gather(&lib, &sw(&s1), &sw(&s2), &script, both, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+    };
+    println!("one account of two of {} legs ({}): {}", one.legs_n(), if one.marked() { "marked: of any markets" } else { "of one market" }, legs_line(&one));
+    println!("A's margin {} KAS, B's {} KAS; the cushions {} (B keeps) and {} (A keeps); nothing promised; nothing at will before DAA {}{}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_cushion as i128), fmt_kas(one.b_cushion as i128), one.at_will, if both { "; signed by both keys" } else { "; signed by nobody" });
+    println!("{LEGS_LIMITS}");
+    if one.marked() && one.legs.iter().any(|l| l.market != one.legs[0].market) {
+        println!("{MARKED_NOTE}");
+    }
+    let made = [Made2::Obj(0, TwoObj::Account(one.clone()), None), Made2::Script(2, "KpfTGather2")];
+    sent_or_partial(a, "two-gather", &mk, &keys, net, &mut node, &lib, &made, &[TwoObj::Account(x1), TwoObj::Account(x2), TwoObj::Account(one)])
+}
+
+/// `two-net`: two legs of one market of `--account` (`--legs I,J`, from 0, or the tool's pair: opposite ways first)
+/// set off or merged (`KpfTNet2`), by nobody's signature where both sides' times are nothing or even, by both with
+/// `--both`. After a set-off the tool offers each side's surplus (`--price KAS` or `--tick-log FILE`: what it may take
+/// out at that price), and sends nothing of it (the review's L2: what a false close can take is what is left).
+pub fn net_cmd(a: &Args) -> R<()> {
+    let net = opts_with(a, &["account", "legs", "both", "price", "script"], true)?;
+    let mut node = connect(a)?;
+    let (l, x) = account_at(a, &mut node, net)?;
+    let landed = l.f.known_daa()?;
+    let both = a.has("both");
+    let (ia, ib) = match a.get("legs") {
+        Some(s) => {
+            let v: Vec<usize> = s.split(',').map(|t| t.trim().parse::<usize>().map_err(|_| format!("--legs I,J: `{s}`"))).collect::<R<Vec<_>>>()?;
+            let [i, j] = v.as_slice() else { return Err("--legs I,J names two legs".into()) };
+            (*i.min(j), *i.max(j))
+        }
+        None => x.net_pair().ok_or("REFUSED: the account has no two legs of one market to set off or merge. Nothing is sent")?,
+    };
+    let ep = x.net_entry(ia, ib).ok_or("REFUSED: the two legs have no merged entry within their limit. Nothing is sent")?;
+    if !both && !x.never_stated() {
+        return Err("REFUSED: a side of this account has stated (its time is odd): it is netted only with both keys' signatures (--both)".into());
+    }
+    let script = script_in(a, &l.lib, "KpfTNet2", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if both && !a.has("partial") && !(keys.has(&x.a_key) && keys.has(&x.b_key)) {
+        return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key); or --partial FILE for the other to sign last".into());
+    }
+    let acct = OLive { daa: landed, ..live(&l, x.clone()) };
+    let r = rate(a)?;
+    let lib = l.lib;
+    let (_, result) = tb::two_net(&lib, &acct, &script, ia, ib, ep, both, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
+        let y = OLive { s: Two { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() }, ..acct.clone() };
+        tb::two_net(&lib, &y, &script, ia, ib, ep, both, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+    };
+    let (la, lb) = (x.legs[ia], x.legs[ib]);
+    println!("the legs {ia} and {ib}: {} ({})", legs_line(&Two { legs: vec![la, lb], ..x.clone() }), if la.dir == lb.dir { format!("one way: merged at {} KAS", fmt_kas(ep as i128)) } else { "opposite ways: set off".into() });
+    println!("{LEGS_LIMITS}");
+    let mut made = vec![Made2::Script(1, "KpfTNet2")];
+    let mut states = vec![TwoObj::Account(x.clone())];
+    match &result {
+        kpf_protocol::two::TwoNet::Goes(y) => {
+            println!("the account goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the cushions {} and {} KAS (were {} and {}); the prices promised {} and {}", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_cushion as i128), fmt_kas(y.b_cushion as i128), fmt_kas(x.a_cushion as i128), fmt_kas(x.b_cushion as i128), fmt_kas(y.a_price as i128), fmt_kas(y.b_price as i128));
+            made.insert(0, Made2::Obj(0, TwoObj::Account(y.clone()), None));
+            states.push(TwoObj::Account(y.clone()));
+            if la.dir != lb.dir {
+                println!("NOTE: the set-off scaled both cushions down (R7): a false close now stakes less, and what it can take is what is left in the account. The tool offers each side's surplus; nothing of it is sent here");
+                if a.has("price") || a.has("tick-log") {
+                    let p = price_of(a)?;
+                    for side in [SIDE_A, SIDE_B] {
+                        let c = vec![p; y.legs.len()];
+                        let max = y.take_max(side, &c);
+                        if max >= kpf_protocol::two::PAY_MIN {
+                            println!("  side {} may take out {} KAS at {} KAS: kpf two-take --account <the account's file> --side {} --amount {} --tick-log FILE", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), if side == SIDE_A { "a" } else { "b" }, fmt_kas(max as i128));
+                        }
+                    }
+                } else {
+                    println!("  (give --price KAS or --tick-log FILE to see what each side may take out)");
+                }
+            }
+        }
+        kpf_protocol::two::TwoNet::Ends { pay_a, pay_b } => println!("the two legs were all the account had and cancel whole: the account ends; A is paid {} KAS, B {} KAS", fmt_kas(*pay_a as i128), fmt_kas(*pay_b as i128)),
+    }
+    sent_or_partial(a, "two-net", &mk, &keys, net, &mut node, &lib, &made, &states)
+}
+
+/// `two-watch --dir DIR --do gather,net`: one pass over the accounts of the folder `DIR` that are the funder's (or of
+/// `--keys`): the oldest pair with one counterparty that nobody's signature gathers is gathered, else a pair of legs of
+/// one market is netted (opposite ways first). One transaction a pass; the rest waits for the next pass (a lateness and
+/// more later: the time at will).
+fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
+    let dir = a.need("dir")?;
+    let wants: Vec<&str> = a.get("do").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
+    if let Some(bad) = wants.iter().find(|w| !["gather", "net"].contains(w)) {
+        return Err(format!("--dir takes --do gather and net, not `{bad}` (a statement is watched by --stated FILE)"));
+    }
+    let me: Vec<[u8; 32]> = match a.get("keys") {
+        Some(ks) => ks.split(',').map(|k| crate::keys::party(k.trim(), net)).collect::<R<Vec<_>>>()?,
+        None => vec![crate::cmds::funder_and_keys(a, true)?.map(|f| f.key).unwrap_or([0; 32])],
+    };
+    let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
+    files.sort();
+    let mut found: Vec<(String, OLive<Two>)> = vec![];
+    for f in files {
+        let Ok(l) = load(&f, node, net) else { continue };
+        if let TwoObj::Account(x) = l.obj.clone() {
+            if me.contains(&x.a_key) || me.contains(&x.b_key) {
+                let daa = l.f.daa.unwrap_or(0);
+                found.push((f, OLive { daa, ..live(&l, x) }));
+            }
+        }
+    }
+    println!("{} accounts of two of your keys in {dir}", found.len());
+    let lives: Vec<OLive<Two>> = found.iter().map(|(_, x)| x.clone()).collect();
+    for k in &me {
+        if wants.contains(&"gather") {
+            if let Some((i, j)) = tb::gathers_of(&lives, k).first() {
+                println!("gather: {} and {} (one counterparty, nobody's signature)", found[*i].0, found[*j].0);
+                let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key"]);
+                next.command = "two-gather".into();
+                if let Some(s) = a.get("gather-script") {
+                    next.set("script", s);
+                }
+                next.add("account", &found[*i].0);
+                next.add("account", &found[*j].0);
+                return gather_cmd(&next);
+            }
+        }
+        if wants.contains(&"net") {
+            if let Some((idx, (ia, ib, _))) = lives.iter().enumerate().find_map(|(i, x)| tb::nets_of(x).map(|n| (i, n))) {
+                println!("net: the legs {ia} and {ib} of {}", found[idx].0);
+                let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "tick-log"]);
+                next.command = "two-net".into();
+                if let Some(s) = a.get("net-script") {
+                    next.set("script", s);
+                }
+                next.set("account", &found[idx].0);
+                next.set("legs", &format!("{ia},{ib}"));
+                return net_cmd(&next);
+            }
+        }
+    }
+    println!("nothing to gather or net: one account a counterparty, one leg a market");
     Ok(())
 }

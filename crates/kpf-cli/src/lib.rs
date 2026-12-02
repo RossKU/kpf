@@ -836,6 +836,10 @@ fn run_one(a: &Args) -> Result<(), String> {
         "two-cosign" => twocmds::cosign_cmd(a),
         #[cfg(feature = "two")]
         "two-watch" => twocmds::watch_cmd(a),
+        #[cfg(feature = "two")]
+        "two-gather" => twocmds::gather_cmd(a),
+        #[cfg(feature = "two")]
+        "two-net" => twocmds::net_cmd(a),
         other => Err(format!("unknown command `{other}` (try `kpf help`)")),
     }
 }

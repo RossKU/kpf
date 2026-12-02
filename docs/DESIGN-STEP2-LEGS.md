@@ -492,3 +492,161 @@ is a statement) gathers that account again only with the other side's signature,
 closed and opened anew. No market's position leaves a gathered account alone. A lie nobody disputes takes all
 that the two hold under that key in that account.
 
+## As built at the engine (read by no reviewer at the engine yet)
+
+Built behind the cargo feature `two`, as the review's section leaves the paper: two new scripts (`KpfTGather2`,
+`KpfTNet2`) and six changed (`KpfTPlace2`, `KpfTMatch2`, `KpfTChange2`, `KpfTPass2`, `KpfTStepEnd2`,
+`KpfTStepLiq2`), pinned under `contracts/artifacts/two/` by `kpf-artifacts --features two` (its `check` passes with
+and without the feature; the default library of 75 and its artifacts unchanged); the model and builders in `two.rs`
+and `two_build.rs`; one library of 87 (`two_lib_names`, `TWO` of twelve); the commands in `twocmds.rs`; the tests in
+`kpf-protocol/tests/two_legs.rs` (35 at the engine) and `kpf-cli/tests/two3_cli.rs` (2). The default build is as it was: 956 tests passed, none failed (953 at the commit that counted it, and `auditT31_step1` of fourteen tests since: 956 before this step too); with `--features two` 1,083 passed and none failed (1,046 before: 35 at the engine and 2 at the command line more). `kpf-artifacts check` passes with and without the feature.
+
+| Script | compiled, before | after | arguments | most of the stack a run asked (of 244) |
+|---|---|---|---|---|
+| `KpfTPlace2` | 842 | 854 | 15 | 66 |
+| `KpfTMatch2` | 2,996 | 3,061 | 25 | 119 |
+| `KpfTChange2` | 1,960 | 1,919 | 12 | 110 |
+| `KpfTStepEnd2` | 1,979 | 2,189 | 19 | 116 |
+| `KpfTStepLiq2` | 2,412 | 3,298 | 20 | 122 |
+| `KpfTPass2` | 678 | 701 | 10 | 41 |
+| `KpfTGather2` | (about 3,000) | 2,336 | 12 | 170 |
+| `KpfTNet2` | (about 2,700) | 3,660 | 12 | 147 |
+
+The compiler's own analysis refuses a script that could ask more than 244 places on any path: every one compiled at
+its first writing, `KpfTMatch2` with its 25th argument among them (no block was moved). `KpfTStepLiq2`'s loop of six
+over the rows (3.5 b) is about 730 of its bytes; `KpfTNet2`'s worth of every leg at its entry (R7) about 380.
+
+| Transaction (signed, as the mass calculator counts it) | one leg | three | six | storage mass |
+|---|---|---|---|---|
+| a placement (marked or not); a match of two marked orders, one rest | 1,904; 4,636 | | | 45,754; 12,678 |
+| a gather (the first's legs, the second's) | 4,263 (1 and 1) | 4,263 (3 and 1); 4,486 (1 and 3) | 4,263 (5 and 1) | 3,783 to 4,255 |
+| a net (a set-off or a merge) | | 5,103 to 5,215 (2 or 3 legs) | 5,548 | 3,975 to 4,493 |
+| a net that ends the account (A and B paid) | | 5,120 to 5,172 (2 legs) | | 4,249 to 4,811 |
+| a take stated; a close alone stated | 3,484 | 3,709 | 4,045 | 3,960 to 4,683 |
+| a take applied | 2,692 | 2,692 | 2,693 | 14,397 to 17,299 |
+| a take's end answered (`KpfTStepEnd2`) | 3,793 | 4,018 | 4,355 | 5,121 to 24,016 |
+| a close's or a step's end answered (`KpfTStepLiq2`) | 4,903 | 5,128 | 5,465 | 5,121 to 24,016 |
+| a row answered; a price answered (with `KpfTCite`) | | | 4,730; 8,552 | 5,121; 8,939 |
+| a library of 87 at 8 KAS a copy | 7,922 | | | 440,023 of 500,000 |
+| a note written into a library | 5,769 | | | |
+
+At 7 KAS a copy the genesis of 87 is refused (a copy of 7 KAS is an output too small for its storage mass, 5,714
+grams), as 7.2 said. Against the measure (1 kB good, 3 kB large) a gather and a net are above 4 kB, the largest new
+transactions; the reviewer's estimate of about 3 kB for a gather of one leg was low by the second account's slot and
+the moving parts shown (4,263).
+
+**Departures from the paper (with its review), each with its reason.**
+
+1. **`Two` keeps `count` as the moving part has it** (`n + 1000 m`), where 5.1 gave it a field `mark`: the model reads
+   `legs_n()` and `marked()`. Every struct literal of the existing tests stays valid, and the model holds the bytes.
+2. **Nobody's path is a signature argument of 65 bytes whose last byte is not 1** (the tool sends 65 zero bytes):
+   the ABI encodes a `sig` of 65 bytes alone, so an empty push could not be built. Both entries are one entry (one
+   body: two entries would have doubled the script).
+3. **The funding coin landed after all four sides' times in both paths**, not only by both signatures (L1's R3): a
+   time may now be even (a hand-over's) where it was nothing, and R3's reason (a time spread by a gather) applies.
+   The time at will is two latenesses on in both paths (L3 names nobody's; by both it costs the two nothing).
+4. **A gather writes each side's later time, made odd where either was** (the paper wrote nothing): an odd time is a
+   stater's, so a gather by both of a stated account keeps it from being gathered by nobody after (an even later
+   time would have cleared the mark of a statement the victim's signature never undid). By nobody the times are
+   nothing or even, and the later is even.
+5. **The same market or the same mark by both signatures too**: both keys agree to a gather, not to the next fill
+   of an unmarked order being gathered across markets by a stranger, which the induction of "Sizes" (an unmarked
+   account that may be gathered is of one market) needs.
+6. **A net by nobody asks both sides' times nothing or even** and its coin after the time at will alone (the sides'
+   times are only carried). By both, any times.
+7. **The prices promised of one leg left (L5) are of that leg's own scale and limit**: the leg left after an equal
+   set-off of three may be of another market than the pair.
+8. **A net that ends the account pays A at the last output and B at the one before, each only where paid and each at
+   or after the count of inputs**; the builder writes a filler after B where A is not paid.
+9. **R6 by the fee (3.5 b)**: a leg's worth is the greater of the two sides' increments of its row, over the first
+   six rows; "the summed worth less that leg's" is the side's worth less that greater increment, held at nothing.
+   For futures legs (both sides' increments equal) it is the paper's to the sompi.
+10. **The test fixtures of `two_step2` and `auditT29_two` keep a dispute period of 50 DAA**, written by hand after
+    the model's match at 600 (`STATED_DAA`): `KpfTChange2` holds no least period (8.3, question 9), and their times
+    stay as they were but for the odd DAA. `two2_cli` migrated to 600 (a match asks it at the command line).
+11. **The commands.** `two-watch --dir DIR --do gather,net` (with `--keys`, and `--gather-script`/`--net-script`
+    offline) where 5.3 wrote `--keys`: one transaction a pass (two in one pass would spend one funding coin twice).
+    `--apart` derives a key a placement from the funder's secret and the anchor's outpoint and writes its key file
+    beside the others (`keys::write_key`). A statement on an account of several markets takes `--price` once a
+    market, in the order its legs name them. After a set-off `two-net` prints each side's surplus at `--price` and
+    the `two-take` that takes it, and sends nothing (L2: offered, not forced). Not built: `two-positions`, `--loop`.
+12. **Tests.** The paper's names are kept where a test is one (`gather_two`, `gather_refused`, `gather_never_unpaid`,
+    `gather_floor_bond` restricted by L7, `gather_lie`, `gather_after_pass`, `gather_random`, `gather_hold`,
+    `net_refused`, `net_ends`, `net_cushions` with L2's numbers, `net_random` for `net_merge` and `net_setoff`,
+    `legs_order_way`, `legs_match_mark`, `legs_bond_stater`, `legs_take_names_no_leg`, `legs_take`,
+    `legs_take_leaves_stepped`, `legs_end_whole`, `legs_step_fee`, `legs_count_rows`, `legs_points`, `legs_random`,
+    `legs_pass_add_both`, `two3_forms_apart`, `two3_library`); more: `gather_times_parity`, `gather_legs_and_markets`,
+    `net_promised` (L5), `legs_parity_readers`, `legs_story_take_then_sell` (L1), `one_attestation_two_libraries`
+    (L4), `legs_sizes_and_stack`, `net_promise_overflow`.
+
+**The readers of a side's time once a stater writes it odd** (item 4 of the brief; `legs_parity_readers`):
+`KpfTChange2` takes a statement of a grid time no earlier than the stater's time. At the testnet's lateness of 100
+and period of 600 the rule's time `t0 + 2,600` is on the grid: the next statement was of it and is now of the next
+grid time, 99 DAA after the odd time (refused at the rule's, taken 100 DAA later, at the engine). Where the rule's
+time is off the grid nothing changes. `KpfTPass2` hands the side on from its time: one DAA later. The gather and the
+net read the parity. `KpfTStepEnd2`, `KpfTStepLiq2`, `KpfTStepPrice2` and the generic scripts read no time of a side
+(the ends carry the bound account's 84..183). The time is a bound one DAA later than the rule's, never earlier: no
+statement, hand-over or end is earlier than before, and none is made impossible (each waits 100 DAA at the most).
+
+**Rules of the reviews relied on and not weakened**: STEP2 10 (U1: no step over a statement, a take below the least
+refused; U2 i: a side's time written when it states, now odd; U2 iii: a step by the other side's key alone; U3: kinds
+3 and 4 a first flag of 1, entries no more than held; U4: a due below 0.1 KAS to the other side, in the net's end
+too); 12 to 14 (T29-1: the bond of the lesser margin; T29-2: a hand-over from the side's own time; T29-6: a take's
+outputs held when stated, a take naming no leg added); 16 (T29-12 built; a take that leaves the other side to be
+stepped answered wrong, built); HARDENING (the grid of 100 in `KpfTChange2`; the least dispute period 600, now in
+`KpfTMatch2`); REST's review (R2 by the parity, R3 by the coin, R4 by the mark, R7, R9).
+
+**Hazards found (not named by the paper).**
+
+- **The prices promised of a net overflow at the scale's top** (`net_promise_overflow`): the match's formula
+  `(c % z) scale` passes 64 bits where the leg left is above `2^63 / scale` (9.2 x 10^9 at a scale of 10^9: five
+  orders of the most units merged) and the cushion is large enough (above 92 KAS there). The script fails, so such
+  a net that leaves one leg is refused (the model refuses it too); it is no loss, a lock of that net alone. At the
+  testnet's scale of 10^8 it needs ten times more. Options: the promise written by a split division (about 60
+  bytes), or the sentinel kept where it would overflow.
+- **A take that leaves the other side to be stepped is now refused** (STEP2 16 built): a winner whose take would do
+  so steps instead; where its own time is written (it took a gain earlier) it waits for it. Existing tests moved their
+  prices for it (below).
+- **A stranger's gathers spend a user's accounts once two latenesses**; a hand-over or an addition signed over an
+  account is signed again after each (L3 bounds it, it is not closed). `two-watch` sends one transaction a pass.
+- **An account whose count and chain disagree** (only a lie nobody disputed writes one, its stater's time odd) is
+  gathered only by both signatures; the gather shows the first by its last leg and does not count the legs behind
+  `prev1`, so the count it writes is the field's, not the chain's.
+
+**One attestation in two libraries (L4), at the engine** (`one_attestation_two_libraries`): the members sign
+(committee, market, time, price) and no library; one `Attestation` wrote a note into a second library by a second
+transaction (5,769 bytes, as in the first), and that note, cited in the second library, answered a price point of a
+statement on an account under it, right. So a library of its own for pairs (7.2, option 2) costs a second note
+transaction for each (market, time) a dispute needs there, from the same signatures; nothing of the members'
+signing changes.
+
+**The meaning of existing tests that changed.** `two_step1`: the library of 87, the sizes of `KpfTPlace2` (854) and
+`KpfTMatch2` (3,061), a placement of 1,904 and a match of 4,549 bytes; `two_forms_apart` lets a gather's `moving1`
+and `moving2` be of 183 bytes and lists the gather and the net among what takes an account. `two_step2`: a stater's
+time is `T0 + 401` (it was `T0 + 400`); a statement at A's time is of `T0 + 500` and one "before" of `T0 + 400`; a
+hand-over after A's take writes 7,101 (the parity kept) and N states from 7,200; B's take "at once" at 9.9 KAS
+where it was 9, and the small take at 1.2 where it was 1.5 (both would leave the other side to be stepped, now
+wrong); the random statements run 1,100 cases where they ran 1,000 (fewer takes are made); the library of 87 and the
+five's sizes. `auditT29_two`: the same times; the bond's floor is the stater's cushion (`two_bond` of four
+arguments, `bond_of(stater)`): `t29_12_bond_script_against_model` asserts the stater's cushion where it asserted the
+lesser, and `t29_random_takes` bounds a bond by the greater of the stater's margin and its cushion; T29-7's winner's
+take that leaves the loser below its maintenance is now refused by the tool and answered wrong at the engine (then,
+undisputed, applied as before); `t29_unwatched_false_statements`' false price is 11 KAS where it was 12 (at 12 the end
+is now wrong), moving 10 KAS of B's where it moved 20; a take naming its leg is refused when stated (it was stated
+and answered wrong); `t29_random_pass` writes the parity kept. `two_cli`: 87 scripts. `two2_cli`: a dispute period
+of 600 (A's time 33,601, applied from 31,610) and a forced price of 11.4 where it was 11.5 (at 11.5 the take now
+leaves B to be stepped). The L10 readers (`two.rs` `check`, `take_end_right`, `ended`; `auditT29_two` 635;
+`two_step1` 1326) read `count % 1000` against the legs or the rows: a count of 2 on one leg is still wrong.
+
+**The code lines changed** (`tools/check-sil-comments.py` reports them by rule 7 until committed; no other rule is
+broken, no warning): `KpfTPlace2` 125; `KpfTMatch2` 52, 56, 136, 156-159, 212, 278, 288, 301; `KpfTChange2` 222, 234,
+244; `KpfTPass2` 123; `KpfTStepEnd2` 35, 217, 272-284; `KpfTStepLiq2` 36, 218-221, 236-237, 241-252, 317-318, 320-324.
+The two new scripts pass every rule.
+
+**What is not tested.** Nothing on a node. A price answered with a citation on an account of two markets (each
+market's committee: `legs_points` is of one market; `legs_random` checks the ends and the rows of two markets, not
+their prices). A price answered at the command line. `two-positions` and `two-watch --loop` (not built). The tool
+taking the surplus (it prints the command). A gather with a third object of its id among the inputs (an output more
+and one input twice are). The default 75 shown a 183 of three legs (`two_forms_apart` shows one leg). `net_f18`.
+R6's predicate where a leg is an option (none is written in an account of two). A gather of two accounts whose
+summed cushions pass 64 bits (cushions are of worths within `MARGIN_MAX`).

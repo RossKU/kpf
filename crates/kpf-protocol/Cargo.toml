@@ -356,6 +356,10 @@ name = "research_committee_stake"
 path = "tests/research_committee_stake.rs"
 
 [[test]]
+name = "research_judge_from_seats"
+path = "tests/research_judge_from_seats.rs"
+
+[[test]]
 name = "two_step1"
 path = "tests/two_step1.rs"
 required-features = ["two"]
@@ -373,4 +377,9 @@ required-features = ["two"]
 [[test]]
 name = "auditT29_two"
 path = "tests/auditT29_two.rs"
+required-features = ["two"]
+
+[[test]]
+name = "two_legs"
+path = "tests/two_legs.rs"
 required-features = ["two"]

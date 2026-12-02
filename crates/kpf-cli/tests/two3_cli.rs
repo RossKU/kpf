@@ -1,0 +1,276 @@
+//! Several legs between the same two, at the command line (docs/DESIGN-STEP2-LEGS.md 5.3 and 6; its last section
+//! holds; the feature `two`): the story offline, on files (`--funding FILE` in place of the node, the files' `daa` set
+//! as a node would say it). A library of 87 and a registry of two. (a) A buys 10 from B in one market and later sells
+//! 4 to B: `two-watch --dir` gathers the two accounts (the second turned) by nobody's signature, and a second pass sets
+//! the two legs off: one leg, A long 6 at 10, the 4 KAS of A's gain moved to A, the cushions scaled down; (b) two
+//! accounts of two markets: `--market-only` ones refused by `two-gather`, marked ones gathered; (c) on an account of
+//! three legs of two markets, a take, a close alone and a step by the other side, each stated with a price a market
+//! and applied. Every message about to be signed says what a user has after this step.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+const KAS: u64 = 100_000_000;
+
+#[test]
+fn several_legs_at_the_command_line() {
+    let mut h = H::new("legs");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let m1 = h.market("1", FEED);
+    let m2 = h.market("2", FEED2);
+    let help = h.ok(&["help"]);
+    for cmd in ["two-gather", "two-net", "--market-only", "--apart", "--dir DIR --do gather,net"] {
+        assert!(help.contains(cmd), "the help has no {cmd}");
+    }
+    let lib = h.lib(&funder, 4);
+    let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (place, mat, gather, net, change2, settle) = (script(&h, "KpfTPlace2"), script(&h, "KpfTMatch2"), script(&h, "KpfTGather2"), script(&h, "KpfTNet2"), script(&h, "KpfTChange2"), script(&h, "KpfTChangeSettle"));
+    let mut anchor = 0;
+    // An order of `who` in `market`, its way, units, limit and margin, with any flags more: its file.
+    let mut order = |h: &mut H, who: &str, market: &str, way: &str, units: &str, limit: &str, more: &[&str]| -> (String, String) {
+        let mut args = vec!["two-order", "--way", way, "--market", market, "--units", units, "--limit", limit, "--margin", "20", "--anchor", &lib.anchors[anchor % 4], "--registry", &lib.registry, "--script", &place];
+        args.extend_from_slice(more);
+        let (d, out) = h.build(who, &args);
+        anchor += 1;
+        (h.obj(&d, "order-of-two", 30_100 + 10 * anchor as u64), out)
+    };
+    // The match of a long order and a short one, the long landed first: an account's file.
+    let matched = |h: &mut H, long: &str, short: &str, daa: u64| -> (String, String) {
+        let (d, out) = h.build(&funder, &["two-match", "--long", long, "--short", short, "--script", &mat, "--daa", "30500"]);
+        (h.obj(&d, "account-of-two", daa), out)
+    };
+
+    // (a) A long 10 at 10 against B; then B long 4 at 11 against A (A sells 4).
+    let (lo, out) = order(&mut h, &a, &m1, "long", "10", "10", &[]);
+    assert!(out.contains("MARKED: its account will be one margin with everything this key holds") && out.contains("WHAT YOU HAVE"), "{out}");
+    let (so, _) = order(&mut h, &b, &m1, "short", "10", "10", &[]);
+    let (x1, out) = matched(&mut h, &lo, &so, 30_600);
+    assert!(out.contains("the account is MARKED"), "{out}");
+    let (lo, _) = order(&mut h, &b, &m1, "long", "4", "11", &[]);
+    let (so, _) = order(&mut h, &a, &m1, "short", "4", "11", &[]);
+    let (x2, _) = matched(&mut h, &lo, &so, 30_600);
+    let dir = h.p("watch-a");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (k, f) in [&x1, &x2].into_iter().enumerate() {
+        std::fs::copy(f, format!("{dir}/acct{k}.json")).unwrap();
+    }
+    let (d, out) = h.run_ok(&a, &["two-watch", "--dir", &dir, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net]);
+    assert!(out.contains("2 accounts of two of your keys") && out.contains("gather:") && out.contains("one account of two of 2 legs (marked: of any markets): A long 10 at 10 KAS; A short 4 at 11 KAS") && out.contains("signed by nobody") && out.contains("WHAT YOU HAVE"), "{out}");
+    let one = h.obj(&d, "account-of-two", 31_000);
+    let dir2 = h.p("watch-a2");
+    std::fs::create_dir_all(&dir2).unwrap();
+    std::fs::copy(&one, format!("{dir2}/one.json")).unwrap();
+    let (d, out) = h.run_ok(&a, &["two-watch", "--dir", &dir2, "--do", "gather,net", "--gather-script", &gather, "--net-script", &net, "--price", "10"]);
+    assert!(out.contains("net: the legs 0 and 1") && out.contains("opposite ways: set off") && out.contains("the account goes on with 1 legs: A long 6 at 10 KAS; A's margin 44 KAS, B's 36 KAS"), "{out}");
+    assert!(out.contains("The tool offers each side's surplus") && out.contains("side A may take out"), "the surplus offered, not sent: {out}");
+    let netted = h.obj(&d, "account-of-two", 31_100);
+    assert!(read(&netted)["state"].as_str().unwrap().contains("count: 1001"), "one leg, the mark kept");
+
+    // (b) Two markets: market-only accounts are not gathered; marked ones are.
+    let mut two_markets = |h: &mut H, more: &[&str]| -> (String, String) {
+        let (l1, _) = order(h, &a, &m1, "long", "2", "10", more);
+        let (s1, _) = order(h, &b, &m1, "short", "2", "10", more);
+        let (y1, _) = matched(h, &l1, &s1, 30_600);
+        let (l2, _) = order(h, &a, &m2, "long", "5", "20", more);
+        let (s2, _) = order(h, &b, &m2, "short", "5", "20", more);
+        let (y2, _) = matched(h, &l2, &s2, 30_600);
+        (y1, y2)
+    };
+    let (u1, u2) = two_markets(&mut h, &["--market-only"]);
+    let err = h.refused(&a, &["two-gather", "--account", &u1, "--account", &u2, "--script", &gather]);
+    assert!(err.contains("REFUSED") && err.contains("without the mark the legs are of one market"), "{err}");
+    let (k1, k2) = two_markets(&mut h, &[]);
+    let (d, out) = h.build(&a, &["two-gather", "--account", &k1, "--account", &k2, "--script", &gather]);
+    assert!(out.contains("one account of two of 2 legs (marked: of any markets)") && out.contains("NOTE: a statement on an account of several markets"), "{out}");
+    let pair = h.obj(&d, "account-of-two", 31_000);
+
+    // (c) Three legs of two markets: the pair and another fill of market 1 gathered.
+    let (l3, _) = order(&mut h, &a, &m1, "long", "3", "10", &[]);
+    let (s3, _) = order(&mut h, &b, &m1, "short", "3", "10", &[]);
+    let (y3, _) = matched(&mut h, &l3, &s3, 30_600);
+    let (d, out) = h.build(&a, &["two-gather", "--account", &pair, "--account", &y3, "--script", &gather]);
+    assert!(out.contains("one account of two of 3 legs"), "{out}");
+    let three = h.obj(&d, "account-of-two", 31_200);
+    // A take: a price a market (10 and 21), applied.
+    let (d, out) = h.build(&a, &["two-take", "--account", &three, "--side", "a", "--amount", "1", "--t0", "31300", "--price", "10", "--price", "21", "--script", &change2, "--force"]);
+    assert!(out.contains("a price a market: 10 KAS, 21 KAS") && out.contains("side A takes 1 KAS"), "{out}");
+    let st = h.obj(&d, "statement-of-two", 31_310);
+    let (d, out) = h.build(&b, &["two-settle", "--stated", &st, "--script", &settle]);
+    assert!(out.contains("applied as stated: the account goes on"), "{out}");
+    assert_eq!(paid(&d, &a), 13 * KAS, "the amount and the bond to A (twice the lesser margin, 60 KAS, at 1,000 basis points)");
+    // A close alone by A (on the same file: offline, each statement is a dry run of its own).
+    let (d, out) = h.build(&a, &["two-leave", "--account", &three, "--side", "a", "--t0", "31300", "--price", "10", "--price", "20", "--script", &change2, "--force"]);
+    assert!(out.contains("the account ends: A is paid"), "{out}");
+    let st = h.obj(&d, "statement-of-two", 31_310);
+    let (_, out) = h.build(&b, &["two-settle", "--stated", &st, "--script", &settle]);
+    assert!(out.contains("applied as stated: the account ends"), "{out}");
+    // A step on A by B, A below its maintenance at 5 and 10: the whole account, the leg named 0.
+    let err = h.refused(&a, &["two-liq", "--account", &three, "--side", "a", "--t0", "31300", "--price", "5", "--price", "10", "--script", &change2, "--force"]);
+    assert!(err.contains("is stated by side B's key"), "{err}");
+    let (d, out) = h.build(&b, &["two-liq", "--account", &three, "--side", "a", "--t0", "31300", "--price", "5", "--price", "10", "--script", &change2, "--force"]);
+    assert!(out.contains("the account ends: A is paid"), "{out}");
+    let st = h.obj(&d, "statement-of-two", 31_310);
+    let (_, out) = h.build(&a, &["two-settle", "--stated", &st, "--script", &settle]);
+    assert!(out.contains("applied as stated: the account ends"), "{out}");
+    // (d) A gather by both signatures, partly signed by A and landed by B (`two-cosign`), as a hand-over is.
+    let partial = h.p("gather-both.json");
+    let fund = h.funding_at(1_000, 31_000);
+    let both_dir = h.p("both-out");
+    let out = h.ok(&["two-gather", "--account", &x1, "--account", &x2, "--both", "--script", &gather, "--funder", &a, "--key", &a, "--funding", &fund, "--partial", &partial, "--out-dir", &both_dir]);
+    assert!(out.contains("signed by both keys") && out.contains("waits for the signature of") && out.contains("two-cosign"), "{out}");
+    let out = h.ok(&["two-cosign", "--tx", &partial, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &both_dir]);
+    assert!(out.contains("YOU SIGN THIS") && out.contains("not submitted"), "{out}");
+    // Netted by both signatures: both keys asked.
+    let err = h.refused(&a, &["two-net", "--account", &three, "--both", "--script", &net]);
+    assert!(err.contains("--both asks A's and B's keys") || err.contains("no two legs"), "{err}");
+}
+
+#[test]
+fn an_order_apart() {
+    let mut h = H::new("apart");
+    let (funder, a) = (h.key("funder"), h.key("a"));
+    let m1 = h.market("1", FEED);
+    let lib = h.lib(&funder, 2);
+    let place = h.obj(&lib.dir, "script-KpfTPlace2", 30_050);
+    let out_dir = h.p("apart-out");
+    let fund = h.funding_at(100_000, 0);
+    let out = h.ok(&["two-order", "--way", "long", "--market", &m1, "--units", "1", "--limit", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place, "--apart", "--funder", &a, "--funding", &fund, "--out-dir", &out_dir]);
+    assert!(out.contains("--apart: the order is placed from a key of its own"), "{out}");
+    let keys: Vec<PathBuf> = std::fs::read_dir(&out_dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("apart-")).collect();
+    assert_eq!(keys.len(), 1, "the apart key's file written beside the others");
+    let k = read(&keys[0].display().to_string());
+    let o = h.obj(&format!("{out_dir}/dry-run"), "order-of-two", 30_100);
+    let state = read(&o)["state"].as_str().unwrap().to_string();
+    let owner_hex = k["publicKey"].as_str().unwrap();
+    let owner_bytes: Vec<String> = (0..32).map(|i| u8::from_str_radix(&owner_hex[2 * i..2 * i + 2], 16).unwrap().to_string()).collect();
+    assert!(state.contains(&format!("owner: [{}]", owner_bytes.join(", "))), "the order's owner is the apart key: {state}");
+    assert!(state.contains("way: 11"), "marked by default: {state}");
+}
+
+struct H {
+    dir: PathBuf,
+    n: usize,
+}
+impl Drop for H {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+struct Lib {
+    dir: String,
+    genesis: String,
+    registry: String,
+    anchors: Vec<String>,
+}
+impl H {
+    fn new(tag: &str) -> H {
+        let dir = std::env::temp_dir().join(format!("kpf-two3-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        H { dir, n: 0 }
+    }
+    fn p(&self, name: &str) -> String {
+        self.dir.join(name).display().to_string()
+    }
+    fn run(&self, args: &[&str]) -> (bool, String, String) {
+        let o = Command::new(env!("CARGO_BIN_EXE_kpf")).args(args).output().expect("run kpf");
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let (ok, out, err) = self.run(args);
+        assert!(ok, "kpf {args:?} failed:\n{err}\n{out}");
+        out
+    }
+    fn fail(&self, args: &[&str]) -> String {
+        let (ok, out, err) = self.run(args);
+        assert!(!ok, "kpf {args:?} should have failed:\n{out}");
+        err
+    }
+    fn key(&self, name: &str) -> String {
+        let path = self.p(&format!("{name}.key.json"));
+        self.ok(&["keygen", "--out", &path]);
+        path
+    }
+    fn market(&mut self, tag: &str, feed_text: &str) -> String {
+        let funder = self.p("funder.key.json");
+        let committee = self.p("committee.json");
+        if !std::path::Path::new(&committee).exists() {
+            self.build(&funder, &["committee-create", "--daa", "30000", "--out", &committee]);
+        }
+        let feed = self.p(&format!("feed{tag}.txt"));
+        std::fs::write(&feed, feed_text).unwrap();
+        let market = self.p(&format!("market{tag}.json"));
+        self.ok(&["c-market", "--committee", &committee, "--feed", &feed, "--out", &market]);
+        market
+    }
+    fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
+        let n = anchors.to_string();
+        let (dir, out) = self.build(funder, &["two-lib", "--anchors", &n]);
+        assert!(out.contains("87 scripts") && out.contains("KpfTGather2, KpfTNet2"), "{out}");
+        let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
+        let anchors_files = self.objs(&dir, "anchor-of-two", 30_050);
+        assert_eq!(anchors_files.len(), anchors);
+        Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
+    }
+    fn funding_at(&mut self, kas: u64, daa: u64) -> String {
+        self.n += 1;
+        let txid = format!("{:064x}", 0x8f0_0000u64 + self.n as u64);
+        let path = self.p(&format!("funding-{}.json", self.n));
+        std::fs::write(&path, serde_json::to_string(&json!([{ "txid": txid, "index": 0, "amount": kas * KAS, "daa": daa }])).unwrap()).unwrap();
+        path
+    }
+    fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, 0);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
+    }
+    fn run_ok(&mut self, funder: &str, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, 0);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        (format!("{out}/dry-run"), self.ok(&a))
+    }
+    fn refused(&mut self, funder: &str, args: &[&str]) -> String {
+        let fund = self.funding_at(100_000, 0);
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund]);
+        self.fail(&a)
+    }
+    fn objs(&self, dir: &str, kind: &str, daa: u64) -> Vec<String> {
+        let want = format!("-{}.json", kind.replace(' ', "-"));
+        let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want) && !p.file_name().unwrap().to_string_lossy().contains(&format!("-disputed{want}"))).collect();
+        all.sort();
+        for f in &all {
+            let mut v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+            v["daa"] = json!(daa);
+            std::fs::write(f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        }
+        all.iter().map(|f| f.display().to_string()).collect()
+    }
+    fn obj(&self, dir: &str, kind: &str, daa: u64) -> String {
+        self.objs(dir, kind, daa).first().unwrap_or_else(|| panic!("no {kind} in {dir}")).clone()
+    }
+}
+
+fn read(f: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
+}
+/// What the transaction of a dry run pays to a key (sompi), in plain outputs.
+fn paid(dir: &str, key_file: &str) -> u64 {
+    let tx = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("a transaction").display().to_string();
+    let v = read(&tx);
+    let k = read(key_file)["publicKey"].as_str().expect("a key file's publicKey").to_string();
+    v["transaction"]["outputs"].as_array().expect("outputs").iter().filter(|o| o["scriptPublicKey"].as_str().is_some_and(|s| s.contains(&k))).map(|o| o["value"].as_u64().unwrap()).sum()
+}
+
+const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";
+const FEED2: &str = "kpf feed definition v1\nquantity: another example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";

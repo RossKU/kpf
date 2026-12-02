@@ -57,3 +57,22 @@ statement of the past are `KpfTChange`'s, untouched.
 1,450). A statement is about 3,517 bytes (a take, a close alone) or 3,558 (a step): 110 more than measured before
 the second round, by the script's size; of storage mass 4,683. Its entry has 12 arguments; the most a run asked of
 the stack was 106 of 244.
+
+## Several legs (docs/DESIGN-STEP2-LEGS.md 2.2, 3.4 and its last section)
+
+**The bond's floor is the cushion asked of the stater** (review T29-12): B's ask (130) where A states, A's (121)
+where B does; twice the greater of it and the lesser margin, at the rate, 0.2 KAS at the least. One read where there
+were two: 1,919 bytes compiled (1,960 before).
+
+**A take names no leg**: `said` 16..24 is 0 for a take, refused otherwise when stated (its end answers it wrong).
+
+**The stater's time is odd** (the review's L1): `t0 + 2 (lateness + 2 dispute periods) + 1`. `t0` is of the grid
+of 100, so the time is odd, and a hand-over keeps the parity it finds: an odd time tells a stater's from a
+hand-over's, which `KpfTGather2` and `KpfTNet2` read. The readers of a side's time: this script (`t0` no earlier than
+the stater's time: the next statement is the first grid time at or after the odd time, the same as the rule's
+where the rule's time is off the grid and 100 DAA later where it is on it, as at the testnet's lateness of 100 and
+period of 600), `KpfTPass2` (a hand-over from the side's time, one DAA later), the gather and the net. The bound is
+one DAA later than the rule's, never earlier: no statement is earlier than before.
+
+**n legs.** A take's first entry is built from the last row and carries 84..183 (the count and the mark among
+them); kinds 3 and 4 are of the whole as built (a first flag of 1). The most stack a run asked: 110 of 244.
