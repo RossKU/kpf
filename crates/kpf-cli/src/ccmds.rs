@@ -1125,6 +1125,11 @@ fn market_warnings(m: &CMarket, r: &CommitteeParams) -> Vec<String> {
     if p.late_daa < 30 {
         w.push(format!("lateDaa is {} ({}): a claim must be signed, built and accepted within that of its time", p.late_daa, secs(p.late_daa)));
     }
+    // (Review T31-14: statements are of the members' grid, a multiple of 100 DAA, and an acceptance takes thirty to
+    // fifty.)
+    if (30..100).contains(&p.late_daa) {
+        w.push(format!("lateDaa is {} ({}): a statement is of a time of the members' grid (a multiple of 100 DAA) and is accepted thirty to fifty DAA after it is sent: below 100 it seldom lands in time", p.late_daa, secs(p.late_daa)));
+    }
     if p.late_daa > 600 {
         w.push(format!("lateDaa is {} ({}): a claimant chooses among every signed price of that long", p.late_daa, secs(p.late_daa)));
     }

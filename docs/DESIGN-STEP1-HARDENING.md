@@ -252,3 +252,32 @@ that writes the owner's key anew leaves the old key stepping and selling). T31-1
 (`after_grid`) were not run against a live feed or node; the age of a tick with no node is the feed's reading time,
 which a slow venue makes younger than it is. `acct-show --prices` and `stated-dispute` were not run at the command
 line on a trace of fewer rows than legs (the model's function they call was).
+
+## The corrections read at the engine (review T31, second round; 3 December 2026; `auditT31_step1.rs` of fourteen tests)
+
+**Verdict: with one correction of the tool (T31-11, made the same day) step 1 stands as the base of the next
+steps. T31-1 stays open for step 4.**
+
+**The grid in the scripts.** 1,500 statements with times on and off the grid: the engine as the model in each
+(487 taken, all on the grid; 981 refused for being off it). No right act is made impossible: a time a script
+writes for what follows (a user's time, a side's time, a shard's) is a lower bound, and where it falls off the
+grid the next statement waits 99 DAA at the most; with the testnet's 100 and 600 those times stay on it. At a
+lateness of 100 and an acceptance of 30 to 50 DAA the node's path states at once where the chain is no more
+than 40 DAA past a grid time (about three moments in ten) and otherwise waits 2 s at the mean and 6.4 at the
+most; none of 300 lands late. An entry made by hand off the grid can never be cited: anyone disputes it, it
+lapses with both bonds back and is undone, for fees; the owner co-signs every entry, so a false entry's price
+is the owner's own consent.
+
+**The burns.** 260 late ends and 260 dismissals of every kind, sent by the claimer, the ender or a third
+party: every output exact to the sompi; the copy gains its fee alone; the burn paid to the sender, or swapped
+with the last output, refused. Storage mass 204,000 to 213,000 of a block's 500,000 at the least bond. Both
+scripts read the change's hash alone, so an object of 183 bytes is the same to them. Every bond the default
+library asks (0.2 KAS and more) is ended late and dismissed.
+
+| | | What | Done |
+|---|---|---|---|
+| T31-11 | medium, the tool | An entry's coin was sent 10 to 20 DAA after a grid time and the entry built up to 60 DAA past it: two acceptances in one lateness. In the reviewer's model 41 % were refused and **16 % landed late and lost the entry's whole bond** | **Corrected** (by the author; read by no reviewer): the coin is sent 15 to 25 DAA BEFORE a grid time, looked for four times a second, and an entry is built no later than the lateness less 60 DAA after its time: one refused costs a coin sent to oneself, one late cost a bond |
+| T31-12 | low, the tool | `acct-enter --t0` off the grid is taken as given | A warning says what it is worth (it is undone by anyone, for fees); not refused: the script takes it |
+| T31-13 | low | A late end or a dismissal of a bond between 2 sompi and about 0.05 KAS cannot be built (objects of 138 bytes alone, which the default library opens none of) | Nothing now |
+| T31-14 | low, the tool | A market's lateness was warned of below 30 alone; below about 60 the tick's path never states | A warning below 100 |
+

@@ -52,3 +52,11 @@ two is opened with a stranger before its watch runs (after step 3).
 | A third of the committee's weight | The pool's way is closed (members earn the operation's fee either way). The accomplice's way is open: 0.08 or 4.98 KAS a round, 100 KAS on a right call against 20,000 |
 | The other rows | Not moved by step 1 |
 
+**With the grid in the scripts (review T31, second round).** *Anyone, against a right statement*: what a
+disputer gains is unchanged (about 0.08 KAS at the least bond, 4.98 at a bond of 10, up to a hundredth of the
+shard on a call), but every statement is now of a time the members publish, so its citation exists before
+anyone disputes: the lie pays only where NOBODY BRINGS that citation within 600 DAA; the loop still answers no
+price by itself. *A third of the committee's weight*: nothing reaches the fee pool from a lapse, a late end or
+a dismissal; refusing a chosen time now means not publishing a grid time, which everybody sees; the accomplice
+still gains where no citation is brought. *A stranger*: unchanged (T31-1).
+

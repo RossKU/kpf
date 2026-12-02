@@ -776,3 +776,205 @@ fn r9_the_models_end_on_hostile_bytes_of_a_covered_statement() {
     // T31-7 (low), corrected: neither `c_wrong_point` nor `c_end` panics on bytes `KpfTChange` takes.
     assert!(panics.is_empty() && read > 0, "T31-7: {panics:?}");
 }
+
+// ================================================================ round 2: the corrections of T31 (HEAD 40eacad)
+
+/// Round 2, (1) and (4): 1,500 statements whose time is on the members' grid or off it (random multiples of 100,
+/// random times, 0, the last multiple below the lock time's threshold, the threshold itself, a DAA off each), on
+/// covered accounts, shards and plain accounts, by keys their kinds allow and at the model's bond: the engine takes
+/// exactly those the model takes, and the model's `statable_time` is `KpfTChange`'s rule.
+#[test]
+fn r10_times_on_and_off_the_grid_model_against_engine() {
+    let w = world();
+    let mut g = Rng(0x7331_0010_9e1d_7105);
+    let (mut n, mut taken, mut off_grid_refused) = (0usize, 0usize, 0usize);
+    let edges = [0i64, 1, 99, 100, 101, 6_500, 6_537, 6_599, 6_600, 499_999_999_900, 499_999_999_901, 499_999_999_999, 500_000_000_000];
+    while n < 1_500 {
+        n += 1;
+        let t0 = match g.range(0, 3) {
+            0 => g.pick(&edges),
+            1 => g.range(0, 5_000_000) * GRID,
+            _ => g.range(0, 500_000_000),
+        };
+        let model_time = kpf_protocol::thin::statable_time(t0);
+        assert_eq!(model_time, (0..500_000_000_000).contains(&t0) && t0 % 100 == 0, "the model's rule at {t0}");
+        let (ok, b) = match g.range(0, 2) {
+            0 => {
+                let kind = g.pick(&[7i64, 8, 9, 12, 13, 14, 15]);
+                let acct = Account { t: w.terms(), legs: vec![], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: g.range(NOTE_MIN, 500 * KAS1), b_margin: 0, expiry: 0, dispute_daa: DISPUTE_MIN, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0, shard: Some([0x78; 32]) };
+                let value = acct.a_margin;
+                let live = OLive { s: acct.clone(), value: value as u64, id: Some(w.rid()), op: op(83), daa: 6_100 };
+                let said = said_for(kind, 0, 0);
+                let who = if kind == KIND_C_STEP { g.pick(&[&w.w, &w.c]) } else { &w.w };
+                let st = Stated { position: acct.hash(), window: DISPUTE_MIN, late: acct.t.late_daa, kind, t0, arg: blake2b(&said), outs: Outs::of(&[Out { key: false, to: acct.hash(), value }]).unwrap(), bond: acct.c_bond_for(kind, 0), claimer: xk(who), held: value };
+                (model_time, w.acct_raw(&live, &st, &said))
+            }
+            1 => {
+                let shard = w.shard_of(SEED, 84, g.range(0, 30_000) * KAS1, DISPUTE_MIN);
+                let s = shard.s;
+                let kind = g.pick(&[KIND_DRAW, KIND_CALL]);
+                let said = said_for(kind, 0, 0);
+                let who = if kind == KIND_DRAW { &w.c } else { g.pick(&[&w.c, &w.f]) };
+                let st = Stated { position: s.hash(), window: DISPUTE_MIN, late: s.t.late_daa, kind, t0, arg: blake2b(&said), outs: Outs::of(&[Out { key: false, to: s.hash(), value: shard.value as i64 }]).unwrap(), bond: if kind == KIND_CALL { s.call_bond() } else { s.bond() }, claimer: xk(who), held: shard.value as i64 };
+                (model_time, w.shard_raw(&shard, &st, &said))
+            }
+            _ => {
+                let kind = g.pick(&[1i64, 2, 3, 4]);
+                let acct = Account { t: w.terms(), legs: vec![], a_key: xk(&w.w), b_key: xk(&w.c), a_margin: g.range(KAS1, 500 * KAS1), b_margin: 0, expiry: 0, dispute_daa: DISPUTE_MIN, bond_bps: 1_000, a_min_counter: 0, b_min_counter: 0, shard: None };
+                let live = OLive { s: acct.clone(), value: acct.a_margin as u64, id: Some(w.rid()), op: op(85), daa: 6_100 };
+                let said = said_for(kind, 0, 0);
+                let st = Stated { position: acct.hash(), window: DISPUTE_MIN, late: acct.t.late_daa, kind, t0, arg: blake2b(&said), outs: Outs::of(&[Out { key: false, to: acct.hash(), value: acct.a_margin }]).unwrap(), bond: acct.bond(), claimer: xk(g.pick(&[&w.f, &w.z])), held: acct.a_margin };
+                (model_time, w.acct_raw(&live, &st, &said))
+            }
+        };
+        let got = accepted(&b, &w.keys);
+        assert_eq!(got, ok, "statement {n} of t0 {t0}: the model {ok}, the engine {got}");
+        taken += got as usize;
+        off_grid_refused += (!got && (0..500_000_000_000).contains(&t0)) as usize;
+    }
+    println!("r10: {n} statements, {taken} taken (every one of a time of the grid), {off_grid_refused} refused for a time off it alone");
+    assert!(taken >= 400 && off_grid_refused >= 400);
+}
+
+/// Round 2, (2) and (4): 260 statements ended late (`KpfTChangeLate`) and 260 disputes dismissed (`KpfTPoint.dismiss`),
+/// on objects made by hand (any form: the scripts read the change's hash alone, so the two-form's 183 bytes are the
+/// same to them), every kind, bonds from the least of each kind up, the note's 5 KAS in kinds 8 and 13, sent by the
+/// claimer, the ender or a third party: every output to the sompi as the builders say (`late_burned`,
+/// `dismiss_burned`), the copy its fee alone; a sompi less at any output (every fifth), the burn paid to the sender,
+/// or the burn and the last output swapped: refused. And bonds of 1 to 6 sompi (no script asks one).
+#[test]
+fn r11_late_ends_and_dismissals_burn_what_the_model_says_to_the_sompi() {
+    let w = world();
+    let mut g = Rng(0x7331_0011_1a7e_d15a);
+    let burn = kpf_protocol::lock::burn_spk();
+    let late_s = w.script("KpfTChangeLate");
+    let point = w.script("KpfTPoint");
+    let keys = [&w.w, &w.c, &w.f, &w.z];
+    let viable = kpf_protocol::oracle::VIABLE_OUTPUT_MIN as i64;
+    let (mut most_storage, mut least_storage) = (0u64, 0u64);
+    for case in 0..520 {
+        let dismiss = case % 2 == 1;
+        let kind = g.pick(&[1i64, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        let least = match kind {
+            5 => DRAW_BOND_MIN,
+            8 | 13 => NOTE_MIN + NOTE_BACK,
+            _ => NOTE_MIN,
+        };
+        let bond = if case % 7 == 0 { least } else { least + g.range(0, if case % 3 == 0 { 300 * KAS1 } else { 2 * KAS1 }) };
+        let claimer = g.pick(&keys);
+        let held = g.range(NOTE_MIN, 1_000 * KAS1);
+        let late = g.pick(&[100i64, 1_000]);
+        let st = Stated { position: g.bytes32(), window: g.pick(&[600, 700]), late, kind, t0: T0, arg: g.bytes32(), outs: Outs::of(&[Out { key: true, to: xk(&w.f), value: held }]).unwrap(), bond, claimer: xk(claimer), held };
+        let sender = g.pick(&[claimer, &w.c2, &w.f]);
+        let f = [fund(xk(sender), 94)];
+        let (b, what) = if !dismiss {
+            // Landed before its time, or after its lateness.
+            let daa = if g.range(0, 1) == 0 { T0 - g.range(1, 50) } else { T0 + late + g.range(1, 500) };
+            let live = OLive { s: st, value: (held + bond) as u64, id: Some(w.rid()), op: op(95), daa: daa as u64 };
+            (stated_late(&w.lib, &live, &late_s, xk(sender), w.payer(sender, &f)).unwrap(), "late")
+        } else {
+            let q = Pointed { st, disputer: xk(g.pick(&keys)), point: g.range(0, 9) };
+            let live = OLive { s: q, value: (held + 2 * bond) as u64, id: Some(w.rid()), op: op(96), daa: (st.last_dispute() + g.range(1, 300)) as u64 };
+            (point_dismiss(&w.lib, &live, &point, xk(sender), w.payer(sender, &f)).unwrap(), "dismissed")
+        };
+        let sg = signed_as(&format!("{what} {case}: kind {kind}, bond {bond}"), &b, &w.keys, case % 5 == 0);
+        let n = sg.tx.outputs.len();
+        assert_eq!(sg.tx.outputs[1].value, (if dismiss { &point } else { &late_s }).value + ORACLE_FEE as u64, "{what} {case}: the copy its fee alone");
+        let pay = |k: usize| (sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64);
+        if !dismiss {
+            assert_eq!(pay(0), (hash_spk(&w.lib, &st.position), held), "late {case}: the object again, the bond less");
+            let back = note_back(kind, bond);
+            let half = (bond - back) / 2;
+            assert_eq!(pay(n - 1), (p2pk_spk(&xk(sender)), half), "late {case}: the ender last");
+            assert_eq!(pay(n - 2), (burn.clone(), late_burned(&st).max(viable)), "late {case}: the burn before it");
+            assert_eq!(late_burned(&st), bond - back - half);
+            if back > 0 {
+                assert_eq!(pay(n - 3), (p2pk_spk(&st.claimer), back), "late {case}: the note's coins back");
+            }
+        } else {
+            assert_eq!(pay(0), (hash_spk(&w.lib, &st.again().hash()), held + bond), "dismissed {case}: the statement again");
+            let split = bond / 4 >= 10_000_000;
+            let part = if split { bond / 4 } else { bond / 2 };
+            assert_eq!(pay(n - 1), (p2pk_spk(&st.claimer), part), "dismissed {case}: the claimer last");
+            assert_eq!(pay(n - 2), (burn.clone(), dismiss_burned(&st).max(viable)), "dismissed {case}: the burn before it");
+            assert_eq!(dismiss_burned(&st), bond - part - if split { part } else { 0 });
+            if split {
+                assert_eq!(pay(n - 3), (p2pk_spk(&xk(sender)), part), "dismissed {case}: whoever dismissed it");
+            }
+        }
+        most_storage = most_storage.max(sg.mass.storage);
+        if bond == least && kind != 5 && kind != 8 && kind != 13 {
+            least_storage = least_storage.max(sg.mass.storage);
+        }
+        if case % 4 == 0 {
+            let mut t = b.clone();
+            t.tx.outputs[n - 2].script_public_key = p2pk_spk(&xk(sender));
+            assert!(!accepted(&t, &w.keys), "{what} {case}: the burn paid to the sender");
+            let mut u = b.clone();
+            u.tx.outputs.swap(n - 2, n - 1);
+            assert!(!accepted(&u, &w.keys), "{what} {case}: the burn and the last output swapped");
+        }
+    }
+    // Bonds no script asks (kinds 1 to 4 of 138 bytes, a rate on a pot of a few sompi): which a builder makes.
+    let mut tiny = vec![];
+    for bond in [1i64, 2, 3, 6, 1_000_000, 5_000_000, 10_000_000, 15_000_000, 19_999_999, NOTE_MIN] {
+        let st = Stated { position: [0x61; 32], window: 600, late: 100, kind: 2, t0: T0, arg: [0x62; 32], outs: Outs::of(&[Out { key: true, to: xk(&w.f), value: KAS1 }]).unwrap(), bond, claimer: xk(&w.w), held: KAS1 };
+        let live = OLive { s: st, value: (KAS1 + bond) as u64, id: Some(w.rid()), op: op(97), daa: (T0 + 500) as u64 };
+        let f = [fund(xk(&w.f), 98)];
+        let late_ok = stated_late(&w.lib, &live, &late_s, xk(&w.f), w.payer(&w.f, &f)).is_ok_and(|b| accepted(&b, &w.keys));
+        let q = OLive { s: Pointed { st, disputer: xk(&w.c), point: 2 }, value: (KAS1 + 2 * bond) as u64, id: Some(w.rid()), op: op(99), daa: (st.last_dispute() + 5) as u64 };
+        let dismiss_ok = point_dismiss(&w.lib, &q, &point, xk(&w.f), w.payer(&w.f, &f)).is_ok_and(|b| accepted(&b, &w.keys));
+        tiny.push((bond, late_ok, dismiss_ok));
+    }
+    println!("r11: 260 late ends and 260 dismissals to the sompi; storage mass at the least bond {least_storage}, the most {most_storage} of 500,000; (bond, late end made and taken, dismissal made and taken): {tiny:?}");
+    assert!(least_storage < 500_000 && most_storage < 500_000);
+    // (Every bond a script of the default library asks, 0.2 KAS and up, is ended late and dismissed by the builders.)
+    assert!(tiny.iter().filter(|t| t.0 >= NOTE_MIN).all(|t| t.1 && t.2));
+}
+
+/// Round 2, (1) and (3): T31-11 (medium, the tool). An entry is now of the last time of the grid before its coin
+/// (`acmds::entry_t0`); with `--submit` and a node the funder first sends itself a coin when the chain is 10 to 20 DAA
+/// past a time of the grid (`after_grid`), sees it (polled every 0.7 s), and builds the entry where the chain is no
+/// more than 60 DAA past that time (`entry_t0`), and 70 (`enter_in_time`). Two acceptances (the coin, then the entry)
+/// must then fit in one lateness of 100 DAA. Computed over acceptances of 30 to 50 DAA each: the share refused (run
+/// again) and the share that lands late (`KpfTChangeLate`: the entry's whole bond lost, half to whoever ends it, half
+/// burned), beside the same with the coin sent 30 to 20 DAA BEFORE a time of the grid.
+#[test]
+fn t31_11_an_entry_of_the_grid_time_before_its_coin_is_often_refused_or_late() {
+    let late = 100i64;
+    let run = |send_at: i64| {
+        let (mut cases, mut refused, mut landed_late, mut early) = (0i64, 0i64, 0i64, 0i64);
+        for s in send_at..=send_at + 10 {
+            for acc in [30i64, 35, 40, 45, 50] {
+                for seen in [0i64, 2, 4, 7] {
+                    for acc2 in [30i64, 35, 40, 45, 50] {
+                        cases += 1;
+                        // (The grid time is 0; the coin is sent at s and lands after acc; the entry is built 2 DAA
+                        // after the coin is seen, and lands acc2 after.)
+                        let coin = s + acc;
+                        let now = coin + seen;
+                        let t0 = (coin.min(now) - 10).div_euclid(100) * 100;
+                        if t0 < 0 {
+                            early += 1;
+                            refused += 1;
+                            continue;
+                        }
+                        if now - t0 > late - 40 || now + 2 - t0 > late - 30 {
+                            refused += 1;
+                            continue;
+                        }
+                        if now + 2 + acc2 - t0 > late {
+                            landed_late += 1;
+                        }
+                    }
+                }
+            }
+        }
+        (cases, refused, landed_late, early)
+    };
+    let (c1, r1, l1, _) = run(10);
+    let (c2, r2, l2, e2) = run(-30);
+    println!("T31-11: coin sent 10-20 DAA after a grid time (as built): {r1} of {c1} refused, {l1} of {c1} land late; coin sent 30-20 DAA before one: {r2} of {c2} refused ({e2} of them landed before it), {l2} land late");
+    // As it stands: refused a quarter of the time or more, and late at times.
+    assert!(r1 * 4 > c1 && l1 > 0);
+}

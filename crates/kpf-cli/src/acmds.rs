@@ -2414,7 +2414,7 @@ pub(crate) fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
         if began.elapsed().as_secs() > 30 {
             return Err("the coin the funder sent itself is in no block after thirty seconds".into());
         }
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        std::thread::sleep(std::time::Duration::from_millis(500));
     }
 }
 
@@ -2826,10 +2826,12 @@ fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
 /// chain block that may give way to another, and the score it is held to may be a little lower: review T22, A3).
 /// `KpfTEnterS` takes any time up to the coin's landing; members sign the grid's times alone, so an entry's price
 /// point is cited only where its time is of the grid. `None` where the statement would be built more than its
-/// lateness `late` less forty DAA after that time: it would land too near its lateness, or after it.
+/// lateness `late` less sixty DAA after that time: an acceptance takes thirty to fifty DAA, and an entry that lands
+/// late loses its whole bond, where one refused here costs a coin sent to oneself (review T31-11: with forty, one
+/// entry in six landed late in the reviewer's model).
 pub(crate) fn entry_t0(coin: i64, now: i64, late: i64) -> Option<i64> {
     let t0 = (coin.min(now) - 10).div_euclid(GRID_DAA) * GRID_DAA;
-    (t0 >= 0 && now - t0 <= late - 40).then_some(t0)
+    (t0 >= 0 && now - t0 <= late - 60).then_some(t0)
 }
 
 /// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
@@ -2838,7 +2840,13 @@ pub(crate) fn entry_t0(coin: i64, now: i64, late: i64) -> Option<i64> {
 /// no entry: the funder sends itself one just after the next. Any other statement is of ten DAA ago.
 pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R<i64> {
     if a.has("t0") {
-        return t0_of(a);
+        let t0 = t0_of(a)?;
+        // (Review T31-12: `KpfTEnterS` takes an entry of any time up to its coin's landing, and the members sign the
+        // grid's times alone.)
+        if coin.is_some() && t0.rem_euclid(GRID_DAA) != 0 {
+            eprintln!("WARNING: an entry of the time {t0}, which is no time of the members' grid (a multiple of {GRID_DAA}): its price point cannot be cited, so anyone disputes it and it is undone, for fees");
+        }
+        return Ok(t0);
     }
     // (A statement of the feed's last tick: held to the chain where there is a node: a tick the chain is more than
     // seventy DAA past would land outside the lateness.)
@@ -2864,16 +2872,18 @@ pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R
     }
 }
 
-/// With a node: waits, twelve seconds at the most, until the chain is ten to twenty DAA past a time of the members'
-/// grid, so that a coin sent now lands after that time and an entry of it is of that time (review T31-4).
+/// With a node: waits, twelve seconds at the most, until the chain is fifteen to twenty-five DAA BEFORE a time of
+/// the members' grid, so that a coin sent now (accepted in thirty to fifty DAA) lands five to thirty-five DAA after
+/// that time, and an entry of that time is built within forty DAA of it (reviews T31-4, T31-11: sent just after a
+/// time of the grid, two acceptances did not fit one lateness).
 fn after_grid(node: &mut N) -> R<()> {
     for _ in 0..40 {
-        if (10..=20).contains(&daa_now(node)?.rem_euclid(GRID_DAA)) {
+        if (GRID_DAA - 25..=GRID_DAA - 15).contains(&daa_now(node)?.rem_euclid(GRID_DAA)) {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
-    Err(format!("REFUSED: the chain did not come to ten to twenty DAA past a time of the members' grid (a multiple of {GRID_DAA}) in twelve seconds: run the command again"))
+    Err(format!("REFUSED: the chain did not come to fifteen to twenty-five DAA before a time of the members' grid (a multiple of {GRID_DAA}) in twelve seconds: run the command again"))
 }
 
 /// A user's statement on a covered account is of a time no earlier than the one its account says: after a statement
@@ -4204,15 +4214,18 @@ mod tests {
     }
 
     /// Review T31-4: an entry is of the last time of the members' grid no later than ten DAA before its coin's
-    /// landing (`KpfTEnterS` takes any time up to it), where it is built within the lateness less forty DAA of it.
+    /// landing (`KpfTEnterS` takes any time up to it), where it is built within the lateness less sixty DAA of it
+    /// (review T31-11).
     #[test]
     fn an_entry_is_of_the_last_time_of_the_grid_before_its_coin() {
-        assert_eq!(entry_t0(33_155, 33_160, 100), Some(33_100), "the coin at 33,155, seen at 33,160");
-        assert_eq!(entry_t0(33_155, 33_161, 100), None, "61 DAA after that time: it would land too near its lateness");
+        assert_eq!(entry_t0(33_130, 33_140, 100), Some(33_100), "the coin at 33,130, seen at 33,140");
+        assert_eq!(entry_t0(33_130, 33_141, 100), None, "41 DAA after that time: it would land too near its lateness");
+        assert_eq!(entry_t0(33_155, 33_160, 100), None, "60 DAA after it: taken before review T31-11, and late one time in six");
         assert_eq!(entry_t0(33_110, 33_120, 100), Some(33_100), "a coin ten DAA after a time of the grid");
         assert_eq!(entry_t0(33_109, 33_120, 100), None, "nine after it: the time of the grid before, too far back");
-        assert_eq!(entry_t0(33_155, 33_150, 100), Some(33_100), "a coin seen ahead of the chain: of the chain's time");
-        assert_eq!(entry_t0(33_155, 33_250, 200), Some(33_100), "of a lateness of 200");
+        assert_eq!(entry_t0(33_135, 33_130, 100), Some(33_100), "a coin seen ahead of the chain: of the chain's time");
+        assert_eq!(entry_t0(33_155, 33_240, 200), Some(33_100), "of a lateness of 200");
+        assert_eq!(entry_t0(33_155, 33_241, 200), None, "and a DAA more");
         assert!(entry_t0(5, 6, 100).is_none(), "no time below nothing");
     }
 }
