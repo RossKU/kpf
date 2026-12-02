@@ -378,3 +378,55 @@ together: the coin a lie would lock is the coin the same moment needs, and their
 Whether Kaspa limits covenant ids per transaction (every transaction here holds two); the compiled sizes; whether
 SilverScript reads the charge's fields from its input at the offsets assumed; the flow of operations and the cost of
 capital; the judge's real game and the behaviour of seats; whether gate copies suffice under load; the miners' price.
+
+## The review of this paper, and what it changes (3 December 2026; one reviewer, with the model run and changed; J1 to J11)
+
+**Where this section and the sections above differ, this section holds.** Every number of the model was
+reproduced; the reviewer's own variants are kept in no file of the repository.
+
+**Verdicts.**
+- *"The same coin"*: **not delivered, and it cannot be.** One coin in two risks at once needs either an escape
+  (a liar loses a bet to itself: about a tenth) or a freeze (anyone holds the judge for 10 KAS a seat an
+  hour); both were checked. What the paper offers is one deposit split in two: the cap stays in the seat, the
+  rest is a stake of its own marked with the seat. They share a key, an income and a line on a screen; no coin
+  carries both risks, and none of the paper's numbers comes from the sharing.
+- *Its claim of safety*: "as safe as separate coins" stands, because it IS separate coins. "Safer in practice"
+  is wrong (J1, J2, J3).
+- *Build now*: **no.** The tool and what it shows now; the simple form when there are three rosters.
+
+| | | What is wrong | Corrected |
+|---|---|---|---|
+| **J1** | critical | The model gives two rules to the improved form alone: the author's reward capped at the bond, and stakes that keep their age. Given to separate coins too, one lie nets -7,689 there as well, and so does a second lie in the week. "The only form whose judge stake is paid and serves more than once a week" is false | The improved form against separate stakes marked by the seat's key: equal on every number. What the sharing buys is a display |
+| **J2** | high | A verdict of NO slashes whichever seat is charged, honest seats too. Under "never YES on your own roster" an honest seat's colleagues cannot defend it with their pledges: on one roster of four honest seats and no dedicated stake, an attacker with 8,000 KAS of aged stake empties all four and nets +40; under separate coins the same 8,000 empties none and loses 8,000. Kept age lets it be done again every 13 hours | The bar on YES dropped, or replaced by the loss of the pledge's pay where it acquits its own roster; else every honest seat needs a third coin of 1.25 caps |
+| **J3** | high | Every dispute in the model splits stake evenly; a liar concentrates. On the paper's own base (73,000 honest) with all-in or seven-pledge openings the liars uphold two charges and net +8,236: the lie pays above a gross of 420,052, not 1,541,429. One roster with 10,000 dedicated: ten of eleven charges upheld, +27,299. A custodian upholds charges at a profit from a share of 0.10 to 0.24, not 0.556 | The tool opens each charge with ONE cap and keeps a pooled reserve; what must stand ready is ten caps and 1.25 of the defence: 47,500 KAS against a defence of 22,000. One roster needs 39,500 dedicated beside its four witnesses. The seven-pledge opening only for making a cap of smaller pledges |
+| J4 | medium | "6.4 times the flow" pays every seat's cap, its pledge and a running cost (65 % of it). The pledge's 5 % alone is 1.14 of today's whole pool: the fee an operation from 0.002 to 0.0043 KAS, paid by users. At today's flow a pledge earns 0.78 % a year and every seat's pay falls by 17.7 %. It pays coins for standing, not for judging, and liars' pledges alike | The founder told these three numbers |
+| J5 to J8 | medium | The pot pays "days since its last claim" (a pledge made seven days before a yearly claim is paid the year); a receipt under the lineage names its dispute by a DAA score that charges of one block share (a commitment moved to another charge); the pot is a new object under the roster's id, one object respent by every payout; an outside watcher's reward for an undefended charge falls from 200 to 10 KAS a seat, and the dedicated stake one roster depends on is paid nothing | Each to be designed before any of it is built |
+| J9 to J11 | low | Two covenant ids in one transaction already pass the engine here (`auditC4_tests.rs`; `auditT29_two.rs`). "132,000 shown for 88,000" is a rule of display. Four of the model's checks cannot fail | |
+
+**What stands**: one coin in two risks needs an escape or a freeze; the author's reward capped at the bond
+closes the self-charge's tenth (-969 to -3,059); the author opening first; kept age stops the second lie in a
+week; the thresholds of 4/9 and 5/9 for ONE dispute; a custodian holding most seats wins under every form;
+section 8's order (a seat's stake, a stake of its own; an Executor's stake held apart is simply the second;
+never margins, reserves or a fronter's capital: they are respent at every step and cannot be aged where they
+sit; there is no standing bond of an Executor).
+
+**Ten lines for the founder** (the reviewer's):
+1. One coin cannot be a seat's deposit and judge stake at the same moment: a liar escapes by losing a bet to
+   itself (about 10 %), or anyone freezes the judge for 10 KAS a seat an hour.
+2. What can be had is one deposit split in two: the seat keeps the cap, the rest is a judge stake marked with
+   your seat. The same key, the same income, one number on a screen; separate risks.
+3. Its gains over separate coins come from two rules any form can use: the charge's author paid no more than
+   the bond, and judge stakes that keep their age.
+4. Separate judge stakes marked by your seat's key can be paid the same way, with less script.
+5. "Never defend your own roster" lets anyone with 8,000 to 12,000 KAS of week-old stake empty a lone
+   roster's honest seats at almost no cost.
+6. Opening each charge with everything loses to a liar that concentrates: the honest side needs about 47,500
+   KAS ready against a defence of 22,000.
+7. Pay: at today's flow a pledge earns about 0.8 % a year and seats lose 18 % of their pay; paying 5 % means
+   about doubling the fee an operation.
+8. Against a few custodians that sit on every roster, nothing here helps.
+9. Now, with one roster: build none of it. Keep members' plain judge stakes, show by key who holds the stake
+   that can judge, stand about 40,000 of the testnet's KAS of your own, and correct the tool's opening.
+10. At three rosters: the simple form: separate judge stakes that keep their age, marked and paid by seat, the
+    author's reward capped at the bond and the author opening first.
+
