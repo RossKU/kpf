@@ -127,3 +127,32 @@ Nothing was run on a node. The tool's grid waits (`--tick-log`, a node alone) we
 node. Whether the burn output's 0.1 KAS at the least fits every lapse within a block's storage mass beside other
 outputs (the engine took every lapse the tests built). The loop's `answer` of a row and of a shard's end was run
 only through `stated-answer`'s own tests; at the command line, the end of a covered leaving.
+
+## Read at the engine (review T31; 3 December 2026; one reviewer; its eleven tests in `auditT31_step1.rs`)
+
+**Verdict: sound as a first step. It does not stop anyone emptying a shard.** Every new refusal holds at the
+engine, and the model matched the engine on 4,000 statements (kinds 1 to 15, periods from nothing to 100,000,
+every key, bonds a sompi off refused) and 320 lapses (every output exact; the copy gains its operation's fee
+alone; the burn moved or redirected is refused; the burn's script is `KpfCommittee`'s and nothing spends it).
+The period is bound into the change's hash when stated, so no object shows one period to the statement and
+another to what follows; an account of a period below 600 under a shard of 600 is not frozen (its coins leave
+by `KpfTAcctEnd`), takes no entry and no statement.
+
+| | | What happens | To do |
+|---|---|---|---|
+| **T31-1** | high; kept for step 4 | **An attacker opens its OWN account under the registry with both keys its own and a period of 600, states a step as that account's second key, and writes a note that names another's shard.** Nobody disputes for 600 DAA: it settles and `KpfTLeft` pays all 100 KAS of that shard, 50 more owed; its bond of 0.2 KAS comes back. "Who states" never applies (it holds both keys), and no script ties a note's shard or an account's second key to that shard's owner. The lie pays unless disputed more than 0.998 of the time | Step 4's twin (outputs held when stated). Until then: a watch of the WHOLE registry with no gap of 700 DAA |
+| T31-2 | medium, new with the floor | A right call's price point disputed by the owner and not cited in time costs the caller a hundredth of the shard (200 KAS on 20,000, where it was 10); whoever disputes a false call posts as much; a creditor owed less than a hundredth cannot call | The grid in the script (below), and the loop answering its own price points from the members' published prices; owners told |
+| T31-3 | medium, the tool | The tick path takes a grid tick up to 70 DAA old; with 30 to 50 DAA of acceptance a statement lands late about one time in ten, and a late statement loses its bond | A tick no older than the lateness less 60, else the next grid tick, as the node's path does |
+| T31-4 | medium, older and now plain | Entries are stated at the coin's time, off the grid; members sign the grid alone, so an entry's price point is never cited: a stranger vetoes every entry for fees | An entry stated at the last grid time no later than its coin (the script takes any time up to the coin's landing): the tool alone |
+| T31-5 | low | Half of a late statement's bond and half of a late disputer's still go to the fee pool (`KpfTChangeLate` 140-150; `KpfTPoint.dismiss` 277-281) | The same burn output in both |
+| T31-6 | low | The migration turned "a stranger's statement is wrong at its end" into "refused when stated": the end scripts' own check of the claimer is tested nowhere (the reviewer's test shows `KpfTCEnd` still answers it wrong) | One test an end script on an object made by hand |
+| T31-7 | low | The model's `c_wrong_point` panics on bytes the script accepts (kinds 14 and 15 with no row and a leg: 29 of 600 random statements); the loop is safe, `acct-show --prices` and `stated-dispute` crash | `rows.get(i)` |
+| T31-8 to T31-10 | low | A draw that rewrites the owner's key leaves the old key stepping and selling every account (no script hands a shard on); with the feature `two` statements are still made off the grid; a sale has one buyer now, the owner | Said; `on_grid` in `twocmds.rs` |
+
+**The stop is settled: a constant of 100 in the scripts.** `require(t0 % 100 == 0)` in `KpfTChange` (2,014 to
+2,023 bytes) and `KpfTChange2` (1,952 to 1,960). Members run a grid of 100, 50, 20 or 10; every multiple of
+100 is then signed and published before anyone disputes, so a silence cannot be aimed at a chosen time. Not
+20: the node's path fits 100 already (none of 300 cases late; a wait of 2 s at the mean and 10 at the most),
+and a grid of 20 makes every member sign five times as often. Not a term of the market (35 bytes and the
+terms' layout in every script that reads them); not the claimer's loss kept off the grid (it refuses nothing).
+

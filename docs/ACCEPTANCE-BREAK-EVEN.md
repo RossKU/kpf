@@ -42,3 +42,13 @@ losing by the steps decided, and each step's review says whether its row turned.
 are not made losing by anything decided: they are bounded and said. Nothing of worth goes into a shard before
 the rows that say "pays always" are gone and the allowance bounds the rest (after step 5), and no account of
 two is opened with a stranger before its watch runs (after step 3).
+
+## After step 1 (review T31, at the engine; 3 December 2026)
+
+| Row | As it now stands |
+|---|---|
+| A stranger, on a covered account or a shard | The way with no clock is closed, and a stranger's draw, step, sale and user's kinds are refused when stated. **Still pays: its OWN account (both keys its own) whose note names any shard, unless disputed more than 0.998 of the time (T31-1); a stranger's call, unless disputed 0.91 of the time at a shard of 100 KAS to 0.990 at 20,000.** A watch has 700 DAA |
+| Anyone, against a right statement | **The cell above was wrong**: the loop answers ends and rows, not prices. A disputer still nets about 0.08 KAS at the least bond and 4.98 at a bond of 10; on a right call up to a hundredth of the shard, half of it burned |
+| A third of the committee's weight | The pool's way is closed (members earn the operation's fee either way). The accomplice's way is open: 0.08 or 4.98 KAS a round, 100 KAS on a right call against 20,000 |
+| The other rows | Not moved by step 1 |
+
