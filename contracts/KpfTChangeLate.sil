@@ -2,18 +2,18 @@ pragma silverscript ^0.1.0;
 
 // KpfTChangeLate ends a stated change (KpfTChange) that landed before the time
 // it prices at, or more than the position's lateness after it. The position is
-// again. Half of the bond goes to whoever ends it, and half stays in this
-// script's copy. A statement is of a time, and one that waits for the price to
-// turn before it lands is not a statement of its time. Whoever ends it is paid
-// half and not all, because a claimer could else state a time ahead, end the
-// statement by a key of its own, and keep the object out of everybody's hands
-// for two fees.
+// again. Half of the bond goes to whoever ends it, and half is burned. A
+// statement is of a time, and one that waits for the price to turn before it
+// lands is not a statement of its time. Whoever ends it is paid half and not
+// all, because a claimer could else state a time ahead, end the statement by a
+// key of its own, and keep the object out of everybody's hands for two fees.
 //
 // Entries:
 //   late(who, ageb, slotLen, position, kind, t0, arg, outs, bond, claimer,
 //        window, late, held, ender)
 //       Anyone, and nobody signs. The object is the position again, holding the
-//       bond less. The ender is paid half of the bond.
+//       bond less. The ender is paid half of the bond, and the other half is
+//       burned.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -31,6 +31,8 @@ contract KpfTChangeLate(int init_version) {
     // 15.21).
     int constant NOTE_BACK = 500000000;
     int constant CHANGE_TAG = 10;
+    // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
+    byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -117,35 +119,33 @@ contract KpfTChangeLate(int init_version) {
         // What a note would have held. The bond of a statement that legs
         // leave (8) or that a leg is marked (13) has NOTE_BACK in it for the
         // note it writes. No note is written here, and it is no price of being
-        // late. The claimer is paid it back, at the output before the last.
+        // late. The claimer is paid it back, at the output two before the
+        // last.
         int back = 0;
         if ((kind == 8 || kind == 13) && bond > NOTE_BACK) { back = NOTE_BACK; }
         int stake = bond - back;
         int m = tx.outputs.length - 1 - 4 * j;
         if (back > 0) {
-            require(m - 1 >= tx.inputs.length);
-            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
-            require(tx.outputs[m - 1].value >= back);
+            require(m - 2 >= tx.inputs.length);
+            require(tx.outputs[m - 2].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
+            require(tx.outputs[m - 2].value >= back);
         }
 
-        // The ender. Whoever ends it is paid half of the rest of the bond, at
-        // the last output.
+        // The ender and the burn. Whoever ends it is paid half of the rest of
+        // the bond, at the last output. The other half goes to the burn script
+        // at the output before. No copy keeps it.
         int half = stake / 2;
         if (half > 0) {
-            require(m >= tx.inputs.length);
+            require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
             require(tx.outputs[m].value >= half);
+            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2SH(BURN)));
+            require(tx.outputs[m - 1].value >= stake - half);
         }
 
-        // The copy keeps the rest. The copy goes on, and it gains the fee and
-        // the part of the bond that is not paid out.
+        // The copy goes on, and it gains the fee.
         require(int(ageb) >= 0);
-        int self = this.activeInputIndex;
-        byte[32] lib = OpInputCovenantId(self);
-        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
-        require(OpOutputCovenantId(self) == lib);
-        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + stake - half);
-        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+        goesOn();
     }
 
     // The copy lets go of what gathered in it. A script of the library names

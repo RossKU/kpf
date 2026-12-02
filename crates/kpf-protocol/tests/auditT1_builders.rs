@@ -9369,7 +9369,8 @@ fn aged50(b: &OBuilt, age: i64) -> OBuilt {
 ///    two quarters the other way round.
 ///  - The statement then stands again with the mark and its lateness; answered right once more it is the same.
 ///  - A dispute that landed at 6,650 lapses and is not dismissed; one that landed at 6,651 is dismissed (the
-///    statement again, the quarters, the copy's part) and does not lapse, whatever its age.
+///    statement again, the quarters, the rest burned: review T31-5, where the copy kept it) and does not lapse,
+///    whatever its age.
 ///  - A late dispute is still answered: wrong, where the point is wrong (a wrong statement ends whenever it is
 ///    shown wrong); right, where it is right.
 ///  - The settlement: a statement as first stated waits a dispute period; one that stands again and landed before
@@ -9431,11 +9432,15 @@ fn t1b_r50_the_life_of_a_statement_a_right_answer_from_anyone_a_late_dispute_dis
     let ds = signed("a late dispute dismissed", &dismiss, &w.keys);
     let k = ds.tx.outputs.len();
     assert_eq!((ds.tx.outputs[0].value, &ds.tx.outputs[0].script_public_key), (q.value - bond as u64, &hash_spk(&w.lib, &again.hash())), "dismissed: the statement stands again");
-    assert!(ds.tx.outputs[k - 2..].iter().any(|o| o.script_public_key == p2pk_spk(&st.claimer) && o.value == quarter as u64) && ds.tx.outputs[k - 2..].iter().any(|o| o.script_public_key == p2pk_spk(&xk(&w.f)) && o.value == quarter as u64), "dismissed: a quarter to the claimer, a quarter to whoever dismissed it");
-    assert_eq!(ds.tx.outputs[1].value, ds.entries[1].amount + 200_000 + kept as u64, "dismissed: the copy keeps the rest");
+    assert!(ds.tx.outputs[k - 3..].iter().any(|o| o.script_public_key == p2pk_spk(&st.claimer) && o.value == quarter as u64) && ds.tx.outputs[k - 3..].iter().any(|o| o.script_public_key == p2pk_spk(&xk(&w.f)) && o.value == quarter as u64), "dismissed: a quarter to the claimer, a quarter to whoever dismissed it");
+    // (Review T31-5: the rest is burned, at the output before the last, where the copy kept it for the pool.)
+    assert_eq!((ds.tx.outputs[1].value, ds.tx.outputs[k - 2].value, &ds.tx.outputs[k - 2].script_public_key), (ds.entries[1].amount + 200_000, kept as u64, &kpf_protocol::lock::burn_spk()), "dismissed: the copy gains the fee alone, the rest burned");
     let mut less = dismiss.clone();
     less.tx.outputs[1].value -= 1;
-    assert!(!taken30(&less, &w.keys), "dismissed: the copy keeps a sompi less");
+    assert!(!taken30(&less, &w.keys), "dismissed: the copy a sompi short of its fee");
+    let mut less = dismiss.clone();
+    less.tx.outputs[k - 2].value -= 1;
+    assert!(!taken30(&less, &w.keys), "dismissed: a sompi less burned");
     // The same of a statement that stands again.
     let late2 = OLive { daa: 7_201, ..q2.clone() };
     assert!(point_dismiss(&w.lib, &late2, &w.script("KpfTPoint"), xk(&w.f), w.payer(&w.f, &f)).is_ok_and(|b| taken30(&b, &w.keys)) && point_lapse(&w.lib, &OLive { daa: 7_200, ..q2.clone() }, &w.script("KpfTPoint"), w.payer(&w.f, &f)).is_ok_and(|b| taken30(&b, &w.keys)) && !taken30(&landed50(&point_lapse(&w.lib, &OLive { daa: 7_200, ..q2.clone() }, &w.script("KpfTPoint"), w.payer(&w.f, &f)).unwrap(), 7_201), &w.keys), "the last time of a statement that stands again is the same");
@@ -9493,7 +9498,9 @@ fn t1b_r50_the_count_of_legs_and_the_time_of_a_covered_account() {
     let held = after.value as i64;
     // Before its time, written as the rule would write it at that time: wrong. At its time: right.
     for (kind, amount, skip) in [(KIND_C_TAKE, KAS1, 0), (KIND_C_LEAVE, 0, 1), (KIND_C_LEAVE, 0, ALL)] {
-        for (t0, want) in [(6_501i64, false), (9_099, false), (9_100, true), (9_200, true)] {
+        // (Review T31: before its time at the times of the members' grid 6,500 and 9,000, where they were 6,501 and
+        // 9,099.)
+        for (t0, want) in [(6_500i64, false), (9_000, false), (9_100, true), (9_200, true)] {
             assert_eq!(after.s.c_state(kind, amount, skip, &a, t0, held, xk(&w.a)).is_ok(), want, "kind {kind} at {t0}: the model");
             // (The statement the rule would make were the account's time nothing, of the account as it is.)
             let free = Account { b_min_counter: 0, ..after.s.clone() };
@@ -9523,7 +9530,8 @@ fn t1b_r50_the_count_of_legs_and_the_time_of_a_covered_account() {
 
     // A step is held to no time.
     let down = [P10 * 4 / 10, P10 * 17 / 10];
-    let (st9, s9, o9) = after.s.c_state(KIND_C_STEP, 0, 1, &down, 6_501, held, xk(&w.b)).expect("a step before the account's time");
+    // (Review T31: of 6,500, a time of the members' grid, where it was 6,501.)
+    let (st9, s9, o9) = after.s.c_state(KIND_C_STEP, 0, 1, &down, 6_500, held, xk(&w.b)).expect("a step before the account's time");
     assert_eq!(c_end_taken47(&w, &after, &st9, &s9), (true, false), "a step before the account's time");
     match &o9.after {
         Some(next) => assert_eq!((next.a_min_counter, next.b_min_counter), (1, 9_100), "a step that takes one leg counts one less and writes no time"),
@@ -10393,12 +10401,14 @@ fn t1b_fixed_f82_an_entry_writes_the_shards_time_and_no_statement_is_shown_to_en
     let (entry, marked, shard, _) = entered51(&w, 20 * KAS1, leg);
     assert_eq!(shard.s.expiry, 7_800);
     let prices = [P10, 0, 0, 0];
-    for (t0, right) in [(6_510i64, false), (7_799, false), (7_800, true), (8_000, true)] {
+    // (Review T31: a draw is stated at a time of the members' grid: the draws before the shard's time are of 6,500 and
+    // 7,700, the last time of the grid before it, where they were of 6,510 and 7,799.)
+    for (t0, right) in [(6_500i64, false), (7_700, false), (7_800, true), (8_000, true)] {
         assert_eq!(shard.s.draw_end_judged(&Draw { amount: KAS1, prices: prices.into() }, &xk(&w.b), t0), Some(right), "the model, a draw of time {t0}");
         assert_eq!(draw_end_at52(&w, &shard, KAS1, prices, t0), verdicts(Some(right)), "F82: the end of a draw of time {t0} on a shard whose entry wrote 7,800");
     }
     let fb = [fund(xk(&w.b), 55, 1_000)];
-    assert!(shard_draw(&w.lib, &shard, &w.script("KpfTChange"), KAS1, prices, 7_799, w.payer(&w.b, &fb)).is_err(), "the builder states a draw before the shard's time");
+    assert!(shard_draw(&w.lib, &shard, &w.script("KpfTChange"), KAS1, prices, 7_700, w.payer(&w.b, &fb)).is_err(), "the builder states a draw before the shard's time");
     // The entry itself: applied after its period, and disputed.
     let st = entry.s;
     let fa = [fund(xk(&w.a), 34, 1_000)];
@@ -11172,7 +11182,7 @@ fn t1b_r53_the_sizes_of_the_seven_scripts_that_changed() {
     // (Review T6, second round, K1: `KpfTCallPay` is 2,523: the payment that makes a claim whole pays its key
     // the part and what the claim's note held, in one output.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTChange", 2014), ("KpfTPoint", 2716), ("KpfTOpenC", 684), ("KpfTAddC", 630), ("KpfTAcctEnd", 505), ("KpfTDrawNote", 1742), ("KpfTLeftVoid", 2244)]);
+    assert_eq!(sizes, vec![("KpfTChange", 2023), ("KpfTPoint", 2763), ("KpfTOpenC", 684), ("KpfTAddC", 630), ("KpfTAcctEnd", 505), ("KpfTDrawNote", 1742), ("KpfTLeftVoid", 2244)]);
 }
 
 // ================================================================================================================
@@ -12576,7 +12586,7 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
         println!("T1b R54 what a block takes: {what}: taken {taken}, {size} bytes, compute {compute}, storage {storage}");
     }
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCallEnd", 1963), ("KpfTCStep", 7_413), ("KpfTCallPay", 2461), ("KpfTCallEnter", 1051), ("KpfTChange", 2014), ("KpfTPoint", 2716), ("KpfTShardPrice", 2367), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244)]);
+    assert_eq!(sizes, vec![("KpfTCallEnd", 1963), ("KpfTCStep", 7_413), ("KpfTCallPay", 2461), ("KpfTCallEnter", 1051), ("KpfTChange", 2023), ("KpfTPoint", 2763), ("KpfTShardPrice", 2367), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTLeftVoid", 2244)]);
     let unwritten: Vec<&String> = rows.iter().filter(|r| !r.1).map(|r| &r.0).collect();
     println!("T1b R54 what a block takes: not written or not taken: {unwritten:?}");
 }
@@ -13225,7 +13235,7 @@ fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R55 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 2014), ("KpfTCStep", 7_413), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTEnterOff", 964)]);
+    assert_eq!(sizes, vec![("KpfTDrawNote", 1742), ("KpfTDrawEntry", 1181), ("KpfTChange", 2023), ("KpfTCStep", 7_413), ("KpfTCallEnter", 1051), ("KpfTCallPay", 2461), ("KpfTLeft", 1740), ("KpfTLeftAll", 4511), ("KpfTEnterOff", 964)]);
 }
 
 // ================================================================================================================
@@ -13457,13 +13467,15 @@ fn t1b_r56_a_hand_over_takes_two_signatures_and_a_lateness_and_changes_one_key()
     assert!(taken30(&bb, &w.keys) && owned.a_key == owned.b_key);
     // In its new hands.
     let held = acct.value as i64;
+    // (Review T31: before the account's time at 7,200, the last time of the members' grid before it, where it was
+    // 7,299.)
     for key in [to, x.a_key] {
-        assert!(next.c_state(KIND_C_TAKE, KAS1, 0, &[P10, P10], 7_299, held, key).is_err(), "a take before the account's time is the rule's");
+        assert!(next.c_state(KIND_C_TAKE, KAS1, 0, &[P10, P10], 7_200, held, key).is_err(), "a take before the account's time is the rule's");
     }
     assert!(next.c_state(KIND_C_TAKE, KAS1, 0, &[P10, P10], 7_300, held, to).is_ok() && next.c_state(KIND_C_TAKE, KAS1, 0, &[P10, P10], 7_300, held, x.a_key).is_err(), "at its time the taker states, and the leaver no more");
     let passed = nth(&sg, 0, next.clone(), 7_000);
     let early = next.c_state(KIND_C_TAKE, KAS1, 0, &[P10, P10], 7_300, held, to).unwrap();
-    let before = Stated { t0: 7_299, ..early.0 };
+    let before = Stated { t0: 7_200, ..early.0 };
     assert_eq!(c_end_taken47(&w, &passed, &before, &early.1), (false, true), "the end of the taker's take of a time before the account's");
     // Under a call: the step pays the key that holds it.
     let call = call54(&w, [P10 * 12 / 10, P10 * 11 / 10, P10, P10], T0);
@@ -13749,7 +13761,8 @@ fn t1b_fixed_f101_a_shard_is_added_to_and_drawn_at_no_age_and_a_join_asks_the_sh
     }
     assert_eq!(young.s.held, 100 * KAS1 + 3 * NOTE_MIN);
     // A draw at no age.
-    let (db, dst, _) = shard_draw(&w.lib, &young, &w.script("KpfTChange"), KAS1, [0; 4], 6_703, w.payer(&w.b, &fb)).unwrap();
+    // (Review T31: of a time of the members' grid, 6,700, where it was 6,703.)
+    let (db, dst, _) = shard_draw(&w.lib, &young, &w.script("KpfTChange"), KAS1, [0; 4], 6_700, w.payer(&w.b, &fb)).unwrap();
     assert_eq!((age_told56(&db), db.tx.inputs[0].sequence, dst.bond), (0, 0, young.s.held / 100), "F101 is open: a draw's statement asks an age");
     assert!(taken30(&db, &w.keys), "a draw stated on a shard of no age");
     let mut bonds = vec![];
@@ -13839,7 +13852,8 @@ fn t1b_r57_what_the_owners_round_of_a_draw_costs_at_no_age_and_an_honest_small_d
         let given = nth(&s3, 0, shard.s, 6_512);
         let again = state_raw(&w.lib, &given, &given.s.fixed_hash(), &given.s.moving(), &dst, &dsaid(&given.s, &d), given.s.form(), &w.script("KpfTChange"), w.payer(&w.b, &f1)).unwrap();
         // (A call is due on the shards of 1 and 10 KAS at these prices; the builder states none on the third.)
-        let call = shard_call(&w.lib, &given, &w.script("KpfTChange"), up, 6_512, xk(&w.w), w.payer(&w.w, &f4)).ok().map(|c| c.0);
+        // (Review T31: of 6,500, a time of the members' grid, where it was 6,512.)
+        let call = shard_call(&w.lib, &given, &w.script("KpfTChange"), up, 6_500, xk(&w.w), w.payer(&w.w, &f4)).ok().map(|c| c.0);
         assert_eq!(call.is_some(), kas <= 10);
         let race = again.tx.inputs[0].sequence == 0 && taken30(&again, &w.keys) && call.is_none_or(|c| c.tx.inputs[0].sequence == 0 && taken30(&c, &w.keys));
         assert!(race, "the next draw and a call are both stated on the output of the round, at no age");
@@ -14033,7 +14047,7 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 2014, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3152, 2282), ("KpfTEnterOff", 964, 719)]);
+    assert_eq!(sizes, vec![("KpfTAddC", 630, 528), ("KpfTChange", 2023, 1571), ("KpfTJoinC", 1625, 1550), ("KpfTEnterS", 3152, 2282), ("KpfTEnterOff", 964, 719)]);
 }
 
 // ================================================================================================================
@@ -14340,18 +14354,20 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
 // entry that shows an input that landed at its time. (B) Section 16.2 as built: one account made two (kind 12).
 
 /// Round 58, F105 (Medium), fixed in round 59. `KpfTChangeLate` gives half the bond of a statement that is out of
-/// its time to the key whoever ends it names (an output only where half is above nothing), and its own copy keeps
-/// the other half beside its fee. So the round of round 58 (a time ahead, or long past, stated and ended by the
+/// its time to the key whoever ends it names (an output only where half is above nothing), and burns the other half
+/// at the output before (review T31-5: its own copy kept it beside its fee, for the pool). So the round of round 58 (a time ahead, or long past, stated and ended by the
 /// claimer's own key) costs half the bond and two fees, and where another key ends it the claimer has lost the
 /// whole bond and that key has half.
 ///  - A step of a time ahead and of a time long past by a third key (a bond of 0.2 KAS), a call of a time ahead
 ///    by a third key and a draw of a time ahead by the owner (1 KAS each): stated, ended by the claimer's own
 ///    key, the object as it was. The cost is half the bond and the fees.
 ///  - The same step ended by another key: the claimer has lost its bond, the other key has half less its fee.
-///  - A sompi off: the ender's output, the copy's output, the object's: refused each.
-///  - Bonds of 1, 2, 3 and 20,000,001 sompi (statements made by hand): ended; of a bond of 1 there is no output
-///    for the ender, and the copy keeps the sompi; the copy holding a sompi less, or the ender half less one, is
-///    refused.
+///  - A sompi off: the ender's output, the burn's, the copy's (its fee), the object's: refused each.
+///  - Bonds of 1, 20,000,001 and 20,000,003 sompi (statements made by hand): ended; of a bond of 1 there is no
+///    output for the ender nor a burn (the sompi is no output anybody takes), and the copy gains its fee alone; the
+///    copy holding a sompi less, or the ender half less one, is refused. Of 2 and 3 sompi (a half of a sompi and a
+///    burn of one or two, where the copy kept them) the builder writes no transaction: two outputs that small are
+///    no transaction a block takes (review T31-5; no script asks a bond below 0.2 KAS).
 ///  - A statement in its time is not ended: of a time 6,500, landed at 6,500, 6,550, 6,600: refused; landed at
 ///    6,499 or 6,601 (a block beyond the lateness): ended, and its claimer has lost the bond.
 #[test]
@@ -14386,13 +14402,13 @@ fn t1b_fixed_f105_a_statement_out_of_its_time_costs_half_its_bond_whoever_ends_i
         by_another.push((spent57(&[&s1], &[xk(&w.b)]) - s1.fee as i64 - 200_000, paid(&o1, &xk(&w.f)) - 1_000 * KAS1));
         // A sompi off.
         let n = lb.tx.outputs.len();
-        for (which, i) in [("the ender's half", n - 1), ("the copy's half", 1), ("the object", 0)] {
+        for (which, i) in [("the ender's half", n - 1), ("the burned half", n - 2), ("the copy's fee", 1), ("the object", 0)] {
             let mut t = lb.clone();
             t.tx.outputs[i].value -= 1;
             assert!(!taken30(&t, &w.keys), "F105: {what}, ended with {which} a sompi short");
             refused += 1;
         }
-        assert_eq!((lb.tx.outputs[n - 1].value, lb.tx.outputs[1].value), ((st.bond / 2) as u64, lb.entries[1].amount + 200_000 + (st.bond - st.bond / 2) as u64), "half to the ender, half and the fee to the copy");
+        assert_eq!((lb.tx.outputs[n - 1].value, lb.tx.outputs[n - 2].value, &lb.tx.outputs[n - 2].script_public_key, lb.tx.outputs[1].value), ((st.bond / 2) as u64, (st.bond - st.bond / 2) as u64, &kpf_protocol::lock::burn_spk(), lb.entries[1].amount + 200_000), "half to the ender, half burned, the fee alone to the copy (review T31-5: the copy kept the half)");
     }
     // A shard: a call by a third key, a draw by the owner.
     let shard = shard_with47(&w, &[small], 100 * KAS1, 0);
@@ -14411,12 +14427,24 @@ fn t1b_fixed_f105_a_statement_out_of_its_time_costs_half_its_bond_whoever_ends_i
     let late = w.script("KpfTChangeLate");
     let ff = [fund(xk(&w.f), 72, 1_000)];
     let mut odd = vec![];
-    for bond in [1i64, 2, 3, 20_000_001] {
+    for bond in [1i64, 2, 3, 20_000_001, 20_000_003] {
         let st = Stated { bond, t0: ahead, ..step };
         let live = OLive { s: st, value: acct.value + bond as u64, id: acct.id, op: op(94), daa: 6_510 };
-        let lb = kpf_protocol::thin_build::stated_late(&w.lib, &live, &late, xk(&w.f), w.payer(&w.f, &ff)).unwrap();
+        let lb = kpf_protocol::thin_build::stated_late(&w.lib, &live, &late, xk(&w.f), w.payer(&w.f, &ff));
+        if bond == 2 || bond == 3 {
+            let Err(e) = lb else { panic!("a bond of {bond}: a transaction of two outputs of dust is written") };
+            assert!(e.to_string().contains("too small to be mined"), "a bond of {bond}: {e}");
+            continue;
+        }
+        let lb = lb.unwrap();
         let (half, n) = (bond / 2, lb.tx.outputs.len());
-        assert!(taken30(&lb, &w.keys) && lb.tx.outputs[0].value == acct.value && lb.tx.outputs[1].value == lb.entries[1].amount + 200_000 + (bond - half) as u64, "a bond of {bond}");
+        assert!(taken30(&lb, &w.keys) && lb.tx.outputs[0].value == acct.value && lb.tx.outputs[1].value == lb.entries[1].amount + 200_000, "a bond of {bond}: the copy gains its fee alone");
+        // (Review T31-5: the half that is not the ender's is burned, at the output before it; nothing of a bond of 1.)
+        let burned = lb.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::lock::burn_spk()).map(|o| o.value).collect::<Vec<_>>();
+        assert_eq!(burned, if half > 0 { vec![((bond - half) as u64).max(kpf_protocol::oracle::VIABLE_OUTPUT_MIN)] } else { vec![] }, "a bond of {bond}: the burn");
+        if half > 0 {
+            assert_eq!(lb.tx.outputs[n - 2].script_public_key, kpf_protocol::lock::burn_spk(), "a bond of {bond}: the burn before the ender's");
+        }
         let mut t = lb.clone();
         t.tx.outputs[1].value -= 1;
         assert!(!taken30(&t, &w.keys), "F105: a bond of {bond}, the copy a sompi short");
@@ -14440,7 +14468,7 @@ fn t1b_fixed_f105_a_statement_out_of_its_time_costs_half_its_bond_whoever_ends_i
         refused += 1;
     }
     let unlanded = taken30(&landed58(&lb, 0, u64::MAX), &w.keys);
-    println!("T1b R59 F105: (what, the bond, what the round costs the claimer where its own key ends it, the object as it was) {rows:?}; ended by another key (what the claimer lost beside its fee, what the other key has) {by_another:?}; (a bond, the ender's half, the copy's) {odd:?}; {refused} transactions refused; a statement in its time is not ended, a block beyond its lateness it is; with no landing of the statement's output the end is taken: {unlanded}");
+    println!("T1b R59 F105: (what, the bond, what the round costs the claimer where its own key ends it, the object as it was) {rows:?}; ended by another key (what the claimer lost beside its fee, what the other key has) {by_another:?}; (a bond, the ender's half, the burned half) {odd:?}; {refused} transactions refused; a statement in its time is not ended, a block beyond its lateness it is; with no landing of the statement's output the end is taken: {unlanded}");
     assert!(rows.iter().all(|r| r.3 && r.2 >= r.1 / 2 && r.2 < r.1 / 2 + 3_000_000), "F105 is open: the round costs less than half the bond: {rows:?}");
     assert!(by_another.iter().all(|r| r.0 == step.bond && r.1 > 0 && r.1 < step.bond / 2));
     println!("T1b R59 F105 is closed: a statement out of its time costs its claimer half its bond and two fees where its own key ends it, and the whole bond where another does");
@@ -14788,7 +14816,7 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 795), ("KpfTEnterS", 3152), ("KpfTChange", 2014), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2716), ("KpfTCSplit", 2716)]);
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfTChangeLate", 855), ("KpfTEnterS", 3152), ("KpfTChange", 2023), ("KpfTCRow", 8061), ("KpfTStepPrice", 1838), ("KpfTCStep", 7_413), ("KpfTPoint", 2763), ("KpfTCSplit", 2716)]);
 }
 
 // ================================================================================================================
@@ -15189,7 +15217,7 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R60 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1216), ("KpfTCRow", 8061), ("KpfTChange", 2014), ("KpfTCStep", 7_413), ("KpfTStepPrice", 1838), ("KpfTPoint", 2716)]);
+    assert_eq!(sizes, vec![("KpfTCMark", 2573), ("KpfTMarkNote", 1216), ("KpfTCRow", 8061), ("KpfTChange", 2023), ("KpfTCStep", 7_413), ("KpfTStepPrice", 1838), ("KpfTPoint", 2763)]);
 }
 
 // ================================================================================================================
@@ -15553,7 +15581,7 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfTEnterS 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 2014), ("KpfTCStep", 7_413), ("KpfTEnterS", 3152), ("KpfTPoint", 2716)]);
+    assert_eq!(sizes, vec![("KpfTCTok", 3847), ("KpfTCRow", 8061), ("KpfTCEnd", 5871), ("KpfTCSplit", 2716), ("KpfTCMark", 2573), ("KpfTCEnter", 2069), ("KpfTStepPrice", 1838), ("KpfTChange", 2023), ("KpfTCStep", 7_413), ("KpfTEnterS", 3152), ("KpfTPoint", 2763)]);
 }
 
 // ================================================================================================================
@@ -15687,7 +15715,7 @@ fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let sizes: Vec<(&str, usize)> = ["KpfTOwed", "KpfTCStep", "KpfTCEnd", "KpfTCTok", "KpfTChange", "KpfTCRow", "KpfTAddC", "KpfTPass"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 7_413), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 2014), ("KpfTCRow", 8061), ("KpfTAddC", 630), ("KpfTPass", 614)]);
+    assert_eq!(sizes, vec![("KpfTOwed", 1154), ("KpfTCStep", 7_413), ("KpfTCEnd", 5871), ("KpfTCTok", 3847), ("KpfTChange", 2023), ("KpfTCRow", 8061), ("KpfTAddC", 630), ("KpfTPass", 614)]);
 }
 
 // ================================================================================================================

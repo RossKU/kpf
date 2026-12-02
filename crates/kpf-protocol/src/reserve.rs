@@ -1554,6 +1554,9 @@ impl Shard {
     /// The statement of a draw of `amount` at the prices `p` by the shard's owner, on a shard whose output holds
     /// `held`. Refused where the shard would hold less than its requirement at those prices.
     pub fn draw(&self, amount: i64, p: impl Into<Places<i64>>, t0: i64, held: i64) -> Result<(Stated, Draw)> {
+        if !crate::thin::statable_time(t0) {
+            return Err(Error::Invalid(format!("a draw is stated at a time of the members' grid, a multiple of {} DAA (`KpfTChange`): {t0} is not", crate::thin::GRID)));
+        }
         let p: Places<i64> = p.into();
         let d = Draw { amount, prices: p };
         let outs = Outs::of(&[Out { key: false, to: self.drawn(amount, t0).hash(), value: held - amount }, Out { key: true, to: self.owner, value: amount }]).ok_or_else(|| Error::Invalid("the draw's outputs".into()))?;
@@ -1672,6 +1675,9 @@ impl Shard {
     /// The statement of a call at the prices `p` by `claimer` (anyone), on a shard whose output holds `held`.
     /// Refused where the shard is not below its lower level at those prices.
     pub fn call(&self, p: impl Into<Places<i64>>, t0: i64, held: i64, claimer: [u8; 32]) -> Result<(Stated, Draw)> {
+        if !crate::thin::statable_time(t0) {
+            return Err(Error::Invalid(format!("a call is stated at a time of the members' grid, a multiple of {} DAA (`KpfTChange`): {t0} is not", crate::thin::GRID)));
+        }
         let d = Draw { amount: 0, prices: p.into() };
         let outs = self.call_outs(&d, &claimer, t0, held).ok_or_else(|| Error::Invalid("no call is due at these prices: the shard's equity, each price moved the tolerance in its favour, is at its lower level or above; or the shard is called; or a row that has a market has no price".into()))?;
         let t = self.traced(&d, true).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;

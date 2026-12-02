@@ -1282,7 +1282,7 @@ fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
     // in each of KpfTShardPrice (2,700 from 2,697) and KpfTShardRow (2,098 from 2,095); the others as they were.)
     // (Review T7, docs 17.8c (b) and (c): KpfTCStep 5,439 from 5,056; KpfTLeft 2,916 from 2,506; KpfTLeftAll 5,093 from 4,310; KpfTLeftVoid 2,088 from 2,030; KpfTMarkNote 1,419 from 1,190; KpfTEnterS 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfTShardEnd 1,891 from 1,858.)
-    assert_eq!(sizes, vec![("KpfTShardEnd", 1891), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 7_413), ("KpfTChange", 2014), ("KpfTShardRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfTShardEnd", 1891), ("KpfTCallEnd", 1963), ("KpfTShardPrice", 2367), ("KpfTCStep", 7_413), ("KpfTChange", 2023), ("KpfTShardRow", 2169)]);
     let scale = w.markets[0].p.scale;
     let two = w.shard();
     // (Four markets' books are asked 100.34 KAS at the upper level since docs 17.8f's rate on the gross, 3.13 %, where

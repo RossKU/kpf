@@ -1559,10 +1559,13 @@ fn t18_u3_an_option_that_entered_stops_its_account_and_its_shard_at_its_day_and_
         [(KIND_C_TAKE, KAS1, 0i64), (KIND_C_LEAVE, 0, 1), (KIND_C_LEAVE, 0, 2), (KIND_C_LEAVE, 0, ALL), (KIND_C_STEP, 0, 1), (KIND_C_STEP, 0, ALL)].iter().filter(|(kind, amount, skip)| acct.s.c_state(*kind, *amount, *skip, &[P10, P10], t, acct.value as i64, xk(&w.w)).is_ok()).count()
     };
     let traced = |t: i64, call: bool| shard.s.traced_with(&b, &Draw { amount: 0, prices: [P10, P10, 0, 0].into() }, call, t).is_some();
-    assert!(states(DAY - 1) >= 2, "before the day the account takes coins out and its futures leg leaves");
+    // (Review T31: a statement is of a time of the members' grid, a multiple of 100: the account's statements are
+    // asked at the last time of the grid before the day and at the grid's times from it, where they were asked a DAA
+    // before it and a DAA after it.)
+    assert!(states(DAY - 100) >= 2, "before the day the account takes coins out and its futures leg leaves");
     assert!(traced(DAY - 1, false) && traced(DAY - 1, true), "before the day a draw and a call are traced");
-    for t in [DAY, DAY + 1, DAY + 10_000_000] {
-        assert_eq!(states(t), 0, "U3 is open: from its day on an account with an option leg states nothing (at {t})");
+    for (t, ts) in [(DAY, DAY), (DAY + 1, DAY + 100), (DAY + 10_000_000, DAY + 10_000_000)] {
+        assert_eq!(states(ts), 0, "U3 is open: from its day on an account with an option leg states nothing (at {ts})");
         assert!(!traced(t, false) && traced(t, true), "U3, after D2: from the day on no draw of the shard is traced while the leaf of the day is not written; a call is, the row counted as of a day to come (at {t})");
     }
     // Under a call.

@@ -352,6 +352,10 @@ name = "research_bond_behind"
 path = "tests/research_bond_behind.rs"
 
 [[test]]
+name = "research_committee_stake"
+path = "tests/research_committee_stake.rs"
+
+[[test]]
 name = "two_step1"
 path = "tests/two_step1.rs"
 required-features = ["two"]

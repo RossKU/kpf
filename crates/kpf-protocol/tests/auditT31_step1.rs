@@ -16,7 +16,7 @@ use kpf_protocol::cross::{XLeg, XTerms, SIDE_A};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::reserve::{note_back, shard_sid, Left, Shard, ShardRow, DRAW_BOND_MIN, KIND_CALL, NOTE_BACK, NOTE_MIN, SHARD_CARRIER};
 use kpf_protocol::state::LONG;
-use kpf_protocol::thin::{may_state, Account, Out, Outs, Pointed, Stated, DISPUTE_MIN, KIND_DRAW, ORACLE_FEE};
+use kpf_protocol::thin::{may_state, Account, Out, Outs, Pointed, Stated, DISPUTE_MIN, GRID, KIND_DRAW, ORACLE_FEE};
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -225,7 +225,9 @@ fn said_for(kind: i64, amount: i64, rows: usize) -> Vec<u8> {
 
 /// The model of what `KpfTChange` takes, as step 1 says it (`docs/DESIGN-STEP1-HARDENING.md` A.1 to A.3) with the
 /// rules it kept: the period, who states (`thin::may_state`), the kinds of each form, a debt's kinds, the lateness,
-/// and the bond the model's functions give (`c_bond_for`, `Shard::bond`, `Shard::call_bond`, `Account::bond`).
+/// and the bond the model's functions give (`c_bond_for`, `Shard::bond`, `Shard::call_bond`, `Account::bond`). And,
+/// since T31's stop was settled, the members' grid: a time that is a multiple of `GRID` (the times of T0 + 37 below,
+/// taken before, are refused).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Form {
     Covered,
@@ -233,10 +235,12 @@ enum Form {
     Plain,
 }
 
-/// 4,000 statements on forged accounts and shards: periods around 600 and far from it, each key (the user, the
-/// account's second key as the owner, the attacker or the user itself, a stranger), every kind 1 to 15, bonds of the
-/// model and a sompi off it, calls on shards around the floor of a hundredth and the cap, lateness at its edges. The
-/// engine takes exactly the cases the model takes, at the model's bond to the sompi, and refuses the bond a sompi off.
+/// 6,000 statements on forged accounts and shards (4,000 before the grid was held: a third of them are of a time off
+/// it, T0 + 37, now refused, so that as many are taken as were): periods around 600 and far from it, each key (the
+/// user, the account's second key as the owner, the attacker or the user itself, a stranger), every kind 1 to 15,
+/// bonds of the model and a sompi off it, calls on shards around the floor of a hundredth and the cap, lateness at
+/// its edges. The engine takes exactly the cases the model takes, at the model's bond to the sompi, and refuses the
+/// bond a sompi off.
 #[test]
 fn r7_every_kind_by_every_key_on_forged_objects_is_taken_where_the_model_takes_it() {
     let w = world();
@@ -246,7 +250,7 @@ fn r7_every_kind_by_every_key_on_forged_objects_is_taken_where_the_model_takes_i
     let mut tally: BTreeMap<(Form, i64), (usize, usize)> = BTreeMap::new();
     let (mut n, mut taken, mut off_refused, mut by_second) = (0usize, 0usize, 0usize, 0usize);
     let mut floor_won = 0usize;
-    while n < 4_000 {
+    while n < 6_000 {
         n += 1;
         let form = match g.range(0, 99) {
             0..=59 => Form::Covered,
@@ -292,7 +296,7 @@ fn r7_every_kind_by_every_key_on_forged_objects_is_taken_where_the_model_takes_i
                     Form::Covered => [7, 8, 9, 12, 13, 14, 15].contains(&kind) && (b_margin == 0 || kind == KIND_C_STEP || kind == KIND_C_TOK_SOLD),
                     _ => (1..=4).contains(&kind),
                 };
-                let ok = period >= DISPUTE_MIN && late_ok && kinds_ok && may_state(kind, &acct.a_key, &acct.b_key, &xk(claimer)) && bond > 0;
+                let ok = period >= DISPUTE_MIN && late_ok && kinds_ok && may_state(kind, &acct.a_key, &acct.b_key, &xk(claimer)) && bond > 0 && t0 % GRID == 0;
                 if ok && kind >= 9 && xk(claimer) != xk(first) {
                     by_second += 1;
                 }
@@ -316,7 +320,7 @@ fn r7_every_kind_by_every_key_on_forged_objects_is_taken_where_the_model_takes_i
                 if kind == KIND_CALL && fee <= i64::MAX / 100 && held / 100 > 100 * fee.max(0) && bond == held / 100 {
                     floor_won += 1;
                 }
-                let ok = period >= DISPUTE_MIN && late_ok && (kind == KIND_DRAW || kind == KIND_CALL) && may_state(kind, &s.owner, &[0; 32], &xk(claimer)) && bond > 0;
+                let ok = period >= DISPUTE_MIN && late_ok && (kind == KIND_DRAW || kind == KIND_CALL) && may_state(kind, &s.owner, &[0; 32], &xk(claimer)) && bond > 0 && t0 % GRID == 0;
                 let st = Stated { position: s.hash(), window: period, late, kind, t0, arg: blake2b(&said), outs: Outs::of(&[Out { key: false, to: s.hash(), value: live.value as i64 }]).unwrap(), bond, claimer: xk(claimer), held: live.value as i64 };
                 let st = Stated { bond: bond.max(1), ..st };
                 let b = w.shard_raw(&live, &st, &said);
@@ -661,22 +665,25 @@ fn r8_the_ends_own_check_of_the_claimer_still_answers_a_strangers_take_wrong() {
 
 // ================================================================ 6: the grid (the STOP)
 
-/// T31-3 (medium, the tool) and the STOP, as built: `KpfTChange` takes any t0; with a script grid of 100 every one of these would be
-/// refused but the first. And the tool's two ways to a time, computed (docs: the testnet's lateness 100 DAA, ticks of
-/// 20 DAA, acceptance 3 to 5 s = 30 to 50 DAA at 10 a second).
+/// T31-3 (medium, the tool) and the STOP, turned round where this review's corrections close them (docs/DESIGN-
+/// STEP1-HARDENING.md, "T31's findings corrected"): `KpfTChange` takes a time of the members' grid alone, a draw of T0
+/// taken and of T0 + 20, T0 + 1 and T0 + 99 refused. And the tool's two ways to a time, computed as `acmds.rs` now has
+/// them (docs: the testnet's lateness 100 DAA, ticks of 20 DAA, acceptance 3 to 5 s = 30 to 50 DAA at 10 a second):
+/// neither lands late.
 #[test]
-fn t31_3_the_grid_is_not_held_by_the_script_and_the_tools_tick_path_lands_late() {
+fn t31_3_the_grid_is_held_by_the_script_and_the_tools_tick_path_lands_in_time() {
     let w = world();
     let shard = w.shard_of(SEED, 12, 100 * KAS1, DISPUTE_MIN);
     let s = shard.s;
     let said = said_for(KIND_DRAW, 0, 0);
     for t0 in [T0, T0 + 20, T0 + 1, T0 + 99] {
         let st = Stated { position: s.hash(), window: s.dispute_daa, late: s.t.late_daa, kind: KIND_DRAW, t0, arg: blake2b(&said), outs: Outs::of(&[Out { key: false, to: s.hash(), value: shard.value as i64 }]).unwrap(), bond: s.bond(), claimer: xk(&w.c), held: shard.value as i64 };
-        assert!(accepted(&w.shard_raw(&shard, &st, &said), &w.keys), "a draw of t0 {t0}");
+        assert_eq!(accepted(&w.shard_raw(&shard, &st, &said), &w.keys), t0 % GRID == 0, "a draw of t0 {t0}: taken on the grid alone");
     }
-    // The tool (acmds.rs `stated_t0`): with a node alone, the last grid time if the chain is no more than late - 60
-    // past it, else the next, waited for; with --tick-log, the last tick of the grid read within 8 s, refused where
-    // the chain is more than late - 30 past it. Landing = how far past + acceptance.
+    // The tool (acmds.rs `stated_t0`, `grid_tick_pick`): with a node alone, the last grid time if the chain is no more
+    // than late - 60 past it, else the next, waited for; with --tick-log, the last tick of the grid where it is no
+    // more than late - 60 old, else the next, waited for in the log (it was: read within 8 s, refused where the chain
+    // is more than late - 30 past it). Landing = how far past + acceptance.
     let late = 100i64;
     let (mut node_late, mut node_wait, mut tick_late, mut tick_refused, mut cases) = (0, 0i64, 0, 0, 0);
     for now_off in 0..100i64 {
@@ -687,9 +694,9 @@ fn t31_3_the_grid_is_not_held_by_the_script_and_the_tools_tick_path_lands_late()
             let (t_past, wait) = if past <= late - 60 { (past, 0) } else { (5, 100 - past + 5) };
             node_wait += wait;
             node_late += (t_past + accept > late) as i32;
-            // Tick path: a grid tick's age when read is now_off (the feed reads at the tick); one older than 80 (8 s)
-            // is passed over for the next (age about 0).
-            let age = if now_off > 80 { 2 } else { now_off };
+            // Tick path: a grid tick's age when read is now_off (the feed reads at the tick); one older than late - 60
+            // is passed over for the next, taken as the feed reads it (age about 2). None is refused.
+            let age = if now_off > late - 60 { 2 } else { now_off };
             if age > late - 30 {
                 tick_refused += 1;
             } else if age + accept > late {
@@ -698,11 +705,11 @@ fn t31_3_the_grid_is_not_held_by_the_script_and_the_tools_tick_path_lands_late()
         }
     }
     println!(
-        "T31-3: node path: {node_late} of {cases} land late, mean wait {:.1} DAA; tick path: {tick_refused} of {cases} refused (run again), {tick_late} of {cases} land late and lose their bond (half to an ender, half to the pool: KpfTChangeLate)",
+        "T31-3 corrected: node path: {node_late} of {cases} land late, mean wait {:.1} DAA; tick path: {tick_refused} of {cases} refused (run again), {tick_late} of {cases} land late and lose their bond (half to an ender, half burned: KpfTChangeLate)",
         node_wait as f64 / cases as f64
     );
     assert_eq!(node_late, 0);
-    assert!(tick_late > 0, "the tick path lands late at times");
+    assert_eq!((tick_late, tick_refused), (0, 0), "T31-3 corrected: the tick path lands in time");
 }
 
 // ================================================================ 9: the loop's `answer` and a hostile trace
@@ -711,9 +718,10 @@ fn t31_3_the_grid_is_not_held_by_the_script_and_the_tools_tick_path_lands_late()
 /// model (`stated-answer`), and only `rebuilt_wrong` (its `dispute`) is wrapped in `catch_unwind`. `KpfTChange` checks
 /// only the length of what a covered account's statement shows, so its bytes are anybody's. Here 600 covered
 /// statements of random bytes (rows more or fewer than the legs, a leg named beyond them, numbers at their limits)
-/// are given to the model's end (`c_end`, `c_wrong_point`): whether any panics. T31-7 (low): `c_wrong_point` does
-/// (kinds 14 and 15 with no row and a leg: an index out of bounds); the loop's `dispute` is wrapped and its `answer`
-/// runs `c_end`, which did not, but `acct-show --prices` and `stated-dispute` run it unguarded.
+/// are given to the model's end (`c_end`, `c_wrong_point`): whether any panics. T31-7 (low): `c_wrong_point` did
+/// (kinds 14 and 15 with no row and a leg: an index out of bounds), and `acct-show --prices` and `stated-dispute` run
+/// it unguarded. Turned round where it is corrected: a trace of fewer rows than legs is wrong at its first missing row
+/// (`rows.get(i)`), and nothing panics.
 #[test]
 fn r9_the_models_end_on_hostile_bytes_of_a_covered_statement() {
     let w = world();
@@ -765,7 +773,6 @@ fn r9_the_models_end_on_hostile_bytes_of_a_covered_statement() {
         *kinds.entry((p.1, p.4, p.5.chars().take(90).collect())).or_default() += 1;
     }
     println!("r9: {cases} hostile covered statements, {read} read as a trace; the model panicked {} times: {kinds:?}", panics.len());
-    // T31-7 (low), asserted as it stands: the model's `c_wrong_point` panics on bytes `KpfTChange` takes; `c_end`
-    // does not.
-    assert!(!panics.is_empty() && panics.iter().all(|p| p.4 == "c_wrong_point"), "T31-7: {panics:?}");
+    // T31-7 (low), corrected: neither `c_wrong_point` nor `c_end` panics on bytes `KpfTChange` takes.
+    assert!(panics.is_empty() && read > 0, "T31-7: {panics:?}");
 }

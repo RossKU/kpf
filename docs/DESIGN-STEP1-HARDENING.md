@@ -156,3 +156,99 @@ by `KpfTAcctEnd`), takes no entry and no statement.
 and a grid of 20 makes every member sign five times as often. Not a term of the market (35 bytes and the
 terms' layout in every script that reads them); not the claimer's loss kept off the grid (it refuses nothing).
 
+## T31's findings corrected
+
+Four scripts changed: `KpfTChange`, `KpfTChange2` (the feature `two`), `KpfTChangeLate`, `KpfTPoint`. `KpfTEnterS`
+was not changed: it takes an entry of any time up to the landing of an input of its transaction (163-167:
+`OpTxInputDaaScore(f) >= t0`), which T31-4 asks of it, verified at the engine below. Both builds' artifacts
+regenerated (`kpf-artifacts write --features two`); `check` passes with and without the feature.
+
+| Script | Code lines changed (the new file) | Bytes before, after | What |
+|---|---|---|---|
+| `KpfTChange` | 124; 170 | 2,014, 2,023 | `GRID = 100`; `require(t0 % GRID == 0)` after the lock time's threshold |
+| `KpfTChange2` | 49; 147 | 1,952, 1,960 | the same |
+| `KpfTChangeLate` | 35; 129-131; 139, 142-143; 148 | 795, 855 | `BURN` (as `KpfTPoint`'s); the note's 5 KAS back at `m - 2`, the burn at `m - 1`, the ender at `m`; the copy by `goesOn()`, its fee alone |
+| `KpfTPoint` | 262, 264, 266, 268-270; 279-280 | 2,716, 2,763 | `dismiss`: the claimer at `m`, the burn at `m - 1`, whoever dismissed it at `m - 2`; the copy its fee alone |
+
+`python tools/check-sil-comments.py` passes but for rule 7 on these code lines.
+
+1. **The grid in the scripts** (the stop, settled as a constant of 100). The model: `thin::GRID` and
+   `thin::statable_time`, held wherever a statement is made: `Position::take` (kind 1), `Account::step_any` and
+   `take_by` (2 to 4), the covered `Account::c_state` (7 to 15), `Shard::draw`, `Shard::call`,
+   `thin_build::shard_call_with`, and `two::change_refusal` (`KpfTChange2`). The tool's `GRID_DAA` is `thin::GRID`.
+   An entry (`KpfTEnterS`, `KpfTEnterSD`) is not held to it. Test: `thin_draw` `t31_grid_...` (a take and a draw a
+   DAA off, half a grid off and a DAA short of the next refused at the engine, by the model and by the builder; at
+   the grid's times taken); `auditT30` (vii) and `auditT31` `t31_3` turned round.
+2. **T31-4, an entry's time** (the tool alone). `acmds::entry_t0`: the last time of the grid no later than ten DAA
+   before the funder's first coin; refused where the entry would be built more than its lateness less 40 DAA after
+   it. With `--submit`, a node and no `--t0`, the coin the funder sends itself is sent where the chain is 10 to 20 DAA
+   past a time of the grid (`after_grid`, twelve seconds at the most), so that it lands after that time. A `--t0`
+   said is taken as it is (the script takes any time up to the coin; the fixtures of 33,150 stand). Tests: the
+   engine (`thin_draw` `t31_4_...`: of 6,500 with the coin landed at 6,555, taken; of 6,555, taken; of 6,556 and
+   6,600 refused by the builder, and, built with a coin of that time and shown the coin as it landed, by the
+   script); the command line (`clearing_cli`: of 33,100 with the coin of 33,155 taken, of 33,200 refused); the rule
+   (`acmds::tests`).
+3. **T31-3, the tick path.** `grid_tick_pick(a, node, late)`: the feed's last tick of the grid where it is no older
+   than the lateness less 60 DAA (by the node's time; with no node, by when the feed read it, ten DAA a second:
+   `grid_tick_of`), else the next tick of the grid, waited for in the log twelve seconds at the most, as the node's
+   path waits for the chain; none fresh enough, REFUSED, nothing stated late. The prices of the statement are the
+   same tick's. Tests: `acmds::tests` (the rule at its edges); `clearing_cli` (a tick 50 DAA old passed over and the
+   next, written while the command waits, taken; with none written, refused after twelve seconds); `auditT31`
+   `t31_3` computes the new rule: none of 300 cases lands late.
+4. **T31-5, the late halves burned.** `KpfTChangeLate` and `KpfTPoint.dismiss` as in the table; builders
+   `stated_late`, `change_late`, `point_dismiss`, and `late_burned`, `dismiss_burned`. A burn below 0.025 KAS (a
+   bond of a few sompi, which no script asks) is topped up by the funder, as a payment is. Tests at the edge
+   (`thin_draw` `t31_5_...`, by hand, at the least bond and above it, kinds 7, 8, 5 and 10, sent by the ender,
+   the claimer or another): every output to the sompi, a sompi less at the burn refused, the burned half paid to the
+   sender refused, the burn and the ender swapped refused, the half put back in the copy refused.
+5. **T31-6, the ends' own check.** One test an end script, on an object made by hand, the user's (or owner's)
+   statement made as a stranger's: refused when stated, and answered wrong at its end by the end's own check, at the
+   model's verdict; the user's made the same way answered right (`thin_draw` `t31_6_...`): `KpfTCEnd` (a take, a
+   leaving), `KpfTCSplit`, `KpfTCMark`, `KpfTCTok` (tokens out), `KpfTShardEnd` (a draw), `KpfTCEnter` (an entry,
+   whose claimer `KpfTEnterS` writes as the user whoever sends it). `KpfTCallEnd` holds no claimer (a call is
+   anyone's). `auditT31` `r8` kept.
+6. **T31-7.** `covered::Account::c_rows_wrong_point_by` and its sibling `thin::Account::rows_wrong_point_by` read
+   `rows.get(i)`: a trace of fewer rows than legs is wrong at the first row it does not have (point `2i + 1`;
+   nobody shows that row, and it lapses at the claimer's cost). Test: `thin_draw` `t31_7_...` (kinds 14 and 15, no
+   row, a leg, the leg named or not: the end where the end is wrong, else row 1); `auditT31` `r9` turned round
+   (600 hostile statements, no panic). `acct-show --prices` and `stated-dispute` run the same function.
+7. **T31-9.** `two-take`, `two-leave` and `two-liq` take their time from `acmds::stated_t0` (a `--t0` off the grid
+   refused; `--tick-log` by the rule of item 3; a node alone, the last time of the grid that leaves 60 DAA of the
+   lateness, or the next); a `--price` is held to the reading of the tick the statement is of (of the last tick
+   where `--t0` is said, as before). Test: `two2_cli` (a `--t0` off the grid refused; of a log whose last tick is
+   off the grid, the statement is of the tick of the grid before it).
+
+**The tests migrated** (to a time of the grid; nothing asserted less). The default build: `auditT1_builders` (F82's
+draws before the shard's time of 6,500 and 7,700 where they were 6,510 and 7,799; F101's draw of 6,700; R50's times
+before the account's of 6,500 and 9,000, and its step of 6,500; R56's take before the account's time of 7,200;
+R57's call of 6,500; the size pins of eight tests); `auditT3_legtime` (B3's call of 6,400 landed at 6,500 and
+6,501, and of 6,600 landed at 6,599, the same edges; L1's leaving of 7,800, the first time of the grid at or after
+the account's 7,701, refused at 7,700; R2's call of 6,700); `auditT18_option_entry` (U3: before the day at the last
+time of the grid, after it at the grid's times); `thin_draw` (a take after a call of 6,600; four refusals before a
+time at the time of the grid before it, where they were a DAA before); `auditT5_trace` (a size pin);
+`kpf-tests` `auditT1_tests` (A3's count of `ORACLE_FEE`: two in `KpfTPoint` and `KpfTChangeLate`, the copy keeping
+nothing); `clearing_cli` (a take refused of 33,100, where it was 33,150). The feature `two`: `two_step2` (2.6's
+times before A's of T0 + 300, at it T0 + 400; B at once of T0; U2's of T0 + 300; the random state's times of the
+grid; a size pin), `auditT29_two` (T0 for "at once", T0 + 300 for "before its time", the random state's times of
+the grid about the stater's), `two2_cli` (a take before A's time of 31,300). `two_step1`, `auditT28_two` and
+`two_cli` state nothing off the grid.
+
+**Whose meaning changed.** `auditT1_builders` F105: the copy's half is now burned; bonds of 2 and 3 sompi (made by
+hand) are no transaction a block takes (a burn and a payment of dust), and the builder refuses them; the rounding of
+an odd bond is shown at 20,000,001 and 20,000,003. R50's dismissal: the rest of the bond burned at the output before
+the last, where the copy kept it. `auditT31` `r7`: the model holds the grid; 6,000 statements where there were
+4,000, a third of a time off the grid, so that as many are taken (583). `auditT30` (vii) and `auditT31` `t31_3` and
+`r9` turned round. `auditT29_two`'s random state takes 154 of 932 (the floor is 150).
+
+**Still open.** T31-1 (an attacker's own account writes a note another's shard pays: step 4's twin; until then a
+watch of the whole registry with no gap of 700 DAA). T31-2's floor, a cost to say to owners and callers: a right
+call whose price point the owner disputes and nobody cites costs the caller a hundredth of the shard. T31-8 (a draw
+that writes the owner's key anew leaves the old key stepping and selling). T31-10 (a sale has one buyer, the owner).
+
+**Totals.** The default build 947 tests, none failed (934 before: 13 added); with the feature `two`
+1,037, none failed.
+
+**Not verified.** Nothing was run on a node. The tick path's wait and the entry's coin sent after a time of the grid
+(`after_grid`) were not run against a live feed or node; the age of a tick with no node is the feed's reading time,
+which a slow venue makes younger than it is. `acct-show --prices` and `stated-dispute` were not run at the command
+line on a trace of fewer rows than legs (the model's function they call was).

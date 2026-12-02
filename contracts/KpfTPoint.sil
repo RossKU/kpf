@@ -18,7 +18,8 @@ pragma silverscript ^0.1.0;
 //       and the other half is burned.
 //   dismiss(the same, rkey)
 //       Anyone, for a dispute that landed after the last time to dispute. The
-//       statement stands again, and the disputer's bond is lost.
+//       statement stands again, and the disputer's bond is lost, half of it
+//       burned.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -254,30 +255,31 @@ contract KpfTPoint(int init_version) {
         becomes(j, rs, slotLen, changeHash(position, kind, t0, arg, outs, bond, claimer, window, again, held), v - bond);
 
         // The lost bond. A quarter is paid to the claimer at the last output
-        // and a quarter to whoever dismissed it at the one before. A quarter
-        // below 0.1 KAS is no payable amount. Then the claimer has half, in one
-        // output, and nobody is paid for dismissing it. The rest stays in the
-        // copy.
+        // and a quarter to whoever dismissed it at the one two before. A
+        // quarter below 0.1 KAS is no payable amount. Then the claimer has
+        // half, in one output, and nobody is paid for dismissing it.
         int part = bond / 2;
-        int kept = bond - part;
+        int burned = bond - part;
         int m = tx.outputs.length - 1 - 4 * j;
-        require(m >= tx.inputs.length);
+        require(m - 1 >= tx.inputs.length);
         if (bond / 4 >= 10000000) {
-            require(m - 1 >= tx.inputs.length);
+            require(m - 2 >= tx.inputs.length);
             part = bond / 4;
-            kept = bond - part - part;
-            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
-            require(tx.outputs[m - 1].value >= part);
+            burned = bond - part - part;
+            require(tx.outputs[m - 2].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(rkey))));
+            require(tx.outputs[m - 2].value >= part);
         }
         if (part > 0) {
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(claimer))));
             require(tx.outputs[m].value >= part);
         }
 
-        // The copy keeps the rest. The copy goes on, and it gains the fee and
-        // the part of the bond that is not paid out.
-        int self = this.activeInputIndex;
-        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE + kept);
+        // The burn. The rest of the lost bond goes to the burn script at the
+        // output before the last. No copy keeps it.
+        require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2SH(BURN)));
+        require(tx.outputs[m - 1].value >= burned);
+
+        // The copy goes on, and it gains the fee.
         goesOn();
     }
 

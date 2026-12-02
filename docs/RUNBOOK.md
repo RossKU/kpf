@@ -65,7 +65,11 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    --offer FILE`; until you end it, it is taken at its price however stale: BO1), or `kpf acct-pass --account
    FILE --to KEY` (both sign), or `kpf acct-leave --account FILE --leg N --tick-log FEED` (a statement: anyone
    disputes it within its period; then `stated-settle --stated FILE`). Every statement is of a time of the members'
-   grid (a multiple of 100 DAA): a `--t0` off it is refused, and `--tick-log` takes the feed's last tick on it.
+   grid (a multiple of 100 DAA): a `--t0` off it is refused, and the script refuses it too (`KpfTChange`,
+   `KpfTChange2`); `--tick-log` takes the feed's last tick on it where it is no older than the lateness less 60 DAA
+   (with no `--node`, by when the feed read it), else waits twelve seconds at the most for the next, or refuses.
+   An entry with no `--t0` is of the last time of the grid no later than its funder's coin: with `--submit` and
+   a node the coin is sent just after a time of the grid.
 4. Under a silent committee (section 6.5), do not state on a covered account: a disputed price point that no
    citation answers costs you the whole bond (X14).
 
@@ -203,8 +207,8 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the shard only 
    (`member-forfeit`). Anyone then writes the note: `kpf note-write --stated FILE --market M.json --epoch-table1
    T.json --signed-price1 TICK.json...` (6.1 kB, 20 s with its block: LIVE-26).
 4. **What refusing does.** It cannot be charged (K2). With a third of the weight it is a silence: on a covered
-   account the stater loses its whole bond, half to the disputer and half through the copy to the fee pool that
-   pays the members (K1; a conflict of interest the design has not closed); on an account of two both bonds come
+   account the stater loses its whole bond, half to the disputer and half burned (step 1; it went through the
+   copy to the fee pool that pays the members: K1); on an account of two both bonds come
    back and the stater waits two lives. A time not attested within one or two epochs is never answerable (17.8g D4).
 5. **A charge.** `kpf c-watch --me MEMBERKEY --scan DIR --node URL` raises a held seat and a charge against your
    key (`DESIGN-COMMITTEE.md` 5a). A charge does not stop you signing. Answer a contest within its round (12 h)
@@ -245,7 +249,7 @@ Each: how it is noticed, the clock, the act, what is lost if late.
   note-write --stated FILE --market M.json --epoch-table1 T.json --signed-price1 ...`; then `kpf stated-answer
   --stated FILE --note NOTE.json --seed SHARD-SEED` (covered; `--seed` opens the shard's id, `acmds.rs` 3756) or
   `kpf two-answer --stated FILE --note NOTE.json --node URL`.
-- **Lost if late**: covered, the whole bond (half to the disputer, half to the pool: X14), and you state again
+- **Lost if late**: covered, the whole bond (half to the disputer, half burned: X14), and you state again
   for another bond; two, both bonds back, but your time is written two lives on (260 s at 600 DAA).
 
 ### 6.3 A counterparty that will not sign
@@ -291,8 +295,9 @@ Each: how it is noticed, the clock, the act, what is lost if late.
 - **Noticed**: the command reports no acceptance; `kpf status --object FILE` says the object is not live;
   LIVE-34 saw a placement wait more than a minute, cause not understood.
 - **Clock**: a statement must land within its lateness of `t0` (100 DAA, 10 s), or anyone ends it as late for
-  half its bond (`two-late`, `stated-late`); a dispute must land before `t0` + lateness + period, or it is
-  dismissed and its bond split (LIVE-26: of 6 KAS, 1.5 to who dismissed, 1.5 to the claimer, 3 to the copy).
+  half its bond, the other half burned (`two-late`, `stated-late`); a dispute must land before `t0` + lateness +
+  period, or it is dismissed and its bond split (LIVE-26: of 6 KAS, 1.5 to who dismissed, 1.5 to the claimer, 3
+  to the copy; since review T31-5 those 3 are burned).
 - **Act**: do not send the same thing again by hand: the tool sends again only where its try sent nothing, three
   times (`lib.rs` 472-512). A statement that missed its lateness is stated again with a fresh `t0` once your time
   allows. A dispute that cannot land in time cannot be saved.

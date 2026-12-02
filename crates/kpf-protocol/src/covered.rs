@@ -1143,11 +1143,14 @@ impl Account {
             return Some(if rows[k - 1].g == [0; 32] || k == n { 2 * k as i64 - 1 } else { 2 * k as i64 + 1 });
         }
         for (i, l) in self.legs.iter().enumerate() {
+            // (A trace of fewer rows than legs, which `KpfTChange` takes, is wrong at the first row it does not have:
+            // nobody shows that row, and its point lapses at the claimer's cost. Review T31-7.)
+            let Some(row) = rows.get(i) else { return Some(2 * i as i64 + 1) };
             let before = if i == 0 { CRow::ZERO } else { rows[i - 1] };
-            if judge(i, l, &before, &rows[i]) != Some(true) {
+            if judge(i, l, &before, row) != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            let a = rows[i].a;
+            let a = row.a;
             if !crate::thin::price_right_at(l, a, c[i], self.t.g_bps) {
                 return Some(2 * i as i64 + 2);
             }
@@ -1162,8 +1165,8 @@ impl Account {
     pub fn c_state(&self, kind: i64, amount: i64, skip: i64, a: &[i64], t0: i64, held: i64, claimer: [u8; 32]) -> Result<(Stated, CSaid, COutcome)> {
         self.c_check()?;
         let no = |why: &str| Error::Invalid(format!("no statement on this covered account: {why}"));
-        if a.len() != self.legs.len() || !(0..LOCK_TIME_THRESHOLD).contains(&t0) || a.iter().zip(&self.legs).any(|(p, l)| *p <= 0 || *p > l.price_max) {
-            return Err(no("it is stated with one price a leg, within its market's limit, and a time"));
+        if a.len() != self.legs.len() || !crate::thin::statable_time(t0) || a.iter().zip(&self.legs).any(|(p, l)| *p <= 0 || *p > l.price_max) {
+            return Err(no("it is stated with one price a leg, within its market's limit, and a time of the members' grid"));
         }
         // (A mark says the leg's new entry where a take has its amount; with none given, the nearest the rule allows.)
         let amount = if kind == KIND_C_MARK && amount == 0 {

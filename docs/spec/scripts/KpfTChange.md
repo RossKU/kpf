@@ -40,8 +40,13 @@ The script is not shown the shard of an account, so "the owner" of a step and a 
 account names as its second; an account with no leg was opened by both its keys (`KpfTOpenC`). A shard
 whose owner a draw wrote anew leaves its accounts' second key as it was.
 
-The time of a statement is not held to the members' grid: that part of step 1 was not built (the grid is
-a parameter of `member-run`); the tool states at the grid's times alone.
+**The time** (review T31, the stop of step 1 settled). `t0` is a multiple of `GRID`, 100 DAA:
+`require(t0 % GRID == 0)` after the lock time's threshold. Members run `member-run --grid` at a divisor of
+100 (100, 50, 20 or 10), so every multiple of 100 is signed and published before anyone disputes, and a
+disputed price is answered by a citation of the statement's own time: a silence cannot be aimed at a time
+chosen off the grid. 9 bytes (2,014 to 2,023). Not a term of the market (35 bytes and the terms' layout in
+every script that reads them), not the claimer's loss kept off the grid (it refuses nothing). An entry
+(kind 10, `KpfTEnterS`) is not held to it.
 
 ## The bond
 

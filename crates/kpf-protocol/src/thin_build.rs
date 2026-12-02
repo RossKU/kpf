@@ -1836,7 +1836,8 @@ pub fn change_lapse(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, 
 }
 
 /// `KpfTChangeLate`: `ender` ends a statement that landed before its time or more than the position's lateness
-/// after it: the position again, half the bond to `ender`, half in the script's copy (review 58, F105).
+/// after it: the position again, half the bond to `ender`, half burned (review 58, F105; review T31-5: the half
+/// the script's copy kept for the fee pool is burned, at the output before the ender's).
 pub fn change_late(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, Position)> {
     let c = &change.s;
     if c.disputer.is_some() || c.in_time(change.daa) {
@@ -1848,17 +1849,18 @@ pub fn change_late(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, e
     let (id, lid) = enter(&mut d, lib, change, TObj::Change(*c), script, "KpfTChangeLate", "late", args, 0)?;
     let half = c.bond / 2;
     d.out(change.value - c.bond as u64, object_spk(lib, &TObj::Position(c.position)), Some((0, id)), "position", None);
-    keep_with(&mut d, script, lid, c.bond - half)?;
+    keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if half > 0 {
-        d.last(half, &ender, "half the bond, to who ended the statement", &p.change_to);
+        d.last_script(burn_of(c.bond - half), crate::lock::burn_spk(), "half the bond, burned", &p.change_to);
+        d.payout(half, &ender, "half the bond, to who ended the statement");
     }
     Ok((d.finish()?, c.position))
 }
 
 /// `KpfTChangeLate` on a statement of an account or of a shard (`Stated`): anyone ends one that landed before the
-/// time it says, or more than its lateness after: the object again, half the bond to `ender`, half in the
-/// script's copy.
+/// time it says, or more than its lateness after: the object again, half the bond to `ender`, half burned
+/// ([`late_burned`]; review T31-5).
 pub fn stated_late(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
     if c.in_time(obj.daa) {
@@ -1866,22 +1868,53 @@ pub fn stated_late(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, ende
     }
     // (What of the bond is a note's goes back to the claimer: being late costs the rest. Docs 15.21.)
     let back = crate::reserve::note_back(c.kind, c.bond);
-    let stake = c.bond - back;
-    let half = stake / 2;
+    let half = (c.bond - back) / 2;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
     args.push(bv(ender.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfTChangeLate", "late", args, 0)?;
     d.out(obj.value - c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "object", None);
-    keep_with(&mut d, script, lid, stake - half)?;
+    keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
+    // (The other half of the rest is burned, at the output before the ender's: no copy keeps it, so no pool pays the
+    // committee's members for a statement out of its time and no sender takes it as its fee. Review T31-5.)
     if back > 0 {
         d.last(back, &c.claimer, "what the statement's note would have held, back to the claimer", &p.change_to);
+        d.out(burn_of(late_burned(c)), crate::lock::burn_spk(), None, "half the rest of the bond, burned", None);
         d.payout(half, &ender, "half the rest of the bond, to who ended the statement");
     } else if half > 0 {
-        d.last(half, &ender, "half the bond, to who ended the statement", &p.change_to);
+        d.last_script(burn_of(late_burned(c)), crate::lock::burn_spk(), "half the bond, burned", &p.change_to);
+        d.payout(half, &ender, "half the bond, to who ended the statement");
     }
     d.finish()
+}
+
+/// The burn output of `KpfTChangeLate` and of `KpfTPoint.dismiss` (review T31-5), of `value` at the least: below
+/// `VIABLE_OUTPUT_MIN` (a bond no script asks: of a few sompi) the funder tops it up to that, as `ODraft::payout` does a
+/// payment, which the scripts take (they bound the burn from below only), instead of a transaction never mined.
+fn burn_of(value: i64) -> u64 {
+    (value.max(0) as u64).max(crate::oracle::VIABLE_OUTPUT_MIN)
+}
+
+/// What `KpfTChangeLate` burns of the bond of a statement out of its time: the half of the bond less what its note
+/// would have held that is not the ender's (nothing where that half is nothing). Review T31-5.
+pub fn late_burned(c: &Stated) -> i64 {
+    let stake = c.bond - crate::reserve::note_back(c.kind, c.bond);
+    if stake / 2 > 0 {
+        stake - stake / 2
+    } else {
+        0
+    }
+}
+
+/// What `KpfTPoint.dismiss` burns of the bond a disputer lost by a dispute that landed too late: the half that is not
+/// paid to the claimer and to whoever dismissed it. Review T31-5.
+pub fn dismiss_burned(c: &Stated) -> i64 {
+    if c.bond / 4 >= ANSWER_PAY_MIN {
+        c.bond - 2 * (c.bond / 4)
+    } else {
+        c.bond - c.bond / 2
+    }
 }
 
 /// `KpfTTake.answer`: a stated take is answered by the committee's prices for its time, read in citations (`cites`: a copy
@@ -2137,7 +2170,8 @@ pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Stated>, script: &LibScript, di
 
 /// `KpfTPoint.dismiss`: a dispute that landed after the last time to dispute its statement is dismissed by anyone,
 /// at once: the statement stands again, and of the disputer's bond a quarter is the claimer's and a quarter
-/// `rkey`'s, who dismissed it.
+/// `rkey`'s, who dismissed it (half the claimer's where a quarter is below 0.1 KAS); the rest is burned, at the
+/// output before the claimer's ([`dismiss_burned`]; review T31-5: no copy keeps it).
 pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
     let q = &obj.s;
     let c = &q.st;
@@ -2151,13 +2185,15 @@ pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, r
     args.extend([bv(q.disputer.to_vec()), iv(q.point), bv(rkey.to_vec())]);
     let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfTPoint", "dismiss", args, 0)?;
     d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "stated change", None);
-    keep_with(&mut d, script, lid, if split { c.bond - 2 * quarter } else { c.bond - half })?;
+    keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
     if split {
         d.last(quarter, &rkey, "a quarter of the bond lost, to who dismissed it", &p.change_to);
+        d.out(burn_of(dismiss_burned(c)), crate::lock::burn_spk(), None, "half of the bond lost, burned", None);
         d.payout(quarter, &c.claimer, "a quarter of the bond lost, to the claimer");
     } else {
-        d.last(half, &c.claimer, "half of the bond lost, to the claimer", &p.change_to);
+        d.last_script(burn_of(dismiss_burned(c)), crate::lock::burn_spk(), "half of the bond lost, burned", &p.change_to);
+        d.payout(half, &c.claimer, "half of the bond lost, to the claimer");
     }
     d.finish()
 }
@@ -3745,6 +3781,9 @@ pub fn shard_call_with(lib: &[u8; 32], shard: &OLive<crate::reserve::Shard>, boo
         return invalid("the books given are not the shard's tree");
     }
     stated_by(&s.owner, &[0; 32], s.dispute_daa, crate::reserve::KIND_CALL, &claimer)?;
+    if !crate::thin::statable_time(t0) {
+        return invalid(format!("a call is stated at a time of the members' grid, a multiple of {} DAA (`KpfTChange`): {t0} is not", crate::thin::GRID));
+    }
     let d = crate::reserve::Draw { amount: 0, prices: prices.into() };
     let t = s.traced_with(books, &d, true, t0).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted: nobody states this call".into()))?;
     let held = shard.value as i64;

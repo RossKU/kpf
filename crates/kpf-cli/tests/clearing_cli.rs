@@ -815,9 +815,10 @@ fn a_shard_a_covered_account_that_is_added_to_and_ended_and_a_draw() {
     let account = h.obj(&d, "covered account", 33_120);
     // (The statements of the old form are not made on a covered account: it has kinds of its own, whose commands
     // are not here yet. docs/ARCHITECTURE-CLEARING.md 14.8.)
-    let err = h.refused(&me, &["acct-take", "--account", &account, "--script", &script(&h, "KpfTChange"), "--side", "a", "--prices", "13", "--t0", "33150", "--amount", "1"]);
+    // (Review T31: of 33,100, a time of the members' grid, where it was 33,150: refused for what it is, not its time.)
+    let err = h.refused(&me, &["acct-take", "--account", &account, "--script", &script(&h, "KpfTChange"), "--side", "a", "--prices", "13", "--t0", "33100", "--amount", "1"]);
     // (Step E1: a covered account takes its own kinds here now; one with no leg has nothing to take.)
-    assert!(!err.is_empty(), "{err}");
+    assert!(!err.is_empty() && !err.contains("off the members' grid"), "{err}");
     // The user ends the account, which has no leg: its 23 KAS.
     let (d, out) = h.build(&me, &["acct-end", "--account", &account, "--script", &script(&h, "KpfTAcctEnd"), "--side", "a"]);
     assert!(out.contains("ended: 23 KAS to its user"), "{out}");
@@ -871,6 +872,18 @@ fn a_leg_enters_a_covered_account_and_leaves_it_at_the_command_line() {
     let d = format!("{outd}/dry-run");
     assert!(out.contains("a leg enters"), "{out}");
     let (entry, shard1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "shard", 33_160));
+    // (Review T31-4: the tool states an entry at the last time of the members' grid no later than its coin's landing,
+    // so that its price point is cited (`acmds::entry_t0`, with a node): of 33,100 with the coin that landed at
+    // 33,155, taken; of 33,200, a time of the grid after the coin's landing, refused.)
+    let enter_at = |h: &H, t0: &str, dir: &str| -> Vec<String> {
+        ["acct-enter", "--account", &account0, "--shard", &shard0, "--seed", &seed, "--market", &market, "--dir", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", t0, "--script", &script(h, "KpfTEnterS"), "--key", &exec, "--funder", &me, "--funding", &fund, "--out-dir", &h.p(dir)].iter().map(|s| s.to_string()).collect()
+    };
+    let args = enter_at(&h, "33100", "out-entry-grid");
+    let out = h.ok(&args.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+    assert!(out.contains("a leg enters") && out.contains("for the time 33100"), "{out}");
+    let args = enter_at(&h, "33200", "out-entry-after");
+    let err = h.fail(&args.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+    assert!(err.contains("an entry's time is not ahead of the chain"), "an entry of a time after its coin's landing: {err}");
     let (d, _) = h.build(&watch, &["stated-settle", "--stated", &entry, "--script", &script(&h, "KpfTChangeSettle"), "--daa", "33300"]);
     let account1 = h.obj(&d, "covered account", 40_000);
     let out = h.ok(&["acct-show", "--object", &account1]);
@@ -1010,6 +1023,28 @@ fn an_executor_of_accounts_keeps_house_over_its_folder_at_the_command_line() {
     std::fs::write(&tl, format!("{{\"tick\": 41000, \"t\": {}, \"p\": 12}}\n", now_ms - 60_000)).unwrap();
     let err = h.refused(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--tick-log", &tl, "--script", &change]);
     assert!(err.contains("the feed's last tick (41000) was read") && err.contains("nothing is stated at a price of the past"), "{err}");
+    // (Review T31-3: a tick of the grid older than the lateness less sixty DAA, 40 here, is passed over for the next,
+    // waited for in the log, as the node's path waits for the chain; with no node its age is told by when the feed
+    // read it. Read 5 s ago, 50 DAA, with the next written while the command waits: the statement is of the next.
+    // With none written: refused after twelve seconds, nothing stated late.)
+    let ms = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    std::fs::write(&tl, format!("{{\"tick\": 41000, \"t\": {}, \"p\": 12}}\n{{\"tick\": 41040, \"t\": {}, \"p\": 12}}\n", ms() - 5_000, ms() - 500)).unwrap();
+    let writer = {
+        let tl = tl.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(2_500));
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+            let text = std::fs::read_to_string(&tl).unwrap();
+            std::fs::write(&tl, format!("{text}{{\"tick\": 41100, \"t\": {now}, \"p\": 12}}\n")).unwrap();
+        })
+    };
+    let (_, out) = h.build(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--tick-log", &tl, "--script", &change]);
+    writer.join().unwrap();
+    assert!(out.contains("the feed's last tick of the grid, 41000, is") && out.contains("the next tick of the grid is waited for") && out.contains("the feed's tick 41100: the statement is of that time, at 12 KAS"), "{out}");
+    assert!(out.contains("for the time 41100"), "{out}");
+    std::fs::write(&tl, format!("{{\"tick\": 41000, \"t\": {}, \"p\": 12}}\n{{\"tick\": 41040, \"t\": {}, \"p\": 12}}\n", ms() - 5_000, ms() - 500)).unwrap();
+    let err = h.refused(&me, &["acct-leave", "--account", &account1, "--leg", "1", "--tick-log", &tl, "--script", &change]);
+    assert!(err.contains("REFUSED: the feed's last tick of the members' grid, 41000, was") && err.contains("by when the feed read it") && err.contains("no later tick of the grid came in twelve seconds") && err.contains("would land late"), "{err}");
     // With the feed's log (`--price-log`) a statement is held to the feed's reading of its own time, not to the
     // round's price. The leaving at 12 is of the time 41,000, 80 s before a round at 41,800. The log said 10 then
     // and the round says 12: not applied. The log said 12 then and the round says 10: applied. A reading a minute

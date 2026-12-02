@@ -65,6 +65,17 @@ fn the_story_of_two_accounts_of_two() {
     assert!(err.contains("REFUSED: --price 11 KAS is held to nothing"), "{err}");
     let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31000", "--price", "11", "--script", &change2, "--force"]);
     assert!(out.contains("WARNING: --price 11 KAS is held to nothing"), "{out}");
+    // (Review T31-9: a statement of two is of a time of the members' grid, as the covered family's: a --t0 off it is
+    // refused (`KpfTChange2` refuses it too); and of the feed's log the last tick of the grid is taken, not a later
+    // tick off it.)
+    let t11 = h.tick(31_000, "11");
+    let err = h.refused(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--t0", "31050", "--price", "11", "--tick-log", &t11, "--script", &change2]);
+    assert!(err.contains("REFUSED: the time 31050 is off the members' grid of 100 DAA") && err.contains("State at 31000 or 31100"), "{err}");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let mixed = h.p("ticks-mixed.jsonl");
+    std::fs::write(&mixed, format!("{{\"tick\": 31000, \"t\": {}, \"p\": 11}}\n{{\"tick\": 31020, \"t\": {}, \"p\": 11.5}}\n", now - 1_000, now - 100)).unwrap();
+    let (_, out) = h.build(&a, &["two-take", "--account", &accounts[0], "--side", "a", "--amount", "10", "--tick-log", &mixed, "--script", &change2]);
+    assert!(out.contains("the feed's tick 31000: the statement is of that time, at 11 KAS") && out.contains("at the price 11 KAS of DAA 31000"), "{out}");
 
     // A takes 10 KAS at 11 KAS (t0 31,000), the feed's tick saying 11: A's time is written into the account the
     // statement binds.
@@ -95,9 +106,10 @@ fn the_story_of_two_accounts_of_two() {
     assert!(out.contains("applied as stated: the account goes on (A 20 KAS, B 10 KAS), 10 KAS to the claimer; its bond of 4 KAS back"), "{out}");
     assert_eq!(paid(&d, &a), 14 * KAS, "the amount and the bond");
     let after = h.obj(&d, "account-of-two", 31_200);
-    // A again, before its time: refused when stated.
-    let t11 = h.tick(31_399, "11");
-    let err = h.refused(&a, &["two-take", "--account", &after, "--side", "a", "--amount", "1", "--t0", "31399", "--price", "11", "--tick-log", &t11, "--script", &change2]);
+    // A again, before its time: refused when stated. (Review T31-9: of 31,300, the last time of the members' grid
+    // before A's time, where it was of 31,399, a DAA before it.)
+    let t11 = h.tick(31_300, "11");
+    let err = h.refused(&a, &["two-take", "--account", &after, "--side", "a", "--amount", "1", "--t0", "31300", "--price", "11", "--tick-log", &t11, "--script", &change2]);
     assert!(err.contains("REFUSED: side A states nothing of a time before DAA 31400"), "{err}");
 
     // B's side to N for 2 KAS: N signs first (partly), B last and lands it; A is not asked.

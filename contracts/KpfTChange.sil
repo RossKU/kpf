@@ -11,8 +11,9 @@ pragma silverscript ^0.1.0;
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, claimer,
 //         form, s)
 //       The claimer signs (s), and it is the key its kind asks. The object's
-//       dispute period is 600 DAA or more. `outs` is one to four outputs, the
-//       first the object as it goes on or a payment and the others payments.
+//       dispute period is 600 DAA or more, and t0 is a multiple of 100 DAA.
+//       `outs` is one to four outputs, the first the object as it goes on or
+//       a payment and the others payments.
 //       `said` holds what the kind states. Both are shown, and the object
 //       keeps their hashes.
 //   release(l, k)
@@ -118,6 +119,9 @@ contract KpfTChange(int init_version) {
     // The least dispute period of an object that takes a statement. A watch
     // has at least this long to dispute one that is not the rule's.
     int constant DISPUTE_MIN = 600;
+    // The members' grid. Members sign the price of every time that is a
+    // multiple of it, so a price stated at such a time can be cited.
+    int constant GRID = 100;
 
     // The number of 8 bytes at `at` in b.
     function iAt(byte[] b, int at) : int {
@@ -160,9 +164,10 @@ contract KpfTChange(int init_version) {
         }
 
         // The time. The statement's time t0 is not below zero, and it is below
-        // LOCK_TIME_THRESHOLD.
+        // LOCK_TIME_THRESHOLD. It is a time of the members' grid.
         require(t0 >= 0);
         require(t0 < LOCK_TIME_THRESHOLD);
+        require(t0 % GRID == 0);
 
         // Who signs. The claimer signs the whole transaction (s).
         byte[] sb = byte[](s);

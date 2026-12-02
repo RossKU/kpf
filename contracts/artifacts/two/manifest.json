@@ -17,10 +17,10 @@
     },
     "KpfTChange2": {
       "artifact": "KpfTChange2.json",
-      "artifact_sha256": "7f8e802262cd86e3f8a203d3ec3cef9d5496c05712e3c8d27dec5fff3d0e1691",
-      "script_len": 1952,
+      "artifact_sha256": "d7914159dff99a744788b36fe703ac7f91687e8d84824e12448068a44ddfb94b",
+      "script_len": 1960,
       "source": "contracts/KpfTChange2.sil",
-      "source_sha256": "ad4f7cf86e6c158bbe91e54ad33578c293631eaa0744efc0f47e0a207f4e04a4"
+      "source_sha256": "3632b159dad3b69ddcc910d689c4c59060b5de10c40e090e3bcfb91260266d9d"
     },
     "KpfTMatch2": {
       "artifact": "KpfTMatch2.json",

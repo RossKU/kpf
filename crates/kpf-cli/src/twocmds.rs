@@ -79,7 +79,9 @@ Accounts of two (no shard: docs/DESIGN-BILATERAL.md 13, -STEP1 and -STEP2; the b
                    key steps the side, below its maintenance less the tolerance; the account ends, the fee the
                    stepper's
                    A --price of these three is held to the feed's last tick (--tick-log FILE): further than the
-                   account's tolerance from it, or with no tick to hold it to, it is refused unless --force
+                   account's tolerance from it, or with no tick to hold it to, it is refused unless --force. Each
+                   is of a time of the members' grid, a multiple of 100 DAA (a --t0 off it is refused; with
+                   --tick-log, the last tick on it no older than the lateness less 60 DAA, else the next)
   two-dispute      --stated FILE (--point N | --price KAS)   a bond as large as the claimer's; or the first point
                    wrong at the price (held to the tick, or to the statement's own price, unless --force)
   two-answer       --stated FILE [--at N] [--note FILE --node URL]   the end, a row, or a price with a citation
@@ -569,11 +571,15 @@ fn anchor_two_of(a: &Args, lib: &[u8; 32], node: &mut N, net: Network) -> R<Anch
     Ok(live(&l, ()))
 }
 
-/// The time and the price a statement is of: `--t0 DAA` and `--price KAS`; or the feed's last tick (`--tick-log
-/// FILE`, docs 15.23), its time and its reading. With neither time, the node's (ten DAA ago).
-fn tick_of(a: &Args, node: &mut N) -> R<(i64, i64)> {
-    let t0 = crate::acmds::t0_auto(a, node, None)?;
-    Ok((t0, price_of(a)?))
+/// The time and the price a statement of the lateness `late` is of (`KpfTChange2` takes a time of the members' grid
+/// alone; review T31-9), as the covered family's (`acmds::stated_t0`): `--t0 DAA`, refused off the grid (`on_grid`),
+/// and `--price KAS`; or the feed's last tick of the grid no older than the lateness less sixty DAA, else the next
+/// (`--tick-log FILE`, docs 15.23; `acmds::grid_tick_pick`), its time and its reading. With neither time, the node's:
+/// the last time of the grid that leaves sixty DAA of the lateness, or the next, waited for.
+fn tick_of(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
+    let t0 = crate::acmds::stated_t0(a, node, late)?;
+    let p = if !a.has("price") && a.has("tick-log") { crate::acmds::grid_tick_pick(a, node, late)?.1 } else { price_of(a)? };
+    Ok((t0, p))
 }
 
 /// Review T29-4: a price typed by hand (`--price`) is held to the feed's last tick (`--tick-log`), or where there is
@@ -581,12 +587,15 @@ fn tick_of(a: &Args, node: &mut N) -> R<(i64, i64)> {
 /// (`g_bps`) from it is refused unless `--force`. With neither, a statement's price is refused unless `--force`: a
 /// price checked against nothing is answered wrong where it is typed wrong, and its bond is lost. The feed's own
 /// reading (`--tick-log` and no `--price`) is used as it is.
-fn price_checked(a: &Args, p: i64, g_bps: i64, reference: Option<(i64, &str)>) -> R<()> {
+///
+/// `feed`: the feed's reading the price is held to where there is `--tick-log` (a statement's: the tick of the grid it
+/// is of, `acmds::grid_tick_pick`; a watch's or a dispute's: the last tick, `acmds::tick_pick`).
+fn price_checked(a: &Args, p: i64, g_bps: i64, feed: Option<i64>, reference: Option<(i64, &str)>) -> R<()> {
     if !a.has("price") {
         return Ok(());
     }
-    let (r, what) = if a.has("tick-log") {
-        (crate::acmds::tick_pick(a)?.1, "the feed's last tick")
+    let (r, what) = if let Some(f) = feed {
+        (f, "the feed's last tick")
     } else if let Some(x) = reference {
         x
     } else if a.has("force") {
@@ -605,6 +614,11 @@ fn price_checked(a: &Args, p: i64, g_bps: i64, reference: Option<(i64, &str)>) -
         return Ok(());
     }
     Err(format!("REFUSED: --price {} KAS is {bps} basis points from {what} ({} KAS), beyond the account's tolerance of {g_bps}: a typing error is answered against you and costs the bond. Nothing is sent; --force if that is the market", fmt_kas(p as i128), fmt_kas(r as i128)))
+}
+
+/// The feed's reading of its last tick where there is `--tick-log` (a watch's or a dispute's reference).
+fn last_tick(a: &Args) -> R<Option<i64>> {
+    Ok(if a.has("tick-log") { Some(crate::acmds::tick_pick(a)?.1) } else { None })
 }
 
 /// The price: `--price KAS`, or the feed's reading of its last tick (`--tick-log FILE`).
@@ -669,8 +683,17 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let mut node = connect(a)?;
     let (l, x) = account_at(a, &mut node, net)?;
     let side = side_of(a.need("side")?)?;
-    let (t0, p) = tick_of(a, &mut node)?;
-    price_checked(a, p, x.t.g_bps, None)?;
+    let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
+    // (The feed's reading a typed price is held to: of the tick the statement is of, where its time is the feed's; of
+    // the last tick, where `--t0` is said.)
+    let feed = if !a.has("tick-log") {
+        None
+    } else if a.has("t0") {
+        Some(crate::acmds::tick_pick(a)?.1)
+    } else {
+        Some(crate::acmds::grid_tick_pick(a, &mut node, x.t.late_daa)?.1)
+    };
+    price_checked(a, p, x.t.g_bps, feed, None)?;
     if a.has("tick-log") && x.t.g_bps < 25 {
         println!("NOTE: the account's tolerance is {} basis points: two readers of one tick differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
     }
@@ -726,7 +749,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         int_or(a, "point", 0)?
     } else {
         let p = price(a, "price")?;
-        price_checked(a, p, on.t.g_bps, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
+        price_checked(a, p, on.t.g_bps, last_tick(a)?, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
         let c = vec![p; on.legs.len()];
         on.wrong_point(st.kind, &tk, &st.claimer, &st.outs, st.held, &c).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
     };
@@ -1109,7 +1132,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
         let TwoObj::Account(x) = l.obj else { return Err(format!("--account is an {}, not an account of two", l.obj.kind())) };
         // (An account's watch sends nothing: a typed price is held to the tick where there is one.)
         if a.has("tick-log") {
-            price_checked(a, p, x.t.g_bps, None)?;
+            price_checked(a, p, x.t.g_bps, last_tick(a)?, None)?;
         }
         let c = vec![p; x.legs.len()];
         println!("an account of two at {} KAS (DAA {now}): A's margin {} KAS, B's {} KAS", fmt_kas(p as i128), fmt_kas(x.a_margin as i128), fmt_kas(x.b_margin as i128));
@@ -1129,7 +1152,7 @@ pub fn watch_cmd(a: &Args) -> R<()> {
     let path = a.need("stated").map_err(|_| "give --account FILE or --stated FILE".to_string())?;
     let (l, on, st, said, q) = stated_at(path, &mut node, net)?;
     let tk = ATake::read(&said).ok_or("the statement's words are not a take's or an end's")?;
-    price_checked(a, p, on.t.g_bps, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
+    price_checked(a, p, on.t.g_bps, last_tick(a)?, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
     let landed = l.f.known_daa()?;
     show_stated(&on, &st, &tk, if q.is_none() { Some(landed) } else { None });
     let c = vec![p; on.legs.len()];

@@ -2666,17 +2666,17 @@ fn t0_of(a: &Args) -> R<i64> {
 }
 
 /// The members' grid (docs/DESIGN-STEP1-HARDENING.md): `member-run` signs the times that are whole multiples of its
-/// `--grid`, by default this. A disputed price is answered only by a citation of the statement's own time, so a
-/// statement of a time off the grid has a price no citation answers where the members sign the grid alone (Z2): the
-/// tool states at the grid's times alone. No script holds a time to it (step 1 did not build that part: the grid is
-/// a parameter of `member-run`, not a constant of any script).
-pub(crate) const GRID_DAA: i64 = 100;
+/// `--grid`, a divisor of this. A disputed price is answered only by a citation of the statement's own time, so a
+/// statement of a time off the grid has a price no citation answers where the members sign the grid alone (Z2).
+/// `KpfTChange` and `KpfTChange2` refuse a time off it (review T31: the stop of step 1 settled, a constant of 100 in
+/// the scripts: `kpf_protocol::thin::GRID`).
+pub(crate) const GRID_DAA: i64 = kpf_protocol::thin::GRID;
 
 /// `t0` where it is a time of the members' grid; refused otherwise, with the grid's times on either side.
 pub(crate) fn on_grid(t0: i64) -> R<i64> {
     if t0.rem_euclid(GRID_DAA) != 0 {
         let below = t0.div_euclid(GRID_DAA) * GRID_DAA;
-        return Err(format!("REFUSED: the time {t0} is off the members' grid of {GRID_DAA} DAA: a disputed price is answered only by a citation of the statement's own time, and members sign the grid's times alone (`member-run --grid {GRID_DAA}`). State at {below} or {}", below + GRID_DAA));
+        return Err(format!("REFUSED: the time {t0} is off the members' grid of {GRID_DAA} DAA: the script refuses a statement of such a time (a disputed price is answered only by a citation of the statement's own time, and members sign the grid's times alone). State at {below} or {}", below + GRID_DAA));
     }
     Ok(t0)
 }
@@ -2691,70 +2691,100 @@ pub(crate) fn period_holds(what: &str, period: i64) -> R<()> {
     Ok(())
 }
 
-/// As `tick_pick`, for a statement (`KpfTChange`): the feed's last tick that is a time of the members' grid, read
-/// within eight seconds, and its reading. A feed whose last tick of any time is fresh is waited for, twelve seconds at
-/// the most, until a tick of the grid comes; one whose last tick is old states nothing. Picked once a command.
-pub(crate) fn grid_tick_pick(a: &Args) -> R<(i64, i64)> {
+/// The feed's readings in its log (`tools/feed --tick`), the newest first: the tick, when it was read (ms), the price.
+fn tick_readings(text: &str) -> Vec<(i64, i64, i64)> {
+    text.lines()
+        .rev()
+        .take(200)
+        .filter_map(|line| {
+            let v = serde_json::from_str::<Value>(line).ok()?;
+            let (tick, t) = (v.get("tick")?.as_i64()?, v.get("t")?.as_i64()?);
+            let mut pa = Args::default();
+            pa.set("price", &v.get("p")?.to_string());
+            price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
+        })
+        .collect()
+}
+
+/// Of the feed's readings `ticks` (the newest first), its last tick of the members' grid, its reading, and its age in
+/// DAA at `now_ms`: by the node's time `chain` where there is a node, else by when the feed read it, ten DAA a
+/// second; and whether a statement is of it (review T31-3): where it is no older than the lateness `late` less sixty
+/// DAA, which are kept for the statement to be built and to land (a tick up to seventy DAA old landed late about one
+/// time in ten). A tick the chain has not reached at the node is of no statement yet.
+pub(crate) fn grid_tick_of(ticks: &[(i64, i64, i64)], now_ms: i64, chain: Option<i64>, late: i64) -> Option<(i64, i64, i64, bool)> {
+    let &(tick, t, p) = ticks.iter().find(|(tick, _, _)| tick.rem_euclid(GRID_DAA) == 0)?;
+    let age = match chain {
+        Some(now) => now - tick,
+        None => (now_ms - t).max(0) / 100,
+    };
+    Some((tick, p, age, age >= 0 && age <= late - 60))
+}
+
+/// As `tick_pick`, for a statement (`KpfTChange`, `KpfTChange2`) of the lateness `late`: the feed's last tick of the
+/// members' grid and its reading, where it is no older than the lateness less sixty DAA (`grid_tick_of`); else the
+/// next tick of the grid, waited for in the log, twelve seconds at the most, as `stated_t0` waits for the chain where
+/// there is no log (review T31-3). The chain's time is the node's; with no node, a tick's age is told by when the feed
+/// read it, and where no tick fresh enough comes the command is refused, nothing stated late. A feed whose last
+/// reading is old states nothing. Picked once a command.
+pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
     static PICK: std::sync::OnceLock<Result<(i64, i64), String>> = std::sync::OnceLock::new();
     PICK.get_or_init(|| {
         let f = a.need("tick-log")?;
+        // (The last tick of the grid passed over for its age, and that age.)
+        let mut passed: Option<(i64, i64)> = None;
         for k in 0..30 {
             if k > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(400));
             }
             let text = std::fs::read_to_string(f).map_err(|x| format!("--tick-log {f}: {x}"))?;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
-            let ticks: Vec<(i64, i64, i64)> = text
-                .lines()
-                .rev()
-                .take(200)
-                .filter_map(|line| {
-                    let v = serde_json::from_str::<Value>(line).ok()?;
-                    let (tick, t) = (v.get("tick")?.as_i64()?, v.get("t")?.as_i64()?);
-                    let mut pa = Args::default();
-                    pa.set("price", &v.get("p")?.to_string());
-                    price(&pa, "price").ok().filter(|p| *p > 0).map(|p| (tick, t, p))
-                })
-                .collect();
+            let ticks = tick_readings(&text);
             let (tick, t, _) = *ticks.first().ok_or_else(|| format!("--tick-log {f} has no reading that says a tick (`tools/feed --tick`)"))?;
-            if now - t > 8_000 {
+            if passed.is_none() && now - t > 8_000 {
                 return Err(format!("REFUSED: the feed's last tick ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
             }
-            if let Some((tick, _, p)) = ticks.iter().find(|(tick, t, _)| tick.rem_euclid(GRID_DAA) == 0 && now - t <= 8_000) {
-                println!("the feed's tick {tick}: the statement is of that time, at {} KAS", fmt_kas(*p as i128));
-                return Ok((*tick, *p));
+            let chain = if node.is_some() { Some(daa_now(node)?) } else { None };
+            match grid_tick_of(&ticks, now, chain, late) {
+                Some((tick, p, _, true)) => {
+                    println!("the feed's tick {tick}: the statement is of that time, at {} KAS", fmt_kas(p as i128));
+                    return Ok((tick, p));
+                }
+                Some((tick, _, age, false)) if age >= 0 && passed.is_none_or(|x| x.0 != tick) => {
+                    println!("the feed's last tick of the grid, {tick}, is {age} DAA old: a statement of it would land too near its lateness of {late} DAA; the next tick of the grid is waited for");
+                    passed = Some((tick, age));
+                }
+                _ => {}
             }
         }
-        Err(format!("REFUSED: the feed's log {f} has no tick of the members' grid (a multiple of {GRID_DAA} DAA) read in the last eight seconds, and none came in twelve: run the feed with ticks whose spacing divides {GRID_DAA}"))
+        let by = if node.is_some() { "the chain's time at the node" } else { "when the feed read it, at ten DAA a second (no --node)" };
+        Err(match passed {
+            Some((tick, age)) => format!("REFUSED: the feed's last tick of the members' grid, {tick}, was {age} DAA old (by {by}), more than the lateness less sixty ({} DAA), and no later tick of the grid came in twelve seconds: a statement of it would land late and lose its bond. Nothing is stated; run the command again as the next tick of the grid is read", late - 60),
+            None => format!("REFUSED: the feed's log {f} has no tick of the members' grid (a multiple of {GRID_DAA} DAA) the chain has reached, and none came in twelve seconds: run the feed with ticks whose spacing divides {GRID_DAA}"),
+        })
     })
     .clone()
 }
 
-/// The prices of a statement (`KpfTChange`): `--prices`, or with `--tick-log` the reading of the feed's last tick of
-/// the members' grid, one a leg (of one market).
-fn stated_prices(a: &Args, n: usize, what: &str) -> R<Vec<i64>> {
+/// The prices of a statement (`KpfTChange`) of the lateness `late`: `--prices`, or with `--tick-log` the reading of
+/// the feed's tick the statement is of (`grid_tick_pick`), one a leg (of one market).
+fn stated_prices(a: &Args, node: &mut N, late: i64, n: usize, what: &str) -> R<Vec<i64>> {
     if !a.has("prices") && a.has("tick-log") {
-        return Ok(vec![grid_tick_pick(a)?.1; n]);
+        return Ok(vec![grid_tick_pick(a, node, late)?.1; n]);
     }
     prices_of(a, n, what)
 }
 
-/// The time of a statement (`KpfTChange`), a time of the members' grid: `--t0`, which is one; or the feed's last tick
-/// of the grid (`--tick-log`); or, with a node, the last time of the grid no later than ten DAA ago where the
-/// statement still lands within its lateness `late` of it (sixty DAA are kept for that), else the next, waited for
-/// (twelve seconds at the most: a statement does not land before its time).
-fn stated_t0(a: &Args, node: &mut N, late: i64) -> R<i64> {
+/// The time of a statement (`KpfTChange`, `KpfTChange2`), a time of the members' grid: `--t0`, which is one; or the
+/// feed's last tick of the grid no older than the lateness less sixty DAA, else the next (`--tick-log`,
+/// `grid_tick_pick`); or, with a node, the last time of the grid no later than ten DAA ago where the statement still
+/// lands within its lateness `late` of it (sixty DAA are kept for that), else the next, waited for (twelve seconds at
+/// the most: a statement does not land before its time).
+pub(crate) fn stated_t0(a: &Args, node: &mut N, late: i64) -> R<i64> {
     if a.has("t0") {
         return on_grid(t0_of(a)?);
     }
     if a.has("tick-log") {
-        let tick = grid_tick_pick(a)?.0;
-        if let Ok(now) = daa_now(node) {
-            if now < tick || now - tick > late - 30 {
-                return Err(format!("REFUSED: the feed's tick {tick} is {} DAA from the chain's time: a statement lands within its lateness of its time; run the command again", now - tick));
-            }
-        }
-        return Ok(tick);
+        return Ok(grid_tick_pick(a, node, late)?.0);
     }
     let now = daa_now(node)?;
     let below = (now - 10).div_euclid(GRID_DAA) * GRID_DAA;
@@ -2791,10 +2821,22 @@ fn enter_in_time(a: &Args, node: &mut N, t0: i64, late: i64) -> R<()> {
     Ok(())
 }
 
+/// The time of an entry (`KpfTEnterS`, review T31-4): the last time of the members' grid no later than ten DAA before
+/// its funder's first coin landed at `coin`, seen at the chain's time `now` (a coin that landed a moment ago is of a
+/// chain block that may give way to another, and the score it is held to may be a little lower: review T22, A3).
+/// `KpfTEnterS` takes any time up to the coin's landing; members sign the grid's times alone, so an entry's price
+/// point is cited only where its time is of the grid. `None` where the statement would be built more than its
+/// lateness `late` less forty DAA after that time: it would land too near its lateness, or after it.
+pub(crate) fn entry_t0(coin: i64, now: i64, late: i64) -> Option<i64> {
+    let t0 = (coin.min(now) - 10).div_euclid(GRID_DAA) * GRID_DAA;
+    (t0 >= 0 && now - t0 <= late - 40).then_some(t0)
+}
+
 /// The time of a statement: `--t0`; or, with none said and a node, the chain's own. An entry (`coin`: where its
-/// funder's first coin landed) is of that coin's time, no later; it lands within a lateness of it, so a coin that
-/// landed long ago makes no entry: the funder sends itself one. Any other statement is of ten DAA ago.
-pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
+/// funder's first coin landed; `late`, its account's lateness) is of the last time of the members' grid no later than
+/// that coin (`entry_t0`); it lands within a lateness of it, so a coin that landed long after a time of the grid makes
+/// no entry: the funder sends itself one just after the next. Any other statement is of ten DAA ago.
+pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R<i64> {
     if a.has("t0") {
         return t0_of(a);
     }
@@ -2812,13 +2854,26 @@ pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>) -> R<i64> {
     let now = daa_now(node)?;
     match coin {
         None => Ok(now - 10),
-        // (Ten DAA before the coin's score as it is seen: a coin that landed a moment ago is of a chain block
-        // that may still give way to another, and the score it is held to may be a little lower. No more than
-        // ten, and of a coin no older than forty: the entry lands within a lateness of this time, and what is
-        // given away here is taken from the seconds the command has to build and send. Review T22, A3.)
-        Some(c) if now - (c as i64) <= 40 => Ok((c as i64).min(now) - 10),
-        Some(c) => Err(format!("REFUSED: the funder's first coin landed {} DAA ago. An entry is of a time no later than that coin and lands within 100 DAA of it: send yourself a coin (`kpf send --to OWN-ADDRESS --amount 1`), wait a few seconds, and run this again (or say --t0)", now - c as i64)),
+        // (The last time of the grid no later than ten DAA before the coin's score as it is seen, where the entry is
+        // still built within its lateness less forty of it: what is given away here is taken from the seconds the
+        // command has to build and send. Review T22, A3; review T31-4.)
+        Some(c) => entry_t0(c as i64, now, late).ok_or_else(|| {
+            let g = (c as i64 - 10).div_euclid(GRID_DAA) * GRID_DAA;
+            format!("REFUSED: the funder's first coin landed at {c}, {} DAA after the time of the members' grid before it ({g}), and the chain is {} DAA past that time. An entry is of a time of the grid no later than its coin, and lands within {late} DAA of it: send yourself a coin just after a time of the grid (`kpf send --to OWN-ADDRESS --amount 1` when the chain's DAA score is 10 to 20 past a multiple of {GRID_DAA}), wait a few seconds, and run this again (or say --t0); with --submit and a node the command sends it itself", c as i64 - g, now - g)
+        }),
     }
+}
+
+/// With a node: waits, twelve seconds at the most, until the chain is ten to twenty DAA past a time of the members'
+/// grid, so that a coin sent now lands after that time and an entry of it is of that time (review T31-4).
+fn after_grid(node: &mut N) -> R<()> {
+    for _ in 0..40 {
+        if (10..=20).contains(&daa_now(node)?.rem_euclid(GRID_DAA)) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    Err(format!("REFUSED: the chain did not come to ten to twenty DAA past a time of the members' grid (a multiple of {GRID_DAA}) in twelve seconds: run the command again"))
 }
 
 /// A user's statement on a covered account is of a time no earlier than the one its account says: after a statement
@@ -3307,7 +3362,7 @@ pub fn shard_call_cmd(a: &Args) -> R<()> {
     let (l, shard) = shard_of(a, &mut node, net)?;
     period_holds("the shard", shard.dispute_daa)?;
     let books = books_of(a, "shard", &shard)?;
-    let p: [i64; SHARD_ROWS] = stated_prices(a, SHARD_ROWS, "a shard")?.try_into().expect("four");
+    let p: [i64; SHARD_ROWS] = stated_prices(a, &mut node, shard.t.late_daa, SHARD_ROWS, "a shard")?.try_into().expect("four");
     let s = script_of(a, &l.lib, "KpfTChange", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, st, t) = tb::shard_call_with(&l.lib, &alive(&l, shard, false)?, &books, &s, p, stated_t0(a, &mut node, shard.t.late_daa)?, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -3425,7 +3480,7 @@ pub fn open_cmd(a: &Args) -> R<()> {
 #[allow(clippy::too_many_arguments)]
 fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: ALoaded, x: Account, node: &mut N, net: Network) -> R<()> {
     period_holds("the account", x.dispute_daa)?;
-    let p = stated_prices(a, x.legs.len(), "the account")?;
+    let p = stated_prices(a, node, x.t.late_daa, x.legs.len(), "the account")?;
     let s = script_of(a, &l.lib, "KpfTChange", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
     // (Who states, step 1: a covered account's own kinds its user; a step and a sale its user or its shard's owner.)
@@ -3469,8 +3524,13 @@ pub fn enter_cmd(a: &Args) -> R<()> {
     let mut sent = None;
     if !a.has("t0") && a.has("submit") && node.is_some() && !a.has("funding") {
         let newest = fu.first().map_or(0, |c| c.daa);
-        if daa_now(&mut node)? - newest as i64 > 20 {
-            println!("the funder's first coin landed long ago: it sends itself a KAS, for the entry's time");
+        // (Review T31-4: an entry is of the last time of the members' grid no later than its coin. A coin of a time
+        // of the grid more than twenty DAA ago leaves too little of the lateness: the funder sends itself one, just
+        // after the next time of the grid.)
+        let now = daa_now(&mut node)?;
+        if now - ((newest as i64).min(now) - 10).div_euclid(GRID_DAA) * GRID_DAA > 20 {
+            after_grid(&mut node)?;
+            println!("the funder's first coin is of a time of the members' grid long past: it sends itself a KAS, for the entry's time");
             let mut s = a.with_only(&["funder", "key", "node", "network", "fee-rate"]);
             s.set("to", &p2pk_address(&fk, net));
             s.set("amount", "1");
@@ -3526,7 +3586,7 @@ pub fn enter_cmd(a: &Args) -> R<()> {
             return Err("the coin the funder sent itself is not seen at the node yet: run the command again".into());
         }
     }
-    let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa))?;
+    let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa), x.t.late_daa)?;
     quiet_over(&x, t0)?;
     if option {
         if a.has("fee-bps") || a.has("fee-a-unit") {
@@ -4118,4 +4178,41 @@ pub fn draw_note_cmd(a: &Args) -> R<()> {
     .map_err(e)?;
     println!("ended: the shard again; of the claimer's bond, {} KAS to the funder", fmt_kas((st.bond / 2) as i128));
     adone(a, "draw-note", &b, &keys, net, &mut node, &l.lib, &[AObj::Shard(shard), nl.obj.clone()], &["KpfTDrawNote"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review T31-3: the tick path takes the feed's last tick of the members' grid where it is no older than the
+    /// lateness less sixty DAA, by the node's time or, with no node, by when the feed read it (ten DAA a second);
+    /// else none (`grid_tick_pick` waits for the next tick of the grid in the log, or refuses).
+    #[test]
+    fn a_tick_of_the_grid_is_taken_where_it_leaves_sixty_daa_of_the_lateness() {
+        let now = 1_000_000_000i64;
+        // (The newest first: a tick off the grid read now, the grid's 41,000 read 3 s ago, 40,900 before it.)
+        let ticks = [(41_040, now, 12), (41_000, now - 3_000, 11), (40_900, now - 13_000, 10)];
+        assert_eq!(grid_tick_of(&ticks, now, None, 100), Some((41_000, 11, 30, true)), "no node: 30 DAA old by when the feed read it");
+        assert_eq!(grid_tick_of(&ticks, now + 1_000, None, 100), Some((41_000, 11, 40, true)), "read 4 s ago: the edge");
+        assert_eq!(grid_tick_of(&ticks, now + 1_100, None, 100), Some((41_000, 11, 41, false)), "read 4.1 s ago: the next is waited for");
+        assert_eq!(grid_tick_of(&ticks, now, Some(41_040), 100), Some((41_000, 11, 40, true)), "the chain 40 DAA past it: the edge");
+        assert_eq!(grid_tick_of(&ticks, now, Some(41_041), 100), Some((41_000, 11, 41, false)), "41 past it");
+        assert_eq!(grid_tick_of(&ticks, now, Some(40_999), 100), Some((41_000, 11, -1, false)), "a tick the node has not reached");
+        assert_eq!(grid_tick_of(&ticks, now, Some(41_070), 200), Some((41_000, 11, 70, true)), "of a lateness of 200");
+        assert_eq!(grid_tick_of(&ticks, now, Some(41_001), 60), Some((41_000, 11, 1, false)), "a lateness of 60 leaves nothing");
+        assert_eq!(grid_tick_of(&ticks[..1], now, None, 100), None, "no tick of the grid");
+    }
+
+    /// Review T31-4: an entry is of the last time of the members' grid no later than ten DAA before its coin's
+    /// landing (`KpfTEnterS` takes any time up to it), where it is built within the lateness less forty DAA of it.
+    #[test]
+    fn an_entry_is_of_the_last_time_of_the_grid_before_its_coin() {
+        assert_eq!(entry_t0(33_155, 33_160, 100), Some(33_100), "the coin at 33,155, seen at 33,160");
+        assert_eq!(entry_t0(33_155, 33_161, 100), None, "61 DAA after that time: it would land too near its lateness");
+        assert_eq!(entry_t0(33_110, 33_120, 100), Some(33_100), "a coin ten DAA after a time of the grid");
+        assert_eq!(entry_t0(33_109, 33_120, 100), None, "nine after it: the time of the grid before, too far back");
+        assert_eq!(entry_t0(33_155, 33_150, 100), Some(33_100), "a coin seen ahead of the chain: of the chain's time");
+        assert_eq!(entry_t0(33_155, 33_250, 200), Some(33_100), "of a lateness of 200");
+        assert!(entry_t0(5, 6, 100).is_none(), "no time below nothing");
+    }
 }

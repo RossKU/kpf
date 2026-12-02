@@ -20,7 +20,8 @@ the statement (applied, answered wrong, lapsed, late), the account that comes ba
 the most once in two lives of a statement.
 
 **What is held.** The account's state is the slot's; the kind is 2, 3 or 4; the form (the terms and the root of the
-legs, 122 bytes) closes its fixed part; `t0` is below the lock-time threshold; the claimer signs the whole
+legs, 122 bytes) closes its fixed part; `t0` is below the lock-time threshold and a multiple of 100 DAA, the
+members' grid (`GRID`, as `KpfTChange`'s: review T31; 1,952 to 1,960 bytes); the claimer signs the whole
 transaction (65 bytes, `SIGHASH_ALL`); the lateness is below the mark of a statement that stands again; `said` is
 of the length and form of kinds 2 to 4 (116 bytes and rows of 112, its four push bytes where a leg has them) and
 its side is 1 or 2.

@@ -44,6 +44,16 @@ A number is 8 bytes after `0x08`.
   the owner's key at that time. The kinds below 5 are held to no key here.
 - **A call's bond** is no less than a hundredth of A's margin (66..75, what the shard holds), after the cap of a
   hundred keeper's fees: the floor wins.
+- **The time** `t0` of every statement `KpfTChange` takes is a multiple of 100 DAA (`GRID`; review T31, the stop
+  settled): the members' grid, whose every time they sign, so that a disputed price is answered by a citation of
+  the statement's own time. An entry (`KpfTEnterS`, kind 10) is not held to it: its time is any up to its coin's
+  landing, and the tool states it at the last time of the grid no later than that.
+- **What a statement out of its time and a late dispute lose** (review T31-5): `KpfTChangeLate` pays half of a
+  statement's bond (less what its note would have held, back two before the last) to whoever ends it at the last
+  output and the other half to the burn script (P2SH of `OP_RETURN`) at the output before; `KpfTPoint.dismiss`
+  pays the claimer at the last output, whoever dismissed it two before where a quarter is 0.1 KAS or more, and the
+  rest of the disputer's bond to the burn script at the output before the last. No copy keeps anything but its
+  fee.
 
 ## An account of two
 
@@ -128,7 +138,8 @@ state is a stated change's, as `KpfTChange` writes one:
 
 `blake2b(push8(10) + push(position) + push8(kind) + push8(t0) + push(blake2b(said)) + push(blake2b(outs)) + push8(bond) + push(claimer) + push8(window) + push8(late) + push8(held))`,
 
-where `position` is the account's state with the stater's time written, `window` and `late` the account's
+where `t0` is a multiple of 100 DAA (the members' grid, as `KpfTChange`'s; review T31), `position` is the account's
+state with the stater's time written, `window` and `late` the account's
 dispute period and lateness, and `held` what the account's output held. `bond` is twice the lesser of the two
 margins, and no less than twice the lesser of the two cushions, at the account's bond rate, rounded down, and
 0.2 KAS at the least (review T29-1: not the pot's, which either side raises by adding to its own margin; T29-7:

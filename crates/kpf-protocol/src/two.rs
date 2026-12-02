@@ -840,6 +840,9 @@ pub fn change_refusal(a: &Two, kind: i64, t0: i64, said: &[u8], outs: &[u8], cla
     if !(0..LOCK_TIME_THRESHOLD).contains(&t0) {
         return Some("a time below zero or at 500,000,000,000 and up");
     }
+    if t0 % crate::thin::GRID != 0 {
+        return Some("a time off the members' grid (a multiple of 100 DAA)");
+    }
     if !(0..LATE_AGAIN).contains(&a.t.late_daa) {
         return Some("the lateness is out of range");
     }

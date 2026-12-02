@@ -43,9 +43,11 @@ Accounts under a shard, and the board (what a user does: docs/ARCHITECTURE-CLEAR
                    dispute it within the dispute period). acct-mark, acct-split, acct-liq, acct-end likewise
                    (a statement with --tick-log FILE and no --t0, no --prices: of the feed's last tick of the
                    chain's clock on the members' grid and at its reading, as `tools/feed --tick` writes them; docs
-                   15.23). Every statement is of a time of the members' grid, a multiple of 100 DAA (a --t0 off it is
-                   refused); a covered account's own kinds are stated by its user, a step and a sale by its user or
-                   its shard's owner, a draw by the shard's owner, a call by anyone
+                   15.23; one older than the lateness less 60 DAA is passed over for the next, waited for twelve
+                   seconds at the most). Every statement is of a time of the members' grid, a multiple of 100 DAA (a
+                   --t0 off it is refused, and the script refuses it); an entry with no --t0 is of the last time of
+                   the grid no later than its funder's coin; a covered account's own kinds are stated by its user, a
+                   step and a sale by its user or its shard's owner, a draw by the shard's owner, a call by anyone
   acct-pass        --account FILE --to KEY [--paid KAS]   the account to another key, at once, both signing
   acct-merge | acct-join   --account FILE --leg N --with N | --with FILE   two legs made one; two accounts made one
   acct-gather      --account FILE --with FILE [--with FILE ...] --shard FILE [--wait-for 60]   the accounts joined one

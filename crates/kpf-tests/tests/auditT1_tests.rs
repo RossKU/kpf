@@ -766,7 +766,9 @@ fn t1b_a3_every_entry_of_every_script_holds_the_script_to_go_on() {
         // going-on is written in the entry, and its `goesOn` is left in the source, called by nothing.)
         // (Step 1: KpfTPoint's lapse keeps nothing in the copy any more, its other half burned: three, the constant,
         // `goesOn` and the dismissal.)
-        assert_eq!(code.matches("ORACLE_FEE").count(), if collector { 0 } else if ["KpfTPoint", "KpfTLiq", "KpfTKind", "KpfTChangeLate", "KpfTCTok", "KpfTDayIn", "KpfTCopy"].contains(&name) { 3 } else { 2 }, "{name}: ORACLE_FEE is read where the copy goes on and nowhere else");
+        // (Review T31-5: the dismissal and KpfTChangeLate keep nothing in the copy either, the half they kept burned,
+        // and KpfTChangeLate calls its `goesOn`: two each.)
+        assert_eq!(code.matches("ORACLE_FEE").count(), if collector { 0 } else if ["KpfTLiq", "KpfTKind", "KpfTCTok", "KpfTDayIn", "KpfTCopy"].contains(&name) { 3 } else { 2 }, "{name}: ORACLE_FEE is read where the copy goes on and nowhere else");
         // Where the four conditions live: the entry body, plus any `goesOn`/`ends` the entry calls.
         let func = |n: &str| -> Option<String> { code.split(&format!("function {n}()")).nth(1).map(|b| b.split("\n    }").next().unwrap().to_string()) };
         let ends_fn = code.split("function ends(").nth(1).map(|b| b.split("\n    }").next().unwrap().to_string());

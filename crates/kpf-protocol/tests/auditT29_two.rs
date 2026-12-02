@@ -338,9 +338,9 @@ fn t29_1_bond_follows_a_pot_either_side_raises() {
     assert_eq!(sg.tx.outputs[0].value as i64, held);
     assert_eq!(paid_to(&sg, &x.a_key), 4 * KAS, "A's bond back");
     assert!(paid_to(&sg, &xk(&w.c)) >= 2 * KAS, "half of B's bond to who answered");
-    // A closes alone at once, posting 4 KAS, for its 20 KAS.
+    // A closes alone at once, posting 4 KAS, for its 20 KAS. (Review T31-9: a statement of two is of a time of the members' grid: of T0, where it was T0 + 1.)
     let back = nth(&sg, 0, on.clone(), 7_000);
-    let (l2, lt2, e2) = on.leave(SIDE_A, &at(P10), T0 + 1, held).expect("A closes");
+    let (l2, lt2, e2) = on.leave(SIDE_A, &at(P10), T0, held).expect("A closes");
     assert_eq!((l2.bond, e2.pay_a), (4 * KAS, 20 * KAS));
     assert!(states(&w, &back, &l2, &lt2.said()), "A's close after B's false one");
     println!("T29-1 corrected: after B adds 900 KAS to itself, every statement and dispute posts {} KAS (A's margin: 20 KAS); B's false close cost it {} KAS", lst.bond as f64 / KAS as f64, fst.bond as f64 / KAS as f64);
@@ -371,8 +371,9 @@ fn t29_1_small_bond_by_a_take() {
     let pot = after.pot();
     let pot_rule = (pot / 10_000) * after.bond_bps + ((pot % 10_000) * after.bond_bps) / 10_000;
     assert_eq!((after.bond(), pot_rule), (11 * KAS / 10, 255 * KAS / 100));
-    // A's false close alone: the whole account to A, before its time and at it.
-    for (t1, at_its_time) in [(T0 + 399, false), (T0 + 400, true)] {
+    // A's false close alone: the whole account to A, before its time and at it. (Review T31-9: a statement of two is of a time of the members' grid: the last
+    // time of the grid before A's, where it was a DAA before it.)
+    for (t1, at_its_time) in [(T0 + 300, false), (T0 + 400, true)] {
         let (fst, ftk) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, P10, 0, &[(x.a_key, nh)], t1, nh, x.a_key);
         assert_eq!(fst.bond, 11 * KAS / 10);
         assert_eq!(states(&w, &next, &fst, &ftk.said()), at_its_time, "A's false close at {t1}");
@@ -478,7 +479,8 @@ fn t29_time_a_side() {
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &want.hash()), "{what}: the account with A's time");
         assert_eq!(want.a_time, T0 + 400);
         let again = at_daa(&w, want, sg.tx.outputs[0].value as i64, 7_000, 430);
-        let (r1, rt1) = raw_take(want, SIDE_A, PAY_MIN, p, T0 + 399, again.value as i64);
+        // (Review T31-9: a statement of two is of a time of the members' grid: the last time of the grid before A's, where it was a DAA before it.)
+        let (r1, rt1) = raw_take(want, SIDE_A, PAY_MIN, p, T0 + 300, again.value as i64);
         assert!(!states(&w, &again, &r1, &rt1.said()), "{what}: A again before its time");
         let (r2, rt2) = raw_take(want, SIDE_A, PAY_MIN, p, T0 + 400, again.value as i64);
         assert!(states(&w, &again, &r2, &rt2.said()), "{what}: A at its time");
@@ -531,8 +533,9 @@ fn t29_longest_hold() {
     let p = P10;
     let (bst, btk) = x.take(SIDE_B, PAY_MIN, &at(p), T0, held).expect("B's right take of 0.1 KAS");
     let s = w.stated(&acct, &bst, &btk.said());
-    // A's close on the account while B's take stands: the account is not there.
-    let (lst, ltk, _) = x.leave(SIDE_A, &at(p), T0 + 1, held).expect("A's close");
+    // A's close on the account while B's take stands: the account is not there. (Review T31-9: a statement of two is of a time of the members' grid: of T0,
+    // where it was T0 + 1.)
+    let (lst, ltk, _) = x.leave(SIDE_A, &at(p), T0, held).expect("A's close");
     let b = state_build(&w, &acct, &lst, &ltk.said());
     refused_at("A's close while B's take stands", &swap_in(&w, &b, 0, &bst.hash(), LANDED), &w.keys, 1);
     // Applied; A at once, B only from its time.
@@ -541,7 +544,8 @@ fn t29_longest_hold() {
     let next = nth(&sg, 0, after.clone(), 6_600);
     let (l2, lt2, _) = after.leave(SIDE_A, &at(p), T0 + 100, next.value as i64).expect("A at once");
     assert!(states(&w, &next, &l2, &lt2.said()));
-    let (b2, bt2) = raw_take(&after, SIDE_B, PAY_MIN, p, T0 + 399, next.value as i64);
+    // (Review T31-9: a statement of two is of a time of the members' grid: the last time of the grid before B's, where it was a DAA before it.)
+    let (b2, bt2) = raw_take(&after, SIDE_B, PAY_MIN, p, T0 + 300, next.value as i64);
     assert!(!states(&w, &next, &b2, &bt2.said()), "B before its time");
     let life = x.t.late_daa + 2 * x.dispute_daa;
     let hold = x.t.late_daa + x.dispute_daa;
@@ -582,9 +586,11 @@ fn t29_step_by_the_other_side() {
     assert_eq!((on.a_time, on.b_time), (0, T0 + 400), "the stepper's time written");
     assert_eq!((paid_to(&sg, &xk(&w.w)), paid_to(&sg, &xk(&w.c)) >= st.bond / 2), (st.bond, true), "the disputer's bond back, half B's to who answered");
     let back = nth(&sg, 0, on.clone(), 7_000);
-    let (a1, at1) = raw_take(&on, SIDE_A, PAY_MIN, P10 * 11 / 10, T0 + 1, back.value as i64);
+    // (Review T31-9: a statement of two is of a time of the members' grid: A at T0 and B at the last time of the grid before its own, where they were T0 + 1
+    // and a DAA before it.)
+    let (a1, at1) = raw_take(&on, SIDE_A, PAY_MIN, P10 * 11 / 10, T0, back.value as i64);
     assert!(states(&w, &back, &a1, &at1.said()), "A at once");
-    let (b1, bt1) = raw_end(&on, KIND_ACCOUNT_LIQ, SIDE_A, P10 * 82 / 100, 0, &[(x.b_key, held)], T0 + 399, back.value as i64, x.b_key);
+    let (b1, bt1) = raw_end(&on, KIND_ACCOUNT_LIQ, SIDE_A, P10 * 82 / 100, 0, &[(x.b_key, held)], T0 + 300, back.value as i64, x.b_key);
     assert!(!states(&w, &back, &b1, &bt1.said()), "B before its time");
     // A step and a take spend the same output.
     let tb_ = state_build(&w, &acct, &x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, held).unwrap().0, &x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, held).unwrap().1.said());
@@ -1004,7 +1010,12 @@ fn t29_random_state() {
         let stater = if kind == 3 { 3 - side } else { side };
         let claimer = if !near && r.one_in(4) { r.pick(&[x.a_key, x.b_key, xk(&w.c)]) } else { x.key_of(stater).unwrap_or(x.a_key) };
         let st_time = x.time_of(stater).unwrap_or(0);
-        let t0 = if near { r.pick(&[st_time, st_time + 1, st_time + 1, st_time - 1]) } else { r.pick(&[st_time - 1, st_time, st_time + 1, T0]) }.max(0);
+        // (Review T31-9: a statement of two is of a time of the members' grid. Near, the times of the grid about the
+        // stater's: the first at or after it, the next, the one before, where they were the stater's time, a DAA
+        // after it and a DAA before it; wide, the first and a DAA either side of it, refused off the grid, where they
+        // were the stater's time and a DAA either side of it.)
+        let g = (st_time + 99).div_euclid(100) * 100;
+        let t0 = if near { r.pick(&[g, g + 100, g + 100, g - 100]) } else { r.pick(&[g - 1, g, g + 1, T0]) }.max(0);
         let amount = if near { r.pick(&[PAY_MIN, PAY_MIN, KAS, PAY_MIN - 1]) } else { r.pick(&[PAY_MIN - 1, PAY_MIN, PAY_MIN + 1, KAS, 0]) };
         let mut said = ATake { side, amount, rows: x.trace(&at(x.legs[0].entry)), skip: (kind != 2) as i64, leave: None }.said();
         if !near && r.one_in(6) {
@@ -1248,18 +1259,20 @@ fn t29_7_the_bond_after_a_winners_take() {
     let rows = after.trace_without(&at(p), 1);
     let e = after.bound(KIND_ACCOUNT_LIQ, SIDE_A, T0 + 400).ended(KIND_ACCOUNT_LIQ, SIDE_A, 1, &rows, &x.b_key).expect("A is below its maintenance");
     let pays: Vec<([u8; 32], i64)> = [(x.a_key, e.pay_a), (x.b_key, e.pay_b), (x.b_key, if e.fee >= PAY_MIN { e.fee } else { 0 })].into_iter().filter(|(_, v)| *v > 0).collect();
-    for (t1, want) in [(T0 + 1, false), (T0 + 399, false), (T0 + 400, true)] {
+    // (Review T31-9: a statement of two is of a time of the members' grid: of T0 + 100 and T0 + 300, where they were T0 + 1 and T0 + 399.)
+    for (t1, want) in [(T0 + 100, false), (T0 + 300, false), (T0 + 400, true)] {
         let (st, tk) = raw_end(&after, KIND_ACCOUNT_LIQ, SIDE_A, p, e.fee, &pays, t1, nh, x.b_key);
         assert_eq!(states(&w, &next, &st, &tk.said()), want, "B's step at {t1}");
     }
     // A's false close alone, paying itself the whole account: it stakes twice the lesser cushion at the rate (1 KAS),
     // not the least bond the lesser margin alone gave (T29-7, corrected).
-    let (fst, ftk) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &[(x.a_key, nh)], T0 + 1, nh, x.a_key);
+    // (Review T31-9: a statement of two is of a time of the members' grid: of T0, where it was T0 + 1. A's time is not written: it states at once.)
+    let (fst, ftk) = raw_end(&after, KIND_ACCOUNT_LEAVE, SIDE_A, p, 0, &[(x.a_key, nh)], T0, nh, x.a_key);
     assert_eq!(fst.bond, KAS);
     assert!(states(&w, &next, &fst, &ftk.said()), "A's false close for 1 KAS");
     assert!(!states(&w, &next, &Stated { bond: NOTE_MIN, ..fst }, &ftk.said()), "the least bond refused");
     assert!(!states(&w, &next, &Stated { bond: 399 * KAS / 100, ..fst }, &ftk.said()), "the pot's bond refused");
-    let on = after.bound(KIND_ACCOUNT_LEAVE, SIDE_A, T0 + 1);
+    let on = after.bound(KIND_ACCOUNT_LEAVE, SIDE_A, T0);
     assert!(!on.end_right(KIND_ACCOUNT_LEAVE, &ftk, &fst.claimer, &fst.outs, nh));
     let fs = OLive { daa: (T0 + 11) as u64, ..w.stated(&next, &fst, &ftk.said()) };
     // Undisputed: applied, B has nothing of its 39.6 KAS.

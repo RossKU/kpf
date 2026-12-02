@@ -120,6 +120,22 @@ the landing is read here): anyone dismisses it at once. The statement stands aga
 bond is lost, a quarter to the claimer (the last output), a quarter to whoever dismissed it (the one
 before), half to this script's copy."
 
+Review T31-5: the half the copy kept is BURNED, as a lapse's is since step 1. `dismiss` asks the
+claimer's part at the last output (`m`), the burn script (`BURN`) at the one before (`m - 1`) of the
+rest of the bond, and whoever dismissed it at `m - 2` where a quarter is 0.1 KAS or more. The copy
+gains its fee alone (2,716 to 2,763 bytes, with `KpfTChangeLate`'s change below).
+
+## KpfTChangeLate
+
+A statement that landed before its time or more than its lateness after it is ended by anyone: the
+object again, half of the bond (less what its note would have held, which goes back to the claimer at
+`m - 2`) to whoever ends it at the last output (`m`), and, review T31-5, the other half to the burn
+script at the output before (`m - 1`), where the copy kept it beside its fee for the pool. The ender
+is paid half and not all, so that a claimer that states a time ahead and ends it by a key of its own
+still loses half a bond; the other half is burned, so that no pool pays the members for a statement
+out of its time and no sender takes it as a fee. The copy gains its fee alone, by `goesOn` (795 to
+855 bytes). Where half the stake is nothing (a stake of a sompi) no output is asked.
+
 ## KpfTStepRow
 
 The header said: the answer of a point 2i - 1. Row i is right when, for the leg the trace has there,

@@ -517,19 +517,22 @@ fn vi_a_strangers_call_with_false_outputs_stakes_a_hundredth_of_the_shard() {
 
 // ---------------------------------------------------------------- (vii): the members' grid (Z2)
 
-/// OPEN (Z2): the script's part of step 1 was NOT built (docs/DESIGN-STEP1-HARDENING.md: the grid is `member-run
-/// --grid`, a parameter, default 100, at least 10, and no constant of any script or market). So `KpfTChange` still
-/// TAKES a statement whose time is off the members' grid of 100 DAA; a point of its price is then answered by no
-/// citation where the members sign the grid alone. The tool refuses a `--t0` off the grid (the CLI's tests).
+/// CLOSED (Z2), turned round after review T31 settled the stop (docs/DESIGN-STEP1-HARDENING.md, "T31's findings
+/// corrected"): `KpfTChange` holds a statement's time to the members' grid, a constant of 100 DAA in the script
+/// (`require(t0 % GRID == 0)`). Where this asserted the defect (a statement off the grid TAKEN: a point of its price
+/// answered by no citation where the members sign the grid alone), the owner's draw is now taken at T0 and T0 + 100
+/// and refused at T0 + 1, T0 + 37 and T0 + 99; the model refuses the same (`Shard::draw`).
 #[test]
-fn vii_a_statement_off_the_grid_is_still_taken_by_the_script() {
+fn vii_a_statement_off_the_grid_is_refused_by_the_script() {
     let w = world();
     let shard = w.shard(SEED, 12);
-    for t0 in [T0, T0 + 1, T0 + 37, T0 + 99] {
-        let (st, said) = w.draw_of(&shard, t0);
-        assert!(accepted(&w.shard_state_built(&shard, &st, &said, &w.c), &w.keys), "the owner's draw at {t0}");
+    let (st, said) = w.draw_of(&shard, T0);
+    for t0 in [T0, T0 + 1, T0 + 37, T0 + 99, T0 + 100] {
+        let on = t0 % kpf_protocol::thin::GRID == 0;
+        assert_eq!(accepted(&w.shard_state_built(&shard, &Stated { t0, ..st }, &said, &w.c), &w.keys), on, "the owner's draw at {t0}");
+        assert_eq!(shard.s.draw(shard.s.draw_max([P10, 0, 0, 0]), [P10, 0, 0, 0], t0, shard.value as i64).is_ok(), on, "the model, at {t0}");
     }
-    println!("(vii) OPEN: draws stated at t0 = {}, {}, {} and {} are all taken: no script holds a time to the grid (the tool does)", T0, T0 + 1, T0 + 37, T0 + 99);
+    println!("(vii) CLOSED: draws stated at t0 = {} and {} are taken, at {}, {} and {} refused: the script holds a time to the grid", T0, T0 + 100, T0 + 1, T0 + 37, T0 + 99);
 }
 
 // ---------------------------------------------------------------- (viii): the lapse burns (K1, K2, Z8)

@@ -1086,7 +1086,8 @@ fn a_covered_account_counts_its_legs_and_says_the_time_before_which_its_user_sta
     // Before that time its user states nothing: not a take, not a leaving; a step is held to no time.
     let held = OLive { s: after.clone(), value: after.a_margin as u64, ..acct.clone() };
     for (kind, amount, skip) in [(KIND_C_TAKE, KAS1, 0), (KIND_C_LEAVE, 0, 1), (KIND_C_LEAVE, 0, ALL)] {
-        assert!(c_state(&w.lib, &held, &w.script("KpfTChange"), kind, amount, skip, &a, T0 + 2 * life - 1, xk(&w.w), w.payer(&w.w, &f)).is_err(), "kind {kind} before the account's time");
+        // (Review T31: the last time of the grid before the account's time, where it was a DAA before it.)
+        assert!(c_state(&w.lib, &held, &w.script("KpfTChange"), kind, amount, skip, &a, T0 + 2 * life - 100, xk(&w.w), w.payer(&w.w, &f)).is_err(), "kind {kind} before the account's time");
         assert!(c_state(&w.lib, &held, &w.script("KpfTChange"), kind, amount, skip, &a, T0 + 2 * life, xk(&w.w), w.payer(&w.w, &f)).is_ok(), "kind {kind} at the account's time");
     }
     // Stated all the same before the time: its end is answered wrong.
@@ -1369,7 +1370,8 @@ fn an_entry_is_stated_with_the_shard_and_the_books_have_the_leg_from_there() {
     // The account it becomes takes a covered account's statements (after its time).
     let entered = nth(&ap, 0, after.clone(), 6_600);
     assert!(c_state(&w.lib, &entered, &w.script("KpfTChange"), KIND_C_LEAVE, 0, 1, &[P10], T0 + 2 * life, xk(&w.w), w.payer(&w.w, &f)).is_ok());
-    assert!(c_state(&w.lib, &entered, &w.script("KpfTChange"), KIND_C_LEAVE, 0, 1, &[P10], T0 + 2 * life - 1, xk(&w.w), w.payer(&w.w, &f)).is_err());
+    // (Review T31: the last time of the grid before the account's time, where it was a DAA before it.)
+    assert!(c_state(&w.lib, &entered, &w.script("KpfTChange"), KIND_C_LEAVE, 0, 1, &[P10], T0 + 2 * life - 100, xk(&w.w), w.payer(&w.w, &f)).is_err());
 
     // Its points. The end and the row, right; the other verdict refused.
     let ff = [fund(xk(&w.f), 36)];
@@ -1590,7 +1592,8 @@ fn a_draw_writes_a_time_before_which_no_draw_is_stated_again() {
     assert_eq!(&sg.tx.outputs[0].script_public_key, &hash_spk(&w.lib, &after.hash()));
     // The next draw: not before that time.
     let held = nth(&sg, 0, after, 6_600);
-    assert!(after.draw(KAS1, PRICES, T0 + 2 * life - 1, held.value as i64).is_err());
+    // (Review T31: the last time of the grid before, where it was a DAA before.)
+    assert!(after.draw(KAS1, PRICES, T0 + 2 * life - 100, held.value as i64).is_err());
     let (st2, d2) = after.draw(KAS1, PRICES, T0 + 2 * life, held.value as i64).unwrap();
     assert_eq!(after.draw_wrong_point(&d2, &st2.claimer, &st2.outs, held.value as i64, T0 + 2 * life, &PRICES), None);
     // Stated all the same before it (the same draw, said of the time T0 again): its end is answered wrong.
@@ -1627,7 +1630,8 @@ fn no_draw_is_stated_before_an_entry_is_settled_and_one_that_ended_ends_a_draw()
     // enters. Before the time the entry wrote, no draw is stated; at it, the entry is settled or ended.
     let at9 = [P10 * 9 / 10, 0, 0, 0];
     assert_eq!((next.equity(&at9), base.s.equity(&at9), next.expiry), (Some(110 * KAS1), Some(100 * KAS1), T0 + life));
-    assert!(next.draw(KAS1, at9, T0 + life - 1, shard.value as i64).is_err());
+    // (Review T31: the last time of the grid before, where it was a DAA before.)
+    assert!(next.draw(KAS1, at9, T0 + life - 100, shard.value as i64).is_err());
     let t1 = T0 + life;
     let (dst, d) = next.draw(next.draw_max(&at9), at9, t1, shard.value as i64).unwrap();
     assert_eq!(d.amount, 100 * KAS1, "all it holds, on books that have the leg");
@@ -2106,7 +2110,8 @@ fn a_called_shards_accounts_are_stepped_its_claims_paid_at_one_share_and_its_cal
 
     // The third carries a take its user stated after the call (it landed at 6,610, the call's time is 6,500): the
     // statement is ended, its bond back, and the account stepped. Disputed, both bonds go back.
-    let (st, said, _) = a3.s.c_state(KIND_C_TAKE, KAS1, 0, &[P10 * 13 / 10], 6_605, a3.value as i64, xk(&w.w)).unwrap();
+    // (Review T31: of the time 6,600 of the members' grid, where it was 6,605.)
+    let (st, said, _) = a3.s.c_state(KIND_C_TAKE, KAS1, 0, &[P10 * 13 / 10], 6_600, a3.value as i64, xk(&w.w)).unwrap();
     let live = OLive { daa: 6_610, ..acct_stated(&w, &a3, &st, &said.said()) };
     let (b, s3) = call_step(&w.lib, &live, &a3.s, Some((&st, None)), &call, &step_s, w.payer(&w.f, &ff)).unwrap();
     let sg = signed("an account stepped under a call, over a statement that landed after it", &b, &w.keys);
@@ -5821,3 +5826,325 @@ fn docs_15_21_the_five_kas_of_a_note_go_to_no_other_key() {
     assert!(!accepted(&t, &w.keys), "the 5 KAS to the disputer of a point nobody answered");
 }
 
+
+// ================================================================ review T31's findings corrected
+//
+// docs/DESIGN-STEP1-HARDENING.md, its last sections: the members' grid held by `KpfTChange` (the stop of step 1
+// settled), an entry of the grid time before its coin (T31-4), the half of a late statement's bond and of a late
+// disputer's burned (T31-5), each end script's own check of who stated (T31-6), a trace of fewer rows than legs
+// (T31-7). Objects made by hand where a statement's script refuses what an end script is tested on.
+
+/// The grid. `KpfTChange` takes a statement of a time of the members' grid alone (a multiple of 100 DAA), of any kind
+/// on any object: a covered account's take and a shard's draw, the same statement a DAA off, half a grid off and a
+/// DAA short of the next refused at the engine, at the grid's times taken. The model and the builders refuse the same.
+#[test]
+fn t31_grid_a_statement_off_the_members_grid_is_refused_by_the_script_and_by_the_model() {
+    let w = world();
+    let acct = cov(&w, &bare(&w), &two_legs(&w), 100 * KAS1);
+    let a = [P10 * 12 / 10, P10 * 11 / 10];
+    let f = [fund(xk(&w.w), 33)];
+    let (b, st, s, _) = c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_TAKE, KAS1, 0, &a, T0, xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    assert!(accepted(&b, &w.keys), "a take of a time of the grid");
+    for t0 in [T0 - 100, T0 + 100, 0] {
+        assert!(accepted(&account_state(&w.lib, &acct, &w.script("KpfTChange"), &Stated { t0, ..st }, &s.said(), w.payer(&w.w, &f)).unwrap(), &w.keys), "a take of {t0}, a time of the grid");
+    }
+    for t0 in [T0 - 1, T0 + 1, T0 + 50, T0 + 99] {
+        let off = Stated { t0, ..st };
+        assert!(!accepted(&account_state(&w.lib, &acct, &w.script("KpfTChange"), &off, &s.said(), w.payer(&w.w, &f)).unwrap(), &w.keys), "a take of {t0}, off the grid: refused by the script");
+        assert!(acct.s.c_state(KIND_C_TAKE, KAS1, 0, &a, t0, acct.value as i64, xk(&w.w)).is_err(), "and by the model");
+        assert!(c_state(&w.lib, &acct, &w.script("KpfTChange"), KIND_C_TAKE, KAS1, 0, &a, t0, xk(&w.w), w.payer(&w.w, &f)).is_err(), "and by the builder");
+    }
+    // A draw.
+    let shard = w.shard();
+    let sh = &shard.s;
+    let max = sh.draw_max(&PRICES);
+    let fc = [fund(xk(&w.c), 30)];
+    let (_, dst, d) = shard_draw(&w.lib, &shard, &w.script("KpfTChange"), max, PRICES, T0, w.payer(&w.c, &fc)).unwrap();
+    let drawn = |t0: i64| accepted(&state_raw(&w.lib, &shard, &sh.fixed_hash(), &sh.moving(), &Stated { t0, ..dst }, &said(sh, &d), sh.form(), &w.script("KpfTChange"), w.payer(&w.c, &fc)).unwrap(), &w.keys);
+    assert!(drawn(T0) && drawn(T0 + 100), "a draw of a time of the grid");
+    for t0 in [T0 + 1, T0 + 20, T0 + 99] {
+        assert!(!drawn(t0), "a draw of {t0}: refused by the script");
+        assert!(sh.draw(max, PRICES, t0, shard.value as i64).is_err() && shard_draw(&w.lib, &shard, &w.script("KpfTChange"), max, PRICES, t0, w.payer(&w.c, &fc)).is_err(), "a draw of {t0}: by the model and the builder");
+    }
+    assert!(kpf_protocol::thin::statable_time(0) && kpf_protocol::thin::statable_time(T0) && !kpf_protocol::thin::statable_time(T0 + 1) && !kpf_protocol::thin::statable_time(-100));
+}
+
+/// T31-4 (the tool alone; `KpfTEnterS` unchanged). `KpfTEnterS` takes an entry of any time up to the landing of an
+/// input of its transaction (the funder's coin, input 3, where the account and the shard landed before it). The tool
+/// states an entry at the last time of the members' grid no later than ten DAA before its coin (`acmds::entry_t0`),
+/// so that its price point is cited: taken. One after the coin's landing (the coin's own DAA and one; the next time of
+/// the grid) is refused by the builder, and, built with a coin of that time and shown the coin as it landed, by the
+/// script.
+#[test]
+fn t31_4_an_entry_of_the_grid_time_before_its_coin_is_taken_and_one_after_its_coin_is_refused() {
+    use kaspa_consensus_core::tx::UtxoEntry;
+    let w = world();
+    let shard = seeded(&w);
+    let acct = cov(&w, &shard, &[], 20 * KAS1);
+    let leg = raw(w.markets[0].committee_id, fleg(&w, 0, 10, LONG, P10));
+    let enter = w.script("KpfTEnterS");
+    let landed = 6_555u64;
+    let coin = [KeyUtxo { daa: landed, ..fund(xk(&w.w), 33) }];
+    let entry = |t0: i64, c: &[KeyUtxo]| c_enter_state(&w.lib, &acct, &shard, &enter, SEED, leg, 5 * KAS1, &[], t0, w.payer(&w.w, c));
+    let t0 = (landed as i64 - 10).div_euclid(100) * 100;
+    assert_eq!(t0, T0, "the last time of the grid no later than ten DAA before the coin");
+    let (b, st, ..) = entry(t0, &coin).unwrap();
+    signed("an entry of the time of the grid before its coin", &b, &w.keys);
+    assert_eq!((st.t0, st.kind), (T0, KIND_C_ENTER));
+    assert_eq!(b.tx.inputs[3].previous_outpoint, coin[0].outpoint, "the coin is the input the script reads");
+    // (The script takes any time up to the coin's landing: the landing itself, off the grid, as well.)
+    assert!(accepted(&entry(landed as i64, &coin).unwrap().0, &w.keys), "an entry of the coin's own time");
+    for after in [landed as i64 + 1, T0 + 100] {
+        assert!(entry(after, &coin).is_err(), "the builder refuses an entry of {after}, after its coin landed at {landed}");
+        let later = [KeyUtxo { daa: after as u64, ..coin[0] }];
+        let (b, ..) = entry(after, &later).unwrap();
+        assert!(accepted(&b, &w.keys), "with a coin that landed at {after}, an entry of {after} is taken");
+        let mut t = b.clone();
+        t.entries[3] = UtxoEntry { block_daa_score: landed, ..t.entries[3].clone() };
+        assert!(!accepted(&t, &w.keys), "an entry of {after}, its coin landed at {landed}: refused by the script");
+    }
+}
+
+/// Of a statement (`st`, kind `kind`, bond `bond`, by the user) whose object held `held`: a copy made by hand.
+fn stated_by_hand(w: &World, kind: i64, bond: i64, held: i64, t0: i64) -> Stated {
+    Stated { position: [0x41; 32], window: 600, late: w.terms().late_daa, kind, t0, arg: [0x42; 32], outs: Outs::of(&[Out { key: true, to: xk(&w.w), value: held }]).unwrap(), bond, claimer: xk(&w.w), held }
+}
+
+/// T31-5. `KpfTChangeLate`: of a statement that landed after its lateness, half the bond (less what its note would
+/// have held, which goes back) to whoever ends it at the last output, and the other half to the burn script at the
+/// output before, where the copy kept it for the fee pool. Of a take, a leaving (5 KAS back two before the last) and
+/// a draw, at the least bond and above it: every output to the sompi, a sompi less anywhere refused (the burn too),
+/// the burn paid to the sender refused, the burn and the ender swapped refused, the copy gaining the fee alone.
+#[test]
+fn t31_5_a_late_statements_half_bond_is_burned_and_not_kept_by_the_copy() {
+    use kpf_protocol::reserve::{DRAW_BOND_MIN, NOTE_BACK};
+    let w = world();
+    let burn = kpf_protocol::lock::burn_spk();
+    let late = w.script("KpfTChangeLate");
+    for (n, (kind, bond)) in [(KIND_C_TAKE, NOTE_MIN), (KIND_C_TAKE, 10 * KAS1 + 1), (KIND_C_LEAVE, NOTE_MIN + NOTE_BACK), (KIND_C_LEAVE, 10 * KAS1 + NOTE_BACK), (KIND_DRAW, DRAW_BOND_MIN)].into_iter().enumerate() {
+        let held = 5 * KAS1;
+        let st = stated_by_hand(&w, kind, bond, held, T0);
+        let live = OLive { s: st, value: (held + bond) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(60 + n as u8), daa: (T0 + st.late + 1) as u64 };
+        assert!(!st.in_time(live.daa));
+        for sender in [&w.f, &w.w] {
+            let f = [fund(xk(sender), 61)];
+            let b = stated_late(&w.lib, &live, &late, xk(&w.f), w.payer(sender, &f)).unwrap();
+            let sg = signed(&format!("T31-5: a statement of kind {kind}, bond {bond}, ended as late"), &b, &w.keys);
+            let m = sg.tx.outputs.len() - 1;
+            let back = kpf_protocol::reserve::note_back(kind, bond);
+            let half = (bond - back) / 2;
+            let burned = late_burned(&st);
+            assert_eq!(burned, bond - back - half);
+            assert_eq!((sg.tx.outputs[0].value as i64, &sg.tx.outputs[0].script_public_key), (held, &hash_spk(&w.lib, &st.position)), "the object again");
+            assert_eq!(sg.tx.outputs[1].value, late.value + kpf_protocol::thin::ORACLE_FEE as u64, "the copy gains the fee alone");
+            assert_eq!((&sg.tx.outputs[m].script_public_key, sg.tx.outputs[m].value as i64), (&p2pk_spk(&xk(&w.f)), half), "half to the ender, last");
+            assert_eq!((&sg.tx.outputs[m - 1].script_public_key, sg.tx.outputs[m - 1].value as i64), (&burn, burned), "the other half burned, before it");
+            if back > 0 {
+                assert_eq!((&sg.tx.outputs[m - 2].script_public_key, sg.tx.outputs[m - 2].value as i64), (&p2pk_spk(&xk(&w.w)), back), "the note's 5 KAS back to the claimer");
+            }
+            let mut t = b.clone();
+            t.tx.outputs[m - 1].script_public_key = p2pk_spk(&xk(sender));
+            assert!(!accepted(&t, &w.keys), "the burned half to the sender");
+            let mut t = b.clone();
+            t.tx.outputs.swap(m - 1, m);
+            assert!(!accepted(&t, &w.keys), "the burn and the ender swapped");
+            // (The half kept in the copy, as before: refused.)
+            let mut t = b.clone();
+            t.tx.outputs[1].value += burned as u64;
+            t.tx.outputs[m - 1].value -= burned as u64;
+            assert!(!accepted(&t, &w.keys), "the half to the copy, where it went before");
+        }
+    }
+}
+
+/// T31-5. `KpfTPoint.dismiss`: of the bond of a disputer whose dispute landed after the last time to dispute, a
+/// quarter to the claimer at the last output and a quarter to whoever dismissed it two before (half to the claimer
+/// where a quarter is below 0.1 KAS), and the rest to the burn script at the output before the last, where the copy
+/// kept it for the fee pool. At the least bond and above the split: every output to the sompi, a sompi less anywhere
+/// refused, the burn paid to the sender refused, the copy gaining the fee alone.
+#[test]
+fn t31_5_a_late_disputers_half_bond_is_burned_and_not_kept_by_the_copy() {
+    let w = world();
+    let burn = kpf_protocol::lock::burn_spk();
+    let point = w.script("KpfTPoint");
+    for (n, (kind, bond)) in [(KIND_C_TAKE, NOTE_MIN), (KIND_C_TAKE, 4 * ANSWER_PAY_MIN - 1), (KIND_C_TAKE, 4 * ANSWER_PAY_MIN), (KIND_DRAW, 10 * KAS1 + 3), (KIND_C_ENTER, 2 * KAS1)].into_iter().enumerate() {
+        let held = 5 * KAS1;
+        let st = stated_by_hand(&w, kind, bond, held, T0);
+        let q = Pointed { st, disputer: xk(&w.c), point: 1 };
+        let live = OLive { s: q, value: (held + 2 * bond) as u64, id: Some(Hash::from_bytes([0x73; 32])), op: op(70 + n as u8), daa: (st.last_dispute() + 1) as u64 };
+        for sender in [&w.f, &w.c] {
+            let f = [fund(xk(sender), 71)];
+            let b = point_dismiss(&w.lib, &live, &point, xk(&w.f), w.payer(sender, &f)).unwrap();
+            let sg = signed(&format!("T31-5: a late dispute of kind {kind}, bond {bond}, dismissed"), &b, &w.keys);
+            let m = sg.tx.outputs.len() - 1;
+            let quarter = bond / 4;
+            let split = quarter >= ANSWER_PAY_MIN;
+            let burned = dismiss_burned(&st);
+            assert_eq!(burned, if split { bond - 2 * quarter } else { bond - bond / 2 });
+            assert_eq!((sg.tx.outputs[0].value as i64, &sg.tx.outputs[0].script_public_key), (held + bond, &hash_spk(&w.lib, &st.again().hash())), "the statement stands again");
+            assert_eq!(sg.tx.outputs[1].value, point.value + kpf_protocol::thin::ORACLE_FEE as u64, "the copy gains the fee alone");
+            assert_eq!((&sg.tx.outputs[m].script_public_key, sg.tx.outputs[m].value as i64), (&p2pk_spk(&xk(&w.w)), if split { quarter } else { bond / 2 }), "the claimer, last");
+            assert_eq!((&sg.tx.outputs[m - 1].script_public_key, sg.tx.outputs[m - 1].value as i64), (&burn, burned), "the rest burned, before it");
+            if split {
+                assert_eq!((&sg.tx.outputs[m - 2].script_public_key, sg.tx.outputs[m - 2].value as i64), (&p2pk_spk(&xk(&w.f)), quarter), "a quarter to who dismissed it");
+            }
+            let mut t = b.clone();
+            t.tx.outputs[m - 1].script_public_key = p2pk_spk(&xk(sender));
+            assert!(!accepted(&t, &w.keys), "the burned half to the sender");
+            let mut t = b.clone();
+            t.tx.outputs[1].value += burned as u64;
+            t.tx.outputs[m - 1].value -= burned as u64;
+            assert!(!accepted(&t, &w.keys), "the half to the copy, where it went before");
+        }
+    }
+}
+
+/// T31-6. The end of the user's own statement `st` (its words `s`) on `acct`, made by hand as a stranger's (`w.f`)
+/// and as the user's, disputed at its end by the shard's owner: `KpfTChange` refuses the stranger's when stated, and
+/// the end script `name` still answers it wrong by its own check of who stated (at the model's verdict, taken to the
+/// sompi; the other verdict refused); the user's, made the same way, is answered right.
+fn ends_who_stated(w: &World, what: &str, acct: &OLive<Account>, st: &Stated, s: &CSaid, name: &str) {
+    let f = [fund(xk(&w.c), 38)];
+    for (who, want) in [(&w.w, true), (&w.f, false)] {
+        let st = Stated { claimer: xk(who), ..*st };
+        assert_eq!(acct.s.c_end_judged(st.kind, s, &st.claimer, &st.outs, st.held, st.t0), Some(want), "{what}: the model");
+        assert_eq!(acct_state_taken(w, acct, &st, &s.said()), want, "{what}: stated by {}", if want { "the user" } else { "a stranger: refused" });
+        let q = OLive { s: Pointed { st, disputer: xk(&w.c), point: 0 }, value: acct.value + 2 * st.bond as u64, id: acct.id, op: op(88), daa: 6_520 };
+        let (b, right) = c_end(&w.lib, &q, &acct.s, s, &w.script(name), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
+        assert_eq!(right, want, "{what}: {name}'s verdict");
+        signed(&format!("T31-6: {what} by {}, {name} answers its end {}", if want { "the user" } else { "a stranger" }, if right { "right" } else { "wrong" }), &b, &w.keys);
+        let (b, _) = c_end(&w.lib, &q, &acct.s, s, &w.script(name), xk(&w.c), w.payer(&w.c, &f), Some(!want)).unwrap();
+        assert!(!accepted(&b, &w.keys), "{what}: the other verdict");
+    }
+}
+
+/// T31-6, `KpfTCEnd`: a take (7) and a leaving (8), the user's alone.
+#[test]
+fn t31_6_kpftcend_answers_a_strangers_take_and_leaving_wrong_at_its_end() {
+    let w = world();
+    let legs = two_legs(&w);
+    let base = bare(&w);
+    let shard = OLive { s: base.s.booked(&legs[0]).unwrap().booked(&legs[1]).unwrap(), ..base.clone() };
+    let acct = cov(&w, &shard, &legs, 100 * KAS1);
+    let a = [P10 * 12 / 10, P10 * 11 / 10];
+    for (what, kind, amount, skip) in [("a take", KIND_C_TAKE, KAS1, 0), ("a leaving", KIND_C_LEAVE, 0, 1)] {
+        let (st, s, _) = acct.s.c_state(kind, amount, skip, &a, T0, acct.value as i64, xk(&w.w)).unwrap();
+        ends_who_stated(&w, what, &acct, &st, &s, "KpfTCEnd");
+    }
+}
+
+/// T31-6, `KpfTCSplit`: a split (12), the user's alone.
+#[test]
+fn t31_6_kpftcsplit_answers_a_strangers_split_wrong_at_its_end() {
+    let w = world();
+    let legs = two_legs(&w);
+    let base = seeded(&w);
+    let shard = OLive { s: base.s.booked(&legs[0]).unwrap().booked(&legs[1]).unwrap(), ..base.clone() };
+    let acct = cov(&w, &shard, &legs, 40 * KAS1);
+    let (st, s, _) = acct.s.c_state(kpf_protocol::covered::KIND_C_SPLIT, 10 * KAS1, 2, &[P10, P10], T0, acct.value as i64, xk(&w.w)).unwrap();
+    ends_who_stated(&w, "a split", &acct, &st, &s, "KpfTCSplit");
+}
+
+/// T31-6, `KpfTCMark`: a mark (13), the user's alone.
+#[test]
+fn t31_6_kpftcmark_answers_a_strangers_mark_wrong_at_its_end() {
+    let w = world();
+    let legs = two_legs(&w);
+    let base = seeded(&w);
+    let shard = OLive { s: base.s.booked(&legs[0]).unwrap().booked(&legs[1]).unwrap(), ..base.clone() };
+    let acct = cov(&w, &shard, &legs, 40 * KAS1);
+    let (st, s, _) = acct.s.c_state(KIND_C_MARK, 0, 1, &[P10 * 12 / 10, P10], T0, acct.value as i64, xk(&w.w)).unwrap();
+    ends_who_stated(&w, "a mark", &acct, &st, &s, "KpfTCMark");
+}
+
+/// T31-6, `KpfTCTok`: tokens out (14), the user's alone.
+#[test]
+fn t31_6_kpftctok_answers_a_strangers_tokens_out_wrong_at_its_end() {
+    let w = world();
+    let base = seeded(&w);
+    let long = fleg(&w, 0, 1_000, LONG, P10);
+    let tok = tleg(&w, 1, 100);
+    let shard = OLive { s: base.s.booked(&long).unwrap(), ..base.clone() };
+    let t = w.terms();
+    let need = (10_000 * KAS1 * (t.mmr_bps + t.g_bps) + 9_999) / 10_000;
+    let rich = cov(&w, &shard, &[long, tok], NOTE_MIN + need);
+    let (st, s, _) = rich.s.c_state(KIND_C_TOK_OUT, 0, 2, &[P10, P10], T0, rich.value as i64, xk(&w.w)).unwrap();
+    ends_who_stated(&w, "tokens out", &rich, &st, &s, "KpfTCTok");
+}
+
+/// T31-6, `KpfTShardEnd`: a draw (5), the shard's owner's alone. The owner's draw made by hand as a stranger's
+/// (`w.w`), disputed at its end: refused when stated, and answered wrong at its end; the owner's, answered right.
+#[test]
+fn t31_6_kpftshardend_answers_a_strangers_draw_wrong_at_its_end() {
+    let w = world();
+    let shard = w.shard();
+    let s = &shard.s;
+    let max = s.draw_max(&PRICES);
+    let (st, d) = s.draw(max, PRICES, T0, shard.value as i64).unwrap();
+    let f = [fund(xk(&w.f), 39)];
+    for (who, want) in [(&w.c, true), (&w.w, false)] {
+        let outs = Outs::of(&[Out { key: false, to: s.drawn(max, T0).hash(), value: shard.value as i64 - max }, Out { key: true, to: xk(who), value: max }]).unwrap();
+        let st = Stated { claimer: xk(who), outs, ..st };
+        assert_eq!(s.draw_end_right(&d, &st.claimer, &st.outs, st.held, T0), want, "the model");
+        let fw = [fund(xk(who), 30)];
+        let stated = state_raw(&w.lib, &shard, &s.fixed_hash(), &s.moving(), &st, &said(s, &d), s.form(), &w.script("KpfTChange"), w.payer(who, &fw)).unwrap();
+        assert_eq!(accepted(&stated, &w.keys), want, "stated by {}", if want { "the owner" } else { "a stranger: refused" });
+        let q = OLive { s: Pointed { st, disputer: xk(&w.f), point: 0 }, value: shard.value + 2 * st.bond as u64, id: shard.id, op: op(89), daa: 6_520 };
+        let (b, right) = shard_end(&w.lib, &q, s, &d, &w.script("KpfTShardEnd"), xk(&w.f), w.payer(&w.f, &f), None).unwrap();
+        assert_eq!(right, want, "KpfTShardEnd's verdict");
+        signed(&format!("T31-6: a draw by {}, KpfTShardEnd answers its end {}", if want { "the owner" } else { "a stranger" }, if right { "right" } else { "wrong" }), &b, &w.keys);
+        let other = shard_end(&w.lib, &q, s, &d, &w.script("KpfTShardEnd"), xk(&w.f), w.payer(&w.f, &f), Some(!want));
+        assert!(other.is_err() || !accepted(&other.unwrap().0, &w.keys), "the other verdict");
+    }
+}
+
+/// T31-6, `KpfTCEnter`: an entry (10), the user's alone. `KpfTEnterS` writes the user as the claimer whoever sends
+/// it, so a stranger's entry is a statement no script writes: made by hand, disputed at its end, `KpfTCEnter` answers
+/// it wrong by its own check; the user's, answered right.
+#[test]
+fn t31_6_kpftcenter_answers_a_strangers_entry_wrong_at_its_end() {
+    let w = world();
+    let shard = seeded(&w);
+    let acct = cov(&w, &shard, &[], 20 * KAS1);
+    let f = [fund(xk(&w.w), 33)];
+    let (_, st, said, marked, _, _) = c_enter_state(&w.lib, &acct, &shard, &w.script("KpfTEnterS"), SEED, raw(w.markets[0].committee_id, fleg(&w, 0, 10, LONG, P10)), 5 * KAS1, &[], T0, w.payer(&w.w, &f)).unwrap();
+    let fc = [fund(xk(&w.c), 39)];
+    for (who, want) in [(&w.w, true), (&w.f, false)] {
+        let st = Stated { claimer: xk(who), ..st };
+        assert_eq!(Account::c_enter_end(&marked, &said, &st.claimer, st.held, st.t0).map(|o| o.is_some_and(|(_, outs)| outs == st.outs)), Some(want), "the model");
+        let q = OLive { s: Pointed { st, disputer: xk(&w.c), point: 0 }, value: (st.held + 2 * st.bond) as u64, id: acct.id, op: op(90), daa: 6_520 };
+        let (b, right) = c_enter_end(&w.lib, &q, &marked, &said, &w.script("KpfTCEnter"), xk(&w.c), w.payer(&w.c, &fc), None).unwrap();
+        assert_eq!(right, want, "KpfTCEnter's verdict");
+        signed(&format!("T31-6: an entry by {}, KpfTCEnter answers its end {}", if want { "the user" } else { "a stranger" }, if right { "right" } else { "wrong" }), &b, &w.keys);
+        let (b, _) = c_enter_end(&w.lib, &q, &marked, &said, &w.script("KpfTCEnter"), xk(&w.c), w.payer(&w.c, &fc), Some(!want)).unwrap();
+        assert!(!accepted(&b, &w.keys), "the other verdict");
+    }
+}
+
+/// T31-7. `KpfTChange` takes a covered account's statement of 80 bytes and rows of 256, so a trace of fewer rows than
+/// the account's legs: tokens out (14) and a sale (15) of no row on an account of a leg, their leg named or not. The
+/// model's first wrong point (`c_wrong_point`, which `acct-show --prices`, `stated-dispute` and the loop run) is the
+/// end where the end is wrong, else the first row the trace does not have (nobody shows it: its point lapses at the
+/// claimer's cost); it panicked there. Of a plain account (`Account::wrong_point`, the same walk), the same.
+#[test]
+fn t31_7_a_trace_of_fewer_rows_than_legs_is_wrong_at_its_end_or_its_first_missing_row_and_nothing_panics() {
+    let w = world();
+    let long = fleg(&w, 0, 10, LONG, P10);
+    let acct = cov(&w, &bare(&w), &[long], 20 * KAS1);
+    let outs = Outs::of(&[Out { key: false, to: acct.s.hash(), value: acct.value as i64 }]).unwrap();
+    let mut points = vec![];
+    for kind in [KIND_C_TOK_OUT, KIND_C_TOK_SOLD] {
+        for lc in [[0u8; 32], kpf_protocol::covered::chain_of_one(&long)] {
+            let s = CSaid { amount: 0, skip: 1, lc, head: acct.s.c_head(), rows: vec![] };
+            assert_eq!(s.said().len(), 80, "what `KpfTChange` takes of a covered account's kinds, of no row");
+            let p = acct.s.c_wrong_point(kind, &s, &acct.s.a_key, &outs, acct.value as i64, T0, &[P10]);
+            let end = acct.s.c_end_judged(kind, &s, &acct.s.a_key, &outs, acct.value as i64, T0);
+            assert_eq!(p, Some(if end == Some(false) { 0 } else { 1 }), "kind {kind}, its end judged {end:?}");
+            points.push(p.unwrap());
+        }
+    }
+    assert!(points.contains(&1), "a trace whose end takes no verdict is wrong at its first row: {points:?}");
+    // A plain account's walk (`Account::rows_wrong_point_by`): a trace of no row, of an account of a leg.
+    let plain = Account { shard: None, ..acct.s.clone() };
+    assert_eq!(plain.rows_wrong_point_by(&[], &[P10], &|_, _, _, _| Some(true)), Some(1), "the first row it does not have");
+}

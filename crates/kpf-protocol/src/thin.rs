@@ -979,8 +979,8 @@ impl Position {
         let after = self.taken(&tk).filter(|_| tk.amount >= 0 && tk.amount <= held).ok_or_else(|| Error::Invalid("the take leaves a margin below zero at the prices it states".into()))?;
         after.check()?;
         let outs = take_outs(&after, &claimer, held, tk.amount).ok_or_else(|| Error::Invalid("the take's outputs".into()))?;
-        if !(0..LOCK_TIME_THRESHOLD).contains(&t0) || self.bond() <= 0 {
-            return Err(Error::Invalid("the take's time is out of range, or the position's pot is too small for a bond".into()));
+        if !statable_time(t0) || self.bond() <= 0 {
+            return Err(Error::Invalid("the take's time is out of range or off the members' grid, or the position's pot is too small for a bond".into()));
         }
         Ok(Change { position: *self, kind: KIND_TAKE, t0, take: tk, outs, bond: self.bond(), claimer, held, disputer: None })
     }
@@ -1001,6 +1001,17 @@ pub const KIND_DRAW: i64 = 5;
 /// (step 1; review T30, H1): a watch of the whole registry has at least this long to dispute a statement that is not
 /// the rule's.
 pub const DISPUTE_MIN: i64 = 600;
+
+/// The members' grid (`KpfTChange`, `KpfTChange2`; review T31, the stop of step 1 settled): a statement's time is a
+/// multiple of it. Members sign the price of every such time (`member-run --grid`, a divisor of it), so a disputed
+/// price is answered by a citation of the statement's own time, and a silence cannot be aimed at a time chosen off it.
+pub const GRID: i64 = 100;
+
+/// Whether a statement of the time `t0` is taken (`KpfTChange`, `KpfTChange2`): not below zero, below the lock time's
+/// threshold, and a time of the members' grid ([`GRID`]).
+pub fn statable_time(t0: i64) -> bool {
+    (0..LOCK_TIME_THRESHOLD).contains(&t0) && t0 % GRID == 0
+}
 
 /// Whether `claimer` may state `kind` on an object whose first key is `first` (a shard's owner; a covered account's
 /// user) and whose second is `second` (a covered account's clearing party, which `KpfTEnterS` holds to be its
@@ -1589,11 +1600,13 @@ impl Account {
         // Every row carries the chain of its own leg (so the trace has a row a leg): each is held to its leg and to
         // the committee's price.
         for (i, l) in self.legs.iter().enumerate() {
+            // (A trace of fewer rows than legs is wrong at the first row it does not have. Review T31-7.)
+            let Some(row) = rows.get(i) else { return Some(2 * i as i64 + 1) };
             let before = if i == 0 { Row::ZERO } else { rows[i - 1] };
-            if judge(i, l, &before, &rows[i]) != Some(true) {
+            if judge(i, l, &before, row) != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            if !price_right(l, &rows[i], c[i], self.t.g_bps) {
+            if !price_right(l, row, c[i], self.t.g_bps) {
                 return Some(2 * i as i64 + 2);
             }
         }
@@ -1713,8 +1726,8 @@ impl Account {
     #[allow(clippy::too_many_arguments)]
     pub fn step_any(&self, kind: i64, side: i64, skip: i64, a: &[i64], t0: i64, held: i64, claimer: [u8; 32]) -> Result<(Stated, ATake, Stepped)> {
         self.check()?;
-        if a.len() != self.legs.len() || !(0..LOCK_TIME_THRESHOLD).contains(&t0) {
-            return Err(Error::Invalid("a leg leaves by a statement of one price a leg, and a time".into()));
+        if a.len() != self.legs.len() || !statable_time(t0) {
+            return Err(Error::Invalid("a leg leaves by a statement of one price a leg, and a time of the members' grid".into()));
         }
         let rows = self.trace_without(a, skip);
         let st = self.stepped(kind, side, skip, &rows, &claimer).ok_or_else(|| Error::Invalid("the rule does not let this leg leave at the prices stated: the side is not below its maintenance (a step of a liquidation), or the claimer is not the side's key, or it stands below its maintenance while the other party does not (its own statement); or the leg is none of the account's".into()))?;
@@ -1753,8 +1766,8 @@ impl Account {
         if self.shard.is_some() {
             return Err(Error::Invalid("a covered account has kinds of its own (7 to 9: `crate::covered`)".into()));
         }
-        if (side != SIDE_A && side != SIDE_B) || a.len() != self.legs.len() || !(0..LOCK_TIME_THRESHOLD).contains(&t0) {
-            return Err(Error::Invalid("a take is by side a (1) or b (2), and states one price a leg, and a time".into()));
+        if (side != SIDE_A && side != SIDE_B) || a.len() != self.legs.len() || !statable_time(t0) {
+            return Err(Error::Invalid("a take is by side a (1) or b (2), and states one price a leg, and a time of the members' grid".into()));
         }
         let tk = ATake { side, amount, rows: self.trace(a), skip: 0, leave: None };
         let after = self.taken(side, amount, &tk.rows).filter(|_| amount >= 0 && amount <= held).ok_or_else(|| Error::Invalid("the take leaves a margin below zero at the prices it states".into()))?;

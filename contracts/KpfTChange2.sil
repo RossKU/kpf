@@ -14,8 +14,9 @@ pragma silverscript ^0.1.0;
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, claimer,
 //         form, s)
 //       The claimer signs (s). For kinds 2 and 4 it is the key of the side
-//       said, and for kind 3 the other side's key. `said` and `outs` are
-//       shown, and the statement keeps their hashes.
+//       said, and for kind 3 the other side's key. t0 is a multiple of 100
+//       DAA. `said` and `outs` are shown, and the statement keeps their
+//       hashes.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfTSweep.
 //
@@ -43,6 +44,9 @@ contract KpfTChange2(int init_version) {
     // The least an account holds, and the least bond. Half a bond is then a
     // payment.
     int constant NOTE_MIN = 20000000;
+    // The members' grid. Members sign the price of every time that is a
+    // multiple of it, so a price stated at such a time can be cited.
+    int constant GRID = 100;
     // Where the moving part has each number. Layouts: docs/spec/forms.md.
     int constant AMARGIN_AT = 67;
     int constant BMARGIN_AT = 76;
@@ -137,9 +141,10 @@ contract KpfTChange2(int init_version) {
         require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
-        // LOCK_TIME_THRESHOLD.
+        // LOCK_TIME_THRESHOLD. It is a time of the members' grid.
         require(t0 >= 0);
         require(t0 < LOCK_TIME_THRESHOLD);
+        require(t0 % GRID == 0);
 
         // Who signs. The claimer signs the whole transaction (s).
         byte[] sb = byte[](s);

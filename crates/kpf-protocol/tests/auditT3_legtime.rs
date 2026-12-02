@@ -851,28 +851,30 @@ fn t3_b3_a_calls_time_is_within_a_lateness_before_its_landing_at_the_callers_cho
     assert!(shard.s.call_due(&up));
     let (f, ff) = ([fund(xk(&w.w), 30)], [fund(xk(&w.f), 31)]);
     let (change, settle, point, late_s) = (w.script("KpfTChange"), w.script("KpfTChangeSettle"), w.script("KpfTPoint"), w.script("KpfTChangeLate"));
-    // A call of the time 6,410 that landed at 6,510.
-    let (b, st, _) = shard_call(&w.lib, &shard, &change, up, T0 - 90, xk(&w.w), w.payer(&w.w, &f)).unwrap();
-    let sg = signed("a call of the time 6,410, stated", &b, &w.keys);
-    let live = nth(&sg, 0, st, 6_510);
+    // A call of the time 6,400 that landed at 6,500. (Review T31: a call is of a time of the members' grid: 6,400
+    // and its landings 6,500 and 6,501, a call ahead of 6,600 landed at 6,599, where they were 6,410, 6,510, 6,511,
+    // and 6,511 landed at 6,510: the same edges, a lateness after and a block before.)
+    let (b, st, _) = shard_call(&w.lib, &shard, &change, up, T0 - 100, xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let sg = signed("a call of the time 6,400, stated", &b, &w.keys);
+    let live = nth(&sg, 0, st, 6_500);
     let b = stated_settle(&w.lib, &live, &settle, w.payer(&w.f, &ff)).unwrap();
-    let ap = signed("a call of the time 6,410 that landed at 6,510, applied", &b, &w.keys);
-    let (next, call) = shard.s.called_at(&up, T0 - 90, fee);
-    assert_eq!((next.called, call.time), (T0 - 90, T0 - 90));
+    let ap = signed("a call of the time 6,400 that landed at 6,500, applied", &b, &w.keys);
+    let (next, call) = shard.s.called_at(&up, T0 - 100, fee);
+    assert_eq!((next.called, call.time), (T0 - 100, T0 - 100));
     assert_eq!((out_of(&ap, &hash_spk(&w.lib, &call.hash())).1, &ap.tx.outputs[0].script_public_key), (CALL_HOLD as u64, &hash_spk(&w.lib, &next.hash())), "the call says the statement's time");
     // The same, landed a block later: not applied, not disputed, ended.
-    let later = OLive { daa: 6_511, ..live.clone() };
-    assert!(!accepted(&landed(&b, 0, 6_511), &w.keys) && stated_settle(&w.lib, &later, &settle, w.payer(&w.f, &ff)).is_err(), "a call that landed more than a lateness after its time is applied");
+    let later = OLive { daa: 6_501, ..live.clone() };
+    assert!(!accepted(&landed(&b, 0, 6_501), &w.keys) && stated_settle(&w.lib, &later, &settle, w.payer(&w.f, &ff)).is_err(), "a call that landed more than a lateness after its time is applied");
     let (db, _) = point_dispute(&w.lib, &live, &point, xk(&w.f), 0, w.payer(&w.f, &ff)).unwrap();
-    assert!(accepted(&db, &w.keys) && !accepted(&landed(&db, 0, 6_511), &w.keys) && point_dispute(&w.lib, &later, &point, xk(&w.f), 0, w.payer(&w.f, &ff)).is_err());
+    assert!(accepted(&db, &w.keys) && !accepted(&landed(&db, 0, 6_501), &w.keys) && point_dispute(&w.lib, &later, &point, xk(&w.f), 0, w.payer(&w.f, &ff)).is_err());
     let lb = stated_late(&w.lib, &later, &late_s, xk(&w.f), w.payer(&w.f, &ff)).unwrap();
     assert!(accepted(&lb, &w.keys) && stated_late(&w.lib, &live, &late_s, xk(&w.f), w.payer(&w.f, &ff)).is_err());
     // A call of a time a block ahead of its landing.
-    let (b, st, _) = shard_call(&w.lib, &shard, &change, up, 6_511, xk(&w.w), w.payer(&w.w, &f)).unwrap();
-    let ahead = nth(&signed("a call of the time 6,511, stated", &b, &w.keys), 0, st, 6_510);
+    let (b, st, _) = shard_call(&w.lib, &shard, &change, up, 6_600, xk(&w.w), w.payer(&w.w, &f)).unwrap();
+    let ahead = nth(&signed("a call of the time 6,600, stated", &b, &w.keys), 0, st, 6_599);
     assert!(stated_settle(&w.lib, &ahead, &settle, w.payer(&w.f, &ff)).is_err() && point_dispute(&w.lib, &ahead, &point, xk(&w.f), 0, w.payer(&w.f, &ff)).is_err());
-    let b = stated_settle(&w.lib, &OLive { daa: 6_511, ..ahead.clone() }, &settle, w.payer(&w.f, &ff)).unwrap();
-    assert!(accepted(&b, &w.keys) && !accepted(&landed(&b, 0, 6_510), &w.keys), "a call of a time ahead of its landing is applied");
+    let b = stated_settle(&w.lib, &OLive { daa: 6_600, ..ahead.clone() }, &settle, w.payer(&w.f, &ff)).unwrap();
+    assert!(accepted(&b, &w.keys) && !accepted(&landed(&b, 0, 6_599), &w.keys), "a call of a time ahead of its landing is applied");
     assert!(accepted(&stated_late(&w.lib, &ahead, &late_s, xk(&w.f), w.payer(&w.f, &ff)).unwrap(), &w.keys));
 
     // What the caller's choice does to a leg.
@@ -919,6 +921,10 @@ fn t3_finding_l1_a_young_legs_gain_is_a_claim_where_its_user_leaves_by_statement
     // 6,601 at 50.)
     let quiet = te + 2 * (w.terms().late_daa + 2 * 600);
     assert_eq!((te, quiet), (5_101, 7_701));
+    // (Review T31: a statement is of a time of the members' grid: the leaving is of 7,800, the first time of the grid
+    // at or after the account's time, where it was of 7,701; 7,700, before it, is refused.)
+    let at = quiet.div_euclid(100) * 100 + 100;
+    assert_eq!(at, 7_800);
     let shard = OLive { s: Shard { held: 10 * KAS1, ..base.s.booked(&raw).unwrap() }, value: (10 * KAS1 + SHARD_CARRIER) as u64, ..base.clone() };
     let x = cov(&w, &shard, &[leg_entered(&raw, te)], 50 * KAS1);
     let acct = OLive { s: Account { b_min_counter: quiet, ..x.s.clone() }, ..x };
@@ -931,9 +937,9 @@ fn t3_finding_l1_a_young_legs_gain_is_a_claim_where_its_user_leaves_by_statement
     // Its user's leaving at 15, at the account's time and not before.
     let change = w.script("KpfTChange");
     let at15 = [P10 * 15 / 10];
-    assert!(c_state(&w.lib, &acct, &change, KIND_C_LEAVE, 0, ALL, &at15, quiet - 1, xk(&w.w), w.payer(&w.w, &fw)).is_err(), "a leaving before the account's time");
-    let (b, st, _, o) = c_state(&w.lib, &acct, &change, KIND_C_LEAVE, 0, ALL, &at15, quiet, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
-    let live = nth(&signed("L1: the user's leaving of a young leg, stated under the call", &b, &w.keys), 0, st, quiet as u64);
+    assert!(c_state(&w.lib, &acct, &change, KIND_C_LEAVE, 0, ALL, &at15, at - 100, xk(&w.w), w.payer(&w.w, &fw)).is_err(), "a leaving before the account's time");
+    let (b, st, _, o) = c_state(&w.lib, &acct, &change, KIND_C_LEAVE, 0, ALL, &at15, at, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+    let live = nth(&signed("L1: the user's leaving of a young leg, stated under the call", &b, &w.keys), 0, st, at as u64);
     // (The answer: within its period anyone steps the account over it, and the leg asks nothing.)
     let (sb, over) = call_step(&w.lib, &live, &acct.s, Some((&st, None)), &call, &step_s, w.payer(&w.f, &ff)).unwrap();
     assert!(accepted(&sb, &w.keys) && over.note.asked == 0, "(the answer) a step over the statement");
@@ -946,7 +952,7 @@ fn t3_finding_l1_a_young_legs_gain_is_a_claim_where_its_user_leaves_by_statement
     // where it is applied: its leg is young at the call, so the 48.5 KAS are a claim of the second class, whole,
     // and of the first class nothing is owed for it. Counted in the first class, the transaction is refused. This
     // test asserted the hole: `claim.amount == next.owed == 48.5 KAS`, at one share with every honest claim.)
-    let live_note = nth(&ap, k, note.clone(), quiet as u64 + 50);
+    let live_note = nth(&ap, k, note.clone(), at as u64 + 50);
     assert!(left_apply(&w.lib, &called, &live_note, &w.script(left_script_on(&(&called).s, (&live_note).s.legs.len())), w.payer(&w.f, &ff)).is_err(), "L1: the young leg's leaving is a claim of the first class");
     let (nb, next, claim) = left_apply_c(&w.lib, &called, &live_note, NOTE_LEFT, 0, &w.script(left_script_on(&(&called).s, (&live_note).s.legs.len())), w.payer(&w.f, &ff)).unwrap();
     signed("L1: its note applied to the called shard", &nb, &w.keys);
@@ -1647,12 +1653,13 @@ fn t3r2_the_sum_of_the_gross_is_kept_through_entries_notes_a_call_and_its_end() 
     let shard = nth(&sg, 0, shard.s, 6_720);
     // Called, by a statement: market 0 at 30 (the shard is 6 units short there from 10: it has lost 120 KAS).
     let up = [P10 * 3, P10, 0, 0];
-    let fw = [coin(xk(&w.w), 30, 6_730)];
-    let (b, st, _) = shard_call(&w.lib, &shard, &w.script("KpfTChange"), up, 6_730, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
-    let live = nth(&signed("the call stated", &b, &w.keys), 0, st, 6_735);
+    // (Review T31: of 6,700, a time of the members' grid, landed at 6,705, where they were 6,730 and 6,735.)
+    let fw = [coin(xk(&w.w), 30, 6_700)];
+    let (b, st, _) = shard_call(&w.lib, &shard, &w.script("KpfTChange"), up, 6_700, xk(&w.w), w.payer(&w.w, &fw)).unwrap();
+    let live = nth(&signed("the call stated", &b, &w.keys), 0, st, 6_705);
     let ap = signed("the call applied", &stated_settle(&w.lib, &live, &w.script("KpfTChangeSettle"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
     let fee = shard.s.t.keeper_fee_min;
-    let (next, call) = shard.s.called_at(&up, 6_730, fee);
+    let (next, call) = shard.s.called_at(&up, 6_700, fee);
     assert_eq!((said(&next), &ap.tx.outputs[0].script_public_key), (17 * scale, &hash_spk(&w.lib, &next.hash())));
     let mut called = nth(&ap, 0, next, 6_800);
     let call = nth(&ap, out_of(&ap, &hash_spk(&w.lib, &call.hash())).0, call, 6_800);
