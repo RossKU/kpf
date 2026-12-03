@@ -520,3 +520,427 @@ come back on this form one by one, after the cells.
    `KpfBiAnswerRowHoldingFee`, `holding.rs` and others) were not read.
 9. The chain of 5.1 is arithmetic on one market and one shape of book; no model of real books, several markets, or a
    jump that lasts beyond the first call was run.
+
+## Read against the code (4 December 2026; one reviewer; by reading at `20fc917`, nothing compiled or run; RE-1 to RE-13)
+
+**What follows from it (the writer's choices after the review; the founder's to change):**
+
+- **The shape stands: one position with a switch a side.** Its mechanism changes in five places before anything is
+  built.
+- **RE-1 (critical): a reserve is spent only with its owner's leave, checked by the script that spends it.** The take
+  itself checks the side's order spent in the same transaction, or the owner's signature; the match keeps its check
+  of the take. As first written, any reserve of the registry could be written a leg at any price and emptied by a true
+  close.
+- **RE-2: a side in the position that faces a side behind is measured with its whole gain**, not "as far as the pot":
+  as first written it could be liquidated while winning.
+- **RE-3: a position of two sides in the position never gains a side behind by a hand-over or an offer.** An order
+  says whether it takes a side behind; an order that does not say is coins only, and so is every order placed before.
+- **RE-4 and RE-5: under a call, a winner's legs leave at the payer's note, and a claim owed to a reserve voids its
+  withdrawals; what a side behind is paid at a hand-over goes into its reserve; a close by both and a hand-over are
+  refused while that reserve is called.**
+- **The first piece is the shape's entry and end, uncalled** (nine scripts, the review's list), and is called that: a
+  call on a reserve that has positions of this form is not built in it.
+- Today's family, in which side B is always the side behind, stays until the new form has what it has (options,
+  token legs, bids, offers, marks, parts, the holding fee): two forms of one switch, listed as a gap in
+  `PRINCIPLES.md` with the condition that retires it.
+
+One reader, on paper. Nothing was executed: no cargo, no test, no node, no network. Everything was read
+with `git show` / `git archive` of 20fc917 into a scratch folder (contracts/*.sil, docs, crates/*/src),
+never the working tree. No key file and no artifact JSON was opened. Line numbers are at 20fc917; "the paper"
+is DESIGN-RESERVE-EITHER-SIDE.md.
+
+Words as PRINCIPLES.md asks: "a side in the position", "a side behind a reserve" (or "a side behind"), "the
+reserve's owner" (a participant).
+
+### Summary
+
+| # | Sev. | One line |
+|---|---|---|
+| RE-1 | critical | `KpfResTakeLeg` as written spends any reserve of the registry with no leave of its owner; the binding is one-way and cannot be made two-way by P2SH constants |
+| RE-2 | high | A side in the position facing a side behind has its gain counted only "as far as the pot", i.e. not at all: it cannot close while winning, and the side behind liquidates it (for a fee) while it wins |
+| RE-3 | high | "Coins only" has no byte in either layout; a 183-byte position becomes 249 by a hand-over or an offer taken by a newcomer behind, without the staying side's consent; tag-26 orders carry no bit and no default is said |
+| RE-4 | high | Pay-into-reserve under calls: a cycle of called reserves never pays anyone (`KpfResCallPay` waits for empty rows); a winner facing a called loser can withdraw against a gain it will be paid only at a share |
+| RE-5 | high | A reserve's value leaves to a key with nothing to dispute: a hand-over of a side behind pays its price to the leaver's key while its reserve lets the leg go at entry; a close by both sets the note's amount; neither refused under a call. Not in section 5, and against 3.6's own payee rule |
+| RE-6 | medium | 5.3 understates the reserve-statement path: an attacker's own reserve in the bilateral registry writes, by a call (0.2 KAS) or its own withdrawal (1 KAS), a note naming any reserve; 0.5's "T31-1 closed" holds for notes of positions only |
+| RE-7 | medium | Dropping "one entry a max delay a reserve" drops its stated reason: an owner entering every block keeps its reserve from a call |
+| RE-8 | medium | At 0.2 KAS a side behind, a both-behind match leaving both orders resting weighs about 500,000 grams of storage mass: not minable |
+| RE-9 | low | Both-behind end: `KpfStmtApply` refuses a note as the first entry; it must be written as flag 0 (works unchanged). Resolves "Not known" 4 |
+| RE-10 | low | A both-behind entry needs two copies of `KpfResTakeLeg` in one transaction; the library numbers count one copy |
+| RE-11 | low | Numbers: counts may be 1 to 3 short; the 119 library has 2 scripts of headroom at 11 KAS; the rest of the numbers check |
+| RE-12 | low | Retiring the 171 family: what is lost, for whom, and that keeping it is a PRINCIPLES gap (two forms of one switch) |
+| RE-13 | low | Small contradictions: the void's late quarter to a side behind's key; fee legs end only in 249 (principle 5); a tie has no loser; two called reserves: the sender picks the price |
+
+Verdict: **build after these changes** (RE-1 to RE-6 written into the paper; RE-7, RE-8 said). Shape (b) is right.
+The smallest first piece is at the end.
+
+---
+
+### RE-1 (critical): the take spends any reserve without its owner's leave
+
+**What is wrong.** 3.2 (paper 135-141) says a position names a reserve "only where that reserve was spent with its
+owner's leave: a match of the owner's own order (3.4), or a hand-over the owner signs". The mechanism in 3.4
+(163-172) does not give it:
+
+- `KpfResTakeLeg` checks that the reserve is not called, that its id is at the side's field and its owner is the
+  side's key, the gate, and that "the position's output carries exactly the state it computed". The side's key and
+  the side's field are in the position output, which the take itself computes. Nothing in the take asks for an
+  order or a signature.
+- The binding is one-way: the match holds the take's P2SH (paper 171-172). Nothing holds the match.
+- `KpfObject` lets any copy of the library spend an object that the copy names in its `who`
+  (`KpfObject.sil` 25-45). So a take copy alone spends the reserve.
+
+**The attack, as written.** Anyone builds one transaction: a victim reserve R, a copy of `KpfResTakeLeg` that names
+it, and a 249-byte position output. Side A is the attacker's key, in the position, with a margin. Side B is R's
+owner key and R's id. The entry price is the attacker's choice within the market's limit (up to 10^14,
+SWITCHES "As built, Part B", departure 3). The gate is passed:
+
+- either at a low entry, where the requirement at the entry is small;
+- or by a leg that hedges R's row. `gneed + hb <= gneed0` passes with nothing held (`KpfBackedOpenLeg.sil` 340).
+
+The attacker then closes at a true price. Its gain is a note on R, paid as far as R holds (`KpfResApplyLeft.sil`
+190-232, and the bilateral twin alike). No lie is told. Nothing can be disputed. All R holds is taken. This is
+worse than T31-1, which needs 600 DAA with no dispute.
+
+**Why "both ways by constant" does not work.** If the take also held the match's P2SH, the match's bytecode would
+embed the take's hash and the take's would embed the match's. That is a cycle; neither compiles. The precedent
+(`KpfBiAnswerPrice` holds `KpfPriceCite`) is one-way, and the cited script moves no coins.
+
+**Smallest change to the paper.**
+- 3.4: the take checks the owner's leave itself. For a match, it is shown the behind order of its side as an input
+  of this transaction, held to its hash: the behind tag, owner = R's owner key, sid = R's id, and the leg's price,
+  units and direction within the order. For a hand-over or an offer taken (3.8), it checks a signature by R's owner
+  key.
+- The match keeps the take's P2SH (match → take), so that the gate cannot be skipped. Nothing holds the match.
+- 8.1 and piece 2: measure the take's stack with the order's eleven fields or a signature added. This is the
+  part that held `KpfBackedOpenLeg` at 239 of 244.
+
+### RE-2 (high): a winning side in the position is held to its own coins
+
+**What is wrong.** The paper's table (193-194) keeps the bilateral rules for a side in the position: a liquidation
+"as built", a close "at its maintenance and the tolerance more, its gain counted as far as the pot". As built,
+`KpfBiAnswerClose.sil` 259-268 caps `am` (A's margin plus A's gain) at `pot`, the sum of the two margins. Where the
+other side is behind, its margin is nothing. So the pot is the side's own margin, and its gain counts for nothing.
+
+**The numbers.** Default market: maintenance 5 %, tolerance 0.5 %, liquidation fee 0.5 % (`cmarket.rs` 134-136).
+Take side A long in the position, its margin at the 5 % asked, side B behind. Then:
+
+- **A is liquidated while winning.** Rule: `mine < (mmr - g) x worth`, with `mine` = A's margin
+  (`KpfBiAnswerClose.sil` 312-327). `worth` grows with the price. So once the price is 11.1 % above entry
+  (5 % < 4.5 % x 1.111), side B states kind 3. A is forced out of a position that is winning 11.1 % of notional.
+  It pays 0.5 % of notional as the fee, into B's reserve. Its whole gain becomes a note on B's reserve.
+- **A cannot close while winning.** Rule: `mine >= (mmr + g) x worth` or the other side below its own
+  (`KpfBiAnswerClose.sil` 328-336). The side behind has no line in the position, and A's measure is 5 % of the
+  entry notional against 5.5 % of a growing notional. As built (both in the position), a winning A closes. Here it
+  must add margin to close, and keep adding it as the price rises, or be liquidated.
+- The mirror cell (A behind, B in the position) hurts the side in the position when it is long, as above. A short
+  in the position is spared, because its notional shrinks as it wins.
+
+**More that a side in the position loses facing a side behind** (attack 2).
+- Its counter margin ask (say 20 %) is not met in coins. It is replaced by the reserve's one-row gate at the entry
+  price, which a hedging leg passes with nothing held (3.3, paper 150-151; `KpfBackedOpenLeg.sil` 340).
+- It can never liquidate the other side. Its remedy is a call on the whole reserve: a bond, a trace of four rows,
+  and every position of that reserve closed.
+- Payment asymmetry, per cell:
+  - **In the position vs behind.** The side behind is paid in coins from the pot at the end's application (one
+    dispute period). The side in the position is paid by a note on the reserve. That note is applied in turn on one
+    output, first come first paid, as far as the reserve holds; the rest is an IOU. Under a call, it is paid at a
+    share once every row of that reserve is empty, which RE-4 shows can be never.
+  - **Both behind.** Symmetric: each is paid by the other's reserve.
+
+So the side in the position is paid later, less surely and under more conditions than it pays. A rational side in
+the position takes a side behind only at a better price, or with "coins only" (RE-3).
+
+**Smallest change.**
+- 3.5: "where the other side is behind, a side in the position is measured for liquidation and for its close by its
+  margin and its whole gain, not capped by the pot; the cap stays for what is paid". This is one line of
+  `KpfBiAnswerCloseBehind`.
+- State the payment table above in 3.6.
+
+### RE-3 (high): "coins only" has no place, and a 183-byte position can be made to face a reserve
+
+**What is wrong.**
+- **No byte for the bit.** Row 4 of section 7 (501) recommends "one bit, kept by the position". The 249 layout
+  (3.1, 104-111) has no byte for it. The 183 layout cannot take one if "none of its 18 scripts changes".
+- **183 becomes 249.** The hand-over table (284) lets a side in the position leave to a newcomer behind. That applies
+  to 183-byte positions too: `KpfBiHandOverBehind` and `KpfOfferTakeBehind` take a position and write 249.
+  `KpfOfferPlaceBilateral` "never reads the position" (277-278). So every offer standing on a 183-byte position
+  can be taken by a newcomer behind. The staying side, which entered coins against coins, then faces a reserve and
+  RE-2's rules without being asked. The paper says "both sides in the position stays the 183-byte form as built"; in
+  effect that form's guarantees change.
+- **Orders.** An order of a side in the position "is the bilateral order as built (tag 26)" (145). Tag 26 has no
+  bit, so `KpfOrderMatchBehind` matches every such order against a side behind. The paper does not say whether the
+  bit is set by default.
+
+**Smallest change.**
+- 3.8: a 183-byte position never becomes 249 by a hand-over or an offer. A newcomer behind takes a side only of a
+  249-byte position, or of a 183 where both sides sign.
+- 3.1: name the bit's bytes (for example a flag in the count at 157, which only the new twins read).
+- 3.3: say the default. With RE-2's asymmetry, I recommend that a tag-26 order is coins only and a new direction
+  code opts in. That is consistent with principle 8: the bit chooses whom this side faces, not where the other side
+  keeps its margin. The cost to say plainly: sides behind may mostly face each other.
+
+### RE-4 (high): the pay-into-reserve rule deadlocks under calls, and overstates a winner
+
+**What is wrong.**
+- **(a) A cycle never pays.** Under a call, "the payer pays nothing and writes the claim; `KpfResCallPay`, changed,
+  writes the winner's note with its share and the legs" (238-239). The winner's legs leave only with that note
+  (3.6, 240-244). `KpfResCallPay` pays a claim only "once no row of the reserve has a unit"
+  (`KpfResCallPay.sil` 12-13, check at 125, and `end` at 284).
+  - Take two called reserves R1 and R2, where R1 beat R2 on one position and R2 beat R1 on another. Two positions in
+    opposite directions at two entry prices do this whenever the price leaves the interval between them. A net of
+    two directions is "not built" here (3.8), so such pairs stay.
+  - R1's rows hold its winning leg until R2's call pay. R2's call pay waits for R2's rows to be empty, which hold
+    R2's winning leg until R1's call pay. Neither pays any claimant, ever. That includes sides in the position
+    facing them. Neither call ends, and the coins are locked.
+  - Longer cycles R1 → R2 → R3 → R1 do the same. 3.7 "both called" (264-265) speaks of one position only.
+- **(b) A winner can withdraw what it will not be paid.** A winner that is not called, facing a called loser, keeps
+  the leg "at the market until the coins come". The coins come at a share (34.5 % at a 25 % jump, table 5.1).
+  Meanwhile its ledger counts the whole gain. `KpfResVoidWithdrawByNoteBilateral` voids withdrawals by unapplied
+  notes. The claim is not a note until `KpfResCallPay` writes one. So the owner withdraws against a gain it will
+  receive at a share, and its own counterparties carry the rest.
+
+**Smallest change.**
+- 3.6/3.7: under a call of the winner, or of the payer, the winner's legs leave at the payer's note. The rule "wait
+  for the coins" exists against calls by timing, which no longer matter once a reserve is called. What is owed to a
+  called reserve is paid into it as it comes and re-shared (`KpfResCallPay`'s "written again with what it has been
+  paid").
+- A claim owed to a reserve voids that reserve's withdrawals, as an unapplied note does.
+- Add (a) to 5.1 as a liveness limit until this is built.
+
+### RE-5 (high): a reserve's gains leave to a key, with nothing to dispute
+
+**What is wrong.** 3.6 chooses "what a side behind receives goes into its reserve" (230-234), so that "a called
+reserve's winning legs" do not leave it while its counterparties are paid a share. Two paths of the same paper do
+exactly that:
+
+- **A hand-over or an offer taken from a side behind.** "The leaver's reserve's note takes the leg out at its entry,
+  asking nothing" (285-286). "Its equity moves by the leg's unrealized gain ..., which the price between the leaver
+  and the newcomer settles in coins" (292-293). As built, that price is paid to the side's key (FORMS 188-191). So
+  the owner sells its reserve's winning legs for coins to its key. Its reserve's equity at the market falls by the
+  gain. No withdrawal rule, no statement, nothing to dispute, and nothing refuses it under a call.
+- **A close by both** (`KpfBiCloseBothBehind`, 195). "Both sign; the script still writes each side behind its note".
+  The note's amount is the signers' (`KpfBiCloseBoth.sil` 3-5: "paid out as the two agreed"). So the owner and any
+  counterparty, or its own second key, take the reserve's winning legs out while the reserve receives nothing.
+- **An off-market entry.** The owner's own order at an off-market price, against a colluder, then a true close.
+  With RE-1 fixed, this is the owner's leave. It is the same class and needs no lie.
+
+Section 5.4 lists only "a false close" and "a true close first" between two reserves of one participant. These
+paths need no second reserve and no lie. Who is hurt: every other counterparty of that reserve, including sides in
+the position that took it as their counterparty.
+
+**Smallest change.**
+- 3.8: a hand-over or an offer of a side behind pays its price and the leaver's share of the gift **into the
+  leaver's reserve**: a note of coins under its id, the existing "the note holds coins" path,
+  `KpfResApplyLeft.sil` 200-206.
+- Refuse a close by both and a hand-over of a side behind while its reserve is called.
+- List the rest (a close by both outside a call; an off-market entry) in 5.4 as "a reserve's owner pays whom it
+  chooses from its reserve's gains".
+
+### RE-6 (medium): 5.3 understates the path through a reserve's own statements
+
+**What is wrong.** `KpfStmtState` accepts flag 2 (a ledger note under the same id, any hash) in entries 1 to 3 of
+any kind (`KpfStmtState.sil` 343-351). Kinds 5 and 11 are both of a reserve (268-292). Since "anyone may hold a
+reserve" (principle 4), an attacker opens its own reserve in the bilateral registry (`KpfResOpenBilateral`). Then:
+
+- it states a **call** on its own near-empty reserve: bond 0.2 KAS, `CALL_BOND_MIN`, a hundredth of nothing; or
+- its own **withdrawal**: 1 KAS, `DRAW_BOND_MIN`.
+
+The unchecked outputs carry a note naming any reserve of the registry. Undisputed for 600 DAA, it is applied by
+`KpfResApplyLeft` or by the new bilateral payers. That is T31-1 itself, an attacker's own object writing a note that
+names another's reserve, done through a reserve.
+
+5.3 (430-434) names the call only, and sizes it as "a hundredth of what the stated-on reserve holds", which reads as
+the victim's. 0.5 (27-28) says "the path of T31-1 is closed for this form by its layout". That is true of notes
+written by 249-byte positions only.
+
+Nothing here is worse than in the 171 registry today, but the new payers add a second note format that the same
+outputs can forge.
+
+**Smallest change.**
+- 5.3: "any reserve of the bilateral registry, for 0.2 KAS, by a call on a reserve the attacker opens, or 1 KAS by
+  its own withdrawal; the step-4 twin closes both".
+- 0.5: "closed for notes that positions write".
+
+### RE-7 (medium): the call-blocking reason for one entry a max delay is dropped
+
+**What is wrong.** The paper drops the 171 form's spacing (182-183, "this form has no such wait") because the entry
+is no statement. Its recorded reason is a different one: "An entry is its two parties' at will: an owner that
+entered a leg of its own in every block would keep its reserve from a call" (`docs/spec/scripts/KpfBackedOpenLeg.md`
+125-127; `KpfBackedOpenLeg.sil` 352-353).
+
+Here, a reserve's owner about to be called matches its own orders every block. It holds two keys, or a second
+reserve, and uses hedging legs that pass the gate with nothing held. Each match respends the reserve and races the
+call statement. The cost is fees and margin. The gain is a free option on the price recovering.
+
+**Smallest change.** Either keep the spacing in the take (`t0 >= reserve time + max delay`, writing the time; about
+10 s an entry a reserve), or add it to 5.5 with that reason.
+
+### RE-8 (medium): storage mass at 0.2 KAS a side behind
+
+**What is wrong.** The tool's weight of a covenant output is 4 x 10^12 over its value (`thin_build.rs` 89-93; 2343:
+"0.2 KAS: 200,000 of a block's 500,000"). An order of a side behind holds "its tip and the 0.2 KAS" (148). A
+both-behind position holds 0.4 KAS (117).
+
+A both-behind match that leaves both orders resting (`KpfOrderMatch.sil` 285-302: a remainder holds at least
+`NOTE_MIN`) writes about 200,000 + 200,000 + 100,000 = **500,000 grams**: a block's whole storage mass, above the
+tool's 450,000. With one side behind it is about 280,000. The tool already refuses notes under 5 KAS
+(`bilateral_cmds.rs` 2845).
+
+**Smallest change.** 3.1/3.3: the least for a side behind is the tool's 5 KAS (a both-behind position then locks
+10 KAS outside both reserves), or a both-behind match fills at least one order whole. Say which.
+
+### RE-9 (low): the both-behind end's one note must be the first entry, as flag 0
+
+`KpfStmtApply` takes flag 0 or 1 as the first entry and flag 2 only after it (`KpfStmtApply.sil` 128-145, 163-176).
+`KpfBiState` as built allows flag 1 alone after the first (`KpfBiState.sil` 201-204, 258).
+
+A both-behind end that pays no key has only the loser's note. Written as flag 0 ("the object going on", any hash
+under the id), it applies unchanged. That resolves "Not known" 4 without a fourth changed script.
+
+Say it in 3.6. Also say who the "loser" is when nothing is owed either way (245-248).
+
+### RE-10 (low): two copies of the take in one transaction
+
+A both-behind entry spends "a copy of `KpfResTakeLeg`" a reserve (159-160), so two copies in one transaction. A
+library of one copy a script (`lib_copy_least(1)`) has one. `KpfLibCopy` writes more after genesis (header 3-7),
+11 KAS each.
+
+Say it in 3.4 and 6. Also: the copies are "the operations of it that one block takes", so entries of every reserve
+queue on the take's copies, not only on each reserve's output.
+
+### RE-11 (low): the numbers
+
+**Checked and right.**
+- Library (by `(n + 2) x 4 x 10^12 / 450,000`, rounded up):
+  - 94 scripts: 96 outputs, 8.53 → 9 KAS, 864 KAS.
+  - 119: 121 outputs, 10.76 → 11 KAS, 1,331 KAS. The genesis weighs 121 x 3,636 = 440,000.
+  - 64: 66 outputs, 5.87 → 6 KAS, 396 KAS.
+- Chain table (5.1), recomputed:
+  - R1 pays 8.63/j, so 86.3 %, 57.5 %, 43.2 %, 34.5 %.
+  - R2 pays 14.89/j: all, 99.3 %, 74.5 %, 59.6 %.
+  - R3 pays 21.15/j: 84.6 % at 25 %.
+  - Calls: none, R1, R1-R2, R1-R3, R1-R3, R1-R4. R1 is called above a 2.38 % jump (8.63 - 6.25).
+- Bond 1 % = 2 x 5 % x 10 %. Cooldown 2,601 DAA. Statement life 1,300 DAA.
+- Script count: 25 = 5 + 11 + 2 + 7, as in section 6.
+
+**To correct.**
+- **Headroom.** At 11 KAS the rule takes n <= 121. The 119 library has **2 scripts of headroom**, and the 25 are (e).
+- **Possibly missing scripts.**
+  - The match's fee twin: the bilateral form has `KpfOrderMatch` and `KpfOrderMatchHoldingFee`; 3.11 has one
+    `KpfOrderMatchBehind` "from" both.
+  - A net twin for fee legs (the 19th, `KpfBiNetHoldingFee`, has none here).
+  - Whether one take and one payer read legs of 111 and of 138 bytes.
+  - If two of these are new scripts, the library is 12 KAS a copy.
+- **13,600 bytes** (e) is plausible: the match's 4,804 plus two takes of about 4,400. Compute mass is about 17,000,
+  far under the limits. Transient is about 54,000. Size is not the risk; the stack (RE-1) and storage (RE-8) are.
+
+### RE-12 (low): the retirement of the one-side family
+
+**What the lean set (64) loses, for everyone who would hold them under a reserve.**
+- Options: `KpfBackedOpenLegOption`, the eight option payers and row scripts, and the expiry writers.
+- Token legs and the vault: `KpfBackedDepositToken`, `KpfBackedAnswerTokenOut`, `KpfBackedPayVaultNote`.
+- Marks and splits: `KpfBackedAnswerMark`, `KpfResApplyMark*`, `KpfBackedAnswerSplit`.
+- Bids, and offers on the 171 form: seven `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake*`.
+- The just-reviewed B.5 holding fee of 17 scripts.
+
+None of these exists in the bilateral form or among the 25. "One by one, after the cells" has no estimate. Options
+alone are about ten twins.
+
+**Keeping both.** 1,331 KAS of testnet coin a library is affordable, and it is locked, not spent. The real cost is
+two code paths for one switch: the 171 commands kept "for its objects", two loops, two readers. Write it in
+PRINCIPLES "gaps" as a gap with a condition to retire (the four features rebuilt on 249), not as a second form.
+Note also that RE-11's headroom means the first feature rebuilt on 249 needs a new library anyway.
+
+### RE-13 (low): small contradictions
+
+- 3.5 (207-208): the void's late quarter goes "where the other side is behind, to that side's key", against 0.6's
+  one payee rule. It is a small sum; say it is the exception.
+- 3.9 (300-302): every fee leg of a 249 position has an end, but a 183 position's fee legs do not, so the fee's end
+  depends on the other side's switch (principle 5, "one rule for every combination"). A withdrawal moves the fee in
+  183 (it re-enters legs) but not in 249. Say both, or put the end on 183's twins at the next library.
+- 3.7 "both called": "the first call close that lands decides the price". The two calls have two prices, and
+  whoever sends first picks between them, moving value between the two reserves' claimants. Fix the price to the
+  earlier call's.
+- 3.1 says a side behind's price promised is the sentinel. Make sure `KpfBiDepositBehind` refuses an addition to a
+  side behind's margin field.
+
+---
+
+### Answers to the brief's questions, in short
+
+1. **Built code.**
+   - The 12 scripts typed `byte[183]` refuse 249 by their type, and the row answers take the hash, so the 18 are
+     untouched as scripts. Their positions' guarantees are not untouched (RE-3).
+   - `KpfStmtState` takes only 138 or 171 (`KpfStmtState.sil` 144); bilateral statements are `KpfBiState`'s, and
+     the twin is new.
+   - `KpfStmtVoid`'s 216 is push(fixed) plus 183 (`KpfStmtVoid.sil` 46-55). A 249 position is shown in 282 bytes
+     and falls to the ordinary void (half burned) until the change.
+   - Offer notes hash the position shown, with four fields zeroed; a 249 twin works the same.
+   - Two reserves and two takes in one transaction fit by bytes and by compute and transient mass. Storage mass
+     needs RE-8, the copies RE-10, and the stack is unknown and grows with RE-1.
+   - "Final at once": the kind-10 statement protected the reserve's time, against withdrawals racing a pending leg
+     and against call-blocking (RE-7). It checked the user's margin at the market, which the orders' agreed price
+     and coin counter margins replace.
+2. **A side in the position facing a side behind:** worse off on liquidation, close, counter margin and payment
+   (RE-2), and exposed without consent (RE-3). The side behind closing at will does not by itself hurt it.
+3. **Both behind:** cycles deadlock (RE-4a). A gain is overstated against a called loser (RE-4b). Coins move by a
+   hand-over or a close by both (RE-5). A busy reserve delays a note's application or a match but stops no end: a
+   statement spends the position only. An owner can delay a call (RE-7).
+4. **T31-1:**
+   - Closed for notes of positions if `KpfBiStateBehind` rebuilds every flag-2 entry from the position's ids and
+     root, and say "every", not "each note".
+   - Not closed through a reserve's own statements (RE-6).
+   - A lie reaches one reserve a statement (the loser's), not two. Its size is as the paper says, and not worse than
+     the 171 form.
+5. **Principle 8:**
+   - A side behind: yes, one requirement over every leg, within four markets and one set of terms and committee.
+   - A side in the position: not "no worse than today" until RE-2 and RE-3 are fixed.
+6. **Retirement:** RE-12.
+7. **Numbers:** RE-8, RE-10, RE-11.
+8. **Order of building:** below.
+
+### Verdict
+
+**Build after these changes:**
+1. RE-1: the take holds the owner's leave itself (the behind order as an input, or the owner's signature); the match
+   holds the take; the stack is measured with it first.
+2. RE-2: a side in the position facing a side behind is measured with its whole gain.
+3. RE-3: no 183 becomes 249 by a hand-over or an offer; the bit's bytes; the default said (recommended: tag 26 is
+   coins only).
+4. RE-4: under a call the winner's legs leave at the payer's note; a claim owed to a reserve voids its withdrawals.
+5. RE-5: a side behind's hand-over price goes into its reserve; a close by both and a hand-over refused under a
+   call; the rest listed in 5.4.
+6. RE-6: 5.3 and 0.5 corrected.
+7. RE-7 and RE-8 said, with the least chosen.
+
+### The smallest first piece
+
+**What it is.** Entry and end of all three cells, with no calls, on the engine first and then on testnet-10:
+
+- `KpfResOpenBilateral`, `KpfOrderPlaceBehind`, `KpfOrderCancelBehind`;
+- `KpfOrderMatchBehind`, and `KpfResTakeLeg` with RE-1's leave;
+- `KpfBiStateBehind` (kinds 3 and 4), `KpfBiAnswerCloseBehind` (with RE-2), `KpfBiAnswerPriceBehind`;
+- `KpfResApplyLeftBilateral` (one leg).
+
+That is nine scripts. A winner behind is paid into its reserve only when the loser pays in full, through the existing
+"note holds coins" path (`KpfResApplyLeft.sil` 200-206). A partial payment leaves an IOU to the winner's owner key,
+said in the piece as a stand-in. `KpfStmtVoid` is unchanged: its ordinary void serves.
+
+**What it would show:**
+- the 249 layout;
+- the take's stack with the owner's leave (the first unknown);
+- the bytes and storage mass of a two-reserve entry on a node;
+- an end in each cell, with its note in each reserve and the rows back to empty;
+- the payee rule where it is paid in full.
+
+**What it would not show:**
+- partial payment to a reserve and the IOU owed to one;
+- calls of a reserve with 249 positions. A call on such a reserve freezes it in this piece, so it is testnet only,
+  and it is said;
+- the deadlock fix and the chain;
+- hand-overs, offers, merges, nets, fees;
+- the late void's quarter;
+- the loop.
+
+**Is it honest to ship as the shape?** Only as "the shape's entry and end, uncalled, with partial payments to a key".
+It is not the shape. It is honest if it is called so in its status line and in the tool's help.
