@@ -918,14 +918,20 @@ pub struct IdStep {
 }
 
 impl IdStep {
-    /// Whether this answer reaches the present `sink` (a chain block read before it): it adds that block, or adds
-    /// nothing. Never by a count (review T37-3): rusty-kaspa v2.1.0 bounds a batch by ten mergeset limits of chain
-    /// blocks (2,480 at ten blocks a second) and, with the accepted ids, truncates it to the chain blocks whose merged
-    /// blocks fit (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`): a batch that is not the last may
-    /// hold fewer than 1,000, or more.
+    /// Whether this answer reaches the present `sink` (a chain block read before it): it adds that block, or it is
+    /// too small to have been cut. rusty-kaspa v2.1.0 bounds a batch by ten mergeset limits (2,480 at ten blocks a
+    /// second) and, with the accepted ids, cuts it to the chain blocks whose merged blocks fit that number
+    /// (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`). A chain block merges 248 at the most, so
+    /// a batch that was cut holds nine chain blocks at the least: one of fewer is all the node had, and the node's
+    /// present is no earlier than `sink`. Never by a larger count (review T37-3): a batch that is not the last may
+    /// hold far fewer than 1,000. Without the small answer the walk chased the chain's tip where `sink` had been
+    /// set aside by a reorganization (live run 36: 118 answers and 74 s for 1,000 DAA).
     pub fn reaches(&self, sink: &str) -> bool {
-        self.added == 0 || self.hashes.iter().any(|h| h == sink)
+        self.added < Self::CUT_LEAST || self.hashes.iter().any(|h| h == sink)
     }
+
+    /// The fewest chain blocks an answer that was cut holds.
+    pub const CUT_LEAST: usize = 9;
 }
 
 /// A transaction as the node shows it (in a block, or in a chain answer).

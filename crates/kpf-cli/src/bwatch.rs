@@ -2507,8 +2507,8 @@ mod tests {
             match method {
                 "getUtxosByAddresses" => Ok(self.utxos.clone()),
                 "getBlockDagInfo" => Ok(json!({ "network": "testnet-10", "virtualDaaScore": 7_100, "sink": "c3" })),
-                // (A batch bounded by merged blocks: the first adds one chain block, and is not the last.)
-                "getVirtualChainFromBlock" if start == "c0" => Ok(json!({ "acceptedTransactionIds": [{ "acceptingBlockHash": "c1", "acceptedTransactionIds": [] }], "addedChainBlockHashes": ["c1"] })),
+                // (A batch bounded by merged blocks: the first adds nine chain blocks, and is not the last.)
+                "getVirtualChainFromBlock" if start == "c0" => Ok(json!({ "acceptedTransactionIds": [{ "acceptingBlockHash": "c1", "acceptedTransactionIds": [] }], "addedChainBlockHashes": ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "c1"] })),
                 "getVirtualChainFromBlock" if start == "c1" => Ok(json!({ "acceptedTransactionIds": [{ "acceptingBlockHash": "c3", "acceptedTransactionIds": [self.lie] }], "addedChainBlockHashes": ["c2", "c3"] })),
                 "getVirtualChainFromBlock" => Ok(json!({ "acceptedTransactionIds": [], "addedChainBlockHashes": [] })),
                 "getBlock" => params.get("hash").and_then(Value::as_str).and_then(|h| self.blocks.get(h)).cloned().ok_or_else(|| format!("no block {params}")),
@@ -2518,8 +2518,9 @@ mod tests {
     }
 
     /// Review T37-3: a batch that is not the last may add fewer than 1,000 chain blocks (rusty-kaspa v2.1.0 bounds it
-    /// by merged blocks). The first answer adds `c1` alone; the lie is in the second. Read: the map goes on until an
-    /// answer adds the snapshot's block `c3`. Before: an answer of fewer than 1,000 was taken for the present, the lie
+    /// by merged blocks). The first answer adds nine chain blocks, the fewest a batch that was cut holds, and ends at
+    /// `c1`; the lie is in the second. Read: the map goes on until an answer adds the snapshot's block `c3`, or is too
+    /// small to have been cut. Before: an answer of fewer than 1,000 was taken for the present, the lie
     /// was beyond the map, its copy counted done, and the cursor moved past it.
     #[test]
     fn t37_3_a_short_batch_is_not_the_present() {
@@ -2533,8 +2534,12 @@ mod tests {
         let r = walk_from(Network::Testnet10, &dir, &mut n, &lib, WALK_MAX, &[watched]).expect("a walk");
         assert!(r.reached && r.txs.iter().any(|t| t.tx.inputs.iter().any(|i| i.previous_outpoint == watched)), "the lie read across the short batch");
         assert_eq!(read_json(&dir.join(CURSOR).display().to_string()).expect("the cursor")["hash"], "c3");
-        let short = crate::node::IdStep { groups: vec![], tip: Some("c1".into()), added: 1, bytes: 0, hashes: vec!["c1".into()] };
-        assert!(!short.reaches("c3") && short.reaches("c1"), "by the present's block, never by a count");
+        let nine: Vec<String> = (1..=9).map(|i| format!("b{i}")).collect();
+        let cut = crate::node::IdStep { groups: vec![], tip: Some("b9".into()), added: 9, bytes: 0, hashes: nine };
+        assert!(!cut.reaches("c3") && cut.reaches("b4"), "nine chain blocks may have been cut: by the present's block");
+        // (Live run 36: the snapshot's block set aside by a reorganization. An answer of fewer than nine is the node's all.)
+        let few = crate::node::IdStep { groups: vec![], tip: Some("d5".into()), added: 5, bytes: 0, hashes: (1..=5).map(|i| format!("d{i}")).collect() };
+        assert!(few.reaches("c3"), "an answer too small to have been cut is the present, whatever became of the snapshot's block");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
