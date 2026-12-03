@@ -33,9 +33,9 @@ fn a_bilateral_buy_meets_each_resting_level_at_its_price() {
     };
     // The fourth cell: a holding fee on a bilateral position is not built.
     let err = h.refused(&a, &strs(&args(&["--fee-bps", "1"])));
-    assert!(err.contains("a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, Part B)"), "{err}");
+    assert!(err.contains("REFUSED: a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, B.9)"), "{err}");
     let err = h.refused(&a, &["order", "place", "--direction", "long", "--market", &w.market, "--units", "5", "--price", "10", "--margin", "20", "--anchor", &w.bi_anchor, "--registry", &w.bi_registry, "--fee-bps", "1"]);
-    assert!(err.contains("a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, Part B)"), "{err}");
+    assert!(err.contains("REFUSED: a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, B.9)"), "{err}");
     // Ten units at 11 at the most: the level at 10 and the level at 10.5, each met by an order at its own price.
     let (d, out) = h.build_at(&a, 30_400, &strs(&args(&[])));
     assert!(out.contains("THE CELL: no reserve, no fee: a bilateral position") && out.contains("a library of bilateral positions has no fee pool"), "{out}");
@@ -140,7 +140,7 @@ fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
     assert!(out.contains("THE CELL: a reserve, no fee (a reserve-backed position") && out.contains("bought 4 unit(s) at 13 KAS a unit"), "{out}");
     assert!(out.contains("it faces the reserve's holder (one key)") && out.contains("Nothing of worth in a reserve before the payout limit"), "{out}");
     // A negative fee: refused on every reserve-backed command that sets or bounds one, never written as nothing.
-    let never = "a user is never paid a holding fee on a reserve-backed position";
+    let never = "REFUSED: a holding fee the reserve's holder pays is not built (docs/DESIGN-SWITCHES.md, B.5)";
     let err = h.refused(&watch, &strs(&buy(&["--fee-bps", "-1"])));
     assert!(err.contains(never), "{err}");
     let err = h.refused(&w.me, &["leg", "open", "--position", &w.position0, "--reserve", &w.reserve0, "--seed", &w.seed, "--market", &w.market, "--direction", "long", "--units", "10", "--price", "10", "--t0", "33150", "--key", &w.exec, "--fee-bps", "-5"]);
@@ -171,7 +171,7 @@ fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays
     assert!(out.contains("above --fee-bps 19 at that price (0.0247 KAS a unit)") && !out.contains("bought"), "{out}");
     // At most 20: 0.026 a unit. Taken, and what is paid a day is said.
     let (_, out) = h.build_at(&watch, 60_000, &strs(&buy(&["--fee-bps", "20"])));
-    assert!(out.contains("THE CELL: a reserve, a holding fee") && out.contains("you pay the reserve's holder at most 20 basis points"), "{out}");
+    assert!(out.contains("THE CELL: a reserve, a holding fee") && out.contains("you pay the reserve's holder at most 20 basis points") && out.contains("a fee paid to you is not built on this form yet"), "{out}");
     assert!(out.contains("bought 10 unit(s) at 13 KAS a unit: the offered position is taken for 54.5 KAS. You pay the reserve's holder 19.23 basis points of your entry's notional a day: 0.25 KAS a day at these units (0.025 KAS a unit)"), "{out}");
     // An order that closes pays no fee from then: --fee-bps is not its.
     let err = h.refused(&watch, &strs(&buy(&["--fee-bps", "20", "--position", &w.offered])));

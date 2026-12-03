@@ -2,8 +2,9 @@
 //! every other command: offline unless `--node` is given, nothing submitted without `--submit`, every transaction
 //! verified locally first.
 //!
-//! A clearing party opens a reserve (`reserve open`), funds it (`reserve deposit`) and withdraws from it by a statement
-//! (`reserve withdraw`). A user and the clearing party open a reserve-backed position (`position open`) and add legs to it
+//! A participant opens a reserve (`reserve open`), funds it (`reserve deposit`) and withdraws from it by a statement
+//! (`reserve withdraw`): it is the reserve's holder. Two participants open a reserve-backed position, side B behind the
+//! holder's reserve (`position open`), and add legs to it
 //! (`leg open`); each adds margin (`position deposit`). A side's gain is withdrawn by a statement (`position withdraw`), a leg
 //! closes by its party's statement (`leg close`) or by a partial liquidation (`position liquidate`), and a position with no
 //! leg is ended (`position close`). The ledger notes these write are applied by anyone (`reserve apply-note`). A statement
@@ -1132,7 +1133,7 @@ fn executor_round(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], price_a
                 Err(x) => println!("the round takes nothing: {x}"),
             }
         }
-        // (The house after the take: a ledger note applied spends the reserve, and a take is of the reserve as it stood.)
+        // (The keeper's duties after the take: a ledger note applied spends the reserve, and a take is of the reserve as it stood.)
         if wanted.iter().any(|x| *x != "take") {
             if let Err(x) = exec_keep(a, dir, ident, sid, &reserve, price_now.as_deref().ok(), wanted) {
                 println!("the round keeps no house: {x}");
@@ -1722,7 +1723,7 @@ pub fn bid_place_cmd(a: &Args) -> R<()> {
         None => price_or(a, "fee-a-unit", 0)?,
     };
     if fmax < 0 {
-        return Err(crate::entrance::NEVER_PAID.into());
+        return Err(crate::entrance::RESERVE_PAYS_NOT_BUILT.into());
     }
     let upto = if a.has("fee-upto") {
         int_or(a, "fee-upto", 0)?
@@ -3188,7 +3189,7 @@ fn paid_fee(l: &XLeg, units: i64, at: i128) -> String {
         return String::new();
     }
     let day = kpf_protocol::bilateral::worth(units, f, l.scale);
-    format!(". You pay the reserve's holder {} basis points of your entry's notional a day: {} KAS a day at these units ({} KAS a unit), off what the leg gains, paid where it closes; you are never paid a fee", crate::entrance::bps_of(f, at.clamp(0, i64::MAX as i128) as i64), fmt_kas(day as i128), fmt_kas(f as i128))
+    format!(". You pay the reserve's holder {} basis points of your entry's notional a day: {} KAS a day at these units ({} KAS a unit), off what the leg gains, paid where it closes; {}", crate::entrance::bps_of(f, at.clamp(0, i64::MAX as i128) as i64), fmt_kas(day as i128), fmt_kas(f as i128), crate::entrance::PAID_TO_YOU_NOT_BUILT)
 }
 
 /// What is said of a leg's fee, where it has one.
@@ -3734,7 +3735,7 @@ pub fn reserve_call_end_cmd(a: &Args) -> R<()> {
     adone(a, "reserve call-end", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfResCallPay"])
 }
 
-/// `position open`: a reserve-backed position between `--a` (the user) and `--b` (the clearing party, the holder of the reserve
+/// `position open`: a reserve-backed position between `--a` (the user) and `--b` (the holder of the reserve
 /// `--reserve`) in the reserve's library, through an anchor of its registry, with the user's coins `--a-margin` and no
 /// leg (a reserve-backed position has nothing of a second party's: docs 14.2). Its terms are the reserve's. Both sign: both
 /// keys are given here (`--key` twice).
@@ -3797,7 +3798,7 @@ pub fn leg_open_cmd(a: &Args) -> R<()> {
     // (A negative fee is refused before anything is read or sent: docs/DESIGN-SWITCHES.md, Part C, item 3.)
     crate::entrance::fee_bps_backed(a, false)?;
     if a.has("fee-a-unit") && price(a, "fee-a-unit")? < 0 {
-        return Err(crate::entrance::NEVER_PAID.into());
+        return Err(crate::entrance::RESERVE_PAYS_NOT_BUILT.into());
     }
     let net = network(a)?;
     let mut node = connect(a)?;
@@ -3907,7 +3908,7 @@ pub fn leg_open_cmd(a: &Args) -> R<()> {
     let unit = if a.has("fee-a-unit") {
         let u = price(a, "fee-a-unit")?;
         if u < 0 {
-            return Err(crate::entrance::NEVER_PAID.into());
+            return Err(crate::entrance::RESERVE_PAYS_NOT_BUILT.into());
         }
         u
     } else {
@@ -4088,7 +4089,7 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, x) = position_of(a, &mut node, net)?;
     if a.get("side").is_some_and(|s| side_of(s) != Ok(kpf_protocol::cross::SIDE_A)) {
-        return Err("REFUSED: a reserve-backed position has nothing of a second party's: its user adds to it (--side a), and the clearing party adds to its reserve (reserve deposit)".into());
+        return Err("REFUSED: a reserve-backed position has nothing of a second party's: its user adds to it (--side a), and the reserve's holder adds to its reserve (reserve deposit)".into());
     }
     let s = script_of(a, &l.lib, "KpfBackedDeposit", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;

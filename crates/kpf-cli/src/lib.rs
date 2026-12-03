@@ -45,10 +45,10 @@ holder, and the user is paid as far as that reserve holds).
 Two switches (docs/DESIGN-SWITCHES.md, Part A): with a reserve or without (--reserve FILE), with a holding fee or
 without (--fee-bps N: this side pays its counterparty N basis points of the entry's notional a day, two decimals).
 No --reserve: a bilateral position; no --fee-bps: no fee. Of the four cells three are built: no reserve and no fee,
-a reserve and no fee, a reserve and a fee. A holding fee on a bilateral position is not built: --fee-bps on a
-bilateral command is refused. On a reserve-backed command a negative --fee-bps is refused: a user is never paid a fee
-there. Before it signs, each command that enters says what its cell faces, what backs its gain and what it pays by
-the day.
+a reserve and no fee, a reserve and a fee. What is not built is refused in one shape, REFUSED: ... is not built:
+a holding fee on a bilateral position (--fee-bps on a bilateral command), and a holding fee the reserve's holder
+pays (a negative --fee-bps on a reserve-backed command). Before it signs, each command that enters says what its
+cell faces, what backs its gain and what it pays by the day.
 
 Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
   Every command below that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node

@@ -26,8 +26,8 @@ sides cross is not designed.
 | **judge** (a mechanism, not a party) | 審判 | Decides a charge that a member signed a false price, with judge stake on two sides | Judge stakers' stake | The losing side's stake |
 
 A participant that holds a **reserve** is cross on its side of each reserve-backed position: it is **the reserve's
-holder**, whatever way it runs the reserve (choosing its own legs and their time, or taking the other side of what
-comes by its terms, for a spread and a holding fee). Nothing in the scripts tells those ways apart, and no word names
+holder**, whatever way it runs the reserve (choosing its own legs and their time, or entering what comes at terms it
+sets, each entry's price and holding fee agreed by both sides). Nothing in the scripts tells those ways apart, and no word names
 them: every reserve's holder signs each entry itself today, and a reserve that takes entries by rule is research. A
 participant that takes what another offered or left resting is **a taker**. The **operator** runs an Executor; the
 **funder** is the key that pays and sends a transaction.
@@ -38,7 +38,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 |---|---|---|
 | **position** | ポジション | One output between two sides: up to six legs and each side's margin, closed and liquidated as a whole |
 | **bilateral position** | 相対ポジション | Both sides isolated: two participants, each posting its own margin |
-| **reserve-backed position** | リザーブ相手のポジション | The user's side isolated, the other side cross: backed by that party's reserve and by nothing more, so the user is paid as far as that reserve holds |
+| **reserve-backed position** | 片側がリザーブのポジション | A position with one side behind a reserve: side A isolated, side B cross, backed by its holder's reserve and by nothing more, so side A is paid as far as that reserve holds |
 | **leg** | レッグ | A market's size, direction and entry price inside a position |
 | **side** (A or B) | サイド | One key, its margin and its cooldown |
 | **direction** | 方向 | Long or short: whether a leg gains when the price rises |
@@ -77,7 +77,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **pot** | 証拠金合計 | Both margins of a position together: the most a winner can be paid |
 | **notional** | 想定元本 | Size times price |
 | **bond**, **stake** | 保証金、ステーク | A statement's or dispute's deposit (never a reserve); a member's or judge staker's deposit |
-| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, agreed at its entry, a unit a day (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day; no flag, no fee): on a reserve-backed position the user pays the reserve's holder and is never paid; on a bilateral one not built (`DESIGN-SWITCHES.md`, Part B); the sender's share for upkeep; the liquidator's |
+| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, one signed number a unit a day that its two sides agree at its entry; the side it names pays the other (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day, below zero what it is paid; no flag, no fee): built where the side in a reserve-backed position pays; a fee the reserve's holder pays and a fee on a bilateral position are not built (`DESIGN-SWITCHES.md`, B.5 and B.9); the sender's share for upkeep; the liquidator's |
 | **carrier** | キャリア | KAS held in an object, returned when it is spent (KOB's word) |
 | **auto top-up** | 自動追加証拠金 | The user's own coins, which its tool adds to a position's margin before liquidation |
 | **signed price**, **epoch table**, **price note**, **citation** | 署名価格、エポック表、価格ノート、引用 | A member's signature on one price at one time; the members and stakes of one epoch; a signed price written on chain once; proof a block accepted it |
