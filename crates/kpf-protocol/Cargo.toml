@@ -183,6 +183,10 @@ name = "holding_engine"
 path = "tests/holding_engine.rs"
 
 [[test]]
+name = "auditT38_resfee"
+path = "tests/auditT38_resfee.rs"
+
+[[test]]
 name = "research_position_rows"
 path = "tests/research_position_rows.rs"
 
