@@ -139,6 +139,12 @@ fn reserve_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, Reserve)> {
 
 /// The statement of `--statement`: what it is on, the statement, what it states, and who disputed which point.
 #[allow(clippy::type_complexity)]
+/// The last time the statement `--statement` lands in, its time and max delay (`statement kill`).
+pub(crate) fn statement_deadline(a: &Args, net: Network) -> R<i64> {
+    let (_, _, st, _, _) = stated_of(a, &mut None, net)?;
+    Ok(st.t0 + st.lateness())
+}
+
 fn stated_of(a: &Args, node: &mut N, net: Network) -> R<(PosLoaded, Host, Statement, Vec<u8>, Option<([u8; 32], i64)>)> {
     let l = aload(a, "statement", node, net)?;
     match l.obj.clone() {
@@ -4043,8 +4049,8 @@ pub fn dismiss_cmd(a: &Args) -> R<()> {
     let s = script_of(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::point_dismiss(&l.lib, &alive(&l, Pointed { st, disputer, point }, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    bound(crate::fees::Bound::Before(l.f.known_daa()? as i64 + st.dispute_period));
-    println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
+    // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
+    println!("dismissed: the dispute landed after the last time to dispute; the statement stands again (signed at the relay floor or --fee-rate: a dismiss loses nothing where it lands late)");
     adone(a, "statement dismiss", &b, &keys, net, &mut node, &l.lib, &[PosObj::Statement { on, st: st.again(), said }], &["KpfStmtDisputePoint"])
 }
 
@@ -4068,33 +4074,30 @@ pub fn void_cmd(a: &Args) -> R<()> {
     };
     let live = alive(&l, st, true)?;
     let b = tb::stated_void_shown(&l.lib, &live, &shown, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    bound(crate::fees::Bound::Before(st.last_dispute()));
-    println!("voided: the object again; {}", void_told(&st, live.daa, false));
+    // (At the relay floor: no dispute takes a late statement, so a void races nothing a late landing loses. T35-1.)
+    println!("voided: the object again; {} (signed at the relay floor or --fee-rate: a void loses nothing where it lands late)", void_told(&st, live.daa, &shown));
     adone(a, "statement void", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfStmtVoid"])
 }
 
 /// What `KpfStmtVoid` pays of the bond of a statement out of its time that landed at `landed`, said before it is signed
-/// (`Statement::void_rule`, `void_split`; `bilateral`: the position it binds is shown as a bilateral position): which
-/// rule applied, what goes back to the stater, to the funder (which ends it) and to the burn, or where a tenth is lost
-/// to the side that did not state; each half of a tenth topped up to `VOID_OUTPUT_MIN` by the funder.
-pub(crate) fn void_told(st: &Statement, landed: u64, bilateral: bool) -> String {
-    let rule = st.void_rule(landed, bilateral);
-    let (back, to_ender, rest) = st.void_split(landed, bilateral);
-    let min = tb::VOID_OUTPUT_MIN as i64;
-    let late = rule == VoidRule::LateBilateral;
-    let topped = if late && to_ender + rest > 0 && to_ender.min(rest) < min {
-        format!(" (each half topped up to {} KAS by the funder: a block takes no smaller output beside the others)", fmt_kas(min as i128))
-    } else {
-        String::new()
+/// (`Statement::void_rule`, `void_split_shown`; `shown`: the position it binds, as the void shows it, nothing where it
+/// shows none): which rule applied, and in KAS what goes back to the stater, to the funder (which ends it) and to the
+/// burn, or, late on a bilateral position, to the other side's margin in the position (no output of its own).
+pub(crate) fn void_told(st: &Statement, landed: u64, shown: &[u8]) -> String {
+    let rule = st.void_rule(landed, st.shown_bilateral(shown));
+    let Some((back, to_ender, rest)) = st.void_split_shown(landed, shown) else {
+        return format!("{}: the stater is neither side of the position shown, and the script refuses the void", rule.said());
     };
-    format!(
-        "{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS {}{topped}",
-        rule.said(),
-        fmt_kas(back as i128),
-        fmt_kas(to_ender as i128),
-        fmt_kas(rest as i128),
-        if late { "to the other side" } else { "burned" }
-    )
+    if rule == VoidRule::LateBilateral {
+        return format!(
+            "{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS to the other side, in its margin in the position (it holds that much more)",
+            rule.said(),
+            fmt_kas(back as i128),
+            fmt_kas(to_ender as i128),
+            fmt_kas(rest as i128)
+        );
+    }
+    format!("{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS burned", rule.said(), fmt_kas(back as i128), fmt_kas(to_ender as i128), fmt_kas(rest as i128))
 }
 
 fn host_obj(on: &Host) -> PosObj {

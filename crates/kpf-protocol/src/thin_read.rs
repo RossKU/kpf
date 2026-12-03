@@ -17,6 +17,36 @@ use crate::thin::{folded, joined, left, match_orders, merged, novated, turned_le
 use crate::thin_artifacts::{self as pinned, SLOT};
 use crate::thin_build::{object_spk, read_opening, script_spk};
 
+/// The copy of a library's script that answers for the input of `tx` that spent `op`, and its arguments (review T35-2):
+/// the input whose last push is a script's code (`name_of` names the code) and whose first push, `who` (24 bytes: three
+/// places of 8 bytes, each as a script reads a number), names the spending input at one of its places; its arguments
+/// are its pushes before the entry's tag and the code. A transaction of several operations on objects of several ids
+/// is so read for each object it spends, by that object's own copy, not by the first copy of the transaction.
+pub fn spender_args(tx: &Transaction, op: &kaspa_consensus_core::tx::TransactionOutpoint, name_of: impl Fn(&[u8]) -> Option<&'static str>) -> Option<(&'static str, Vec<Vec<u8>>)> {
+    let j = tx.inputs.iter().position(|i| i.previous_outpoint == *op)? as i64;
+    let num8 = |b: &[u8]| -> i64 {
+        let mut x: [u8; 8] = b.try_into().expect("eight bytes");
+        let below = x[7] & 0x80 != 0;
+        x[7] &= 0x7f;
+        let m = i64::from_le_bytes(x);
+        if below {
+            -m
+        } else {
+            m
+        }
+    };
+    tx.inputs.iter().find_map(|i| {
+        let mut p = pushes(&i.signature_script)?;
+        let name = name_of(p.last()?)?;
+        let who = p.first()?;
+        if who.len() != 24 || !(0..3).any(|k| num8(&who[8 * k..8 * k + 8]) == j) {
+            return None;
+        }
+        p.truncate(p.len().saturating_sub(2));
+        Some((name, p))
+    })
+}
+
 /// The pushes of a script that is nothing but pushes (a signature script), each as the bytes it leaves on the stack.
 pub fn pushes(s: &[u8]) -> Option<Vec<Vec<u8>>> {
     let (mut at, mut out) = (0usize, vec![]);

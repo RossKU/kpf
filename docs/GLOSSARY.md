@@ -58,7 +58,7 @@ Executor; the **funder** is the key that pays and sends a transaction.
 | **merge**, **net**, **novate**, **split** | 合体、相殺、付け替え、分割 | Two positions of the same two parties become one; legs of one market offset or combine; the one in the middle leaves; one position becomes two |
 | **statement** (by a **stater**) | 申告（申告者） | A change one side makes alone, with a bond, applied unless disputed within the dispute period |
 | **dispute**, **point**, **answer** | 異議、争点、回答 | A challenge with a bond as large as the stater's; the place disputed; the row itself, or a citation of the price |
-| **apply**, **lapse**, **dismiss**, **void** | 適用、失効、却下、無効 | A statement that stood is applied; a point nobody answered lapses; a late dispute is dismissed; a statement that landed outside its time is void |
+| **apply**, **lapse**, **dismiss**, **void**, **kill** | 適用、失効、却下、無効、取り下げ | A statement that stood is applied; a point nobody answered lapses; a late dispute is dismissed; a statement that landed outside its time is void; a statement sent that has not landed by its time is killed by its own tool (a coin of its funding spent back, so that it never lands) |
 | **fallback close** | フォールバック決済 | The committee silent for a long while: the position settles at its last signed price |
 | **call**, **call close** | コール、コール決済 | A reserve below its lower level; each position under it closed at the call's prices |
 | **payout limit**, **requirement**, **gate** | 払い出し上限、必要額、関門 | The most a reserve pays at once and an hour; what it must hold; the check on every entry |
@@ -116,7 +116,8 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   `statement end-by-note` (a withdrawal ended by a ledger note that landed before it), `position pay-owed`,
   `leg expire`, `leg token-in` / `token-out` / `token-sold` / `vault-pay`, `price write` / `cite` / `reclaim` /
   `write-expiry` (price notes), `charge create` / `stake`, `member top-up`, `committee retire-table`,
-  `registry read`, `offer sweep` (KOB's `kob order sweep`), `key coins`, `key send`, `node call`.
+  `registry read`, `offer sweep` (KOB's `kob order sweep`), `key coins`, `key send`, `node call`, `statement kill`
+  (review T35-7: a statement sent that has not landed by its time and max delay, its funding coin spent back).
 - **Flags beyond section 4:** `--reserve` (was `--shard`), `--statement` (`--stated`), `--feed-log` (`--tick-log`),
   `--price-note` / `--ledger-note` (`--note`, by what the note is), `--vault-note` (`--ticket`), `--expiry` (`--day`
   of an option, `--end` of an order), `--offer-coins` (`--note-coins`), `--withdraw-surplus` / `--withdraw-script`,
@@ -128,7 +129,9 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   `--coins`, `--reoffer`, `--resume`, `--loop` (its round's seconds), `--rounds`, `--scripts`, `--begin-from`; and
   `--judge-stake` (a judge's stake file, for the committee's line). A **delegate** is an Executor given a
   participant's public keys and folder and no key of its; its watch disputes and answers and never liquidates, offers
-  or sets off.
+  or sets off. After review T35: `--no-wait` (a bilateral statement sent is not waited for until its time, nor killed
+  where it has not landed), and `--tx` of `statement kill` (the statement's transaction, where it is not beside its
+  file).
 - **Batch 2, with the next library** (`NAMING-AUDIT.md` 10): every current script's file, contract and entries
   (`KpfTChange` is `KpfStmtState`, `KpfTCStep` is `KpfResCallClose` and its `step` is `close`, `KpfSlot` is
   `KpfObject`, `KpfNote` is `KpfPriceNote`; the table is 10.1), a few of the scripts' parameters (`claimer`,

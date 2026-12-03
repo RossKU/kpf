@@ -113,9 +113,12 @@ Statements (a change one side makes alone, with a bond; applied unless disputed 
   statement lapse  --statement FILE   a disputed point nobody answered within the dispute period
   statement void   --statement FILE   a statement that landed outside its max delay: the object again; half the
                    bond to the funder and half burned, but on a bilateral position landed late (and before its
-                   stater may state again) the bond back but a tenth (a twentieth to the funder, a twentieth to
-                   the other side)
+                   stater may state again) 0.1 KAS to the funder, a quarter of the rest to the other side's
+                   margin in the position, the rest back to the stater
   statement dismiss --statement FILE   a dispute that came too late: the statement stands again
+  statement kill   --statement FILE [--tx FILE] [--daa DAA] [--force]   a statement sent that has not landed by its
+                   time and max delay: a coin of its funding spent back to the funder, so that nobody lands it late
+                   (void against its stater); refused before that time unless --force
   statement end-by-note --statement FILE --ledger-note FILE   a withdrawal from a reserve ended by a ledger note that
                    landed before it and is not applied: the stater's bond is lost, half of it to the funder
 
@@ -278,7 +281,7 @@ pub const COMMANDS: &[&str] = &[
     "leg open", "leg cancel", "leg close", "leg net", "leg expire", "leg token-in", "leg token-out", "leg token-sold",
     "leg vault-pay",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
-    "statement end-by-note",
+    "statement end-by-note", "statement kill",
     "offer place", "offer take", "offer cancel", "offer sweep", "bid place", "bid hit", "bid match", "bid cancel",
     "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve call", "reserve call-close",
     "reserve call-end", "reserve row", "reserve expiry",
@@ -593,6 +596,19 @@ fn run_one(a: &Args) -> Result<(), String> {
             Form::Bilateral => no_bilateral(),
         },
         "statement end-by-note" => reserve_cmds::end_by_note_cmd(a),
+        "statement kill" => {
+            // (The flags first: the help's test stops here, before a file is read.)
+            ocmds::only(a, &["statement", "tx", "force", "daa"])?;
+            let net = cmds::network(a)?;
+            let deadline = match form_of(a, "statement")? {
+                Form::ReserveBacked => reserve_cmds::statement_deadline(a, net)?,
+                #[cfg(feature = "bilateral")]
+                Form::Bilateral => bilateral_cmds::statement_deadline(a.need("statement")?, net)?,
+                #[cfg(not(feature = "bilateral"))]
+                Form::Bilateral => return no_bilateral(),
+            };
+            ocmds::kill_cmd(a, deadline)
+        }
 
         #[cfg(feature = "bilateral")]
         "order place" => bilateral_cmds::place_cmd(a),

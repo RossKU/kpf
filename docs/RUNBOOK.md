@@ -304,14 +304,19 @@ Each: how it is noticed, the clock, the act, what is lost if late.
   LIVE-34 saw a placement wait more than a minute, cause not understood.
 - **Clock**: a statement must land within its max delay of `t0` (100 DAA, 10 s), or anyone voids it for
   half its bond, the other half burned (`statement void`). Since 3 December 2026, on a bilateral position one that
-  landed late (not ahead) and within twice its life (2,600 DAA at the testnet's terms) gives you the bond back but a
-  tenth, half of the tenth to whoever voids it and half to the other side (the one your lateness held up); void it
-  yourself and the first half is yours too. Your side cooldown stays written. A dispute must land before `t0` + max delay +
+  landed late (not ahead) and within twice its life (2,600 DAA at the testnet's terms) gives you the bond back less
+  0.1 KAS to whoever voids it and a quarter of the rest to the other side's margin in the position (the one your
+  lateness held up): of a bond of 4 KAS, 2.925 back and 0.975 to the other side; void it yourself and the 0.1 KAS is
+  yours too. Your side cooldown stays written. A dispute must land before `t0` + max delay +
   period, or it is dismissed and its bond split (LIVE-26: of 6 KAS, 1.5 to who dismissed, 1.5 to the stater, 3
   to the copy; since review T31-5 those 3 are burned).
 - **Act**: do not send the same thing again by hand: the tool sends again only where its try sent nothing, three
-  times (`lib.rs` 472-512). A statement that missed its max delay is stated again with a fresh `t0` once your side cooldown
-  allows. A dispute that cannot land in time cannot be saved.
+  times (`lib.rs` 472-512). A bilateral statement sent with `--submit` and a node is waited for until its time and max
+  delay; where it has not landed by then the tool kills it (a coin of its funding spent back to you, so that nobody can
+  land it later, when it is void against you). Otherwise kill it yourself once its time has passed: `kpf statement
+  kill --statement FILE --funder KEY --node URL --submit` (its transaction is the `-tx.json` beside the file; a node
+  that still holds it waiting refuses the kill until it drops it). A statement that missed its max delay is stated
+  again with a fresh `t0` once your side cooldown allows. A dispute that cannot land in time cannot be saved.
 - **Lost**: half a statement's bond; a dismissed dispute's bond; the position to an undisputed lie.
 
 ### 6.7 A key thought leaked

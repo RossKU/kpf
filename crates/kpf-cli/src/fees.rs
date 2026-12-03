@@ -15,8 +15,16 @@
 //! What is paid (`pick`): the cheapest bucket whose estimate is within half the time the transaction has, so that it
 //! lands well inside it; where none is, the fastest; and where even the fastest is estimated past the whole time, a
 //! transaction that loses where it lands late (a statement, a dispute) is refused unless `--force`. `--fee-rate N` pays
-//! N in place of the estimate; `--fee-max KAS` (1 KAS where it is not said) refuses, unless `--force`, a fee above it.
+//! N in place of the estimate; `--fee-max KAS` (1 KAS where it is not said) refuses a fee above it, and only a larger
+//! `--fee-max` lifts it (review T35-6: `--force` does not). A transaction whose time is already past is refused, and
+//! `--force` sends it only where it is no statement (a statement past its max delay lands void). A node that gives no
+//! estimate leaves a transaction that loses where it lands late unpriced: it is refused unless `--fee-rate`.
 //! Without a node nothing is asked and the fee is as before: the relay floor (or `--fee-rate`) of the compute mass.
+//!
+//! A transaction whose late landing loses nothing is signed at the relay floor of its compute mass (or `--fee-rate`)
+//! whatever the node says (`sign_floor`, review T35-1): a void (no dispute takes a late statement, so it races only
+//! another void, and a void that does not land costs nothing) and a dismiss (a late dispute is never lapsed; an answer
+//! may come first, and then the dismiss does not land and costs nothing).
 //!
 //! Taken from KOB (`vendor/kob`: `kob-protocol/src/fee_estimate.rs`, `kobd/src/fee.rs`): the reading of the answer
 //! (the priority bucket required, an empty list of normal or low buckets left out), the rate as the ceiling of the
@@ -82,15 +90,15 @@ impl Estimate {
 /// What a transaction bound to a time must land by (DAA scores of the chain).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bound {
-    /// It loses where it lands after this: a statement after its time and max delay (void: on a bilateral position a
-    /// tenth of its bond lost, and its stater not stating again before its cooldown; on any other form its bond lost,
-    /// half burned), a dispute after the last time to dispute (dismissed, its bond lost).
+    /// It loses where it lands after this: a statement after its time and max delay (void: on a bilateral position 0.1
+    /// KAS and a quarter of the rest of its bond lost, and its stater not stating again before its cooldown; on any other
+    /// form its bond lost, half burned), a dispute after the last time to dispute (dismissed, its bond lost).
     Land(i64),
-    /// After this another may come first: an answer, a lapse (`KpfStmtDisputePoint.lapse`: a dispute period after the
-    /// dispute landed); a dismiss, an answer (the answers' scripts read no time); a void, a dispute (until the last
-    /// time to dispute).
+    /// After this another may come first: an answer, which a lapse (`KpfStmtDisputePoint.lapse`) may take once a
+    /// dispute period passed since the dispute landed.
     Before(i64),
-    /// Another may come first from now: a lapse, a late answer.
+    /// Another may come first from now: a lapse, which the stater's answer may come before (the answers' scripts read
+    /// no time).
     Race,
 }
 
@@ -136,6 +144,12 @@ pub struct Priced {
 /// The rate a transaction bound to `bound` pays, asked of the node `n` (see the module). Refused, unless `--force`, a
 /// transaction that loses where it lands late, where its time is past or no bucket is estimated within it.
 pub fn priced<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound) -> R<Priced> {
+    priced_as(a, n, bound, false)
+}
+
+/// `priced`, `statement` where the transaction is a statement: one whose time is past is refused whatever `--force`
+/// says (review T35-6: it would land void, its bond lost).
+pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statement: bool) -> R<Priced> {
     let now = n.check_network()? as i64;
     let force = a.has("force");
     let (left, what) = match bound {
@@ -144,8 +158,9 @@ pub fn priced<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound) -> R<Priced
         Bound::Race => (0.0, "another may come first from now".to_string()),
     };
     if let Bound::Land(d) = bound {
-        if d <= now && !force {
-            return Err(format!("REFUSED: this transaction must land by DAA {d} and the chain is at {now}: it would land late (a statement after its time and max delay is void: a tenth of its bond lost on a bilateral position, its bond on any other; a dispute after the last time to dispute is dismissed, its bond lost). Nothing is sent; --force sends it all the same"));
+        if d <= now && (!force || statement) {
+            let how = if statement { "a statement past its max delay is not sent, --force or not" } else { "--force sends it all the same" };
+            return Err(format!("REFUSED: this transaction must land by DAA {d} and the chain is at {now}: it would land late (a statement after its time and max delay is void: 0.1 KAS and a quarter of the rest of its bond lost on a bilateral position, its bond on any other; a dispute after the last time to dispute is dismissed, its bond lost). Nothing is sent; {how}"));
         }
     }
     if let Some(r) = a.get("fee-rate") {
@@ -159,12 +174,14 @@ pub fn priced<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound) -> R<Priced
     }
     let est = n.t.call("getFeeEstimate", json!({})).and_then(|v| Estimate::parse(&v));
     let p = match est {
+        // (Review T35-6: what loses where it lands late is not sent unpriced.)
+        Err(x) if matches!(bound, Bound::Land(_)) => return Err(format!("REFUSED: the node gave no fee estimate ({x}), and this transaction loses where it lands late ({what}): the relay floor may leave it waiting past its time. Nothing is sent; --fee-rate N (sompi a gram) pays a rate you choose")),
         Err(x) => Priced { rate: MIN_FEE_RATE, why: format!("the relay floor, {MIN_FEE_RATE} sompi a gram: the node gave no fee estimate ({x}); --fee-rate N pays more") },
         Ok(e) => {
             let p = pick(&e, left);
             let said = format!("the node's estimate for landing within {:.1} s is {} sompi a gram (its bucket: {:.1} s; {what})", p.within, p.rate, p.bucket.seconds);
             if !p.fits && matches!(bound, Bound::Land(_)) {
-                let refusal = format!("REFUSED: the node's fastest bucket, {} sompi a gram, is estimated at {:.1} s, and this transaction has {:.1} s ({what}): it would land late (a statement void: a tenth of its bond lost on a bilateral position, its bond on any other; a dispute dismissed, its bond lost). Nothing is sent; --force sends it all the same", p.rate, p.bucket.seconds, left.max(0.0));
+                let refusal = format!("REFUSED: the node's fastest bucket, {} sompi a gram, is estimated at {:.1} s, and this transaction has {:.1} s ({what}): it would land late (a statement void: 0.1 KAS and a quarter of the rest of its bond lost on a bilateral position, its bond on any other; a dispute dismissed, its bond lost). Nothing is sent; --force sends it all the same", p.rate, p.bucket.seconds, left.max(0.0));
                 if !force {
                     return Err(refusal);
                 }
@@ -177,7 +194,8 @@ pub fn priced<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound) -> R<Priced
     Ok(p)
 }
 
-/// `--fee-max KAS` (1 KAS where it is not said): a fee above it is refused, unless `--force`, with why.
+/// `--fee-max KAS` (1 KAS where it is not said): a fee above it is refused, with why; a larger `--fee-max` lifts it,
+/// `--force` does not (review T35-6).
 pub fn capped(a: &Args, p: &Priced, sg: &OSigned) -> R<()> {
     println!("network fee paid: {} KAS ({} sompi a gram of {} grams, the mass a block counts: the largest of compute {}, storage {} and transient {} normalized)", fmt_kas(sg.fee as i128), p.rate, sg.mass.priority_mass, sg.mass.compute, sg.mass.storage, sg.mass.transient_normalized);
     held_to_cap(a, p, sg.fee)
@@ -190,11 +208,7 @@ pub fn held_to_cap(a: &Args, p: &Priced, fee: u64) -> R<()> {
         None => FEE_MAX_DEFAULT,
     };
     if fee > cap {
-        let line = format!("{}: {} KAS, above --fee-max {} KAS", p.why, fmt_kas(fee as i128), fmt_kas(cap as i128));
-        if !a.has("force") {
-            return Err(format!("REFUSED: {line}. Nothing is sent; --fee-max KAS more, or --force"));
-        }
-        println!("WARNING: {line} (--force)");
+        return Err(format!("REFUSED: {}: {} KAS, above --fee-max {} KAS. Nothing is sent; --fee-max KAS more if you mean it (--force does not lift it)", p.why, fmt_kas(fee as i128), fmt_kas(cap as i128)));
     }
     Ok(())
 }
@@ -204,11 +218,21 @@ pub fn held_to_cap(a: &Args, p: &Priced, fee: u64) -> R<()> {
 /// compute mass).
 pub fn sign_bound(a: &Args, node: &mut Option<Node<WsTransport>>, mut b: OBuilt, keys: &KeySet, bound: Bound) -> R<OSigned> {
     let Some(n) = node.as_mut() else { return b.sign(keys).map_err(e) };
-    let p = priced(a, n, bound)?;
+    // (A statement is a transaction with a lock time: the tool writes its time as its lock time.)
+    let p = priced_as(a, n, bound, b.tx.lock_time > 0)?;
     b.rate = p.rate;
     b.mode = FeeMode::Priority;
     let sg = b.sign(keys).map_err(e)?;
     capped(a, &p, &sg)?;
+    Ok(sg)
+}
+
+/// Signs `b`, a transaction whose late landing loses nothing (see the module: a void, a dismiss), at the rate it was
+/// built with, the relay floor or `--fee-rate`, of its compute mass; the node's estimate is not asked (review T35-1).
+pub fn sign_floor(a: &Args, b: OBuilt, keys: &KeySet, what: &str) -> R<OSigned> {
+    let rate = b.rate;
+    let sg = b.sign(keys).map_err(e)?;
+    println!("network fee: {} KAS, {rate} sompi a gram of the compute mass ({}): {what} loses nothing where it lands late, so the node's estimate is not asked", fmt_kas(sg.fee as i128), if a.has("fee-rate") { "--fee-rate" } else { "the relay floor" });
     Ok(sg)
 }
 
@@ -322,6 +346,9 @@ mod tests {
         let err = priced(&args(&["x"]), &mut n, Bound::Land(1_005)).unwrap_err();
         assert!(err.contains("the node's fastest bucket, 701 sompi a gram, is estimated at 0.9 s, and this transaction has 0.5 s"), "{err}");
         assert_eq!(priced(&forced(&["x"]), &mut n, Bound::Land(1_005)).unwrap().rate, 701);
+        // (Review T35-6: a statement past its time is refused, --force or not; a dispute is sent with --force.)
+        assert!(priced_as(&forced(&["x"]), &mut n, Bound::Land(1_000), true).unwrap_err().contains("a statement past its max delay is not sent, --force or not"));
+        assert!(priced_as(&forced(&["x"]), &mut n, Bound::Land(1_000), false).is_ok());
         // An answer past its period is a race, not a loss: priced, not refused.
         assert_eq!(priced(&args(&["x"]), &mut n, Bound::Before(900)).unwrap().rate, 701);
         assert_eq!(priced(&args(&["x"]), &mut n, Bound::Race).unwrap().rate, 701);
@@ -334,8 +361,11 @@ mod tests {
         assert_eq!(p.rate, 400);
         assert!(!n.t.asked.contains(&"getFeeEstimate".to_string()), "not asked");
         assert!(priced(&args(&["x", "--fee-rate", "99"]), &mut n, Bound::Land(1_100)).is_err());
+        // (Review T35-6: no estimate, what loses where it lands late is refused unless --fee-rate; a race is paid the floor.)
         let mut none = node_at(1_000, None);
-        let p = priced(&args(&["x"]), &mut none, Bound::Land(1_100)).unwrap();
+        assert!(priced(&args(&["x"]), &mut none, Bound::Land(1_100)).unwrap_err().contains("REFUSED: the node gave no fee estimate"));
+        assert_eq!(priced(&args(&["x", "--fee-rate", "300"]), &mut none, Bound::Land(1_100)).unwrap().rate, 300);
+        let p = priced(&args(&["x"]), &mut none, Bound::Race).unwrap();
         assert_eq!(p.rate, MIN_FEE_RATE);
         assert!(p.why.contains("the node gave no fee estimate"), "{}", p.why);
     }
@@ -349,6 +379,7 @@ mod tests {
         let err = held_to_cap(&args(&["x", "--fee-max", "0.02"]), &p, 2_450_000).unwrap_err();
         assert!(err.contains("0.0245 KAS, above --fee-max 0.02 KAS"), "{err}");
         held_to_cap(&args(&["x", "--fee-max", "0.03"]), &p, 2_450_000).unwrap();
-        held_to_cap(&forced(&["x", "--fee-max", "0.02"]), &p, 2_450_000).unwrap();
+        // (Review T35-6: --force does not lift the cap.)
+        assert!(held_to_cap(&forced(&["x", "--fee-max", "0.02"]), &p, 2_450_000).is_err());
     }
 }

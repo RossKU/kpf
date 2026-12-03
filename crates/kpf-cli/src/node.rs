@@ -223,7 +223,7 @@ impl<T: Transport> Node<T> {
         let p = self.t.call("getBlockDagInfo", json!({}))?;
         let n = p.get("network").and_then(Value::as_str).ok_or("getBlockDagInfo names no network")?;
         Network::parse(n).map_err(|e| format!("the node runs `{n}`: {e}"))?;
-        Ok(p.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0))
+        present_of(&p)
     }
 
     /// A parameterless call, for `node daa`.
@@ -293,7 +293,7 @@ impl<T: Transport> Node<T> {
         let p = self.t.call("getBlockDagInfo", json!({}))?;
         let n = p.get("network").and_then(Value::as_str).ok_or("getBlockDagInfo names no network")?;
         Network::parse(n).map_err(|e| format!("the node runs `{n}`: {e}"))?;
-        let daa = num(p.get("virtualDaaScore")).unwrap_or(0);
+        let daa = present_of(&p)?;
         let sink = p.get("sink").and_then(Value::as_str).ok_or("getBlockDagInfo names no sink")?.to_string();
         Ok((daa, sink))
     }
@@ -342,6 +342,14 @@ impl<T: Transport> Node<T> {
         SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(id)
     }
+}
+
+/// The present a `getBlockDagInfo` answer gives (review T35-5): its `virtualDaaScore`, a number or a string of digits; an
+/// answer without it, or with one that does not parse, is an error and never DAA 0 (which priced a statement for years
+/// and never refused a time past).
+fn present_of(p: &Value) -> Result<u64, String> {
+    let v = p.get("virtualDaaScore").ok_or("getBlockDagInfo gives no virtualDaaScore: the present is not known, and nothing is priced or sent by it")?;
+    v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).ok_or_else(|| format!("getBlockDagInfo's virtualDaaScore {v} is not a DAA score: the present is not known, and nothing is priced or sent by it"))
 }
 
 fn num(v: Option<&Value>) -> Option<u64> {

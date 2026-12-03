@@ -1854,7 +1854,7 @@ pub fn stmt_void(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, end
     d.out(change.value - c.bond as u64, object_spk(lib, &TObj::ThinPosition(c.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    void_outputs(&mut d, &st, change.daa, false, None, ender, &p.change_to);
+    void_outputs(&mut d, &st, change.daa, &[], ender, &p.change_to, false);
     Ok((d.finish()?, c.position))
 }
 
@@ -1868,11 +1868,36 @@ pub fn stated_void(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, e
 
 /// `KpfStmtVoid` with `shown`, the position the statement binds (the push of its fixed part's hash and its moving part,
 /// which hash to the statement's `position`), which the script asks of kinds 2 to 4 and reads of no other. Shown in
-/// `BILATERAL_SHOWN` bytes it is a bilateral position, and a statement that landed late on it, before its stater may
-/// state again, has the bond back but a tenth of its stake, half of the tenth to `ender` and half to the side that did
-/// not state, whose key is read from `shown` (`thin::other_side`; [`Statement::void_rule`]; docs/DESIGN-STEP3-OFFERED.md,
-/// its last section). Every other one loses its stake, half to `ender` and half burned.
+/// `BILATERAL_SHOWN` bytes it is a bilateral position, and of a statement that landed late on it, before its stater may
+/// state again, `ender` has `VOID_ENDER_PAY` (0.1 KAS), the side that did not state a quarter of the rest credited to its
+/// margin in the position written again (no output of its own: [`Statement::void_shown_after`]), and the stater the rest
+/// of the bond ([`Statement::void_split_shown`]; docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a
+/// bilateral position gives most of its bond back"). Every other one loses its stake, half to `ender` and half burned.
+///
+/// Late on a bilateral position, where `ender` funds the void (`p.change_to`), its pay is its change: the last output is
+/// the funder's change, at least `VOID_ENDER_PAY`, and no output of 0.1 KAS of its own is written, which would weigh
+/// 100,000 grams of storage mass (KIP-9, `10^12 / value`: what it pays, at 100 sompi a gram of the mass a block counts).
+/// Where the funding leaves less than `VOID_FOLD_ROOM` above the pay, or another key funds it, the pay is an output of
+/// its own as the script reads it.
 pub fn stated_void_shown(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+    let late = obj.s.void_rule(obj.daa, obj.s.shown_bilateral(shown)) == crate::thin::VoidRule::LateBilateral;
+    if late && ender == p.change_to {
+        let to_ender = obj.s.void_split_shown(obj.daa, shown).map(|x| x.1).unwrap_or(0);
+        if let Ok(b) = stated_void_built(lib, obj, shown, script, ender, Payer { funds: p.funds, change_to: p.change_to, rate: p.rate }, true) {
+            if b.change.is_some_and(|c| b.tx.outputs[c].value as i64 >= to_ender + VOID_FOLD_ROOM) {
+                return Ok(b);
+            }
+        }
+    }
+    stated_void_built(lib, obj, shown, script, ender, p, false)
+}
+
+/// What the funding of a late bilateral void leaves above the ender's pay, at the least, where the pay is folded into
+/// the funder's change: room for the network's fee, so that the change stays at least the pay once it is paid.
+pub const VOID_FOLD_ROOM: i64 = 10_000_000;
+
+/// [`stated_void_shown`], the ender's pay of a late bilateral void folded into its change (`fold`) or not.
+fn stated_void_built(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], script: &LibScript, ender: [u8; 32], p: Payer, fold: bool) -> Result<OBuilt> {
     let c = &obj.s;
     if c.in_time(obj.daa) {
         return invalid("the statement landed in time: it is applied, disputed or answered, not voided");
@@ -1881,59 +1906,78 @@ pub fn stated_void_shown(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], s
     if shown_counts && crate::committee::blake2b(shown) != c.position {
         return invalid("a statement of kind 2 to 4 is ended with the position it binds shown, which hashes to it (on a bilateral position: `bilateral_void` with the position as the statement binds it)");
     }
-    let bilateral = shown_counts && shown.len() == crate::thin::BILATERAL_SHOWN;
-    let other = crate::thin::other_side(shown, &c.stater_key);
-    if c.void_rule(obj.daa, bilateral) == crate::thin::VoidRule::LateBilateral && other.is_none() {
-        return invalid("the stater is neither side of the bilateral position shown: no side is paid the twentieth, and the script refuses the void");
-    }
+    let (Some((_, _, credit)), Some(after)) = (c.void_split_shown(obj.daa, shown), c.void_position(obj.daa, shown)) else {
+        return invalid("the stater is neither side of the bilateral position shown: no side's margin is credited, and the script refuses the void");
+    };
+    let late = c.void_rule(obj.daa, c.shown_bilateral(shown)) == crate::thin::VoidRule::LateBilateral;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
     args.push(bv(ender.to_vec()));
     args.push(bv(shown.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfStmtVoid", "void", args, 0)?;
-    d.out(obj.value - c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "object", None);
+    let (value, label) = if late { (obj.value - c.bond as u64 + credit as u64, "object (the other side's margin credited)") } else { (obj.value - c.bond as u64, "object") };
+    d.out(value, hash_spk(lib, &after), Some((0, id)), label, None);
     keep(&mut d, script, lid)?;
-    d.fund(p.funds, &p.change_to);
-    void_outputs(&mut d, c, obj.daa, bilateral, other, ender, &p.change_to);
-    d.finish()
+    if fold {
+        d.fund_inputs(p.funds);
+    } else {
+        d.fund(p.funds, &p.change_to);
+    }
+    void_outputs(&mut d, c, obj.daa, shown, ender, &p.change_to, fold);
+    d.finish().map_err(|e| match e {
+        Error::Invalid(m) if m.contains("too small to be mined") => Error::Invalid(format!(
+            "{m}. The script bounds the position's output from below only: whoever ends the statement may give the position what makes the transaction a block's, of its own coins in the same transaction (the position then holds that much more), or wait for a larger bond"
+        )),
+        e => e,
+    })
 }
 
-/// The least the ender's and the other side's outputs of `KpfStmtVoid` hold where a late statement on a bilateral
-/// position loses a tenth of its stake, which the funder tops them up to (the script bounds them from below only). Two outputs
-/// of this take about 285,700 grams of storage mass (KIP-9, `10^12 / value` each) and leave the rest of a void's
-/// transaction more than two fifths of the block's 500,000. At the least bond, 0.2 KAS, each half of the tenth is 0.01
-/// KAS, an output no block takes, and two of `VIABLE_OUTPUT_MIN` are 800,000 grams. Both are of the bond alone from a
-/// stake of 1.4 KAS. (Where the whole stake is lost, its halves are 0.1 KAS at the least bond and `VIABLE_OUTPUT_MIN`
-/// tops up only what no script asks.)
-pub const VOID_OUTPUT_MIN: u64 = 7_000_000;
-
-/// The outputs `KpfStmtVoid` places from the end ([`Statement::void_split`]): what the stater has back two before the
-/// last (where it is above nothing), the rest of what is lost before the last and the ender's half last; where the
-/// stater has nothing back, the rest's and the ender's alone, where half of what is lost is above nothing. The rest is
-/// burned, or, where a late statement on a bilateral position loses a tenth, paid to the side that did not state
-/// (`other`). The two halves are topped up to `VOID_OUTPUT_MIN` where a tenth is lost, to `VIABLE_OUTPUT_MIN` where the
-/// stake is. No copy keeps any of it: no pool pays the committee's members for a statement out of its time and no
-/// sender takes it as its fee (review T31-5).
-#[allow(clippy::too_many_arguments)]
-fn void_outputs(d: &mut ODraft, c: &Statement, landed: u64, bilateral: bool, other: Option<[u8; 32]>, ender: [u8; 32], filler_to: &[u8; 32]) {
-    let rule = c.void_rule(landed, bilateral);
-    let (back, to_ender, rest) = c.void_split(landed, bilateral);
-    let late = rule == crate::thin::VoidRule::LateBilateral;
-    let (least, of) = if late { (VOID_OUTPUT_MIN, "a tenth of the bond") } else { (crate::oracle::VIABLE_OUTPUT_MIN, "the stake") };
-    let (sink, whose) = match other {
-        Some(k) if late => (crate::tx::p2pk_spk(&k), "to the other side"),
-        _ => (crate::lock::burn_spk(), "burned"),
-    };
-    let to = |v: i64| (v.max(0) as u64).max(least);
-    if back > 0 {
-        let what = if late { "the bond less a tenth, back to the stater" } else { "what the statement's note would have held, back to the stater" };
-        d.last(back, &c.stater_key, what, filler_to);
-        d.out(to(rest), sink, None, &format!("half {of}, {whose}"), None);
-        d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, &format!("half {of}, to who ended the statement"), None);
-    } else if to_ender > 0 {
-        d.last_script(to(rest), sink, &format!("half {of}, {whose}"), filler_to);
-        d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, &format!("half {of}, to who ended the statement"), None);
+/// The outputs `KpfStmtVoid` places from the end ([`Statement::void_split_shown`]).
+///  - Late on a bilateral position before its stater may state again: the stater's rest of the bond before the last
+///    (where it is above nothing) and the ender's `VOID_ENDER_PAY` last, or there the funder's change where it is the
+///    ender's (`fold`); the other side's quarter is in the position's output and has none of its own. Where the stater
+///    has nothing back (a bond of 0.1 KAS or less, which no `KpfBiState` statement is), a filler keeps the ender's
+///    output past the inputs' places.
+///  - Every other: what the stater has back two before the last (where it is above nothing), the burned half before
+///    the last and the ender's half last; where the stater has nothing back, the burned half and the ender's alone,
+///    where half of the stake is above nothing.
+/// Each is topped up by the funder to `VIABLE_OUTPUT_MIN` where it is less (the script bounds them from below only),
+/// which no statement of a script's least bond needs: the least an output of a late bilateral void holds is the
+/// stater's 0.075 KAS of a bond of 0.2. No copy keeps any of it: no pool pays the committee's members for a statement
+/// out of its time and no sender takes it as its fee (review T31-5).
+fn void_outputs(d: &mut ODraft, c: &Statement, landed: u64, shown: &[u8], ender: [u8; 32], filler_to: &[u8; 32], fold: bool) {
+    let rule = c.void_rule(landed, c.shown_bilateral(shown));
+    let Some((back, to_ender, rest)) = c.void_split_shown(landed, shown) else { return };
+    let to = |v: i64| (v.max(0) as u64).max(crate::oracle::VIABLE_OUTPUT_MIN);
+    if rule == crate::thin::VoidRule::LateBilateral {
+        if back > 0 {
+            d.last(back, &c.stater_key, "the bond back to the stater, less the ender's pay and the other side's quarter", filler_to);
+        } else {
+            d.pad(1, filler_to);
+        }
+        if fold {
+            d.change_out(&ender, "change, with the ender's pay (who ended the statement)");
+        } else {
+            d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, "the ender's pay, to who ended the statement", None);
+        }
+        return;
     }
+    if back > 0 {
+        d.last(back, &c.stater_key, "what the statement's note would have held, back to the stater", filler_to);
+        d.out(to(rest), crate::lock::burn_spk(), None, "half the stake, burned", None);
+        d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, "half the stake, to who ended the statement", None);
+    } else if to_ender > 0 {
+        d.last_script(to(rest), crate::lock::burn_spk(), "half the stake, burned", filler_to);
+        d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, "half the stake, to who ended the statement", None);
+    }
+}
+
+/// A statement killed (review T35-7): a coin of its transaction's funding spent back to its funder, alone, so that the
+/// statement, which spends the same coin, never lands. One input, the change to `p.change_to`.
+pub fn kill(coin: &KeyUtxo, p: Payer) -> Result<OBuilt> {
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    d.fund(std::slice::from_ref(coin), &p.change_to);
+    d.finish()
 }
 
 /// The burn output of `KpfStmtDisputePoint.dismiss` (review T31-5), of `value` at the least: below
@@ -1945,7 +1989,8 @@ fn burn_of(value: i64) -> u64 {
 
 /// What `KpfStmtVoid` burns of the bond of a statement out of its time where it loses its stake (a time ahead, or any
 /// form but a bilateral position): the half of the bond less what its note would have held that is not the ender's
-/// (nothing where that half is nothing). Review T31-5. A late one on a bilateral position: [`Statement::void_split`].
+/// (nothing where that half is nothing). Review T31-5. A late one on a bilateral position burns nothing:
+/// [`Statement::void_split`].
 pub fn void_burned(c: &Statement) -> i64 {
     c.void_split(0, false).2
 }

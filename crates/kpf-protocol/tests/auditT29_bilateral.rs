@@ -499,12 +499,13 @@ fn t29_time_a_side() {
     let sg = ok("settled", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 431))).expect("settled"), &w.keys);
     a_after(&sg, &after, "settled");
     // Late: built for a landing a DAA past its max delay; run at each landing about the two edges. (Since 3 December
-    // 2026 a late one on a bilateral position has nine tenths of its bond back and one of a time ahead does not: the
-    // void of a landing a DAA before its time is built for that landing, and the late one's split is refused there.
-    // Docs/DESIGN-STEP3-OFFERED.md, its last section.)
+    // 2026 a late one on a bilateral position has most of its bond back, 0.1 KAS to whoever ends it and a quarter of the
+    // rest to the other side's margin, and one of a time ahead does not: the void of a landing a DAA before its time is
+    // built for that landing, and the late one's split is refused there. Docs/DESIGN-STEP3-OFFERED.md, "A statement that
+    // lands late on a bilateral position gives most of its bond back".)
     let late = tb::bilateral_void(&w.lib, &OLive { daa: (T0 + 101) as u64, ..s.clone() }, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 432))).expect("late");
     let ahead = tb::bilateral_void(&w.lib, &OLive { daa: (T0 - 1) as u64, ..s.clone() }, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 432))).expect("ahead");
-    assert!(!accepted(&with_daa(&late, 0, (T0 - 1) as u64), &w.keys), "a time ahead ended with nine tenths back");
+    assert!(!accepted(&with_daa(&late, 0, (T0 - 1) as u64), &w.keys), "a time ahead ended with the late split");
     let settle = tb::bilateral_apply(&w.lib, &OLive { daa: (T0 + 50) as u64, ..s.clone() }, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 433))).expect("in time");
     for (daa, in_time) in [(T0 - 1, false), (T0, true), (T0 + 100, true), (T0 + 101, false)] {
         let void = if daa < T0 { &ahead } else { &late };

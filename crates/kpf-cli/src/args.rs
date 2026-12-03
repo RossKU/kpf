@@ -8,7 +8,7 @@ const SWITCHES: &[&str] = &[
     "submit", "json", "brief", "priority", "show-secret", "unlist", "help", "example", "no-save", "allow-in-repo", "update",
     "allow-dead-evidence", "accept-untraced", "any-slot", "void-ok", "unchecked", "second-price", "once", "wait", "max", "at-market",
     "private", "lib-unchecked", "registry-unchecked", "mutual", "no-rest", "past-expiry", "inputs-unchecked", "from-now", "catch-up",
-    "small", "net",
+    "small", "net", "force",
 ];
 
 /// The objects of `kpf <object> <verb>` (docs/NAMING-AUDIT.md 4): the word after one of them is its verb.
@@ -32,7 +32,7 @@ pub fn is_switch(name: &str) -> bool {
 }
 
 /// The switches of the bilateral form's commands (the build with the feature `bilateral`).
-const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer"];
+const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait"];
 
 /// Parsed arguments of one command.
 #[derive(Clone, Debug, Default)]

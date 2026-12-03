@@ -1046,6 +1046,26 @@ impl Bilateral {
         b
     }
 
+    /// The position `KpfStmtVoid` writes again of `st`, a statement that binds this position (its stater's time written),
+    /// landed at `landed` (docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a bilateral position gives most
+    /// of its bond back"): late, before its stater may state again, with the margin of the side that did not state raised
+    /// by its quarter (`Statement::void_split_shown`, held to `MARGIN_MAX`); of a time ahead or later than that, this one.
+    /// Everything else of it as it is; it holds what it held when stated and that quarter.
+    pub fn voided(&self, st: &crate::thin::Statement, landed: u64) -> Bilateral {
+        let shown = [p33(&self.fixed_hash()), self.moving()].concat();
+        let mut x = self.clone();
+        if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral {
+            if let Some((_, _, credit)) = st.void_split_shown(landed, &shown) {
+                if st.stater_key == self.a_key {
+                    x.b_margin += credit;
+                } else {
+                    x.a_margin += credit;
+                }
+            }
+        }
+        x
+    }
+
     /// The form a statement shows (`KpfBiState`'s `form`): the terms and the root of the legs, 122 bytes.
     pub fn form(&self) -> Vec<u8> {
         [self.terms(), self.legs_root().to_vec()].concat()

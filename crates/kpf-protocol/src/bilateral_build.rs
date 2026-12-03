@@ -520,9 +520,11 @@ pub fn bilateral_apply(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScrip
 }
 
 /// `KpfStmtVoid` of a bilateral statement out of its time, `on` the position as the statement binds it (its stater's
-/// time written), which is shown (`thin_build::stated_void_shown`): landed late, before its stater may state again, the
-/// stater has the bond back but a tenth; of a time ahead, or later than that, the stake is lost, half to `ender` and half
-/// burned (docs/DESIGN-STEP3-OFFERED.md, its last section).
+/// time written), which is shown (`thin_build::stated_void_shown`): landed late, before its stater may state again,
+/// `ender` has 0.1 KAS, the side that did not state a quarter of the rest in its margin (the position written again is
+/// `on.voided(st, landed)`), the stater the rest of the bond; of a time ahead, or later than that, the stake is lost,
+/// half to `ender` and half burned (docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a bilateral position
+/// gives most of its bond back").
 pub fn bilateral_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &Bilateral, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     if on.hash() != obj.s.position {
         return invalid("the position shown is not the one the statement binds (its stater's time written)");

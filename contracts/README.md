@@ -140,7 +140,7 @@ gathered):
 | `KpfStmtDispute.sil` | 1,339 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
 | `KpfStmtDisputePoint.sil` | 2,763 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
 | `KpfStmtState.sil` | 2,023 | KpfStmtState states a change of an object, with a bond. |
-| `KpfStmtVoid.sil` | 1000 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
+| `KpfStmtVoid.sil` | 1145 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
 | `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
 
 The bilateral position's fourteen, in no library of the default build (cargo's feature `bilateral`; their

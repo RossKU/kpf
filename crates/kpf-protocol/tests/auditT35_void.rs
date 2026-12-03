@@ -13,6 +13,14 @@
 //! watch's reader (`bwatch::made_of`) cannot rebuild.
 //!
 //! Tests whose name says `defect` assert what the code does today and say what would be right.
+//!
+//! Corrected after the review (3 December 2026: "T35's findings corrected" in the paper): the rule of a late statement on a
+//! bilateral position is now 0.1 KAS to whoever ends it, a quarter of the rest credited to the other side's margin in the
+//! position written again (no output of its own), the stater the rest, nothing burned. The tests of part 1 below assert
+//! that rule (`t35_money_random`, `t35_real_statements_both_sides`, `t35_two_voids_one_transaction`, `t35_window_rounds`,
+//! `t35_holding_costs`); `t35_1_defect_a_priced_void_costs_more_than_it_ends` is turned round as
+//! `t35_1_a_late_void_weighs_little_and_pays_its_ender`; `t35_2_defect_a_bundled_lie_is_not_read` as
+//! `t35_2_a_bundled_lie_is_read` (the reader is `thin_read::spender_args`).
 
 use kaspa_consensus_core::hashing::sighash_type::SIG_HASH_ALL;
 use kaspa_consensus_core::tx::{CovenantBinding, TransactionId, TransactionOutpoint, TransactionOutput};
@@ -24,8 +32,8 @@ use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin::{other_side, VoidRule, BILATERAL_SHOWN, LATE_AGAIN, LATE_CUT};
-use kpf_protocol::thin_build::{self as thb, hash_spk, LibScript, Payer, VOID_OUTPUT_MIN};
+use kpf_protocol::thin::{other_side, VoidRule, BILATERAL_SHOWN, LATE_AGAIN, VOID_ENDER_PAY};
+use kpf_protocol::thin_build::{self as thb, hash_spk, LibScript, Payer, VOID_FOLD_ROOM};
 use kpf_protocol::tx::{bv, iv, p2pk_spk, Arg, FeeMode, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
@@ -190,17 +198,25 @@ enum Form {
     Other,
 }
 
-/// What `KpfStmtVoid` asks of each output it reads (value at the least, script), from the end: the stater's two before
-/// the last, the rest's before it, the ender's last (as the script reads them, `m = outputs - 1 - 4 * j`).
-fn asked(st: &Statement, landed: u64, bilateral: bool, sink: &kaspa_consensus_core::tx::ScriptPublicKey, ender: [u8; 32]) -> Vec<(usize, i64, kaspa_consensus_core::tx::ScriptPublicKey)> {
-    let (back, half, rest) = st.void_split(landed, bilateral);
+/// What `KpfStmtVoid` asks of each output it reads (value at the least, script), from the end (as the script reads them,
+/// `m = outputs - 1 - 4 * j`): late on a bilateral position the stater's before the last and the ender's last; else
+/// the stater's two before the last, the burn's before it, the ender's last.
+fn asked(st: &Statement, landed: u64, shown: &[u8], ender: [u8; 32]) -> Vec<(usize, i64, kaspa_consensus_core::tx::ScriptPublicKey)> {
+    let (back, half, rest) = st.void_split_shown(landed, shown).expect("the stater is a side");
     let mut v = vec![];
+    if st.void_rule(landed, st.shown_bilateral(shown)) == VoidRule::LateBilateral {
+        if back > 0 {
+            v.push((1, back, p2pk_spk(&st.stater_key)));
+        }
+        v.push((0, half, p2pk_spk(&ender)));
+        return v;
+    }
     let lost = st.bond - back;
     if st.bond > lost {
         v.push((2, back, p2pk_spk(&st.stater_key)));
     }
     if half > 0 {
-        v.push((1, rest, sink.clone()));
+        v.push((1, rest, kpf_protocol::lock::burn_spk()));
         v.push((0, half, p2pk_spk(&ender)));
     }
     v
@@ -208,9 +224,12 @@ fn asked(st: &Statement, landed: u64, bilateral: bool, sink: &kaspa_consensus_co
 
 // ================================================================================== 1. the money, at random
 
-/// Part 1, the money to the sompi: 1,200 statements made by hand of every form, ended at the engine, against the model.
-/// Each: the outputs the builder writes are the model's split (topped up to `VOID_OUTPUT_MIN` where a tenth is lost, to
-/// `VIABLE_OUTPUT_MIN` where the stake is); the position restored at output 0 holding the bond less; the copy its fee;
+/// Part 1, the money to the sompi: 3,000 statements made by hand of every form, ended at the engine, against the model.
+/// Each: the outputs the builder writes are the model's split (topped up to `VIABLE_OUTPUT_MIN` where less; late on a
+/// bilateral position the ender's pay in its change); the position restored at output 0 holding the bond less (late on
+/// a bilateral position, written again with the other side's margin raised by its quarter, held to `MARGIN_MAX`, and
+/// holding that much more: the margins of these bytes are of every kind, valid, past the cap and below nothing, and the
+/// script reads and writes them as the model does), a sompi short refused; the copy its fee;
 /// the inputs' value the outputs' and the fee; each output the script asks at its value taken and a sompi short
 /// refused; each asked output's key swapped with another party's (stater, other side, ender, the burn) refused where
 /// the keys differ; a landing in time refused whatever the outputs. Bonds: the least, odd sompi above it, up to 2,000
@@ -287,9 +306,8 @@ fn t35_money_random() {
         let rule = st.void_rule(landed as u64, bilateral);
         let b = match built {
             Ok(b) => b,
-            // (T35-1: three small outputs and a small position weigh past the block's storage limit.)
+            // (T35-8, closed by the rule: no small output is left, so none is counted.)
             Err(e) if e.to_string().contains("too small to be mined") => {
-                assert!(rule == VoidRule::LateBilateral && held < 26 * KAS / 100, "case {n}: a void no block takes, {rule:?}, held {held}: {e}");
                 unminable += 1;
                 continue;
             }
@@ -298,28 +316,46 @@ fn t35_money_random() {
         let sg = ok(&format!("case {n}"), &b, &w.keys);
         taken += 1;
         by_rule[rule as usize] += 1;
-        let (back, half, rest) = st.void_split(landed as u64, bilateral);
-        let lost = bond - back;
-        assert_eq!(lost, if rule == VoidRule::LateBilateral { (bond - kpf_protocol::reserve::note_back(kind, bond)) / LATE_CUT } else { bond - kpf_protocol::reserve::note_back(kind, bond) }, "case {n}");
-        let m = sg.tx.outputs.len() - 1;
-        let sink = if rule == VoidRule::LateBilateral { p2pk_spk(&other) } else { burn.clone() };
-        let least = if rule == VoidRule::LateBilateral { VOID_OUTPUT_MIN as i64 } else { VIABLE };
-        // The builder's outputs, the model's split.
-        assert_eq!((sg.tx.outputs[0].script_public_key.clone(), sg.tx.outputs[0].value as i64), (hash_spk(&w.lib, &position), held), "case {n}: the position restored, the bond less");
-        assert_eq!(sg.tx.outputs[1].value, void.value + 200_000, "case {n}: the copy its fee");
-        if half > 0 {
-            assert_eq!((sg.tx.outputs[m].script_public_key.clone(), sg.tx.outputs[m].value as i64), (p2pk_spk(&ender), half.max(least)), "case {n}: the ender's");
-            assert_eq!((sg.tx.outputs[m - 1].script_public_key.clone(), sg.tx.outputs[m - 1].value as i64), (sink.clone(), rest.max(least)), "case {n}: the rest's");
+        let late = rule == VoidRule::LateBilateral;
+        let (back, half, rest) = st.void_split_shown(landed as u64, &shown).expect("the stater is a side");
+        let stake = bond - kpf_protocol::reserve::note_back(kind, bond);
+        let credit = if late { rest } else { 0 };
+        if late {
+            assert_eq!((half, back + half + rest), (stake.min(VOID_ENDER_PAY), bond), "case {n}");
+            assert!(rest <= (stake - half) / 4, "case {n}: the quarter at the most");
+        } else {
+            assert_eq!(back, bond - stake, "case {n}");
         }
-        if bond > lost {
-            let k = m - 2;
-            assert_eq!((sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64), (p2pk_spk(&stater), back.max(VIABLE)), "case {n}: the stater's");
+        let m = sg.tx.outputs.len() - 1;
+        // The builder's outputs, the model's split.
+        let after = st.void_position(landed as u64, &shown).unwrap();
+        assert_eq!((sg.tx.outputs[0].script_public_key.clone(), sg.tx.outputs[0].value as i64), (hash_spk(&w.lib, &after), held + credit), "case {n}: the position restored, the bond less and the quarter more");
+        assert!(takes(&sg, 1, |t| t.outputs[0].value = (held + credit) as u64) && !takes(&sg, 1, |t| t.outputs[0].value = (held + credit) as u64 - 1), "case {n}: the position a sompi short");
+        if late && credit > 0 {
+            assert!(!takes(&sg, 1, |t| t.outputs[0].script_public_key = hash_spk(&w.lib, &position)), "case {n}: the position as shown, the other side not credited");
+        }
+        assert_eq!(sg.tx.outputs[1].value, void.value + 200_000, "case {n}: the copy its fee");
+        if late {
+            assert!(sg.tx.outputs[m].script_public_key == p2pk_spk(&ender) && sg.tx.outputs[m].value as i64 >= half + VOID_FOLD_ROOM, "case {n}: the ender's pay in its change");
+            if back > 0 {
+                assert_eq!((sg.tx.outputs[m - 1].script_public_key.clone(), sg.tx.outputs[m - 1].value as i64), (p2pk_spk(&stater), back.max(VIABLE)), "case {n}: the stater's");
+            }
+            assert!(!sg.tx.outputs.iter().any(|o| o.script_public_key == burn || o.script_public_key == p2pk_spk(&other) && other != ender), "case {n}: nothing burned, no output of the other side's");
+        } else {
+            if half > 0 {
+                assert_eq!((sg.tx.outputs[m].script_public_key.clone(), sg.tx.outputs[m].value as i64), (p2pk_spk(&ender), half.max(VIABLE)), "case {n}: the ender's");
+                assert_eq!((sg.tx.outputs[m - 1].script_public_key.clone(), sg.tx.outputs[m - 1].value as i64), (burn.clone(), rest.max(VIABLE)), "case {n}: the rest's");
+            }
+            if back > 0 {
+                let k = m - 2;
+                assert_eq!((sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64), (p2pk_spk(&stater), back.max(VIABLE)), "case {n}: the stater's");
+            }
         }
         let ins: u64 = sg.entries.iter().map(|e| e.amount).sum();
         let outs: u64 = sg.tx.outputs.iter().map(|o| o.value).sum();
         assert_eq!(ins, outs + sg.fee, "case {n}: value conserved");
         // The script, output by output.
-        let want = asked(&st, landed as u64, bilateral, &sink, ender);
+        let want = asked(&st, landed as u64, &shown, ender);
         for (from_end, v, _) in &want {
             let k = m - from_end;
             let v = *v as u64;
@@ -337,19 +373,21 @@ fn t35_money_random() {
                 }
             }
         }
-        if want.len() >= 2 && sink != p2pk_spk(&ender) {
-            assert!(!takes(&sg, 1, |t| t.outputs.swap(m, m - 1)), "case {n}: the ender's and the rest's swapped");
+        if want.len() >= 2 && want[want.len() - 2].2 != p2pk_spk(&ender) {
+            assert!(!takes(&sg, 1, |t| t.outputs.swap(m, m - 1)), "case {n}: the ender's and the one before swapped");
             forged += 1;
         }
     }
-    println!("t35 money: {taken} voids taken (ahead {}, late bilateral {}, beyond {}, late other {}), {refused_in_time} in time refused, {unminable} late bilateral voids of a small position no block takes, {forged} forgeries refused or taken as asked", by_rule[0], by_rule[1], by_rule[2], by_rule[3]);
+    println!("t35 money: {taken} voids taken (ahead {}, late bilateral {}, beyond {}, late other {}), {refused_in_time} in time refused, {unminable} voids no block takes, {forged} forgeries refused or taken as asked", by_rule[0], by_rule[1], by_rule[2], by_rule[3]);
     assert!(taken >= 2_500 && by_rule.iter().all(|k| *k >= 150), "{by_rule:?}");
+    assert_eq!(unminable, 0, "T35-8: every void is a block's");
 }
 
 /// Part 1, real statements: `KpfBiState` of both sides and of kinds 2 to 4 (A's and B's withdrawals and closes, B's
-/// liquidation of A and A's of B), each landed late within the window and ended by a third key: the stater has nine
-/// tenths, the side that did not state a twentieth, whoever ends it a twentieth; a liquidation's twentieth goes to the
-/// side liquidated. The keys read where the script reads them (`A_KEY_AT`, `B_KEY_AT`) are the position's.
+/// liquidation of A and A's of B), each landed late within the window and ended by a third key: whoever ends it has 0.1
+/// KAS, the side that did not state a quarter of the rest in its margin, the stater the rest; a liquidation's quarter
+/// goes to the side liquidated. The keys read where the script reads them (`A_KEY_AT`, `B_KEY_AT`) are the position's;
+/// the quarter in the stater's margin is refused.
 #[test]
 fn t35_real_statements_both_sides() {
     let w = world();
@@ -382,10 +420,16 @@ fn t35_real_statements_both_sides() {
         let sg = ok(what, &tb::bilateral_void(&w.lib, &s, &bound, &void, xk(&w.c), w.payer(&w.c, &[fund_at(xk(&w.c), 40 + i as u32, 6_000)])).unwrap(), &w.keys);
         let m = sg.tx.outputs.len() - 1;
         let (back, half, rest) = st.void_split(s.daa, true);
-        assert_eq!((back, half + rest), (st.bond - st.bond / 10, st.bond / 10), "{what}");
-        assert_eq!((&sg.tx.outputs[m - 2].script_public_key, &sg.tx.outputs[m - 1].script_public_key, &sg.tx.outputs[m].script_public_key), (&p2pk_spk(&st.stater_key), &p2pk_spk(&other), &p2pk_spk(&xk(&w.c))), "{what}");
-        assert!(!takes(&sg, 1, |t| t.outputs[m - 1].script_public_key = p2pk_spk(&st.stater_key)), "{what}: the other side's twentieth to the stater");
-        println!("t35 real: {what}: bond {} KAS, stater {} back, other side {}, ender {}", st.bond as f64 / KAS as f64, back, rest, half);
+        let quarter = (st.bond - VOID_ENDER_PAY) / 4;
+        assert_eq!((back, half, rest), (st.bond - VOID_ENDER_PAY - quarter, VOID_ENDER_PAY, quarter), "{what}");
+        let after = bound.voided(st, s.daa);
+        let credited = if other == x.a_key { (after.a_margin - bound.a_margin, after.b_margin - bound.b_margin) } else { (after.b_margin - bound.b_margin, after.a_margin - bound.a_margin) };
+        assert_eq!(credited, (quarter, 0), "{what}: the other side's margin raised, the stater's not");
+        assert_eq!((&sg.tx.outputs[0].script_public_key, sg.tx.outputs[0].value as i64), (&hash_spk(&w.lib, &after.hash()), held + quarter), "{what}");
+        assert_eq!((&sg.tx.outputs[m - 1].script_public_key, &sg.tx.outputs[m].script_public_key), (&p2pk_spk(&st.stater_key), &p2pk_spk(&xk(&w.c))), "{what}");
+        let wrong = if other == x.a_key { Bilateral { b_margin: bound.b_margin + quarter, ..bound.clone() } } else { Bilateral { a_margin: bound.a_margin + quarter, ..bound.clone() } };
+        assert!(!takes(&sg, 1, |t| t.outputs[0].script_public_key = hash_spk(&w.lib, &wrong.hash())), "{what}: the other side's quarter in the stater's margin");
+        println!("t35 real: {what}: bond {} KAS, stater {} back, other side {} in its margin, ender {}", st.bond as f64 / KAS as f64, back, rest, half);
     }
 }
 
@@ -445,10 +489,11 @@ fn merged(b1: &OBuilt, b2: &OBuilt, tail1: usize, tail2: usize) -> OBuilt {
 }
 
 /// Part 1, the places: two late bilateral statements (made by hand, of two registries' ids) voided in one transaction
-/// by one sender, each copy reading its own outputs at `n - 1 - 4 * j`: taken, each stater, other side and ender paid
-/// as alone. The two statements' outputs swapped between their places: refused. The two objects under one id: refused
-/// (one object an id). The first's stater's output left out and the second's made to serve it (one key, both staters):
-/// refused, so no output pays two scripts.
+/// by one sender, each copy reading its own outputs at `n - 1 - 4 * j`: taken, each stater and ender paid as alone. The
+/// two statements' outputs swapped between their places: refused. The two objects under one id: refused (one object
+/// an id). The first's stater's output left out and the second's made to serve it (one key, both staters): refused,
+/// so no output pays two scripts. (The bytes shown have margins past `MARGIN_MAX`: no quarter is credited, the stater
+/// has the bond less 0.1 KAS. C ends both and F funds them: the pay is an output of its own, not F's change.)
 #[test]
 fn t35_two_voids_one_transaction() {
     let w = world();
@@ -459,39 +504,39 @@ fn t35_two_voids_one_transaction() {
         let shown = bilateral_bytes(stater, [seed; 32], seed);
         let st = Statement { position: blake2b(&shown), dispute_period: DP, max_delay: MD, kind: 2, t0: T0, arg: [0x42; 32], outs: Outs::of(&[Out { key: true, to: stater, value: 5 * KAS }]).unwrap(), bond, stater_key: stater, held: 5 * KAS };
         let lv = OLive { s: st, value: (5 * KAS + bond) as u64, id: Some(id), op: op(n), daa: (T0 + 101) as u64 };
-        let b = thb::stated_void_shown(&w.lib, &lv, &shown, s, xk(&w.f), w.payer(&w.f, &[fund_at(xk(&w.f), n, 6_000)])).unwrap();
+        let b = thb::stated_void_shown(&w.lib, &lv, &shown, s, xk(&w.c), w.payer(&w.f, &[fund_at(xk(&w.f), n, 6_000)])).unwrap();
         (st, b)
     };
     let (s1, b1) = mk(0x61, 4 * KAS, Hash::from_bytes([0x71; 32]), 300, &void);
     let (s2, b2) = mk(0x62, 2 * KAS + 7, Hash::from_bytes([0x72; 32]), 301, &void2);
-    let both = merged(&b1, &b2, 3, 3);
+    let both = merged(&b1, &b2, 2, 2);
     let sg = ok("two voids in one transaction", &both, &w.keys);
     let n = sg.tx.outputs.len();
     let at = |k: usize| (sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64);
-    assert_eq!(at(n - 3), (p2pk_spk(&xk(&w.a)), s1.bond - s1.bond / 10));
-    assert_eq!(at(n - 7), (p2pk_spk(&xk(&w.a)), s2.bond - s2.bond / 10));
-    assert_eq!(at(n - 2).0, p2pk_spk(&[0x61; 32]));
-    assert_eq!(at(n - 6).0, p2pk_spk(&[0x62; 32]));
+    assert_eq!(at(n - 2), (p2pk_spk(&xk(&w.a)), s1.bond - VOID_ENDER_PAY));
+    assert_eq!(at(n - 6), (p2pk_spk(&xk(&w.a)), s2.bond - VOID_ENDER_PAY));
+    assert_eq!(at(n - 1), (p2pk_spk(&xk(&w.c)), VOID_ENDER_PAY));
+    assert_eq!(at(n - 5), (p2pk_spk(&xk(&w.c)), VOID_ENDER_PAY));
     // The two tails swapped: refused by both copies.
     let mut t = both.clone();
-    for k in 0..3 {
+    for k in 0..2 {
         t.tx.outputs.swap(n - 1 - k, n - 5 - k);
     }
     assert!(run(&t, &w.keys).is_err(), "the tails swapped");
     // One output for both staters: the first's stater output removed, the second's raised to both: refused.
     let mut t = both.clone();
-    t.tx.outputs[n - 7].value += t.tx.outputs[n - 3].value;
-    t.tx.outputs[n - 3] = TransactionOutput { value: 100_000_000, script_public_key: p2pk_spk(&xk(&w.f)), covenant: None };
+    t.tx.outputs[n - 6].value += t.tx.outputs[n - 2].value;
+    t.tx.outputs[n - 2] = TransactionOutput { value: 100_000_000, script_public_key: p2pk_spk(&xk(&w.f)), covenant: None };
     assert!(run(&t, &w.keys).is_err(), "one output for two staters");
     // Both objects under one id: refused.
     let (_, b3) = mk(0x63, 4 * KAS, Hash::from_bytes([0x71; 32]), 302, &void2);
-    assert!(run(&merged(&b1, &b3, 3, 3), &w.keys).is_err(), "two objects of one id");
+    assert!(run(&merged(&b1, &b3, 2, 2), &w.keys).is_err(), "two objects of one id");
     // A void beside a statement on another position (another id) in one transaction: taken.
     let x = w.pos(&w.a, &w.b, 10, P10, 20 * KAS, 20 * KAS);
     let on = w.live(&x, Hash::from_bytes([0x73; 32]), 303, 6_000);
     let (st, tk) = x.take(SIDE_A, KAS, &[P10], T0 + 1_000, on.value as i64).unwrap();
     let bs = tb::bilateral_state(&w.lib, &on, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &[fund_at(xk(&w.a), 304, 6_000)])).unwrap();
-    let beside = merged(&b1, &bs, 3, 0);
+    let beside = merged(&b1, &bs, 2, 0);
     ok("a void beside a statement", &beside, &w.keys);
 }
 
@@ -499,7 +544,7 @@ fn t35_two_voids_one_transaction() {
 
 /// Part 1, the window and the side cooldown, at the engine with `KpfBiState`. A fresh position (both sides' times 0), the
 /// chain at T = 100,000 (side A's time banked): A's withdrawal of T - 2,600 lands at T (late, at the window's edge:
-/// nine tenths back), its time written T + 1; A's next of T + 100 lands at T + 201 (late: nine tenths back), 201 DAA
+/// the bond back less 0.1 KAS and B's quarter), its time written T + 1; A's next of T + 100 lands at T + 201 (late: the same), 201 DAA
 /// after the first; the next of T + 2,700 is refused (its time written T + 2,701) and of T + 2,800 taken, landing at
 /// T + 2,901. So two in quick succession, then one in 2,700 DAA (the grid rounds 2,601 up). B's own times are B's: a
 /// pair of sides doubles it, and the other side's statements do not move A's time. A merge takes each side's later
@@ -519,9 +564,11 @@ fn t35_window_rounds() {
         assert_eq!(st.void_rule(land as u64, true), VoidRule::LateBilateral, "round {k}");
         let bound = on.s.bound(st.kind, SIDE_A, t0);
         let sg = ok("void", &tb::bilateral_void(&w.lib, &s, &bound, &void, xk(&w.c), w.payer(&w.c, &[fund_at(xk(&w.c), 52 + 2 * k as u32, 6_000)])).unwrap(), &w.keys);
-        assert_eq!(paid(&sg, &xk(&w.a)), st.bond - st.bond / 10, "round {k}: nine tenths back");
+        let quarter = (st.bond - VOID_ENDER_PAY) / 4;
+        assert_eq!(paid(&sg, &xk(&w.a)), st.bond - VOID_ENDER_PAY - quarter, "round {k}: the bond back less 0.1 KAS and B's quarter");
         landings.push(land);
-        on = OLive { s: bound.clone(), value: sg.tx.outputs[0].value, id: on.id, op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: land as u64 + 1 };
+        on = OLive { s: bound.voided(&st, land as u64), value: sg.tx.outputs[0].value, id: on.id, op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: land as u64 + 1 };
+        assert_eq!((on.s.b_margin - bound.b_margin, on.value as i64), (quarter, on.s.pot()), "round {k}: B's quarter in its margin, the pot held");
         assert_eq!(on.s.a_cooldown, t0 + WINDOW + 1, "round {k}: A's time written");
     }
     // The third: of T + 2,700 refused by KpfBiState (before A's time T + 2,701), of T + 2,800 taken.
@@ -646,29 +693,26 @@ fn t35_apply_or_void_never_both() {
 
 // ================================================================================== 6. what a void weighs
 
-/// T35-1 (a defect: high), part B's fee with this change. A void with a node is signed by `fees::sign_bound` (`Bound::
-/// Before`), which pays a rate of the mass a block counts (`FeeMode::Priority`): the largest of the compute mass and the
-/// storage mass. A late bilateral void writes three small plain outputs (the stater's, the other side's twentieth and
-/// the ender's, the two halves topped up to `VOID_OUTPUT_MIN`, 0.07 KAS), whose storage mass (10^12 / value each) is
-/// the void's mass a block counts. Measured here at bonds of 0.2, 1, 2, 4 and 10 KAS, the void now and as `5b26ad3`
-/// wrote it (half and half, the split of a time ahead): the mass a block counts, the fee at the relay floor of 100
-/// sompi a gram and at 400, and what a third key that ends it nets. At the least bond the void now weighs 347,038
-/// grams: 0.35 KAS at the floor and 1.39 KAS at 400 (above `--fee-max`'s 1 KAS, so the tool and the watch's loop
-/// refuse it unless forced), against an ender's twentieth of 0.01 KAS and a tenth of 0.02 for the other side ending
-/// it. At 4 KAS it weighs 108,546 grams where `5b26ad3`'s weighed 15,769. A third key that ends a late statement loses by
-/// it below a bond of about 3 KAS at 100 sompi a gram and 6 at 400, the other side below about 2; at a busy node
-/// nobody's tool sends it, and the statement holds the position. A position holding 0.25 KAS with a late statement of
-/// the least bond: its void is no block's (T35-8). Right: a void is signed at the relay floor of its compute mass (no
-/// dispute takes a late statement, so it races nothing), and no output of it is small (the other side's share
-/// credited to its margin in the position, the ender's a fixed least).
+/// T35-1 and T35-8, turned round (it was `t35_1_defect_a_priced_void_costs_more_than_it_ends`: at `9ddee78` a late
+/// bilateral void wrote three small outputs, weighed 347,038 grams at the least bond and 108,546 at 4 KAS, and a third
+/// key lost by ending one below a bond of about 3 KAS). With the rule of the quarter a late bilateral void writes the
+/// other side's quarter into the position, the ender's 0.1 KAS into its change (it funds the void), and the stater's
+/// rest as the one plain output of the split (0.075 KAS at the least bond). Part B signs a void at the relay floor of
+/// its compute mass: no dispute takes a late statement, so it races nothing. Measured here at bonds of 0.2, 1, 2, 2.17,
+/// 4 and 10 KAS, late and of a time ahead: the mass a block counts, the compute mass, the relay fee and what a third key
+/// nets at it, and the fee and the net were it priced on the mass a block counts at 100, 250 and 400 sompi a gram. A
+/// third key nets about +0.0926 KAS at the relay floor at every bond; priced at 250 sompi a gram it loses at the least
+/// bond only (the stater's 0.075 KAS output weighs 133,333 grams). A position holding 0.25 KAS, and one holding 0.2 (a
+/// position's least), with a late statement of the least bond: each void is a block's (T35-8 closed: at `9ddee78` the
+/// first was not).
 #[test]
-fn t35_1_defect_a_priced_void_costs_more_than_it_ends() {
+fn t35_1_a_late_void_weighs_little_and_pays_its_ender() {
     let w = world();
     let void = w.script("KpfStmtVoid");
     let stater = xk(&w.a);
     let other = [0x66u8; 32];
     let mut table = vec![];
-    for (i, bond) in [NOTE_MIN, KAS, 2 * KAS, 4 * KAS, 10 * KAS].into_iter().enumerate() {
+    for (i, bond) in [NOTE_MIN, KAS, 2 * KAS, 217_000_000, 4 * KAS, 10 * KAS].into_iter().enumerate() {
         let shown = bilateral_bytes(stater, other, 3);
         let st = Statement { position: blake2b(&shown), dispute_period: DP, max_delay: MD, kind: 2, t0: T0, arg: [0x42; 32], outs: Outs::of(&[Out { key: true, to: stater, value: 20 * KAS }]).unwrap(), bond, stater_key: stater, held: 20 * KAS };
         let mut row = vec![bond];
@@ -677,64 +721,54 @@ fn t35_1_defect_a_priced_void_costs_more_than_it_ends() {
             let f = [fund_at(xk(&w.c), n, 6_000)];
             let b = thb::stated_void_shown(&w.lib, &lv, &shown, &void, xk(&w.c), w.payer(&w.c, &f)).unwrap();
             let relay = ok("relay", &b, &w.keys);
-            let mut fees = vec![];
-            for rate in [100u64, 400] {
+            row.extend([relay.mass.priority_mass as i64, relay.mass.compute as i64, relay.fee as i64, paid(&relay, &xk(&w.c)) - 1_000 * KAS]);
+            for rate in [100u64, 250, 400] {
                 let mut bp = b.clone();
                 bp.mode = FeeMode::Priority;
                 bp.rate = rate;
                 let sg = ok("priority", &bp, &w.keys);
-                // What the third key nets: its outputs less its coin's 1,000 KAS.
-                fees.push((sg.fee as i64, paid(&sg, &xk(&w.c)) - 1_000 * KAS));
+                row.extend([sg.fee as i64, paid(&sg, &xk(&w.c)) - 1_000 * KAS]);
             }
-            row.extend([relay.mass.priority_mass as i64, relay.mass.compute as i64, relay.fee as i64, paid(&relay, &xk(&w.c)) - 1_000 * KAS, fees[0].0, fees[0].1, fees[1].0, fees[1].1]);
         }
         table.push(row);
     }
-    println!("t35-1 (bond; now late: block mass, compute, relay fee, ender nets at relay, fee at 100, nets, fee at 400, nets; as 5b26ad3 (half and half): the same eight), sompi:");
+    println!("t35-1 (bond; late: block mass, compute, relay fee, a third key nets at relay, fee at 100, nets, fee at 250, nets, fee at 400, nets; of a time ahead (half and half): the same ten), sompi:");
     for r in &table {
         println!("  {r:?}");
     }
-    let least = &table[0];
-    // Now, at the least bond: the mass a block counts is the storage of three small outputs.
-    assert!(least[1] > 330_000 && least[1] < 360_000, "{least:?}");
-    assert!(least[5] > 30_000_000 && least[5] > 2 * 1_000_000, "the fee at 100 sompi a gram passes the ender's twentieth (1,000,000) thirty times");
-    assert!(least[7] > 100_000_000, "at 400 sompi a gram the fee passes --fee-max's 1 KAS: the tool refuses it unless forced");
-    assert!(least[6] < 0 && least[8] < 0, "the third key loses by it");
-    // At 4 KAS: about seven times the weight of 5b26ad3's split.
-    let four = &table[3];
-    assert!(four[1] > 100_000 && four[9] < 20_000, "{four:?}");
-    assert!(four[8] < 0, "at 400 sompi a gram a third key loses by ending a late statement of a 4 KAS bond");
-    // A position that holds 0.25 KAS (a note's least is 0.2) with a late statement of the least bond: its void weighs
-    // past the block's storage limit (three small outputs and the position's, an object's output weighing four times a
-    // plain one), and the builder refuses it; at 5b26ad3 (halves of 0.1) it was a block's. Ended by hand, it is taken
-    // where the sender gives the position 0.01 KAS of its own (the script bounds the position from below only).
-    let shown = bilateral_bytes(stater, other, 4);
-    let held = 25 * KAS / 100;
-    let st = Statement { position: blake2b(&shown), dispute_period: DP, max_delay: MD, kind: 2, t0: T0, arg: [0x42; 32], outs: Outs::of(&[Out { key: true, to: stater, value: held }]).unwrap(), bond: NOTE_MIN, stater_key: stater, held };
-    let lv = OLive { s: st, value: (held + NOTE_MIN) as u64, id: Some(w.oid), op: op(540), daa: (T0 + 101) as u64 };
-    let e = thb::stated_void_shown(&w.lib, &lv, &shown, &void, xk(&w.c), w.payer(&w.c, &[fund_at(xk(&w.c), 541, 6_000)])).expect_err("no block takes it");
-    assert!(e.to_string().contains("too small to be mined"), "{e}");
-    let ahead = thb::stated_void_shown(&w.lib, &OLive { daa: (T0 - 1) as u64, ..lv }, &shown, &void, xk(&w.c), w.payer(&w.c, &[fund_at(xk(&w.c), 542, 6_000)]));
-    assert!(ahead.is_ok(), "the half-and-half split of 5b26ad3 is a block's");
-    let mut gift = thb::stated_void_shown(&w.lib, &OLive { value: (held + NOTE_MIN + KAS / 100) as u64, ..lv }, &shown, &void, xk(&w.c), w.payer(&w.c, &[fund_at(xk(&w.c), 543, 6_000)])).expect("built with 0.01 KAS more in the position");
-    gift.entries[0].amount = (held + NOTE_MIN) as u64;
-    ok("the late void with a gift of 0.01 KAS to the position", &gift, &w.keys);
+    for r in &table {
+        // Late: the third key nets its 0.1 KAS less the copy's fee and the relay fee, at every bond.
+        assert_eq!(r[4], VOID_ENDER_PAY - 200_000 - r[3], "bond {}: the relay floor", r[0]);
+        assert!(r[4] > 9_000_000, "bond {}: {r:?}", r[0]);
+        // Priced on the mass a block counts at 250, it gains from 1 KAS of bond (the stater's output 0.675 KAS and more).
+        assert_eq!(r[8] > 0, r[0] >= KAS, "bond {}: {r:?}", r[0]);
+    }
+    assert!(table[0][1] < 160_000 && table[4][1] < 10_000, "the block's mass at the least bond and at 4 KAS: {:?} {:?}", table[0], table[4]);
+    // T35-8: a position holding 0.25 KAS, and the least a position holds, with a late statement of the least bond.
+    for (k, held) in [25 * KAS / 100, NOTE_MIN].into_iter().enumerate() {
+        let shown = bilateral_bytes(stater, other, 4);
+        let st = Statement { position: blake2b(&shown), dispute_period: DP, max_delay: MD, kind: 2, t0: T0, arg: [0x42; 32], outs: Outs::of(&[Out { key: true, to: stater, value: held }]).unwrap(), bond: NOTE_MIN, stater_key: stater, held };
+        let lv = OLive { s: st, value: (held + NOTE_MIN) as u64, id: Some(w.oid), op: op(540 + k as u32), daa: (T0 + 101) as u64 };
+        let b = thb::stated_void_shown(&w.lib, &lv, &shown, &void, xk(&w.c), w.payer(&w.c, &[fund_at(xk(&w.c), 541 + k as u32, 6_000)])).expect("a block takes it");
+        let sg = ok("the least bond on a small position", &b, &w.keys);
+        assert!(sg.mass.storage < 500_000, "{}", sg.mass.storage);
+        println!("t35-8: a position of {held} sompi, a late statement of the least bond: storage mass {}", sg.mass.storage);
+    }
 }
 
 // ================================================================================== 7. a statement the reader cannot read
 
-/// T35-2 (a defect: high), the watch's reader. `bwatch::made_of` names the script that spent a watched position by
-/// `script_run` (the first input of the transaction whose last push is the code of a script of the library) and reads
-/// its arguments by `args_of` (the first input that runs that script). A side states a false close on the position P
-/// it holds against the watched key B, in one transaction with a statement on another position Q (another registry's
-/// id: one object an id), Q's object and copy first. Every script takes the transaction (here: the engine). The two
-/// selections, as `bwatch.rs` 923-941 make them (mirrored here: they are `pub(crate)`), name Q's copy and read Q's
-/// arguments: P's statement is rebuilt of Q's said and time and fits no output, so `made_of` returns "made an object
-/// under the id ... that is not rebuilt" and `read_chain` alarms "Unread: no blind dispute" (bwatch.rs 1130); the loop
-/// disputes nothing, and the lie is applied after its period by anyone. Right: read the copy whose `who` names the input
-/// that spent the watched object (its signature script's first push), and its arguments; 0 script bytes.
+/// T35-2, turned round (it was `t35_2_defect_a_bundled_lie_is_not_read`: the reader named the first input of the
+/// transaction whose last push is a library script's code, and read the first input running that script, so a lie on
+/// P bundled after a statement on Q, Q's copy first, was read as Q's statement, not rebuilt, alarmed and never
+/// disputed). A side states a false close on the position P it holds against the watched key B, in one transaction
+/// with a statement on another position Q (another registry's id), Q's object and copy first; the engine takes it. The
+/// reader now (`thin_read::spender_args`, which `bwatch::made_of` uses) takes the copy whose `who` names the input that
+/// spent the watched object: for P, P's copy and P's arguments (the lie's words, its time), rebuilt as `made_of`
+/// rebuilds it to P's statement at its output; for Q, Q's. An outpoint the transaction does not spend has no reader.
+/// The loop's judging and dispute of what is read: `bwatch.rs`, `t35_2_a_bundled_lie_is_read_and_disputed`.
 #[test]
-fn t35_2_defect_a_bundled_lie_is_not_read() {
+fn t35_2_a_bundled_lie_is_read() {
     let w = world();
     let x = w.pos(&w.a, &w.b, 10, P10, 20 * KAS, 20 * KAS);
     let q = w.pos(&w.a, &w.c, 1, P10, 2 * KAS, 2 * KAS);
@@ -752,35 +786,22 @@ fn t35_2_defect_a_bundled_lie_is_not_read() {
     assert_eq!(sg.tx.inputs[1].previous_outpoint, p_on.op, "P is spent");
     assert_eq!(sg.tx.outputs[1].script_public_key, hash_spk(&w.lib, &lie.hash()), "P's lie stands at output 1");
     println!("T35-2: the lie pays A {} KAS of the pot of {} where the market's price pays A 20", end.pay_a as f64 / KAS as f64, x.pot() as f64 / KAS as f64);
-    // The reader's two selections (bwatch.rs 923-941), verbatim in effect.
-    let script_run = |tx: &kaspa_consensus_core::tx::Transaction| -> Option<&'static str> {
-        tx.inputs.iter().find_map(|i| {
-            let p = kpf_protocol::thin_read::pushes(&i.signature_script)?;
-            let last = p.last()?;
-            tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(&last[..]))
-        })
-    };
-    let args_of = |tx: &kaspa_consensus_core::tx::Transaction, name: &str| -> Option<Vec<Vec<u8>>> {
-        let code = tb::code_of(name).ok()?;
-        tx.inputs.iter().find_map(|i| {
-            let mut p = kpf_protocol::thin_read::pushes(&i.signature_script)?;
-            (p.last()? == code).then(|| {
-                p.truncate(p.len().saturating_sub(2));
-                p
-            })
-        })
-    };
-    assert_eq!(script_run(&sg.tx), Some("KpfBiState"));
-    let args = args_of(&sg.tx, "KpfBiState").expect("arguments");
-    assert_eq!(args.len(), 12);
-    assert_eq!(args[7], qtk.said(), "the arguments read are Q's statement's, not P's");
-    assert_ne!(args[7], ltk.said());
-    // Rebuilt as `made_of` rebuilds a statement on P from them, it fits no output under P's id.
+    let name_of = |code: &[u8]| tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(code));
+    let (name, args) = kpf_protocol::thin_read::spender_args(&sg.tx, &p_on.op, name_of).expect("P's spender read");
+    assert_eq!((name, args.len()), ("KpfBiState", 12));
+    assert_eq!(args[7], ltk.said(), "the arguments read are P's statement's, the lie");
+    let (qname, qargs) = kpf_protocol::thin_read::spender_args(&sg.tx, &q_on.op, name_of).expect("Q's spender read");
+    assert_eq!((qname, &qargs[7]), ("KpfBiState", &qtk.said()), "Q's from Q's own copy");
+    assert!(kpf_protocol::thin_read::spender_args(&sg.tx, &op(999), name_of).is_none(), "an outpoint not spent: none");
+    // Rebuilt as `made_of` rebuilds a statement on P from them, it is the lie at output 1.
     let said = args[7].clone();
     let tk = PosWithdraw::read(&said).unwrap();
-    let rebuilt = Statement { position: x.bound(KIND_POSITION_WITHDRAW, tk.side, T0 + 1_000).hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0 + 1_000, arg: blake2b(&said), outs: Outs::read(&args[8]).unwrap(), bond: x.bond_of(SIDE_A), stater_key: x.a_key, held: p_on.value as i64 };
-    assert!(sg.tx.outputs.iter().all(|o| o.script_public_key != hash_spk(&w.lib, &rebuilt.hash())), "P's statement is not rebuilt: the reader alarms and disputes nothing");
-    // A deposit, an apply or a dispute on any object of another id placed first does the same (`script_run` names it).
+    let kind = KIND_POSITION_CLOSE;
+    let t0 = i64::from_le_bytes(args[6].iter().copied().chain(std::iter::repeat(0)).take(8).collect::<Vec<u8>>().try_into().unwrap());
+    assert_eq!(t0, T0);
+    let rebuilt = Statement { position: x.bound(kind, tk.side, t0).hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind, t0, arg: blake2b(&said), outs: Outs::read(&args[8]).unwrap(), bond: x.bond_of(SIDE_A), stater_key: x.a_key, held: p_on.value as i64 };
+    assert_eq!(rebuilt, lie);
+    assert_eq!(sg.tx.outputs[1].script_public_key, hash_spk(&w.lib, &rebuilt.hash()), "P's statement rebuilt: the loop judges and disputes it");
 }
 
 // ================================================================================== 8. T34-5 at the engine
@@ -818,11 +839,11 @@ fn t35_merge_fresh_with_an_older_coin() {
 
 // ================================================================================== 9. what holding a position costs
 
-/// Part 1, the table of review T35: what side A pays to hold a bilateral position busy, a round, at the relay floor, its
-/// statements ended by B (who has both twentieths) or by A's own key; and B's net a round. Bonds of 0.2 and 4 KAS. A
-/// late round within the window (one side: two in quick succession, then one in 2,700 DAA: 15 an hour at the most) and a
-/// round of a time ahead (no limit but two transactions a round). As `5b26ad3` paid a late round as a round ahead is
-/// paid now (the whole stake), the "before" column of a late round is the ahead round's.
+/// Part 1, the table of review T35, measured again with the rule of the quarter: what side A pays to hold a bilateral
+/// position busy, a round, at the relay floor, its statements ended by B (who has the ender's 0.1 KAS, and the quarter in
+/// its margin) or by A's own key; and B's net a round. Bonds of 0.2 and 4 KAS. A late round within the window (one side:
+/// two in quick succession, then one in 2,700 DAA: 15 an hour at the most) and a round of a time ahead (no limit but two
+/// transactions a round). At `9ddee78` a late round ended by B cost A 0.029 KAS at the least bond; now 0.134.
 #[test]
 fn t35_holding_costs() {
     let w = world();
@@ -841,18 +862,20 @@ fn t35_holding_costs() {
                 let v = ok(label, &tb::bilateral_void(&w.lib, &s, &bound, &void, xk(ender), w.payer(ender, &[fund_at(xk(ender), n, 6_000)])).unwrap(), &w.keys);
                 let a_cost = a_states - (paid(&v, &xk(&w.a)) - if label == "A ends" { 1_000 * KAS } else { 0 });
                 let b_net = paid(&v, &xk(&w.b)) - if label == "B ends" { 1_000 * KAS } else { 0 };
-                rows.push((st.bond, if j == 0 { "late" } else { "ahead" }, label, a_cost, b_net, v.fee));
+                let credit = bound.voided(&st, s.daa).b_margin - bound.b_margin;
+                rows.push((st.bond, if j == 0 { "late" } else { "ahead" }, label, a_cost, b_net, credit, v.fee));
             }
         }
     }
-    println!("t35 holding (bond, round, who ends, A's cost, B's net, the void's relay fee), sompi:");
+    println!("t35 holding (bond, round, who ends, A's cost, B's net of outputs, B's quarter in its margin, the void's relay fee), sompi:");
     for r in &rows {
         println!("  {r:?}");
     }
-    // A late round at 0.2 KAS ended by B: A loses its twentieth twice (0.02) and its statement's fees.
+    // A late round at 0.2 KAS ended by B: A loses the ender's 0.1 KAS and B's quarter, 0.025, and its statement's fees.
     let late_least_b = rows.iter().find(|r| r.0 == NOTE_MIN && r.1 == "late" && r.2 == "B ends").unwrap();
     let ahead_least_b = rows.iter().find(|r| r.0 == NOTE_MIN && r.1 == "ahead" && r.2 == "B ends").unwrap();
-    assert!(late_least_b.3 < 3_500_000 && ahead_least_b.3 > 20_000_000, "{rows:?}");
+    assert_eq!(late_least_b.5, 2_500_000);
+    assert!(late_least_b.3 > VOID_ENDER_PAY + 2_500_000 && ahead_least_b.3 > 20_000_000, "{rows:?}");
 }
 
 #[allow(dead_code)]

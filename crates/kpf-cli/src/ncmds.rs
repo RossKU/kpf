@@ -329,7 +329,7 @@ pub fn change_late_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let lc = live(&l, c, true)?;
     let (b, again) = tb::stmt_void(&l.lib, &lc, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("ended as late: the position again; {}", crate::reserve_cmds::void_told(&c.as_stated(), lc.daa, false));
+    println!("ended as late: the position again; {}", crate::reserve_cmds::void_told(&c.as_stated(), lc.daa, &[]));
     done(a, "legacy change-late", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(again)), Made::Script(1, "KpfStmtVoid")])
 }
 

@@ -54,9 +54,11 @@ A number is 8 bytes after `0x08`.
   before the last) to whoever ends it at the last output and the other half to the burn script (P2SH of `OP_RETURN`) at
   the output before. A statement of kinds 2 to 4 is ended with the position it binds shown (its last argument, bytes
   that hash to it); shown in 216 bytes, a bilateral position's, one that landed late and no more than twice its max
-  delay and two dispute periods after its time loses a tenth of its stake, and its stater has the rest back two before
-  the last; there the half of the tenth that is not the ender's goes, in the burn's place, to the side that did not
-  state, whose key is read from the bytes shown (A's at 34, B's at 67); `KpfStmtDisputePoint.dismiss`
+  delay and two dispute periods after its time burns nothing: whoever ends it has 0.1 KAS at the last output (the
+  stake where it is less), the side that did not state (its key read from the bytes shown, A's at 34, B's at 67) a
+  quarter of the rest in its margin (A's at 100, B's at 109 of the bytes shown, held to `MARGIN_MAX`), the position
+  written again with that margin raised and holding that much more, and the stater the rest of the bond before the
+  last; `KpfStmtDisputePoint.dismiss`
   pays the stater at the last output, whoever dismissed it two before where a quarter is 0.1 KAS or more, and the
   rest of the disputer's bond to the burn script at the output before the last. No copy keeps anything but its
   fee.

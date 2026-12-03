@@ -134,10 +134,10 @@ object again, holding the bond less. The stake (the bond less what its ledger no
 
 - whoever ends it is paid half of what is lost, rounded down, at the last output (`m`);
 - the burn script is paid the rest (its odd sompi) at the output before (`m - 1`), where half is above
-  nothing (in the case below, the side that did not state);
+  nothing;
 - the stater is paid the bond less what is lost at `m - 2`, where that is above nothing.
 
-**A late statement on a bilateral position loses a tenth of its stake** (`LATE_CUT`), where it landed at
+**A late statement on a bilateral position gives most of its bond back**, where it landed at
 its time or after (late, not ahead) and no more than twice its max delay and two dispute periods after it:
 before the time its stater may state again, which `KpfBiState` wrote into the position the statement
 binds. The script tells the form by what it is shown. A statement of kinds 2 to 4 is ended with the
@@ -146,18 +146,40 @@ them, so it cannot hide the form to take half. Shown in 216 bytes (`BI_SHOWN`: t
 hash and a moving part of 183 bytes) it is a bilateral position. `KpfStmtState` states kinds 2 to 4 on 138
 bytes alone (171 shown), and no other script writes those kinds. A stater cannot show 216 bytes for
 another form's position: the hash of a string of another length. Of any other kind nothing shown is
-read. In this case the rest of the tenth, half and its odd sompi, is paid not to the burn script but to
-the side that did not state, a plain P2PK output at `m - 1`. Its key is read from what is shown: A's at
-34..66 and B's at 67..99 (`A_KEY_AT`, `B_KEY_AT`: after the fixed part's push and each key's push byte).
-The stater is side A's key or side B's, and the other is paid; a stater that is neither is refused, which
-no statement of `KpfBiState` is (it holds the stater to the side's key).
+read. In this case nothing is burned and the stake is shared:
+
+- whoever ends it is paid `ENDER_PAY`, 0.1 KAS, or the whole stake where it is less, at `m`;
+- the side that did not state has a quarter (`SIDE_CUT`) of what is left of the stake, rounded down, in
+  its margin: the position is written again with that margin raised and holding that much more (the
+  object's output is what it held less the bond and plus the quarter), everything else of it as shown.
+  No output of its own is written. Its margin is read from what is shown, A's at 100..108 and B's at
+  109..117 (`A_MARGIN_AT`, `B_MARGIN_AT`: the moving part's 67 and 76 after the 33 bytes of the fixed
+  part's push), and where the quarter would take it past `MARGIN_MAX` it is raised to `MARGIN_MAX` and
+  what it cannot take is the stater's;
+- the stater is paid the rest of the bond (the odd sompi of the quarter with it) at `m - 1`, where that is
+  above nothing.
+
+The other side is told from the stater by the keys shown: A's at 34..66 and B's at 67..99 (`A_KEY_AT`,
+`B_KEY_AT`: after the fixed part's push and each key's push byte). The stater is side A's key or side B's,
+and the other's margin is raised; a stater that is neither is refused, which no statement of `KpfBiState`
+is (it holds the stater to the side's key). The margin raised breaks nothing that reads the position after:
+the note of an offered side hashes the position with both margins zeroed, so a note stands; the prices
+promised, the counter margins, the cooldowns and the position cooldown are as shown; the pot is what the
+position holds, as before; a later statement's bond is of the lesser margin and may rise with it; and every
+later end, withdrawal and liquidation reads the margin as it now is (tested at the engine).
 
 What is forfeited goes to the party the fault inconvenienced, never to one that can cause it. The other
 side's position was held while the late statement stood, and it cannot make the stater late: it delays no
 block, and a statement of its own on the position spends the same output, so that the stater's statement
 fails to land at all, which costs the stater nothing. Burning it would take coins out of circulation for a
 fault that is often a node's queue. Paying it as a miner's fee is unsound: a stater that mines takes it
-back, and no opcode reads a fee. The other cases still burn half the stake; they are for step 4's paper.
+back, and no opcode reads a fee. A quarter and not a tenth: a side late on purpose against its own
+liquidation loses the quarter, which passes what 10 to 20 seconds of delay are worth to it at a bond rate of
+10 % (`docs/DESIGN-STEP3-OFFERED.md`, the section of the rule). In its margin and not in an output: an
+output of 0.01 to 0.2 KAS weighs 50,000 to 1,000,000 grams of storage mass and made the void dearer than
+what it pays. The ender's pay is fixed, so that a stranger ends any late statement at the relay floor; the
+tool folds it into the ender's change where the ender funds the void. The other cases still burn half the
+stake; they are for step 4's paper.
 
 Why the bilateral form alone, and only late. A statement of the tool is never ahead: its transaction
 carries a lock time of its `t0`. One ahead is the stater's own doing, voidable at once, and its price is
@@ -170,14 +192,17 @@ one more where the first landed at the edge of its window). The window keeps a s
 behind the chain from being late again and again at once. A reserve-backed position and a reserve write
 no such time, and a reserve is called by anyone: they keep the whole stake.
 
-The builders top the two halves of a tenth up to 0.07 KAS (`thin_build::VOID_OUTPUT_MIN`): at the least
-bond, 0.2 KAS, each is 0.01 KAS, an output no block takes beside the others. They are of the bond alone
-from a stake of 1.4 KAS. The copy gains its fee alone, by `goesOn`.
+No output of a late bilateral void is below 0.075 KAS (the stater's, at the least bond of 0.2 KAS), so
+the builders top up nothing a script's least bond writes; below `VIABLE_OUTPUT_MIN` (a bond of a few sompi
+made by hand) they top up to it. The copy gains its fee alone, by `goesOn`.
 
 History: review T31-5 burned the half the copy kept for the pool (795 to 855 bytes). On 3 December 2026 a
 late statement on a bilateral position is given nine tenths back, and the position shown (855 to 940
 bytes); the same day its twentieth that is not the ender's is paid to the other side and not burned (940
-to 1,000 bytes; `docs/DESIGN-STEP3-OFFERED.md`, its last section).
+to 1,000 bytes). After review T35 the same day: 0.1 KAS to whoever ends it, a quarter of the rest to the
+other side's margin in the position written again, the rest to the stater, no small output (1,000 to 1,145
+bytes; `docs/DESIGN-STEP3-OFFERED.md`, "A statement that lands late on a bilateral position gives most of
+its bond back").
 
 ## KpfStmtAnswerRow
 

@@ -469,6 +469,101 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
     Ok(())
 }
 
+/// Review T35-7: the coin of the statement's transaction `stmt` a kill spends: the first of its inputs that is a coin of
+/// the funder's (`coins`, unspent).
+pub(crate) fn kill_coin(stmt: &kaspa_consensus_core::tx::Transaction, coins: &[KeyUtxo]) -> Option<KeyUtxo> {
+    stmt.inputs.iter().find_map(|i| coins.iter().find(|c| c.outpoint == i.previous_outpoint).cloned())
+}
+
+/// What a kill is and what race it leaves, said before it is sent.
+pub(crate) fn kill_said(coin: &KeyUtxo) -> String {
+    format!(
+        "the statement's coin {}:{} ({} KAS) is spent back to its funder, so that the statement, which spends it too, never lands: nobody who holds it (its node, a peer, a file of a dry run) can land it late, when it is void against its stater. It costs the network's fee of one input and one output alone. The race that remains: where a block takes the statement first, it stands as it landed (late: void, as the rule says) and the kill is refused; a node that holds the statement waiting refuses the kill until it drops it",
+        coin.outpoint.transaction_id,
+        coin.outpoint.index,
+        fmt_kas(coin.amount as i128)
+    )
+}
+
+/// Review T35-7: after a statement is sent (`--submit` with a node), it is waited for, asked every second, until its
+/// time and max delay (`deadline`); where it has not landed by then (its funding coin still unspent), it is killed:
+/// that coin is spent back to the funder (`thin_build::kill`). `--no-wait`, or no submission: not waited for; the line
+/// says how to kill it later (`statement kill`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, stmt: &kaspa_consensus_core::tx::Transaction, landed_at: &str, deadline: i64, keys: &KeySet, funder: [u8; 32], coins: &[KeyUtxo], net: Network) -> R<()> {
+    let later = format!("where it has not landed by DAA {deadline}, kill it before anyone lands it late: `kpf statement kill --statement FILE --funder KEY --node URL --submit` (FILE: the statement's file)");
+    let Some(coin) = kill_coin(stmt, coins) else { return Ok(()) };
+    if !a.has("submit") || a.has("no-wait") {
+        println!("{later}");
+        return Ok(());
+    }
+    let Some(n) = node.as_mut() else {
+        println!("{later}");
+        return Ok(());
+    };
+    let id = stmt.id();
+    loop {
+        let now = n.check_network()? as i64;
+        if n.utxos(&[landed_at.to_string()])?.iter().any(|u| u.op.transaction_id == id && u.op.index == 0) {
+            println!("landed: the statement stands (DAA {now}, its last time {deadline})");
+            return Ok(());
+        }
+        if now > deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    // (Its output may be spent already, by a dispute or an apply: where its coin is spent, it landed, or the coin was
+    // spent otherwise, and nothing is killed.)
+    if !n.utxos(&[p2pk_address(&funder, net)])?.iter().any(|u| u.op == coin.outpoint) {
+        println!("its coin {}:{} is spent: the statement landed (its output already spent on), or the coin was spent otherwise; nothing is killed", coin.outpoint.transaction_id, coin.outpoint.index);
+        return Ok(());
+    }
+    println!("NOT LANDED by DAA {deadline}: it is killed. {}", kill_said(&coin));
+    let b = kpf_protocol::thin_build::kill(&coin, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(&coin), change_to: funder, rate: rate(a)? }).map_err(e)?;
+    let sg = b.sign(keys).map_err(e)?;
+    finish_signed(a, "statement kill", &sg, net, node, true)
+}
+
+/// `statement kill --statement FILE [--tx FILE] [--force]` (review T35-7): a statement sent that has not landed by its
+/// time and max delay (`deadline`) is killed: a coin of its funding, the funder's, is spent back to the funder. Its
+/// transaction is `--tx`, else the file `<txid8>-tx.json` beside the statement's. Before its deadline it is refused
+/// unless `--force` (it may still land in time); the present is the node's, or `--daa`.
+pub fn kill_cmd(a: &Args, deadline: i64) -> R<()> {
+    only(a, &["statement", "tx", "force", "daa"])?;
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let path = a.need("statement")?;
+    let f = ObjFile::load(path)?;
+    let tx_path = match a.get("tx") {
+        Some(t) => t.to_string(),
+        None => {
+            let tag: String = f.op.transaction_id.to_string().chars().take(8).collect();
+            Path::new(path).parent().unwrap_or(Path::new(".")).join(format!("{tag}-tx.json")).display().to_string()
+        }
+    };
+    let v = read_json(&tx_path).map_err(|x| format!("the statement's transaction ({tx_path}; --tx FILE): {x}"))?;
+    let stmt = kpf_protocol::tx::tx_from_rpc_json(v.get("transaction").ok_or_else(|| format!("{tx_path}: no `transaction`"))?).map_err(e)?;
+    if stmt.id() != f.op.transaction_id {
+        return Err(format!("{tx_path} is not the statement's transaction ({})", f.op.transaction_id));
+    }
+    let now = match node.as_mut() {
+        Some(n) => Some(n.check_network()? as i64),
+        None => a.get("daa").map(|d| d.parse::<i64>().map_err(|_| format!("--daa `{d}` is not a DAA score"))).transpose()?,
+    };
+    match now {
+        Some(t) if t <= deadline && !a.has("force") => return Err(format!("REFUSED: the statement may still land in time (DAA {t}, its last time {deadline}): a kill gives it up. Nothing is sent; --force if you mean it")),
+        Some(t) => println!("the statement's last time to land is DAA {deadline}; now {t}"),
+        None => println!("the statement's last time to land is DAA {deadline}; the present is not known here (no --node, no --daa)"),
+    }
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let coin = kill_coin(&stmt, &fu).ok_or("none of the statement's coins is an unspent coin of the funder: it landed (its coin is spent), or another key funded it (--funder that key)")?;
+    println!("kill: {}", kill_said(&coin));
+    let b = kpf_protocol::thin_build::kill(&coin, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(&coin), change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let sg = b.sign(&keys).map_err(e)?;
+    finish_signed(a, "statement kill", &sg, net, &mut node, a.has("submit"))
+}
+
 /// The subfolder of `--out-dir` that holds the files of a dry run (a transaction not submitted), so that the top level
 /// holds only the files of transactions the node accepted.
 pub const DRY_RUN_DIR: &str = "dry-run";

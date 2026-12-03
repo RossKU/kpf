@@ -25,7 +25,7 @@ use kpf_protocol::bilateral::{anchor_bilateral_hash, stater_of, PosWithdraw, Poi
 use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
-use kpf_protocol::network::{p2pk_address, Network};
+use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::{OLive, OSigned};
 use kpf_protocol::state::{LONG, SHORT};
 use kpf_protocol::thin::ORACLE_FEE;
@@ -101,7 +101,9 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
   (A --price of these three is held to the feed's last reading (--feed-log FILE): further than the position's
     tolerance from it, or with no reading to hold it to, it is refused unless --force. Each is of a time of the
     members' price grid, a multiple of 100 DAA (a --t0 off it is refused; with --feed-log, the last reading on it no
-    older than the max delay less 60 DAA, else the next))
+    older than the max delay less 60 DAA, else the next). A position of several markets takes a --price a market and
+    no --feed-log. Sent with --submit and a node, each is waited for until its time and max delay, and killed where it
+    has not landed by then (a coin of its funding spent back: `statement kill`); --no-wait returns at once)
   statement dispute --statement FILE (--point N | --price KAS) [--force]   a bond as large as the stater's; or the
                    first point wrong at the price (held to the reading, or to the statement's own price, unless
                    --force)
@@ -770,6 +772,24 @@ fn price_checked(a: &Args, p: i64, g_bps: i64, feed: Option<i64>, reference: Opt
     Err(format!("REFUSED: --price {} KAS is {bps} basis points from {what} ({} KAS), beyond the position's tolerance of {g_bps}: a typing error is answered against you and costs the bond. Nothing is sent; --force if that is the market", fmt_kas(p as i128), fmt_kas(r as i128)))
 }
 
+/// Review T35-4: `--feed-log FILE` is the log of one feed and names no market. On a position whose legs are of several
+/// markets its reading would be held against every market's price: refused.
+fn one_market_log(a: &Args, x: &Bilateral) -> R<()> {
+    if !a.has("feed-log") {
+        return Ok(());
+    }
+    let mut ms: Vec<[u8; 32]> = vec![];
+    for l in &x.legs {
+        if !ms.contains(&l.market) {
+            ms.push(l.market);
+        }
+    }
+    if ms.len() > 1 {
+        return Err(format!("REFUSED: --feed-log FILE is the log of one feed and names no market, and this position's legs are of {} markets: its reading would be held against every market's price. Give --price KAS once a market, in the order its legs name them, each held to its own feed by you, and --force. Nothing is sent", ms.len()));
+    }
+    Ok(())
+}
+
 /// The feed's reading of its last grid time where there is `--feed-log` (a watch's or a dispute's reference).
 fn last_tick(a: &Args) -> R<Option<i64>> {
     Ok(if a.has("feed-log") { Some(crate::reserve_cmds::tick_pick(a)?.1) } else { None })
@@ -833,9 +853,10 @@ fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
 /// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "leave", "price", "t0", "script", "force"])?;
+    let net = opts(a, &["position", "side", "amount", "leave", "price", "t0", "script", "force", "no-wait"])?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
+    one_market_log(a, &x)?;
     let side = side_of(a.need("side")?)?;
     let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
     // (The feed's reading a typed price is held to: of the statement's grid time, where its time is the feed's; of
@@ -886,15 +907,25 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     if kind == KIND_POSITION_WITHDRAW || x.legs.len() > 1 {
         println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
     }
-    // (Bound to its time: it lands within the max delay of t0, or it is void, a tenth of its bond lost (its stake where it
-    // lands more than twice its life late). LIVE-35, 1; DESIGN-STEP3-OFFERED.md, its last section.)
+    // (Bound to its time: it lands within the max delay of t0, or it is void, 0.1 KAS and a quarter of the rest of its bond
+    // lost (its stake where it lands more than twice its life late). LIVE-35, 1; DESIGN-STEP3-OFFERED.md, the section of
+    // the late rule.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(t0 + x.t.late_daa))?;
     let title = match kind {
         KIND_POSITION_WITHDRAW => "position withdraw",
         KIND_POSITION_LIQUIDATE => "position liquidate",
         _ => "position close",
     };
-    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])
+    let landed_at = p2sh_address(&pinned::kit().object(&l.lib, &st.hash()), net);
+    sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])?;
+    // (Review T35-7: one that has not landed by its time and max delay is killed, before anyone lands it late.)
+    crate::ocmds::landed_or_killed(a, &mut node, &sg.tx, &landed_at, t0 + x.t.late_daa, &keys, fk, &fu, net)
+}
+
+/// The last time the statement of the file `path` lands in, its time and max delay (`statement kill`).
+pub(crate) fn statement_deadline(path: &str, net: Network) -> R<i64> {
+    let (_, _, st, _, _) = stated_at(path, &mut None, net)?;
+    Ok(st.t0 + st.lateness())
 }
 
 /// The prices of a statement on `x`, one a leg: `--price KAS` for every leg, or (several legs, several markets) `--price`
@@ -933,6 +964,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         int_or(a, "point", 0)?
     } else {
         let p = price(a, "price")?;
+        one_market_log(a, &on)?;
         price_checked(a, p, on.t.g_bps, last_tick(a)?, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
         let c = vec![p; on.legs.len()];
         on.wrong_point(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
@@ -1049,9 +1081,10 @@ pub fn apply_cmd(a: &Args) -> R<()> {
 }
 
 /// `statement void`: anyone ends the statement `--statement`, which landed outside the max delay of its time: the position
-/// as it binds it (its stater's cooldown written), which is shown. Landed late, before its stater may state again: the
-/// bond back to the stater but a tenth, of which half is the funder's and half the other side's; of a time ahead, or later than
-/// that: half the bond to the funder and half burned (`reserve_cmds::void_told`).
+/// as it binds it (its stater's cooldown written), which is shown. Landed late, before its stater may state again: 0.1 KAS
+/// to the funder, a quarter of the rest to the other side's margin in the position written again, the rest of the bond
+/// back to the stater; of a time ahead, or later than that: half the bond to the funder and half burned
+/// (`reserve_cmds::void_told`).
 pub fn void_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "script"])?;
     let mut node = connect(a)?;
@@ -1063,10 +1096,12 @@ pub fn void_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     let b = tb::bilateral_void(&l.lib, &obj, &on, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("ended as void: the position again, its stater's cooldown written; {}", crate::reserve_cmds::void_told(&st, obj.daa, true));
-    // (Until the last time to dispute, a dispute may come first.)
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(st.last_dispute()))?;
-    sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(on), None), Made2::Script(1, "KpfStmtVoid")])
+    let after = on.voided(&st, obj.daa);
+    println!("ended as void: the position again, its stater's cooldown written; {}", crate::reserve_cmds::void_told(&st, obj.daa, &tb::bilateral_shown(&on)));
+    // (No dispute takes a late statement: a void races only another void, and one that does not land costs nothing.
+    // Review T35-1.)
+    let sg = crate::fees::sign_floor(a, b, &keys, "a void")?;
+    sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(after), None), Made2::Script(1, "KpfStmtVoid")])
 }
 
 /// `statement lapse` (`dismiss` false) and `statement dismiss`: a disputed point nobody answered within the dispute period
@@ -1081,9 +1116,8 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    // (A dismiss races an answer, which no script holds to a time, until a lapse could take the dispute; a lapse races
-    // the stater's answer from the moment it may be sent.)
-    let bound = if dismiss { Bound::Before(obj.daa as i64 + st.dispute_period) } else { Bound::Race };
+    // (A lapse races the stater's answer from the moment it may be sent. A late dispute is never lapsed: a dismiss races
+    // an answer alone, and one that does not land costs nothing, so it is signed at the relay floor. Review T35-1.)
     let (b, made, title) = if dismiss {
         let b = tb::bilateral_dismiss(&l.lib, &obj, &script, fk, p).map_err(e)?;
         println!("dismissed: the dispute landed after the last time to dispute; the statement stands again");
@@ -1093,7 +1127,7 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
         println!("lapsed: nobody answered; the position again, its stater's cooldown written, and both bonds back (the committee's limit: docs/DESIGN-BILATERAL-STEP2.md 8)");
         (b, BilateralObj::Position(on), "statement lapse")
     };
-    let sg = sign_bound(a, &mut node, b, &keys, bound)?;
+    let sg = if dismiss { crate::fees::sign_floor(a, b, &keys, "a dismiss")? } else { sign_bound(a, &mut node, b, &keys, Bound::Race)? };
     sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
@@ -1338,6 +1372,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
         let BilateralObj::Position(x) = l.obj else { return Err(format!("--position is an {}, not a bilateral position", l.obj.kind())) };
         // (A position's watch sends nothing: a typed price is held to the reading where there is one.)
         if a.has("feed-log") {
+            one_market_log(a, &x)?;
             price_checked(a, p, x.t.g_bps, last_tick(a)?, None)?;
         }
         let c = vec![p; x.legs.len()];
@@ -1358,6 +1393,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
     let path = a.need("statement").map_err(|_| "give --position FILE or --statement FILE".to_string())?;
     let (l, on, st, said, q) = stated_at(path, &mut node, net)?;
     let tk = PosWithdraw::read(&said).ok_or("the statement's words are not a withdrawal's or an end's")?;
+    one_market_log(a, &on)?;
     price_checked(a, p, on.t.g_bps, last_tick(a)?, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
     let landed = l.f.known_daa()?;
     show_stated(&on, &st, &tk, if q.is_none() { Some(landed) } else { None });
@@ -1748,7 +1784,10 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
     let on = y.bound(KIND_POSITION_WITHDRAW, side, t0);
     show_stated(&on, &st, &tk, None);
     let sg2 = sign_bound(a, node, b, keys, Bound::Land(t0 + y.t.late_daa))?;
-    sent(a, "position withdraw", &sg2, net, node, lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])
+    let landed_at = p2sh_address(&pinned::kit().object(lib, &st.hash()), net);
+    sent(a, "position withdraw", &sg2, net, node, lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])?;
+    // (Review T35-7: killed where it has not landed by its time and max delay.)
+    crate::ocmds::landed_or_killed(a, node, &sg2.tx, &landed_at, t0 + y.t.late_daa, keys, fk, &change, net)
 }
 
 /// `executor run --dir DIR --jobs merge,net`: one pass over the positions of the folder `DIR` that are the funder's (or of

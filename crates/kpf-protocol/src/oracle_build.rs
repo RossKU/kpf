@@ -370,6 +370,13 @@ impl ODraft {
         }
         self.payout(value, key, label)
     }
+    /// Fillers of 1 KAS to `filler_to` until the outputs are `more` past the inputs, so that the next output is at a
+    /// reverse slot a script holds past the inputs' own places.
+    pub(crate) fn pad(&mut self, more: usize, filler_to: &[u8; 32]) {
+        while self.outs.len() < self.ins.len() + more {
+            self.plain(100_000_000, filler_to, "filler");
+        }
+    }
     /// As `last`, to any script: an output at the reverse slot of input 0 (the burn of a slash).
     pub(crate) fn last_script(&mut self, value: u64, spk: ScriptPublicKey, label: &str, filler_to: &[u8; 32]) -> usize {
         while self.outs.len() < self.ins.len() {
@@ -384,6 +391,19 @@ impl ODraft {
     /// never be mined.
     pub(crate) fn payout(&mut self, value: i64, key: &[u8; 32], label: &str) -> usize {
         self.out(value.max(VIABLE_OUTPUT_MIN as i64) as u64, p2pk_spk(key), None, label, None)
+    }
+    /// Adds the funder's inputs alone; the change output is written later by `change_out`.
+    pub(crate) fn fund_inputs(&mut self, funder: &[KeyUtxo]) {
+        for u in funder {
+            self.key(u, "funding");
+        }
+    }
+    /// The change output (which absorbs the fee) at the next place: where a script asks a payment to the funder's key
+    /// at that place, the change is that payment and no output of its own.
+    pub(crate) fn change_out(&mut self, change_to: &[u8; 32], label: &str) -> usize {
+        let c = self.out(0, p2pk_spk(change_to), None, label, None);
+        self.change = Some(c);
+        c
     }
     /// Adds the funder's inputs and the change output (which absorbs the fee).
     pub(crate) fn fund(&mut self, funder: &[KeyUtxo], change_to: &[u8; 32]) -> usize {

@@ -904,9 +904,11 @@ about 0.32 KAS where it paid 0.005.
 `leg net --withdraw-surplus`) must land by its time and max delay (`Land(t0 + max delay)`); a dispute by the last
 time to dispute (`Land`). The others race another sender and lose nothing by landing late, so they are priced and
 never refused (`Before`, `Race`): an answer, before a lapse may take the dispute (its landing and a dispute period:
-the answers' scripts read no time, `KpfStmtDisputePoint.lapse` asks the period); a dismiss, before an answer could
-come no more (the same); a void, before a dispute may take the late statement (the last time to dispute); a lapse,
-against a late answer from the moment it may be sent (the fastest bucket). `statement apply`, orders, matches,
+the answers' scripts read no time, `KpfStmtDisputePoint.lapse` asks the period); a lapse, against a late answer from
+the moment it may be sent (the fastest bucket). (As built, a dismiss was priced "before an answer could come no more"
+and a void "before a dispute may take the late statement": review T35-1 found both mis-stated, as no lapse takes a
+late dispute and no dispute a late statement; both are signed at the relay floor since: "T35's findings corrected"
+below.) `statement apply`, orders, matches,
 merges, nets, additions, offers and hand-overs keep today's fee unless `--fee-rate`.
 
 Taken from KOB (`vendor/kob`: `kob-protocol/src/fee_estimate.rs`, `kobd/src/fee.rs`, `kob-cli/src/congestion.rs`): the
@@ -1085,175 +1087,205 @@ Of section 7's (l) the alarm of a file not read is tested; `registry sync` of a 
 positions from the chain; a hand-over, a taking, a close by both and a match rebuilt from their arguments; the loop's
 own citations (A2); the fee of a reserve's own statements (D1); a review of part B, then the list above on testnet-10.
 
-## A statement that lands late on a bilateral position gives nine tenths back (3 December 2026)
+## A statement that lands late on a bilateral position gives most of its bond back (3 December 2026)
 
 **Why.** Live run 35, its first note: a right close of side B was accepted by a busy node 4.6 s after it was sent and
 was in a block 802 DAA after its time, against a max delay of 100. `KpfStmtVoid` ended it: its stater lost the whole
 bond, 2.17 KAS, half to whoever sent the void and half burned. The founder asked whether running out of time can
 simply give the bond back. A late statement is never applied (`KpfStmtApply` refuses one that landed outside its
 time), so the forfeit does two things only. It pays whoever ends it, and it prices a stater that states a time
-ahead and ends the statement by a key of its own, which keeps the object out of everybody's hands for two fees. A
-first build gave nine tenths back on every form, and its own reading found three things against it (below); the rule
-is narrowed to where those do not hold.
+ahead and ends the statement by a key of its own, which keeps the object out of everybody's hands for two fees. Two
+builds that day (`7186434`, `9ddee78`) gave nine tenths back, a twentieth to whoever ended it and a twentieth to the
+other side. Review T35 (the next section) found that their small outputs made the void dearer than what it paid
+(T35-1, T35-8) and that a tenth did not deter a side from being late against its own liquidation (T35-10). The rule
+below is the one decided after the review; this section is rewritten to it.
 
 **An honest stater is late, never ahead.** Every statement the tool builds carries a lock time of its `t0`, so no
-block takes it before its time: `thin_build.rs` 1763 (`stmt_state`, a position of 138 bytes), 2083 (`state_raw`,
-through which every statement of `KpfStmtState` goes: `position_state`, `backed_state`, a reserve's withdrawal and
-call at 3775, 3803 and 3823), 2967 and 3019 (`open_leg_state`, `open_leg_state_as`: `KpfBackedOpenLeg`'s entries), and
-`bilateral_build.rs` 481 (`bilateral_state`: `KpfBiState`). Every input is spent with a sequence of 0, so the lock time
-holds. A statement that lands before its time is its stater's own doing.
+block takes it before its time: `thin_build.rs` (`stmt_state`, a position of 138 bytes; `state_raw`, through which
+every statement of `KpfStmtState` goes: `position_state`, `backed_state`, a reserve's withdrawal and call;
+`open_leg_state`, `open_leg_state_as`: `KpfBackedOpenLeg`'s entries) and `bilateral_build.rs` (`bilateral_state`:
+`KpfBiState`). Every input is spent with a sequence of 0, so the lock time holds. A statement that lands before its
+time is its stater's own doing (review T35 tested the lock time and the signature: `t35_never_ahead`).
 
-**The rule** (`contracts/KpfStmtVoid.sil` 137-187). The stake, the bond less what its ledger note would have held
-(`NOTE_BACK` of kinds 8 and 13, as before), is lost: half of it, rounded down, to whoever ends it at the last output;
-the rest to the burn script at the output before; the bond less what is lost to the stater two before the last, where
-that is above nothing. Out of time and everything else as at `5b26ad3`: anyone sends it and nobody signs (128, 135).
-One case loses a tenth (`LATE_CUT = 10`): a statement on a bilateral position that landed late (at its time or
-after, not ahead) and no more than twice its max delay and two dispute periods after its time (152-157), which is
-before its stater may state again (`KpfBiState.sil` 233 writes that time, `t0 + 2 * (maxDelay + 2 * disputePeriod) +
-1`, into the position the statement binds, and the void gives that position back, 135). In that case alone the rest
-of the tenth, half of it and its odd sompi, is paid not to the burn script but to the side that did not state, a
-plain P2PK output at the burn's place (158-162, 185-186).
+**The rule** (`contracts/KpfStmtVoid.sil`, the entry `void`). The stake, the bond less what its ledger note would have
+held (`NOTE_BACK` of kinds 8 and 13, as before), is lost everywhere but in one case: half of it, rounded down, to
+whoever ends it at the last output; the rest to the burn script at the output before; the bond less the stake to the
+stater two before the last, where that is above nothing. Out of time and everything else as at `5b26ad3`: anyone sends
+it and nobody signs. The one case is a statement on a bilateral position that landed late (at its time or after, not
+ahead) and no more than twice its max delay and two dispute periods after its time, which is before its stater may
+state again (`KpfBiState.sil` writes that time, `t0 + 2 * (maxDelay + 2 * disputePeriod) + 1`, into the position the
+statement binds, and the void gives that position back). In that case nothing is burned and the stake is shared:
 
-**How the script tells the form** (152-154; `BI_SHOWN = 216`). A statement of kinds 2 to 4 is ended with the position it
-binds shown, a new last argument `shown` whose hash must be the statement's `position`. Shown in 216 bytes (the push
-of the fixed part's hash and a moving part of 183 bytes) it is a bilateral position: `KpfBiState` writes exactly that
-preimage; `KpfStmtState` states kinds 2 to 4 on 138 bytes alone (`KpfStmtState.sil` 322-324: 171 bytes shown); no other
-script writes those kinds; a reserve-backed position (171 bytes) takes only kinds 7 to 15 and a reserve 5 and 11. A
-stater cannot show 216 bytes for a position whose preimage is of another length (a second preimage of blake2b), and of
-every other kind nothing shown is read, so no other form passes for a bilateral one. Whoever ends a statement of
-kinds 2 to 4 must show the position, so a third key cannot hide a bilateral statement to take half of its bond: a
-void with nothing shown, or other bytes, is refused. The cost: 940 bytes, from 855 (85 more); of them the window 20
-and the hash 9 (measured by leaving each out). The other side's twentieth (below) 60 more: **1,000 bytes**. A bilateral void carries 218 more bytes (about 0.0003 KAS at the
-relay floor); a void of a position of 138 bytes 173 (which the default library opens none of); others none.
-Considered and not taken: the kind alone (2 to 4) costs about 10 bytes but cannot tell a bilateral position from one
-of 138 bytes, which takes those kinds under `KpfStmtState` and writes no time (a legacy library opens them); a void
-entry of the bilateral form's own leaves `KpfStmtVoid` voiding the same statement at half, which whoever ends it
-would choose, unless `KpfStmtVoid` refused bilateral statements, which asks the same showing.
+- **whoever ends it**: `ENDER_PAY`, a fixed 0.1 KAS, or the whole stake where it is less, at the last output;
+- **the side that did not state**: a quarter (`SIDE_CUT`) of what is left of the stake after the ender's pay, rounded
+  down, credited to its margin in the position the void writes again. No output of its own. The void already shows
+  the position (`shown`); it writes it again with that side's margin raised and holding what it held less the bond
+  plus the quarter, every other byte as shown (`Statement::void_shown_after`, `Bilateral::voided`). Where the quarter
+  would take the margin past `MARGIN_MAX` (2^60 less a sompi, 11.5 billion KAS), the margin is raised to `MARGIN_MAX`
+  and what it cannot take is the stater's; a margin at it or past it (no script writes one) is credited nothing;
+- **the stater**: the rest of the bond, the odd sompi of the quarter with it, at the output before the last, where it
+  is above nothing.
+
+**How the script tells the form.** A statement of kinds 2 to 4 is ended with the position it binds shown, a last
+argument `shown` whose hash must be the statement's `position`. Shown in 216 bytes (`BI_SHOWN`: the push of the fixed
+part's hash and a moving part of 183 bytes) it is a bilateral position: `KpfBiState` writes exactly that preimage;
+`KpfStmtState` states kinds 2 to 4 on 138 bytes alone (171 shown); no other script writes those kinds; a
+reserve-backed position (171 bytes) takes only kinds 7 to 15 and a reserve 5 and 11. A stater cannot show 216 bytes
+for a position whose preimage is of another length (a second preimage of blake2b), and of every other kind nothing
+shown is read, so no other form passes for a bilateral one. Whoever ends a statement of kinds 2 to 4 must show the
+position, so a third key cannot hide a bilateral statement to take half of its bond. The stater is side A's key (at
+34..66 of `shown`) or side B's (at 67..99); the other side's margin is read at 100..108 (A's) or 109..117 (B's): the
+moving part's 67 and 76 after the 33 bytes of the fixed part's push. A stater that is neither side is refused, which
+no statement of `KpfBiState` is. The cost: **1,145 bytes**, from 1,000 at `9ddee78` and 855 at `5b26ad3`. A bilateral
+void carries 218 more bytes than at `5b26ad3` (the position shown); a void of a position of 138 bytes 173.
 
 **The window is this build's own, beyond the request.** `KpfBiState` holds a side's `t0` to its time written, not the
 landing to anything: a side whose time is far behind the chain (it has not stated for a day: 864,000 DAA) could state
-a time long past, land late at once, and do it again 2,700 DAA further on, at once, some 320 times in a row. Paid
-back only within the window, a side's rounds paid back are at most two in quick succession (the first landed at its
-window's edge, 2,600 DAA after its time) and then one in 2,601 DAA; beyond the window it pays as before. An honest
-statement later than the window (2,600 DAA, 260 s, at the testnet's terms) pays as before too.
+a time long past, land late at once, and do it again 2,700 DAA further on, at once, some 320 times in a row. Shared as
+above only within the window, a side's late rounds are at most two in quick succession (the first landed at its
+window's edge, 2,600 DAA after its time) and then one in 2,700 DAA (15 an hour at the most: `t35_window_rounds`);
+beyond the window it pays as before. An honest statement later than the window (2,600 DAA, 260 s, at the testnet's
+terms) pays as before too.
 
-**The split, to the sompi** (the stater, whoever ends it, the rest: late on a bilateral position within the window
-the other side's, everywhere else burned; `Statement::void_split`):
+**The split, to the sompi** (`Statement::void_split`; `void_split_shown` with the cap):
 
-| | the least bond, 0.2 KAS | 4 KAS |
+| | the least bond, 0.2 KAS | 2.17 KAS (live run 35's) | 4 KAS |
+|---|---|---|---|
+| late on a bilateral position, within the window: the stater; the ender; the other side's margin | 7,500,000; 10,000,000; 2,500,000 | 155,250,000; 10,000,000; 51,750,000 | 292,500,000; 10,000,000; 97,500,000 |
+| of a time ahead, or beyond the window, on a bilateral position: the stater; the ender; burned | 0; 10,000,000; 10,000,000 | 0; 108,500,000; 108,500,000 | 0; 200,000,000; 200,000,000 |
+| late or ahead on a reserve-backed position, a reserve, an entry, 138 bytes | 0; 10,000,000; 10,000,000 | 0; 108,500,000; 108,500,000 | 0; 200,000,000; 200,000,000 |
+
+With `NOTE_BACK` (kinds 8, 13) the stater has its 5 KAS back besides, as before. Odd sompi: 0.2 KAS and 19 sompi late
+on a bilateral position gives 7,500,015; 10,000,000; 2,500,004. A bond of 0.1 KAS or less (no `KpfBiState` bond is) is
+all the ender's. B's margin at `MARGIN_MAX` less 1,000 sompi takes 1,000 of a 4 KAS bond's 0.975 KAS and A has
+389,999,000 (`two2_void_the_quarter_in_the_margin`, at the engine).
+
+**What is written, and no small output.** Late on a bilateral position the void writes the position (credited), the
+copy, the stater's rest and the ender's pay. Where the ender funds the void, which every tool path does (`statement
+void`, the watch's loop), the builder folds the pay into the funder's change: the last output is the change, at least
+the pay (and `VOID_FOLD_ROOM`, 0.1 KAS, above it for the fee; else the pay is an output of its own), which the script
+reads as it reads the pay (it bounds the output from below only). The one plain output of the split is then the
+stater's: 0.075 KAS at the least bond (133,333 grams of storage mass), 1.5525 at 2.17 KAS, 2.925 at 4 KAS.
+`VOID_OUTPUT_MIN` is gone: no output of a script's least bond needs a top-up; `VIABLE_OUTPUT_MIN` tops up what a bond
+of a few sompi made by hand would write. Measured (`auditT35_void.rs` `t35_1_a_late_void_weighs_little_and_pays_its_
+ender`, a position of 20 KAS, its void sent and funded by a third key):
+
+| bond | the mass a block counts, `9ddee78` → now | compute mass | a third key nets at the relay floor | priced on the block's mass at 100 / 250 / 400 sompi a gram |
+|---|---|---|---|---|
+| 0.2 KAS | 347,038 → 139,127 (156,878 on a position of 2 KAS) | 5,377 | +0.092623 KAS | -0.041129 / -0.249823 / -0.458516 |
+| 1 KAS | 302,594 → 20,588 | 5,377 | +0.092623 | +0.077412 / +0.046530 / +0.015648 |
+| 2.17 KAS | → 12,187 | 5,377 | +0.092623 | +0.085813 / +0.067533 / +0.049252 |
+| 4 KAS | 108,546 → 9,122 | 5,377 | +0.092623 | +0.088878 / +0.075195 / +0.061512 |
+| 10 KAS | 46,880 → 6,922 | 5,377 | +0.092623 | +0.091078 / +0.080695 / +0.070312 |
+
+Part B signs a void at the relay floor of its compute mass (it races nothing: T35-1 below), 0.005377 KAS, so a
+stranger nets +0.0926 KAS at every bond. Priced on the block's mass it would lose at the least bond alone (the
+stater's 0.075 KAS output). A position holding 0.25 KAS, and one holding 0.2 (a position's least), with a late
+statement of the least bond: each void is a block's (storage 282,579 and 314,902 grams; T35-8 closed).
+
+**What a deliberate late statement costs, a round** (stated and ended at the relay floor; `two2_void_the_quarter_in_
+the_margin`, `two2_void_deliberate_rounds`, `two2_void_the_other_side`, `stmt_void_refund.rs` v4; pinned):
+
+| | `9ddee78` | now |
 |---|---|---|
-| late on a bilateral position, within the window | 18,000,000; 1,000,000; 1,000,000 | 360,000,000; 20,000,000; 20,000,000 |
-| of a time ahead, or beyond the window, on a bilateral position | 0; 10,000,000; 10,000,000 | 0; 200,000,000; 200,000,000 |
-| late or ahead on a reserve-backed position, a reserve, an entry, 138 bytes | 0; 10,000,000; 10,000,000 | 0; 200,000,000; 200,000,000 |
-
-With `NOTE_BACK` (kinds 8, 13) the stater has its 5 KAS back besides, as before. Odd sompi: the tenth rounds down (the
-stater has the rest), its half rounds down (the other side has the odd one): 0.2 KAS and 19 sompi late on a bilateral
-position gives 18,000,018; 1,000,000; 1,000,001. Where a tenth is lost the funder tops the two halves up to 0.07 KAS
-(`VOID_OUTPUT_MIN`; two halves of 0.01 KAS are no outputs a block takes beside the others); where the stake is lost
-nothing changes from `5b26ad3`, and its builders write the same outputs (the tests of that build pass as they were).
-
-**What a deliberate statement costs, a round** (stated and ended by the stater's own key at the relay floor; measured:
-`bilateral_step2.rs` `two2_void_deliberate_rounds`, `stmt_void_refund.rs` v2 and v4; before, the same price at
-`5b26ad3` and its fees):
-
-| | before | now |
-|---|---|---|
-| a time ahead on a bilateral position, 4 KAS | 2 KAS and the fees | **2.016212 KAS**, pinned: 2 lost (1 burned, 1 back as the ender's), 0.004 to the copies, 0.006968 and 0.005244 of fees (the void's about 0.0005 KAS more than before: 218 bytes shown and 145 of script) |
-| late on a bilateral position, 4 KAS | 2 KAS and the fees | **0.216613 KAS**, pinned: 0.2 paid to the other side, 0.004, 0.006968 and 0.005645 |
-| late on a bilateral position, 0.2 KAS | 0.1 and the fees | **0.086612 KAS**, pinned: 0.07 paid to the other side (0.01 of the bond, 0.06 of its top-up), 0.004 and the fees |
-| late, beyond the window (a banked time), 4 KAS | 2 KAS and the fees | 2.016212 KAS, as a time ahead |
-| a reserve-backed position, 0.2 KAS, ahead or late | 0.1 and the fees | **0.116212 KAS**, pinned, as before |
+| late, 0.2 KAS, ended by the stater's own key | 0.086612 KAS | **0.041345**: the other side's 0.025 in its margin, 0.004 to the copies, 0.012345 of fees |
+| late, 2.17 KAS, own key | about 0.125 | **0.533846**: 0.5175 to the other side's margin and the same |
+| late, 4 KAS, own key | 0.216613 | **0.991346**: 0.975 to the other side's margin and the same |
+| late, ended by the other side or a stranger, 0.2 / 2.17 / 4 KAS | 0.029 / about 0.22 / 0.409 | **0.133968 / 0.626468 / 1.083968** (the ender's 0.1 more) |
+| of a time ahead, or beyond the window, 4 KAS | 2.016212 | 2.016357 (the void's fee 0.000145 more, for the script's 145 bytes) |
+| a reserve-backed position, 0.2 KAS, ahead or late | 0.116212 | 0.116357 |
 | a call on a reserve of 1,000 KAS (anyone's), ahead or late | 5 KAS and the fees | the same |
 
-Ended by another key, the stater loses the whole stake as before, but late on a bilateral position a tenth (0.4 KAS of
-4; 0.02 of 0.2), and whoever ends it nets its twentieth less its fees: +0.192355 KAS at 4 KAS, **-0.057644 at the least
-bond** (it tops up the other side's twentieth to 0.07).
+Ended by the other side, it has the ender's 0.1 KAS in its change and its quarter in its margin: B nets +0.092622 KAS
+of outputs at 4 KAS and 0.975 in its margin (pinned). The two sides one holder lose the copies' fees and the network's
+alone, whoever ends it (tested).
 
-**The twentieth to the other side, and why not burned or a miner's fee.** What is forfeited goes to the party the
-fault inconvenienced, never to one that can cause the fault. The side that did not state had its position held while
-the late statement stood, and it cannot make the stater late. Burning it takes coins out of circulation for a fault
-that is often a node's queue (too deflationary, the founder's word). A miner's fee is unsound: a stater that mines
-takes it back, and no opcode reads a transaction's fee. The script reads the other side's key from the position shown:
-A's at bytes 34..66 and B's at 67..99 of `shown` (`A_KEY_AT`, `B_KEY_AT`: after the fixed part's push and each key's
-own push byte); the stater (`stater`, bound in the statement's hash) is one of the two and the other is paid; a stater
-that is neither is refused (161), which no statement of `KpfBiState` is (it holds the stater to the side's key, 183).
-The other cases still burn half of the stake, as at `5b26ad3`; they are for step 4's paper.
+**Why a quarter, and why in the margin** (review T35-10). At the moment a side becomes liquidatable its margin is about
+the maintenance (5 % of the notional N), so its own statement's bond is 2 × 5 % × 10 % = 1 % of N. A statement of a time
+past that lands late against its own liquidation holds the position for as long as nobody ends it, and is worth to
+its stater the liquidation fee it avoids where the price comes back: at most 0.13 % of N in 10 s and 0.16 % in 20 s
+(the builder's 3.56 days of the feed). Its price where the stater ends it itself, the cheapest, is the quarter of the
+bond less 0.1 KAS (with 20 KAS of margin):
 
-- **(a) The ender is the other side.** It takes the whole tenth, the one inconvenienced: B ending A's late statement of
-  4 KAS nets 0.392355 KAS (0.4 less the copy's fee and its own), pinned.
-- **(b) The ender is the stater's own key.** It loses the other side's twentieth for good: a deliberate late round
-  costs A 0.216613 KAS at 4 KAS (pinned), the same 0.2 KAS that `7186434` burned, now paid to B; the void's fee is
-  0.000049 KAS more for the script's 60 bytes.
-- **(c) The two sides collude.** Nothing is lost to them: A's late round with B as the other side leaves the pair the
-  copies' fees and the network's alone (0.016613 KAS, the same whether A or B ends it; tested). The only thing a late
-  statement of colluders does is hold their own position.
-- **(d) Can the other side profit from making the stater late?** It cannot delay a block. It can spend the position
-  first: a statement of its own (or any step on the position) spends the same output as the stater's (tested: the two
-  transactions' first input is the position's one outpoint), so the stater's statement, built on that output, fails
-  to land at all rather than lands late, and a statement that fails to land costs nothing (no fee, no bond). Its only
-  other lever is the network's queue, which it does not command and pays to fill.
-- **(e) The small-output top-up.** At the least bond the other side's twentieth is 0.01 KAS, no output a block takes
-  beside the others; whoever ends the void tops it up to 0.07 KAS (`VOID_OUTPUT_MIN`), as it does its own half. A third
-  key that ends it pays B 0.06 of its own (it nets -0.057644 KAS); A ending its own pays B 0.07 in all (0.086612 KAS a
-  round with the fees, pinned).
+| leverage | N | bond then | a tenth (`9ddee78`) | the quarter (own key; 0.1 more by another) | worth of 10 s / 20 s | price over worth, 10 s / 20 s |
+|---|---|---|---|---|---|---|
+| 5x | 100 KAS | 1 KAS | 0.1 KAS | 0.225 KAS | 0.129 / 0.160 KAS | 1.74 / 1.41 |
+| 20x | 400 KAS | 4 KAS | 0.4 KAS | 0.975 KAS | 0.516 / 0.638 KAS | 1.89 / 1.53 |
+| 100x (below the maintenance at once) | 2,000 KAS | 4 KAS (lesser 20) | 0.4 KAS | 0.975 KAS | 2.58 / 3.19 KAS | 0.38 / 0.31 |
 
-**How often.** On a bilateral position a side's late statements paid back are one in 2,700 DAA at the testnet's
-terms: after a void its next statement of a time before its time written is refused by `KpfBiState.sil` 184
-(`require(t0 >= iAt(mv, timeAt))`; the test states `t0 + 2,600` refused and `t0 + 2,700` taken), and within the window
-its landing follows its time. Rounds of a time ahead go as fast as two transactions land (each pushes the side's own
-time 2,700 DAA further), at the old price. A reserve-backed position and a reserve write no time (`KpfStmtState.sil`
-145-146 and 356 bind the object as it is; 166-170 read no time of it): a user, a holder, and on a reserve anyone by a
-call, state again at once, at the old price.
+At 5x and 20x the quarter passes the worth by 1.4 to 1.9 times, where a tenth paid 0.6 to 0.8 of it; it covers bond
+rates down to 6.4 % for 20 s and 5.2 % for 10 s (`0.25 × 2 × 5 % × r ≥ 0.16 %`). At 100x it does not deter, as no part
+of a bond of the lesser margin does where the liquidated side's margin is a fifth of its maintenance; the whole stake
+(4 KAS) did, 1.25 to 1.55. In the margin, and not in an output: the side the delay held up is paid where it bears the
+position's risk; the pot grows by what the position holds, so every end reads it as before; no small output is
+written (an output of 0.01 to 0.2 KAS weighs 50,000 to 1,000,000 grams); the side is paid where it never watched or
+lost its key (any later end pays it); and the void needs no key of it. The other side is still the party the fault
+inconvenienced and that cannot cause it: it delays no block, and a statement of its own spends the position's output,
+so that the stater's fails to land at all (tested, (d) of `two2_void_the_other_side`).
 
-**The three arguments of the first build, and what is left.**
+**What an honest late stater now loses** (a statement a queue made late, with its own statement's fees, at the relay
+floor): 0.041345 KAS at 0.2 where its own tool ends it, 0.133968 where another does; 0.533846 and 0.626468 at 2.17;
+0.991346 and 1.083968 at 4. Live run 35's close lost 2.17 KAS at `5b26ad3` and about 0.125 at `9ddee78`; it loses 0.53
+to 0.63 now. The price of a deliberate delay is paid by an honest one too. What keeps an honest statement from being
+late is part B: its fee priced for half its time (`fees.rs`), and a statement that missed its time killed by its own
+tool before anyone can land it late (T35-7, below).
 
-1. *Holding an object cost a tenth of what it did.* Answered: a time ahead keeps the whole stake, so the chain "a time
-   ahead, voided at once, the next 2,700 DAA further ahead" costs per round what it cost at `5b26ad3` (2 KAS at a bond
-   of 4, pinned with its fees); a reserve-backed position and a reserve pay as before, so a reserve is no cheaper to
-   keep busy by calls. Left: a bilateral side may hold its own position with a late statement for a twentieth, once in
-   2,700 DAA (two at its window's edge), each statement voidable at once by anyone.
-2. *At the least bond nobody but the parties ends a late statement.* Left, on the bilateral form alone: whoever ends
-   another's late statement at the least bond nets -0.0576 KAS. Such a statement is ended by its stater (it has 0.18
-   KAS back and its position: about +0.122 net of the other side's 0.07 and its fee), by the other side (its position
-   back, and it is paid both halves: about +0.012 net of its top-ups and fees at the least bond), or by the watch's loop, which voids
-   every late statement on a position it watches with its delegate's coins (`bwatch.rs`, section 5 of a round).
-   Everywhere else a stranger still nets half the stake.
-3. *The ender's half deters nobody who ends its own.* Left, as the rule means it: a late statement on a bilateral
-   position costs its own stater the other side's twentieth alone, and the side cooldown limits how often.
+**How often.** On a bilateral position a side's late statements are one in 2,700 DAA at the testnet's terms: after a
+void its next statement of a time before its time written is refused by `KpfBiState.sil` 184 (`require(t0 >= iAt(mv,
+timeAt))`; the test states `t0 + 2,600` refused and `t0 + 2,700` taken), and within the window its landing follows
+its time. Rounds of a time ahead go as fast as two transactions land (each pushes the side's own time 2,700 DAA
+further), at the old price. A reserve-backed position and a reserve write no time: a user, a holder, and on a reserve
+anyone by a call, state again at once, at the old price.
 
-**What else argues against it.** The window cuts an honest statement that a queue holds back more than 2,600 DAA (260
-s) from the refund; the founder may want it wider. A bilateral void is 218 bytes larger and whoever ends one must know
-the position the statement binds (the tool keeps it with the statement; a stranger reads it from the statement's
-transaction). The script grew by 145 bytes in all (855 to 1,000). Every statement of kinds 2 to 4 on 138 bytes now shows
-its position too (a legacy library's). The other side is paid even where it never watched or asked: a holder that
-cannot spend a plain output at its key (a key lost) leaves the twentieth there, which is no worse than burned.
+**The margin raised, and what reads the position after.** The note of an offered side hashes the position with both
+margins zeroed (`docs/spec/forms.md`), so a note on either side stands; where the credited side is the leaver, the
+taking pays it the margin above `base`, the quarter with it. The prices promised, the counter margins, the cooldowns
+and the position cooldown are as shown (only the 8 bytes of the margin differ: tested). The pot is what the position
+holds, both raised by the quarter, so an end, a withdrawal and a liquidation read the margin as it now is and are
+answered right: B's withdrawal of the most it may (0.975 KAS more than before), B's close paying B its margin with the
+quarter, B's liquidation of A paying the pot, each stated on the credited position, disputed at its end and answered
+right (`two2_void_the_quarter_in_the_margin`). A later statement's bond is of the lesser margin and rises where the
+credited side's was the lesser. `KpfBiMerge` holds the summed margins to `MARGIN_MAX`, as before. The watch's reader
+rebuilds a void's position with the credit (`bwatch::made_of`), and `statement void` writes it (`Bilateral::voided`).
+
+**What else argues against it.**
+
+- The script is 1,145 bytes, from 1,000: every void of any form pays 0.000145 KAS more at the relay floor.
+- The quarter of a deliberate delay is paid by an honest one too: 0.975 KAS of a 4 KAS bond.
+- At 100x (a side already below its maintenance) nothing short of the whole stake deters.
+- At the least bond the stater's 0.075 KAS output weighs 133,333 grams: a void priced on the block's mass costs a
+  stranger more than its pay there, and a node that ranks by the block's mass may hold a relay-floor void a while
+  (part B's list).
+- The ender's pay folded into its change changes the shape of the outputs: the last output is the funder's change; a
+  reader that took the last output for the pay alone must not (the tests read it as "at least the pay").
+- The window cuts an honest statement that a queue holds back more than 2,600 DAA (260 s) from the share; the founder
+  may want it wider.
+- A bilateral void is 218 bytes larger than at `5b26ad3`, and whoever ends one must know the position the statement
+  binds (the tool keeps it with the statement; a stranger reads it from the statement's transaction).
 
 **What it does NOT change.** A stater whose statement landed late still cannot state again on a bilateral position
 until its side cooldown passes (2,700 DAA at the testnet's terms), and states again at a fresh time and price. The
 remedy thought of, a statement struck again at the price of the grid time it landed in, is for step 4's paper; it is
-not built. A late statement is never applied; the tool still refuses, unless forced, one that cannot land in time
-(part B). The tool says which rule applied ("landed late on a bilateral position: nine tenths of the bond back, a
-twentieth to whoever ended it, a twentieth to the other side", "of
-a time ahead: half of the stake to whoever ended it, half burned", "landed late, not on a bilateral position (...)",
-"landed on a bilateral position after its stater could state again: ...") with what goes to each.
+not built. A late statement is never applied. The tool says which rule applied and what goes to each, in KAS: "landed
+late on a bilateral position: 0.1 KAS to whoever ended it, a quarter of the rest to the other side's margin in the
+position, the rest of the bond back to the stater: X KAS back to the stater, 0.1 KAS to the funder, which ends it, Y
+KAS to the other side, in its margin in the position (it holds that much more)"; "of a time ahead: half of the stake
+to whoever ended it, half burned"; "landed late, not on a bilateral position (...)"; "landed on a bilateral position
+after its stater could state again: ...".
 
-**Tests.** `crates/kpf-protocol/tests/stmt_void_refund.rs` (five, the default build: the rule and the split to the sompi
-in every case and 30,000 statements; the engine on statements made by hand of each form, ahead, late and beyond the
-window, by a third key and by the stater, each output asked a sompi short, the stater's to another key, the burn to the
-sender and swapped refused, value conserved, in time refused, what the ender nets; a form cannot pass for another:
-`KpfStmtState` refuses kinds 2 to 4 on a reserve-backed position, a reserve-backed statement shown 216 bytes and paid
-the late bilateral split refused, a 138-byte position shown 216 forged bytes refused by the builder and the script, a
-bilateral statement ended with nothing shown or other bytes refused, its whole stake's split refused; a reserve-backed
-position and a reserve stated on again at once, paying as before, pinned) and `bilateral_step2.rs`
-(`two2_void_late_ahead_and_beyond`, `two2_void_deliberate_rounds`, `two2_void_the_other_side`: a statement of
-`KpfBiState` at the testnet's terms, late, at the window's edge, beyond it, ahead; the rounds pinned; the second late
-statement within 2,700 DAA refused at stating; the other side paid, not the burn, and its twentieth burned or sent
-to the ender refused; (a) to (e) above). Changed: `auditT29_bilateral.rs` (a void of a landing ahead built for that
-landing), `auditT31_step1.rs` (r11: kinds 2 to 4 shown in 171 bytes), `auditT1_builders.rs` (the size: 1,000), the
-other `bilateral_void` callers (the position shown). Every other test of `5b26ad3` passes as it was. The default build passed 979 tests (974 before), the build with `bilateral` 1,168 (1,160 before), none
-failed; `kpf-artifacts check` passes in both, and only `KpfStmtVoid.json`, `manifest.json` and `SHA256SUMS` of the default
-library changed. `python tools/check-sil-comments.py` keeps rules 1, 3 and 5; its rule 7 (comment-only edits) names
-`KpfStmtVoid`'s new code until it is committed. Read by no reviewer and run on no node.
+**Tests.** `crates/kpf-protocol/tests/stmt_void_refund.rs` (five, the default build: v1 the rule and the split to the
+sompi in every case and 30,000 statements, the margin's cap at `MARGIN_MAX` less 5, at it, past it and below nothing,
+the bytes written again differing at the margin alone; v2 the engine on statements made by hand of each form, ahead,
+late and beyond the window, by a third key and by the stater: each output and the position a sompi short, the position
+written as shown or with the quarter in the stater's margin, the stater's and the ender's to another key and swapped,
+refused; no output of the other side's, nothing burned, the ender's pay in its change; v3 a form cannot pass for
+another; v4 and v5 a reserve-backed position and a reserve pay as before, pinned), `bilateral_step2.rs`
+(`two2_void_late_ahead_and_beyond`, `two2_void_deliberate_rounds`, `two2_void_the_other_side`,
+`two2_void_the_quarter_in_the_margin`, `two2_lapse_late_dismiss`, `two2_holds`: `KpfBiState` statements at the
+testnet's terms; the credited position exactly the bound one but for the margin and its value; later steps answered
+right on it; the cap at the engine; the rounds at 0.2, 2.17 and 4 KAS pinned) and the reviewer's `auditT35_void.rs`
+turned to the rule (3,000 statements at random, margins of every kind, 0 voids no block takes; six real statements of
+both sides; two voids in one transaction; the window; the weights).
 
 ## Read at the engine (review T35; 3 December 2026; one reviewer; `auditT35_void.rs` of ten tests, `auditT35_cli.rs` of four)
 
@@ -1435,3 +1467,68 @@ storage mass is part B's reading of rusty-kaspa, taken as it is; the loop's meas
 slow, `--coins` splitting, `--reoffer` and the cancel chained before a placement on a node (read only); the reserve-backed
 form's statements under part B (`reserve_cmds.rs`, read only for their bounds: its void at 4071 has the same `Before`);
 `registry sync` (not built); the research note on state-bound signatures.
+
+## T35's findings corrected (3 December 2026)
+
+Every finding of review T35 is corrected in this build, the rule of T35-10 as the founder decided it after the review
+(the section "A statement that lands late on a bilateral position gives most of its bond back" above is rewritten to
+it). Read by no reviewer and run on no node.
+
+| | What was done | Where | The test |
+|---|---|---|---|
+| T35-10 | The late bilateral split: 0.1 KAS to whoever ends it, a quarter of the rest to the other side's margin in the position written again, the stater the rest; nothing burned, no output of the other side's | `contracts/KpfStmtVoid.sil` (1,000 to 1,145 bytes), `thin.rs` (`void_split`, `void_split_shown`, `void_shown_after`, `void_position`, `void_credit`), `bilateral.rs` (`Bilateral::voided`), `thin_build.rs` (`stated_void_shown`, `void_outputs`), `bwatch.rs` (`made_of` rebuilds the credited position), `bilateral_cmds.rs` (`statement void` writes it) | `stmt_void_refund.rs` v1 to v4, `bilateral_step2.rs` (`two2_void_*`, `two2_void_the_quarter_in_the_margin`), `auditT35_void.rs` turned |
+| T35-1 | A void, and a dismiss, signed at the relay floor of the compute mass (or `--fee-rate`), the node's estimate not asked: no dispute takes a late statement, and a late dispute is never lapsed, so neither races anything a late landing loses; the ender's 0.1 KAS folded into its change where it funds the void (no output of 100,000 grams) | `fees.rs` (`sign_floor`; the bounds' words), `bilateral_cmds.rs` (`void_cmd`, `lapse_cmd`), `bwatch.rs` (duty 5's void and dismiss), `reserve_cmds.rs` (`void_cmd`, `dismiss_cmd`), `thin_build.rs` (the fold, `VOID_FOLD_ROOM`) | `auditT35_cli.rs` `t35_1_the_loop_voids_at_the_relay_floor` (0.005377 KAS paid, B nets +0.092623); `auditT35_void.rs` `t35_1_a_late_void_weighs_little_and_pays_its_ender` |
+| T35-2 | The reader takes the copy whose `who` names the input that spent the watched object, and that copy's arguments; a transaction of several operations is read for each watched object it spends | `thin_read::spender_args`, `bwatch.rs` (`spender_of`, `made_of`, the lines read) | `auditT35_void.rs` `t35_2_a_bundled_lie_is_read`; `bwatch.rs` `t35_2_a_bundled_lie_is_read_and_disputed` (the lie on P read, judged WRONG at point 2, its dispute taken by the engine) |
+| T35-3 | A walk cut at its bound of 200 outpoints keeps its cursor at the last reading with what is left (`left`) and where it began (`top`); an alarm says so; the next round reads on from there; a spent object whose spender is unread alarms every round and its file is not moved | `bwatch.rs` (`walk`, `walk_on`, `WALK_MAX`) | `bwatch.rs` `t35_3_a_walk_cut_at_its_bound_goes_on_next_round` (a lie, then 250 operations: 200 read and not the lie; the next round 51 and the lie; then nothing) |
+| T35-4 | A `--feed-log` with no `MARKET=` serves the folder's one market alone: the loop is refused at its start where the folder holds positions of several markets, and each round where a second appears it serves none (an alarm); a market with no log of its own alarms each round and its legs are "not judged", never by another market's log; `position withdraw`, `close`, `liquidate`, `statement dispute` and the one pass of `executor run` refuse one `--feed-log` on a position of several markets | `bwatch.rs` (`log_of`, `folder_markets`, `one_market`), `bilateral_cmds.rs` (`one_market_log`) | `auditT35_cli.rs` `t35_4_one_log_judges_one_market` |
+| T35-7 | A statement sent with `--submit` and a node is waited for, asked every second, until its time and max delay; where its output is not standing by then the tool kills it: a coin of its own funding spent back to the funder, alone (`thin_build::kill`), so that nobody can land it later. The bilateral statement commands do it (`position withdraw`, `close`, `liquidate`), and so the loop for its own liquidations, and the surplus withdrawal of a net; `--no-wait` returns at once and says how to kill it later. A command of its own: `statement kill --statement FILE [--tx FILE] [--daa DAA] [--force]`, of either form, refused before the statement's last time unless `--force` | `ocmds.rs` (`landed_or_killed`, `kill_cmd`, `kill_coin`), `bilateral_cmds.rs` (`state_cmd`, `take_surplus`), `lib.rs` (the help and the dispatch), `args.rs` (`--force` a switch of both builds, `--no-wait`) | `auditT35_cli.rs` `t35_9_and_t35_7_no_apply_of_a_lie_judged_and_the_kill` (refused before DAA 31,100; after it the kill spends the statement's own coin alone, back to its funder; another funder refused); `help_cli.rs` |
+| T35-5 | A node answer with no `virtualDaaScore`, or one that does not parse, is an error, never DAA 0: `Node::check_network` and `Node::dag` (`present_of`); a node's UTXO entry with no `blockDaaScore` is refused | `node.rs`, `files.rs` (`parse_utxos`) | `auditT35_cli.rs` `t35_5_a_node_without_its_present_is_an_error` |
+| T35-6 | `--force` lifts neither `--fee-max` (only a larger `--fee-max` does) nor the refusal of a statement whose time is past ("a statement past its max delay is not sent, --force or not"; a dispute past its time is still sent with `--force`); a node with no usable estimate refuses what loses where it lands late: "REFUSED: the node gave no fee estimate (...), and this transaction loses where it lands late (...): the relay floor may leave it waiting past its time. Nothing is sent; --fee-rate N (sompi a gram) pays a rate you choose"; a race is still paid the floor, said | `fees.rs` (`priced_as`, `held_to_cap`, `sign_bound`: a transaction with a lock time is a statement) | `auditT35_cli.rs` `t35_6_the_floor_the_cap_and_force`; `fees.rs`'s own tests |
+| T35-9 | The loop applies no counterparty statement it judged WRONG, disputed or not: it alarms each round with what it judged and what was done (stopped position, bond above `--bond-max`, the last time to dispute past, the dispute not sent and why) | `bwatch.rs` (duties 1 and 5) | `auditT35_cli.rs` `t35_9_and_t35_7_...` (WRONG, its bond of 16 KAS above `--bond-max 1`, and at DAA 31,700 "not applied") |
+| T35-8 | The builder's refusal of a void no block takes says what the sender can do: give the position, in the same transaction, what makes it a block's (the script bounds the position's output from below only). With the quarter the case is gone for every bond a script writes: a position of 0.2 KAS (its least) and one of 0.25 with a late statement of the least bond are each a block's (314,902 and 282,579 grams of storage) | `thin_build.rs` (`stated_void_built`) | `auditT35_void.rs` `t35_1_...` and `t35_money_random` (0 voids no block takes in 3,000) |
+
+**The other bounds, read for T35-1's mistake.** `Bound::Land` of a statement (`state_cmd`, `take_surplus`, the
+reserve-backed form's statements: `reserve_cmds.rs` withdrawals, calls, marks): right, a statement after its time and
+max delay is void. `Bound::Land` of a dispute (`dispute_cmd`, the loop's disputes, the reserve-backed `dispute_cmd`):
+right, a dispute after the last time to dispute is dismissed and its bond lost. `Bound::Before(dispute's landing +
+period)` of an answer (`answer_cmd`, the loop's answers and its shield's answer, the reserve-backed `answer_cmd`):
+right, a lapse may take the dispute from then. `Bound::Race` of a lapse (`lapse_cmd`, the loop's lapse, the
+reserve-backed `lapse_cmd`): right, the stater's answer, which no script holds to a time, may come first. The
+dismiss had T35-1's mistake (`Before(landing + period)`, as though a lapse could take a late dispute: `KpfStmtDisputePoint.
+lapse` refuses one), and is now signed at the floor with the void.
+
+**What T35's rule costs and pays, measured** (the rule's own section above has the tables): at the relay floor a
+stranger nets +0.092623 KAS of ending any late bilateral statement; the void weighs 139,127 grams of the mass a block
+counts at the least bond (the stater's 0.075 KAS output) and 9,122 at 4 KAS; a deliberate late round costs its stater
+0.041345, 0.533846 and 0.991346 KAS at bonds of 0.2, 2.17 and 4 KAS where it ends it itself.
+
+**Left, and why.**
+
+- A kill cannot take a statement out of a node that holds it waiting: the node refuses the kill as a double spend
+  until it drops the statement. A replacement by fee (rusty-kaspa's `submitTransactionReplacement`) would; it is not
+  used, and whether a testnet node offers it is for a node to show. The race that remains: a statement a block takes
+  before the kill lands as it landed (late: void, as the rule says).
+- The reserve-backed form's statement commands send and return, as before: `statement kill` serves them by hand. The
+  bilateral commands wait, up to the statement's max delay (10 s at the testnet's terms), which a loop's round that
+  liquidates spends waiting.
+- The loop applies a counterparty's statement it could not judge (no log, no reading) once its period passed, as
+  before; only one it judged WRONG is held back.
+- A statement command on a position of several markets takes `--price` once a market and `--force`; `--feed-log
+  MARKET=FILE` on the statement commands is not built.
+- A walk reads on from its cursor only where a watched object's spender is missing; a span of more than 200 answers
+  of 1,000 chain blocks is not read in one round.
+- At 100x (a side already below its maintenance) the quarter does not deter a deliberate delay (the rule's section);
+  the market's check that warns where `2 × maintenance × bond rate × 1/4` is below `0.32 × liquidation fee` is not
+  built.
+- The reader rebuilds what it did (statements, deposits, merges, nets, disputes, answers, applies, voids); a hand-over,
+  a taking, a close by both and a match are still not rebuilt (part B's list).
+
+**What only a node can show, added to part B's list.**
+
+15. A late bilateral void at the relay floor on a busy node (live run 35's 115 to 700 sompi a gram): its compute mass
+    5,377 and the mass a block counts 9,122 at 4 KAS, 139,127 at 0.2: how long it waits for a block (T35-1).
+16. A bilateral statement sent with `--submit` and a node that does not land by its max delay: the tool's kill, and
+    the node's answer to it while the statement waits there; `statement kill` once the node dropped it (T35-7).
+17. 250 operations of the library landed between two rounds of the loop: the round alarms its cut walk and the next
+    reads the lie (T35-3), on a node's real `getVirtualChainFromBlock` answers.
+18. A node's `getUtxosByAddresses` entries all carry `blockDaaScore` (now required, T35-5).

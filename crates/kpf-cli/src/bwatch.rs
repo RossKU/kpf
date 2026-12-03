@@ -158,8 +158,10 @@ struct Watch {
     jobs: Vec<&'static str>,
     bond_max: i64,
     margin_bps: i64,
-    /// One log a market (`None`: any market).
+    /// One log a market (`None`: the log of the one market watched; review T35-4).
     feeds: Vec<(Option<[u8; 32]>, String)>,
+    /// Whether a log of no market said serves this round: the folder's positions are of one market (set each round).
+    one_market: std::cell::Cell<bool>,
     funder: [u8; 32],
     keys: KeySet,
     resumed: Option<String>,
@@ -214,6 +216,13 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     if let Some(from) = a.get("begin-from") {
         begin_from(&dir, Path::new(from))?;
     }
+    // (Review T35-4: a log of no market said is one market's. Where the folder holds positions of several, it is refused.)
+    if feeds.iter().any(|(m, _)| m.is_none()) {
+        let held = folder_markets(&Watch { a: a.clone(), net, dir: dir.clone(), me: vec![], delegate, jobs: vec![], bond_max: 0, margin_bps: 0, feeds: vec![], funder: [0; 32], keys: KeySet::new(), resumed: None, one_market: std::cell::Cell::new(false) });
+        if held.len() > 1 {
+            return Err(format!("REFUSED: --feed-log FILE names no market, and the folder holds positions of {} markets: its readings would judge every market's price. Give --feed-log MARKET=FILE, one a market (docs/DESIGN-STEP3-OFFERED.md 3.3)", held.len()));
+        }
+    }
     let resumed = match a.get("resume") {
         Some(p) => {
             let l = load(p, &mut None, net)?;
@@ -226,7 +235,7 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         }
         None => None,
     };
-    let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max, margin_bps, feeds, funder: f.key, keys: f.keys, resumed };
+    let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max, margin_bps, feeds, funder: f.key, keys: f.keys, resumed, one_market: std::cell::Cell::new(false) };
     let every = int_or(a, "loop", 2)?.max(1) as u64;
     let rounds = if a.has("rounds") {
         int_or(a, "rounds", 0)?
@@ -307,6 +316,26 @@ fn folder(w: &Watch) -> (Vec<Entry>, Vec<String>) {
     (out, unread)
 }
 
+/// The markets of the legs of every position the folder's objects are of (review T35-4).
+fn folder_markets(w: &Watch) -> Vec<[u8; 32]> {
+    let (all, _) = folder(w);
+    let mut ms: Vec<[u8; 32]> = vec![];
+    for x in all.iter().filter_map(|en| position_of(&en.l.obj)) {
+        for l in &x.legs {
+            if !ms.contains(&l.market) {
+                ms.push(l.market);
+            }
+        }
+    }
+    ms
+}
+
+/// The log of `market`: its own (`--feed-log MARKET=FILE`), or a log of no market said where the folder's positions are
+/// all of one market (review T35-4: never another market's).
+fn log_of<'a>(w: &'a Watch, market: &[u8; 32]) -> Option<&'a String> {
+    w.feeds.iter().find(|(m, _)| m.as_ref() == Some(market)).or_else(|| w.feeds.iter().find(|(m, _)| m.is_none()).filter(|_| w.one_market.get())).map(|(_, f)| f)
+}
+
 /// The position an object of the folder is of.
 fn position_of(o: &BilateralObj) -> Option<&Bilateral> {
     match o {
@@ -379,7 +408,7 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
 /// The prices the loop's feed gives a leg's market at the grid time `t0` (3.3, T29-10): its reading of `t0`, else
 /// those of the two grid times either side; each held to the leg's limit. None: no log of that market, or no reading.
 fn lines(w: &Watch, market: &[u8; 32], price_max: i64, t0: i64) -> Option<Vec<i64>> {
-    let (_, f) = w.feeds.iter().find(|(m, _)| m.as_ref() == Some(market)).or_else(|| w.feeds.iter().find(|(m, _)| m.is_none()))?;
+    let f = log_of(w, market)?;
     let text = std::fs::read_to_string(f).ok()?;
     let ticks = crate::reserve_cmds::tick_readings(&text);
     let grid = crate::reserve_cmds::GRID_DAA;
@@ -390,7 +419,7 @@ fn lines(w: &Watch, market: &[u8; 32], price_max: i64, t0: i64) -> Option<Vec<i6
 
 /// The newest grid reading of a market's log (a liquidation's price): its time and price.
 fn newest(w: &Watch, market: &[u8; 32]) -> Option<(i64, i64, String)> {
-    let (_, f) = w.feeds.iter().find(|(m, _)| m.as_ref() == Some(market)).or_else(|| w.feeds.iter().find(|(m, _)| m.is_none()))?;
+    let f = log_of(w, market)?;
     let text = std::fs::read_to_string(f).ok()?;
     crate::reserve_cmds::tick_readings(&text).into_iter().find(|(t, _, _)| t.rem_euclid(crate::reserve_cmds::GRID_DAA) == 0).map(|(t, _, p)| (t, p, f.clone()))
 }
@@ -406,6 +435,9 @@ fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result
     let g = on.t.g_bps + w.margin_bps;
     for (i, r) in tk.rows.iter().enumerate() {
         let Some(leg) = on.legs.get(i) else { break };
+        if log_of(w, &leg.market).is_none() {
+            return Err(format!("the market {} has no log of its own (--feed-log MARKET=FILE): its leg is not judged, never by another market's log (no blind dispute)", &to_hex(&leg.market)[..16]));
+        }
         let Some(ls) = lines(w, &leg.market, leg.price_max, st.t0) else {
             return Err(format!("the feed of the market {} has no reading at the grid time {} or either side of it: its price is not judged (no blind dispute)", &to_hex(&leg.market)[..16], st.t0));
         };
@@ -429,6 +461,21 @@ fn round(w: &Watch, node: &mut N) -> R<()> {
     }
     let now = present(w, node)?;
     let (all, unread) = folder(w);
+    // (Review T35-4: a log of no market said serves the folder's one market; with several it serves none, and a market
+    // with no log of its own is said.)
+    let ms = folder_markets(w);
+    let unlabelled = w.feeds.iter().any(|(m, _)| m.is_none());
+    w.one_market.set(ms.len() <= 1);
+    if unlabelled && ms.len() > 1 {
+        alarms.push(format!("a --feed-log names no market and the folder holds positions of {} markets: it judges none of them (give --feed-log MARKET=FILE, one a market)", ms.len()));
+    }
+    if w.jobs.contains(&"watch") {
+        for m in &ms {
+            if log_of(w, m).is_none() {
+                alarms.push(format!("the market {} has no log (--feed-log MARKET=FILE): the legs of it are not judged, and a lie on them stands unless disputed by hand", &to_hex(m)[..16]));
+            }
+        }
+    }
     for u in &unread {
         alarms.push(format!("a file of the folder is not read: {u}. A position the loop cannot read is not disputed blind (3.1): rebuild it from your folder, or (a broken position: a lie applied undisputed) move to a new key, place nothing more from that key, and end it by `position close --both` (T29-9, T32-7)"));
     }
@@ -494,6 +541,9 @@ fn round(w: &Watch, node: &mut N) -> R<()> {
     }
     let watch = w.jobs.contains(&"watch");
     let keep = w.jobs.contains(&"keep");
+    // (Review T35-9: what the round judged WRONG, by the statement's hash, and what was done of it. Duty 5 applies none
+    // of these.)
+    let mut wrong: HashMap<String, (String, String)> = HashMap::new();
     // ---- 1, 3: the other side's wrong statements disputed, each on its own coin, the answer chained on it.
     if watch {
         for en in &watched {
@@ -518,21 +568,31 @@ fn round(w: &Watch, node: &mut N) -> R<()> {
                 }
             };
             println!("WRONG: {} by side {} of DAA {}: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
+            let judged = format!("{why} (point {pt})");
+            let key = to_hex(&st.hash());
             if let Some(s) = stopped(on, &state) {
                 alarms.push(format!("not disputed: the position is stopped ({s})"));
+                wrong.insert(key, (judged, format!("not disputed: the position is stopped ({s})")));
                 continue;
             }
             if st.bond > w.bond_max {
                 alarms.push(format!("not disputed: its bond is {} KAS, above --bond-max {} KAS: the lie takes the position's margin unless somebody disputes it by DAA {}", fmt_kas(st.bond as i128), fmt_kas(w.bond_max as i128), st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: its bond is {} KAS, above --bond-max {} KAS", fmt_kas(st.bond as i128), fmt_kas(w.bond_max as i128))));
                 continue;
             }
             if now >= st.last_dispute() || landed as i64 >= st.last_dispute() {
                 alarms.push(format!("not disputed: the last time to dispute it, DAA {}, is past: a dispute is dismissed", st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: the last time to dispute it, DAA {}, is past", st.last_dispute())));
                 continue;
             }
-            if let Err(x) = dispute_and_answer(w, node, &mut state, &mut pool, &en.l, on, st, &tk, landed, pt, now) {
-                alarms.push(format!("the dispute of {} was not sent: {x}", en.path));
-            }
+            let done = match dispute_and_answer(w, node, &mut state, &mut pool, &en.l, on, st, &tk, landed, pt, now) {
+                Ok(()) => "disputed this round".to_string(),
+                Err(x) => {
+                    alarms.push(format!("the dispute of {} was not sent: {x}", en.path));
+                    format!("its dispute was not sent ({x})")
+                }
+            };
+            wrong.insert(key, (judged, done));
         }
     }
     // ---- 2, 3, 4: disputed statements on the watched positions.
@@ -611,10 +671,17 @@ fn round(w: &Watch, node: &mut N) -> R<()> {
                 one_coin(&mut pool).and_then(|c| {
                     let s = script(w, &lib, "KpfStmtVoid", node)?;
                     let b = tb::bilateral_void(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, on, &s, w.funder, payer(w, &c)).map_err(e)?;
-                    println!("void: {} landed outside its max delay; {}", en.path, crate::reserve_cmds::void_told(st, landed, true));
-                    send(w, node, "statement void", b, Some(Bound::Before(st.last_dispute())), &lib, &[Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
+                    println!("void: {} landed outside its max delay; {}", en.path, crate::reserve_cmds::void_told(st, landed, &tb::bilateral_shown(on)));
+                    // (At the relay floor: no dispute takes a late statement, so a void races nothing a late landing loses. T35-1.)
+                    send(w, node, "statement void", b, None, &lib, &[Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
                 })
             } else if now >= landed as i64 + st.dispute_period || landed as i64 >= st.last_dispute() {
+                // (Review T35-9: the loop never applies what it judged WRONG, disputed or not: the user's own last
+                // seconds to dispute it are not closed by the user's own loop.)
+                if let Some((judged, done)) = wrong.get(&to_hex(&st.hash())) {
+                    alarms.push(format!("not applied: {} was judged WRONG: {judged}; {done}. The loop applies no statement it judged wrong: dispute it by hand by DAA {} (`statement dispute`), or apply it by hand where you judge it right (`statement apply`)", en.path, st.last_dispute()));
+                    continue;
+                }
                 one_coin(&mut pool).and_then(|c| {
                     let s = script(w, &lib, "KpfStmtApply", node)?;
                     let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
@@ -804,7 +871,8 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded
     if dismiss {
         let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
         println!("dismiss: the dispute landed after the last time to dispute");
-        send(w, node, "statement dismiss", b, Some(Bound::Before(landed as i64 + q.st.dispute_period)), &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.0, st: q.st.again(), said: on.1 }, None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+        // (At the relay floor: a late dispute is never lapsed, and a dismiss an answer comes before does not land. T35-1.)
+        send(w, node, "statement dismiss", b, None, &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.0, st: q.st.again(), said: on.1 }, None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
     } else {
         let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
         println!("lapse: nobody answered the point {} within the period: the position again, both bonds back", q.point);
@@ -919,25 +987,11 @@ fn num(b: &[u8]) -> Option<i64> {
     Some(if b.last().is_some_and(|x| x & 0x80 != 0) { -v } else { v })
 }
 
-/// The arguments of the input of `tx` that runs a copy of `name`: its pushes before the entry's tag and the script.
-fn args_of(tx: &Transaction, name: &str) -> Option<Vec<Vec<u8>>> {
-    let code = tb::code_of(name).ok()?;
-    tx.inputs.iter().find_map(|i| {
-        let mut p = pushes(&i.signature_script)?;
-        (p.last()? == code).then(|| {
-            p.truncate(p.len().saturating_sub(2));
-            p
-        })
-    })
-}
-
-/// The name of the library's script whose copy an input of `tx` runs.
-fn script_run(tx: &Transaction) -> Option<&'static str> {
-    tx.inputs.iter().find_map(|i| {
-        let p = pushes(&i.signature_script)?;
-        let last = p.last()?;
-        tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(&last[..]))
-    })
+/// The script whose copy answers for the input of `tx` that spent `op`, and that copy's arguments (review T35-2: the
+/// copy whose `who` names the spending input, `thin_read::spender_args`; a transaction of several operations is read
+/// for each watched object it spends, each by its own copy).
+fn spender_of(tx: &Transaction, op: &TransactionOutpoint) -> Option<(&'static str, Vec<Vec<u8>>)> {
+    kpf_protocol::thin_read::spender_args(tx, op, |code| tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(code)))
 }
 
 /// What a transaction that spent the watched object `l` made under its id, rebuilt from the arguments it showed and held
@@ -956,12 +1010,16 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded]) -> Resul
     }
     let held = |i: usize| tx.outputs[i].value as i64;
     let fits = |i: usize, o: &BilateralObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
-    let name = script_run(tx).unwrap_or("an unknown script");
+    let (name, args) = match spender_of(tx, &l.f.op) {
+        Some((n, a)) => (n, Some(a)),
+        None => ("an unknown script", None),
+    };
+    let args_of = |want: &str| args.clone().filter(|_| name == want);
     let mut cands: Vec<BilateralObj> = vec![];
     match &l.obj {
         BilateralObj::Position(x) => match name {
             "KpfBiState" => {
-                let p = args_of(tx, "KpfBiState").ok_or("its arguments are not read")?;
+                let p = args_of("KpfBiState").ok_or("its arguments are not read")?;
                 if p.len() == 12 {
                     let (kind, t0) = (num(&p[5]).unwrap_or(-1), num(&p[6]).unwrap_or(-1));
                     let said = p[7].clone();
@@ -997,7 +1055,7 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded]) -> Resul
                 }
             }
             "KpfBiNet" => {
-                let p = args_of(tx, "KpfBiNet").ok_or("its arguments are not read")?;
+                let p = args_of("KpfBiNet").ok_or("its arguments are not read")?;
                 if p.len() >= 9 {
                     let (ia, ib, ep) = (num(&p[6]).unwrap_or(-1), num(&p[7]).unwrap_or(-1), num(&p[8]).unwrap_or(-1));
                     if ia >= 0 && ib >= 0 {
@@ -1011,12 +1069,16 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded]) -> Resul
         },
         BilateralObj::Statement { on, st, said } => {
             cands.push(BilateralObj::Position(on.clone()));
+            // (A late void writes it again with the other side's quarter in its margin: `Bilateral::voided`.)
+            if let Some(d) = l.f.daa {
+                cands.push(BilateralObj::Position(on.voided(st, d)));
+            }
             if let Some(tk) = PosWithdraw::read(said) {
                 if let Some(y) = on.took(tk.side, tk.amount, &tk.rows) {
                     cands.push(BilateralObj::Position(y));
                 }
             }
-            if let Some(p) = args_of(tx, "KpfStmtDisputePoint") {
+            if let Some(p) = args_of("KpfStmtDisputePoint") {
                 if p.len() >= 2 {
                     if let (Ok(disputer), Some(point)) = (<[u8; 32]>::try_from(&p[p.len() - 2][..]), num(&p[p.len() - 1])) {
                         cands.push(BilateralObj::Pointed { on: on.clone(), q: Pointed { st: *st, disputer, point }, said: said.clone() });
@@ -1094,7 +1156,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     let missing: Vec<&&&Entry> = gone.iter().filter(|en| !spenders.iter().any(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == en.l.f.op))).collect();
     if !missing.is_empty() {
         let lib = missing[0].l.lib;
-        for t in walk(w, node, &lib)? {
+        for t in walk(w, node, &lib, alarms)? {
             spenders.push((Some(t.daa), t.tx));
         }
     }
@@ -1105,7 +1167,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             continue;
         };
         if daa.is_none() {
-            println!("seen waiting at the node: a transaction that spends {} ({})", en.path, script_run(t).unwrap_or("?"));
+            println!("seen waiting at the node: a transaction that spends {} ({})", en.path, spender_of(t, &en.l.f.op).map(|c| c.0).unwrap_or("?"));
             continue;
         }
         match made_of(t, &en.l, &others) {
@@ -1125,7 +1187,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
                 if let Some(name) = p.file_name() {
                     let _ = std::fs::rename(p, w.dir.join("spent").join(name));
                 }
-                println!("read: {} spent by {} ({}): {} object(s) made", en.path, &t.id().to_string()[..8], script_run(t).unwrap_or("?"), made.len());
+                println!("read: {} spent by {} ({}): {} object(s) made", en.path, &t.id().to_string()[..8], spender_of(t, &en.l.f.op).map(|c| c.0).unwrap_or("?"), made.len());
             }
             Err(x) => alarms.push(format!("{} was spent by {}: {x}. Unread: no blind dispute (3.1)", en.path, &t.id().to_string()[..8])),
         }
@@ -1133,32 +1195,57 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     Ok(())
 }
 
+/// The most outpoints one round's walk of the chain reads (review T35-3): where more are left, the cursor keeps what
+/// is left and the next round reads on from there.
+pub(crate) const WALK_MAX: usize = 200;
+
 /// The transactions of the bilateral library's copies since the loop's last reading (`DIR/watch-cursor.json`): each
 /// copy of the scripts that touch a position that stands at a new outpoint names the transaction that wrote it, and
 /// the copy that one spent the one before (as `registry sync` walks a registry: `xcmds::follow`); a transaction is
-/// fetched from the blocks its accepting chain block merged. The cursor moves to the present.
-fn walk(w: &Watch, node: &mut N, lib: &[u8; 32]) -> R<Vec<ChainTx>> {
+/// fetched from the blocks its accepting chain block merged. Where the walk reached the last reading, the cursor moves
+/// to the present; where it stopped at `WALK_MAX` outpoints, the cursor keeps the last reading and what is left to
+/// walk, an alarm says so, and the next round goes on from there (review T35-3: a burst of copy moves after a lie
+/// does not hide it).
+fn walk(w: &Watch, node: &mut N, lib: &[u8; 32], alarms: &mut Vec<String>) -> R<Vec<ChainTx>> {
     let n = node.as_mut().ok_or("no node")?;
-    let addrs: Vec<String> = WALKED.iter().map(|s| p2sh_address(tb::code_of(s).expect("a script"), w.net)).collect();
+    let (txs, left) = walk_on(w.net, &w.dir, n, lib, WALK_MAX)?;
+    if left > 0 {
+        alarms.push(format!("the reading of the chain stopped at its bound of {WALK_MAX} outpoints with {left} left to walk: the cursor stays at the last reading and the next round goes on from there; what those transactions spent is unread until then (no blind dispute)"));
+    }
+    Ok(txs)
+}
+
+/// [`walk`] on any transport, `cap` outpoints at the most: the transactions found and how many outpoints are left to
+/// walk (none: the cursor is at the present).
+pub(crate) fn walk_on<T: crate::node::Transport>(net: Network, dir: &Path, n: &mut crate::node::Node<T>, lib: &[u8; 32], cap: usize) -> R<(Vec<ChainTx>, usize)> {
+    let addrs: Vec<String> = WALKED.iter().map(|s| p2sh_address(tb::code_of(s).expect("a script"), net)).collect();
     let list = n.utxos(&addrs)?;
     let lib_id = kaspa_consensus_core::Hash::from_bytes(*lib);
     let stand: HashSet<TransactionOutpoint> = list.iter().filter(|u| u.covenant_id == Some(lib_id)).map(|u| u.op).collect();
     let (_, sink) = n.dag()?;
-    let cur = read_json(&w.dir.join(CURSOR).display().to_string()).ok();
+    let cur = read_json(&dir.join(CURSOR).display().to_string()).ok();
     let from = cur.as_ref().and_then(|v| v.get("hash").and_then(Value::as_str).map(String::from));
-    let stood: HashSet<TransactionOutpoint> = cur.as_ref().and_then(|v| v.get("stood")).and_then(Value::as_array).map(|a| a.iter().filter_map(|o| crate::files::outpoint_from(o).ok()).collect()).unwrap_or_default();
-    let write_cursor = |stand: &HashSet<TransactionOutpoint>| -> R<()> {
-        let s: Vec<Value> = stand.iter().map(|o| json!({ "txid": o.transaction_id.to_string(), "index": o.index })).collect();
-        write_json(&w.dir.join(CURSOR), &json!({ "format": "kpf-watch-cursor/1", "hash": sink, "stood": s }))
+    let ops = |k: &str| -> Vec<TransactionOutpoint> { cur.as_ref().and_then(|v| v.get(k)).and_then(Value::as_array).map(|a| a.iter().filter_map(|o| crate::files::outpoint_from(o).ok()).collect()).unwrap_or_default() };
+    let stood: HashSet<TransactionOutpoint> = ops("stood").into_iter().collect();
+    // (A walk cut at its bound left what it did not read, `left`, and the copies' outpoints it began from, `top`.)
+    let left_before = ops("left");
+    let top: HashSet<TransactionOutpoint> = ops("top").into_iter().collect();
+    let write_cursor = |hash: &str, stood: &HashSet<TransactionOutpoint>, left: &[TransactionOutpoint], top: &HashSet<TransactionOutpoint>| -> R<()> {
+        let list = |it: Vec<&TransactionOutpoint>| -> Vec<Value> { it.into_iter().map(|o| json!({ "txid": o.transaction_id.to_string(), "index": o.index })).collect() };
+        let mut v = json!({ "format": "kpf-watch-cursor/1", "hash": hash, "stood": list(stood.iter().collect()) });
+        if !left.is_empty() {
+            v["left"] = json!(list(left.iter().collect()));
+            v["top"] = json!(list(top.iter().collect()));
+        }
+        write_json(&dir.join(CURSOR), &v)
     };
     let Some(from) = from else {
-        write_cursor(&stand)?;
+        write_cursor(&sink, &stand, &[], &HashSet::new())?;
         println!("the loop's reading of the chain begins this round: what was spent before it is known from the folder's files only");
-        return Ok(vec![]);
+        return Ok((vec![], 0));
     };
-    let n = node.as_mut().ok_or("no node")?;
     let mut place: HashMap<String, (usize, String)> = HashMap::new();
-    let (mut at, mut k) = (from, 0usize);
+    let (mut at, mut k) = (from.clone(), 0usize);
     for _ in 0..200 {
         let step = n.chain_ids(&at)?;
         for (acc, ids) in step.groups {
@@ -1172,15 +1259,23 @@ fn walk(w: &Watch, node: &mut N, lib: &[u8; 32]) -> R<Vec<ChainTx>> {
             _ => break,
         }
     }
-    let mut queue: Vec<TransactionOutpoint> = stand.difference(&stood).copied().collect();
-    let mut done = HashSet::new();
+    // (The walk stops at an outpoint that stood at the last reading, or where a cut walk began.)
+    let stop: HashSet<TransactionOutpoint> = stood.union(&top).copied().collect();
+    let mut queue: Vec<TransactionOutpoint> = stand.difference(&stop).copied().collect();
+    queue.extend(left_before.iter().copied());
+    let mut done: HashSet<TransactionOutpoint> = HashSet::new();
     let mut heads: HashMap<String, (u64, Vec<String>)> = HashMap::new();
     let mut bodies: HashMap<String, Vec<Value>> = HashMap::new();
     let mut got: std::collections::BTreeMap<usize, ChainTx> = Default::default();
     while let Some(op) = queue.pop() {
-        if !done.insert(op) || done.len() > 200 {
+        if done.contains(&op) {
             continue;
         }
+        if done.len() >= cap {
+            queue.push(op);
+            break;
+        }
+        done.insert(op);
         let want = op.transaction_id.to_string();
         let Some((k, acc)) = place.get(&want).cloned() else { continue };
         if !heads.contains_key(&acc) {
@@ -1205,12 +1300,249 @@ fn walk(w: &Watch, node: &mut N, lib: &[u8; 32]) -> R<Vec<ChainTx>> {
         for i in &t.tx.inputs {
             let p = pushes(&i.signature_script);
             let is_copy = p.as_ref().and_then(|p| p.last()).is_some_and(|last| WALKED.iter().any(|s| tb::code_of(s).ok() == Some(&last[..])));
-            if is_copy && !stood.contains(&i.previous_outpoint) {
+            if is_copy && !stop.contains(&i.previous_outpoint) {
                 queue.push(i.previous_outpoint);
             }
         }
         got.insert(k, t);
     }
-    write_cursor(&stand)?;
-    Ok(got.into_values().collect())
+    let mut left: Vec<TransactionOutpoint> = queue.into_iter().filter(|o| !done.contains(o)).collect();
+    left.sort_by_key(|o| (o.transaction_id.to_string(), o.index));
+    left.dedup();
+    if left.is_empty() {
+        write_cursor(&sink, &stand, &[], &HashSet::new())?;
+    } else {
+        write_cursor(&from, &stood, &left, &top.union(&stand).copied().collect())?;
+    }
+    Ok((got.into_values().collect(), left.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE;
+    use kaspa_consensus_core::tx::{CovenantBinding, ScriptPublicKey, TransactionId, TransactionInput, TransactionOutput};
+    use kaspa_consensus_core::Hash;
+    use kpf_protocol::bilateral::{bilateral_match, BilateralOrder, BilateralTerms};
+    use kpf_protocol::cmarket::CMarket;
+    use kpf_protocol::cross::XTerms;
+    use kpf_protocol::oracle_build::OPlan;
+    use kpf_protocol::state::{LONG, SHORT};
+    use kpf_protocol::tx::{bv, iv, MIN_FEE_RATE};
+    use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+    const KAS: i64 = 100_000_000;
+    const P10: i64 = 1_000_000_000;
+    const T0: i64 = 6_500;
+
+    fn kp(seed: u8) -> Keypair {
+        Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
+    }
+    fn xk(k: &Keypair) -> [u8; 32] {
+        k.x_only_public_key().0.serialize()
+    }
+    fn op(n: u32) -> TransactionOutpoint {
+        let mut b = [0u8; 32];
+        b[..4].copy_from_slice(&n.to_le_bytes());
+        b[31] = 0x3b;
+        TransactionOutpoint { transaction_id: TransactionId::from_bytes(b), index: 0 }
+    }
+    fn coin(key: [u8; 32], n: u32) -> KeyUtxo {
+        KeyUtxo { outpoint: op(50_000 + n), amount: 1_000 * KAS as u64, daa: 6_000, key }
+    }
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("kpf-bwatch-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("a folder");
+        d
+    }
+
+    /// Two built transactions of the shape `[object, copy, funding...] -> [object, copy, change]` made one: the objects
+    /// at inputs 0 and 1, their copies at 2 and 3 (each naming its object), the first's funding after
+    /// (`auditT35_void.rs`'s `merged`, with no tails).
+    fn bundled(b1: &OBuilt, b2: &OBuilt) -> OBuilt {
+        let mut m = b1.clone();
+        let pick = |b: &OBuilt, i: usize| (b.tx.inputs[i].clone(), b.entries[i].clone(), b.plans[i].clone(), b.input_labels[i].clone());
+        let mut ins = vec![pick(b1, 0), pick(b2, 0), pick(b1, 1), pick(b2, 1)];
+        for i in 2..b1.tx.inputs.len() {
+            ins.push(pick(b1, i));
+        }
+        for (k, (l, who)) in [(0usize, (2i64, 0u8)), (1, (3, 1)), (2, (0, 0)), (3, (0, 1))] {
+            if let OPlan::Contract { args, entry, .. } = &mut ins[k].2 {
+                if *entry == "go" {
+                    args[0] = iv(l);
+                } else {
+                    let mut b = vec![0u8; 24];
+                    for p in 0..3 {
+                        b[8 * p] = who;
+                    }
+                    args[0] = bv(&b);
+                }
+            }
+        }
+        let bind = |o: &TransactionOutput, a: u16| TransactionOutput { covenant: o.covenant.map(|c| CovenantBinding { authorizing_input: a, covenant_id: c.covenant_id }), ..o.clone() };
+        let change = b1.tx.outputs[b1.change.expect("a change")].clone();
+        let outs = [(bind(&b1.tx.outputs[0], 0), b1.output_labels[0].clone()), (bind(&b2.tx.outputs[0], 1), b2.output_labels[0].clone()), (bind(&b1.tx.outputs[1], 2), b1.output_labels[1].clone()), (bind(&b2.tx.outputs[1], 3), b2.output_labels[1].clone()), (change, "change".to_string())];
+        m.tx.inputs = ins.iter().map(|x| x.0.clone()).collect();
+        m.entries = ins.iter().map(|x| x.1.clone()).collect();
+        m.plans = ins.iter().map(|x| x.2.clone()).collect();
+        m.input_labels = ins.iter().map(|x| x.3.clone()).collect();
+        m.tx.outputs = outs.iter().map(|x| x.0.clone()).collect();
+        m.output_labels = outs.iter().map(|x| x.1.clone()).collect();
+        m.change = Some(4);
+        m.created = vec![];
+        m
+    }
+
+    /// Review T35-2, turned round (it was `t35_2_defect_a_bundled_lie_is_not_read` in `auditT35_void.rs`). A long 10 at 10
+    /// against B, 20 KAS a side (P, watched for B); A's position Q against C under another registry's id. One transaction
+    /// (taken by the engine): Q's object, P's object, Q's `KpfBiState` copy, P's copy, A's coin: A withdraws 0.5 KAS of Q
+    /// (right) and closes P at 13 KAS a unit (a lie: the market is at 10). The reader takes P's own copy (its `who` names
+    /// P's input) and rebuilds P's statement, the lie, at its output; Q's statement is read from Q's own copy. The loop's
+    /// judging of what was read: WRONG, its price beyond the tolerance from the feed's 10 KAS (point 2); the dispute of
+    /// that point, built on the statement read, is taken by the engine. Before: the reader took the first copy of the
+    /// transaction, Q's, rebuilt nothing on P, alarmed "not rebuilt", and disputed nothing.
+    #[test]
+    fn t35_2_a_bundled_lie_is_read_and_disputed() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let funds = [coin(xk(&f), 1)];
+        let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let pos = |long: &Keypair, short: &Keypair, units: i64, m: i64| {
+            let l = BilateralOrder { tpl: tpl.hash(), owner: xk(long), direction: LONG, left: units * 100_000_000, price: P10, margin: m, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+            let s = BilateralOrder { owner: xk(short), direction: SHORT, ..l };
+            bilateral_match(&tpl, &l, m, &s, m, units * 100_000_000, P10).expect("a match").position
+        };
+        let (x, q) = (pos(&a, &b, 10, 20 * KAS), pos(&a, &c, 1, 2 * KAS));
+        let (p_id, q_id) = (Hash::from_bytes([0x81; 32]), Hash::from_bytes([0x82; 32]));
+        let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(p_id), op: op(600), daa: 6_000 };
+        let q_on = OLive { value: q.pot() as u64, s: q.clone(), id: Some(q_id), op: op(601), daa: 6_000 };
+        let (lie, ltk, _) = x.leave(SIDE_A, &[P10 * 13 / 10], T0, p_on.value as i64).expect("a close");
+        let (qs, qtk) = q.take(SIDE_A, KAS / 2, &[P10], T0 + 1_000, q_on.value as i64).expect("a withdrawal");
+        let bp = tb::bilateral_state(&lib, &p_on, &script("KpfBiState"), &lie, &ltk.said(), Payer { funds: &[coin(xk(&a), 2)], change_to: xk(&a), rate: MIN_FEE_RATE }).expect("P's");
+        let copy2 = LibScript { op: op(88_888), ..script("KpfBiState") };
+        let bq = tb::bilateral_state(&lib, &q_on, &copy2, &qs, &qtk.said(), Payer { funds: &[coin(xk(&a), 3)], change_to: xk(&a), rate: MIN_FEE_RATE }).expect("Q's");
+        let sg = bundled(&bq, &bp).sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the engine takes the bundle");
+        assert_eq!(sg.tx.inputs[1].previous_outpoint, p_on.op, "P is spent at input 1, after Q's object");
+        // The reader, each object by its own copy.
+        let loaded = |on: &OLive<Bilateral>, id: Hash| Loaded { f: crate::files::ObjFile { op: on.op, amount: on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &on.s.hash()) }, lib, obj: BilateralObj::Position(on.s.clone()), v: json!({}) };
+        let made_p = made_of(&sg.tx, &loaded(&p_on, p_id), &[]).expect("P's spender is read");
+        let made_q = made_of(&sg.tx, &loaded(&q_on, q_id), &[]).expect("Q's spender is read");
+        let (st, said, on) = match &made_p[..] {
+            [(1, BilateralObj::Statement { on, st, said })] => (*st, said.clone(), on.clone()),
+            o => panic!("P's statement at output 1, not {o:?}"),
+        };
+        assert_eq!((st, said.clone()), (lie, ltk.said()), "the lie on P, read from P's own copy");
+        assert!(matches!(&made_q[..], [(0, BilateralObj::Statement { st, .. })] if *st == qs), "Q's statement, read from Q's own copy");
+        assert_eq!(spender_of(&sg.tx, &p_on.op).map(|s| s.0), Some("KpfBiState"));
+        // Judged as the loop judges it, with one log of the market at 10 KAS.
+        let dir = tmp("t35-2");
+        let log = dir.join("feed.log");
+        std::fs::write(&log, format!("{}\n", json!({"tick": T0, "t": 1_700_000_000_000u64, "p": 10}))).expect("a log");
+        let w = Watch { a: Args::parse(&["executor".to_string()]).expect("args"), net: Network::Testnet10, dir: dir.clone(), me: vec![xk(&b)], delegate: true, jobs: vec!["keep", "watch"], bond_max: 100 * KAS, margin_bps: MARGIN_BPS_LEAST, feeds: vec![(Some(market.id()), log.display().to_string())], funder: xk(&f), keys: KeySet::new(), resumed: None, one_market: std::cell::Cell::new(true) };
+        let tk = PosWithdraw::read(&said).expect("its words");
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged").expect("WRONG");
+        assert_eq!(pt, 2, "{why}");
+        // The dispute of that point, on the statement read, at the engine.
+        let o = &sg.tx.outputs[1];
+        let stmt = OLive { s: st, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 1 }, daa: (T0 + 10) as u64 };
+        let (db, _) = tb::bilateral_point(&lib, &stmt, &script("KpfStmtDisputePoint"), xk(&f), pt, Payer { funds: &[coin(xk(&f), 4)], change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a dispute");
+        let ds = db.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute of the lie read is taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A node that answers the walk's four calls from a table.
+    struct ChainNode {
+        utxos: Value,
+        dag: Value,
+        chain: Value,
+        blocks: HashMap<String, Value>,
+    }
+    impl crate::node::Transport for ChainNode {
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            match method {
+                "getUtxosByAddresses" => Ok(self.utxos.clone()),
+                "getBlockDagInfo" => Ok(self.dag.clone()),
+                "getVirtualChainFromBlock" => Ok(self.chain.clone()),
+                "getBlock" => params.get("hash").and_then(Value::as_str).and_then(|h| self.blocks.get(h)).cloned().ok_or_else(|| format!("no block {params}")),
+                m => Err(format!("no answer for {m}")),
+            }
+        }
+    }
+
+    fn push(b: &[u8]) -> Vec<u8> {
+        let n = b.len();
+        let mut v = if n <= 0x4b { vec![n as u8] } else if n <= 0xff { vec![0x4c, n as u8] } else { vec![0x4d, (n & 0xff) as u8, (n >> 8) as u8] };
+        v.extend_from_slice(b);
+        v
+    }
+
+    fn tx_of(ins: &[(TransactionOutpoint, Vec<u8>)]) -> Transaction {
+        let inputs = ins.iter().map(|(o, s)| TransactionInput::new_with_compute_budget(*o, s.clone(), 0, 0)).collect();
+        Transaction::new(kpf_protocol::tx::TX_VERSION, inputs, vec![TransactionOutput { value: 1_000, script_public_key: ScriptPublicKey::from_vec(0, vec![0x51]), covenant: None }], 0, SUBNETWORK_ID_NATIVE, 0, vec![])
+    }
+
+    /// Review T35-3. The cursor stood at the copy's outpoint S0. A lie lands, spending the watched object and the copy
+    /// (S0), then 250 operations of the liar's, each moving the copy on. A round's walk reads 200 outpoints: it finds the
+    /// latest 200 transactions and not the lie, keeps its cursor at the last reading with the one outpoint left, and
+    /// says so. The next round goes on from there and finds the lie (which spends the watched object), and the cursor
+    /// moves to the present; the round after reads nothing new. Before: the walk wrote its cursor at the present after
+    /// 200 outpoints, and the lie was read by no round.
+    #[test]
+    fn t35_3_a_walk_cut_at_its_bound_goes_on_next_round() {
+        let dir = tmp("t35-3");
+        let lib = [0x5au8; 32];
+        let code = push(tb::code_of("KpfBiDeposit").expect("a script"));
+        let s0 = TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x11; 32]), index: 0 };
+        let watched = TransactionOutpoint { transaction_id: TransactionId::from_bytes([0x22; 32]), index: 0 };
+        let mut txs = vec![tx_of(&[(s0, code.clone()), (watched, push(&[1, 2, 3]))])];
+        for _ in 0..250 {
+            let prev = TransactionOutpoint { transaction_id: txs.last().expect("a tx").id(), index: 0 };
+            txs.push(tx_of(&[(prev, code.clone())]));
+        }
+        let top = TransactionOutpoint { transaction_id: txs.last().expect("a tx").id(), index: 0 };
+        let ids: Vec<String> = txs.iter().map(|t| t.id().to_string()).collect();
+        let bodies: Vec<Value> = txs
+            .iter()
+            .map(|t| {
+                let mut v = kpf_protocol::tx::rpc_json(t);
+                v["verboseData"] = json!({ "transactionId": t.id().to_string() });
+                v
+            })
+            .collect();
+        let mut blocks = HashMap::new();
+        blocks.insert("c1".to_string(), json!({ "block": { "header": { "daaScore": 7_000 }, "verboseData": { "mergeSetBluesHashes": ["m1"], "mergeSetRedsHashes": [] } } }));
+        blocks.insert("m1".to_string(), json!({ "block": { "transactions": bodies } }));
+        let mut n = crate::node::Node::new(ChainNode {
+            utxos: json!({ "entries": [{ "outpoint": { "transactionId": top.transaction_id.to_string(), "index": 0 }, "utxoEntry": { "amount": 1_000, "blockDaaScore": 7_000, "covenantId": to_hex(&lib) } }] }),
+            dag: json!({ "network": "testnet-10", "virtualDaaScore": 7_100, "sink": "c2" }),
+            chain: json!({ "acceptedTransactionIds": [{ "acceptingBlockHash": "c1", "acceptedTransactionIds": ids }], "addedChainBlockHashes": ["c1"] }),
+            blocks,
+        });
+        write_json(&dir.join(CURSOR), &json!({ "format": "kpf-watch-cursor/1", "hash": "c0", "stood": [{ "txid": s0.transaction_id.to_string(), "index": 0 }] })).expect("a cursor");
+        let spends = |got: &[ChainTx]| got.iter().any(|t| t.tx.inputs.iter().any(|i| i.previous_outpoint == watched));
+        let cursor = || read_json(&dir.join(CURSOR).display().to_string()).expect("the cursor");
+        let (first, left) = walk_on(Network::Testnet10, &dir, &mut n, &lib, WALK_MAX).expect("a walk");
+        assert_eq!((first.len(), left), (200, 1), "cut at its bound");
+        assert!(!spends(&first), "the lie is past the bound this round");
+        assert_eq!((cursor()["hash"].as_str(), cursor()["left"].as_array().map(Vec::len)), (Some("c0"), Some(1)), "the cursor stays at the last reading, with what is left");
+        let (second, left) = walk_on(Network::Testnet10, &dir, &mut n, &lib, WALK_MAX).expect("a walk");
+        assert_eq!((second.len(), left), (51, 0), "the next round goes on from there");
+        assert!(spends(&second), "and finds the lie");
+        assert_eq!((cursor()["hash"].as_str(), cursor().get("left").is_none()), (Some("c2"), true), "the cursor at the present");
+        let (third, left) = walk_on(Network::Testnet10, &dir, &mut n, &lib, WALK_MAX).expect("a walk");
+        assert_eq!((third.len(), left), (0, 0), "nothing new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

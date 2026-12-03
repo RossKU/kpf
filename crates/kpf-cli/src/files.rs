@@ -226,7 +226,8 @@ pub fn parse_utxos(v: &Value) -> Result<Vec<ListedUtxo>, String> {
                 return Ok(ListedUtxo {
                     op: outpoint_from(op).map_err(ctx)?,
                     amount: num(u.get("amount")).ok_or_else(|| ctx("no amount".into()))?,
-                    daa: num(u.get("blockDaaScore")).unwrap_or(0),
+                    // (A node's entry names its landing; one that does not is refused, never read as DAA 0: review T35-5.)
+                    daa: num(u.get("blockDaaScore")).ok_or_else(|| ctx("no blockDaaScore: the coin's landing is not known".into()))?,
                     spk,
                     covenant_id: cov,
                 });
