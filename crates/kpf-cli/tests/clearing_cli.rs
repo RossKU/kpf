@@ -1722,13 +1722,14 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     assert!(err.contains("REFUSED: the leg's fee a unit a day is above a two-hundredth of its entry"), "{err}");
     // Ten units long from 10 at 25 basis points a day: 0.025 KAS a unit, 0.25 KAS a day.
     let out = h.ok(&run(&enter(&h, "25", "entry")));
-    assert!(out.contains("the leg is charged 0.25 KAS a day for being held (0.025 a unit)"), "{out}");
+    // (docs/DESIGN-SWITCHES.md, B.5: the side in the position pays it, for 30 days from the entry.)
+    assert!(out.contains("THE FEE: the side in the position pays the side behind the reserve 25 basis points of the entry's notional a day: 0.25 KAS a day (0.025 KAS a unit), from DAA 33150 until DAA 25953150 (30 days)"), "{out}");
     let d = format!("{}/dry-run", h.p("out-entry"));
     let (entry, reserve1) = (h.obj(&d, "statement", 33_160), h.obj(&d, "reserve", 33_160));
     let (d, _) = h.build(&watch, &["statement", "apply", "--statement", &entry, "--script", &script(&h, "KpfStmtApply"), "--daa", "33300"]);
     let position1 = h.obj(&d, "reserve-backed position", 33_310);
     let out = h.ok(&["show", "--object", &position1]);
-    assert!(out.contains("long 10 units") && out.contains("charged 0.25 KAS a day (0.025 a unit) from DAA 33150"), "{out}");
+    assert!(out.contains("long 10 units") && out.contains("its fee: the side in the position pays 0.25 KAS a day (0.025 a unit) from DAA 33150 until DAA 25953150"), "{out}");
     // Two days on (2,000 ticks): the leg owes 0.5 KAS. Offered at 13 a unit: its coins, 25, what it gained there,
     // 30, less what it owes.
     let now = "1761150";
@@ -1742,7 +1743,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     let open = ["bid", "place", "--reserve", &reserve1, "--market", &market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &bs];
     let (d, out) = h.build(&exec, &[&open[..], &["--fee-a-unit", "0.025", "--fee-upto", now]].concat());
     let bid = h.obj(&d, "bid", 40_000);
-    assert!(out.contains("a leg charged 0.025 KAS a unit a day at the most, its fee counted to DAA 1761150"), "{out}");
+    assert!(out.contains("a leg whose fee its bidder pays, 0.025 KAS a unit a day at the most, or that pays it; its fee counted to DAA 1761150"), "{out}");
     let book = h.p("board");
     std::fs::create_dir_all(&book).unwrap();
     let put = |f: &str, name: &str| std::fs::copy(f, format!("{book}/{name}.json")).unwrap();
@@ -1752,8 +1753,8 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     // The book at that time: the ask is at 13 a unit with what the leg owes, and says the fee; the bid says its.
     let out = h.ok(&["book", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--now", now]);
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
-    assert!(asks.contains("13 KAS") && asks.contains("charged 0.25 KAS a day"), "{out}");
-    assert!(bids.contains("12 KAS") && bids.contains("a leg charged 0.025 KAS a unit a day at the most"), "{out}");
+    assert!(asks.contains("13 KAS") && asks.contains("pays 0.25 KAS a day") && asks.contains("until DAA 25953150"), "{out}");
+    assert!(bids.contains("12 KAS") && bids.contains("a leg whose fee its bidder pays, 0.025 KAS a unit a day at the most"), "{out}");
     // With no time said and no node, what the leg owes is not counted: the ask reads 0.05 a unit lower.
     let out = h.ok(&["book", "--dir", &book, "--reserve", &reserve1, "--market", &market]);
     assert!(out.split_once("BIDS").unwrap().0.contains("12.95 KAS"), "{out}");

@@ -139,14 +139,24 @@ fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
     let (_, out) = h.build_at(&watch, 60_000, &strs(&buy(&[])));
     assert!(out.contains("THE CELL: a reserve, no fee (a reserve-backed position") && out.contains("bought 4 unit(s) at 13 KAS a unit"), "{out}");
     assert!(out.contains("it faces the reserve's holder (one key)") && out.contains("Nothing of worth in a reserve before the payout limit"), "{out}");
-    // A negative fee: refused on every reserve-backed command that sets or bounds one, never written as nothing.
-    let never = "a user is never paid a holding fee on a reserve-backed position";
-    let err = h.refused(&watch, &strs(&buy(&["--fee-bps", "-1"])));
-    assert!(err.contains(never), "{err}");
-    let err = h.refused(&w.me, &["leg", "open", "--position", &w.position0, "--reserve", &w.reserve0, "--seed", &w.seed, "--market", &w.market, "--direction", "long", "--units", "10", "--price", "10", "--t0", "33150", "--key", &w.exec, "--fee-bps", "-5"]);
-    assert!(err.contains(never), "{err}");
-    let err = h.refused(&w.exec, &["bid", "place", "--reserve", &w.reserve, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--anchor", &w.anchor, "--registry", &w.registry, "--fee-bps", "-0.5"]);
-    assert!(err.contains(never), "{err}");
+    // A fee below nothing (docs/DESIGN-SWITCHES.md, B.5): the least this side is paid. A buy takes the row of no fee all
+    // the same; a leg opened long at -5 bps is a fee the side behind the reserve pays, and both sides are told it; a
+    // bid that asks to be paid half a basis point a day is placed.
+    let (_, out) = h.build_at(&watch, 60_000, &strs(&buy(&["--fee-bps", "-1"])));
+    assert!(out.contains("you take only a leg whose fee the side behind the reserve pays you, at least 1 basis points") && out.contains("bought 4 unit(s) at 13 KAS a unit"), "{out}");
+    let open_script = h.obj(&w.lib, "script-KpfBackedOpenLeg", 33_050);
+    let (_, out) = h.build_at(&w.me, 33_155, &["leg", "open", "--position", &w.position0, "--reserve", &w.reserve0, "--seed", &w.seed, "--market", &w.market, "--direction", "long", "--units", "10", "--price", "10", "--t0", "33150", "--key", &w.exec, "--fee-bps", "-5", "--fee-days", "10", "--script", &open_script]);
+    assert!(out.contains("THE FEE: the side behind the reserve pays the side in the position 5 basis points of the entry's notional a day: 0.05 KAS a day (0.005 KAS a unit), from DAA 33150 until DAA 8673150 (10 days; 30 at the most)"), "{out}");
+    assert!(out.contains("the side behind the reserve: 0.5 KAS off its reserve's equity at the entry, until the leg leaves") && out.contains("the reserve after: its equity less every bound"), "{out}");
+    assert!(out.contains("the side behind the reserve pays you 5 basis points of the entry's notional"), "{out}");
+    let err = h.refused(&w.me, &["leg", "open", "--position", &w.position0, "--reserve", &w.reserve0, "--seed", &w.seed, "--market", &w.market, "--direction", "long", "--units", "10", "--price", "10", "--t0", "33150", "--key", &w.exec, "--fee-bps", "-5", "--fee-days", "31", "--script", &open_script]);
+    assert!(err.contains("a fee ends after its entry (DAA 33150) and 30 days after it at the most"), "{err}");
+    // Side B's tool: at prices where its reserve, less every bound, would be below its requirement, the entry is
+    // refused, though the row's gate (at the entry) takes it.
+    let err = h.refused(&w.me, &["leg", "open", "--position", &w.position0, "--reserve", &w.reserve0, "--seed", &w.seed, "--market", &w.market, "--direction", "long", "--units", "10", "--price", "10", "--t0", "33150", "--key", &w.exec, "--fee-bps", "-5", "--fee-days", "10", "--reserve-prices", "20,0,0,0", "--script", &open_script]);
+    assert!(err.contains("REFUSED: with this leg's bound of 0.5 KAS the reserve's equity, less every bound of the fees it pays, would be"), "{err}");
+    let (_, out) = h.build(&w.exec, &["bid", "place", "--reserve", &w.reserve, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--anchor", &w.anchor, "--registry", &w.registry, "--fee-bps", "-0.5", "--fee-upto", NOW, "--script", &h.obj(&w.lib, "script-KpfBidPlace", 33_050)]);
+    assert!(out.contains("the bid takes only a leg whose fee the side behind the reserve pays its bidder, 0.0006 KAS a unit a day at the least"), "{out}");
     let err = h.refused(&w.exec, &["bid", "place", "--reserve", &w.reserve, "--market", &w.market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--anchor", &w.anchor, "--registry", &w.registry, "--fee-bps", "51"]);
     assert!(err.contains("above 50 basis points a day"), "{err}");
 }
@@ -163,16 +173,16 @@ fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays
     };
     // No --fee-bps: the row that charges is shown and not taken (review SW-14).
     let out = h.said_at(&watch, 60_000, &strs(&buy(&[])));
-    assert!(out.contains("NOT TAKEN: an offered long at 13 KAS a unit for 10 unit(s): its leg pays the reserve's holder 0.025 KAS a unit a day, 19.23 basis points of that price; no --fee-bps: no leg that charges a fee is taken"), "{out}");
-    assert!(out.contains("to take a row that charges a fee, say the most you pay a day: --fee-bps N") && out.contains("no offer on the book that this order takes crosses 13 KAS a unit"), "{out}");
+    assert!(out.contains("NOT TAKEN: an offered long at 13 KAS a unit for 10 unit(s): its leg pays the side behind the reserve 0.025 KAS a unit a day, 19.23 basis points of that price, until DAA 25953150; no --fee-bps: no leg with a fee is taken"), "{out}");
+    assert!(out.contains("to take a row with a fee, say the most you pay a day: --fee-bps N") && out.contains("no offer on the book that this order takes crosses 13 KAS a unit"), "{out}");
     assert!(!out.contains("bought"), "{out}");
     // At most 19 basis points of the price a unit: 0.0247 KAS a unit, less than the leg's 0.025. Not taken.
     let out = h.said_at(&watch, 60_000, &strs(&buy(&["--fee-bps", "19"])));
     assert!(out.contains("above --fee-bps 19 at that price (0.0247 KAS a unit)") && !out.contains("bought"), "{out}");
     // At most 20: 0.026 a unit. Taken, and what is paid a day is said.
     let (_, out) = h.build_at(&watch, 60_000, &strs(&buy(&["--fee-bps", "20"])));
-    assert!(out.contains("THE CELL: a reserve, a holding fee") && out.contains("you pay the reserve's holder at most 20 basis points"), "{out}");
-    assert!(out.contains("bought 10 unit(s) at 13 KAS a unit: the offered position is taken for 54.5 KAS. You pay the reserve's holder 19.23 basis points of your entry's notional a day: 0.25 KAS a day at these units (0.025 KAS a unit)"), "{out}");
+    assert!(out.contains("THE CELL: a reserve, a holding fee") && out.contains("you pay the side behind the reserve at most 20 basis points"), "{out}");
+    assert!(out.contains("bought 10 unit(s) at 13 KAS a unit: the offered position is taken for 54.5 KAS. You pay the side behind the reserve 19.23 basis points of your entry's notional a day: 0.25 KAS a day at these units (0.025 KAS a unit), off what the leg gains, until DAA 25953150"), "{out}");
     // An order that closes pays no fee from then: --fee-bps is not its.
     let err = h.refused(&watch, &strs(&buy(&["--fee-bps", "20", "--position", &w.offered])));
     assert!(err.contains("an order that closes (--position) hands its leg over"), "{err}");

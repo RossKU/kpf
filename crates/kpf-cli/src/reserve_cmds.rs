@@ -688,6 +688,36 @@ fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file
     let log_gap = int_or(a, "price-log-gap", 20)?;
     let mut files: Vec<(String, PosLoaded)> = aload_dir(dir, &mut node, net)?.into_iter().filter(|(_, l)| under(ident, l)).collect();
     let base = a.with_only(&["node", "network", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "no-publish", "daa"]);
+    // (A holding fee past its end counts nothing more; a reserve whose equity, less the bounds of the fees it pays,
+    // is below its lower level at the round's price is callable by anyone. docs/DESIGN-SWITCHES.md, B.5.)
+    for (name, l) in &files {
+        if let PosObj::Position(x) = &l.obj {
+            for g in x.legs.iter().filter(|g| x.reserve == Some(sid) && kpf_protocol::backed::fee_unit(g) != 0 && (g.dir == kpf_protocol::state::LONG || g.dir == kpf_protocol::state::SHORT)) {
+                let end = kpf_protocol::backed::fee_end(g);
+                if end <= now {
+                    println!("NOTE: {name}: a leg's holding fee ended at DAA {end} and counts nothing more; it is paid where the leg leaves, and the two sides sign a new entry to go on");
+                }
+            }
+        }
+    }
+    if let (Some(pn), Some(mf)) = (price_now, a.get("market")) {
+        let mut bb = base.clone();
+        bb.set("reserve", reserve_file);
+        if let (Ok((_, s)), Ok(p), Ok((m, ..))) = (reserve_of(&bb, &mut node, net), kas(pn), cmarket_from(mf)) {
+            let mut prices = [0i64; RESERVE_ROWS];
+            let mut one = true;
+            for (i, r) in s.rows.iter().take(RESERVE_ROWS).enumerate() {
+                if r.no_market() {
+                    continue;
+                }
+                one &= r.key.market == m.id();
+                prices[i] = p;
+            }
+            if one && s.called == 0 && s.call_due(prices) {
+                println!("NOTE: the reserve is callable at {} KAS: its equity, less the bounds of the fees it pays, is below its lower level (`reserve call`)", fmt_kas(p as i128));
+            }
+        }
+    }
     // (With no node the copies of the scripts are files: `--scripts DIR`, a folder of them as a genesis writes them.)
     let copy = |b: &mut Args, name: &str| {
         if let Some(dir) = a.get("scripts") {
@@ -1638,6 +1668,8 @@ pub fn offer_sweep_cmd(a: &Args) -> R<()> {
         let bid = worth * (10_000 - spread as i128) / 10_000;
         if owed > 0 {
             println!("offer of the position {name}: its legs owe {} KAS for being held to now", fmt_kas(owed));
+        } else if owed < 0 {
+            println!("offer of the position {name}: its legs are owed {} KAS for being held to now", fmt_kas(-owed));
         }
         println!("offer of the position {name}: {} KAS asked; worth {} KAS at {} ({} leg(s), {} KAS of coins); this round pays {} at most", fmt_kas(o.price as i128), fmt_kas(worth), fmt_kas(p as i128), x.legs.len(), fmt_kas(x.a_margin as i128), fmt_kas(bid.max(0)));
         if (o.price as i128) <= bid {
@@ -1685,8 +1717,9 @@ pub fn offer_sweep_cmd(a: &Args) -> R<()> {
 /// ask.
 pub fn bid_place_cmd(a: &Args) -> R<()> {
     only(a, &["small", "reserve", "market", "direction", "price", "units", "coins", "coins-a-unit", "floor-a-unit", "fee-bps", "fee-a-unit", "fee-days", "fee-upto", "now", "anchor", "script", "registry", "registry-unchecked"])?;
-    // (docs/DESIGN-SWITCHES.md, Part C, item 1: the most a leg's fee the bid takes is `--fee-bps N`, turned to a unit's at
-    // the bid's price and rounded down, or exactly `--fee-a-unit KAS`; below nothing refused.)
+    // (docs/DESIGN-SWITCHES.md, B.5, item 9: the most a leg's fee the bid takes, as its bidder pays it, is `--fee-bps N`,
+    // turned to a unit's at the bid's price and rounded toward nothing, or exactly `--fee-a-unit KAS`; below nothing,
+    // the least the bidder is paid.)
     if a.has("fee-bps") && a.has("fee-a-unit") {
         return Err("--fee-bps N or --fee-a-unit KAS: the most fee once".into());
     }
@@ -1722,11 +1755,11 @@ pub fn bid_place_cmd(a: &Args) -> R<()> {
         None => price_or(a, "fee-a-unit", 0)?,
     };
     if fmax < 0 {
-        return Err(crate::entrance::NEVER_PAID.into());
+        println!("the bid takes only a leg whose fee the side behind the reserve pays its bidder, {} KAS a unit a day at the least", fmt_kas(-fmax as i128));
     }
     let upto = if a.has("fee-upto") {
         int_or(a, "fee-upto", 0)?
-    } else if fmax > 0 {
+    } else if fmax != 0 {
         let now = now_of(a, &mut node)?.ok_or("--fee-upto DAA is the time the bid's fills count a leg's fee to (or --node URL: --fee-days from the chain's time, one where none is said)")?;
         now + int_or(a, "fee-days", 1)?.max(0) * 1_000 * kpf_protocol::backed::FEE_TICK
     } else {
@@ -1997,8 +2030,9 @@ pub(crate) fn book_rows(a: &Args, reserve_file: &str, rows: &mut Vec<crate::entr
                         let over = (o.price as i128 - x.a_margin as i128 + fee_to(g, now)) * g.scale as i128 / g.size as i128;
                         let long = g.dir == kpf_protocol::state::LONG;
                         let unit = if long { g.entry as i128 + over } else { g.entry as i128 - over };
-                        let f = kpf_protocol::backed::fee_unit(g);
-                        let fee = (f > 0).then(|| format!("pays {} bp a day", crate::entrance::bps_of(f, unit.clamp(0, i64::MAX as i128) as i64)));
+                        // (Who pays whom a day, and until when, as its taker would have it: docs/DESIGN-SWITCHES.md, B.5.)
+                        let f = kpf_protocol::backed::fee_of_a(g);
+                        let fee = (f != 0).then(|| format!("{} {} bp a day until DAA {}", if f > 0 { "pays" } else { "is paid" }, crate::entrance::bps_of(f.abs(), unit.clamp(0, i64::MAX as i128) as i64), kpf_protocol::backed::fee_end(g)));
                         rows.push(crate::entrance::BookRow { ask: long, unit, units: g.size, reserve: Some(held.clone()), fee, what: format!("an offered position: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g)) });
                     }
                     _ => aside.push(format!("an offered position of {} leg(s) for {} KAS under {name}: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
@@ -2006,7 +2040,11 @@ pub(crate) fn book_rows(a: &Args, reserve_file: &str, rows: &mut Vec<crate::entr
             }
             PosObj::Bid(b) if b.sid == reserve.sid && b.tpl == tpl && b.left > 0 => {
                 let long = b.direction == kpf_protocol::state::LONG;
-                let fee = if b.fmax > 0 { format!(" (it takes a leg charged {} KAS a unit a day at the most, its fee counted to DAA {})", fmt_kas(b.fmax as i128), b.upto) } else { " (it takes a leg with no fee)".to_string() };
+                let fee = match b.fmax {
+                    f if f > 0 => format!(" (it takes a leg whose fee its bidder pays, {} KAS a unit a day at the most, or that pays it; the fee counted to DAA {})", fmt_kas(f as i128), b.upto),
+                    f if f < 0 => format!(" (it takes only a leg whose fee is paid to its bidder, {} KAS a unit a day at the least, counted to DAA {})", fmt_kas(-f as i128), b.upto),
+                    _ => format!(" (it takes a leg with no fee, or one whose fee is paid to its bidder, counted to DAA {})", b.upto),
+                };
                 rows.push(crate::entrance::BookRow { ask: !long, unit: b.price as i128, units: b.left, reserve: Some(held.clone()), fee: None, what: format!("a bid holding {} KAS: hand a position of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" }) });
             }
             _ => {}
@@ -2170,8 +2208,8 @@ fn folder_under(dir: &str, ls: &PosLoaded, node: &mut N, net: Network) -> R<Vec<
 /// (`offer place --unit-price`, `bid place`). No price is read from the chain: the book is the files'.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     only(a, &["small", "dir", "reserve", "market", "registry", "registry-unchecked", "units", "price", "at-market", "slippage", "position", "script", "scripts", "pay-max", "now", "into", "wait-for", "fee-bps"])?;
-    // (docs/DESIGN-SWITCHES.md, Part C: `--fee-bps N` is the most a leg taken pays a day, N basis points of the price a
-    // unit it is taken at; none, no leg that charges a fee is taken. A negative N is refused.)
+    // (docs/DESIGN-SWITCHES.md, Part C and B.5: `--fee-bps N` is the most a leg taken pays a day, N basis points of the
+    // price a unit it is taken at; below nothing, the least it is paid; none, no leg with a fee is taken.)
     let most = crate::entrance::fee_bps_backed(a, true)?;
     if most.is_some() && a.has("position") {
         return Err("--fee-bps is the most an order that opens pays a day: an order that closes (--position) hands its leg over and pays no fee from then".into());
@@ -2307,12 +2345,13 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         if !(if buy { unit <= limit as i128 } else { unit >= limit as i128 }) {
             continue;
         }
-        let f = kpf_protocol::backed::fee_unit(g);
-        if f > 0 {
-            let said = format!("an offered {} at {} KAS a unit for {} unit(s): its leg pays the reserve's holder {} KAS a unit a day, {} basis points of that price", if buy { "long" } else { "short" }, fmt_kas(unit), crate::args::fmt_units(g.size as i128, scale as i128), fmt_kas(f as i128), crate::entrance::bps_of(f, unit.clamp(0, i64::MAX as i128) as i64));
+        // (The fee as the taker, side A, would pay it: below nothing it is paid. docs/DESIGN-SWITCHES.md, B.5.)
+        let f = kpf_protocol::backed::fee_of_a(g);
+        if f != 0 {
+            let said = format!("an offered {} at {} KAS a unit for {} unit(s): its leg {} {} KAS a unit a day, {} basis points of that price, until DAA {}", if buy { "long" } else { "short" }, fmt_kas(unit), crate::args::fmt_units(g.size as i128, scale as i128), if f > 0 { "pays the side behind the reserve" } else { "is paid by the side behind the reserve" }, fmt_kas(f.abs() as i128), crate::entrance::bps_of(f.abs(), unit.clamp(0, i64::MAX as i128) as i64), kpf_protocol::backed::fee_end(g));
             match most {
                 None => {
-                    charging.push((unit, format!("{said}; no --fee-bps: no leg that charges a fee is taken")));
+                    charging.push((unit, format!("{said}; no --fee-bps: no leg with a fee is taken")));
                     continue;
                 }
                 Some(h) if f > crate::entrance::fee_unit_at(unit.clamp(0, i64::MAX as i128) as i64, h) => {
@@ -2327,7 +2366,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     rows.sort_by_key(|r| if buy { r.0 } else { -r.0 });
     charging.sort_by_key(|r| if buy { r.0 } else { -r.0 });
     let told = match most {
-        Some(h) if h > 0 => crate::entrance::Cell::BackedUpTo { hbps: h },
+        Some(h) if h != 0 => crate::entrance::Cell::BackedUpTo { hbps: h },
         _ => crate::entrance::Cell::Backed { fee: 0, entry: 0, day: 0 },
     };
     crate::entrance::told(told).iter().for_each(|s| println!("{s}"));
@@ -2335,7 +2374,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         println!("NOT TAKEN: {c}");
     }
     if !charging.is_empty() {
-        println!("to take a row that charges a fee, say the most you pay a day: --fee-bps N (basis points of the price a unit, two decimals; the reserve's holder is paid it, off what your leg gains, where the leg closes)");
+        println!("to take a row with a fee, say the most you pay a day: --fee-bps N (basis points of the price a unit, two decimals; below 0, the least you are paid; paid where the leg leaves or is called)");
     }
     if at_market {
         // (The worst price of an order at the market: the best row's and the slippage.)
@@ -3181,22 +3220,53 @@ fn fee_to(l: &XLeg, now: Option<i64>) -> i128 {
     now.and_then(|t| kpf_protocol::backed::fee_at(l, t)).unwrap_or(0) as i128
 }
 
-/// What a taker of a leg is told it pays by the day (docs/DESIGN-SWITCHES.md, A.6, the fourth row), where it has a fee.
+/// What a taker of a leg is told it pays or is paid by the day (docs/DESIGN-SWITCHES.md, A.6, the fourth row; B.5), where
+/// it has a fee.
 fn paid_fee(l: &XLeg, units: i64, at: i128) -> String {
-    let f = kpf_protocol::backed::fee_unit(l);
-    if f <= 0 || l.scale <= 0 || !(l.dir == kpf_protocol::state::LONG || l.dir == kpf_protocol::state::SHORT) {
+    let f = kpf_protocol::backed::fee_of_a(l);
+    if f == 0 || l.scale <= 0 {
         return String::new();
     }
-    let day = kpf_protocol::bilateral::worth(units, f, l.scale);
-    format!(". You pay the reserve's holder {} basis points of your entry's notional a day: {} KAS a day at these units ({} KAS a unit), off what the leg gains, paid where it closes; you are never paid a fee", crate::entrance::bps_of(f, at.clamp(0, i64::MAX as i128) as i64), fmt_kas(day as i128), fmt_kas(f as i128))
+    let day = kpf_protocol::bilateral::worth(units, f.abs(), l.scale);
+    let bps = crate::entrance::bps_of(f.abs(), at.clamp(0, i64::MAX as i128) as i64);
+    let end = kpf_protocol::backed::fee_end(l);
+    if f > 0 {
+        format!(". You pay the side behind the reserve {bps} basis points of your entry's notional a day: {} KAS a day at these units ({} KAS a unit), off what the leg gains, until DAA {end}, paid where it leaves or is called", fmt_kas(day as i128), fmt_kas(f as i128))
+    } else {
+        format!(". The side behind the reserve pays you {bps} basis points of your entry's notional a day: {} KAS a day at these units ({} KAS a unit), in what the leg gains, until DAA {end}, paid where it leaves or the reserve is called", fmt_kas(day as i128), fmt_kas(-f as i128))
+    }
 }
 
-/// What is said of a leg's fee, where it has one.
+/// What is said of a leg's fee, where it has one: who pays whom a day, from when until when (docs/DESIGN-SWITCHES.md,
+/// B.5).
 fn fee_text(l: &XLeg) -> String {
-    use kpf_protocol::backed::{fee_day, fee_from, fee_unit};
+    use kpf_protocol::backed::{fee_day, fee_end, fee_from, fee_of_a};
+    let f = fee_of_a(l);
     match fee_day(l) {
-        Some(c) if fee_unit(l) > 0 => format!(", charged {} KAS a day ({} a unit) from DAA {}", fmt_kas(c as i128), fmt_kas(fee_unit(l) as i128), fee_from(l).unwrap_or(0)),
+        Some(c) if f != 0 => format!(", its fee: {} pays {} KAS a day ({} a unit) from DAA {} until DAA {}", if f > 0 { "the side in the position" } else { "the side behind the reserve" }, fmt_kas(c as i128), fmt_kas(f.abs() as i128), fee_from(l).unwrap_or(0), fee_end(l)),
         _ => String::new(),
+    }
+}
+
+/// What each side of an entry with a fee is told before it signs (docs/DESIGN-SWITCHES.md, B.5, item 11).
+fn fee_told(l: &XLeg) -> Vec<String> {
+    use kpf_protocol::backed::{fee_bound, fee_day, fee_end, fee_from, fee_of_a};
+    let (f, day, from, end) = (fee_of_a(l), fee_day(l).unwrap_or(0), fee_from(l).unwrap_or(0), fee_end(l));
+    let bps = crate::entrance::bps_of(f.abs(), l.entry);
+    let days = crate::args::fmt_units(((end - from).max(0) as i128) * 100 / 864_000, 100);
+    if f > 0 {
+        vec![
+            format!("THE FEE: the side in the position pays the side behind the reserve {bps} basis points of the entry's notional a day: {} KAS a day ({} KAS a unit), from DAA {from} until DAA {end} ({days} days), off what the leg gains, paid where the leg leaves or is called", fmt_kas(day as i128), fmt_kas(f as i128)),
+            "  the side behind the reserve is paid it there; nothing is held for it".into(),
+        ]
+    } else if f < 0 {
+        vec![
+            format!("THE FEE: the side behind the reserve pays the side in the position {bps} basis points of the entry's notional a day: {} KAS a day ({} KAS a unit), from DAA {from} until DAA {end} ({days} days; 30 at the most)", fmt_kas(day as i128), fmt_kas(-f as i128)),
+            format!("  the side behind the reserve: {} KAS off its reserve's equity at the entry, until the leg leaves; at a constant price nothing more by this fee; it ends earlier only by the other side's leaving or the reserve's call", fmt_kas(fee_bound(l).unwrap_or(0) as i128)),
+            format!("  the side in the position: paid in what the leg gains, where the leg leaves or the reserve is called and nowhere else (no mark asks it); to go on after DAA {end}, the two sides sign a new entry"),
+        ]
+    } else {
+        vec![]
     }
 }
 
@@ -3242,7 +3312,11 @@ fn show(o: &PosObj, net: Network) {
             }
         }
         PosObj::Offer(o) => println!("  of the reserve {}: the position of the state {} is taken by whoever pays {} KAS to {}", to_hex(&o.sid), to_hex(&o.position), fmt_kas(o.price as i128), p2pk_address(&o.key, net)),
-        PosObj::Bid(b) => println!("  of the reserve {}: {} takes positions of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least; {})", to_hex(&b.sid), p2pk_address(&b.key, net), if b.direction == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128), if b.fmax > 0 { format!("a leg charged {} KAS a unit a day at the most, its fee counted to DAA {}", fmt_kas(b.fmax as i128), b.upto) } else { "a leg with no fee".to_string() }),
+        PosObj::Bid(b) => println!("  of the reserve {}: {} takes positions of one {} leg, {} more of its units, and pays their coins and what the leg gained at {} KAS a unit (coins a unit {} KAS at the most; worth a unit {} KAS at the least; {})", to_hex(&b.sid), p2pk_address(&b.key, net), if b.direction == kpf_protocol::state::LONG { "long" } else { "short" }, b.left, fmt_kas(b.price as i128), fmt_kas(b.cmax as i128), fmt_kas(b.floor as i128), match b.fmax {
+            f if f > 0 => format!("a leg whose fee its bidder pays, {} KAS a unit a day at the most, or that pays it; its fee counted to DAA {}", fmt_kas(f as i128), b.upto),
+            f if f < 0 => format!("only a leg whose fee is paid to its bidder, {} KAS a unit a day at the least; its fee counted to DAA {}", fmt_kas(-f as i128), b.upto),
+            _ => format!("a leg with no fee, or one whose fee is paid to its bidder, counted to DAA {}", b.upto),
+        }),
         PosObj::Vault(v) => println!("  the vault of {} of the token {} for a token leg of a position under the id {}", v.amount, to_hex(&v.token.id), to_hex(&v.rid)),
         PosObj::Called(c) => println!("  the call of the reserve {} at the time {}: {} price(s)", to_hex(&c.sid), c.time, c.list().len()),
         PosObj::Claim(c) => println!("  on the called reserve {}: {} KAS of the first class ({} paid) and {} of the second ({} paid) to {}", to_hex(&c.sid), fmt_kas(c.amount1 as i128), fmt_kas(c.paid1 as i128), fmt_kas(c.amount2 as i128), fmt_kas(c.paid2 as i128), p2pk_address(&c.key, net)),
@@ -3793,12 +3867,8 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: PosL
 /// reserve `--reserve` (opened by `--seed`): its ledger has the leg from there. Applied after its dispute period
 /// (`statement apply`), the position has the leg.
 pub fn leg_open_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "reserve", "seed", "market", "direction", "units", "price", "more", "prices", "t0", "script", "kind", "side", "expiry", "strike", "premium", "fee-bps", "fee-a-unit"])?;
-    // (A negative fee is refused before anything is read or sent: docs/DESIGN-SWITCHES.md, Part C, item 3.)
+    only(a, &["position", "reserve", "seed", "market", "direction", "units", "price", "more", "prices", "t0", "script", "kind", "side", "expiry", "strike", "premium", "fee-bps", "fee-a-unit", "fee-until", "fee-days", "reserve-prices"])?;
     crate::entrance::fee_bps_backed(a, false)?;
-    if a.has("fee-a-unit") && price(a, "fee-a-unit")? < 0 {
-        return Err(crate::entrance::NEVER_PAID.into());
-    }
     let net = network(a)?;
     let mut node = connect(a)?;
     let (fk, keys, mut fu) = funding(a, net, &mut node)?;
@@ -3886,7 +3956,7 @@ pub fn leg_open_cmd(a: &Args) -> R<()> {
     let t0 = t0_auto(a, &mut node, fu.first().map(|c| c.daa), x.t.late_daa)?;
     quiet_over(&x, t0)?;
     if option {
-        if a.has("fee-bps") || a.has("fee-a-unit") {
+        if a.has("fee-bps") || a.has("fee-a-unit") || a.has("fee-until") || a.has("fee-days") {
             return Err("a holding fee is a futures leg's: an option has its premium".into());
         }
         let leg = XLeg { committee: kpf_protocol::backed::leg_more(t0, int_or(a, "expiry", 0)?, price(a, "strike")?, price_or(a, "premium", 0)?), ..leg };
@@ -3897,44 +3967,81 @@ pub fn leg_open_cmd(a: &Args) -> R<()> {
         enter_in_time(a, &mut node, st.t0, st.max_delay)?;
         return adone_with(a, "leg open", &b, &keys, net, &mut node, &l.lib, &[o, PosObj::Reserve(next)], &["KpfBackedOpenLegOption"], Some(&after));
     }
-    // (The leg's holding fee, docs 15.19: a unit's a day, said as a price (`--fee-a-unit KAS`) or as basis
-    // points a day of the entry's price (`--fee-bps N`: turned to the price once, here). Its reserve's holder signs it
-    // with the opening, as it signs the price.)
-    // (docs/DESIGN-SWITCHES.md, Part C: one meaning, one rounding; a negative fee is refused, not written as nothing.)
+    // (The leg's holding fee, docs/DESIGN-SWITCHES.md, B.5: a unit's a day as the side in the position (side A) pays
+    // it, said as a price (`--fee-a-unit KAS`) or as basis points a day of the entry's price (`--fee-bps N`: turned to
+    // the price once, here, rounded toward nothing); below nothing side A is paid. The leg's number is signed by its
+    // direction: side A's where A is long, its negative where A is short. Its end: `--fee-until DAA`, or `--fee-days N`
+    // after the entry, 30 at the most and where none is said. Both sides sign them with the opening, as the price.)
     if a.has("fee-bps") && a.has("fee-a-unit") {
         return Err("--fee-bps N or --fee-a-unit KAS: the fee once".into());
     }
-    let unit = if a.has("fee-a-unit") {
-        let u = price(a, "fee-a-unit")?;
-        if u < 0 {
-            return Err(crate::entrance::NEVER_PAID.into());
-        }
-        u
+    let mine = if a.has("fee-a-unit") {
+        price(a, "fee-a-unit")?
     } else {
         match crate::entrance::fee_bps_backed(a, false)? {
-            Some(h) if h > 0 => match crate::entrance::fee_unit_at(leg.entry, h) {
+            Some(h) if h != 0 => match crate::entrance::fee_unit_at(leg.entry, h) {
                 0 => return Err(format!("REFUSED: at an entry of {} KAS, {} basis points a day is less than a sompi a unit: say a fee its units are charged by (--fee-a-unit KAS), or none", fmt_kas(leg.entry as i128), crate::args::fmt_units(h as i128, 100))),
                 u => u,
             },
             _ => 0,
         }
     };
-    if unit > 0 {
-        let entered = kpf_protocol::backed::leg_entered_with(&leg, t0, unit);
-        if unit > leg.entry / kpf_protocol::backed::FEE_CAP {
-            return Err("REFUSED: the leg's fee a unit a day is above a two-hundredth of its entry (50 basis points a day): no leg opening says more".into());
+    let unit = if leg.dir == kpf_protocol::state::LONG { mine } else { -mine };
+    let end = match (unit, a.has("fee-until")) {
+        (0, _) => 0,
+        (_, true) => int_or(a, "fee-until", 0)?,
+        _ => t0.saturating_add(int_or(a, "fee-days", 30)?.saturating_mul(864_000)),
+    };
+    if unit == 0 && (a.has("fee-until") || a.has("fee-days")) {
+        return Err("--fee-until and --fee-days are the end of a fee: say the fee (--fee-bps N or --fee-a-unit KAS)".into());
+    }
+    if unit != 0 {
+        let entered = kpf_protocol::backed::leg_entered_until(&leg, t0, unit, end);
+        if unit.abs() > leg.entry / kpf_protocol::backed::FEE_CAP {
+            return Err("REFUSED: the leg's fee a unit a day is above a two-hundredth of its entry in size (50 basis points a day): no leg opening says more".into());
         }
         if !kpf_protocol::backed::fee_size_ok(&entered) {
             return Err("REFUSED: a leg with a fee is an eighth of the largest leg at the most: open fewer units".into());
         }
-        match kpf_protocol::backed::fee_day(&entered) {
-            Some(c) if c > 0 => println!("the leg is charged {} KAS a day for being held ({} a unit), off what it gained wherever the position is stated on", fmt_kas(c as i128), fmt_kas(unit as i128)),
-            _ => return Err("REFUSED: at this fee a unit the leg's units are charged nothing a day: say a fee its units are charged by, or none".into()),
+        if end <= t0 || end > t0.saturating_add(kpf_protocol::backed::FEE_TERM) {
+            return Err(format!("REFUSED: a fee ends after its entry (DAA {t0}) and 30 days after it at the most (DAA {}): --fee-until DAA or --fee-days N", t0.saturating_add(kpf_protocol::backed::FEE_TERM)));
+        }
+        if kpf_protocol::backed::fee_day(&entered).unwrap_or(0) <= 0 {
+            return Err("REFUSED: at this fee a unit the leg's units are charged nothing a day: say a fee its units are charged by, or none".into());
+        }
+        fee_told(&entered).iter().for_each(|s| println!("{s}"));
+        // (Where the reserve pays the fee: its tool refuses an entry that leaves its equity, less every bound, below its
+        // requirement, for the gate sees this leg's bound alone (docs/DESIGN-SWITCHES.md, B.5, item 7). At
+        // `--reserve-prices`, or at the leg's entry for its market's rows where the reserve has no other market.)
+        if kpf_protocol::backed::fee_paid_by_b(&entered) {
+            let head = kpf_protocol::reserve::RowHead::of(&leg);
+            let after = reserve.row_for(&head).ok_or("the reserve has no row for the leg's market: its four are other markets'".to_string()).and_then(|r| reserve.entered(&entered, r, t0).map_err(e))?;
+            let p: [i64; RESERVE_ROWS] = if a.has("reserve-prices") {
+                let v = a.need("reserve-prices")?.split(',').map(|s| kas(s.trim())).collect::<R<Vec<i64>>>()?;
+                v.try_into().map_err(|_| "--reserve-prices gives four prices, one a row of the reserve (0 for a row of no market)".to_string())?
+            } else {
+                let mut p = [0i64; RESERVE_ROWS];
+                for (i, r) in after.rows.iter().take(RESERVE_ROWS).enumerate() {
+                    if r.no_market() {
+                        continue;
+                    }
+                    if r.key.market != leg.market {
+                        return Err("REFUSED: the reserve pays this fee, and it has a row of another market: say --reserve-prices P1,P2,P3,P4 (one a row), at which its equity less every bound is held to its requirement".into());
+                    }
+                    p[i] = leg.entry;
+                }
+                p
+            };
+            match (after.equity(p), after.requirement(p)) {
+                (Some(eq), Some(need)) if eq >= need => println!("  the reserve after: its equity less every bound {} KAS, its requirement {} KAS, at these prices", fmt_kas(eq as i128), fmt_kas(need as i128)),
+                (Some(eq), Some(need)) => return Err(format!("REFUSED: with this leg's bound of {} KAS the reserve's equity, less every bound of the fees it pays, would be {} KAS, below its requirement of {} KAS at these prices: it would be callable at once (docs/DESIGN-SWITCHES.md, B.5, item 7). Add to the reserve, or open fewer units, a lower fee or an earlier end", fmt_kas(kpf_protocol::backed::fee_bound(&entered).unwrap_or(0) as i128), fmt_kas(eq as i128), fmt_kas(need as i128))),
+                _ => return Err("REFUSED: the reserve's requirement with this leg is not computed at these prices".into()),
+            }
         }
     }
-    let day = if unit > 0 { kpf_protocol::backed::fee_day(&kpf_protocol::backed::leg_entered_with(&leg, t0, unit)).unwrap_or(0) } else { 0 };
-    crate::entrance::told(crate::entrance::Cell::Backed { fee: unit, entry: leg.entry, day }).iter().for_each(|s| println!("{s}"));
-    let (b, st, said, marked, _, next) = tb::open_leg_state_fee(&l.lib, &alive(&l, x, false)?, &alive(&ls, reserve, false)?, &s, seed, leg, unit, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let day = if unit != 0 { kpf_protocol::backed::fee_day(&kpf_protocol::backed::leg_entered_until(&leg, t0, unit, end)).unwrap_or(0) } else { 0 };
+    crate::entrance::told(crate::entrance::Cell::Backed { fee: mine, entry: leg.entry, day }).iter().for_each(|s| println!("{s}"));
+    let (b, st, said, marked, _, next) = tb::open_leg_state_until(&l.lib, &alive(&l, x, false)?, &alive(&ls, reserve, false)?, &s, seed, leg, unit, end, price_or(a, "more", 0)?, &p, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let o = PosObj::Statement { on: Host::Marked(marked), st, said: said.said() };
     show(&o, net);
     enter_in_time(a, &mut node, st.t0, st.max_delay)?;
