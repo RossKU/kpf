@@ -1254,3 +1254,184 @@ other `bilateral_void` callers (the position shown). Every other test of `5b26ad
 failed; `kpf-artifacts check` passes in both, and only `KpfStmtVoid.json`, `manifest.json` and `SHA256SUMS` of the default
 library changed. `python tools/check-sil-comments.py` keeps rules 1, 3 and 5; its rule 7 (comment-only edits) names
 `KpfStmtVoid`'s new code until it is committed. Read by no reviewer and run on no node.
+
+## Read at the engine (review T35; 3 December 2026; one reviewer; `auditT35_void.rs` of ten tests, `auditT35_cli.rs` of four)
+
+**Verdict: part 1 (`KpfStmtVoid` at `9ddee78`) takes and locks nobody's coins by its script, and the engine is the model in every
+case run; but its new small outputs, which part B prices on the mass a block counts, make ending a late bilateral statement a
+loss below a bond of about 3 KAS (6 on a busy node), so a side can hold its own position for 0.029 KAS (T35-1, high). Part 2:
+the watch's loop can be made to read nothing of a lie, two ways, at little cost (T35-2, T35-3, high); a delegate is no defence
+on testnet-10 until both are closed. Three findings medium, one low to medium, three low.**
+
+**Found sound** (each by a test that ran in the engine; the script read line by line against `thin.rs` and the builders).
+The money: 3,000 statements at random (forms bilateral, 138 bytes and other kinds; kinds 2 to 15, `NOTE_BACK` kinds 8 and 13
+above it; bonds from the least to 2,000 KAS, odd sompi; landings far ahead, a block ahead, in time, a block late, at the
+window's edge, a block and far beyond; enders a third key, the stater, the other side): 2,655 voids taken (773 ahead, 677
+late bilateral, 429 beyond the window, 776 late of another form), 344 in time refused whatever their outputs, 1 no block takes
+(T35-8); of each taken, the outputs the model's split to the sompi (topped up as the builder says), the position restored at
+output 0 with the bond less, the copy its fee, the value kept; 36,344 forgeries: each output the script asks a sompi short
+refused and at its value taken, each such output's key swapped among the stater, the other side, the ender, the burn and a
+stranger refused, the ender's and the rest's swapped refused. Real `KpfBiState` statements of six shapes (A's and B's
+withdrawal and close, B's liquidation of A, A's of B), late: nine tenths to the stater, a twentieth to the side that did not
+state (the liquidated side of a liquidation), a twentieth to the ender; the keys at 34 and 67 of the 216 bytes are the
+position's. Places: two late voids of two ids in one transaction taken, each copy reading `n - 1 - 4j`; the two tails swapped,
+one output for both staters, two objects of one id: refused; a void beside a statement taken; every current script indexes
+by `4 * j` and uses at most four outputs, so no output serves two scripts of the library. The partition: kinds 7 and 2 (shown
+bilateral) at max delays 0, 100, 499,999,999,998, the mark and the mark and 100, six landings each (60): exactly one of
+`KpfStmtApply` and `KpfStmtVoid` takes each; a statement that stands again is voided only where it landed ahead (`KpfStmtApply`
+102-104, `KpfStmtDisputePoint` 133-135 and `KpfStmtVoid` 128 agree). The window: A's banked side lands T - 2,600 at T and T + 100
+at T + 201 (both nine tenths back), T + 2,700 is refused by `KpfBiState` 184 and T + 2,800 taken (landing T + 2,901): two in quick
+succession, then one in 2,700 DAA, 15 an hour at the most, as the paper says; B's time is B's; a merge takes each side's later
+time and a hand-over the later of it and its landing and a max delay, so no step lowers a side's time. "Never ahead": the lock
+time is `t0`, every input of sequence 0, the stater's signature SIGHASH_ALL; the lock time changed after signing fails both the
+statement's `checkSig` and the funding's, so no carrier moves it; the engine applies no finality (scripts run the same at any
+landing), so the claim rests on the node's rule, not on anything tested here. The discriminator: kinds 2 to 4 come only from
+`KpfBiState` (216 bytes) and `KpfStmtState` (138 bytes, 171 shown; it refuses kinds 2 to 4 on 171-byte moving parts, `stmt_void_
+refund.rs` v3), so another form passes for bilateral only by a second preimage and an ender hides none. The liquidated side
+has no lever on its liquidator's lateness (it can race the position's output, which makes a statement fail, not land late).
+T34-5 at the engine: two fresh positions merged by nobody with a coin of 6,000, before both landed (6,300): taken; one carrying
+a position cooldown: coins of 6,000 and 6,499 refused, 6,500 taken; `merge_coin_time` 6,500. Read and not changed: T34-2's
+cancel-then-place, T34-4's line with `--delta` (their tests pass); the delegate's refusals of `liquidate`, `offers`,
+`--reoffer`, `--withdraw-surplus` and of a merge or net not by nobody (`watch_dir` 1786-1805).
+
+| | | What happens | To do |
+|---|---|---|---|
+| T35-1 | high | A void with a node is priced on the mass a block counts (`sign_bound`, `Bound::Before`), which for a late bilateral void is its small outputs' storage: 347,038 grams at the least bond (0.35 KAS at 100 sompi a gram, 0.87 at live run 35's 250, 1.39 at 400), 108,546 at 4 KAS; `5b26ad3`'s split weighed 205,769 and 15,769. A third key loses below about 3 KAS of bond (6 at 400), the other side below about 2; the loop pays 0.87 KAS a round to get 0.02, and past the last time to dispute (2.43 KAS) it refuses and the statement holds the position | The void signed at the relay floor: nothing races it (no dispute takes a late statement); and no small output (below, T35-10) |
+| T35-2 | high | A lie bundled after another library operation on an object of another id is read as that operation: `script_run` and `args_of` take the first copy of the transaction. "Not rebuilt", alarmed, never disputed; applied after its period | Read the copy whose `who` names the input that spent the watched object (about 15 lines, 0 script bytes) |
+| T35-3 | high (reasoned) | `walk` stops after 200 outpoints and moves its cursor to the present all the same: a burst of copy moves after a lie lands hides its transaction from every later round | Keep the cursor where the walk stopped; alarm (about 10 lines) |
+| T35-4 | medium | One `--feed-log` without `MARKET=` judges every market: a right close of a two-market position disputed (a bond of 16 KAS), the position then stopped and every later lie undisputed; a labelled log of one market leaves the other's legs unjudged | Refuse an unlabelled log where a watched position has legs of two markets, and alarm a market with no log at the first round (5 lines) |
+| T35-5 | low to medium | A node answer without `virtualDaaScore` reads as DAA 0: a statement (or the loop's dispute) is priced for years, the low bucket (115 for 5.4 s left), and lands late | `check_network` errs without the present (1 line) |
+| T35-6 | low | `--force` is the one switch of both refusals of `fees.rs` (a time past, a fee above `--fee-max`): a forced statement pays any rate a node says, up to the funder's four largest coins; no estimate pays the floor for a statement, said, not refused | A cap raised only by `--fee-max`; a statement with no estimate refused unless `--fee-rate` |
+| T35-7 | medium (reasoned) | A signed statement that did not land stays good until an input of it is spent; whoever holds it (its node, a peer, a dry-run file) picks its landing: in the window the stater loses a tenth, beyond it the whole stake, half to the ender (2 KAS against 0.4 at 4 KAS) | The tool spends the statement's funding coin back to itself when it has not landed by `t0 + max delay` |
+| T35-8 | low | A late void of the least bond on a position holding below 0.258 KAS (a note's least is 0.2) is no block's: three small outputs and an object's output pass 500,000 grams; the builder refuses it. Ended by hand, with 0.01 KAS given to the position, it is taken | Closed by T35-10's split, or the builder gives the position what makes the void a block's |
+| T35-9 | low | Duty 5 applies, once its period passed, a counterparty's statement the round judged WRONG and did not dispute (bond above `--bond-max`, a stopped position, no reading): the user's last 10 s of disputing it by hand are closed by its own loop | Apply no statement the round alarmed as wrong (1 condition) |
+| T35-10 | medium | The tenth: a deliberate late statement against one's own liquidation costs a tenth of a stake of about 1 % of the notional and is worth up to 0.13 % (10 s) to 0.16 % (20 s): EV-positive at 5x and 20x (1.3 to 1.6 times its price), at 100x 6.5 to 8; the whole stake deterred it at 5x and 20x | The ender a fixed 0.1 KAS, the other side a quarter of the stake credited to its margin, the stater the rest (below) |
+
+**T35-1. A priced void costs more than it ends.** `bilateral_cmds.rs` 1068 and `bwatch.rs` 615 sign a void by
+`fees::sign_bound` with `Bound::Before(st.last_dispute())`; `fees.rs` 208-209 set `FeeMode::Priority`, the larger of the compute
+and the storage mass. The void writes the stater's nine tenths and two twentieths topped up to `VOID_OUTPUT_MIN` (0.07 KAS):
+10^12 / value each. Measured (`t35_1_defect_a_priced_void_costs_more_than_it_ends`), the mass a block counts, now and as
+`5b26ad3` wrote the split: bond 0.2 KAS 347,038 / 205,769 grams; 1 KAS 302,594 / 45,769; 2 KAS 211,324 / 25,769; 4 KAS 108,546 /
+15,769; 10 KAS 46,880 / 9,769. A third key's net at 100 sompi a gram: -0.399, -0.275, -0.113, +0.089, +0.451 KAS (at 400: -1.440,
+-1.182, -0.747, -0.236, +0.310); as `5b26ad3`: -0.108, +0.452, +0.972, +1.982, +4.988. The loop (`auditT35_cli.rs`,
+`t35_1_defect_the_loop_pays_more_to_void_than_the_void_pays`): live run 35's node, a least-bond late statement seen at t0 + 110:
+the bucket within 29.5 s, 250 sompi a gram, 0.868 KAS paid, under the cap and sent; B nets -0.850 KAS for the 0.02 it is given;
+at t0 + 800 the fastest, 701, 2.43 KAS, refused by the cap, an alarm, and the statement holds the position. `Before` is
+mis-stated: no dispute takes a late statement (`KpfStmtDisputePoint.sil` 133-135 require it in time), so a void races only
+another void; `fees.rs` 89-92 and the paper's "a void, before a dispute may take the late statement" say otherwise. Sequence
+for the harm: A near its liquidation states a withdrawal of a time past at the least bond, landing late at once; B's liquidation
+fails on the spent output; B's loop pays 0.87 KAS to end it (or, busy past the cap, does not); A has lost 0.029 KAS. Fix: a void
+signed at the relay floor of its compute mass (`None` for its bound at `bilateral_cmds.rs` 1068, `bwatch.rs` 615 and
+`reserve_cmds.rs` 4071, whose reserve-backed void has the same `Before`; 3 lines), and T35-10's split (no small outputs). 0
+script bytes for the first.
+
+**T35-2. A bundled lie is not read.** `bwatch.rs` 935-941 (`script_run`) names the first input whose last push is a
+library script's code; 923-932 (`args_of`) reads the first input running that script; `made_of` 959-976 rebuilds the watched
+position's statement from them and 1034-1038 return "not rebuilt" where no output fits; `read_chain` 1130 alarms "Unread: no
+blind dispute". Sequence (`t35_2_defect_a_bundled_lie_is_not_read`): A long 10 at 10 against B, 20 KAS a side (position P);
+A's position Q with C under another registry's id. One transaction: Q's object, P's object, Q's `KpfBiState` copy, P's copy,
+A's coin; A withdraws 0.5 KAS of Q (right) and closes P at 13 KAS a unit (a lie: A paid the whole pot, 40 KAS, where 10 pays it
+20). The engine takes it. The reader names `KpfBiState` and reads Q's arguments (Q's said, Q's time); rebuilt on P they fit no
+output. Any other operation of another id placed first does the same (a deposit, an apply, a second copy of anything). Harm: the
+watch's one purpose, against a lie of the whole pot, at the price of a second statement's fees. Fix: find the input spending
+`l.f.op`, take the copy whose first push (`who`) names it, and read that copy's arguments (about 15 lines in `made_of`).
+
+**T35-3. A walk cut short loses what it did not reach.** `walk` (`bwatch.rs` 1180-1183): `if !done.insert(op) || done.len() >
+200 { continue; }`, then `write_cursor(&stand)` (1214) whatever was skipped. Every operation of the library moves one of the
+fifteen walked scripts' copies. Sequence: A's lie on P lands; before B's loop's next round (`--loop`, 2 s), A lands about 200
+operations of its own on its own objects (deposits, notes placed and cancelled, chained on the copies: about 1.4 KAS of copies'
+and network fees); the round walks 200, writes its cursor at the present; P's file says spent, its spender "was not found
+(neither waiting at the node nor in the span read)", every round after; nobody disputes it. Not run (no node); read from the
+code; how many chained operations a round's seconds hold on testnet-10 is for a node to show. Fix: write the cursor only when the walk ended within its
+cap (else keep `from` and `stood`, alarm, and go on next round); walk the outpoints whose spender is sought first.
+
+**T35-4. One log judges every market.** `lines` (`bwatch.rs` 382) takes the leg's market's log, else one without `MARKET=`.
+Sequence (`t35_4_defect_one_log_judges_every_market`, offline): A long 1 at 10 against B in market 1 and in market 2, 40 KAS a
+side, merged; B closes at 31,000 at 10 and 20 (each market's own); the loop with one log of market 1's readings: "WRONG: ... its
+price 20 KAS is beyond the tolerance and the margin (66 basis points) from the feed's 10 KAS ... (point 4)", "dispute: the point
+4, a bond of 16 KAS". With both logs labelled: nothing. With market 1's alone: "no reading", an alarm, and a lie on market 2
+would stand. Fix as in the table.
+
+**T35-5. A node without its present.** `node.rs` 226: `.unwrap_or(0)`. `priced` (`fees.rs` 139-142) then counts `d - 0`
+DAA. Sequence (`t35_5_...`): no `virtualDaaScore` (or `"638989446x"`): live run 35's close priced at 115 sompi a gram (the
+900 s bucket), where the present gives 701; the refusal of a time past never comes. The loop's `present` (`bwatch.rs` 326) is
+the same 0: its disputes are priced for years and dismissed. Fix: an error without the present.
+
+**T35-6. One switch for two refusals.** `fees.rs` 147, 168 and 194 all read `--force`. Sequence (`t35_6_...`): a feerate of
+10^9 is refused at 35 KAS and paid with `--force`; no estimate: a statement with 5 s left pays 100 sompi a gram. The DAA
+rate (`fees.rs` 36: 10 where the chain makes about 9.95) counts 0.5 % less time than there is: the safe side.
+
+**T35-7. A statement that did not land.** `ocmds.rs` 445-468 submit and return; nothing watches the stater's own
+statement or spends its inputs when it misses `t0 + max delay`; a dry run writes the signed transaction (`dry-run/...-tx.json`).
+A node that drops it, or any holder, lands it later when it likes (the position unspent); the void's window makes the choice
+worth 2 KAS against 0.4 to whoever ends it at 4 KAS. Before `7186434` any late landing paid half; the window adds the cliff.
+Fix as in the table (one transaction; the tool already chains on its own change).
+
+**T35-8. A void no block takes.** `t35_1_...`: a position holding 0.25 KAS, a late statement of 0.2: "output 0 (object,
+0.25 KAS) is too small to be mined: at least 0.258"; the half-and-half split of `5b26ad3` is a block's; a void giving the position
+0.01 KAS of the sender's is taken (the script bounds the position from below only). Random cases: 1 in 3,000.
+
+**T35-9. The loop applies what it alarmed.** `bwatch.rs` 617-623 apply every in-time statement once `now >= landed + period`,
+including one duty 1 found WRONG and left (525-531, 512-518, 521-523). Low: anyone may apply it then; but it is the user's loop
+that closes the user's window.
+
+**T35-10. The tenth.** At the moment a side becomes liquidatable its margin is about the maintenance (5 % of notional N), so its
+own statement's bond is 2 × 5 % × 10 % = 1 % of N and a tenth 0.1 % (plus 0.009 KAS of its statement's fees); the 0.5 %
+liquidation fee is avoided where the price comes back, at most 25.8 % in 10 s and 31.9 % in 20 s (the builder's 3.56 days; 20 s
+moves: median 2.8 bp, 99.9th 33, most 58, far inside a 5 % margin, so the capped loss adds nothing). With 20 KAS of margin:
+
+| leverage | N | bond then | now: a tenth | before: the stake | worth of 10 s / 20 s |
+|---|---|---|---|---|---|
+| 5x | 100 KAS | 1 KAS | 0.1 KAS | 1 KAS | 0.129 / 0.160 KAS |
+| 20x | 400 KAS | 4 KAS | 0.4 KAS | 4 KAS | 0.516 / 0.638 KAS |
+| 100x (below the maintenance: liquidatable at its first grid time) | 2,000 KAS | 4 KAS (lesser 20) | 0.4 KAS | 4 KAS | 2.58 / 3.19 KAS |
+
+Worth over price: 1.3 to 1.6 at 5x and 20x, 6.5 to 8 at 100x; before, 0.13 to 0.16 and 0.65 to 0.8. The other side, paid the
+tenth when it ends the statement, expects to lose the same 0.13 to 0.16 % in fees not taken: under-paid. With T35-1 the delay is
+not 10 s but as long as nobody's tool ends it. A tenth is defensible as the refund of a queue's delay, which part B now prices
+away; it is not the price of a deliberate one. I would set: the ender a fixed 0.1 KAS (the whole stake below it), so that a
+stranger ends every late statement at the relay floor; the other side a quarter of the stake, credited to its margin in the
+position the void restores (the void rewrites one margin of `shown` and hashes it: about 50 script bytes, one output fewer);
+the stater the rest in one output, or to the other side's margin below 0.1 KAS. At 4 KAS: 2.9 back, 1.0 to B, 0.1 to the ender;
+a deliberate delay at 5x and 20x costs 0.25 % of N, 1.6 times its worth at 20 s, and covers bond rates down to 6.4 %; a market's
+check warns where `2 × maintenance × bond rate × 1/4` falls below `0.32 × liquidation fee`. No output below 0.1 KAS, so T35-1's
+weight and T35-8 go with it.
+
+**What holding a bilateral position busy costs** (side A against B; testnet terms; A's cost a round when B ends it: what A's
+statement and the void leave A, relay floor, `t35_holding_costs`; B's net a round when its tool ends it on live run 35's node,
+250 sompi a gram; "an hour" is B ending each in 10 s, 360 rounds):
+
+| | most an hour, one side | A a round, 0.2 / 4 KAS: before → now | B a round, 0.2 / 4 KAS: before → now | an hour, 0.2 / 4 KAS: before → now |
+|---|---|---|---|---|
+| late, within the window | 15 | 0.209 → 0.029 / 4.009 → 0.409 | -0.416 → -0.850 / +1.959 → +0.127 | 15 rounds only (2.5 min of 60) |
+| of a time ahead, or beyond the window | no limit (two transactions a round) | 0.209 / 4.009 (as before) | -0.416 / +1.959 (as before) | 75.2 → 72.5 / 1,443 → 1,389 (15 late, 345 ahead) |
+| one late round nobody's tool ends (T35-1) | | 0.209 → 0.029 / 4.009 → 0.409, once | | as long as B does not pay: the whole hour for 0.029 |
+
+At the relay floor (offline builds) B's net a round now: +0.012 / +0.392 late, +0.093 / +1.993 ahead (`t35_holding_costs`).
+The change halves nothing of the watched hour; it makes the unwatched or priced-out hour nearly free.
+
+**The tests** (`crates/kpf-protocol/tests/auditT35_void.rs` and `crates/kpf-cli/tests/auditT35_cli.rs`, each registered under
+`bilateral` in its crate's `Cargo.toml`):
+
+| Test | Item | Ran |
+|---|---|---|
+| `t35_money_random` | part 1 | 3,000 statements: 2,655 taken, 344 in time refused, 1 no block's; 36,344 forgeries |
+| `t35_real_statements_both_sides` | part 1 | six `KpfBiState` shapes, late, ended by a third key |
+| `t35_two_voids_one_transaction` | part 1 | two voids of two ids; tails swapped, one output for two, one id: refused; a void beside a statement |
+| `t35_window_rounds` | part 1 | landings 100,000, 100,201, 102,901; T + 2,700 refused; 15 an hour; merge and hand-over |
+| `t35_never_ahead` | part 1 | lock time, sequences, SIGHASH_ALL; three lock times changed refused; no finality at the engine |
+| `t35_apply_or_void_never_both` | part 1 | 60 landings, five max delays with the mark |
+| `t35_1_defect_a_priced_void_costs_more_than_it_ends` | T35-1, T35-8 | five bonds, now and as `5b26ad3`, relay, 100, 400; 0.25 KAS position |
+| `t35_2_defect_a_bundled_lie_is_not_read` | T35-2 | the bundle taken; the reader's two selections read Q's arguments |
+| `t35_merge_fresh_with_an_older_coin` | T34-5 | coins of 6,000, 6,499, 6,500 |
+| `t35_holding_costs` | the table | 0.2 and 4 KAS, late and ahead, B or A ending |
+| `t35_5_defect_a_node_without_its_present_prices_a_statement_for_years` | T35-5 | no present, a bad string, the present |
+| `t35_6_the_floor_the_cap_and_force` | T35-6 | no estimate, 10^9, `--force` twice |
+| `t35_1_defect_the_loop_pays_more_to_void_than_the_void_pays` | T35-1 | 0.868 KAS sent at 250, 2.43 refused at 701 |
+| `t35_4_defect_one_log_judges_every_market` | T35-4 | one log: a right close disputed; two logs: none; one labelled: an alarm |
+
+**Not done.** Anything on a node: T35-3 and T35-7 are read from the code, and the claim that a block ranks a void by its
+storage mass is part B's reading of rusty-kaspa, taken as it is; the loop's measures (`D`, `C`), its round when the node is
+slow, `--coins` splitting, `--reoffer` and the cancel chained before a placement on a node (read only); the reserve-backed
+form's statements under part B (`reserve_cmds.rs`, read only for their bounds: its void at 4071 has the same `Before`);
+`registry sync` (not built); the research note on state-bound signatures.

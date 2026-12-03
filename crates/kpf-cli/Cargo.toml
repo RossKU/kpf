@@ -159,3 +159,8 @@ required-features = ["bilateral"]
 name = "bilateral5_cli"
 path = "tests/bilateral5_cli.rs"
 required-features = ["bilateral"]
+
+[[test]]
+name = "auditT35_cli"
+path = "tests/auditT35_cli.rs"
+required-features = ["bilateral"]
