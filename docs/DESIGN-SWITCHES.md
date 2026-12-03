@@ -2182,3 +2182,172 @@ is text.
 - **Reasoned, not run.** SC-1's path through `KpfBackedAnswerRow` and `KpfBackedAnswerMark`; SC-3's monotonicity and
   the net's bound; that the leaving scripts subtract no B that was not added (only an entry creates a fee leg, parts
   and nets only shrink a day, the sign and the direction never change but by a lie).
+
+## As built, B.5 (one side behind a reserve) (4 December 2026; read by no reviewer)
+
+Built from `4b9fa31` in four commits besides this section: B.5 written again (step 0), the model before any script
+(step 1), the 17 scripts with the live model (step 2), the tool (step 3). Nothing was run on a node. Words as B.5's:
+side A is the side whose margin is in the position, side B the side behind the reserve.
+
+### What was built, and where
+
+- **The model**, `crates/kpf-protocol/src/holding.rs`: a leg's signed fee and its end, the count, side A's signed
+  count, the bound, an entry's fee, what a leg adds to its reserve's basis, the gate's bound, a bid's signed most and
+  a net. `backed.rs`'s fee functions are its (`fee_at` is side A's signed count; `fee_count`, `fee_bound`, `fee_end`,
+  `fee_of_a`, `fee_paid_by_b`, `fee_entry_ok`, `leg_entered_until` are new). `reserve.rs` books a futures leg as its
+  entry and its bound, so an entry adds the bound and every leaving takes it off, and adds the bound to the row's gate.
+  `thin_build::open_leg_state_until` and `Position::c_enter_until` take the fee's end. A leg is in the books, for
+  `KpfResVoidLeft`, by its head and its units alone, as that script reads it.
+- **The 17 scripts**, each as B.5's table says. Sizes and stacks below.
+- **The tool** (`crates/kpf-cli`): `leg open --fee-bps N | --fee-a-unit KAS` of either sign as side A pays it (the
+  leg's number its negative where side A is short), with `--fee-until DAA | --fee-days N` (30 days where none is said)
+  and `--reserve-prices P1,P2,P3,P4`; what each side is told before it signs, in both directions (B.5, item 11); the
+  entry refused where side B pays and its reserve's equity, less every bound, would be below its requirement (at
+  `--reserve-prices`, or at the entry for the leg's market where the reserve has no other market); `buy` / `sell
+  --reserve --fee-bps N` of either sign (below 0, the least the taker is paid); `bid place --fee-bps N` of either sign;
+  `book` says of an offered leg who pays whom a day and until when, and of a bid what fee it takes; `show` says a leg's
+  fee by who pays it, from when until when; an offer's worth counts a fee owed to the position; the reserve-backed
+  loop (`executor run`) says a leg whose fee has ended, and a reserve its fees make callable at the round's price. The
+  refusal of a fee below nothing is gone, and its words with it.
+- **Tests**: `tests/holding_model.rs` (6: the model alone, step 1); `tests/holding_engine.rs` (7: an entry of each sign
+  and end, the bound in the basis, refused by hand; the gate; a net of each sign, two payers and two ends refused; the
+  basis over random sequences of entries and leavings at the engine; a reserve made callable by its own fees, called,
+  its call answered, its positions closed and paid their fee, the notes applied by the `Called` scripts; a bid that asks
+  to be paid; a leg with no fee written as before); `tests/fee_model.rs` rewritten on the live model (9); rows of both
+  signs (`auditT13_rows.rs`), the `ManyOption` leavings (`auditT18_option_entry.rs`), 15.19's bid, call and entry with an
+  end (`auditT21_book.rs`, `auditT3_legtime.rs`, `thin_withdraw.rs`); the command line (`switches_cli.rs`,
+  `clearing_cli.rs`). Every transaction of `holding_engine.rs` and `auditT21_book.rs`, the row answers of
+  `auditT13_rows.rs` and the `ManyOption` leavings measure their stack (`tests/stack/mod.rs`).
+
+### Sizes and stacks of the 17 (m: `kpf-artifacts size`, the engine's log)
+
+| Script | Bytes before | After | More | Stack at its deepest run measured, of 244 |
+|---|---|---|---|---|
+| `KpfBackedOpenLeg` | 3,152 | 3,342 | 190 | 239 (an entry of each sign and of none) |
+| `KpfBackedAnswerRow` | 8,061 | 8,139 | 78 | 186 (a mark's row; 174 the others) |
+| `KpfResCallClose` | 7,413 | 7,665 | 252 | 93 |
+| `KpfResCallCloseOneLeg` | 3,003 | 3,045 | 42 | 93 |
+| `KpfBackedNet` | 2,190 | 2,344 | 154 | 84 |
+| `KpfBidPlace` | 757 | 767 | 10 | 58 |
+| `KpfBidHit` | 1,752 | 1,839 | 87 | 130 |
+| `KpfBidHitOffered` | 2,093 | 2,181 | 88 | 164 |
+| `KpfBidHitPart` | 1,992 | 2,065 | 73 | 161 |
+| `KpfBidMatch` | 2,027 | 2,115 | 88 | 159 |
+| `KpfBidMatchPart` | 2,363 | 2,440 | 77 | 189 |
+| `KpfResApplyLeft` | 1,740 | 1,892 | 152 | 87 |
+| `KpfResApplyLeftCalled` | 2,033 | 2,185 | 152 | 109 |
+| `KpfResApplyLeftMany` | 4,511 | 5,369 | 858 | 77 |
+| `KpfResApplyLeftManyCalled` | 5,218 | 6,076 | 858 | 99 |
+| `KpfResApplyLeftManyOption` | 11,922 | 12,780 | 858 | 87 |
+| `KpfResApplyLeftManyOptionCalled` | 12,629 | 13,487 | 858 | 91 |
+
+4,875 bytes more in all, where B.5's second writing estimated about 2,000: the four `Many` scripts unroll their loop
+of six legs, and carry the bound's few lines six times. The stack is the most the transaction's inputs held, the
+script's copy among them. `KpfBackedOpenLeg` was first written with three new locals to its end and held 244 at an
+entry, the engine's very limit: its fee's checks and its bound went into one block, one local more to its end, 239.
+
+### What a fee of nothing costs
+
+A leg with no fee says what it said (its 34..66: its time and three nothings) and adds nothing to a basis; no state,
+argument or value changes. `b5_a_leg_with_no_fee_is_written_as_it_was_before` digests the objects, the statements and
+the values but the change of an entry, a leaving stated and its note applied, a net, a call close and a bid's fill, and
+they are the digests taken at step 1's commit, before any script changed. What changes is each changed script's own
+bytes in the transaction that spends its copy, and its fee at the least rate (200 sompi a byte, m):
+
+| Transaction of a leg with no fee | Bytes before | After | More |
+|---|---|---|---|
+| An entry (`KpfBackedOpenLeg`) | 5,946 | 6,136 | 190 |
+| A leaving stated (`KpfStmtState`, unchanged) | 3,941 | 3,941 | 0 |
+| Its note applied (`KpfResApplyLeft`) | 3,829 | 3,981 | 152 |
+| A net (`KpfBackedNet`) | 3,560 | 3,714 | 154 |
+| A call close (`KpfResCallClose`) | 9,269 | 9,521 | 252 |
+| A bid's fill (`KpfBidHit`) | 3,468 | 3,555 | 87 |
+
+The library: every library made before this has other scripts, 17 of its 75. An object stays under the library it
+was made in, so a reserve, a position or a bid of an earlier library goes on with the scripts of 15.19 and never
+meets these; a library of these scripts is a genesis of its own.
+
+### Departures, and why
+
+1. **Two fees of two ends are not netted** (B.5, item 8, amended at step 1). The third reading chose "the earlier of
+   the two ends". The model showed what that does: netted at the earlier end, a side A that pays ends alone, at that
+   end, the later fee it agreed to pay side B, who signs no net; and a side A that is paid leaves the later leg's
+   bound beyond that end in side B's basis for good (up to a leg's whole bound, held for nothing). Two fees net where
+   their ends are one (`--fee-until` lets two entries agree one); a fee leg with a leg of no fee nets to the fee leg's
+   end. What then stays in a basis is the rounding alone: at most 0.14 KAS on 8,000 random pairs (m).
+2. **The net's clock is counted back from the end**, `K = floor(1000 S / cs)` ticks before it, where 15.19 counted
+   forward from the later clock. 15.19's fold, rounded either way, can leave the merged leg owing a sompi more at its
+   end than the two (two roundings where there was one), and the basis would then read high by it: the count from the
+   end holds the merged bound to what the two owe there in integers.
+3. **A net's day rounded down for both payers**, as decided (SC-5): where side A pays, side B, which does not sign a
+   net, is paid up to a sompi a unit a day and a tick's fee less to the end, where 15.19 rounded it against side A.
+4. **`KpfBidPlace` changes** (17, not 16): a bid's most fee is signed, so that `bid place --fee-bps` below zero, a bid
+   that asks to be paid, is built. The third reading counted 17 with it, and its finding SC-8 said it need not change:
+   it need not for soundness; it does for the tool's either sign.
+5. **The cap of 10^6 ticks stays** in every count, as an overflow bound alone. No leg a script writes reaches it (an
+   entry's end is 30,000 ticks on at the most; a net's `K` is at most twice the longer count where a unit charges
+   nearly two units' fee), and a lie that writes a leg whose count would overflow fails the script and the model alike.
+6. **The gate keeps the bound** (`gneed + B`), as B.5's second writing had it: it bounds this leg as it bounds this row.
+   The tool's refusal is what the third reading added, and it reads the reserve as its file stands.
+7. **The tool's default bid** (no `--fee-bps`) has a most of nothing and counts a fee to DAA 0, that is not at all: it
+   takes a leg that pays its bidder, and pays its seller nothing for the fee owed to the position. Its seller signs a
+   hit, or asks its price in an offer, and sees what it is paid; `--fee-days` or `--fee-upto` counts the fee.
+8. **Tests that booked a leg said before its entry** (its committee in its 32 bytes, where a standing leg now says a
+   fee and an end) book the leg with those sixteen bytes nothing (`auditT7`, `auditT9`, `auditT17`, `auditT23`). They
+   tested what an entry does to the books; a script never books such a leg.
+
+### What is left
+
+- The mark that asks the fee alone: not built (SC-1, SC-6). A fee is paid where its leg leaves or is called.
+- Two fees of two ends netted: not built (departure 1).
+- The payout limit (step 5): an IOU of a gain or of a fee, written while the reserve holds coins, is outside the
+  equity a withdrawal is judged by (SC-10).
+- Both sides behind reserves (the principles' gap list): the bound is in the payer's reserve's basis, a rule of the
+  payer's switch, and needs no new byte for it; the scripts still fix side A in the position and side B behind the
+  reserve.
+- `show` of a reserve says no fee: a reserve's state holds the sum of the bounds in its basis, not the legs; the loop
+  says what each position's legs owe, and a reserve's call where its fees make it callable.
+- The tool's side-B refusal reads the reserve as its file stands: two entries signed against the same reserve state
+  each see only their own bound. A call is what bounds their sum (SC-2).
+- `docs/PRINCIPLES.md`'s list of gaps says a holding fee is built only as "the side in the position pays the side
+  behind the reserve": no longer so of this form, and still so of the bilateral form. The page is the founder's; it is
+  not changed here.
+- The loop's two notes (a fee past its end, a reserve its fees make callable) are tested by no command-line test.
+
+### What only a node can show
+
+- Each changed script's transaction landing, and its mass and fee: an entry of each sign, a leaving and its note, a
+  call close and its note under a call, a net, a bid placed below nothing and filled.
+- A reserve made callable by its fees called by the loop's operator, and the call answered under a live committee.
+- The tool's told words and its side-B refusal, with a reserve as a node lists it, and `--fee-days` against the
+  chain's DAA (ten a second: 30 days are 25,920,000).
+- `executor run` saying a leg past its end and a callable reserve on a chain that moves.
+
+### What argues against it
+
+- Nets of fee legs entered at different times are refused unless their ends were agreed one at entry: the net, which
+  keeps a position under six legs, works for fees only where the users planned it.
+- A fee paid to side A ends within 30 days, and the two sign a new entry to go on: a leg to collect for longer is
+  several legs over time, and six legs at most in a position.
+- What a reserve's side B pays is held in its basis whole from the entry until the leg leaves, past the end as well
+  (the fee is owed then, not paid): side B cannot make side A leave.
+- `KpfBackedOpenLeg` stands 5 items below the engine's stack limit.
+- Every changed script is heavier for a leg with no fee: from 87 to 252 bytes a transaction, 0.0002 to 0.0005 KAS at
+  the least rate (c).
+- Built and tested by its builder alone: no reviewer has read the scripts, the model or the tool.
+
+### The test counts
+
+`CARGO_BUILD_JOBS=2 cargo test --workspace --jobs 2 --no-fail-fast`, the whole suite at each step, none failed:
+
+| Step | Commit | Passed |
+|---|---|---|
+| 0, B.5 written again (the code of `4b9fa31`) | `0f69045` | 1,223 |
+| 1, the model | `d8bde04` | 1,229: `holding_model.rs`, 6 |
+| 2, the 17 scripts | `796ee2d` | 1,239: `holding_engine.rs` 7, `auditT18` 1, `fee_model.rs` 6 to 9, and 15.19's net test of `auditT21` gone (its rule is not the rule) |
+| 3, the tool | `e281aff` | 1,239 |
+| 4, this section | | 1,239 (no code) |
+
+`cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile. `python tools/check-sil-comments.py`:
+92 files, no error. `python tools/check-words.py`: none of the words in what this work wrote (the living set keeps
+seven lines it had).

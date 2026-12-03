@@ -238,7 +238,7 @@ A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 | Bytes of a leg | |
 |---|---|
 | 0..33 | `push(market)` |
-| 33..66 | a 32-byte field; its first 8 bytes are the leg's time. A futures leg of a reserve-backed position then says, 8 bytes each: how long before that time its holding fee is counted from; its holding fee a unit a day, written as a price; nothing. An option leg: its expiry, its strike, its premium a unit |
+| 33..66 | a 32-byte field; its first 8 bytes are the leg's time. A futures leg of a reserve-backed position then says, 8 bytes each: how long before that time its holding fee is counted from (signed); its holding fee a unit a day, written as a price and signed by the direction (above nothing the long pays the short, below nothing the short pays the long); the fee's end, the DAA score after which it counts no more (nothing where no fee). docs/DESIGN-SWITCHES.md, B.5. An option leg: its expiry, its strike, its premium a unit |
 | 66..75 | the scale |
 | 75..84 | the price limit |
 | 84..93 | the size |
@@ -246,8 +246,10 @@ A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 | 102..111 | the entry price |
 
 A row of a reserve is 105 bytes: `push(market)`, `push(committee)`, the scale, the price limit,
-the reserve holder's net units, the sum of the legs' sizes, and what the legs were entered at
-(kept in an option row; nothing in a futures row).
+the reserve holder's net units, the sum of the legs' sizes, and a last number: what the legs were entered at in an
+option row; in a futures row the count of its market's dated rows (docs/ARCHITECTURE-CLEARING.md, 17.8j, 2). A
+reserve's moving part says at 121..129 what its legs were entered at, signed as its side's, and the bound of each
+leg whose holding fee its side pays: that fee from the leg's clock to its end (docs/DESIGN-SWITCHES.md, B.5).
 
 ## A ledger note
 
