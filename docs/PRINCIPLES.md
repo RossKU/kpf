@@ -4,7 +4,8 @@ What the founder decided on 2 and 3 December 2026, in the founder's own sentence
 another document, a comment or the code says otherwise, this page holds and the other is a gap to close: it is never
 explained as the design. A rule that is replaced is deleted, not kept beside the new one ("keeping it is confusing").
 
-Status: drafted by the tool's writer from the founder's words; **awaiting the founder's reading**.
+Status: drafted by the tool's writer from the founder's words on 3 December 2026 (not a page that stood before);
+line 8 as the founder corrected it that day; the other lines **await the founder's reading**.
 
 ## 原則（創業者の言葉）
 
@@ -17,7 +18,11 @@ Status: drafted by the tool's writer from the founder's words; **awaiting the fo
    動くのは差額だけ。どの組み合わせでも同じ決まり。
 6. **9 割は利用者どうし、残りを取りたい人が取る。** 取る人は役割で、誰でもなれる。
 7. **骨格を先に。** 4 つの組み合わせ（リザーブの有無 × 手数料の有無）を 1 つの入口から選べることが、機能の追加より先。
-8. **資金は後ろで持てることが大事。** 1 対 1 の箱を活かしつつ、証拠金は後ろに置けて、複数の相手と個別にレッグを組める。
+8. **証拠金の置き方は側ごとに選べ、どちらでもポジションを持てる。** 利用者は、箱に証拠金を置く形（相対）でも、
+   自分のリザーブで支える形でも、ポジションを持てる。箱に置く形では、ポジションの間の証拠金を自分の意思で手動で
+   配分し直すやり方を受け入れる。複数の相手と個別にレッグを組むことを、どちらか一方の形に限らない。
+
+目標は `GOAL.md` の一文のまま: 「清算機関のサービスを、清算機関なしで」。置かないのは、他人のために清算する役割の当事者。
 
 ## The same, for whoever writes code or documents here
 
@@ -31,7 +36,13 @@ Status: drafted by the tool's writer from the founder's words; **awaiting the fo
    rule for every combination.
 6. Nine tenths between participants; whoever chooses takes what nobody matched.
 7. The skeleton first: the four combinations chosen from one entrance, before features.
-8. Margin kept behind matters: one position between two, margins behind, legs with many counterparties.
+8. Where a side keeps its margin is that side's choice, and a participant holds positions either way: its margin in
+   the position, or behind in its own reserve. With margins in positions, a participant moving its margin between its
+   positions by its own hand is accepted. Legs with several counterparties, each its own, are not kept to one of the
+   two ways.
+
+The goal is `GOAL.md`'s sentence as written: the services of a clearing house with no clearing house. What is not
+kept is a party whose role is to clear for others.
 
 ## Words not to write, and what to write instead
 
@@ -48,7 +59,10 @@ Status: drafted by the tool's writer from the founder's words; **awaiting the fo
 - Two families of scripts: both sides in the position (183 bytes), and one side behind a reserve (171 bytes) with side
   A fixed as the side in the position and side B as the side behind the reserve.
 - A holding fee is built only as "the side in the position pays the side behind the reserve".
-- Both sides behind reserves is not designed.
+- Both sides behind reserves is not designed: a side behind a reserve faces only sides whose margin is in the
+  position, so a participant cannot back its side with its reserve against whoever it chooses.
+- With both margins in the position, legs are made one only between the same two participants; a participant's
+  margin does not move between its positions but by a withdrawal and an addition of its own.
 - Two libraries, two registries, two loops, two chain readers.
 - The glossary's and the help's English still say "the user's side" and "the reserve's holder" as if they were two
   kinds; `position open --a KEY --b HOLDER-KEY`.
