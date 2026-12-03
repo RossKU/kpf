@@ -2296,6 +2296,57 @@ meets these; a library of these scripts is a genesis of its own.
    fee and an end) book the leg with those sixteen bytes nothing (`auditT7`, `auditT9`, `auditT17`, `auditT23`). They
    tested what an entry does to the books; a script never books such a leg.
 
+### Two fees of two ends, in numbers (departure 1)
+
+Both cases: one market, side A long in both legs, the price 10 KAS a unit, a fee of 10 basis points a day, each
+leg's end 30 days after its entry (the tool's default). Leg 2 is small and old, leg 1 large and young:
+
+| | Units | Notional | Fee a day | Entered | Its end | Its count at its end (its bound where side B pays) |
+|---|---|---|---|---|---|---|
+| Leg 2 | 1 | 10 KAS | 0.01 KAS | day 0 | day 30 | 0.30 KAS |
+| Leg 1 | 100 | 1,000 KAS | 1 KAS | day 20 | day 50 | 30 KAS |
+
+Side A nets the two on day 21, alone, as `KpfBackedNet` lets it (side B signs no net). Netted at the earlier end, the
+merged leg's end is day 30, and it owes there what the two owe there: leg 2's 0.30 and leg 1's 10 (days 20 to 30),
+10.30 KAS (c).
+
+1. **Side A pays** (the fee above nothing on its long): unnetted, side A owes side B 0.30 + 30 = 30.30 KAS by day 50.
+   Netted, 10.30 KAS: side B, which signed leg 1's entry for 30 days of 1 KAS, is paid 20 KAS less, and signed
+   nothing that ended it. Side A needs no more than an old leg of any size with an earlier end; the loss is leg 1's
+   fee from the earlier end to its own, at most its whole fee (30 days at 50 bps: 15 % of its notional).
+2. **Side B pays** (the fee below nothing on side A's long): side B's basis holds leg 1's bound, 30 KAS, and leg 2's,
+   0.30, from their entries. Netted, the merged leg's bound is at most 10.30 KAS, and its leaving takes off no more:
+   20 KAS stay in the basis for good (c: 30.30 - 10.30). Side B's equity then reads 20 KAS low for as long as the
+   reserve lives: it withdraws 20 KAS less, and is callable 20 KAS sooner, for a fee nobody owes. Side A gives up the
+   same 20 KAS of fee it was owed: a cost to it, one for one, but the reserve's loss of use is without end, and no
+   script frees a basis but by a leg that leaves.
+
+With one end the merged leg owes there what the two owe there (`S`), which are their two bounds; nothing is ended
+and nothing stays but the rounding (0.14 KAS at the most on 8,000 random pairs, m). The cost of the choice: two fee
+legs net only where their entries agreed one end (`--fee-until`).
+
+### The bound after the end
+
+Past the leg's end the bound in the basis is exactly what the leg owes: the count stops at the end, so what is owed
+then is `F(end) = B`, and it is owed until the leg leaves (or is called), where it is paid. Held past the end, it is
+not capital locked for nothing; it is a debt of the reserve, unpaid. Let go at the end with nothing paid, the reserve's
+equity would read high by that debt, which is what the bound is there to prevent (B.5, item 5).
+
+Could anyone's transaction let it go at the end, sound? Only by paying it then: a transaction, sendable by anyone
+after the end, that spends the reserve and the position, pays `F(end)` from the reserve into the position's coins (or
+to its key by a note), writes the leg with no fee (so that its leaving takes off no bound) and takes `B` off the
+basis. Not built, for four reasons:
+- it is a script beyond the 17, and it changes a leg in place, which no script does but a mark and a net, each
+  side A's own;
+- paid into the position's coins, it raises the margin of a position nobody stated on, beside its statements'
+  cooldowns; paid to side A's key, it is the fee mark that SC-1 found unsound for a position below its maintenance;
+- under the payout limit (step 5, not built) a fee paid is a payout, whose rules are not written;
+- the reason side B waits is that side B states no close (the A/B gap of the principles' list): side B's own close,
+  when it is built, ends the wait for this fee and for every other claim at once.
+
+What side B loses meanwhile is the use of what it owes, not the amount: at 1 KAS a day for 30 days, 30 KAS held from
+the entry until side A leaves, of which nothing more is ever owed after the end.
+
 ### What is left
 
 - The mark that asks the fee alone: not built (SC-1, SC-6). A fee is paid where its leg leaves or is called.
@@ -2330,7 +2381,7 @@ meets these; a library of these scripts is a genesis of its own.
 - A fee paid to side A ends within 30 days, and the two sign a new entry to go on: a leg to collect for longer is
   several legs over time, and six legs at most in a position.
 - What a reserve's side B pays is held in its basis whole from the entry until the leg leaves, past the end as well
-  (the fee is owed then, not paid): side B cannot make side A leave.
+  (the fee is owed then, not paid): side B cannot make side A leave ("The bound after the end", above).
 - `KpfBackedOpenLeg` stands 5 items below the engine's stack limit.
 - Every changed script is heavier for a leg with no fee: from 87 to 252 bytes a transaction, 0.0002 to 0.0005 KAS at
   the least rate (c).
@@ -2346,7 +2397,8 @@ meets these; a library of these scripts is a genesis of its own.
 | 1, the model | `d8bde04` | 1,229: `holding_model.rs`, 6 |
 | 2, the 17 scripts | `796ee2d` | 1,239: `holding_engine.rs` 7, `auditT18` 1, `fee_model.rs` 6 to 9, and 15.19's net test of `auditT21` gone (its rule is not the rule) |
 | 3, the tool | `e281aff` | 1,239 |
-| 4, this section | | 1,239 (no code) |
+| 4, this section | `412483a` | 1,239 (no code) |
+| the main line at `05fd727` merged | `230ab0d` | 1,257: the main line's 1,241 and B.5's 16. One test of the main line's that counts a node's calls (`an_idle_hour_of_the_loop_listening_is_180_slow_rounds`) asked one call more once, under the load of the whole suite, and passed alone three times and with its binary twice; nothing of B.5 is in its path |
 
 `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile. `python tools/check-sil-comments.py`:
 92 files, no error. `python tools/check-words.py`: none of the words in what this work wrote (the living set keeps
