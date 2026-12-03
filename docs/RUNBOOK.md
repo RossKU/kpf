@@ -26,10 +26,11 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
 
 1. A key: `kpf key create --name NAME` (written to `~/.kpf/keys/NAME.json` with owner-only permissions, refused inside
    a git tree; the secret is never taken on the command line: `keys.rs` 1-5, 42-46). Keep one key per role.
-2. Coins: `kpf node utxos --key FILE`; the chain's time: `kpf node daa --node URL` (`--follow MS` to watch it).
+2. Coins: `kpf node utxos --key FILE`; the chain's time: `kpf node daa --node URL` (`--listen` to watch it as the
+   node notifies it, on one connection that is asked nothing more; `--follow MS` asks it every MS milliseconds).
 3. The feed, if you will state, dispute or liquidate at a price: `python tools/feed/xag_kas.py --out FILE --tick 20
    --node URL` (venues Binance and Hyperliquid, nothing written where they are 3 % apart: `xag_kas.py` 34-44,
-   131-138). Its file is what `--feed-log` and `--price-file` read (unverified that one file serves both; live
+   131-138). Its ticks come from `kpf node daa --listen --every 20`: a `kpf` built after 3 December 2026. Its file is what `--feed-log` and `--price-file` read (unverified that one file serves both; live
    runs 27 and 34 used it so).
 4. The library and registry you are given: `kpf library check --lib GENESIS-tx.json --registry REGISTRY-tx.json`
    (a genesis that wrote one output more makes every object anybody's: F4); `kpf library status ... --node URL`.
@@ -92,8 +93,12 @@ waits); move the position to another reserve (no script does: `DESIGN-SHARD-SERV
 ```
 kpf executor run --dir DIR --reserve RESERVE.json --market M.json --registry R-tx.json --node URL --funder KEY
   --submit --jobs apply,void,lapse,dismiss,notes,expire,liquidate,dispute,take --price-file FEED
-  --bond-max KAS --take-max KAS [--watch-bps 50] [--every 10]
+  --bond-max KAS --take-max KAS [--watch-bps 50] [--every 10 | --listen [--resync-daa 600]]
 ```
+
+With `--listen` it keeps one connection: a round where the registry's outputs (the library's copies, its anchors, the
+folder's objects) or the funder's coins change, and every `--resync-daa` DAA; nothing is asked between rounds. Duties
+that only time brings (an apply after a period, a lapse, an expiry) wait for the slow round, a minute at the most.
 
 What each act does (`reserve_cmds.rs` 564-578): `apply` applies a statement on a position of the reserve that stood its
 period; `void` ends one that landed outside its max delay; `lapse` ends a disputed point nobody answered;
@@ -182,6 +187,13 @@ objects of your folder and their spenders, not the whole registry (keep DIR from
 price of your own statement alarms with the commands to cite it. A delegate given your public keys and a copy of your
 folder runs it with `--watch-for YOUR-KEY --begin-from YOUR-DIR` and no key of yours. A statement, a dispute and an
 answer pay the node's fee estimate for the time they have (`--fee-rate N` instead; `--fee-max KAS`, 1 KAS unless said).
+With `--listen` (in place of `--loop`) the loop keeps one connection and asks the node nothing between rounds: a round
+comes where an output it watches changes (your positions, your funder's coins), where the DAA score reaches a time your
+folder waits for (a dispute period's end, an offer's expiry, a cooldown), and every `--resync-daa` DAA (600: about a
+minute). Add `--sync-dir DIR2 --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` to keep a registry's folder
+(`registry sync`, the Indexer; `market candles --dir DIR2` draws it) on the same connection. What it asked and heard is
+the line in `DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see
+them land, or kill them past their time; so its disputes past the last time to dispute.
 6. A dispute of your own statement: `kpf executor run --statement FILE --feed-log FEED --jobs answer`, or by hand
    `kpf statement answer --statement FILE` (the end or a row); a price asks the committee's price note: section 6.2. You have one
    dispute period from the dispute's landing.

@@ -12,6 +12,7 @@ pub mod fees;
 pub mod ocmds;
 pub mod files;
 pub mod keys;
+pub mod listen;
 pub mod node;
 pub mod report;
 pub mod tcmds;
@@ -163,7 +164,10 @@ The Executor (carries trades and watches statements; it holds no position)
                    watch: disputes a statement whose end or row is wrong, or whose price is off the round's, and
                    answers disputed ends and rows at once (a price asks a citation: by hand); liquidate: of the
                    positions whose user or reserve's holder the funder is; take: offers worth taking, taken by the
-                   reserve's holder's own key (as `offer sweep`: not an Executor's act)
+                   reserve's holder's own key (as `offer sweep`: not an Executor's act). --listen [--resync-daa 600]:
+                   one connection, subscribed to the DAA score and to the outputs of the registry's folder and the
+                   funder; a round where they change and every N DAA, nothing asked between rounds (in place of
+                   --every)
 
 Markets
   market create    --committee COMMITTEE.json --feed FEED.txt [--out M.json] [--term-daa N] [--idle-daa N]
@@ -250,7 +254,9 @@ Keys and the node
                    payload, which anyone reads
   node utxos       --key FILE | --address A [--out FILE]   list UTXOs (a funding file)
   node status      --object FILE... [--update]   is the object live; fill in its DAA
-  node daa         --node URL [--follow MS]   the node's network and current DAA score
+  node daa         --node URL [--follow MS | --listen [--every N]]   the node's network and current DAA score;
+                   --listen: the score as the node notifies it on one connection (nothing asked after the
+                   subscription), a line `score S` where it passes a multiple of N; the first heard is `now S`
   node verify      --tx TX.json   re-verify a built transaction offline
   node submit      --tx TX.json --node URL   send a built transaction (verified locally first)
   node call        --node URL --method NAME [--params JSON] [--cut N]   one call of the node's wRPC, as it answers

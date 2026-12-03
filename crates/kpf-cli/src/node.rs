@@ -1,16 +1,32 @@
 //! A minimal blocking Kaspa wRPC client (JSON encoding over a plain websocket): `getBlockDagInfo`,
-//! `getUtxosByAddresses`, `submitTransaction`.
+//! `getUtxosByAddresses`, `submitTransaction`, and the node's notifications on the same connection.
 //!
 //! The node URL is always given explicitly (`--node ws://host:18210`; 18210 is the JSON wRPC port of a testnet node).
 //! There is no default node and no public resolver. Only `ws://` is supported: no TLS code is linked, so reach a remote
-//! node through a tunnel you control. All logic is behind the [`Transport`] trait, so it is unit-tested offline with a
-//! mock; the websocket transport is the only code that touches a socket and it is reached only with `--node`.
+//! node through a tunnel you control. All logic is behind the [`Transport`] and [`Wire`] traits, so it is unit-tested
+//! offline with a mock; the websocket wire is the only code that touches a socket and it is reached only with `--node`.
 //!
 //! Framing (workflow-rpc JSON, rusty-kaspa v2.1.0): `-> {"id":1,"method":"getUtxosByAddresses","params":{...}}`,
 //! `<- {"id":1,"method":"getUtxosByAddresses","params":{...}}` or `<- {"id":1,"error":{"message":"..."}}`.
 //! `getUtxosByAddresses` needs a node started with `--utxoindex`.
+//!
+//! Notifications (`rpc/wrpc/server/src/router.rs`, `rpc/core/src/api/ops.rs`, `notify/src/scope.rs` of v2.1.0): a
+//! subscription is a request of the method `subscribe` (`unsubscribe` ends it) whose params are a `Scope`, an enum
+//! written with its variant's name, and whose answer is the listener's id:
+//!   `-> {"id":2,"method":"subscribe","params":{"VirtualDaaScoreChanged":{}}}`
+//!   `-> {"id":3,"method":"subscribe","params":{"UtxosChanged":{"addresses":["kaspatest:..."]}}}`
+//!   `<- {"id":2,"method":"subscribe","params":{"id":7}}`
+//! (an empty list of addresses is every address of the chain: it is never sent). A notification is a frame with no id,
+//! the method its operation's name and the params the `Notification` enum, written with its variant's name:
+//!   `<- {"method":"virtualDaaScoreChangedNotification","params":{"VirtualDaaScoreChanged":{"virtualDaaScore":1234}}}`
+//!   `<- {"method":"utxosChangedNotification","params":{"UtxosChanged":{"added":[ENTRY],"removed":[ENTRY]}}}`
+//! where ENTRY is a `getUtxosByAddresses` entry (`{"address","outpoint","utxoEntry"}`). The params are read with or
+//! without the variant's name around them. `UtxosChanged` needs `--utxoindex`, as `getUtxosByAddresses` does.
+//! `VirtualChainChanged` is not subscribed: with the accepted ids it pushes every id of the chain (about 70 bytes a
+//! transaction of every user, all the time), which `getVirtualChainFromBlock` gives only when something moved.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::TcpStream;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -29,10 +45,164 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const KEPT_FOR: Duration = Duration::from_secs(15);
 /// Addresses per `getUtxosByAddresses` request.
 pub const ADDRESS_CHUNK: usize = 50;
+/// Addresses per `subscribe` request of `UtxosChanged`.
+pub const SUBSCRIBE_CHUNK: usize = 400;
+/// A DAA score heard this recently is the present: the node notifies a new score with each block (about ten a
+/// second), so a connection that told none for this long is asked (a liveness timeout, not a clock of the chain).
+pub const HEARD_FRESH: Duration = Duration::from_secs(3);
+/// The most notifications kept waiting to be handed out; past it the oldest go, and whoever listens reads everything
+/// again (what they told is kept in [`Heard`] all the same).
+pub const QUEUE_MAX: usize = 4_096;
 
 /// One request/response exchange.
 pub trait Transport {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String>;
+    /// The DAA score the node last notified on this connection, where the connection listens to it, its network was
+    /// checked and a score came within [`HEARD_FRESH`]; none otherwise (then the node is asked).
+    fn present_heard(&mut self) -> Option<u64> {
+        None
+    }
+    /// The network was checked on this connection.
+    fn mark_checked(&mut self) {}
+}
+
+/// One text frame each way: the websocket, or a test's fake.
+pub trait Wire {
+    fn send(&mut self, text: &str) -> Result<(), String>;
+    /// The next text frame, waiting `wait` at the most; `None` where none came in that time.
+    fn recv(&mut self, wait: Duration) -> Result<Option<String>, String>;
+}
+
+/// A subscription of the node's notifications.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Scope {
+    /// The virtual DAA score.
+    Daa,
+    /// The outputs of one address.
+    Utxos(String),
+}
+
+/// What a notification says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// The virtual DAA score.
+    Daa(u64),
+    /// The addresses of the outputs added and removed, and whether an entry named no address.
+    Utxos(BTreeSet<String>, bool),
+    /// Another kind, by its name.
+    Other(String),
+}
+
+/// The kind of a notification frame: its method without `Notification` (`virtualDaaScoreChanged`).
+pub fn note_kind(frame: &Value) -> String {
+    let m = frame.get("method").and_then(Value::as_str).unwrap_or("?");
+    m.strip_suffix("Notification").unwrap_or(m).to_string()
+}
+
+/// What a notification frame says. A DAA score's notification without its score, or with one that does not parse, is
+/// an error, never DAA 0.
+pub fn note_of(frame: &Value) -> Result<Note, String> {
+    let p = frame.get("params").cloned().unwrap_or(Value::Null);
+    // (rusty-kaspa writes the enum with its variant's name around the body; read bare too.)
+    let body = |tag: &str| p.get(tag).cloned().unwrap_or_else(|| p.clone());
+    match note_kind(frame).as_str() {
+        "virtualDaaScoreChanged" => {
+            let b = body("VirtualDaaScoreChanged");
+            let v = b.get("virtualDaaScore").ok_or("a notification of the DAA score without its virtualDaaScore: the present is not known by it")?;
+            v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).map(Note::Daa).ok_or_else(|| format!("a notification of the DAA score whose virtualDaaScore {v} is not a DAA score: the present is not known by it"))
+        }
+        "utxosChanged" => {
+            let b = body("UtxosChanged");
+            let (mut out, mut unnamed) = (BTreeSet::new(), false);
+            for k in ["added", "removed"] {
+                for e in b.get(k).and_then(Value::as_array).into_iter().flatten() {
+                    match e.get("address").and_then(Value::as_str) {
+                        Some(a) => {
+                            out.insert(a.to_string());
+                        }
+                        None => unnamed = true,
+                    }
+                }
+            }
+            Ok(Note::Utxos(out, unnamed))
+        }
+        k => Ok(Note::Other(k.to_string())),
+    }
+}
+
+/// What the notifications of a connection told, kept until the connection ends: whoever reads it keeps its own place
+/// (`utxo_seq`), so that a command run inside a loop's round takes nothing from the loop.
+#[derive(Clone, Debug, Default)]
+pub struct Heard {
+    /// The newest DAA score notified, and when it came (a liveness stamp, never a clock of the chain).
+    pub daa: Option<u64>,
+    pub at: Option<Instant>,
+    /// A count of the notifications of outputs, and for each address the count at its last change.
+    pub utxo_seq: u64,
+    pub touched: BTreeMap<String, u64>,
+    /// The count at the last notification of an output of no address, or at the last one dropped from a full queue:
+    /// whoever listens reads everything again.
+    pub blind: u64,
+}
+
+impl Heard {
+    /// The addresses whose outputs changed after the count `mark`, and whether something unplaced came after it.
+    pub fn since(&self, mark: u64) -> (BTreeSet<String>, bool) {
+        (self.touched.iter().filter(|(_, s)| **s > mark).map(|(a, _)| a.clone()).collect(), self.blind > mark)
+    }
+}
+
+/// What this process asked of nodes and heard from them (`load_line`). Kept by thread: the tool runs one, and the
+/// tests run side by side.
+#[derive(Clone, Debug, Default)]
+pub struct Load {
+    pub connections: u64,
+    pub requests: BTreeMap<String, u64>,
+    pub notes: BTreeMap<String, u64>,
+    pub sent_bytes: u64,
+    pub recv_bytes: u64,
+}
+
+thread_local! {
+    static LOAD: RefCell<Load> = RefCell::new(Load::default());
+    /// The tests' node: where it is set, a connection is made of it and no socket is opened.
+    static TEST_WIRE: RefCell<Option<Box<dyn FnMut(&str) -> Result<Box<dyn Wire>, String>>>> = RefCell::new(None);
+}
+
+/// What this thread asked of nodes and heard from them so far.
+pub fn load() -> Load {
+    LOAD.with(|l| l.borrow().clone())
+}
+
+/// Begins the count again (a test).
+pub fn load_reset() {
+    LOAD.with(|l| *l.borrow_mut() = Load::default());
+}
+
+fn count(f: impl FnOnce(&mut Load)) {
+    LOAD.with(|l| f(&mut l.borrow_mut()));
+}
+
+/// The count as one line: connections opened, requests by method, notifications by kind, bytes each way (the text of
+/// the frames).
+pub fn load_line() -> String {
+    let l = load();
+    let list = |m: &BTreeMap<String, u64>| if m.is_empty() { "none".to_string() } else { m.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ") };
+    format!(
+        "node load: {} connection(s) opened; {} request(s) ({}); {} notification(s) ({}); {} bytes sent, {} received",
+        l.connections,
+        l.requests.values().sum::<u64>(),
+        list(&l.requests),
+        l.notes.values().sum::<u64>(),
+        list(&l.notes),
+        l.sent_bytes,
+        l.recv_bytes
+    )
+}
+
+/// The tests' node: every connection of this thread is made by `f` (given the URL) until it is taken away (`None`).
+pub fn set_test_wire(f: Option<Box<dyn FnMut(&str) -> Result<Box<dyn Wire>, String>>>) {
+    TEST_WIRE.with(|w| *w.borrow_mut() = f);
 }
 
 /// Checks a node URL: explicit, `ws://`, no credentials in the clear in messages.
@@ -88,11 +258,156 @@ pub fn parse_reply(text: &str, id: u64) -> Result<Reply, String> {
     }
 }
 
-struct Socket {
+/// The websocket as a [`Wire`].
+struct TungWire {
     ws: WebSocket<MaybeTlsStream<TcpStream>>,
+    url: String,
+}
+
+fn timed_out(e: &std::io::Error) -> bool {
+    matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
+}
+
+impl Wire for TungWire {
+    fn send(&mut self, text: &str) -> Result<(), String> {
+        self.ws.send(Message::text(text.to_string())).map_err(|e| format!("node {}: {e}", shown(&self.url)))
+    }
+
+    fn recv(&mut self, wait: Duration) -> Result<Option<String>, String> {
+        // (A read that does not wait is a non-blocking one: a read timeout of a millisecond may be held longer by the
+        // system.)
+        let quick = wait <= Duration::from_millis(10);
+        let end = Instant::now() + wait;
+        loop {
+            let left = end.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+            if let MaybeTlsStream::Plain(s) = self.ws.get_mut() {
+                if quick {
+                    let _ = s.set_nonblocking(true);
+                } else {
+                    let _ = s.set_read_timeout(Some(left));
+                }
+            }
+            let r = self.ws.read();
+            if quick {
+                if let MaybeTlsStream::Plain(s) = self.ws.get_mut() {
+                    let _ = s.set_nonblocking(false);
+                }
+            }
+            match r {
+                Ok(Message::Text(t)) => return Ok(Some(t.to_string())),
+                Ok(Message::Close(_)) => return Err(format!("node {} closed the connection", shown(&self.url))),
+                // (The pong is queued by the read: sent now.)
+                Ok(Message::Ping(_)) => {
+                    let _ = self.ws.flush();
+                }
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(e)) if timed_out(&e) => return Ok(None),
+                Err(e) => return Err(format!("node {}: {e}", shown(&self.url))),
+            }
+            if quick || Instant::now() >= end {
+                return Ok(None);
+            }
+        }
+    }
+}
+
+/// What one incoming frame is.
+#[derive(Debug, PartialEq)]
+pub enum Frame {
+    /// The answer of the request of this id: its params, or the node's refusal.
+    Reply(u64, Result<Value, String>),
+    /// A notification (no id).
+    Note(Value),
+    Other,
+}
+
+pub fn frame_of(text: &str) -> Result<Frame, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("unexpected frame (not JSON: {e})"))?;
+    if let Some(id) = v.get("id").and_then(Value::as_u64) {
+        return Ok(Frame::Reply(id, parse_reply(text, id).and_then(|r| match r {
+            Reply::Ok(p) => Ok(p),
+            Reply::Other => Err("unexpected reply".into()),
+        })));
+    }
+    if v.get("id").is_none_or(Value::is_null) && v.get("method").and_then(Value::as_str).is_some() {
+        return Ok(Frame::Note(v));
+    }
+    Ok(Frame::Other)
+}
+
+struct Socket {
+    wire: Box<dyn Wire>,
     next: u64,
-    /// When it last answered; `None` once it failed or was closed.
+    /// When it last answered or notified; `None` once it failed or was closed.
     answered: Option<Instant>,
+    /// The network was checked on this connection.
+    checked: bool,
+    /// The notifications not yet handed out, the oldest first (a DAA score's replaces the one just before it).
+    queue: VecDeque<Value>,
+    heard: Heard,
+    /// The scopes subscribed, each with how many hold it: a scope is sent once, and ended when the last lets go.
+    subs: BTreeMap<Scope, usize>,
+}
+
+impl Socket {
+    fn new(wire: Box<dyn Wire>) -> Socket {
+        count(|l| l.connections += 1);
+        Socket { wire, next: 1, answered: None, checked: false, queue: VecDeque::new(), heard: Heard::default(), subs: BTreeMap::new() }
+    }
+
+    fn send(&mut self, text: &str) -> Result<(), String> {
+        count(|l| l.sent_bytes += text.len() as u64);
+        self.wire.send(text)
+    }
+
+    /// One frame within `wait`, counted; a notification is taken into `heard` and queued.
+    fn recv(&mut self, wait: Duration) -> Result<Option<Frame>, String> {
+        let Some(t) = self.wire.recv(wait)? else { return Ok(None) };
+        count(|l| l.recv_bytes += t.len() as u64);
+        let f = frame_of(&t)?;
+        if let Frame::Note(v) = &f {
+            self.answered = Some(Instant::now());
+            self.take_note(v.clone());
+        }
+        Ok(Some(f))
+    }
+
+    fn take_note(&mut self, v: Value) {
+        let kind = note_kind(&v);
+        count(|l| *l.notes.entry(kind).or_default() += 1);
+        match note_of(&v) {
+            Ok(Note::Daa(d)) => {
+                self.heard.daa = Some(d);
+                self.heard.at = Some(Instant::now());
+                if self.queue.back().is_some_and(|b| matches!(note_of(b), Ok(Note::Daa(_)))) {
+                    self.queue.pop_back();
+                }
+            }
+            Ok(Note::Utxos(addrs, unnamed)) => {
+                self.heard.utxo_seq += 1;
+                let s = self.heard.utxo_seq;
+                for a in addrs {
+                    self.heard.touched.insert(a, s);
+                }
+                if unnamed {
+                    self.heard.blind = s;
+                }
+            }
+            _ => {}
+        }
+        if self.queue.len() >= QUEUE_MAX {
+            self.queue.pop_front();
+            self.heard.utxo_seq += 1;
+            self.heard.blind = self.heard.utxo_seq;
+        }
+        self.queue.push_back(v);
+    }
+
+    /// Every frame that has come already, taken in.
+    fn drain(&mut self) -> Result<(), String> {
+        while self.recv(Duration::from_millis(1))?.is_some() {}
+        Ok(())
+    }
 }
 
 thread_local! {
@@ -110,12 +425,101 @@ pub struct WsTransport {
 impl WsTransport {
     pub fn connect(url: &str) -> Result<WsTransport, String> {
         check_url(url)?;
+        if let Some(w) = TEST_WIRE.with(|t| t.borrow_mut().as_mut().map(|f| f(url))) {
+            return Ok(WsTransport::with_wire(w?, url));
+        }
         let (mut ws, _) = tungstenite::connect(url.trim()).map_err(|e| format!("cannot connect to the node {}: {e}", shown(url)))?;
         if let MaybeTlsStream::Plain(s) = ws.get_mut() {
             let _ = s.set_read_timeout(Some(TIMEOUT));
             let _ = s.set_write_timeout(Some(TIMEOUT));
         }
-        Ok(WsTransport { s: Rc::new(RefCell::new(Socket { ws, next: 1, answered: None })), url: url.to_string() })
+        Ok(WsTransport::with_wire(Box::new(TungWire { ws, url: url.to_string() }), url))
+    }
+
+    /// A connection over any wire (a test's fake).
+    pub fn with_wire(wire: Box<dyn Wire>, url: &str) -> WsTransport {
+        WsTransport { s: Rc::new(RefCell::new(Socket::new(wire))), url: url.to_string() }
+    }
+
+    /// The next notification, waiting `wait` at the most for one: `Ok(None)` where none came; `Ok(Some(Err))` where it
+    /// does not parse (a DAA score's without its score: never read as 0); `Err` where the connection failed.
+    pub fn next_note(&mut self, wait: Duration) -> Result<Option<Result<Note, String>>, String> {
+        let mut s = self.s.borrow_mut();
+        let end = Instant::now() + wait;
+        loop {
+            if let Some(v) = s.queue.pop_front() {
+                return Ok(Some(note_of(&v)));
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            match s.recv(left).inspect_err(|_| s.answered = None)? {
+                Some(_) => continue,
+                None => return Ok(None),
+            }
+        }
+    }
+
+    /// What the notifications told so far (every frame that has come taken in first).
+    pub fn heard(&mut self) -> Result<Heard, String> {
+        let mut s = self.s.borrow_mut();
+        s.drain().inspect_err(|_| s.answered = None)?;
+        Ok(s.heard.clone())
+    }
+
+    /// Whether `scope` is subscribed on this connection.
+    pub fn listens(&self, scope: &Scope) -> bool {
+        self.s.borrow().subs.get(scope).is_some_and(|n| *n > 0)
+    }
+
+    /// Subscribes `scopes`: those not yet held are sent (one request for the DAA score, one for each
+    /// [`SUBSCRIBE_CHUNK`] addresses), and every one of them is held once more. A refusal of the node is said as it
+    /// came, and nothing of that request is held.
+    pub fn subscribe(&mut self, scopes: &[Scope]) -> Result<(), String> {
+        let new: Vec<Scope> = scopes.iter().filter(|x| !self.listens(x)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
+        if new.contains(&Scope::Daa) {
+            self.call("subscribe", json!({ "VirtualDaaScoreChanged": {} }))?;
+            self.s.borrow_mut().subs.insert(Scope::Daa, 0);
+        }
+        let addrs: Vec<String> = new.iter().filter_map(|x| if let Scope::Utxos(a) = x { Some(a.clone()) } else { None }).collect();
+        for chunk in addrs.chunks(SUBSCRIBE_CHUNK) {
+            utxo_scope_holds(chunk)?;
+            self.call("subscribe", json!({ "UtxosChanged": { "addresses": chunk } }))?;
+            for a in chunk {
+                self.s.borrow_mut().subs.insert(Scope::Utxos(a.clone()), 0);
+            }
+        }
+        let mut s = self.s.borrow_mut();
+        for x in scopes {
+            if let Some(n) = s.subs.get_mut(x) {
+                *n += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets go of `scopes` once each; those nobody holds any more are ended at the node.
+    pub fn unsubscribe(&mut self, scopes: &[Scope]) -> Result<(), String> {
+        let mut gone = vec![];
+        {
+            let mut s = self.s.borrow_mut();
+            for x in scopes {
+                if let Some(n) = s.subs.get_mut(x) {
+                    *n = n.saturating_sub(1);
+                    if *n == 0 {
+                        s.subs.remove(x);
+                        gone.push(x.clone());
+                    }
+                }
+            }
+        }
+        if gone.contains(&Scope::Daa) {
+            self.call("unsubscribe", json!({ "VirtualDaaScoreChanged": {} }))?;
+        }
+        let addrs: Vec<String> = gone.iter().filter_map(|x| if let Scope::Utxos(a) = x { Some(a.clone()) } else { None }).collect();
+        for chunk in addrs.chunks(SUBSCRIBE_CHUNK) {
+            utxo_scope_holds(chunk)?;
+            self.call("unsubscribe", json!({ "UtxosChanged": { "addresses": chunk } }))?;
+        }
+        Ok(())
     }
 
     /// The connection to this URL that was kept and has not failed, and whether it answered within `KEPT_FOR`
@@ -144,30 +548,54 @@ impl WsTransport {
     }
 }
 
+/// A list of addresses for a `UtxosChanged` scope: never empty, which is every address of the chain.
+fn utxo_scope_holds(addrs: &[String]) -> Result<(), String> {
+    if addrs.is_empty() || addrs.iter().any(|a| a.trim().is_empty()) {
+        return Err("REFUSED: a subscription of outputs names no address, and the node would notify every output of the chain".into());
+    }
+    Ok(())
+}
+
 impl Transport for WsTransport {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let mut s = self.s.borrow_mut();
         let id = s.next;
         s.next += 1;
         s.answered = None;
-        s.ws.send(Message::text(request(id, method, params).to_string())).map_err(|e| format!("node {}: {e}", shown(&self.url)))?;
+        count(|l| *l.requests.entry(method.to_string()).or_default() += 1);
+        s.send(&request(id, method, params).to_string())?;
+        let began = Instant::now();
         loop {
-            match s.ws.read().map_err(|e| format!("node {}: {e}", shown(&self.url)))? {
+            let left = TIMEOUT.saturating_sub(began.elapsed());
+            if left.is_zero() {
+                return Err(format!("node {} did not answer {method} within {} s", shown(&self.url), TIMEOUT.as_secs()));
+            }
+            // (A notification that comes while the answer is awaited is kept for whoever listens.)
+            match s.recv(left).map_err(|e| if e.contains("closed the connection") { format!("{e} before answering") } else { e })? {
                 // (A refusal by the node is an answer: the connection is as good as it was.)
-                Message::Text(t) => {
-                    let r = parse_reply(t.as_str(), id);
-                    if !matches!(r, Ok(Reply::Other)) {
-                        s.answered = Some(Instant::now());
-                    }
-                    match r? {
-                        Reply::Other => continue,
-                        Reply::Ok(p) => return Ok(p),
-                    }
+                Some(Frame::Reply(got, r)) if got == id => {
+                    s.answered = Some(Instant::now());
+                    return r;
                 }
-                Message::Close(_) => return Err(format!("node {} closed the connection before answering", shown(&self.url))),
                 _ => continue,
             }
         }
+    }
+
+    fn present_heard(&mut self) -> Option<u64> {
+        let mut s = self.s.borrow_mut();
+        if !s.checked || !s.subs.get(&Scope::Daa).is_some_and(|n| *n > 0) {
+            return None;
+        }
+        if s.drain().is_err() {
+            s.answered = None;
+            return None;
+        }
+        s.heard.at.filter(|t| t.elapsed() < HEARD_FRESH).and(s.heard.daa)
+    }
+
+    fn mark_checked(&mut self) {
+        self.s.borrow_mut().checked = true;
     }
 }
 
@@ -219,11 +647,18 @@ impl<T: Transport> Node<T> {
     }
 
     /// The node must run testnet-10; anything else (mainnet above all) is refused before anything is signed or sent.
+    /// Returns the present: on a connection whose network was checked and that listens to the DAA score, the score it
+    /// last notified ([`Transport::present_heard`]), and nothing is asked.
     pub fn check_network(&mut self) -> Result<u64, String> {
+        if let Some(d) = self.t.present_heard() {
+            return Ok(d);
+        }
         let p = self.t.call("getBlockDagInfo", json!({}))?;
         let n = p.get("network").and_then(Value::as_str).ok_or("getBlockDagInfo names no network")?;
         Network::parse(n).map_err(|e| format!("the node runs `{n}`: {e}"))?;
-        present_of(&p)
+        let d = present_of(&p)?;
+        self.t.mark_checked();
+        Ok(d)
     }
 
     /// A parameterless call, for `node daa`.
@@ -294,6 +729,7 @@ impl<T: Transport> Node<T> {
         let n = p.get("network").and_then(Value::as_str).ok_or("getBlockDagInfo names no network")?;
         Network::parse(n).map_err(|e| format!("the node runs `{n}`: {e}"))?;
         let daa = present_of(&p)?;
+        self.t.mark_checked();
         let sink = p.get("sink").and_then(Value::as_str).ok_or("getBlockDagInfo names no sink")?.to_string();
         Ok((daa, sink))
     }
@@ -342,6 +778,94 @@ impl<T: Transport> Node<T> {
         SENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(id)
     }
+}
+
+/// Where a node notifies nothing, a wait asks it this seldom (never every second).
+pub const SLOW_ASK: Duration = Duration::from_secs(5);
+
+impl Node<WsTransport> {
+    /// Waits until `done` holds of the node's DAA score, `bound` at the most (a limit of the wait, not a clock of the
+    /// chain): the score where it held, or `None`. The score is listened to on this connection while it waits (held,
+    /// and let go after); where the node notifies none, that is said and it is asked every [`SLOW_ASK`].
+    pub fn wait_daa(&mut self, bound: Duration, done: &mut dyn FnMut(u64) -> bool) -> Result<Option<u64>, String> {
+        let listening = match self.t.subscribe(&[Scope::Daa]) {
+            Ok(()) => true,
+            Err(x) => {
+                println!("the node does not notify its DAA score ({x}): it is asked every {} s while this waits", SLOW_ASK.as_secs());
+                false
+            }
+        };
+        let began = Instant::now();
+        let r = (|| loop {
+            let d = self.check_network()?;
+            if done(d) {
+                return Ok(Some(d));
+            }
+            let left = bound.saturating_sub(began.elapsed());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            if listening {
+                self.t.next_note(left.min(Duration::from_secs(1)))?;
+            } else {
+                std::thread::sleep(left.min(SLOW_ASK));
+            }
+        })();
+        if listening {
+            let _ = self.t.unsubscribe(&[Scope::Daa]);
+        }
+        r
+    }
+}
+
+/// Waits until `done` holds (it asks the node what it needs), `bound` at the most: asked once at the start, and again
+/// each time the outputs of `address` change, as notified on the connection (the address held while it waits, and
+/// let go after); where the node notifies no outputs, asked every [`SLOW_ASK`]. Whether it held.
+pub fn wait_outputs(node: &mut Option<Node<WsTransport>>, address: &str, bound: Duration, done: &mut dyn FnMut(&mut Option<Node<WsTransport>>) -> Result<bool, String>) -> Result<bool, String> {
+    let scope = [Scope::Utxos(address.to_string())];
+    let listening = match node.as_mut().map(|n| n.t.subscribe(&scope)) {
+        Some(Ok(())) => true,
+        Some(Err(x)) => {
+            println!("the node does not notify outputs ({x}): asked every {} s while this waits", SLOW_ASK.as_secs());
+            false
+        }
+        None => false,
+    };
+    let began = Instant::now();
+    let r = (|| -> Result<bool, String> {
+        let mut mark = match node.as_mut() {
+            Some(n) if listening => n.t.heard()?.utxo_seq,
+            _ => 0,
+        };
+        loop {
+            if done(node)? {
+                return Ok(true);
+            }
+            loop {
+                let left = bound.saturating_sub(began.elapsed());
+                if left.is_zero() {
+                    return Ok(false);
+                }
+                let Some(n) = node.as_mut().filter(|_| listening) else {
+                    std::thread::sleep(left.min(SLOW_ASK));
+                    break;
+                };
+                n.t.next_note(left.min(Duration::from_secs(1)))?;
+                let h = n.t.heard()?;
+                let (touched, blind) = h.since(mark);
+                mark = h.utxo_seq;
+                if blind || touched.contains(address) {
+                    break;
+                }
+            }
+        }
+    })();
+    if listening {
+        if let Some(n) = node.as_mut() {
+            let _ = n.t.unsubscribe(&scope);
+        }
+    }
+    r
 }
 
 /// The present a `getBlockDagInfo` answer gives (review T35-5): its `virtualDaaScore`, a number or a string of digits; an
@@ -548,6 +1072,132 @@ mod tests {
         let mut n = Node::new(Waits { n: 1_000 });
         assert_eq!(n.wait_out(&"cd".repeat(32), SPENT_ASK, SPENT_WAIT, &sleep).unwrap(), None);
         assert_eq!(slept.get(), 30, "60 s at 2 s an ask");
+    }
+
+    /// A node of a script: what it sends unasked is queued at once; each request is answered by `answer`, which may
+    /// put notifications before and after its answer.
+    struct Scripted {
+        incoming: VecDeque<String>,
+        sent: Rc<RefCell<Vec<Value>>>,
+        answer: Box<dyn FnMut(&Value) -> Vec<Value>>,
+    }
+    impl Wire for Scripted {
+        fn send(&mut self, text: &str) -> Result<(), String> {
+            let v: Value = serde_json::from_str(text).unwrap();
+            self.sent.borrow_mut().push(v.clone());
+            for f in (self.answer)(&v) {
+                self.incoming.push_back(f.to_string());
+            }
+            Ok(())
+        }
+        fn recv(&mut self, _: Duration) -> Result<Option<String>, String> {
+            Ok(self.incoming.pop_front())
+        }
+    }
+
+    fn daa_note(d: Value) -> Value {
+        json!({"method": "virtualDaaScoreChangedNotification", "params": {"VirtualDaaScoreChanged": {"virtualDaaScore": d}}})
+    }
+    fn utxo_note(addr: &str) -> Value {
+        json!({"method": "utxosChangedNotification", "params": {"UtxosChanged": {"added": [], "removed": [{"address": addr, "outpoint": {"transactionId": "ab", "index": 0}, "utxoEntry": {"amount": 1}}]}}})
+    }
+    fn reply(v: &Value, params: Value) -> Value {
+        json!({"id": v["id"], "method": v["method"], "params": params})
+    }
+    fn scripted(answer: Box<dyn FnMut(&Value) -> Vec<Value>>) -> (WsTransport, Rc<RefCell<Vec<Value>>>) {
+        let sent = Rc::new(RefCell::new(vec![]));
+        (WsTransport::with_wire(Box::new(Scripted { incoming: VecDeque::new(), sent: sent.clone(), answer }), "ws://fake"), sent)
+    }
+
+    /// Notifications that come while an answer is awaited are kept, in order, and handed out after; an answer of
+    /// another request is passed over; what they told is in `heard` at once. A DAA score's notification replaces the
+    /// one just before it in the queue (the newest score is what matters), and the counts say what came.
+    #[test]
+    fn notifications_interleaved_with_answers_are_not_lost() {
+        load_reset();
+        let (mut t, _) = scripted(Box::new(|v| {
+            vec![
+                daa_note(json!(100)),
+                daa_note(json!(101)),
+                utxo_note("kaspatest:x"),
+                json!({"id": 999, "method": "getBlockDagInfo", "params": {"stale": true}}),
+                json!({"method": "blockAddedNotification", "params": {"BlockAdded": {}}}),
+                reply(v, json!({"network": "testnet-10", "virtualDaaScore": 102, "sink": "ab"})),
+                daa_note(json!("103")),
+            ]
+        }));
+        let p = t.call("getBlockDagInfo", json!({})).unwrap();
+        assert_eq!(p["virtualDaaScore"], 102, "the answer of this request, not the stale one");
+        let h = t.heard().unwrap();
+        assert_eq!(h.since(0), (["kaspatest:x".to_string()].into_iter().collect(), false));
+        let mut got = vec![];
+        while let Some(n) = t.next_note(Duration::from_millis(1)).unwrap() {
+            got.push(n.unwrap());
+        }
+        assert_eq!(got, vec![Note::Daa(101), Note::Utxos(["kaspatest:x".to_string()].into_iter().collect(), false), Note::Other("blockAdded".into()), Note::Daa(103)]);
+        assert_eq!(t.heard().unwrap().daa, Some(103));
+        let l = load();
+        assert_eq!((l.requests.get("getBlockDagInfo"), l.notes.get("virtualDaaScoreChanged"), l.notes.get("utxosChanged"), l.notes.get("blockAdded")), (Some(&1), Some(&3), Some(&1), Some(&1)));
+        assert_eq!(l.connections, 1);
+        assert!(l.sent_bytes > 0 && l.recv_bytes > l.sent_bytes);
+    }
+
+    /// A DAA score's notification without its score, or with one that does not parse, is an error, and the score
+    /// heard stays what it was: never 0. The params are read with the variant's name around them or without.
+    #[test]
+    fn a_notification_without_its_daa_score_is_an_error_never_0() {
+        assert!(note_of(&json!({"method": "virtualDaaScoreChangedNotification", "params": {"VirtualDaaScoreChanged": {}}})).unwrap_err().contains("without its virtualDaaScore"));
+        assert!(note_of(&json!({"method": "virtualDaaScoreChangedNotification", "params": {"virtualDaaScore": "12x"}})).unwrap_err().contains("is not a DAA score"));
+        assert_eq!(note_of(&json!({"method": "virtualDaaScoreChangedNotification", "params": {"virtualDaaScore": 5}})), Ok(Note::Daa(5)));
+        assert_eq!(note_of(&json!({"method": "utxosChangedNotification", "params": {"added": [{"outpoint": {}}], "removed": []}})), Ok(Note::Utxos(BTreeSet::new(), true)), "an entry of no address: unplaced");
+        let bad = |p: Value| json!({"method": "virtualDaaScoreChangedNotification", "params": {"VirtualDaaScoreChanged": p}});
+        let (mut t, _) = scripted(Box::new(|_| vec![]));
+        for f in [daa_note(json!(7)), bad(json!({})), bad(json!({"virtualDaaScore": null}))] {
+            t.s.borrow_mut().take_note(f);
+        }
+        assert_eq!(t.heard().unwrap().daa, Some(7), "the score heard stays 7");
+        let mut got = vec![];
+        while let Some(n) = t.next_note(Duration::from_millis(1)).unwrap() {
+            got.push(n.is_ok());
+        }
+        assert_eq!(got, vec![true, false, false], "the two without a score are handed out as errors");
+    }
+
+    /// A scope is sent once however many hold it, and ended when the last lets go; a list of no address is refused
+    /// before anything is sent; a refusal of the node is said as it came and nothing of it is held. On a connection
+    /// whose network was checked and that listens to the DAA score, `check_network` is the score heard: nothing asked.
+    #[test]
+    fn subscriptions_are_held_once_and_the_present_is_heard() {
+        load_reset();
+        let refuse = std::rc::Rc::new(std::cell::Cell::new(false));
+        let r2 = refuse.clone();
+        let (t, sent) = scripted(Box::new(move |v| {
+            if v["method"] == "subscribe" && r2.get() {
+                return vec![json!({"id": v["id"], "error": {"message": "Method unavailable: utxoindex is not enabled"}})];
+            }
+            let p = if v["method"] == "getBlockDagInfo" { json!({"network": "testnet-10", "virtualDaaScore": 500, "sink": "ab"}) } else { json!({"id": 3}) };
+            vec![reply(v, p), daa_note(json!(501))]
+        }));
+        let mut n = Node::new(t);
+        assert_eq!(n.check_network().unwrap(), 500);
+        let (a, b) = (Scope::Utxos("kaspatest:a".into()), Scope::Utxos("kaspatest:b".into()));
+        n.t.subscribe(&[Scope::Daa, a.clone()]).unwrap();
+        n.t.subscribe(&[Scope::Daa, a.clone(), b.clone()]).unwrap();
+        let subs: Vec<Value> = sent.borrow().iter().filter(|v| v["method"] == "subscribe").map(|v| v["params"].clone()).collect();
+        assert_eq!(subs, vec![json!({"VirtualDaaScoreChanged": {}}), json!({"UtxosChanged": {"addresses": ["kaspatest:a"]}}), json!({"UtxosChanged": {"addresses": ["kaspatest:b"]}})]);
+        assert_eq!(n.check_network().unwrap(), 501, "the score heard");
+        assert_eq!(load().requests.get("getBlockDagInfo"), Some(&1), "asked once, at the start");
+        n.t.unsubscribe(&[Scope::Daa, a.clone()]).unwrap();
+        assert!(n.t.listens(&Scope::Daa) && n.t.listens(&a), "still held once");
+        n.t.unsubscribe(&[Scope::Daa, a.clone(), b.clone()]).unwrap();
+        let ends: Vec<Value> = sent.borrow().iter().filter(|v| v["method"] == "unsubscribe").map(|v| v["params"].clone()).collect();
+        assert_eq!(ends, vec![json!({"VirtualDaaScoreChanged": {}}), json!({"UtxosChanged": {"addresses": ["kaspatest:a", "kaspatest:b"]}})]);
+        let before = sent.borrow().len();
+        assert!(n.t.subscribe(&[Scope::Utxos(" ".into())]).unwrap_err().contains("names no address"));
+        assert_eq!(sent.borrow().len(), before, "nothing sent");
+        refuse.set(true);
+        assert!(n.t.subscribe(&[b.clone()]).unwrap_err().contains("utxoindex"));
+        assert!(!n.t.listens(&b));
     }
 
     #[test]

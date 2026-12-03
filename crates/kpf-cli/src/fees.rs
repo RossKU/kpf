@@ -174,8 +174,13 @@ pub fn priced_as<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound, statemen
     }
     let est = n.t.call("getFeeEstimate", json!({})).and_then(|v| Estimate::parse(&v));
     let p = match est {
-        // (Review T35-6: what loses where it lands late is not sent unpriced.)
-        Err(x) if matches!(bound, Bound::Land(_)) => return Err(format!("REFUSED: the node gave no fee estimate ({x}), and this transaction loses where it lands late ({what}): the relay floor may leave it waiting past its time. Nothing is sent; --fee-rate N (sompi a gram) pays a rate you choose")),
+        // (Review T35-6: a statement is not sent unpriced; it is stated again. Review T36-5: a dispute is, at the floor
+        // and said: one that lands late loses its bond, one not sent leaves the lie the pot.)
+        Err(x) if matches!(bound, Bound::Land(_)) && statement => return Err(format!("REFUSED: the node gave no fee estimate ({x}), and this transaction loses where it lands late ({what}): the relay floor may leave it waiting past its time. Nothing is sent; --fee-rate N (sompi a gram) pays a rate you choose")),
+        Err(x) if matches!(bound, Bound::Land(_)) => {
+            println!("WARNING: the node gave no fee estimate ({x}): this transaction is sent at the relay floor, {MIN_FEE_RATE} sompi a gram, and may wait past its time ({what}): a dispute that lands after the last time to dispute is dismissed and loses its bond, where one not sent leaves the lie the whole pot. --fee-rate N (sompi a gram) pays more");
+            Priced { rate: MIN_FEE_RATE, why: format!("the relay floor, {MIN_FEE_RATE} sompi a gram: the node gave no fee estimate ({x})") }
+        }
         Err(x) => Priced { rate: MIN_FEE_RATE, why: format!("the relay floor, {MIN_FEE_RATE} sompi a gram: the node gave no fee estimate ({x}); --fee-rate N pays more") },
         Ok(e) => {
             let p = pick(&e, left);
@@ -361,9 +366,11 @@ mod tests {
         assert_eq!(p.rate, 400);
         assert!(!n.t.asked.contains(&"getFeeEstimate".to_string()), "not asked");
         assert!(priced(&args(&["x", "--fee-rate", "99"]), &mut n, Bound::Land(1_100)).is_err());
-        // (Review T35-6: no estimate, what loses where it lands late is refused unless --fee-rate; a race is paid the floor.)
+        // (Review T35-6: no estimate, a statement is refused unless --fee-rate; review T36-5: a dispute is paid the
+        // floor, said; a race is paid the floor.)
         let mut none = node_at(1_000, None);
-        assert!(priced(&args(&["x"]), &mut none, Bound::Land(1_100)).unwrap_err().contains("REFUSED: the node gave no fee estimate"));
+        assert!(priced_as(&args(&["x"]), &mut none, Bound::Land(1_100), true).unwrap_err().contains("REFUSED: the node gave no fee estimate"));
+        assert_eq!(priced(&args(&["x"]), &mut none, Bound::Land(1_100)).unwrap().rate, MIN_FEE_RATE);
         assert_eq!(priced(&args(&["x", "--fee-rate", "300"]), &mut none, Bound::Land(1_100)).unwrap().rate, 300);
         let p = priced(&args(&["x"]), &mut none, Bound::Race).unwrap();
         assert_eq!(p.rate, MIN_FEE_RATE);

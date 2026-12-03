@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use kaspa_consensus_core::tx::TransactionOutpoint;
 use kaspa_consensus_core::Hash;
 use kpf_protocol::bond::{Bond, BondParams};
 use kpf_protocol::error::{from_hex, to_hex};
@@ -438,7 +439,7 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
             println!("written: {}", p.display());
         }
         let p = dir.join(format!("{tag}-tx.json"));
-        write_json(&p, &json!({ "format": "kpf-tx/1", "title": title, "network": net.name(), "txid": sg.tx.id().to_string(), "dryRun": dry, "transaction": rpc_json(&sg.tx) }))?;
+        write_json(&p, &json!({ "format": "kpf-tx/1", "title": title, "network": net.name(), "txid": sg.tx.id().to_string(), "dryRun": dry, "fee": sg.fee, "priorityMass": sg.mass.priority_mass, "transaction": rpc_json(&sg.tx) }))?;
         println!("written: {}", p.display());
         Ok(())
     };
@@ -485,15 +486,30 @@ pub(crate) fn kill_said(coin: &KeyUtxo) -> String {
     )
 }
 
-/// Review T35-7: after a statement is sent (`--submit` with a node), it is waited for, asked every second, until its
-/// time and max delay (`deadline`); where it has not landed by then (its funding coin still unspent), it is killed:
-/// that coin is spent back to the funder (`thin_build::kill`). `--no-wait`, or no submission: not waited for; the line
-/// says how to kill it later (`statement kill`).
+/// Review T35-7: after a statement is sent (`--submit` with a node), it is waited for until its time and max delay
+/// (`deadline`); where it has not landed by then (its funding coin still unspent), it is killed: that coin is spent
+/// back to the funder (`thin_build::kill`). `--no-wait`, or no submission: not waited for; the line says how to kill it
+/// later (`statement kill`). The wait listens on the command's connection: the statement's address and the DAA score
+/// are subscribed while it waits; its outputs are asked once at the start and again each time they change, and the
+/// present is the score notified. Where the node notifies nothing, that is said, the present is asked every five
+/// seconds and its outputs once more at its last time.
+///
+/// `on`: the position's address and the output of it the statement spends, where that output landed. Once it stands no
+/// more and the statement's output does not stand either, the statement cannot land (another transaction took the
+/// position first, or it landed and was spent on at once): nothing waits more and nothing is killed (review T36-3).
+/// With `--no-wait` and a submission, the statement is kept for whoever sent it to look at later (`unwaited_take`:
+/// the loop looks at its own at the start of its later rounds and kills them there).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, stmt: &kaspa_consensus_core::tx::Transaction, landed_at: &str, deadline: i64, keys: &KeySet, funder: [u8; 32], coins: &[KeyUtxo], net: Network) -> R<()> {
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, sg: &OSigned, landed_at: &str, on: Option<(String, TransactionOutpoint)>, deadline: i64, keys: &KeySet, coins: &[KeyUtxo], net: Network) -> R<()> {
     let later = format!("where it has not landed by DAA {deadline}, kill it before anyone lands it late: `kpf statement kill --statement FILE --funder KEY --node URL --submit` (FILE: the statement's file)");
+    let stmt = &sg.tx;
     let Some(coin) = kill_coin(stmt, coins) else { return Ok(()) };
+    let u = Unwaited { tx: stmt.clone(), landed_at: landed_at.to_string(), on, deadline, coin, rate: rate_paid(sg.fee, sg.mass.priority_mass) };
     if !a.has("submit") || a.has("no-wait") {
+        if a.has("submit") && node.is_some() {
+            UNWAITED.with(|x| x.borrow_mut().push(u.clone()));
+        }
         println!("{later}");
         return Ok(());
     }
@@ -501,28 +517,193 @@ pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, s
         println!("{later}");
         return Ok(());
     };
-    let id = stmt.id();
-    loop {
-        let now = n.check_network()? as i64;
-        if n.utxos(&[landed_at.to_string()])?.iter().any(|u| u.op.transaction_id == id && u.op.index == 0) {
-            println!("landed: the statement stands (DAA {now}, its last time {deadline})");
+    let mut scopes = vec![crate::node::Scope::Daa, crate::node::Scope::Utxos(landed_at.to_string())];
+    if let Some((at, _)) = &u.on {
+        scopes.push(crate::node::Scope::Utxos(at.clone()));
+    }
+    let listening = match n.t.subscribe(&scopes) {
+        Ok(()) => true,
+        Err(x) => {
+            println!("the node does not notify ({x}): the present is asked every {} s, and the statement's output once more at its last time", crate::node::SLOW_ASK.as_secs());
+            false
+        }
+    };
+    let waited = (|| -> R<Stands> {
+        let mut mark = if listening { n.t.heard()?.utxo_seq } else { 0 };
+        let mut ask = true;
+        loop {
+            let now = n.check_network()? as i64;
+            if ask || (!listening && now > deadline) {
+                match look_unwaited(n, &u)? {
+                    Stands::Waiting => {}
+                    s => {
+                        if s == Stands::Landed {
+                            println!("landed: the statement stands (DAA {now}, its last time {deadline})");
+                        }
+                        return Ok(s);
+                    }
+                }
+                ask = false;
+            }
+            if now > deadline {
+                return Ok(Stands::Waiting);
+            }
+            if listening {
+                n.t.next_note(std::time::Duration::from_secs(1))?;
+                let h = n.t.heard()?;
+                let (touched, blind) = h.since(mark);
+                mark = h.utxo_seq;
+                ask = blind || touched.contains(landed_at) || u.on.as_ref().is_some_and(|(at, _)| touched.contains(at));
+            } else {
+                std::thread::sleep(crate::node::SLOW_ASK);
+            }
+        }
+    })();
+    if listening {
+        let _ = n.t.unsubscribe(&scopes);
+    }
+    match waited? {
+        Stands::Waiting => kill_late(a, node, &u, keys, net),
+        Stands::Gone => {
+            println!("{}", gone_said(&u));
+            Ok(())
+        }
+        Stands::Landed => Ok(()),
+    }
+}
+
+/// A statement sent and not waited for (`--no-wait`; review T36-3): what is needed to see it land, or to kill it.
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+#[derive(Clone, Debug)]
+pub(crate) struct Unwaited {
+    pub(crate) tx: kaspa_consensus_core::tx::Transaction,
+    /// The address of its output (the statement), and of the position output it spends where that landed.
+    pub(crate) landed_at: String,
+    pub(crate) on: Option<(String, TransactionOutpoint)>,
+    /// Its time and max delay.
+    pub(crate) deadline: i64,
+    /// The coin of its funding a kill spends.
+    pub(crate) coin: KeyUtxo,
+    /// The rate it paid, sompi a gram of the mass a block counts: its kill pays no less (review T36-4 c).
+    pub(crate) rate: u64,
+}
+
+/// The rate a fee paid of a mass, rounded up; the relay floor at the least.
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+pub(crate) fn rate_paid(fee: u64, mass: u64) -> u64 {
+    fee.div_ceil(mass.max(1)).max(MIN_FEE_RATE)
+}
+
+thread_local! {
+    static UNWAITED: std::cell::RefCell<Vec<Unwaited>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The statements this thread sent with `--no-wait` since it last asked.
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+pub(crate) fn unwaited_take() -> Vec<Unwaited> {
+    UNWAITED.with(|x| std::mem::take(&mut *x.borrow_mut()))
+}
+
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+impl Unwaited {
+    pub(crate) fn to_json(&self) -> Value {
+        let op = |o: &TransactionOutpoint| json!({ "txid": o.transaction_id.to_string(), "index": o.index });
+        json!({
+            "tx": kpf_protocol::tx::rpc_json(&self.tx),
+            "at": self.landed_at,
+            "on": self.on.as_ref().map(|(a, o)| json!({ "address": a, "outpoint": op(o) })),
+            "deadline": self.deadline,
+            "coin": { "outpoint": op(&self.coin.outpoint), "amount": self.coin.amount, "daa": self.coin.daa, "key": to_hex(&self.coin.key) },
+            "rate": self.rate,
+        })
+    }
+
+    pub(crate) fn from_json(v: &Value) -> Option<Unwaited> {
+        let tx = kpf_protocol::tx::tx_from_rpc_json(v.get("tx")?).ok()?;
+        let on = match v.get("on").filter(|o| !o.is_null()) {
+            Some(o) => Some((o.get("address")?.as_str()?.to_string(), crate::files::outpoint_from(o.get("outpoint")?).ok()?)),
+            None => None,
+        };
+        let c = v.get("coin")?;
+        let coin = KeyUtxo { outpoint: crate::files::outpoint_from(c.get("outpoint")?).ok()?, amount: c.get("amount")?.as_u64()?, daa: c.get("daa")?.as_u64()?, key: kpf_protocol::error::hex32(c.get("key")?.as_str()?).ok()? };
+        Some(Unwaited { tx, landed_at: v.get("at")?.as_str()?.to_string(), on, deadline: v.get("deadline")?.as_i64()?, coin, rate: v.get("rate").and_then(Value::as_u64).unwrap_or(MIN_FEE_RATE) })
+    }
+}
+
+/// Where a statement sent stands at the node.
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stands {
+    /// Its output stands.
+    Landed,
+    /// It cannot land: the position output it spends stands no more, and its own output does not stand.
+    Gone,
+    /// Neither yet.
+    Waiting,
+}
+
+/// One call: the outputs of the statement's address and of the position's.
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+pub(crate) fn look_unwaited<T: crate::node::Transport>(n: &mut Node<T>, u: &Unwaited) -> R<Stands> {
+    let mut addrs = vec![u.landed_at.clone()];
+    if let Some((at, _)) = &u.on {
+        if *at != u.landed_at {
+            addrs.push(at.clone());
+        }
+    }
+    let list = n.utxos(&addrs)?;
+    let id = u.tx.id();
+    if list.iter().any(|x| x.op.transaction_id == id && x.op.index == 0) {
+        return Ok(Stands::Landed);
+    }
+    if u.on.as_ref().is_some_and(|(_, op)| !list.iter().any(|x| x.op == *op)) {
+        return Ok(Stands::Gone);
+    }
+    Ok(Stands::Waiting)
+}
+
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+pub(crate) fn gone_said(u: &Unwaited) -> String {
+    format!("the statement {} cannot land: the position's output it spends stands no more and its own output does not stand (another transaction took the position first, or it landed and was spent on at once); nothing waits more and nothing is killed", u.tx.id())
+}
+
+/// The kill of a statement past its time and max delay that has not landed (review T35-7): its funding coin spent
+/// back to its funder, where that coin is still unspent. A coin of a transaction that is not in a block yet (a
+/// statement chained on another's change) is never said to have landed (review T36-4 b).
+#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
+pub(crate) fn kill_late(a: &Args, node: &mut Option<Node<WsTransport>>, u: &Unwaited, keys: &KeySet, net: Network) -> R<()> {
+    let n = node.as_mut().ok_or("the kill is sent with --node")?;
+    let coin = &u.coin;
+    let funder = coin.key;
+    if !n.utxos(&[p2pk_address(&funder, net)])?.iter().any(|x| x.op == coin.outpoint) {
+        if coin.daa == 0 {
+            println!("NOT LANDED by DAA {}: its coin {}:{} is of a transaction that is not in a block yet (the statement is chained on it), so the statement has not landed and is not killed now; kill it once that transaction lands: `kpf statement kill --statement FILE --funder KEY --node URL --submit`", u.deadline, coin.outpoint.transaction_id, coin.outpoint.index);
             return Ok(());
         }
-        if now > deadline {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
-    }
-    // (Its output may be spent already, by a dispute or an apply: where its coin is spent, it landed, or the coin was
-    // spent otherwise, and nothing is killed.)
-    if !n.utxos(&[p2pk_address(&funder, net)])?.iter().any(|u| u.op == coin.outpoint) {
+        // (Its output may be spent already, by a dispute or an apply: where its coin is spent, it landed, or the coin
+        // was spent otherwise, and nothing is killed.)
         println!("its coin {}:{} is spent: the statement landed (its output already spent on), or the coin was spent otherwise; nothing is killed", coin.outpoint.transaction_id, coin.outpoint.index);
         return Ok(());
     }
-    println!("NOT LANDED by DAA {deadline}: it is killed. {}", kill_said(&coin));
-    let b = kpf_protocol::thin_build::kill(&coin, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(&coin), change_to: funder, rate: rate(a)? }).map_err(e)?;
-    let sg = b.sign(keys).map_err(e)?;
+    println!("NOT LANDED by DAA {}: it is killed. {}", u.deadline, kill_said(coin));
+    let sg = killed(a, coin, funder, keys, u.rate)?;
     finish_signed(a, "statement kill", &sg, net, node, true)
+}
+
+/// The kill of `coin`, signed at no less than `paid` (the statement's rate) of the mass a block counts, nor than the
+/// floor or `--fee-rate` (review T36-4 c: a holder's copy of the statement, which paid more, would outbid a kill at the
+/// floor).
+pub(crate) fn killed(a: &Args, coin: &KeyUtxo, funder: [u8; 32], keys: &KeySet, paid: u64) -> R<OSigned> {
+    let mut b = kpf_protocol::thin_build::kill(coin, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(coin), change_to: funder, rate: rate(a)? }).map_err(e)?;
+    b.rate = b.rate.max(paid);
+    b.mode = kpf_protocol::tx::FeeMode::Priority;
+    let sg = b.sign(keys).map_err(e)?;
+    println!("the kill pays {} sompi a gram of the mass a block counts (the statement paid {paid})", b_rate(&sg));
+    Ok(sg)
+}
+
+fn b_rate(sg: &OSigned) -> u64 {
+    rate_paid(sg.fee, sg.mass.priority_mass)
 }
 
 /// `statement kill --statement FILE [--tx FILE] [--force]` (review T35-7): a statement sent that has not landed by its
@@ -557,10 +738,21 @@ pub fn kill_cmd(a: &Args, deadline: i64) -> R<()> {
         None => println!("the statement's last time to land is DAA {deadline}; the present is not known here (no --node, no --daa)"),
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let coin = kill_coin(&stmt, &fu).ok_or("none of the statement's coins is an unspent coin of the funder: it landed (its coin is spent), or another key funded it (--funder that key)")?;
+    // (Review T36-4 a: the statement's own inputs looked up among every coin of the funder's, not its four largest.)
+    let all = match node.as_mut() {
+        Some(n) if !a.has("funding") => funding_utxos(&n.utxos(&[p2pk_address(&fk, net)])?, &fk),
+        _ => fu,
+    };
+    let coin = kill_coin(&stmt, &all).ok_or("none of the statement's coins is an unspent coin of the funder: it landed (its coin is spent), or another key funded it (--funder that key)")?;
     println!("kill: {}", kill_said(&coin));
-    let b = kpf_protocol::thin_build::kill(&coin, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(&coin), change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let sg = b.sign(&keys).map_err(e)?;
+    let paid = match (v.get("fee").and_then(Value::as_u64), v.get("priorityMass").and_then(Value::as_u64)) {
+        (Some(f), Some(m)) => rate_paid(f, m),
+        _ => {
+            println!("the statement's file says no fee: the kill pays the floor or --fee-rate (give at least the rate the statement paid)");
+            MIN_FEE_RATE
+        }
+    };
+    let sg = killed(a, &coin, fk, &keys, paid)?;
     finish_signed(a, "statement kill", &sg, net, &mut node, a.has("submit"))
 }
 
@@ -1530,6 +1722,85 @@ mod tests {
 
     fn args(v: &[&str]) -> Args {
         Args::parse(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
+    }
+
+    /// A node whose position output stands until it notifies a change of it once; then it stands no more.
+    struct Taken {
+        replies: std::collections::VecDeque<String>,
+        told: std::rc::Rc<std::cell::Cell<bool>>,
+        sent: std::rc::Rc<std::cell::RefCell<Vec<Value>>>,
+        pos: (String, TransactionOutpoint),
+    }
+    impl crate::node::Wire for Taken {
+        fn send(&mut self, text: &str) -> Result<(), String> {
+            let v: Value = serde_json::from_str(text).unwrap();
+            self.sent.borrow_mut().push(v.clone());
+            let p = match v["method"].as_str().unwrap() {
+                "getBlockDagInfo" => json!({"network": "testnet-10", "virtualDaaScore": 100, "sink": "ab"}),
+                "getUtxosByAddresses" if !self.told.get() => json!({"entries": [{"address": self.pos.0, "outpoint": {"transactionId": self.pos.1.transaction_id.to_string(), "index": 0}, "utxoEntry": {"amount": 1, "blockDaaScore": 50}}]}),
+                "getUtxosByAddresses" => json!({"entries": []}),
+                _ => json!({"id": 1}),
+            };
+            self.replies.push_back(json!({"id": v["id"], "method": v["method"], "params": p}).to_string());
+            Ok(())
+        }
+        fn recv(&mut self, wait: std::time::Duration) -> Result<Option<String>, String> {
+            if let Some(r) = self.replies.pop_front() {
+                return Ok(Some(r));
+            }
+            if wait < std::time::Duration::from_millis(10) || self.told.replace(true) {
+                return Ok(None);
+            }
+            Ok(Some(json!({"method": "utxosChangedNotification", "params": {"UtxosChanged": {"added": [], "removed": [{"address": self.pos.0, "outpoint": {"transactionId": "00", "index": 0}, "utxoEntry": {}}]}}}).to_string()))
+        }
+    }
+
+    /// Review T36-3. A statement sent and waited for stops being waited for once the position output it spends stands
+    /// no more (another transaction took it) and its own output does not stand: nothing waits to its time, and nothing
+    /// is killed. With `--no-wait` it is kept for the loop (`unwaited_take`), whose state keeps it as JSON and reads it
+    /// back; where it stands is one call: landed, gone, or waiting.
+    #[test]
+    fn t36_3_a_statement_that_cannot_land_is_not_waited_for_and_the_loop_keeps_what_it_did_not_wait_for() {
+        let op = |b: u8| TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([b; 32]), index: 0 };
+        let key = [7u8; 32];
+        let coin = KeyUtxo { outpoint: op(2), amount: 5 * 100_000_000, daa: 40, key };
+        let stmt = kaspa_consensus_core::tx::Transaction::new(kpf_protocol::tx::TX_VERSION, vec![kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(1), vec![], 0, 0), kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(2), vec![], 0, 0)], vec![], 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+        let mass = kpf_protocol::tx::MassReport { size: 0, compute: 1_000, transient: 0, transient_normalized: 0, storage: 0, fee_mass: 1_000, priority_mass: 1_000 };
+        let sg = OSigned { tx: stmt.clone(), entries: vec![], fee: 300_000, mass, units: vec![], input_labels: vec![], output_labels: vec![], created: vec![] };
+        let pos = ("kaspatest:position".to_string(), op(1));
+        let told = std::rc::Rc::new(std::cell::Cell::new(false));
+        let sent = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+        let w = Taken { replies: Default::default(), told: told.clone(), sent: sent.clone(), pos: pos.clone() };
+        let mut node = Some(Node::new(WsTransport::with_wire(Box::new(w), "ws://fake")));
+        let a = args(&["position", "liquidate", "--submit", "--node", "ws://fake"]);
+        let began = std::time::Instant::now();
+        landed_or_killed(&a, &mut node, &sg, "kaspatest:statement", Some(pos.clone()), 200, &KeySet::new(), std::slice::from_ref(&coin), Network::Testnet10).unwrap();
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "not waited to its time");
+        assert!(told.get());
+        assert!(!sent.borrow().iter().any(|v| v["method"] == "submitTransaction"), "nothing killed");
+        // --no-wait: kept for the loop, and its JSON read back.
+        // (`--no-wait` is a switch of the bilateral build alone: set here as either build reads it.)
+        let mut a = args(&["position", "liquidate", "--submit", "--node", "ws://fake"]);
+        a.set("no-wait", "");
+        landed_or_killed(&a, &mut node, &sg, "kaspatest:statement", Some(pos.clone()), 200, &KeySet::new(), std::slice::from_ref(&coin), Network::Testnet10).unwrap();
+        let kept = unwaited_take();
+        assert_eq!(kept.len(), 1);
+        let back = Unwaited::from_json(&kept[0].to_json()).expect("read back");
+        assert_eq!((back.tx.id(), back.landed_at.as_str(), back.on.clone(), back.deadline, back.coin.outpoint, back.coin.key, back.rate), (stmt.id(), "kaspatest:statement", Some(pos.clone()), 200, coin.outpoint, key, 300), "its kill pays no less than 300 sompi a gram (review T36-4 c)");
+        assert!(unwaited_take().is_empty(), "taken once");
+        // Where it stands, one call each.
+        #[derive(Default)]
+        struct Table(Vec<Value>);
+        impl Transport for Table {
+            fn call(&mut self, _: &str, _: Value) -> Result<Value, String> {
+                Ok(json!({ "entries": self.0 }))
+            }
+        }
+        let entry = |o: &TransactionOutpoint| json!({"outpoint": {"transactionId": o.transaction_id.to_string(), "index": o.index}, "utxoEntry": {"amount": 1, "blockDaaScore": 9}});
+        let stood = |v: Vec<Value>| look_unwaited(&mut Node::new(Table(v)), &back).unwrap();
+        assert_eq!(stood(vec![entry(&op(1))]), Stands::Waiting);
+        assert_eq!(stood(vec![]), Stands::Gone);
+        assert_eq!(stood(vec![entry(&TransactionOutpoint { transaction_id: stmt.id(), index: 0 })]), Stands::Landed);
     }
 
     /// Review 7 (R7-F2): with a node the trace is required (no flag excuses it); without one an explicit flag is.

@@ -993,7 +993,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file
 /// `--jobs LIST` (of take, void, apply, dispute, answer, lapse, dismiss, notes, expire, liquidate, match, or `all`; `take` alone where none is said): what a round
 /// does besides, see `exec_keep`.
 pub fn executor_run_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "reserve", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "jobs", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "match-min"])?;
+    a.only(&["dir", "lib", "lib-unchecked", "registry", "registry-unchecked", "node", "network", "reserve", "market", "price", "price-file", "price-log", "price-log-gap", "spread-bps", "take-max", "script", "every", "rounds", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "from-now", "no-publish", "jobs", "acts", "now", "scripts", "bond-max", "price-age", "watch-bps", "match-min", "listen", "resync-daa"])?;
     let wanted: Vec<&str> = match a.get("jobs") {
         None => vec!["take"],
         Some("all") => KEEP_DO.to_vec(),
@@ -1028,6 +1028,41 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
         _ => return Err("--reserve FILE is a file of the reserve as it stood as a reserve (not one under a statement, or called)".into()),
     };
     let price_age = int_or(a, "price-age", 120)?;
+    // (A loop that listens: a round where the registry or the funder's coins moved, and the slow round; docs/DESIGN-
+    // STEP3-OFFERED.md, "Listening on one connection".)
+    if a.has("listen") {
+        if !a.has("node") {
+            return Err("--listen listens to a node: give --node URL".into());
+        }
+        let mut node = crate::cmds::connect(a)?;
+        let net = network(a)?;
+        let funder = crate::cmds::funder_and_keys(a, false)?.map(|f| p2pk_address(&f.key, net));
+        let resync = int_or(a, "resync-daa", crate::listen::RESYNC_DAA as i64)?.max(10) as u64;
+        let sync_addrs: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
+        let first = std::cell::Cell::new(true);
+        let mut connect = || -> R<crate::node::Node<crate::node::WsTransport>> { crate::cmds::connect(a)?.ok_or_else(|| "no --node".to_string()) };
+        let mut l = crate::listen::Listen { resync, rounds, connect: &mut connect, sleep: &crate::listen::sleep, load_file: Some(std::path::Path::new(&dir).join("node-load.txt")) };
+        let mut plan = |_: Option<u64>| crate::listen::Plan { sync: sync_addrs.borrow().clone(), coins: funder.iter().filter(|_| !a.has("funding")).cloned().collect(), ..Default::default() };
+        let mut each = |_: &mut N, wake: &crate::listen::Wake| -> Vec<u64> {
+            if wake.sync || wake.chain {
+                let mut s = a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"]);
+                if !first.replace(false) {
+                    s.unset("from-now");
+                }
+                match crate::xcmds::sync_read(&s) {
+                    Ok(x) => *sync_addrs.borrow_mut() = x,
+                    Err(x) => println!("the folder is not brought to the present: {x}"),
+                }
+            }
+            if let Err(x) = executor_round(a, &dir, &ident, sid, price_age, &wanted) {
+                println!("the round: {x}");
+            }
+            vec![]
+        };
+        let r = crate::listen::run(&mut l, &mut node, &mut plan, &mut each);
+        println!("{}", crate::node::load_line());
+        return r.map(|_| ());
+    }
     let mut n = 0;
     loop {
         n += 1;
@@ -1037,10 +1072,25 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
                 println!("the folder is not brought to the present: {x}");
             }
         }
+        executor_round(a, &dir, &ident, sid, price_age, &wanted)?;
+        if rounds > 0 && n >= rounds {
+            if a.has("node") {
+                println!("{}", crate::node::load_line());
+            }
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(every));
+    }
+}
+
+/// The work of a round of `executor run` (reserve-backed) after its folder is brought to the present: the take, then the
+/// house.
+fn executor_round(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], price_age: i64, wanted: &[&str]) -> R<()> {
+    {
         let mut b = a.with_only(&["dir", "registry", "registry-unchecked", "node", "network", "market", "spread-bps", "take-max", "script", "scripts", "funder", "funding", "key", "fee-rate", "out-dir", "no-save", "submit", "daa", "no-publish"]);
         // (`--reserve FILE` says which reserve; the round uses the file of that reserve as the folder has it now, where
         // it has one. Review T21, Z5.)
-        let reserve = reserve_as_in(&dir, a.need("reserve")?, Some(sid));
+        let reserve = reserve_as_in(dir, a.need("reserve")?, Some(sid));
         let price_now = match a.get("price-file") {
             Some(f) => price_file(f, price_age),
             None => a.need("price").map(str::to_string),
@@ -1059,15 +1109,12 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
         }
         // (The house after the take: a ledger note applied spends the reserve, and a take is of the reserve as it stood.)
         if wanted.iter().any(|x| *x != "take") {
-            if let Err(x) = exec_keep(a, &dir, &ident, sid, &reserve, price_now.as_deref().ok(), &wanted) {
+            if let Err(x) = exec_keep(a, dir, ident, sid, &reserve, price_now.as_deref().ok(), wanted) {
                 println!("the round keeps no house: {x}");
             }
         }
-        if rounds > 0 && n >= rounds {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_secs(every));
     }
+    Ok(())
 }
 
 /// The files of what the transaction `tx` made (under `dry-run/` where `dry`): see `adone`.
@@ -2262,17 +2309,12 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             break;
         }
         if sent && taken > 0 {
-            let began = std::time::Instant::now();
-            loop {
-                let (_, _, fu) = funding(a, net, &mut node)?;
-                if !fu.is_empty() && fu.iter().all(|c| !before.contains(&c.outpoint)) {
-                    break;
-                }
-                if began.elapsed().as_secs() > 30 {
-                    println!("the coins the row before gave back are in no block after thirty seconds: the order stops here{}", left_of(done));
-                    return Ok(());
-                }
-                std::thread::sleep(std::time::Duration::from_secs(1));
+            // (Asked again each time the funder's outputs change: notified on the connection.)
+            let me = crate::cmds::funder_and_keys(a, false)?.map(|f| p2pk_address(&f.key, net)).unwrap_or_default();
+            let back = crate::node::wait_outputs(&mut node, &me, std::time::Duration::from_secs(30), &mut |node| funding(a, net, node).map(|(_, _, fu)| !fu.is_empty() && fu.iter().all(|c| !before.contains(&c.outpoint))))?;
+            if !back {
+                println!("the coins the row before gave back are in no block after thirty seconds: the order stops here{}", left_of(done));
+                return Ok(());
             }
         }
         let mut step = |node: &mut N| -> R<()> {
@@ -2383,12 +2425,10 @@ fn close_on(a: &Args, buy: bool, rest: &Position, left: i64, scale: i64, limit: 
     let mut la = a.with_only(&["node", "network"]);
     la.set("position", &file);
     let mut node = connect(&la)?;
-    let began = std::time::Instant::now();
-    while !aload(&la, "position", &mut node, net).is_ok_and(|l| l.f.daa.is_some()) {
-        if began.elapsed().as_secs() > 30 {
-            return Err("what is left of the position is in no block after thirty seconds: the order stops here; the same command with its file goes on".into());
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
+    // (Asked again each time the position's output changes: notified on the connection.)
+    let at = p2sh_address(&ObjFile::load(&file)?.redeem, net);
+    if !crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |node| Ok(aload(&la, "position", node, net).is_ok_and(|l| l.f.daa.is_some())))? {
+        return Err("what is left of the position is in no block after thirty seconds: the order stops here; the same command with its file goes on".into());
     }
     let mut b = a.clone();
     b.set("position", &file);
@@ -2438,12 +2478,8 @@ pub(crate) fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
     if node.is_none() || !a.has("submit") {
         return Err("a coin of the funder's own that landed late enough is sent with --submit and --node".into());
     }
-    let began = std::time::Instant::now();
-    while daa_now(&mut node)? < time {
-        if began.elapsed().as_secs() > 40 {
-            return Err("the position's cooldown is more than forty seconds ahead of the chain: the command again then".into());
-        }
-        std::thread::sleep(std::time::Duration::from_secs(2));
+    if daa_wait(&mut node, std::time::Duration::from_secs(40), &mut |d| d >= time)?.is_none() {
+        return Err("the position's cooldown is more than forty seconds ahead of the chain: the command again then".into());
     }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let total: u64 = fu.iter().map(|c| c.amount).sum();
@@ -2454,18 +2490,12 @@ pub(crate) fn fresh_coin_at(a: &Args, time: i64) -> R<()> {
     let b = tb::send(&fk, total / 2, vec![], Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     finish_signed(a, "a coin of the funder's own, sent to itself", &sg, net, &mut node, true)?;
-    let began = std::time::Instant::now();
-    loop {
-        if let Ok((_, _, now)) = funding(a, net, &mut node) {
-            if now.iter().any(|c| c.daa > newest && c.daa as i64 >= time) {
-                return Ok(());
-            }
-        }
-        if began.elapsed().as_secs() > 30 {
-            return Err("the coin the funder sent itself is in no block after thirty seconds".into());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+    // (Asked again each time the funder's outputs change: notified on the connection.)
+    let me = p2pk_address(&fk, net);
+    if crate::node::wait_outputs(&mut node, &me, std::time::Duration::from_secs(30), &mut |node| Ok(funding(a, net, node).is_ok_and(|(_, _, now)| now.iter().any(|c| c.daa > newest && c.daa as i64 >= time))))? {
+        return Ok(());
     }
+    Err("the coin the funder sent itself is in no block after thirty seconds".into())
 }
 
 /// `buy --into FILE` and `sell --into FILE` (docs 15.25): what an order that opened was handed is brought into the
@@ -2803,6 +2833,9 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
     if let Some(p) = PICKS.with(|c| c.borrow().grid.clone()) {
         return p;
     }
+    // (With a node, the DAA score is listened to while the feed's log is read again: the chain's time is the score it
+    // notified, and nothing is asked each time the log is read.)
+    let held = node.as_mut().is_some_and(|n| n.t.subscribe(&[crate::node::Scope::Daa]).is_ok());
     let p = (|| {
         let f = a.need("feed-log")?;
         // (The last time of the grid passed over for its age, and that age.)
@@ -2815,10 +2848,18 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
             let ticks = tick_readings(&text);
             let (tick, t, _) = *ticks.first().ok_or_else(|| format!("--feed-log {f} has no reading that says a grid time (`tools/feed --tick`)"))?;
-            if passed.is_none() && now - t > 8_000 {
-                return Err(format!("REFUSED: the feed's last reading ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
-            }
             let chain = if node.is_some() { Some(daa_now(node)?) } else { None };
+            // (A reading's age: by the chain where there is a node, the DAA of its tick against the node's; by when the
+            // feed read it where there is none.)
+            match chain {
+                Some(c) if passed.is_none() && c - tick > FEED_STALE_DAA => {
+                    return Err(format!("REFUSED: the feed's last reading ({tick}) is {} DAA old at the node: nothing is stated at a price of the past", c - tick));
+                }
+                None if passed.is_none() && now - t > 8_000 => {
+                    return Err(format!("REFUSED: the feed's last reading ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
+                }
+                _ => {}
+            }
             match grid_tick_of(&ticks, now, chain, late) {
                 Some((tick, p, _, true)) => {
                     println!("the feed's reading at {tick}: the statement is of that time, at {} KAS", fmt_kas(p as i128));
@@ -2837,9 +2878,18 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
             None => format!("REFUSED: the feed's log {f} has no time of the members' grid (a multiple of {GRID_DAA} DAA) the chain has reached, and none came in twelve seconds: run the feed with ticks whose spacing divides {GRID_DAA}"),
         })
     })();
+    if held {
+        if let Some(n) = node.as_mut() {
+            let _ = n.t.unsubscribe(&[crate::node::Scope::Daa]);
+        }
+    }
     PICKS.with(|c| c.borrow_mut().grid = Some(p.clone()));
     p
 }
+
+/// The oldest a feed's newest reading is, in DAA at the node, for a statement to be of the feed's present (the eight
+/// seconds of a feed read by its own clock, at ten DAA a second).
+pub(crate) const FEED_STALE_DAA: i64 = 80;
 
 /// The prices of a statement (`KpfStmtState`) of the max delay `late`: `--prices`, or with `--feed-log` the reading of
 /// the feed's grid time the statement is of (`grid_tick_pick`), one a leg (of one market).
@@ -2868,19 +2918,24 @@ pub(crate) fn stated_t0(a: &Args, node: &mut N, late: i64) -> R<i64> {
         return Ok(below);
     }
     let next = below + GRID_DAA;
-    for _ in 0..24 {
-        if daa_now(node)? >= next {
-            return Ok(next);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+    match daa_wait(node, std::time::Duration::from_secs(12), &mut |d| d >= next)? {
+        Some(_) => Ok(next),
+        None => Err(format!("REFUSED: the chain did not reach the grid's time {next} in twelve seconds: run the command again")),
     }
-    Err(format!("REFUSED: the chain did not reach the grid's time {next} in twelve seconds: run the command again"))
 }
 
 /// The chain's DAA score now, as the node says it.
 fn daa_now(node: &mut N) -> R<i64> {
     let n = node.as_mut().ok_or("--t0 is the DAA score the statement prices at (or --node URL: the chain's time is taken)")?;
-    Ok(n.t_call("getBlockDagInfo")?.get("virtualDaaScore").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("the node did not say the chain's DAA score")? as i64)
+    // (On a connection that listens to the DAA score, the score it notified: nothing is asked.)
+    Ok(n.check_network()? as i64)
+}
+
+/// Waits until the node's DAA score is `time` or later, `bound` at the most, listening to the score on the
+/// connection (`Node::wait_daa`): the score, or `None` where it did not come.
+fn daa_wait(node: &mut N, bound: std::time::Duration, done: &mut dyn FnMut(i64) -> bool) -> R<Option<i64>> {
+    let n = node.as_mut().ok_or("the chain's time: --node URL")?;
+    Ok(n.wait_daa(bound, &mut |d| done(d as i64))?.map(|d| d as i64))
 }
 
 /// An opening about to be sent is still of its time: one built too long after it would land outside its max delay
@@ -2953,11 +3008,8 @@ pub(crate) fn t0_auto(a: &Args, node: &mut N, coin: Option<u64>, late: i64) -> R
 /// that time, and an opening of that time is built within forty DAA of it (reviews T31-4, T31-11: sent just after a
 /// time of the grid, two acceptances did not fit one max delay).
 fn after_grid(node: &mut N) -> R<()> {
-    for _ in 0..40 {
-        if (GRID_DAA - 25..=GRID_DAA - 15).contains(&daa_now(node)?.rem_euclid(GRID_DAA)) {
-            return Ok(());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(300));
+    if daa_wait(node, std::time::Duration::from_secs(12), &mut |d| (GRID_DAA - 25..=GRID_DAA - 15).contains(&d.rem_euclid(GRID_DAA)))?.is_some() {
+        return Ok(());
     }
     Err(format!("REFUSED: the chain did not come to fifteen to twenty-five DAA before a time of the members' grid (a multiple of {GRID_DAA}) in twelve seconds: run the command again"))
 }
@@ -3656,18 +3708,20 @@ pub fn leg_open_cmd(a: &Args) -> R<()> {
     let seed = hex32(a.need("seed")?).map_err(e)?;
     let s = script_of(a, &l.lib, if option { "KpfBackedOpenLegOption" } else { "KpfBackedOpenLeg" }, &mut node, net)?;
     if let Some(newest) = sent {
-        let mut seen = false;
-        for k in 0..20 {
-            if k > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(700));
-            }
-            let (_, _, mut again) = funding(a, net, &mut node)?;
+        // (Asked again each time the funder's outputs change: notified on the connection.)
+        let me = p2pk_address(&fk, net);
+        let mut got: Option<Vec<kpf_protocol::tx::KeyUtxo>> = None;
+        let seen = crate::node::wait_outputs(&mut node, &me, std::time::Duration::from_secs(14), &mut |node| {
+            let (_, _, mut again) = funding(a, net, node)?;
             fresh_first(&mut again);
-            if again.first().map_or(0, |c| c.daa) > newest {
-                fu = again;
-                seen = true;
-                break;
+            let fresh = again.first().map_or(0, |c| c.daa) > newest;
+            if fresh {
+                got = Some(again);
             }
+            Ok(fresh)
+        })?;
+        if let Some(g) = got {
+            fu = g;
         }
         if !seen {
             return Err("the coin the funder sent itself is not seen at the node yet: run the command again".into());

@@ -7,10 +7,11 @@ definition (`markets/xag-kas.feed.txt`) says so.
   python tools/feed/xag_kas.py --out DIR [--lot 0.01] [--loop SECONDS] [--apart PERCENT]
   python tools/feed/xag_kas.py --out DIR --tick 100 --kpf PATH --node URL [--network testnet-10]
 
-With `--tick N` a reading is taken as the chain's clock passes each multiple of N (the DAA score of the node's
-tip, listened to on one connection: `kpf node daa --follow 200`), and its line says the tick: two readers of one tick
-differ by when the tick reached them and by nothing else (docs 15.23). The node is asked its score and nothing
-more. (The score is not counted on by this machine's clock: it goes seven to twelve a second.)
+With `--tick N` a reading is taken as the chain's clock passes each multiple of N, and its line says the tick: two
+readers of one tick differ by when the tick reached them and by nothing else (docs 15.23). The clock is the DAA score
+the node notifies on one connection (`kpf node daa --listen --every N`, a line each time the score passes a multiple
+of N): the node is asked nothing after the subscription, where `--follow 200` asked it five times a second. (The
+score is not counted on by this machine's clock: it goes seven to twelve a second.)
 
 A reading is written only where it can be acted on: every venue that answered gave a number above zero, and two
 venues are no more than `--apart` per cent from each other (default 3). Else nothing is written, and the file of
@@ -20,7 +21,7 @@ Writes in DIR: `price.txt` (KAS a lot, what `kpf executor run --price-file` read
 reading) and `oracle.json` (the readings as the chart page draws them: `[{"t": ms, "p": "KAS a lot"}]`).
 Nothing is sent but the two public questions; no key, no account.
 """
-import argparse, json, math, os, re, subprocess, sys, threading, time, urllib.request
+import argparse, json, math, os, queue, re, subprocess, sys, threading, time, urllib.request
 
 UA = {"User-Agent": "generic-client"}
 
@@ -64,12 +65,13 @@ def reading(lot, apart=3.0, venues=None):
 
 
 class Score:
-    """The node's DAA score as `kpf node daa --follow` says it, a line every 200 ms on one connection; the process is
-    begun again where it ends."""
+    """The scores at which the node's DAA score passed a multiple of the tick, as `kpf node daa --listen --every TICK`
+    says them on one connection (it makes the connection again itself where it drops); the process is begun again
+    where it ends."""
 
-    def __init__(self, kpf, node, network):
-        self.cmd = [kpf, "node", "daa", "--follow", "200", "--node", node, "--network", network]
-        self.at = None
+    def __init__(self, kpf, node, network, tick):
+        self.cmd = [kpf, "node", "daa", "--listen", "--every", str(tick), "--node", node, "--network", network]
+        self.passed = queue.Queue()
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self):
@@ -79,29 +81,27 @@ class Score:
                     for line in p.stdout:
                         m = re.match(r"score (\d+)", line)
                         if m:
-                            self.at = (int(m.group(1)), time.time())
+                            self.passed.put(int(m.group(1)))
             except Exception as e:
                 print(f"the node's score: {type(e).__name__}", file=sys.stderr)
-            self.at = None
             time.sleep(2)
 
 
-def next_tick(tick, score):
-    """Waits for the chain's clock to pass the next multiple of `tick`, and returns it; None where the node has
-    said no score for five seconds."""
-    begun, nxt = time.time(), None
+def next_tick(tick, score, silent):
+    """Waits for the chain's clock to pass the next multiple of `tick`, and returns that multiple (where the score ran
+    past more than one, the one it is in); None where no multiple was passed for `silent` seconds (the node said
+    nothing: a wait's timeout, not a clock of the chain). A multiple passed while the last reading was taken is past:
+    the next one is waited for."""
     while True:
-        at = score.at
-        if at is None or time.time() - at[1] > 5:
-            if time.time() - begun > 5:
-                return None
-        else:
-            if nxt is None:
-                nxt = (at[0] // tick + 1) * tick
-            if at[0] >= nxt:
-                # (A score that ran past more than one tick while this waited: the tick it is in now.)
-                return at[0] - at[0] % tick
-        time.sleep(0.02)
+        try:
+            score.passed.get_nowait()
+        except queue.Empty:
+            break
+    try:
+        s = score.passed.get(timeout=silent)
+    except queue.Empty:
+        return None
+    return s - s % tick
 
 
 def write(out, r):
@@ -139,13 +139,16 @@ def main():
     o = a.parse_args()
     if o.tick > 0 and not o.node:
         a.error("--tick asks the node its score: --node URL")
-    score = Score(o.kpf, o.node, o.network) if o.tick > 0 else None
+    score = Score(o.kpf, o.node, o.network, o.tick) if o.tick > 0 else None
+    # (A tick of N DAA comes about every N/10 s; three of them, and at least thirty seconds, without one: the node is
+    # silent, said and waited for again.)
+    silent = max(30.0, 3 * o.tick / 10)
     while True:
         tick = None
         if o.tick > 0:
-            tick = next_tick(o.tick, score)
+            tick = next_tick(o.tick, score, silent)
             if tick is None:
-                time.sleep(2)
+                print(f"no multiple of {o.tick} of the node's DAA score in {silent:.0f} s: waiting again", file=sys.stderr)
                 continue
         r = reading(o.lot, o.apart)
         if r and tick is not None:

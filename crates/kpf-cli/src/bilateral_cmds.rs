@@ -130,8 +130,10 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
   executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers]
                    --feed-log MARKET=FILE [...] --bond-max KAS [--coins N] [--margin-bps 16] [--reoffer]
-                   [--resume FILE] [--loop 2] [--rounds N] [--begin-from DIR] [--scripts DIR]
-                   [--anchor FILE | --registry REGISTRY-tx.json]   the watch's loop over the keys' positions in DIR
+                   [--resume FILE] [--loop 2 | --listen [--resync-daa 600]] [--rounds N] [--begin-from DIR]
+                   [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
+                   --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
+                   the watch's loop over the keys' positions in DIR
                    (docs/DESIGN-STEP3-OFFERED.md 3); it never exits. A round: the other side's wrong statements
                    disputed, each on its own coin, an end or a row answered chained on its dispute; a shield answered
                    and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
@@ -141,7 +143,11 @@ the feature `bilateral`). The verbs of both forms read the form from the file; t
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
                    liquidates, offers or sets off. With --node it reads the chain each round; without, the folder
-                   alone, one round unless --rounds
+                   alone, one round unless --rounds. --listen: one connection, subscribed to the DAA score and to the
+                   outputs of the watched objects and the funder; a round where one changes, where the score reaches
+                   a time the folder waits for, and every --resync-daa DAA; nothing asked between rounds; the load's
+                   line in DIR/node-load.txt. --sync-dir: the registry's folder kept as `registry sync` keeps it, on
+                   the same connection. Its liquidations are not waited for: a later round kills one that did not land
   position merge   --position FILE --with FILE [--alone | --both [--partial FILE]]   anyone: two positions of the
                    same two keys (one market, or both marked) made one at the first's place, legs side by side,
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
@@ -919,7 +925,9 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let landed_at = p2sh_address(&pinned::kit().object(&l.lib, &st.hash()), net);
     sent(a, title, &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])?;
     // (Review T35-7: one that has not landed by its time and max delay is killed, before anyone lands it late.)
-    crate::ocmds::landed_or_killed(a, &mut node, &sg.tx, &landed_at, t0 + x.t.late_daa, &keys, fk, &fu, net)
+    // (Review T36-3: the position's output it spends, where that landed: once another transaction takes it, the wait ends.)
+    let on = l.f.daa.map(|_| (p2sh_address(&l.f.redeem, net), l.f.op));
+    crate::ocmds::landed_or_killed(a, &mut node, &sg, &landed_at, on, t0 + x.t.late_daa, &keys, &fu, net)
 }
 
 /// The last time the statement of the file `path` lands in, its time and max delay (`statement kill`).
@@ -1343,7 +1351,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
@@ -1787,7 +1795,8 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
     let landed_at = p2sh_address(&pinned::kit().object(lib, &st.hash()), net);
     sent(a, "position withdraw", &sg2, net, node, lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])?;
     // (Review T35-7: killed where it has not landed by its time and max delay.)
-    crate::ocmds::landed_or_killed(a, node, &sg2.tx, &landed_at, t0 + y.t.late_daa, keys, fk, &change, net)
+    // (The position it spends is the net's output, in no block yet: no wait ends by it.)
+    crate::ocmds::landed_or_killed(a, node, &sg2, &landed_at, None, t0 + y.t.late_daa, keys, &change, net)
 }
 
 /// `executor run --dir DIR --jobs merge,net`: one pass over the positions of the folder `DIR` that are the funder's (or of

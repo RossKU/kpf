@@ -81,16 +81,18 @@ fn t35_5_a_node_without_its_present_is_an_error() {
 }
 
 /// T35-6, turned round (it was: no estimate paid a statement the relay floor, said and not refused; `--force` lifted
-/// both the cap and the refusal of a time past). Now: a node that gives no estimate leaves a transaction that loses where
-/// it lands late refused unless `--fee-rate` (a race is still paid the floor); a feerate of 10^9 is held by `--fee-max`
+/// both the cap and the refusal of a time past). Now: a node that gives no estimate leaves a statement refused unless
+/// `--fee-rate`, and a dispute sent at the floor with a warning (review T36-5; a race is still paid the floor); a feerate of 10^9 is held by `--fee-max`
 /// (1 KAS), and `--force` does not lift it (a larger `--fee-max` does); a statement whose time is past is refused,
 /// `--force` or not, and a dispute past its time is still sent with `--force`.
 #[test]
 fn t35_6_the_floor_the_cap_and_force() {
     let now = json!({"network": "testnet-10", "virtualDaaScore": 1_000u64});
     let mut n = node(now.clone(), None);
-    let err = priced(&args(&["x"]), &mut n, Bound::Land(1_050)).expect_err("no estimate: refused");
+    let err = priced_as(&args(&["x"]), &mut n, Bound::Land(1_050), true).expect_err("no estimate: a statement refused");
     assert!(err.contains("REFUSED: the node gave no fee estimate") && err.contains("--fee-rate N"), "{err}");
+    // (Review T36-5: a dispute with no estimate is sent at the floor, said; it was refused, and the lie stood.)
+    assert_eq!(priced(&args(&["x"]), &mut n, Bound::Land(1_050)).unwrap().rate, MIN_FEE_RATE, "a dispute: the floor, said");
     assert_eq!(priced(&args(&["x", "--fee-rate", "250"]), &mut n, Bound::Land(1_050)).unwrap().rate, 250);
     assert_eq!(priced(&args(&["x"]), &mut n, Bound::Race).unwrap().rate, MIN_FEE_RATE, "a race: the floor, said");
     let absurd = json!({"priorityBucket": {"feerate": 1.0e9, "estimatedSeconds": 0.5}});

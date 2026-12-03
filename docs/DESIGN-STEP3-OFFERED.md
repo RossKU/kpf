@@ -1532,3 +1532,474 @@ counts at the least bond (the stater's 0.075 KAS output) and 9,122 at 4 KAS; a d
 17. 250 operations of the library landed between two rounds of the loop: the round alarms its cut walk and the next
     reads the lie (T35-3), on a node's real `getVirtualChainFromBlock` answers.
 18. A node's `getUtxosByAddresses` entries all carry `blockDaaScore` (now required, T35-5).
+
+## Read by reading (review T36; 3 December 2026; one reviewer; `git diff aae565d 4bb1ccd`; nothing compiled or run)
+
+The corrections of T36-1 to T36-7 are in the next section; T36-8 is an observation for step 4's paper.
+
+One reviewer, 3 December 2026. Read-only: everything below was read at `4bb1ccd` (`git show`), nothing was compiled,
+run, or sent to a node. One proposed test is in the scratchpad (`t36_walk_backlog.rs`, a function to paste into
+`crates/kpf-cli/src/bwatch.rs`'s `mod tests`; bilateral feature); it was not compiled or run.
+
+### Findings
+
+| | Severity | What | New in 4bb1ccd? |
+|---|---|---|---|
+| T36-1 | high (reasoned; test proposed) | T35-3 closed only for its test case: an older backlog sorted before the lie takes every round's 200 outpoints, and a cursor older than the chain span read is lost outright | the ordering is new; the stale cursor and the span are older |
+| T36-2 | medium (reasoned) | A void signed at the relay floor can wait out a busy node while the late statement holds the position; nothing escalates it, and the deterrence table assumes 10 to 20 s | new (T35-1's fix) |
+| T36-3 | medium-low (reasoned) | The loop's liquidations now block the round for up to each position's max delay, even when the statement can no longer land | new (T35-7's fix) |
+| T36-4 | low | The kill gets three cases wrong: `statement kill` sees only the 4 largest coins; the `--withdraw-surplus` statement is chained on an unconfirmed coin and reported as landed; the kill pays the relay floor, below what the statement paid | new (T35-7's fix) |
+| T36-5 | low | When the node gives no fee estimate, T35-6's refusal also stops disputes: the loop's dispute is not sent, and the lie stands | new (T35-6's fix) |
+| T36-6 | low | Duty 5 applies unjudged statements: when a second market appears mid-run, one unlabelled log judges nothing, and a WRONG verdict lasts one round only | new (T35-4 and T35-9) |
+| T36-7 | low | T35-7's class covers disputes too: a dispute that missed its last time can still land; it is then dismissed, and the stater (the liar) gets a quarter of the bond, or half if it also dismisses | older, not addressed |
+| T36-8 | low (observation) | A counterparty that relays the stater's transactions now gains 1.075 KAS at a 4 KAS bond by landing them late, instead of 0.4; a node that holds the statement refuses the kill | new incentive size |
+
+No finding in the script `KpfStmtVoid.sil` itself (section A below says what was checked).
+
+---
+
+### A. The script, `contracts/KpfStmtVoid.sil` at 4bb1ccd
+
+Read line by line against `KpfBiState.sil`, `KpfStmtState.sil`, `KpfStmtDisputePoint.sil`, `KpfBiMerge/Net/Deposit.sil`,
+`KpfOfferTakeBilateral.sil`, and `thin.rs` (`void_rule`, `void_split`, `void_split_shown`, `void_shown_after`,
+`void_credit`, `other_margin_at`, `num8`). Confirmed by reading:
+
+1. **Offsets.** `shown` is `p33(fixed)` (33 bytes) followed by the moving part as `KpfBiState` binds it (183 bytes). The
+   moving part has A's key at 1, B's key at 34, A's margin at 67 and B's at 76 (`KpfBiState.sil:50-51`, `183`). In
+   `shown` that is A's key at 34, B's at 67, A's margin at 100, B's at 109 (`KpfStmtVoid.sil:52-55`). Kinds 2 to 4 are
+   written only by `KpfBiState` (216 bytes) and `KpfStmtState`. `KpfStmtState` takes moving parts of 138 or 171 bytes
+   only (`KpfStmtState.sil:144`), so its `shown` is 171 or 204 bytes. `KpfBackedOpenLeg` and `KpfBackedOpenLegOption`
+   write kind 10 only. The answer and dismiss scripts rewrite a statement with its kind and position unchanged and the
+   mark added to max delay, and such a statement can never be late. So 216 bytes with kinds 2 to 4 means
+   `KpfBiState`'s preimage. Encoding: both sides write with `as byte[8]` and read with `int(byte[8])`, and the model's
+   `num8` and `sm8` are sign-magnitude little-endian. Margins are at least 0 (`KpfBiState.sil:254-255`).
+2. **The rest of the position.** The credit changes 8 bytes. The value grows by the same credit
+   (`becomes(..., v - bond + credit)`, line 188). So every "value ≥ A's margin + B's margin" check still holds
+   (`KpfBiMerge.sil:190-191`, `KpfBiNet.sil:228`, `KpfOfferTakeBilateral.sil:151`). `MARGIN_MAX` is respected
+   (lines 177-180, as in `KpfBiDeposit.sil:93` and `KpfBiMerge.sil:199-200`). An offer note hashes the position with
+   both margins zeroed (`KpfOfferTakeBilateral.sil:129`), so a note survives. The bond is still twice the lesser margin,
+   and the lesser margin is still at most each side's own. I found no later script that refuses a credited position:
+   no lock, no stuck coins.
+3. **Value and places.** `toStater = bond - toEnder - credit`, and `credit ≤ (bond - toEnder)/4`, so `toStater ≥ 0`.
+   For kinds 2 to 4, `lost == bond`. The object, the stater and the ender share `v` exactly, and the copy's fee comes
+   from the funder. One void uses slots m, m-1 (late case) or m, m-1, m-2 (other cases), with `m = n-1-4j`. Two
+   objects' slots are 4 apart, so the late case's `m-1` never meets another void's slots. The stater's and the ender's
+   slots are P2PK, so neither can be a covenant output or a copy's output. Folding the ender's pay into the funder's
+   change pays the ender only. It cannot make one output meet two requirements, and it cannot take from the stater or
+   the position, because each is a separate output with its own lower bound.
+4. **Who gains.** The credit comes from the stater's bond, which the stater brought from outside. No margin moves
+   between sides inside the position, and the stater's cooldown is kept: the void restores `bound`, which has the
+   stater's time written. Holding the position cheaply was already possible with an honest in-time statement (it holds
+   the position through its dispute period, and its bond comes back), so a cheap late round is not new leverage. The
+   paper's table checks out: at 5x, (1 - 0.1)/4 = 0.225 KAS against 0.129 and 0.160 KAS, ratios 1.74 and 1.41; at 20x,
+   0.975 against 0.516 and 0.638, ratios 1.89 and 1.53; and r ≥ 6.4 % from 0.025 r ≥ 0.16 %. The 100x hole is
+   admitted. Caveat: the table assumes the void lands within 10 to 20 s (see T36-2).
+5. **Bonds.** No `KpfBiState` bond is below `NOTE_MIN` (0.2 KAS), so `ENDER_PAY` (0.1) never takes the whole stake in
+   practice.
+6. **The window against the cooldown.** `KpfBiState` writes the stater's time as `t0 + W + 1` with the same max delay
+   and dispute period (`KpfBiState.sil:233`), and the void's window is `≤ W` (line 166). A side's next statement has
+   `t0' ≥ t0 + W + 1`, so it is late in a new window: at most two late statements in quick succession, then one per
+   `W + 100`. This matches the paper.
+
+The model `void_rule` (`thin.rs:1201-1216`) agrees with the script's condition (lines 133, 165-166).
+
+### B. The tool, finding by finding
+
+- **T35-1: closed in every path.** The bilateral `void_cmd` and `lapse_cmd`'s dismiss use `sign_floor`
+  (`bilateral_cmds.rs:1103, 1130`). The loop's void and dismiss are sent with `None` (`bwatch.rs:676, 875`). The
+  reserve form's void and dismiss set no bound (`reserve_cmds.rs:4049-4080`). The opposite risk is T36-2.
+- **T35-2: closed by reading.** `spender_args` takes the first copy whose `who` names the spending input at any place.
+  I looked for a decoy, meaning a script of the library that can name the watched object at a place without being the
+  operation on it. Every place that names another input requires that input's covenant id or script: the fee pool and
+  the copy in `KpfFeeSweep.sil:84-104`, `CITE_SPK` in `KpfBiAnswerPrice.sil:213-220`, the operation's id in
+  `KpfBackedMerge.sil:187`, `KpfBidMatch.sil:138` and `KpfResWriteExpiry.sil:208-214`. Two copies that both name the
+  object at place 0 must agree on its one covenant output, so they are identical. I found no decoy. A sturdier form
+  would try every copy that names the input until one rebuilds an output.
+- **T35-3: not closed.** See T36-1.
+- **T35-4: closed for what it names.** The residual is T36-6.
+- **T35-5: closed** (`node.rs:present_of`, `files.rs:230`). The simple shape of a funding file stays lenient (line 245),
+  which is fine.
+- **T35-6: closed.** Only statements (`d.lock(t0)`) and order ends (`thin_build.rs:1078`, never signed through
+  `sign_bound`) carry a lock time. Disputes, answers, lapses, voids and dismisses carry none, so
+  `lock_time > 0 ⇔ statement` holds today. The heuristic is fragile: the first builder that adds a lock time to a
+  non-statement will be refused under `--force`. The side effect on disputes is T36-5.
+- **T35-7: partly closed.** It works where the node dropped the statement, or for a dry-run file. Still open: a node
+  holding the statement in its mempool (admitted), the cases of T36-4, and disputes (T36-7).
+- **T35-8: closed.** No void of a script's bond needs `VOID_OUTPUT_MIN`. A late void's outputs are the position (at
+  least 0.225 KAS), the stater's rest (at least 0.075), and the ender's 0.1 or its change. Note that the late branch
+  of `void_outputs` does not top up the stater's rest to `VIABLE_OUTPUT_MIN`, contrary to the paper's sentence. This
+  cannot happen with `KpfBiState` bonds.
+- **T35-9: closed for verdicts made in the same round.** The residual is T36-6.
+- **Departures.** `VOID_OUTPUT_MIN` protected the old twentieths (0.01 KAS at the least bond) from making a void that
+  no block takes, and nothing needs it now. `--force` as a switch of the default build changes nothing unsafe: in the
+  default build, only `fees.rs` reads it. Statement commands waiting up to the max delay is T36-3.
+
+---
+
+### T36-1 (high, reasoned): a lie can still be held unread past its last time to dispute
+
+**Where (bwatch.rs at 4bb1ccd):**
+- `read_chain` 1141, 1157: the walk runs only when a watched object is spent and its spender is missing, so the cursor
+  moves only then.
+- `walk_on` 1249-1259: the place map is at most 200 answers from the cursor (`step.added >= 1_000`).
+- 1265, 1270: `queue.extend(left_before)`, then `queue.pop()`, which is depth-first and takes `left` first.
+- 1280: an outpoint missing from the place map is counted as done and skipped.
+- 1310: `left` is sorted by txid string.
+- 1313, 1315: where the cursor is written.
+
+**What happens.** A walk cut at its bound now keeps `left`, but the order of work is set by the data:
+- `left` is sorted by txid and popped largest first.
+- Each pop is followed depth-first down its copy chain until a stop or the bound.
+- New heads are reached only after every left entry.
+
+So an older backlog whose ids sort above the lie's takes the whole bound of every round, and the lie's head waits. The
+liar picks ids freely: varying its change and re-signing, about 16 tries to fix the first hex digit.
+
+Sequence:
+1. The liar makes the victim's loop walk once, for example with an innocent deposit on a watched position.
+2. In the same round, or before it, the liar lands about 200 × R decoy operations on other copies' chains, ids ground
+   to begin with `f`.
+3. The lie lands, its id ground to begin with `0`. Nothing more is needed after it.
+
+Each round reads 200 decoys. The lie is read only when they are exhausted. The proposed test
+`t36_a_backlog_sorted_first_holds_a_lie_unread` (1,000 decoys) expects the lie in the fifth round after it landed,
+where reading newest first would find it in the first.
+
+**Numbers.**
+- The dispute window from the landing is about 600 to 700 DAA (60 to 70 s) at the testnet's terms. Rounds take
+  `--loop 2` plus the walk, about 2 to 4 s, so R is about 15 to 35.
+- That is 3,000 to 7,000 operations. At about 0.0025 to 0.007 KAS each (0.002 to the copy plus the network's fee;
+  T35's 1.4 KAS per 200), the cost is about 8 to 50 KAS.
+- It buys a lie on the whole pot (T35-2's example pot was 40 KAS).
+- The decoys can land at leisure before the lie, so throughput does not limit the attack.
+
+**Two variants need no attacker.**
+- *Honest traffic.* While no watched object is spent, the cursor does not move, so a shared library's traffic piles up
+  behind it. At 1 operation a second, an hour-old cursor leaves about 3,600 outpoints, or about 18 rounds in the worst
+  order. That alone can pass a 60 s window.
+- *A cursor older than the span read* (older code, unchanged here). If the node pages its answers at about 1,000 chain
+  blocks, which is the code's own assumption, a cursor older than about 200,000 chain blocks (hours of quiet) leaves
+  the lie's transaction outside the place map. The heads are then counted done and skipped (1280), `left` comes out
+  empty, the cursor jumps to the present (1313), and the lie is never read.
+
+The alarms fire every round: "stopped at its bound" and "spent and its spender was not found". But they name no
+transaction, so a human cannot dispute from them.
+
+**Smallest fix, in order:**
+1. Walk every round, even with nothing missing, so the cursor stays fresh. Or at least move the cursor each round with
+   a walk that does nothing else.
+2. Order the work by acceptance, newest first (the place map's index `k`), not by txid and depth.
+3. While a watched object is missing, read without the 200 bound: it costs only node reads.
+4. Never move the cursor past a place map that did not reach the present.
+
+### T36-2 (medium, reasoned): a void at the relay floor waits while the late statement holds the position
+
+**Where:** `bwatch.rs:676`, `bilateral_cmds.rs:1103`, and `fees.rs:232` (`sign_floor`).
+
+**What happens.**
+- No dispute and no apply takes a late statement, so only a void frees the position. Until it lands, neither side can
+  liquidate, close, withdraw or deposit.
+- The void now always pays the floor on its compute mass: 0.005377 KAS. The mass a block counts is 139,127 grams at
+  the least bond (the stater's 0.075 KAS output) and 9,122 at 4 KAS, which works out to 3.9 and 59 sompi a gram.
+- In live run 35 the node's buckets were 115 to 701 sompi a gram, and the statement itself landed 802 DAA late while
+  paying more than that.
+- The loop re-sends the same floor void each round, which the node takes as a duplicate. Nothing raises its fee.
+
+A side near its liquidation states a time past at the least bond, choosing a moment when the network is congested. The
+liquidation is then held for as long as the floor void waits, for 0.041 KAS (own key) to 0.134 KAS. The paper's
+deterrence (price over worth 1.4 to 1.9) assumes the void lands within 10 to 20 s; it does not hold for longer waits.
+
+**Smallest fix:**
+- When the loop's void ends a statement on its own position (it is a side, and the hold is against it), price it on
+  the mass a block counts at the node's estimate, capped by `--fee-max`. That side receives the quarter and 0.1 KAS,
+  so it can afford it. Keep the floor for a third key's void.
+- Or re-send a void that has not landed after N rounds at a higher rate (`submitTransactionReplacement`).
+- Design option: credit the stater's rest to the stater's own margin as well. The void then has no plain output, and
+  the mass a block counts falls to about its compute mass at every bond.
+
+### T36-3 (medium-low, reasoned): the loop's liquidations block the round
+
+**Where:** `bwatch.rs:911` calls `state_cmd` with the loop's `--submit` and no `--no-wait`. `state_cmd` then calls
+`landed_or_killed` (`bilateral_cmds.rs:922`), which loops once a second until `now > deadline`
+(`ocmds.rs:505-515`).
+
+**What happens.**
+- Each liquidation whose statement does not land at once holds the whole loop for up to the position's max delay,
+  which is a term of the position (100 DAA, 10 s, on the testnet; a position may agree to a longer one).
+- It also waits the full max delay when the statement can no longer land. Example: the other side's deposit spent the
+  position output first, or reached a block first. The wait checks only whether the statement's output stands.
+- With k liquidations in one round (a crash, the moment lies are most likely), the loop is blind on every other
+  position for k × max delay. Six at 10 s is the testnet's whole 60 s dispute period.
+
+**Smallest fix:** have the loop pass `--no-wait` and check its own pending statements at the start of later rounds
+(killing them there). In `landed_or_killed`, stop waiting once the position outpoint the statement spends is no longer
+standing and the statement's output is not standing either.
+
+### T36-4 (low): three ways the kill misjudges
+
+**Where:** `ocmds.rs:295` (`funding`: `u.truncate(4)`), 474, 516-523, 560-562; `bilateral_cmds.rs:1771, 1790`.
+
+**(a) `statement kill` sees only the funder's four largest coins.** It reads coins through `funding`, which keeps the
+4 largest. A statement funded by a smaller coin (the funder has since received larger ones) gets "none of the
+statement's coins is an unspent coin of the funder: it landed". That is false. The user does not kill, and a holder can
+land the statement late. Beyond the window, that costs the whole stake, half of it to the holder as ender: 2 KAS of a
+4 KAS bond.
+
+**(b) `--withdraw-surplus` statements are chained on the net's unconfirmed change.** `landed_or_killed` gets `change`
+as the coins (1790). If the net has not landed by the deadline, the change is not in the node's UTXO index. The tool
+prints "its coin is spent: the statement landed ... nothing is killed". The statement lands after the net, late:
+0.1 KAS plus the quarter lost, or the whole stake beyond the window.
+
+**(c) The kill pays less than the statement.** The kill is signed at `rate(a)`, the floor, but the statement paid the
+node's estimate for half its time. Under the congestion that made it late, a peer's copy of the statement outbids the
+kill.
+
+**Smallest fix:**
+- Look up the statement's own inputs among all the funder's coins (no truncation).
+- When the coin is unconfirmed (its parent not landed), say so and wait or kill on the parent's landing; never report
+  it as landed.
+- Sign the kill at no less than the statement's own rate, and use replacement where the node offers it.
+
+### T36-5 (low): with no fee estimate, a dispute is refused, not sent at the floor
+
+**Where:** `fees.rs:178`. `Bound::Land` covers disputes as well as statements (`bilateral_cmds.rs:978`,
+`bwatch.rs:780, 854`, `reserve_cmds.rs:4013`).
+
+**What happens.** When `getFeeEstimate` errors or parses to nothing, every dispute is refused unless `--fee-rate` is
+given. The loop forwards `--fee-rate` only if the user gave it. For a statement, refusing is safe: nothing is lost and
+the stater states again. For a dispute it is the worse choice. Unsent, the lie takes the pot. Sent at the floor and
+late, the dispute loses at most its bond. The old code sent it at the floor.
+
+**Smallest fix:** refuse unpriced only what carries a lock time (statements). Send disputes at the floor, or at a
+fixed fallback rate, with a warning.
+
+### T36-6 (low): duty 5 applies statements the loop did not judge
+
+**Where:** `bwatch.rs:468-470` (`one_market`), `log_of`, 681 (`wrong`, rebuilt each round).
+
+**(a) A second market mid-run.** With one `--feed-log` that names no market, a position of a second market can appear
+in the folder mid-run: the participant's own command writes it there, or a merge makes one. From then on the log
+serves no market. Every counterparty statement is "not judged", and duty 5 applies it after its period, including the
+first market's, which were judged before. A lie on the first market that the old code disputed is now applied by the
+user's own loop. There is an alarm each round.
+
+**(b) A verdict lasts one round.** A WRONG verdict lives only in the round's `wrong` map. If a later round cannot judge
+the statement (the feed log rotated, so no reading at `t0`), duty 5 applies it.
+
+**Smallest fix:** in duty 5, hold (alarm, do not apply) a statement whose market has no log of its own, and keep the
+WRONG verdicts in the loop's state file.
+
+### T36-7 (low, older): T35-7's class covers disputes
+
+**Where:** `KpfStmtDisputePoint.sil:249, 258-275`. The kill exists for statements only (`state_cmd`, `take_surplus`).
+
+**What happens.** A signed dispute that did not land by the last time to dispute stays good until its inputs are spent.
+Whoever holds it (the liar's node, or a peer) can land it late. It is then dismissed: the stater, here the liar, gets a
+quarter of the disputer's bond, the dismisser another quarter, and half is burned. The liar dismissing it itself gets
+half. The statement then stands again and is applied. At a 4 KAS bond that is 2 KAS more for the liar.
+
+**Fix:** extend the kill to disputes, deadline `last_dispute()`. In the loop, do it at the start of the next round.
+
+### T36-8 (low, observation): the paper's "the other side cannot cause it" assumes it does not relay
+
+**What happens.** A counterparty that relays or mines the stater's transactions (an Executor that is also the other
+side) gains `0.1 + (bond - 0.1)/4` by landing a held statement late: 1.075 KAS at 4 KAS. Under the tenth it gained
+0.4 KAS. A node that holds the statement refuses the kill (T35-7, admitted).
+
+**What to do:** say this limit in the paper (DESIGN-STEP3-OFFERED, the late-statement rule's section). Advise sending
+statements to a node that is not the counterparty's, or to two nodes at once.
+
+---
+
+### Verified only by reading; not executed
+
+- Everything above. No cargo, no node.
+- The proposed test (`t36_walk_backlog.rs`) was traced by hand: round A reads 200, then rounds B to E read 200 decoys
+  each, and round F reads the lie. It was not compiled.
+- Not confirmed:
+  - whether rusty-kaspa's `getVirtualChainFromBlock` pages its answers (T36-1's span variant);
+  - how a node ranks a void that pays 3.9 sompi a gram of the mass a block counts (T36-2; the paper's item 15);
+  - how long a mempool keeps a statement or dispute before dropping it (T36-4, T36-7).
+
+## Listening on one connection (3 December 2026)
+
+The founder's ask, for the testnet run: one connection to the node, listened on, and the Executor and the Indexer run
+on it; slow is fine, the node's load as low as it goes; the node's clock is not relied on, only the DAA score. Built in
+the tool alone: no script and no rule changed. Run on no node: every number below is of the tests' node of a script
+(`node::set_test_wire`, a `Wire` that answers from a table and notifies what it is told to).
+
+**The connection** (`crates/kpf-cli/src/node.rs`). A connection is a `Wire` (the websocket, or a test's fake) inside a
+`WsTransport`. A frame with an id is the answer of a request; a frame with no id and a method is a notification. A
+notification that comes while an answer is awaited is kept in a queue (a DAA score's replaces the one just before it;
+4,096 at the most, past which the oldest go and whoever listens reads everything again) and handed out by
+`WsTransport::next_note`. What the notifications told is also kept in `Heard`, which nobody empties: the newest DAA score
+and when it came, and for each address the count of the last change of its outputs; whoever reads it keeps its own
+place (`Heard::since`), so a command run inside a loop's round takes nothing from the loop. A scope is held with a
+count: sent once however many hold it, ended when the last lets go. `Node::check_network` on a connection whose network
+was checked and that holds the DAA score is the score last notified (within 3 s: a liveness timeout), and asks nothing.
+`Node::wait_daa` and `node::wait_outputs` wait on notifications for a score or an address's outputs, holding the scope
+while they wait; where the node notifies nothing they say so and ask every 5 s, never every second.
+
+**The frames** (rusty-kaspa v2.1.0: `rpc/wrpc/server/src/router.rs`, `rpc/core/src/api/ops.rs`, `notify/src/scope.rs`,
+`rpc/core/src/api/notifications.rs`; the JSON framing of workflow-rpc as `node.rs` already used it):
+
+```
+-> {"id":2,"method":"subscribe","params":{"VirtualDaaScoreChanged":{}}}
+-> {"id":3,"method":"subscribe","params":{"UtxosChanged":{"addresses":["kaspatest:..."]}}}
+<- {"id":2,"method":"subscribe","params":{"id":7}}
+-> {"id":9,"method":"unsubscribe","params":{"UtxosChanged":{"addresses":["kaspatest:..."]}}}
+<- {"method":"virtualDaaScoreChangedNotification","params":{"VirtualDaaScoreChanged":{"virtualDaaScore":1234}}}
+<- {"method":"utxosChangedNotification","params":{"UtxosChanged":{"added":[ENTRY],"removed":[ENTRY]}}}
+```
+
+ENTRY is a `getUtxosByAddresses` entry (`address`, `outpoint`, `utxoEntry`). The params are read with the variant's name
+around them or without (which one the JSON port writes is for a node to show). A `UtxosChanged` scope of no address is
+every address of the chain: the tool refuses to send one. A DAA score's notification without its score, or with one
+that does not parse, is an error said as an alarm, and the score heard stays what it was: never 0.
+`VirtualChainChanged` is not subscribed: with the accepted ids it pushes every id of the chain, about 70 bytes a
+transaction of every user, all the time; `getVirtualChainFromBlock` gives them only when something the loop watches
+moved.
+
+**What starts a round** (`crates/kpf-cli/src/listen.rs`, `listen::run`). Before each round the loop reads from its
+folders, asking the node nothing, what wakes it (`Plan`), and holds it on the connection before it reads (a change in
+between is not lost):
+
+| The event | The round reads again |
+|---|---|
+| an output of a watched object changed (a position, statement, disputed statement or offer of the watched keys) | the chain (`read_chain`) |
+| the funder's coins changed | the coins (else the round uses the coins the last round left, where it sent nothing) |
+| the registry's outputs changed (`--sync-dir`: the library's 75 scripts, the anchors, the fee pool, the folder's objects) | the registry's folder (`registry sync`) |
+| the DAA score reached a time the folder waits for: a statement's dispute period's end and its last time to dispute, a disputed point's period's end, an offer's expiry, a position's side cooldowns and its two max delays after landing, with `liquidate` the next time of the price grid (plus 30 DAA for the feed to write it), a statement whose price the feed has not read yet (20 DAA later), a statement or dispute the loop sent and did not wait for (its last time, plus one) | nothing more: the duties at the present |
+| the slow round, every `--resync-daa` DAA (600 unless said) | everything |
+| the first round, a connection made again, a notification of an output of no address, a full queue | everything |
+| outputs the round made are watched from now on | once, what they are of (they may have landed before they were held) |
+
+Between rounds nothing is sent: the loop waits for a notification a second at a time (the socket's timeout). The DAA
+score is the node's, as notified; this machine's clock times the socket's waits, the backoff, the silence of a
+connection and the log's stamps, and nothing else. A connection that notified no score for 30 s is made again (it may
+have lost its subscriptions); one that drops is made again after 1 s, doubling to 30 s, subscribed again, and
+everything is read again: what happened while it was away is not replayed (as KOB's watch,
+`vendor/kob/crates/kob-cli/src/watch/session.rs`). A node that refuses the outputs' subscription is said once, and the
+loop goes on with the times it waits for and the slow round; one that notifies no DAA score is asked the present every
+30 s.
+
+**The commands.** `executor run --dir DIR --keys K | --watch-for K ... --listen [--resync-daa 600]` (the watch's loop,
+`bwatch.rs` `listen_loop`; its duties and their order unchanged), with `--sync-dir DIR2 --sync-registry REGISTRY-tx.json
+--lib GENESIS-tx.json [--from-now | --catch-up]` the registry's folder kept by `registry sync` on the same connection
+(the Indexer: `market candles --dir DIR2` draws it). `registry sync` refuses a bilateral registry (its anchors are not
+the thin family's), so the Indexer's registry is a reserve-backed one and has flags of its own beside the loop's
+`--registry` (the bilateral registry offers are placed through). `executor run --reserve ... --listen` (the
+reserve-backed loop, `reserve_cmds.rs`): a round where the registry's outputs or the funder's coins change, and the slow
+round; its duties that only time brings (an apply after a period, a lapse, an expiry) wait for the slow round, a
+minute at the most. `node daa --listen [--every N]`: the score as notified, a line `score S` where it passes a multiple
+of N, the first heard `now S`; `tools/feed/xag_kas.py --tick N` runs it with `--every N` and reads at each line.
+`--loop`, `--every` and `--follow` keep polling as before; with no node, one round over the folder as before.
+
+**The load, counted** (`node::load`, `node::load_line`): connections opened, requests by method, notifications by
+kind, bytes each way (the frames' text). Said every twenty rounds and at the end, and written to `DIR/node-load.txt`
+after each round (the one line on demand). `node daa --listen` says it every 6,000 DAA.
+
+**What is still asked, and how often** (measured on the tests' node; one watched position, the funder's coins at the
+node):
+
+| | Before | After (listening) |
+|---|---|---|
+| The watch's loop, an idle hour | `--loop 2`: 3 requests a round (the present, the watched outputs, the coins), up to 1,800 rounds: about 5,400; since T36-1's cursor 5 a round (measured: `listen_cli.rs` `the_loop_that_polls_asks_five_calls_a_round`, 1.5 kB sent and 5.9 kB received a round with the library's copies listed), about 9,000 | 243 (measured: `listen_cli.rs` `an_idle_hour_of_the_loop_listening_is_sixty_slow_rounds`): the network checked once, 2 subscriptions, then 4 a round (the copies' outputs and the chain's newest block, the watched outputs, the funder's coins) at the first round and 60 slow rounds; 36,000 notifications; 91 kB sent, 4.27 MB received |
+| The watch's loop, a counterparty's statement landing on the watched position | found at the next poll (2 s at the most) | a round at the notification: the copies and the chain's newest block, the watched outputs, the waiting transactions, the copies and the newest block again, the chain's ids from the cursor (one answer of up to 1,000 chain blocks), the accepting block's header and the merged blocks' bodies until the transaction is found: about 9; then a dispute's fee estimate and its submission (2), the subscription of its output (1) and one reading of it (3) |
+| The Indexer (`registry sync`), a reading with nothing moved | 6 (the present asked twice) | 4 (the present once: `getBlockDagInfo`, `getSinkBlueScore`; the list in two of 50 addresses); idle, at the slow round only: 240 an hour |
+| The feed's clock (`xag_kas.py --tick`) | `node daa --follow 200`: 5 a second, 18,000 an hour | 2 a connection (the check, the subscription), none after |
+| A statement waited for to land (`landed_or_killed`) | every second to its time: up to about 20 for a max delay of 100 DAA | 2 subscriptions, one list at the start and one each time the statement's or the position's outputs change, 2 to end them |
+| The reserve-backed loop | `--every 10`: a reading of the registry (6) and the house each round, 360 rounds an hour | a round where the registry or the coins moved, and 60 slow rounds an hour (4 each for the reading, and the house) |
+
+The DAA score's notifications are most of what comes: one a block, about 10 a second, 36,000 an hour, about 107
+bytes each. Pushed, not asked: the node writes them once to each subscriber, and no index of the node is read for
+them.
+
+**What argues against it.** The bytes the node sends do not fall: an idle hour listening receives 4.27 MB, almost all
+of it the DAA score's notifications, where the loop that polled every two seconds received about 1.3 MB by estimate
+(its three small answers a round, before T36-1's cursor; not measured). What falls is the node's work: 243 requests an hour, each of which reads
+an index of the node, against 5,400 to 9,000, and the feed's 18,000 to none. A loop that listens to the score only near a
+time it waits for, and asks the present at the slow round, would receive almost nothing between; it is not built: the
+liquidation's grid times, the brief's "DAA from notifications only" and a reconnection that is noticed within 30 s each
+ask the score all the time. A connection is one point of failure: while it is being made again (1 s to 30 s) nothing
+is watched, and what happened meanwhile is read at the reading that follows, not replayed.
+
+**Review T36, corrected here** (its text is the section above):
+
+- **T36-1, the walk.** `read_chain` reads where the library's copies stand and the chain's newest block before it lists
+  the watched outputs, and where none is gone the cursor moves to that place: it is never older than the last round
+  that read the chain (the slow round at the latest), never moved only when something is missing. The walk
+  (`walk_from`) takes its work the newest first by the chain's acceptance (a heap on the place map's order), never by the
+  ids a sender chooses; while a watched object's spender is unread no bound stops it (its reads are counted in the
+  load's line); a place map that did not reach the present in 200 answers keeps the cursor where it was and what lies
+  beyond it is left for the next round, never counted done; an unread spender's alarm names the output (its outpoint and
+  address) and, where the spender was read and not rebuilt, the transaction and its DAA. Its cost: two calls a reading
+  of the chain more than before (the copies' outputs and the chain's newest block), and with something missing the
+  walk's own. Tests: `bwatch.rs` `t36_1_a_lie_is_read_in_the_first_round_after_it_landed` (the review's test, turned:
+  read in the first round; and a lie under 1,000 later operations read in one round where it is missing),
+  `t36_1_a_cursor_never_moves_past_a_map_that_did_not_reach_the_present`.
+- **T36-3, the loop's liquidations.** The loop sends its liquidations with `--no-wait`; each is kept in its state
+  (`ocmds::Unwaited`, as JSON in `watch-state.json`) and looked at at the start of later rounds (one list): landed,
+  gone, or past its time and killed there. `landed_or_killed` stops waiting once the position output the statement
+  spends stands no more and the statement's own output does not stand. Test: `ocmds.rs`
+  `t36_3_a_statement_that_cannot_land_is_not_waited_for_and_the_loop_keeps_what_it_did_not_wait_for`.
+- **T36-6.** (a) a `--feed-log` that names no market goes on serving the market it served while the folder held it
+  alone (kept in the state), and never a second market's; (b) a WRONG verdict is kept in the state while its
+  statement is in the folder, and duty 5 applies none, "judged so in an earlier round". Tests: `bwatch.rs`
+  `t36_6_a_an_unlabelled_log_keeps_the_market_it_served`, `listen_cli.rs` `t36_6_b_a_wrong_verdict_is_kept_across_rounds`.
+- **T36-5.** With no fee estimate, a statement is refused as T35-6 made it; a dispute is sent at the relay floor with a
+  warning (late, it loses its bond; unsent, the lie takes the pot). Tests: `fees.rs`
+  `the_rate_said_overrides_and_no_estimate_pays_the_floor`, `auditT35_cli.rs` `t35_6_the_floor_the_cap_and_force`.
+- **T36-2.** The loop's void of a counterparty's late statement (the hold is against the watched keys) pays the node's
+  estimate on the mass a block counts, to land within 5 s, held to `--fee-max`; a void of a statement of the loop's own
+  keys stays at the floor, as `statement void` by hand does. A void sent three rounds without landing alarms each round
+  with what to do. Test: `listen_cli.rs`
+  `t36_2_the_void_of_a_counterpartys_late_statement_is_priced_and_one_that_does_not_land_is_said`.
+- **T36-4.** (a) `statement kill` looks the statement's inputs up among every coin of the funder's, not its four
+  largest; (b) a statement chained on a coin of a transaction in no block yet (the surplus withdrawal after a net) is
+  never said to have landed: "not killed now; kill it once that transaction lands"; (c) a kill pays no less than the
+  statement's own rate of the mass a block counts (the transaction's file now says its fee and that mass). Tests:
+  `ocmds.rs` `t36_3_...` (the rate kept), `listen_cli.rs` `t36_7_...` (the kill).
+- **T36-7.** The loop keeps each dispute it sends (as its liquidations), and a later round kills one that did not land
+  by the last time to dispute; it sends no second dispute of a statement whose dispute it keeps. Test: `listen_cli.rs`
+  `t36_7_a_dispute_that_did_not_land_by_the_last_time_to_dispute_is_killed`.
+- Not reached: T36-8 is the paper's (an observation), and replacement by fee (`submitTransactionReplacement`) of a void
+  or a kill that waits is not built.
+
+**Feed freshness in DAA.** `grid_tick_pick` (a statement of the feed's grid time) judges the age of the feed's newest
+reading against the node's DAA score where there is a node (80 DAA, the eight seconds it was), by when the feed read it
+only where there is none; it listens to the DAA score while it reads the log again, and asks nothing each time. The
+loop's liquidation looks at no reading older than the position's max delay, in DAA. Where there is no connection at hand
+(`tick_pick`, the maintenance shown before a signature, `--price-file`, which says no DAA) the age is still the clock's.
+
+**What is left, and why.**
+
+- The retry of a command refused for a copy another transaction took (`lib.rs`, `Node::wait_out`) still asks every 2 s,
+  a minute at the most: it knows the waiting transaction's id and not the address of the output it spent.
+- The reserve-backed commands' fixed waits of 3 s after a send and the retries of `position merge --net` (2 to 5 s)
+  are pauses, not asks; they stay.
+- The reserve-backed loop that listens waits for no time of its own: duties that time brings come at the slow round.
+- The loop that polls (`--loop`) asks two calls a round more than before, for the cursor (T36-1).
+- The loop that polls the reserve-backed registry gives `--from-now` to every round's reading (it was so before; the
+  loop that listens gives it to the first alone).
+- No ping is sent: the DAA score's notifications keep the connection busy every 100 ms, and a connection silent for 30
+  s is made again.
+- `legacy exec-run` is frozen and polls as it did.
+
+**What only a node can show** (testnet-10, in this order):
+
+1. That the JSON port takes `subscribe` with these params, and which form of the notifications' params it writes (with
+   the variant's name or without).
+2. That `UtxosChanged` names the P2SH address of a covenant output in its entries, for the watched objects, the copies
+   and the anchors, and that its `removed` entry comes when the spender is in a block.
+3. How soon after a notification of an output `getUtxosByAddresses` shows the change (the utxoindex's lag), and so
+   whether a round at the notification reads it (the slow round reads it otherwise).
+4. The DAA score's notifications on testnet-10: how many an hour and their bytes, against this table.
+5. That an `unsubscribe` of some addresses of a `UtxosChanged` scope ends those alone.
+6. A node restarted under the loop: the connection made again, subscribed again, everything read again.
+7. Whether `getVirtualChainFromBlock` answers in batches of 1,000 chain blocks (T36-1's map that does not reach the
+   present).
+8. The feed with `node daa --listen --every 100` (a release build of `kpf` with it: the one running now has not).
+9. An hour of the watch's loop and the Indexer on one connection, its `node-load.txt` against this table.
+10. The websocket's own reads, which no test reaches: a wait of a second by the socket's read timeout, and what has come
+    taken in by a non-blocking read (a read timeout of a millisecond may be held longer by the system), on Windows.

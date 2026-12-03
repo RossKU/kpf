@@ -325,9 +325,9 @@ fn sort_out(registry: &Registry, list: Vec<ListedUtxo>) -> Seen {
     Seen { list, copies, stand, fee_pool }
 }
 
-/// One list of UTXOs: the library's scripts, the registry's anchors, the folder's objects, and `more` addresses.
-fn look(node: &mut N, registry: &Registry, more: &[String]) -> R<Seen> {
-    let n = node.as_mut().ok_or("--node URL is needed")?;
+/// The addresses `look` lists: the library's scripts, the registry's anchors and fee pool, the folder's objects, and
+/// `more`; sorted, each once.
+fn addresses_of(registry: &Registry, more: &[String]) -> Vec<String> {
     let mut addrs: Vec<String> = SCRIPTS.iter().map(|s| p2sh_address(pinned::kit().script(s).expect("a script"), registry.net)).collect();
     addrs.push(p2sh_address(&TObj::Anchor.script(&registry.lib), registry.net));
     addrs.extend(registry.fee_pool.as_ref().map(|of| p2sh_address(&of.script(), registry.net)));
@@ -335,7 +335,13 @@ fn look(node: &mut N, registry: &Registry, more: &[String]) -> R<Seen> {
     addrs.extend(registry.items.iter().map(|i| p2sh_address(&i.f.redeem, registry.net)));
     addrs.sort();
     addrs.dedup();
-    Ok(sort_out(registry, n.utxos(&addrs)?))
+    addrs
+}
+
+/// One list of UTXOs: the library's scripts, the registry's anchors, the folder's objects, and `more` addresses.
+fn look(node: &mut N, registry: &Registry, more: &[String]) -> R<Seen> {
+    let n = node.as_mut().ok_or("--node URL is needed")?;
+    Ok(sort_out(registry, n.utxos(&addresses_of(registry, more))?))
 }
 
 fn num(v: Option<&Value>) -> Option<u64> {
@@ -468,8 +474,16 @@ fn present(node: &mut N) -> R<(u64, Cursor)> {
 /// Where the folder's reading stands. None: it has none, or was told to forget it (`--from-now`); it begins this
 /// moment. Refused: one further back than the tool reads unasked.
 fn standing(a: &Args, node: &mut N, registry: &Registry) -> R<Option<Place>> {
-    let Some(p) = place_read(&registry.dir).filter(|_| !a.has("from-now")) else { return Ok(None) };
+    if place_read(&registry.dir).filter(|_| !a.has("from-now")).is_none() {
+        return Ok(None);
+    }
     let (_, now) = present(node)?;
+    standing_at(a, &now, registry)
+}
+
+/// As `standing`, held to the present `now` already asked.
+fn standing_at(a: &Args, now: &Cursor, registry: &Registry) -> R<Option<Place>> {
+    let Some(p) = place_read(&registry.dir).filter(|_| !a.has("from-now")) else { return Ok(None) };
     let behind = now.blue.saturating_sub(p.cursor.blue);
     if behind > BEHIND_MAX * 72 {
         return Err(format!("the folder's reading of the chain stopped {} hours ago: a node keeps about a day and a half. Go on from this moment with --from-now (what entered the registry meanwhile is known from files only)", behind / 36_000));
@@ -541,6 +555,12 @@ pub fn registry_sync_cmd(a: &Args) -> R<()> {
 
 /// `registry sync`, of arguments another command held to its own.
 pub(crate) fn sync_of(a: &Args) -> R<()> {
+    sync_read(a).map(|_| ())
+}
+
+/// `registry sync`, returning the addresses its folder lists now (what a loop that listens watches for it). The
+/// present is asked once (two small calls), the list once.
+pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
     let net = network(a)?;
     let mut node = connect(a)?;
     if node.is_none() {
@@ -550,9 +570,9 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
         begin_from(a.need("dir")?, from)?;
     }
     let mut registry = Registry::open(a, net)?;
-    let before = standing(a, &mut node, &registry)?;
     // The place first, then the list: what the list shows is then never older than the place.
     let (daa, now) = present(&mut node)?;
+    let before = standing_at(a, &now, &registry)?;
     let seen = look(&mut node, &registry, &[])?;
     match &before {
         None => begins(&registry, daa),
@@ -568,7 +588,8 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
     }
     place_write(&registry.dir, &Place { cursor: now, stood: seen.stand })?;
     println!("{}: {} of the positions' objects stand in the folder ({} of the thin position family's, {} templates known)", registry.dir.display(), crate::reserve_cmds::chain_count(&registry.dir), registry.items.len(), registry.tpls.len());
-    Ok(())
+    registry.reload();
+    Ok(addresses_of(&registry, &[]).into_iter().collect())
 }
 
 // ---------------------------------------------------------------- the loop

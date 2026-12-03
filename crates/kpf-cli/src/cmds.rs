@@ -1027,8 +1027,14 @@ pub fn status_cmd(a: &Args) -> R<()> {
 }
 
 pub fn daa_cmd(a: &Args) -> R<()> {
-    a.only(&["node", "follow"])?;
+    a.only(&["node", "follow", "listen", "every"])?;
+    if a.has("listen") && a.has("follow") {
+        return Err("--listen or --follow MS: the score as the node notifies it, or asked every MS milliseconds".into());
+    }
     let mut node = connect(a)?.ok_or("--node <ws-url> is required")?;
+    if a.has("listen") {
+        return listen_daa(a, node, &mut std::io::stdout());
+    }
     let score = |p: &Value| p.get("virtualDaaScore").map(|v| v.to_string().trim_matches('"').to_string()).unwrap_or_default();
     // (`--follow MS`: the score again every so many milliseconds on the one connection, a line each, until the node
     // stops answering: what a feed that reads at the chain's ticks listens to. The score goes seven to twelve a
@@ -1047,6 +1053,73 @@ pub fn daa_cmd(a: &Args) -> R<()> {
     let p = node.t_call("getBlockDagInfo")?;
     println!("network {}   virtual DAA score {}", p.get("network").and_then(Value::as_str).unwrap_or("?"), score(&p));
     Ok(())
+}
+
+/// The load is said every this many DAA of `node daa --listen` (about ten minutes).
+const LISTEN_SAY_DAA: u64 = 6_000;
+
+/// `node daa --listen [--every N]` (docs/DESIGN-STEP3-OFFERED.md, "Listening on one connection"): the DAA score as the
+/// node notifies it, on one connection that is asked nothing after its subscription. A line `score S` each time the
+/// score passes a multiple of N (1, each score notified; a score that ran past several multiples is one line, of the
+/// score it is in); the first score heard is said as `now S`. A connection silent for thirty seconds, or dropped, is made
+/// again (1 s, doubling to 30 s) and subscribed again: the scores of the gap are not replayed. The load's line every
+/// 6,000 DAA.
+pub(crate) fn listen_daa(a: &Args, mut node: Node<WsTransport>, out: &mut dyn std::io::Write) -> R<()> {
+    let w = |out: &mut dyn std::io::Write, line: String| writeln!(out, "{line}").and_then(|_| out.flush()).map_err(|x| x.to_string());
+    let every = int_or(a, "every", 1)?.max(1) as u64;
+    let mut backoff = crate::listen::BACKOFF_FIRST;
+    let (mut last, mut said): (Option<u64>, Option<u64>) = (None, None);
+    loop {
+        let lost = (|| -> R<()> {
+            node.t.subscribe(&[crate::node::Scope::Daa]).map_err(|x| if x.contains("node rejected the request") { format!("REFUSED: the node does not notify its DAA score ({x}): `node daa --follow MS` asks it every MS milliseconds instead") } else { x })?;
+            w(out, format!("listening: the DAA score as the node notifies it, a line where it passes a multiple of {every} (one connection, asked nothing more)"))?;
+            loop {
+                if crate::listen::stopped() {
+                    return Err(String::new());
+                }
+                match node.t.next_note(crate::listen::SILENT)? {
+                    None => return Err(format!("no DAA score notified for {} s", crate::listen::SILENT.as_secs())),
+                    Some(Err(bad)) => w(out, format!("ALARM: {bad}"))?,
+                    Some(Ok(crate::node::Note::Daa(d))) => {
+                        backoff = crate::listen::BACKOFF_FIRST;
+                        match last {
+                            None => w(out, format!("now {d}"))?,
+                            Some(l) if d / every > l / every => w(out, format!("score {d}"))?,
+                            _ => {}
+                        }
+                        last = Some(d);
+                        if said.is_none_or(|s| d >= s + LISTEN_SAY_DAA) {
+                            said = Some(d);
+                            w(out, crate::node::load_line())?;
+                        }
+                    }
+                    Some(Ok(_)) => {}
+                }
+            }
+        })()
+        .unwrap_err();
+        if lost.starts_with("REFUSED") {
+            return Err(lost);
+        }
+        WsTransport::forget();
+        let mut why = lost;
+        loop {
+            if crate::listen::stopped() {
+                return w(out, crate::node::load_line());
+            }
+            w(out, format!("the connection to the node is lost ({why}): connected again in {} s", backoff.as_secs()))?;
+            crate::listen::sleep(backoff);
+            backoff = (backoff * 2).min(crate::listen::BACKOFF_MOST);
+            match connect(a) {
+                Ok(Some(n)) => {
+                    node = n;
+                    break;
+                }
+                Ok(None) => return Err("--node <ws-url> is required".into()),
+                Err(x) => why = x,
+            }
+        }
+    }
 }
 
 /// What an order epoch table must say (review 3 F4, DESIGN 4.5c): a liquidation forfeits the whole margin, where the order's
