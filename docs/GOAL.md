@@ -1,8 +1,8 @@
-# Goal: a network of positions between participants
+# Goal: a clearing network of bilateral positions
 
-A statement of direction, written 24 November 2026 and written again on 3 December 2026 without the frame of a
-clearing house (the founder's word that day: that frame is off the goal). It says where the design is meant to end,
-not what the scripts do today. The principles it rests on are `PRINCIPLES.md`; what exists is in the design papers.
+A statement of direction, written 24 November 2026. On 3 December 2026 the role of a party that clears for others
+was taken out of it (the founder's word that day); the goal itself stands as written. It says where the design is
+meant to end, not what the scripts do today. How it is built is in `PRINCIPLES.md` and the design papers.
 
 ## What a user should get
 
@@ -13,8 +13,8 @@ not what the scripts do today. The principles it rests on are `PRINCIPLES.md`; w
 4. **Gains are usable.** A gain of one position is margin for another, or can be withdrawn, without closing.
 5. **Default is handled in steps.** A position in trouble is reduced part by part; it is not forfeited whole.
 
-The goal is to give these between participants alone: no operator, no party in the middle, no object that every user
-touches.
+These are the services of a clearing house. The goal is to give them with no clearing house: no operator, no object
+that every user touches.
 
 **Amended, 2 December 2026** (the founder's decision of that day; `DESIGN-BILATERAL.md` 11 and 13). The main path
 is a position of two participants who each keep margin in it. A side keeps its margin behind, in its own reserve,
@@ -34,8 +34,7 @@ price, and the committee's signed price is read only where it is disputed.
 ## The form on Kaspa
 
 A network of positions, each between two participants. Nobody stands in the middle by role. A participant that
-keeps its margin in a reserve may face many others, and anyone may hold a reserve. What a participant chooses is two
-switches: with a reserve or without, with a holding fee or without.
+keeps its margin in a reserve may face many others, and anyone may hold a reserve.
 
 | Service | Form |
 |---|---|
@@ -64,9 +63,6 @@ paid out at a pace (a payout limit), and at twice its requirement a reserve save
 margins in them. What a participant has in its place: one margin between the same two participants across their
 legs; an auto top-up of its own behind its positions, by the tool; a reserve where it wants everything netted. The
 item stays here as the thing still wanted.
-
-**Said 3 December 2026**: the skeleton comes before features. The four combinations of the two switches are chosen
-from one entrance (`DESIGN-SWITCHES.md`).
 
 1. One bond behind many positions. *(deferred)*
 2. Gains made usable; liquidation in steps.
