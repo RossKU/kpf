@@ -74,7 +74,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    and at once their match (`order place`, `order match`): two transactions, between which anyone may
                    match your order first (at no worse a price; the tip is theirs) and a resting order gone first leaves
                    yours resting until `order cancel`. Orders of the terms your order would have alone (the market's,
-                   --dispute-period, --bond-bps); --margin is for all the units, each order its share. What is left is
+                   --dispute-period, --bond-bps); an order read from the chain (`registry sync`: its terms' hash
+                   alone) is held to them, and one of terms not known here is passed over and said; its terms are
+                   kept in DIR/terms for the match. --margin is for all the units, each order its share. What is left is
                    said, or with --rest placed as your order at the limit. [--fee-bps N]: also the lines of a fee
                    book whose fee for your side is N basis points a day or less (below zero: where you are paid that
                    at the least), each met by an order of yours in its book; with no flag, the lines of no fee alone,
@@ -170,8 +172,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
-                   liquidates, offers or sets off. With --node it reads the chain each round; without, the folder
-                   alone, one round unless --rounds. --listen: one connection, subscribed to the DAA score and to the
+                   liquidates, offers or sets off. With --node it reads the chain each round, from
+                   DIR/watch-cursor.json as `registry sync` follows it (what a reorganization takes out undone to
+                   DIR/undone and read again from the new chain; a lie is disputed as soon as it is read, settled or
+                   not; --from-now begins its reading at the present); without, the folder alone, one round unless
+                   --rounds. --listen: one connection, subscribed to the DAA score and to the
                    outputs of the watched objects and the funder; a round where one changes, where the score reaches
                    a time the folder waits for, where a file is written into DIR, and --resync-daa DAA after the
                    last round that read the chain (a third of the shortest dispute period watched at the most, 600
@@ -179,8 +184,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    tried again 5 DAA on, the pause doubling to 40; nothing asked between rounds; the load's line in
                    DIR/node-load.txt. --sync-dir: the registry's folder kept as `registry sync` keeps it, on the same
                    connection (a reserve-backed registry's, or a bilateral one's: then the keys' positions it learns
-                   from the chain, a match's or a taking's, are watched from the next round on). Its liquidations
-                   are not waited for: a later round kills one that did not land
+                   from the chain, a match's or a taking's, are watched from the next round on, and the markets of
+                   --feed-log MARKET=FILE named by their files give its orders their terms). What that folder owes
+                   (what landed after its reading, a spender not read yet, an output not rebuilt) is an alarm every
+                   round, and what landed after its reading is read on in a round soon, the pause doubling from 5 to
+                   40 DAA. Its liquidations are not waited for: a later round kills one that did not land
   position merge   --position FILE --with FILE [--alone | --both [--partial FILE]]   anyone: two positions of the
                    same two keys (one market, or both marked) made one at the first's place, legs side by side,
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
@@ -400,16 +408,92 @@ pub(crate) fn live<T>(l: &Loaded, s: T) -> OLive<T> {
     OLive { s, value: l.f.amount, id: (l.f.covenant_id != Hash::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
 }
 
-/// The order of the file at `path`, and its book (the file holds its terms' 201 bytes, or a fee book's 210).
+/// The order of the file at `path`, and its book: the 201 bytes of terms (or a fee book's 210) the file holds, or those
+/// of its terms' hash that the folder of the file keeps (`terms/`, as `registry sync` writes it: an order read from the
+/// chain shows its hash alone).
 fn order_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, BilateralOrder, Book)> {
     let l = load(path, node, net)?;
     let BilateralObj::Order(o) = l.obj else { return Err(format!("{path} is an {}, not a bilateral order", l.obj.kind())) };
-    let hex = l.v.get("template").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `template`"))?;
-    let tpl = Book::read(&from_hex(hex).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
-    if tpl.hash() != o.tpl {
-        return Err(format!("{path}: the terms are not the order's"));
+    if let Some(hex) = l.v.get("template").and_then(Value::as_str) {
+        let tpl = Book::read(&from_hex(hex).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
+        if tpl.hash() != o.tpl {
+            return Err(format!("{path}: the terms are not the order's"));
+        }
+        return Ok((l, o, tpl));
     }
+    let tpl = order_terms(&l, path, &[]).ok_or_else(|| format!("{path}: no `template`, and its folder keeps no terms of its hash: {}", unknown_terms_said(&o)))?;
     Ok((l, o, tpl))
+}
+
+/// The terms the folder `dir` keeps (`dir/terms/`, one file a terms' hash): books of no fee (201 bytes) and fee books (210).
+pub(crate) fn terms_kept(dir: &Path) -> Vec<Book> {
+    let Ok(rd) = std::fs::read_dir(dir.join("terms")) else { return vec![] };
+    rd.flatten().filter_map(|x| x.path().to_str().and_then(|p| read_json(p).ok())).filter_map(|v| v.get("terms").and_then(Value::as_str).and_then(|h| from_hex(h).ok())).filter_map(|b| Book::read(&b).ok()).collect()
+}
+
+/// Keeps the terms `t` (a book of no fee or a fee book) in the folder `dir` (`dir/terms/`), where it keeps none of their
+/// hash.
+pub(crate) fn keep_terms_in(dir: &Path, t: &Book) -> R<()> {
+    let h = to_hex(&t.hash());
+    let p = dir.join("terms").join(format!("{}.json", &h[..16]));
+    if !p.exists() {
+        std::fs::create_dir_all(dir.join("terms")).map_err(e)?;
+        write_json(&p, &serde_json::json!({ "format": "kpf-bilateral-terms/1", "hash": h, "terms": to_hex(&t.bytes()) }))?;
+    }
+    Ok(())
+}
+
+/// The terms of an order's file: its `template`, else those of its hash among `known` (what the reader was given: a
+/// market's file and the dispute period and bond rate of an order of the user's own) and the terms its folder keeps.
+/// A hash is the terms' only where they hash to it. None: of terms not known here.
+pub(crate) fn order_terms(l: &Loaded, path: &str, known: &[Book]) -> Option<Book> {
+    let BilateralObj::Order(o) = &l.obj else { return None };
+    if let Some(t) = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok()) {
+        return Some(t).filter(|t| t.hash() == o.tpl);
+    }
+    let dir = Path::new(path).parent().unwrap_or(Path::new("."));
+    known.iter().copied().chain(terms_kept(dir)).find(|t| t.hash() == o.tpl)
+}
+
+/// The terms a reader tries for an order that shows its terms' hash alone: each market given (its file's part of the
+/// terms) at the tool's dispute period and bond rate (600 DAA, 1,000 basis points) and at each pair `pairs` the folder
+/// knows (of its positions and of the terms it keeps), in each book the market names: no fee, and its fee books
+/// (docs/DESIGN-SWITCHES.md, B.2 (b): `fee_book_bps` each way).
+pub(crate) fn terms_tried(markets: &[&str], pairs: &[(i64, i64)]) -> R<Vec<Book>> {
+    let mut ps: Vec<(i64, i64)> = vec![(600, 1_000)];
+    ps.extend(pairs.iter().copied());
+    ps.sort_unstable();
+    ps.dedup();
+    let mut out = vec![];
+    for m in markets {
+        let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(m)?;
+        let books = market_books(m)?;
+        for (d, b) in &ps {
+            let terms = BilateralTerms { t, market, committee, scale, price_max, dispute_period: *d, bond_bps: *b };
+            out.extend(books.iter().map(|k| Book { terms, k: *k }));
+        }
+    }
+    Ok(out)
+}
+
+/// The dispute periods and bond rates the bilateral objects `objs` show (of positions and of orders' terms), with the
+/// terms the folder `dir` keeps.
+pub(crate) fn pairs_in(objs: &[(String, Loaded)], dir: &Path) -> Vec<(i64, i64)> {
+    let mut v: Vec<(i64, i64)> = terms_kept(dir).iter().map(|t| (t.terms.dispute_period, t.terms.bond_bps)).collect();
+    for (_, l) in objs {
+        match &l.obj {
+            BilateralObj::Position(x) => v.push((x.dispute_period, x.bond_bps)),
+            BilateralObj::Order(_) => v.extend(l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok()).map(|t| (t.terms.dispute_period, t.terms.bond_bps))),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// An order of terms not known here, said: its direction, price, what is left (in base units: its scale is of its
+/// terms) and its terms' hash.
+pub(crate) fn unknown_terms_said(o: &BilateralOrder) -> String {
+    format!("a {} order at {} KAS a unit, {} base unit(s) left, of terms not known here (their hash {}...): its market's file (--market) at its dispute period and bond rate, or a folder that read a match of its terms, tells them", if o.side_way() == LONG { "long" } else { "short" }, fmt_kas(o.price as i128), o.left, &to_hex(&o.tpl)[..16])
 }
 
 fn position_at(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Bilateral)> {
@@ -896,14 +980,26 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     // What the folder holds that crosses, and what is passed over and why.
     let dir = a.need("dir")?;
     let objs = loaded_in(dir, &mut node, net)?;
+    let own_books: Vec<Book> = market_books(a.need("market")?)?.into_iter().map(|k| Book { terms: tpl, k }).collect();
     let mut found: Vec<Taken> = vec![];
     let mut passed: Vec<String> = vec![];
     for (path, l) in &objs {
         match &l.obj {
             BilateralObj::Order(r) if r.side_way() == other => {
-                let Ok((_, r, rt)) = order_at(path, &mut None, net) else { continue };
+                let r = *r;
+                // (An order read from the chain shows its terms' hash alone: of the terms of your own order, in one of
+                // the market's books, where they hash to it; of terms not known here, it is said and passed over.)
+                let Some(rt) = order_terms(l, path, &own_books) else {
+                    if crosses(r.price, limit) {
+                        passed.push(format!("{}; it is met only by an order of its terms", unknown_terms_said(&r)));
+                    }
+                    continue;
+                };
                 if rt.terms.market != market {
                     continue;
+                }
+                if rt.terms == tpl && l.v.get("template").is_none() {
+                    keep_terms_in(Path::new(path).parent().unwrap_or(Path::new(".")), &rt)?;
                 }
                 let mine = rt.mine(buy);
                 let at = format!("a resting {} order at {} KAS for {} unit(s)", if other == LONG { "long" } else { "short" }, fmt_kas(r.price as i128), units_of(r.left));
@@ -2968,8 +3064,12 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
     let positions: Vec<(&Loaded, &Bilateral)> = objs.iter().filter_map(|(_, l)| if let BilateralObj::Position(x) = &l.obj { Some((l, x)) } else { None }).collect();
     let under: Vec<Bilateral> = positions.iter().map(|(_, x)| (*x).clone()).collect();
     let given = if a.has("price") { Some(price(a, "price")?) } else { None };
+    // (The terms an order read from the chain is held to: the market's, in its books, at the dispute periods and bond
+    // rates known.)
+    let tried = terms_tried(&[a.need("market")?], &pairs_in(&objs, Path::new(dir)))?;
+    let mut row = |ask: bool, unit: i128, units: i64, fee: Option<String>, what: String, landed: Option<u64>| rows.push(crate::entrance::BookRow { ask, unit, units, reserve: None, fee, what, landed });
     let mut books: Vec<(bool, i64, i64)> = vec![];
-    for (_, l) in &objs {
+    for (path, l) in &objs {
         match &l.obj {
             BilateralObj::Offer(o) => {
                 let Some((_, x)) = positions.iter().find(|(pl, x)| o.of_position(x) && pl.f.covenant_id == l.f.covenant_id && pl.lib == l.lib) else {
@@ -3000,7 +3100,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                         let g = &x.legs[0];
                         let m = if o.side == SIDE_A { x.a_margin } else { x.b_margin };
                         let fee = x.fee_of(0).map(|f| crate::entrance::fee_words((if (f.fee > 0) == long { 1 } else { -1 }) * (f.fee.unsigned_abs() as i128 * 1_000_000 / g.entry.max(1) as i128) as i64));
-                        rows.push(crate::entrance::BookRow { ask: long, unit: e as i128, units: g.size, reserve: None, fee, what: format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }) });
+                        row(long, e as i128, g.size, fee, format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }), l.f.daa);
                     }
                     _ => {
                         let equity = given.map(|p| format!("its equity at {} KAS: {} KAS", fmt_kas(p as i128), fmt_kas(kpf_protocol::bilateral::due_at(x, o.side, &vec![p; x.legs.len()]) as i128))).unwrap_or_else(|| "its equity: give --price KAS".into());
@@ -3009,8 +3109,11 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                 }
             }
             BilateralObj::Order(r) => {
-                let Some(t) = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok()) else { continue };
-                if t.terms.market != market || t.hash() != r.tpl {
+                let Some(t) = order_terms(l, path, &tried) else {
+                    aside.push(unknown_terms_said(r));
+                    continue;
+                };
+                if t.terms.market != market {
                     continue;
                 }
                 books.push((r.side_way() != LONG, r.price, t.k));
@@ -3018,7 +3121,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                 let long = r.side_way() == LONG;
                 let asked = if r.counter_margin > 0 { format!("{} basis points", r.counter_margin) } else { "the maintenance".into() };
                 let fee = (t.k != 0).then(|| crate::entrance::fee_words(t.mine(!long)));
-                rows.push(crate::entrance::BookRow { ask: !long, unit: r.price as i128, units: r.left, reserve: None, fee, what: format!("a bilateral {} order: margin {} KAS for what is left; counter margin asked {asked}; dispute period {} DAA; {soft}{}", if long { "long" } else { "short" }, fmt_kas(r.margin as i128), t.terms.dispute_period, if t.k == 0 { String::new() } else { format!("; the fee book of {} bp a day, the {} pays", crate::entrance::bp2(t.k.abs()), if t.k > 0 { "long" } else { "short" }) }) });
+                row(!long, r.price as i128, r.left, fee, format!("a bilateral {} order: margin {} KAS for what is left; counter margin asked {asked}; dispute period {} DAA; {soft}{}", if long { "long" } else { "short" }, fmt_kas(r.margin as i128), t.terms.dispute_period, if t.k == 0 { String::new() } else { format!("; the fee book of {} bp a day, the {} pays", crate::entrance::bp2(t.k.abs()), if t.k > 0 { "long" } else { "short" }) }), l.f.daa);
             }
             _ => {}
         }

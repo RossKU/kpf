@@ -1,6 +1,6 @@
 //! A holding fee on a bilateral position at the command line (docs/DESIGN-SWITCHES.md, B.9's first piece, its commands),
 //! offline, on files (`--funding FILE` in place of the node, the files' `node daa` set as a node would say it). A library of
-//! 92 and a bilateral registry; a committee and its market, whose file names no fee book (1 bp each way by default).
+//! 93 and a bilateral registry; a committee and its market, whose file names no fee book (1 bp each way by default).
 //!
 //! A long that pays 1 bp a day and a short that is paid it are of one book, matched by `KpfOrderMatchHoldingFee`, the
 //! fee counted from the later order's landing; a short that pays is of another book and does not match them. `show` and
@@ -104,7 +104,7 @@ fn a_buy_meets_a_fee_line_only_within_its_fee_bps() {
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit") && out.contains("a holding fee of"), "{out}");
 }
 
-/// What a test stands on: a committee and its market; a library of 92 and four anchors; the copies of the scripts.
+/// What a test stands on: a committee and its market; a library of 93 and four anchors; the copies of the scripts.
 struct World {
     market: String,
     lib: String,

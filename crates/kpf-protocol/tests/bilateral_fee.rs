@@ -306,7 +306,7 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
     m
 }
 
-// ============================================================================ the library of 92
+// ============================================================================ the library of 93
 
 /// The library of both of 93 (B.9): the 75, the fourteen, the three twins and the merge's, `bilateral_lib_check` over it; a genesis of one
 /// copy each at 9 KAS (the tool's least) and at 8 KAS is a transaction a block takes, at 7 KAS it is not (its storage mass);
@@ -317,14 +317,14 @@ fn fee_library_of_93() {
     let w = world();
     assert_eq!(bilateral_lib_names().len(), 93);
     assert_eq!(&BILATERAL[14..18], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 92"), w.lib);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 93"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
     for (kas, fits) in [(9u64, true), (8, true), (7, false)] {
         // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());
-        println!("a library of 92 at {kas} KAS a copy: {shown:?}");
+        println!("a library of 93 at {kas} KAS a copy: {shown:?}");
         assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{kas} KAS a copy");
     }
     // A library of 89, written before the twins, is still a library of the family (its objects stay under it).
