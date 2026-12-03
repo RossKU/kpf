@@ -157,6 +157,10 @@ name = "auditT35_cli"
 path = "tests/auditT35_cli.rs"
 
 [[test]]
+name = "auditT38_cli"
+path = "tests/auditT38_cli.rs"
+
+[[test]]
 name = "listen_cli"
 path = "tests/listen_cli.rs"
 

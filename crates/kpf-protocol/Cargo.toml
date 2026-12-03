@@ -411,3 +411,7 @@ path = "tests/auditT34_offer.rs"
 [[test]]
 name = "auditT35_void"
 path = "tests/auditT35_void.rs"
+
+[[test]]
+name = "auditT38_bifee"
+path = "tests/auditT38_bifee.rs"
