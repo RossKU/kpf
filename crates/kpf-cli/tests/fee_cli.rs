@@ -29,7 +29,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     };
     let (long, out) = place(&mut h, &a, "long", "1", &w.anchors[0], 30_100);
     assert!(out.contains("HOLDING FEE: you pay 1.00 bp of the entry's notional a day") && out.contains("counted from the later order's landing"), "{out}");
-    assert!(out.contains("a position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)"), "{out}");
+    assert!(out.contains("a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)"), "{out}");
     let (short, out) = place(&mut h, &b, "short", "-1", &w.anchors[1], 30_150);
     assert!(out.contains("HOLDING FEE: you are paid 1.00 bp of the entry's notional a day"), "{out}");
     let (other, _) = place(&mut h, &c, "short", "1", &w.anchors[2], 30_160);

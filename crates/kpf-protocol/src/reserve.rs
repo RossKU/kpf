@@ -583,15 +583,16 @@ pub fn note_back(kind: i64, bond: i64) -> i64 {
 
 impl Reserve {
     /// What a futures leg is to the ledger: the row of its market's futures legs, side B's units in it (the size
-    /// below zero where A is long), and its notional at its entry signed as side B's (what it adds to what the legs
-    /// were opened at).
+    /// below zero where A is long), and what it adds to what the legs were opened at: its notional at its entry signed
+    /// as side B's, and its bound where side B pays its fee (`holding::basis_of`; docs/DESIGN-SWITCHES.md, B.5). An
+    /// entry adds it and a leaving takes it off.
     fn book_of(l: &XLeg) -> Result<(RowHead, i64, i64)> {
         if (l.dir != LONG && l.dir != crate::state::SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 {
             return Err(Error::Invalid("the ledger is of futures legs: a direction, a size, a scale and an entry".into()));
         }
-        let we = worth(l.size, l.scale, l.entry).ok_or_else(|| Error::Invalid("the leg's notional is beyond what is counted".into()))?;
+        let basis = crate::holding::basis_of(l).ok_or_else(|| Error::Invalid("the leg's notional is beyond what is counted".into()))?;
         let head = RowHead::of(l);
-        Ok(if l.dir == LONG { (head, -l.size, -we) } else { (head, l.size, we) })
+        Ok(if l.dir == LONG { (head, -l.size, basis) } else { (head, l.size, basis) })
     }
 
     /// The reserve with the leg in its ledger: its row with the leg's units, and what the legs were opened at with
@@ -1000,10 +1001,12 @@ impl Reserve {
         // The row's gate (docs 17.8c; `KpfBackedOpenLeg`): what the reserve holds, less what it owes, is at least the upper
         // requirement of this row with the leg, at the leg's own entry; or the row is asked no more with the leg
         // than without it.
+        // (Where side B pays the leg's fee, its bound is added to what the row is asked with the leg: the gate sees
+        // this leg's bound as it sees this row. docs/DESIGN-SWITCHES.md, B.5, item 7.)
         let asked = |n: i64, g: i64| need_of(worth(n.checked_abs()?, l.scale, l.entry)?, worth(g, l.scale, l.entry)?, &self.t, true);
-        let (Some(need), Some(before)) = (asked(net, gross), asked(self.rows[r].net, self.rows[r].gross)) else { return no("its row's requirement is beyond what is counted") };
+        let (Some(need), Some(before)) = (asked(net, gross).and_then(|x| crate::holding::gated(x, l)), asked(self.rows[r].net, self.rows[r].gross)) else { return no("its row's requirement is beyond what is counted") };
         if self.held.checked_sub(self.owed).is_none_or(|free| free < need) && need > before {
-            return no("the row's gate: what the reserve holds, less what it owes, is below the upper requirement of the leg's row with the leg, and the leg raises it");
+            return no("the row's gate: what the reserve holds, less what it owes, is below the upper requirement of the leg's row with the leg and the leg's bound, and the leg raises it");
         }
         // (The row's ninth field, the count of its market's leaves in the tree, stays: 17.8j, 2.)
         s.rows[r] = ReserveRow { entered: self.rows[r].entered, ..ReserveRow::of(head, net, gross) };
@@ -1137,7 +1140,11 @@ impl Reserve {
             if crate::backed_row::option_of(l).is_some() {
                 return false;
             }
-            let Ok((head, _, _)) = Reserve::book_of(l) else { return true };
+            // (`KpfResVoidLeft` reads no fee: a leg is in the books by its head and its units alone.)
+            if (l.dir != LONG && l.dir != crate::state::SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 {
+                return true;
+            }
+            let head = RowHead::of(l);
             let Some(row) = self.rows.iter().find(|row| row.head() == head) else { return true };
             let units: i64 = n.legs.iter().filter(|x| (x.market, x.scale, x.price_max) == (l.market, l.scale, l.price_max) && x.size > 0 && crate::backed_row::option_of(x).is_none()).map(|x| x.size).fold(0i64, |a, b| a.saturating_add(b));
             row.gross < units

@@ -10,10 +10,10 @@ use crate::cmds::R;
 // is not built (docs/DESIGN-SWITCHES.md, WHERE)", then what to do instead.
 
 /// A net of a bilateral position with a holding fee (B.9: its twin comes after the first piece).
-pub(crate) const NET_FEE_NOT_BUILT: &str = "REFUSED: a net of a position with a holding fee is not built (docs/DESIGN-SWITCHES.md, B.9). KpfBiNet shows legs of 111 bytes alone; close it, or offer a side";
+pub(crate) const NET_FEE_NOT_BUILT: &str = "REFUSED: a net of a bilateral position with a holding fee is not built (docs/DESIGN-SWITCHES.md, B.9). KpfBiNet shows legs of 111 bytes alone; close it, or offer a side";
 
 /// What `order place --fee-bps` says of merges and nets before it signs.
-pub(crate) const FEE_NO_NET: &str = "a position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)";
+pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)";
 
 /// Hundredths of a basis point as basis points with two decimals, its sign kept.
 pub(crate) fn bp2(h: i64) -> String {
@@ -29,12 +29,6 @@ pub(crate) fn fee_words(mine: i64) -> String {
     }
 }
 
-/// A negative `--fee-bps` on a reserve-backed command (Part C, item 3): a fee the reserve's holder pays (B.5).
-pub(crate) const RESERVE_PAYS_NOT_BUILT: &str = "REFUSED: a holding fee the reserve's holder pays is not built (docs/DESIGN-SWITCHES.md, B.5). On a reserve-backed position --fee-bps N is what the side in the position pays a day: 0 to 50 basis points";
-
-/// What a reserve-backed cell says of a fee paid to the side in the position (Part B, piece 0).
-pub(crate) const PAID_TO_YOU_NOT_BUILT: &str = "a fee paid to you is not built on this form yet (docs/DESIGN-SWITCHES.md, B.5)";
-
 /// The most `--fee-bps` says, in hundredths of a basis point: 50 basis points a day (a two-hundredth of the entry,
 /// `backed::FEE_CAP`).
 pub(crate) const FEE_HBPS_MAX: i64 = 5_000;
@@ -47,19 +41,19 @@ pub(crate) fn fee_bps(a: &Args) -> R<Option<i64>> {
     Ok(Some(h))
 }
 
-/// `--fee-bps` of a reserve-backed command: below nothing refused (Part C, item 3); above 50 basis points refused
-/// where `capped` (a command that sets a leg's fee refuses it by the unit, in the words it had).
-pub(crate) fn fee_bps_backed(a: &Args, capped: bool) -> R<Option<i64>> {
+/// `--fee-bps` of either sign, in both forms (docs/DESIGN-SWITCHES.md, B.2 and B.5): above nothing this side pays,
+/// below nothing it is paid; above 50 basis points in size refused where `capped` (a reserve-backed command that sets a
+/// leg's fee refuses it by the unit, in the words it had).
+pub(crate) fn fee_bps_signed(a: &Args, capped: bool) -> R<Option<i64>> {
     let h = fee_bps(a)?;
     match h {
-        Some(h) if h < 0 => Err(RESERVE_PAYS_NOT_BUILT.into()),
-        Some(h) if capped && h > FEE_HBPS_MAX => Err(format!("REFUSED: --fee-bps {} is above 50 basis points a day (a two-hundredth of the entry): no leg is charged more", fmt_units(h as i128, 100))),
+        Some(h) if capped && h.abs() > FEE_HBPS_MAX => Err(format!("REFUSED: --fee-bps {} is above 50 basis points a day in size (a two-hundredth of the entry): no leg is charged more", fmt_units(h as i128, 100))),
         h => Ok(h),
     }
 }
 
 /// The one rounding (Part C, item 2): a unit's fee a day at the price `x` (sompi a unit) of `h` hundredths of a basis
-/// point, rounded down.
+/// point, rounded toward nothing (down in size, of either sign).
 pub(crate) fn fee_unit_at(x: i64, h: i64) -> i64 {
     (x as i128 * h as i128 / 1_000_000) as i64
 }
@@ -110,15 +104,17 @@ pub(crate) fn told(cell: Cell) -> Vec<String> {
             v
         }
         Cell::Backed { .. } | Cell::BackedUpTo { .. } => {
-            let fee = matches!(cell, Cell::Backed { fee, .. } if fee > 0) || matches!(cell, Cell::BackedUpTo { hbps } if hbps > 0);
+            let fee = matches!(cell, Cell::Backed { fee, .. } if fee != 0) || matches!(cell, Cell::BackedUpTo { hbps } if hbps != 0);
             let mut v = vec![
                 format!("THE CELL: a reserve, {} (a reserve-backed position; docs/DESIGN-SWITCHES.md, A.6)", if fee { "a holding fee" } else { "no fee" }),
                 "  it faces the reserve's holder (one key), and through its reserve every other user of it: its gross".into(),
                 "  what backs your gain: that reserve, as far as it holds. Nothing of worth in a reserve before the payout limit (step 5): a lie nobody disputes can still empty it (T31-1)".into(),
             ];
             v.push(match cell {
-                Cell::Backed { fee, entry, day } if fee > 0 => format!("  by the day: you pay the reserve's holder {} basis points of the entry's notional: {} KAS a day at this size ({} KAS a unit), off what your leg gains, paid where the leg closes; {PAID_TO_YOU_NOT_BUILT}", bps_of(fee, entry), fmt_kas(day as i128), fmt_kas(fee as i128)),
-                Cell::BackedUpTo { hbps } if hbps > 0 => format!("  by the day: you pay the reserve's holder at most {} basis points of the price a unit you take a leg at (each leg's own fee is said where it is taken), off what your leg gains, paid where the leg closes; {PAID_TO_YOU_NOT_BUILT}", fmt_units(hbps as i128, 100)),
+                Cell::Backed { fee, entry, day } if fee > 0 => format!("  by the day: you pay the side behind the reserve {} basis points of the entry's notional: {} KAS a day at this size ({} KAS a unit), off what your leg gains, paid where the leg leaves or is called, until the fee's end (docs/DESIGN-SWITCHES.md, B.5)", bps_of(fee, entry), fmt_kas(day as i128), fmt_kas(fee as i128)),
+                Cell::Backed { fee, entry, day } if fee < 0 => format!("  by the day: the side behind the reserve pays you {} basis points of the entry's notional: {} KAS a day at this size ({} KAS a unit), in what your leg gains, paid where the leg leaves or the reserve is called and nowhere else, until the fee's end; to go on after it, the two sides sign a new entry (docs/DESIGN-SWITCHES.md, B.5)", bps_of(-fee, entry), fmt_kas(day as i128), fmt_kas(-fee as i128)),
+                Cell::BackedUpTo { hbps } if hbps > 0 => format!("  by the day: you pay the side behind the reserve at most {} basis points of the price a unit you take a leg at (each leg's own fee and end are said where it is taken), off what your leg gains, paid where the leg leaves or is called", fmt_units(hbps as i128, 100)),
+                Cell::BackedUpTo { hbps } if hbps < 0 => format!("  by the day: you take only a leg whose fee the side behind the reserve pays you, at least {} basis points of the price a unit you take it at (each leg's own fee and end are said where it is taken), paid where the leg leaves or the reserve is called", fmt_units(-hbps as i128, 100)),
                 _ => "  by the day: nothing. Each operation pays the network's fee and the oracle fee (0.002 KAS), gathered to the library's fee pool for its committee where the library has one (`library create --committee`)".into(),
             });
             v

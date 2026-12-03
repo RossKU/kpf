@@ -173,6 +173,14 @@ thread_local! {
     static LOAD: RefCell<Load> = RefCell::new(Load::default());
     /// The tests' node: where it is set, a connection is made of it and no socket is opened.
     static TEST_WIRE: RefCell<Option<Box<dyn FnMut(&str) -> Result<Box<dyn Wire>, String>>>> = RefCell::new(None);
+    /// A test's time a heard score stays the present, in place of [`HEARD_FRESH`] (`set_test_heard_fresh`).
+    static TEST_FRESH: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// For a test that counts what is asked of its node: a heard score is the present for `d` of this machine's clock in
+/// place of [`HEARD_FRESH`] (`None`: as built), so that the count does not hang on how fast the machine runs a round.
+pub fn set_test_heard_fresh(d: Option<Duration>) {
+    TEST_FRESH.with(|c| c.set(d));
 }
 
 /// What this thread asked of nodes and heard from them so far.
@@ -601,7 +609,8 @@ impl Transport for WsTransport {
             s.answered = None;
             return None;
         }
-        s.heard.at.filter(|t| t.elapsed() < HEARD_FRESH).and(s.heard.daa)
+        let fresh = TEST_FRESH.with(|c| c.get()).unwrap_or(HEARD_FRESH);
+        s.heard.at.filter(|t| t.elapsed() < fresh).and(s.heard.daa)
     }
 
     fn mark_checked(&mut self) {

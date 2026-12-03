@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use kaspa_consensus_core::tx::Transaction;
 use kpf_cli::files::ObjFile;
-use kpf_cli::node::{load, load_line, load_reset, set_test_wire, Wire};
+use kpf_cli::node::{load, load_line, load_reset, set_test_heard_fresh, set_test_wire, Wire};
 use kpf_protocol::network::{p2pk_address, p2sh_address, spk_address, Network};
 use serde_json::{json, Value};
 
@@ -395,6 +395,9 @@ fn run_on(m: &Made, st: Rc<RefCell<Shared>>, more: &[&str]) -> Result<(), String
 
 fn run_args(args: Vec<String>, st: Rc<RefCell<Shared>>) -> Result<(), String> {
     load_reset();
+    // (The calls are counted: a heard score stays the present however long this machine takes over a round, as it
+    // does on a machine that is not loaded. On a real node a score older than `HEARD_FRESH` is asked again.)
+    set_test_heard_fresh(Some(Duration::from_secs(3_600)));
     let s = st.clone();
     set_test_wire(Some(Box::new(move |_| Ok(Box::new(FakeNode { st: s.clone(), incoming: VecDeque::new() }) as Box<dyn Wire>))));
     let s = st.clone();
@@ -405,6 +408,7 @@ fn run_args(args: Vec<String>, st: Rc<RefCell<Shared>>) -> Result<(), String> {
     let r = kpf_cli::run(&args);
     kpf_cli::listen::set_test_stop(None);
     set_test_wire(None);
+    set_test_heard_fresh(None);
     kpf_cli::node::WsTransport::forget();
     r
 }

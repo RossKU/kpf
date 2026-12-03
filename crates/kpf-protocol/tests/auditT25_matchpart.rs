@@ -150,7 +150,7 @@ fn make(w: &World, sp: &Spec) -> Option<Cs> {
     let base = seeded_t(w, t);
     let mut l1 = fleg(w, 0, sp.units, sp.way, sp.entry);
     if sp.leg_fee > 0 {
-        l1.committee = leg_more(6_000, 0, sp.leg_fee, 0);
+        l1.committee = leg_more(6_000, 0, sp.leg_fee, 6_000 + kpf_protocol::backed::FEE_TERM);
     }
     let reserve = OLive { s: base.s.booked(&l1).ok()?, ..base.clone() };
     let s = Position { t, legs: vec![l1], a_key: sp.user, b_key: xk(&w.c), a_margin: sp.coins, b_margin: 0, cooldown: 0, dispute_period: 600, bond_bps: 1_000, a_counter_margin: 1, b_counter_margin: 0, reserve: Some(reserve.s.sid) };

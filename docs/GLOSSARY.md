@@ -12,11 +12,12 @@ committee."
 `book` and `show`; no `--reserve FILE` is a bilateral position, no `--fee-bps` is no fee: `DESIGN-SWITCHES.md`,
 Part A), but the two forms are still two families of scripts (a bilateral position of 183 bytes, a reserve-backed
 position of 171) in two libraries, each with its own registry: `library create` writes the reserve-backed form's 75
-scripts, `library create --form bilateral` the 92 (the fourteen and three twins of a holding fee) and a bilateral
-registry, which has no fee pool. A holding fee is built on a bilateral position as `DESIGN-SWITCHES.md` B.9's first
-piece (the orders of a fee book, matched by their twin; such a position is merged by both keys alone, and not netted yet) and where the side
-in a reserve-backed position pays; a fee the reserve's holder pays is not built, and a position with both sides cross
-is not designed.
+scripts, `library create --form bilateral` the 93 (the fourteen and four twins of a holding fee) and a bilateral
+registry, which has no fee pool. A holding fee is built in both forms, paid by either side (`--fee-bps N`: what this
+side pays a day, below zero what it is paid): on a bilateral position as `DESIGN-SWITCHES.md` B.9's first piece (the
+orders of a fee book, matched by their twin; such a position is merged by both keys alone, and not netted yet), and
+on a reserve-backed position as B.5 (a fee leg with its end; two fee legs of two ends are not netted). A position
+with both sides cross is not designed.
 
 ## The roles
 

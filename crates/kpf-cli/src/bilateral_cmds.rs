@@ -637,10 +637,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force", "fee-bps"])?;
     // (A fee book, docs/DESIGN-SWITCHES.md, B.2 (b): --fee-bps N is what this side pays a day, N basis points of the
     // entry's notional; below zero what it is paid; 0 the book of no fee.)
-    let fee_h = crate::entrance::fee_bps(a)?.unwrap_or(0);
-    if fee_h.abs() > crate::entrance::FEE_HBPS_MAX {
-        return Err(format!("REFUSED: --fee-bps {} is beyond 50 basis points a day in size (a two-hundredth of the entry): no leg is charged more", fmt_units(fee_h as i128, 100)));
-    }
+    let fee_h = crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0);
     if told {
         let cell = if fee_h == 0 { crate::entrance::Cell::Bilateral } else { crate::entrance::Cell::BilateralFee { mine: fee_h, up_to: false } };
         crate::entrance::told(cell).iter().for_each(|s| println!("{s}"));
@@ -920,12 +917,13 @@ pub(crate) const BETWEEN_THE_TWO: &str = "BETWEEN THE TWO TRANSACTIONS (an order
 /// passed over and said. `--margin KAS` is the margin for all the units; each order brings its share. What is left is
 /// said, or with `--rest` placed as the funder's order at the limit. `--at-market [--slippage 3]` in place of `--price`.
 /// With a node each order is waited for in a block before its match, and each step for the funder's coins of the one
-/// before. A holding fee is not built on this form (`--fee-bps` refused).
+/// before. `--fee-bps N` also meets the lines of a fee book whose fee for this side is N basis points a day or less
+/// (docs/DESIGN-SWITCHES.md, B.2); without it, the lines of no fee alone.
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     use crate::entrance::{fee_words, told, Cell};
     // (--fee-bps N: the most this side pays a day, N basis points; below zero the least it is paid. No flag: no fee
     // lines. docs/DESIGN-SWITCHES.md, B.2.)
-    let fee_most = crate::entrance::fee_bps(a)?;
+    let fee_most = crate::entrance::fee_bps_signed(a, true)?;
     let takes = |mine: i64| mine == 0 || fee_most.is_some_and(|h| mine <= h);
     if a.has("position") {
         return Err("REFUSED: `buy` and `sell --position FILE` without --reserve (leaving a bilateral position) are not built (docs/DESIGN-SWITCHES.md, \"As built, Part A\"): offer your side (`offer place --position FILE --price KAS`), or close it alone (`position close --position FILE --side a|b --feed-log FEED`)".into());
@@ -2277,7 +2275,7 @@ fn merge_fee_cmd(a: &Args, net: Network, node: &mut N, (l1, x1): (Loaded, Bilate
         return Err(format!("REFUSED: {why}. Nothing is sent"));
     }
     if a.has("alone") || !a.has("both") {
-        return Err("REFUSED: a position with a holding fee is merged by both keys alone (KpfBiMergeHoldingFee: the flag says that a fee is there, not who pays it): give --both and both keys (--key twice, or the funder and --key)".into());
+        return Err("REFUSED: a bilateral position with a holding fee is merged by both keys alone (KpfBiMergeHoldingFee: the flag says that a fee is there, not who pays it): give --both and both keys (--key twice, or the funder and --key)".into());
     }
     let script = script_in(a, &l1.lib, "KpfBiMergeHoldingFee", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
@@ -3050,7 +3048,8 @@ pub fn offer_end_cmd(a: &Args, by_leaver: bool) -> R<()> {
 /// short): an offered long is an ask and an offered short a bid. A long order is a bid at its limit and a short one an
 /// ask. Not ranked, with no way to force it, and listed beside the book with why: an offered side whose max delay is
 /// below 50 DAA, of a committee below the line or not given (`--committee FILE`), of no position in the folder, or of
-/// several legs (its equity against its price, at `--price`). Every line is isolated and of no fee (Part B is not built).
+/// several legs (its equity against its price, at `--price`). Every line is isolated; an order of a fee book and an
+/// offered side of a fee position say the fee as its taker pays it.
 pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, aside: &mut Vec<String>) -> R<()> {
     let net = match Network::parse(a.get("network").unwrap_or("testnet-10")) {
         Ok(n) => n,

@@ -210,21 +210,27 @@ contract KpfResCallClose(int init_version) {
 
                 // The fee of a futures leg for being held, to the call's time.
                 // The leg says how long before its time the fee is counted
-                // from, and the fee a unit a day. It owes a day's fee by the
-                // whole ticks of 864 since, a million at the most, over a
-                // thousand, rounded up
-                // (docs/ARCHITECTURE-CLEARING.md, 15.19).
+                // from, the fee a unit a day, signed by the direction, and its
+                // end. It owes a day's fee by the whole ticks of 864 from then
+                // to the earlier of the call's time and the end, a million at
+                // the most, over a thousand, rounded down. Side A's gain is
+                // less by it where side A pays and more where side B pays
+                // (docs/DESIGN-SWITCHES.md, B.5).
                 if (dir <= 2) {
                     int hfu = int(byte[8](lg.slice(50, 58)));
-                    if (hfu > 0) {
-                        int hfc = (size / sc) * hfu + (size % sc) * (hfu / sc) + ((size % sc) * (hfu % sc)) / sc;
-                        if (hfc > 0) {
-                            int hfd = ctime - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
-                            if (hfd > 0) {
-                                int hft = hfd / 864;
-                                if (hft > 1000000) { hft = 1000000; }
-                                dl = dl - ((hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000);
-                            }
+                    if (dir == 2) { hfu = 0 - hfu; }
+                    int hfc = hfu;
+                    if (hfc < 0) { hfc = 0 - hfc; }
+                    hfc = (size / sc) * hfc + (size % sc) * (hfc / sc) + ((size % sc) * (hfc % sc)) / sc;
+                    if (hfc > 0) {
+                        int hfd = int(byte[8](lg.slice(58, 66)));
+                        if (hfd > ctime) { hfd = ctime; }
+                        int hft = (hfd - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))))) / 864;
+                        if (hft > 1000000) { hft = 1000000; }
+                        if (hft > 0) {
+                            hft = (hfc / 1000) * hft + ((hfc % 1000) * hft) / 1000;
+                            if (hfu < 0) { hft = 0 - hft; }
+                            dl = dl - hft;
                         }
                     }
                 }

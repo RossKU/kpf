@@ -44,12 +44,12 @@ reserve-backed position (the user's side isolated, the other side cross: its mar
 holder, and the user is paid as far as that reserve holds).
 
 Two switches (docs/DESIGN-SWITCHES.md, Part A): with a reserve or without (--reserve FILE), with a holding fee or
-without (--fee-bps N: this side pays its counterparty N basis points of the entry's notional a day, two decimals).
-No --reserve: a bilateral position; no --fee-bps: no fee. The four cells are built: no reserve and no fee, no
-reserve and a fee (a fee book: docs/DESIGN-SWITCHES.md, B.9), a reserve and no fee, a reserve and a fee. What is
-not built is refused in one shape, REFUSED: ... is not built: a holding fee the reserve's holder pays (a negative
---fee-bps on a reserve-backed command), and a net of a bilateral position with a holding fee. Before it
-signs, each command that enters says what its cell faces, what backs its gain and what it pays by the day.
+without (--fee-bps N: this side pays its counterparty N basis points of the entry's notional a day, two decimals;
+below nothing, this side is paid that). No --reserve: a bilateral position; no --fee-bps: no fee. The four cells are
+built: no reserve and no fee, no reserve and a fee (a fee book: docs/DESIGN-SWITCHES.md, B.9), a reserve and no fee,
+a reserve and a fee (B.5). What is not built is refused in one shape, REFUSED: ... is not built: a net of a
+bilateral position with a holding fee, and a net of two fee legs of two ends on a reserve-backed position. Before
+it signs, each command that enters says what its cell faces, what backs its gain and what it pays by the day.
 
 Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
   Every command below that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node
@@ -61,7 +61,8 @@ Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
                    a reserve-backed position under that reserve. buy: the best offers taken; sell: the position
                    handed to the best bids. Every row that crosses, the best first, a transaction each until the units
                    are taken; --at-market: from the best row to --slippage percent beyond it. --fee-bps N: the most a
-                   leg taken pays the reserve's holder a day, N basis points of the price a unit it is taken at;
+                   leg taken pays the other side a day, N basis points of the price a unit it is taken at (below 0, the
+                   least it is paid);
                    without it no row whose leg charges a fee is taken, and those rows are shown. --into FILE: what was
                    taken is then merged into the user's own position FILE (`position merge --net`; docs 15.25).
                    Without --reserve: a bilateral position (below, under \"Bilateral positions\")
@@ -111,10 +112,14 @@ Positions (reserve-backed here; the bilateral form's flags are below, under \"Bi
 Legs
   leg open         --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N
                    --price KAS --prices FILE [--t0 DAA] [--more KAS] [--fee-bps N | --fee-a-unit KAS]
+                   [--fee-until DAA | --fee-days N] [--reserve-prices P1,P2,P3,P4]
                    [--kind call|put --side held|written --expiry DAA --strike KAS --premium KAS]
                    a leg is opened (stated, signed by the reserve's holder too, then the reserve applies it); the fee is
-                   a holding fee a day the user pays the reserve's holder, off what the leg gains (docs 15.19): --fee-bps
-                   N turned to a unit's at the entry, rounded down (0 to 50; below 0 refused), --fee-a-unit KAS exactly
+                   a holding fee a day the side in the position pays the side behind the reserve, below 0 paid to it
+                   (docs/DESIGN-SWITCHES.md, B.5): --fee-bps N turned to a unit's at the entry, rounded toward 0 (-50 to
+                   50), --fee-a-unit KAS exactly; it ends at --fee-until DAA or --fee-days N after the entry (30, the
+                   most). Where the reserve pays it, the reserve's equity less every bound is held to its requirement
+                   at --reserve-prices (one a row; the leg's market at its entry where not given)
   leg cancel       --position FILE   anyone undoes a leg opening that ended (answered wrong, or lapsed)
   leg close        --position FILE --side a|b --leg N --prices FILE [--t0 DAA]   a leg closes at a price (stated;
                    anyone may dispute it within the dispute period); of a position no reserve backs
@@ -155,8 +160,9 @@ Offers and bids (the book)
   bid place        --reserve FILE --market M.json --direction long|short --price KAS --units N --coins KAS
                    --anchor FILE | --registry R-tx.json [--coins-a-unit KAS] [--floor-a-unit KAS]
                    [--fee-bps N | --fee-a-unit KAS] [--fee-days N]   coins that wait to take one side of a position at
-                   a price; a leg that charges a fee is taken where its fee is at most --fee-bps N (turned to a unit's at
-                   the bid's price, rounded down) or --fee-a-unit KAS; none: a leg with no fee alone
+                   a price; a leg with a fee is taken where the fee its taker pays is at most --fee-bps N (turned to a
+                   unit's at the bid's price, rounded toward 0; below 0, the least it is paid) or --fee-a-unit KAS;
+                   none: a leg with no fee, or one whose fee is paid to its taker
   bid hit          --position FILE --bid FILE [--units N]   the position's user sells it (or a part) into the bid
   bid hit          --position FILE --offer FILE --bid FILE   the user of an offered position sells it into the bid,
                    paid what the bid pays

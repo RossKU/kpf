@@ -189,68 +189,84 @@ pub fn leg_time(l: &XLeg) -> i64 {
 }
 
 /// A tick of a holding fee (docs 15.19): a thousandth of a day, at ten blocks a second.
-pub const FEE_TICK: i64 = 864;
-/// The most ticks a leg is charged for: its first thousand days.
-pub const FEE_TICKS_MAX: i64 = 1_000_000;
-/// A leg's fee a unit a day is at most its entry over this (50 basis points a day).
-pub const FEE_CAP: i64 = 200;
-
-fn leg_number(l: &XLeg, k: usize) -> i64 {
-    crate::state::int8(&l.committee[8 * k..8 * k + 8])
-}
+pub const FEE_TICK: i64 = crate::holding::TICK;
+/// The most ticks a count takes: an overflow bound alone (docs/DESIGN-SWITCHES.md, B.5).
+pub const FEE_TICKS_MAX: i64 = crate::holding::TICKS_MAX;
+/// The longest a leg's fee runs from its clock to its end at an entry: 30 days (docs/DESIGN-SWITCHES.md, B.5).
+pub const FEE_TERM: i64 = crate::holding::TERM;
+/// A leg's fee a unit a day is at most its entry over this, in size (50 basis points a day).
+pub const FEE_CAP: i64 = crate::holding::CAP;
+/// The most a futures leg with a fee is, in whole units, of what a leg is (`thin::leg_size_ok`): an eighth.
+pub const FEE_SIZE_PART: i64 = crate::holding::SIZE_PART;
 
 /// How long before its time a futures leg's fee is counted from: nothing as it is opened; two legs made one say it.
 pub fn fee_back(l: &XLeg) -> i64 {
-    leg_number(l, 1)
+    crate::holding::back(l)
 }
 
-/// A futures leg's fee a unit a day, written as a price is (docs 15.19). An option leg has its strike there.
+/// A futures leg's fee a unit a day, signed by the direction: above nothing the long pays the short, below nothing
+/// the short pays the long (docs/DESIGN-SWITCHES.md, B.5). An option leg has its strike there.
 pub fn fee_unit(l: &XLeg) -> i64 {
-    leg_number(l, 2)
+    crate::holding::unit(l)
 }
 
-/// A futures leg that stands in a reserve-backed position, with the fee a unit a day `unit` where it had its own.
+/// The DAA score after which a futures leg's fee counts no more; nothing for a leg with no fee.
+pub fn fee_end(l: &XLeg) -> i64 {
+    crate::holding::end(l)
+}
+
+/// The fee a unit a day as side A pays it: above nothing side A pays, below nothing side B pays.
+pub fn fee_of_a(l: &XLeg) -> i64 {
+    crate::holding::of_a(l)
+}
+
+/// Whether side B, the side behind the reserve, pays the leg's fee.
+pub fn fee_paid_by_b(l: &XLeg) -> bool {
+    crate::holding::paid_by_b(l)
+}
+
+/// A futures leg that stands in a reserve-backed position, with the fee a unit a day `unit` where it had its own,
+/// its clock and its end as they were.
 pub fn leg_with_fee(l: &XLeg, unit: i64) -> XLeg {
-    XLeg { committee: leg_more(leg_time(l), fee_back(l), unit, 0), ..*l }
+    XLeg { committee: leg_more(leg_time(l), fee_back(l), unit, fee_end(l)), ..*l }
 }
 
-/// The time a futures leg's fee is counted from: its time, less what it says. `None`: it does not fit.
+/// The time a futures leg's fee is counted from, its clock: its time, less what it says. `None`: it does not fit.
 pub fn fee_from(l: &XLeg) -> Option<i64> {
-    sub(leg_time(l), fee_back(l))
+    crate::holding::clock(l)
 }
 
-/// What a futures leg is charged a day: its units' notional at its fee a unit a day. Nothing for a leg of another
-/// direction, and where the number is not above nothing.
+/// What a futures leg is charged a day, whichever side pays: its units' notional at the size of its fee.
 pub fn fee_day(l: &XLeg) -> Option<i64> {
-    if (l.dir != LONG && l.dir != SHORT) || fee_unit(l) <= 0 {
-        return Some(0);
-    }
-    worth(l.size, l.scale, fee_unit(l))
+    crate::holding::day(l)
 }
 
-/// What a futures leg owes for being held, at the time `t` (docs 15.19): a day's fee by the ticks since the time
-/// it is counted from (whole ticks, a million at the most), over a thousand, rounded up. Nothing at or before
-/// that time. `None`: a number does not fit (the script takes no verdict).
+/// What a futures leg owes for being held at the time `t`, whichever side pays: from its clock to the earlier of `t`
+/// and its end, rounded down (docs/DESIGN-SWITCHES.md, B.5, item 3).
+pub fn fee_count(l: &XLeg, t: i64) -> Option<i64> {
+    crate::holding::count(l, t)
+}
+
+/// What a futures leg owes for being held at the time `t`, as side A has it: above nothing where side A pays, below
+/// nothing where side B pays. Side A's gain is less by it. `None`: a number does not fit (the script takes no
+/// verdict).
 pub fn fee_at(l: &XLeg, t: i64) -> Option<i64> {
-    let c = fee_day(l)?;
-    if c == 0 {
-        return Some(0);
-    }
-    let dt = sub(t, fee_from(l)?)?;
-    if dt <= 0 {
-        return Some(0);
-    }
-    let ticks = (dt / FEE_TICK).min(FEE_TICKS_MAX);
-    add(ck((c / 1000).checked_mul(ticks))?, add(ck((c % 1000).checked_mul(ticks))?, 999)? / 1000)
+    crate::holding::signed(l, t)
 }
 
-/// The most a futures leg with a fee is, in whole units, of what a leg is (`thin::leg_size_ok`): an eighth, so
-/// that with a thousand days' fee it is in a trace's sums no more than a leg without one.
-pub const FEE_SIZE_PART: i64 = 8;
+/// The leg's bound: where side B pays, its fee from its clock to its end, which its reserve's basis holds.
+pub fn fee_bound(l: &XLeg) -> Option<i64> {
+    crate::holding::bound(l)
+}
 
-/// Whether a futures leg that says a fee is within the size a leg with a fee has.
+/// Whether a futures leg that says a fee, of either sign, is within the size a leg with a fee has.
 pub fn fee_size_ok(l: &XLeg) -> bool {
-    fee_unit(l) <= 0 || (l.scale > 0 && l.price_max > 0 && l.size / l.scale <= (crate::cross::MARGIN_MAX / l.price_max - 1) / FEE_SIZE_PART)
+    crate::holding::size_ok(l)
+}
+
+/// Whether a futures leg entered at `t0` says its fee as an entry may (`holding::entry_ok`).
+pub fn fee_entry_ok(l: &XLeg, t0: i64) -> bool {
+    crate::holding::entry_ok(l, t0)
 }
 
 /// The leg as it stands in a reserve-backed position it was opened at `t0` (a futures leg: with no fee).
@@ -258,14 +274,19 @@ pub fn leg_entered(l: &XLeg, t0: i64) -> XLeg {
     leg_entered_with(l, t0, 0)
 }
 
-/// The leg as it stands in a reserve-backed position it was opened at `t0`, a futures leg with the fee a unit a day `unit`
-/// (docs 15.19). Before it is opened a leg says its reserve's committee where it then says these: the fee is given
-/// apart.
+/// The leg as it stands in a reserve-backed position it was opened at `t0`, a futures leg with the fee a unit a day
+/// `unit` to its longest end. Before it is opened a leg says its reserve's committee where it then says these: the
+/// fee is given apart.
 pub fn leg_entered_with(l: &XLeg, t0: i64, unit: i64) -> XLeg {
+    leg_entered_until(l, t0, unit, crate::holding::end_at(t0, unit))
+}
+
+/// As `leg_entered_with`, the fee to the end `end` (docs/DESIGN-SWITCHES.md, B.5, item 2).
+pub fn leg_entered_until(l: &XLeg, t0: i64, unit: i64, end: i64) -> XLeg {
     // (An option leg keeps its expiry, its strike and its premium a unit: docs 17.2.)
     match crate::backed_row::option_of(l) {
         Some(o) => XLeg { committee: leg_more(t0, o.day, o.strike, o.premium), ..*l },
-        None if l.dir == LONG || l.dir == SHORT => XLeg { committee: leg_more(t0, 0, unit, 0), ..*l },
+        None if l.dir == LONG || l.dir == SHORT => crate::holding::entered(l, t0, unit, end),
         None => XLeg { committee: leg_more(t0, 0, 0, 0), ..*l },
     }
 }
@@ -1331,10 +1352,11 @@ impl Position {
         let w = |x: i64| worth(l.size, l.scale, x).ok_or_else(beyond);
         let (wp, we) = (w(bid.price)?, w(l.entry)?);
         let gain = if l.dir == LONG { wp - we } else { we - wp };
-        // (The fee, docs 15.19: a leg of a fee a unit a day above the bid's is not taken; what is paid is less by
-        // what the leg owes to the bid's time.)
-        if fee_unit(l) > bid.fmax {
-            return no("its leg's fee a unit a day is above the most the bid takes");
+        // (The fee, docs/DESIGN-SWITCHES.md, B.5, item 9: a leg whose fee a unit a day, as its side A pays it, is above
+        // the bid's most is not taken; what is paid is less by what the leg owes to the bid's time where side A pays
+        // it, more where side B pays it.)
+        if !crate::holding::bid_takes(l, bid.fmax) {
+            return no("its leg's fee a unit a day, as the bidder would pay it, is above the most the bid takes");
         }
         let fee = fee_at(l, bid.upto).ok_or_else(beyond)?;
         let pay = self.a_margin.checked_add(gain).and_then(|x| x.checked_sub(fee)).ok_or_else(beyond)?;
@@ -1435,28 +1457,11 @@ impl Position {
                 entry += 1;
             }
         }
-        // (The fee, docs 15.19: a unit's a day the least at which the sum is charged a day what the two were; counted
-        // from the later of the two times it was, less the earlier leg's part of the ticks between, both rounded
-        // against the user.)
-        let (ca, cb) = (fee_day(a).ok_or_else(beyond)?, fee_day(b).ok_or_else(beyond)?);
-        let c = ca.checked_add(cb).ok_or_else(beyond)?;
+        // (The fee, docs/DESIGN-SWITCHES.md, B.5, item 8: one payer, for side B signs no net; the merged day rounded
+        // down, its end the earlier of the fee legs', its clock so that it owes there no more than the two.)
         let tm = leg_time(a).max(leg_time(b));
-        let (mut unit, mut from) = (0, tm);
-        if c > 0 {
-            unit = ((c as i128 * a.scale as i128) / size as i128) as i64;
-            while at(unit).ok_or_else(beyond)? < c {
-                unit += 1;
-            }
-            while unit > 0 && at(unit - 1).ok_or_else(beyond)? >= c {
-                unit -= 1;
-            }
-            let (fa, fb) = (fee_from(a).ok_or_else(beyond)?, fee_from(b).ok_or_else(beyond)?);
-            let (t1, c1, t2) = if fb < fa { (fb, cb, fa) } else { (fa, ca, fb) };
-            let dk = t2.checked_sub(t1).and_then(|x| x.checked_add(FEE_TICK - 1)).ok_or_else(beyond)? / FEE_TICK;
-            from = over(dk, c1, c, true).and_then(|j| j.checked_mul(FEE_TICK)).and_then(|x| t2.checked_sub(x)).ok_or_else(beyond)?;
-        }
-        let back = tm.checked_sub(from).filter(|x| *x >= 0).ok_or_else(beyond)?;
-        let leg = XLeg { committee: leg_more(tm, back, unit, 0), size, entry, ..*a };
+        let (unit, back, end) = crate::holding::merged(a, b, size, tm).map_err(|why| Error::Invalid(format!("the legs are not made one: {why}")))?;
+        let leg = XLeg { committee: leg_more(tm, back, unit, end), size, entry, ..*a };
         if !fee_size_ok(&leg) {
             return no("with a fee the merged leg is beyond the size a leg with a fee has");
         }
@@ -1819,8 +1824,9 @@ impl Met {
 /// (a position's terms, its leg's market, scale and limit) and the direction `way`. `key`, the bidder, has the position;
 /// its user is paid its coins and what the leg gained at `price`. `left`: the units it still takes. `cmax`: the
 /// most coins a unit a position may hold. `floor`: the least a position must be worth a unit at the price.
-/// `fmax`: the most a leg's fee a unit a day (docs 15.19). `upto`: the time a fill counts the leg's fee to (what
-/// is paid is less by it).
+/// `fmax`: the most a leg's fee a unit a day as the bidder pays it, signed: below nothing, the least it is paid
+/// (docs/DESIGN-SWITCHES.md, B.5, item 9). `upto`: the time a fill counts the leg's fee to (what is paid is less by
+/// it where the bidder's side pays, more where it is paid).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bid {
     pub sid: [u8; 32],
@@ -1851,10 +1857,11 @@ impl Bid {
         2 * NOTE_MIN
     }
 
-    /// Whether `KpfBidPlace.place` writes it.
+    /// Whether `KpfBidPlace.place` writes it. Its most fee is signed: below nothing, the least the bidder is paid
+    /// (docs/DESIGN-SWITCHES.md, B.5, item 9).
     pub fn opens(&self) -> bool {
         let m = crate::cross::MARGIN_MAX;
-        (self.direction == LONG || self.direction == SHORT) && self.price > 0 && self.price <= m && self.left > 0 && self.left <= m && (0..=m).contains(&self.cmax) && (0..=m).contains(&self.floor) && (0..=m).contains(&self.fmax) && (0..LOCK_TIME_THRESHOLD).contains(&self.upto)
+        (self.direction == LONG || self.direction == SHORT) && self.price > 0 && self.price <= m && self.left > 0 && self.left <= m && (0..=m).contains(&self.cmax) && (0..=m).contains(&self.floor) && (-m..=m).contains(&self.fmax) && (0..LOCK_TIME_THRESHOLD).contains(&self.upto)
     }
 }
 
@@ -1946,9 +1953,10 @@ impl Position {
             && more >= 0
             // (A futures leg, or an option leg of an expiry more than T after the statement's time, a written one
             // adding its premium exactly: docs 17.8j, 8 and B2; review T18, U3 and U5. `KpfBackedOpenLegOption` holds both.)
-            // (A futures leg says the entry's time, nothing, its fee a unit a day and nothing; the fee not below
-            // nothing, its entry over FEE_CAP at the most, and the leg then within a fee's size. Docs 15.19.)
-            && ((leg.dir != LONG && leg.dir != SHORT) || (leg.committee == leg_more(t0, 0, fee_unit(leg), 0) && fee_unit(leg) >= 0 && fee_unit(leg) <= leg.entry / FEE_CAP && fee_size_ok(leg)))
+            // (A futures leg says the entry's time, nothing, its fee a unit a day, signed, and its end: the fee's
+            // size the entry over FEE_CAP at the most, the leg then within a fee's size, and the end after the time and
+            // at most FEE_TERM after it, or no fee and no end. docs/DESIGN-SWITCHES.md, B.5.)
+            && ((leg.dir != LONG && leg.dir != SHORT) || (leg.committee == leg_more(t0, 0, fee_unit(leg), fee_end(leg)) && fee_entry_ok(leg, t0)))
             && (leg.dir == LONG || leg.dir == SHORT || crate::backed_row::option_of(leg).is_some_and(|o| o.strike > 0 && o.strike <= leg.price_max && o.premium >= 0 && o.premium <= leg.price_max && o.day.checked_sub(t0).is_some_and(|x| x > self.c_head().t) && (o.held || Marked::premium_added(leg) == Some(more))))
             && leg.scale > 0
             && leg.scale <= 1_000_000_000
@@ -2004,13 +2012,20 @@ impl Position {
         self.c_enter_fee(leg, 0, more, r, a, t0, held)
     }
 
-    /// As `c_enter`, a futures leg with the fee a unit a day `unit` (docs 15.19).
+    /// As `c_enter`, a futures leg with the fee a unit a day `unit`, signed, to its longest end (docs/DESIGN-SWITCHES.md,
+    /// B.5).
     #[allow(clippy::too_many_arguments)]
     pub fn c_enter_fee(&self, leg: XLeg, unit: i64, more: i64, r: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, CEnterSaid, Marked, Position)> {
+        self.c_enter_until(leg, unit, crate::holding::end_at(t0, unit), more, r, a, t0, held)
+    }
+
+    /// As `c_enter_fee`, the fee to the end `end` (docs/DESIGN-SWITCHES.md, B.5, item 2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn c_enter_until(&self, leg: XLeg, unit: i64, end: i64, more: i64, r: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, CEnterSaid, Marked, Position)> {
         self.c_check()?;
         self.owes_nothing()?;
         // (The leg as it stands in the position: it says the time it was opened where it had its committee. 17.2.)
-        let leg = leg_entered_with(&leg, t0, unit);
+        let leg = leg_entered_until(&leg, t0, unit, end);
         let no = |why: &str| Error::Invalid(format!("no opening of a leg in this reserve-backed position: {why}"));
         if crate::backed_row::option_of(&leg).is_some_and(|o| o.day.checked_sub(t0).is_none_or(|x| x <= self.c_head().t)) {
             return Err(no("an option is opened more than T before its expiry (T: twice a max delay and a dispute period): its row would be answered wrong"));

@@ -19,6 +19,8 @@ use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
+mod stack;
+
 const KAS1: i64 = 100_000_000;
 const T0: i64 = 6_500;
 const P10: i64 = 1_000_000_000;
@@ -1262,26 +1264,27 @@ fn t13_w4_on_the_model_with_prices_stated_the_tolerance_off() {
 // ================================================================================================================
 // Docs 15.19: a futures leg's fee for being held, at the row.
 
-/// Engine. Four legs, three of which say a fee (one counted from long before its time, as a merged leg says; one
-/// of a number that charges its units nothing a day), in a withdrawal, a leaving of one leg, a leaving of all and a mark:
-/// each row as the model writes it at the statement's time is right by the model and answered right, and not
-/// wrong, by `KpfBackedAnswerRow`. The rows of the same legs with the fee counted to another time (the time nothing, eight
-/// ticks earlier) are wrong at the leg that owes and right at each that owes nothing, by both.
+/// Engine (docs 15.19; docs/DESIGN-SWITCHES.md, B.5). Four legs, three of which say a fee (counted from long before
+/// their time, as a merged leg says; one of a number that charges its units nothing a day), in a withdrawal, a leaving
+/// of one leg, a leaving of all and a mark: each row as the model writes it at the statement's time is right by the
+/// model and answered right, and not wrong, by `KpfBackedAnswerRow`. The first leg's fee side B pays (a long at a fee
+/// below nothing), the second's side A (a short at a fee below nothing). The rows of the same legs with the fee counted
+/// to another time (the time nothing) are wrong at each leg that owes and right at each that owes nothing, by both.
 #[test]
 fn docs_15_19_a_row_of_a_leg_with_a_fee_is_answered_as_the_model_writes_it() {
-    use kpf_protocol::backed::{c_row_judged_at, fee_at, leg_more};
+    use kpf_protocol::backed::{c_row_judged_at, fee_at, leg_more, FEE_TERM};
     let w = world();
-    let with = |l: XLeg, back: i64, unit: i64| XLeg { committee: leg_more(6_000, back, unit, 0), ..l };
-    let legs = [with(fleg(&w, 0, 10, LONG, P10), 2_000_000, P10 / 400), with(fleg(&w, 0, 6, SHORT, P10 * 105 / 100), 0, P10 / 1_000), fleg(&w, 1, 5, LONG, P10 * 9 / 10), with(fleg_c(&w, 1, 1, SHORT, P10 * 92 / 100), 90_000_000, 7)];
+    let with = |l: XLeg, back: i64, unit: i64| XLeg { committee: leg_more(6_000, back, unit, if unit == 0 { 0 } else { 6_000 + FEE_TERM }), ..l };
+    let legs = [with(fleg(&w, 0, 10, LONG, P10), 2_000_000, -P10 / 400), with(fleg(&w, 0, 6, SHORT, P10 * 115 / 100), 1_000_000, -P10 / 1_000), fleg(&w, 1, 5, LONG, P10 * 9 / 10), with(fleg_c(&w, 1, 1, SHORT, P10 * 92 / 100), 90_000_000, 7)];
     let a = [P10 * 11 / 10, P10 * 11 / 10, P10 * 95 / 100, P10 * 95 / 100];
     let owed: Vec<i64> = legs.iter().map(|l| fee_at(l, T0).unwrap()).collect();
-    // (2,000,500 DAA are 2,315 ticks of 0.25 KAS a day; 500 DAA are no tick; a leg of no fee; a hundredth of a unit
-    // at 7 sompi a unit a day is charged nothing.)
-    assert_eq!(owed, vec![2_315 * 25_000, 0, 0, 0]);
+    // (2,000,500 DAA are 2,315 ticks of 0.25 KAS a day, owed to side A; 1,000,500 are 1,157 ticks of 0.06 KAS, owed by
+    // it; a leg of no fee; a hundredth of a unit at 7 sompi a unit a day is charged nothing.)
+    assert_eq!(owed, vec![-2_315 * 25_000, 1_157 * 6_000, 0, 0]);
     let pos = cov(&w, &legs, 100 * KAS1);
     let head = pos.s.c_head();
     let mut seen = 0;
-    for (what, kind, skip, amount) in [("a withdrawal", KIND_C_WITHDRAW, 0, 0), ("a leaving of the leg that owes", KIND_C_LEG_CLOSE, 1, 0), ("a leaving of every leg", KIND_C_LEG_CLOSE, ALL, 0), ("a mark of the leg that owes", KIND_C_MARK, 1, P10 * 108 / 100), ("a mark of another leg", KIND_C_MARK, 2, P10 * 107 / 100)] {
+    for (what, kind, skip, amount) in [("a withdrawal", KIND_C_WITHDRAW, 0, 0), ("a leaving of the leg that is owed", KIND_C_LEG_CLOSE, 1, 0), ("a leaving of every leg", KIND_C_LEG_CLOSE, ALL, 0), ("a mark of the leg that is owed", KIND_C_MARK, 1, P10 * 108 / 100), ("a mark of the leg that owes", KIND_C_MARK, 2, P10 * 107 / 100)] {
         let lc = if skip >= 1 { chain_of_one(&legs[skip as usize - 1]) } else { [0; 32] };
         for (which, t) in [("at the statement's time", T0), ("the fee counted to another time", 0)] {
             let rows = pos.s.c_trace_at(kind, t, &head, &a, &a, |j, l| part_of(kind, skip, amount, j, l)).expect("a trace");
@@ -1297,6 +1300,11 @@ fn docs_15_19_a_row_of_a_leg_with_a_fee_is_answered_as_the_model_writes_it() {
                 assert_eq!(model, Some(t == T0 || owed[i - 1] == 0 || !counted), "{what}, {which}: row {i} by the model");
                 let q = w.pointed(&live, 2 * i as i64 - 1);
                 assert_eq!(row_taken(&w, &q, &s, 2 * i as i64 - 1, &before.g, lb, &legs[i - 1]), verdicts(model), "{what}, {which}: row {i} at the engine");
+                if t == T0 {
+                    let f = [fund(xk(&w.w), 36)];
+                    let (b, _) = backed_answer_row(&w.lib, &q, &s, 2 * i as i64 - 1, &before.g, lb, &legs[i - 1], &w.script("KpfBackedAnswerRow"), xk(&w.f), w.payer(&w.w, &f), model).unwrap();
+                    stack::deepest(&format!("KpfBackedAnswerRow: {what}, row {i}"), &b.sign(&w.keys).unwrap());
+                }
                 seen += 1;
             }
             // (The fee is in the first sum, and where the leg leaves in what its note asks; a mark's note asks none.)
@@ -1304,8 +1312,8 @@ fn docs_15_19_a_row_of_a_leg_with_a_fee_is_answered_as_the_model_writes_it() {
                 let no_fee: Vec<XLeg> = legs.iter().map(|l| kpf_protocol::backed::leg_with_fee(l, 0)).collect();
                 let bare = cov(&w, &no_fee, 100 * KAS1).s.c_trace_at(kind, T0, &head, &a, &a, |j, l| part_of(kind, skip, amount, j, l)).unwrap();
                 let (last, none) = (s.rows[3], bare[3]);
-                let left = if kind == KIND_C_LEG_CLOSE && (skip == ALL || skip == 1) { owed[0] } else { 0 };
-                let counted = if kind == KIND_C_MARK && skip != 1 { 0 } else { owed[0] };
+                let left: i64 = if kind == KIND_C_LEG_CLOSE { (0..4).filter(|k| skip == ALL || skip == *k as i64 + 1).map(|k| owed[k]).sum() } else { 0 };
+                let counted: i64 = (0..4).filter(|k| kind != KIND_C_MARK || skip == *k as i64 + 1).map(|k| owed[k]).sum();
                 assert_eq!((none.gain - last.gain, none.gl - last.gl), (counted, left), "{what}");
             }
         }

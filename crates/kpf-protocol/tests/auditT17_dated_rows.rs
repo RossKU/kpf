@@ -1846,7 +1846,9 @@ fn t17_held_7_a_futures_leg_enters_and_leaves_a_head_and_the_count_and_the_root_
     let fw = [fund(xk(&w.w), 43)];
     let mut twins = 0;
     for called in [0, 6_000] {
-        for legs in [vec![leg], vec![leg, fleg(&w, 0, 4, SHORT, P10 * 11 / 10)]] {
+        // (The legs as they stand in a position: their time, and no fee. docs/DESIGN-SWITCHES.md, B.5.)
+        let held = |l: XLeg| kpf_protocol::backed::leg_entered(&l, T0);
+        for legs in [vec![held(leg)], vec![held(leg), held(fleg(&w, 0, 4, SHORT, P10 * 11 / 10))]] {
             for counted in [true, false] {
                 let mut s = if counted { s1 } else { base.s };
                 for l in &legs {

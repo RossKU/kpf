@@ -18,8 +18,9 @@ one; `--fee-bps N` (two decimals) is what your side pays its counterparty a day,
 notional: no flag, no fee. On a bilateral command `--fee-bps N` places an order in a fee book (`order place`) or meets
 the lines of fee books within N (`buy`, `sell`): the position's leg carries the fee, counted from the later order's
 landing and paid at each withdrawal, close or liquidation; such a position is merged by both keys alone and not netted yet
-(`DESIGN-SWITCHES.md`, B.9). On a reserve-backed command a negative `--fee-bps` is refused (not built). One `book` lists both forms, each line with its two
-switches. Before it signs, a command that enters says what its cell faces, what backs your gain and what you pay by
+(`DESIGN-SWITCHES.md`, B.9). On a reserve-backed command `--fee-bps` is of either sign: below nothing, the side behind
+the reserve pays you, until the fee's end (30 days at the most; B.5). One `book` lists both forms, each line with its
+two switches. Before it signs, a command that enters says what its cell faces, what backs your gain and what you pay by
 the day: read it.
 
 What an operator does, as steps with the commands that exist. Every command named here is in the HELP of
@@ -81,8 +82,9 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
 1. `kpf position open --reserve FILE --a YOURKEY --b OWNER-KEY --a-margin KAS --seed FILE --market1 M.json --registry
    R-tx.json` (5 KAS at least). Do not pass `--dispute-period` (accepted, not in the HELP; below 600 refused).
 2. A leg: `kpf leg open --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N
-   --price KAS --key OWNER-KEY [--fee-bps N]` (the owner signs too; N from 0 to 50, two decimals, turned to a unit's
-   fee at the entry and rounded down; below 0 refused), or `kpf buy --dir DIR --reserve FILE --market M.json --units N
+   --price KAS --key OWNER-KEY [--fee-bps N]` (the owner signs too; N up to 50 in size, two decimals, turned to a
+   unit's fee at the entry and rounded toward nothing; below 0 the side behind the reserve pays; its end
+   `--fee-days N` or `--fee-until DAA`, 30 days at the most), or `kpf buy --dir DIR --reserve FILE --market M.json --units N
    --price KAS [--fee-bps N] [--pay-max KAS] [--into FILE]` (`--pay-max` bounds what an offer's coins cost: Z6). Without
    `--fee-bps` no offered leg that charges a fee is taken: such rows are shown as NOT TAKEN; `--fee-bps N` takes those
    charging at most N basis points of the price a unit they are taken at.

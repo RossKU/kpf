@@ -60,6 +60,7 @@ pub mod committee_build;
 pub mod backed;
 pub mod cross;
 pub mod backed_row;
+pub mod holding;
 pub mod error;
 pub mod evidence;
 pub mod fixtures;

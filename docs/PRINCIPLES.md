@@ -58,7 +58,9 @@ kept is a party whose role is to clear for others.
 
 - Two families of scripts: both sides in the position (183 bytes), and one side behind a reserve (171 bytes) with side
   A fixed as the side in the position and side B as the side behind the reserve.
-- A holding fee is built only as "the side in the position pays the side behind the reserve".
+- A holding fee is built in both forms, paid by either side (`--fee-bps N`: what this side pays a day, below zero what
+  it is paid). Not built: a net of a position with a fee where both margins are in it; a net of two fees of two ends
+  where one side is behind a reserve; a fee where both sides are behind reserves (that form is not designed, below).
 - Both sides behind reserves is not designed: a side behind a reserve faces only sides whose margin is in the
   position, so a participant cannot back its side with its reserve against whoever it chooses.
 - With both margins in the position, legs are made one only between the same two participants; a participant's

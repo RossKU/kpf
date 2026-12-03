@@ -11,8 +11,9 @@ pragma silverscript ^0.1.0;
 //   - left, the units it still takes
 //   - cmax, the most coins a unit a position may hold
 //   - floor, the least a position must be worth a unit at the price
-//   - fmax, the most a leg's fee a unit a day, and upto, the time a fill
-//     counts the leg's fee to (docs/ARCHITECTURE-CLEARING.md, 15.19)
+//   - fmax, the most a leg's fee a unit a day as the bidder pays it, below
+//     nothing the least it is paid, and upto, the time a fill counts the
+//     leg's fee to (docs/DESIGN-SWITCHES.md, B.5)
 //
 // Entries:
 //   place(who, ageb, slotLen, sidb, key, tpl, direction, price, left, cmax,
@@ -113,9 +114,9 @@ contract KpfBidPlace(int init_version) {
         require(floor >= 0);
         require(floor <= MARGIN_MAX);
 
-        // The fee's two numbers. The most a fee a unit a day is not below
-        // nothing and at most MARGIN_MAX. The time a fill counts to is a time.
-        require(fmax >= 0);
+        // The fee's two numbers. The most a fee a unit a day is signed and
+        // within MARGIN_MAX of nothing. The time a fill counts to is a time.
+        require(fmax >= 0 - MARGIN_MAX);
         require(fmax <= MARGIN_MAX);
         require(upto >= 0);
         require(upto < LOCK_TIME_THRESHOLD);

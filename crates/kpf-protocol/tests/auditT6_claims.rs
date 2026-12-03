@@ -1602,7 +1602,7 @@ fn t6_the_sizes_of_the_transactions_of_a_claim_and_of_a_calls_end() {
     // first round: K1's output is 5 bytes.)
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfResCallPay", 2461), ("KpfResApplyLeft", 1740), ("KpfResApplyLeftMany", 4511), ("KpfResVoidLeft", 2244), ("KpfResApplyMark", 1216), ("KpfResVoidWithdrawByNote", 1742), ("KpfBackedOpenLeg", 3152), ("KpfResAnswerPrice", 2367), ("KpfResAnswerRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfResCallPay", 2461), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244), ("KpfResApplyMark", 1216), ("KpfResVoidWithdrawByNote", 1742), ("KpfBackedOpenLeg", 3342), ("KpfResAnswerPrice", 2367), ("KpfResAnswerRow", 2169)]);
     let due = reserve_of(&base, 0, 0, 0, 0, 0).s.claims_time().unwrap();
     let fl = [coin(xk(&w.f), 36, due)];
     let pay_s = w.script("KpfResCallPay");
@@ -1644,7 +1644,9 @@ fn t6_the_sizes_of_the_transactions_of_a_claim_and_of_a_calls_end() {
     // an IOU, which is `KpfResPayIou`.)
     // (17.8e, 2: a reserve that is not called has its notes applied by the script that carries nothing of the classes:
     // 275 bytes less; the called reserve's, the third, by the twin: 4 more, its check of the state.)
-    assert_eq!(applied.iter().map(|x| x.1).collect::<Vec<_>>(), vec![3_830, 3_865, 4_106, 3_721]); // (17.8j, A1: the root, 33 bytes, and 31 of script. 15.21: 35 bytes of script more, 49 the called reserve's: what a note held for its user is paid to its key.)
+    // (docs/DESIGN-SWITCHES.md, B.5: 3,830, 3,865, 4,106 and 3,721 before: each 152 bytes of script more, the bound of a leg
+    // whose fee side B pays taken off the basis. The notes' legs have no fee: nothing else of the transaction changes.)
+    assert_eq!(applied.iter().map(|x| x.1).collect::<Vec<_>>(), vec![3_982, 4_017, 4_258, 3_873]); // (17.8j, A1: the root, 33 bytes, and 31 of script. 15.21: 35 bytes of script more, 49 the called reserve's: what a note held for its user is paid to its key.)
 }
 
 // ================================================================================================================

@@ -12586,7 +12586,7 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
         println!("T1b R54 what a block takes: {what}: taken {taken}, {size} bytes, compute {compute}, storage {storage}");
     }
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfResAnswerCall", 1963), ("KpfResCallClose", 7_413), ("KpfResCallPay", 2461), ("KpfResCallVoidOpenLeg", 1051), ("KpfStmtState", 2023), ("KpfStmtDisputePoint", 2763), ("KpfResAnswerPrice", 2367), ("KpfResApplyLeft", 1740), ("KpfResApplyLeftMany", 4511), ("KpfResVoidLeft", 2244)]);
+    assert_eq!(sizes, vec![("KpfResAnswerCall", 1963), ("KpfResCallClose", 7_665), ("KpfResCallPay", 2461), ("KpfResCallVoidOpenLeg", 1051), ("KpfStmtState", 2023), ("KpfStmtDisputePoint", 2763), ("KpfResAnswerPrice", 2367), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244)]);
     let unwritten: Vec<&String> = rows.iter().filter(|r| !r.1).map(|r| &r.0).collect();
     println!("T1b R54 what a block takes: not written or not taken: {unwritten:?}");
 }
@@ -12992,7 +12992,9 @@ fn t1b_fixed_f93_whoever_liquidates_adds_nothing_and_has_the_fee_where_the_posit
     // twin of its own, so that a futures position's step does not carry it.)
     // (Docs 15.19: `KpfResCallClose` is 870 bytes more (7,413 from 6,543: each futures leg's fee to the call's time), and
     // a step costs its maker 174,000 sompi more at the least rate. The bound was 2,000,000.)
-    assert!(left[0].3 > 7_900_000 && left[2].3 < 0 && left[2].3 > -2_200_000 && left[4].3 > -2_200_000);
+    // (docs/DESIGN-SWITCHES.md, B.5: `KpfResCallClose` is 252 bytes more (7,665 from 7,413: a fee of either sign, to its end),
+    // and a step costs its maker 50,400 sompi more at the least rate. The bound was 7,900,000.)
+    assert!(left[0].3 > 7_800_000 && left[2].3 < 0 && left[2].3 > -2_200_000 && left[4].3 > -2_200_000);
     // (Review T5, docs 17.8b: `KpfResCallClose` is 227 bytes more (5,056 from 4,829) and the call's object, of one
     // price here, 56 bytes where it was 368 with a push of two bytes more: a step is 82 bytes more than it was
     // (7,024 from 6,942) where 17.8b estimated it lighter, and costs its maker 16,400 sompi more at the least
@@ -13002,7 +13004,9 @@ fn t1b_fixed_f93_whoever_liquidates_adds_nothing_and_has_the_fee_where_the_posit
     // (Review T9, docs 17.8d: `KpfResCallClose` is 120 bytes less (5,319 from 5,439: the list's entry is held to the leg's
     // market as bytes, a hash less a leg), so a step costs its maker 24,000 sompi less at the least rate: 1,647,000
     // the poorer where it was 1,671,000.)
-    assert_eq!((left[0].3, left[2].3), (7_923_800, -2_065_800), "what a step leaves whoever made it, with the script as it is");
+    // (docs/DESIGN-SWITCHES.md, B.5: `KpfResCallClose` is 252 bytes more (7,665 from 7,413), so a step costs its maker 50,400
+    // sompi more at the least rate: 7,923,800 and -2,065,800 before.)
+    assert_eq!((left[0].3, left[2].3), (7_873_400, -2_116_200), "what a step leaves whoever made it, with the script as it is");
 }
 
 /// Round 54, F94 (Low), fixed in round 55: one IOU, counted when it is written. A called reserve of
@@ -13235,7 +13239,7 @@ fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R55 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfResVoidWithdrawByNote", 1742), ("KpfResVoidWithdrawByOpenLeg", 1181), ("KpfStmtState", 2023), ("KpfResCallClose", 7_413), ("KpfResCallVoidOpenLeg", 1051), ("KpfResCallPay", 2461), ("KpfResApplyLeft", 1740), ("KpfResApplyLeftMany", 4511), ("KpfBackedCancelLeg", 964)]);
+    assert_eq!(sizes, vec![("KpfResVoidWithdrawByNote", 1742), ("KpfResVoidWithdrawByOpenLeg", 1181), ("KpfStmtState", 2023), ("KpfResCallClose", 7_665), ("KpfResCallVoidOpenLeg", 1051), ("KpfResCallPay", 2461), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfBackedCancelLeg", 964)]);
 }
 
 // ================================================================================================================
@@ -14047,7 +14051,7 @@ fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     // (Round 58: the three that changed again.)
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfBackedDeposit", 630, 528), ("KpfStmtState", 2023, 1571), ("KpfBackedMerge", 1625, 1550), ("KpfBackedOpenLeg", 3152, 2282), ("KpfBackedCancelLeg", 964, 719)]);
+    assert_eq!(sizes, vec![("KpfBackedDeposit", 630, 528), ("KpfStmtState", 2023, 1571), ("KpfBackedMerge", 1625, 1550), ("KpfBackedOpenLeg", 3342, 2282), ("KpfBackedCancelLeg", 964, 719)]);
 }
 
 // ================================================================================================================
@@ -14346,7 +14350,7 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfBackedDeposit", 630), ("KpfBackedHandOver", 614), ("KpfBackedMerge", 1625), ("KpfBackedOpenLeg", 3152), ("KpfBackedOpen", 684)]);
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfBackedDeposit", 630), ("KpfBackedHandOver", 614), ("KpfBackedMerge", 1625), ("KpfBackedOpenLeg", 3342), ("KpfBackedOpen", 684)]);
 }
 
 // ================================================================================================================
@@ -14820,7 +14824,7 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     // KpfStmtVoid 940 from 855; and its twentieth paid to the other side, not burned: 1,000. Review T35's rule, 0.1 KAS
     // to whoever ends it and a quarter of the rest to the other side's margin in the position written again: 1,145.
     // Docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a bilateral position gives most of its bond back".)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1145), ("KpfBackedOpenLeg", 3152), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8061), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_413), ("KpfStmtDisputePoint", 2763), ("KpfBackedAnswerSplit", 2716)]);
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1145), ("KpfBackedOpenLeg", 3342), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8139), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_665), ("KpfStmtDisputePoint", 2763), ("KpfBackedAnswerSplit", 2716)]);
 }
 
 // ================================================================================================================
@@ -15221,7 +15225,7 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     println!("T1b R60 sizes: {sizes:?}");
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfBackedAnswerMark", 2573), ("KpfResApplyMark", 1216), ("KpfBackedAnswerRow", 8061), ("KpfStmtState", 2023), ("KpfResCallClose", 7_413), ("KpfStmtAnswerPrice", 1838), ("KpfStmtDisputePoint", 2763)]);
+    assert_eq!(sizes, vec![("KpfBackedAnswerMark", 2573), ("KpfResApplyMark", 1216), ("KpfBackedAnswerRow", 8139), ("KpfStmtState", 2023), ("KpfResCallClose", 7_665), ("KpfStmtAnswerPrice", 1838), ("KpfStmtDisputePoint", 2763)]);
 }
 
 // ================================================================================================================
@@ -15585,7 +15589,7 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfBackedAnswerTokenOut", 3847), ("KpfBackedAnswerRow", 8061), ("KpfBackedAnswerWithdrawClose", 5871), ("KpfBackedAnswerSplit", 2716), ("KpfBackedAnswerMark", 2573), ("KpfBackedAnswerOpenLeg", 2069), ("KpfStmtAnswerPrice", 1838), ("KpfStmtState", 2023), ("KpfResCallClose", 7_413), ("KpfBackedOpenLeg", 3152), ("KpfStmtDisputePoint", 2763)]);
+    assert_eq!(sizes, vec![("KpfBackedAnswerTokenOut", 3847), ("KpfBackedAnswerRow", 8139), ("KpfBackedAnswerWithdrawClose", 5871), ("KpfBackedAnswerSplit", 2716), ("KpfBackedAnswerMark", 2573), ("KpfBackedAnswerOpenLeg", 2069), ("KpfStmtAnswerPrice", 1838), ("KpfStmtState", 2023), ("KpfResCallClose", 7_665), ("KpfBackedOpenLeg", 3342), ("KpfStmtDisputePoint", 2763)]);
 }
 
 // ================================================================================================================
@@ -15719,7 +15723,7 @@ fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let sizes: Vec<(&str, usize)> = ["KpfBackedPayOwed", "KpfResCallClose", "KpfBackedAnswerWithdrawClose", "KpfBackedAnswerTokenOut", "KpfStmtState", "KpfBackedAnswerRow", "KpfBackedDeposit", "KpfBackedHandOver"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
-    assert_eq!(sizes, vec![("KpfBackedPayOwed", 1154), ("KpfResCallClose", 7_413), ("KpfBackedAnswerWithdrawClose", 5871), ("KpfBackedAnswerTokenOut", 3847), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8061), ("KpfBackedDeposit", 630), ("KpfBackedHandOver", 614)]);
+    assert_eq!(sizes, vec![("KpfBackedPayOwed", 1154), ("KpfResCallClose", 7_665), ("KpfBackedAnswerWithdrawClose", 5871), ("KpfBackedAnswerTokenOut", 3847), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8139), ("KpfBackedDeposit", 630), ("KpfBackedHandOver", 614)]);
 }
 
 // ================================================================================================================
@@ -16007,7 +16011,7 @@ fn t1b_r67_no_script_but_the_vaults_payment_takes_an_input_whose_state_is_a_vaul
 #[test]
 fn last_phase_the_script_that_steps_one_leg_under_a_call_is_two_fifths_of_the_other() {
     let k = kpf_protocol::thin_artifacts::kit();
-    assert_eq!((k.script("KpfResCallClose").unwrap().len(), k.script("KpfResCallCloseOneLeg").unwrap().len()), (7_413, 3_003));
+    assert_eq!((k.script("KpfResCallClose").unwrap().len(), k.script("KpfResCallCloseOneLeg").unwrap().len()), (7_665, 3_045));
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.len(), if cfg!(feature = "legacy") { 101 } else { 75 });
     assert_eq!(kpf_protocol::thin_artifacts::SCRIPTS.iter().position(|s| *s == "KpfResCallCloseOneLeg"), Some(if cfg!(feature = "legacy") { 91 } else { 65 }), "the 66th of a library's genesis");
 }

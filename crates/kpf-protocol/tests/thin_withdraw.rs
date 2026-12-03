@@ -5678,13 +5678,13 @@ fn two_legs_of_one_market_and_way_are_made_one() {
     }
 }
 
-/// Docs 15.19, engine. A futures leg enters with a fee a unit a day: the statement's leg says it after its time,
-/// `KpfBackedOpenLeg` takes it at its cap (the entry over 200) and the entry's rows are the model's; a fee above the cap,
-/// below nothing, or a leg with a fee beyond an eighth of the largest leg, is stated by no builder and refused
-/// by the script where it is written by hand.
+/// Docs 15.19, engine (docs/DESIGN-SWITCHES.md, B.5). A futures leg enters with a fee a unit a day of either sign and
+/// its end: the statement's leg says them after its time, `KpfBackedOpenLeg` takes the fee at its cap (the entry over
+/// 200 in size) and the entry's rows are the model's; a fee above the cap, a fee with no end, or a time back, is
+/// stated by no builder and refused by the script where it is written by hand.
 #[test]
 fn docs_15_19_a_leg_enters_with_a_fee_within_the_cap_and_no_other() {
-    use kpf_protocol::backed::{fee_day, fee_unit, leg_entered_with, leg_more};
+    use kpf_protocol::backed::{fee_day, fee_unit, leg_entered_with, leg_more, FEE_TERM};
     let w = world();
     let reserve = seeded(&w);
     let pos = cov(&w, &reserve, &[], 20 * KAS1);
@@ -5692,17 +5692,17 @@ fn docs_15_19_a_leg_enters_with_a_fee_within_the_cap_and_no_other() {
     let f = [fund(xk(&w.w), 33)];
     let enter = w.script("KpfBackedOpenLeg");
     let state = |unit: i64| open_leg_state_fee(&w.lib, &pos, &reserve, &enter, SEED, leg, unit, 5 * KAS1, &[], T0, w.payer(&w.w, &f));
-    for unit in [1, P10 / 400, P10 / 200] {
+    for unit in [1, -1, P10 / 400, P10 / 200, -P10 / 200] {
         let (b, st, said, marked, after, _) = state(unit).unwrap();
         signed(&format!("an entry of a leg with a fee of {unit} a unit a day"), &b, &w.keys);
         assert_eq!((said.leg, marked.0.legs.clone(), after.legs.clone()), (leg_entered_with(&leg, T0, unit), vec![said.leg], vec![said.leg]));
-        assert_eq!((said.leg.committee, fee_unit(&said.leg), fee_day(&said.leg)), (leg_more(T0, 0, unit, 0), unit, Some(10 * unit)));
+        assert_eq!((said.leg.committee, fee_unit(&said.leg), fee_day(&said.leg)), (leg_more(T0, 0, unit, T0 + FEE_TERM), unit, Some(10 * unit.abs())));
         assert_eq!(Position::c_enter_wrong_point(&marked, &said, &st.stater_key, &st.outs, st.held, T0, &[P10]), None);
     }
-    assert!(state(P10 / 200 + 1).is_err() && state(-1).is_err(), "no builder states a fee above the cap or below nothing");
+    assert!(state(P10 / 200 + 1).is_err() && state(-P10 / 200 - 1).is_err(), "no builder states a fee above the cap, of either sign");
     // By hand: the statement of the cap's entry, its leg saying another fee.
     let (_, st, said, _, _, next) = state(P10 / 200).unwrap();
-    for (what, more) in [("a fee above the cap", leg_more(T0, 0, P10 / 200 + 1, 0)), ("a fee below nothing", leg_more(T0, 0, -1, 0)), ("a time back", leg_more(T0, 864, P10 / 400, 0)), ("a fourth number", leg_more(T0, 0, P10 / 400, 1))] {
+    for (what, more) in [("a fee above the cap", leg_more(T0, 0, P10 / 200 + 1, T0 + FEE_TERM)), ("a fee above the cap below nothing", leg_more(T0, 0, -P10 / 200 - 1, T0 + FEE_TERM)), ("a time back", leg_more(T0, 864, P10 / 400, T0 + FEE_TERM)), ("a fee with no end", leg_more(T0, 0, P10 / 400, 0)), ("an end beyond 30 days", leg_more(T0, 0, P10 / 400, T0 + FEE_TERM + 1))] {
         let lied = XLeg { committee: more, ..said.leg };
         let marked = Marked(Position { legs: vec![lied], a_counter_margin: 1, a_margin: pos.s.a_margin + said.add, ..pos.s.clone() });
         let said2 = CEnterSaid { leg: lied, ..said.clone() };

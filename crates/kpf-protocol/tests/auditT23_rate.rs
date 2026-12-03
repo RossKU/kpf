@@ -203,7 +203,14 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> u64 {
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: unfee(m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+}
+
+/// A leg's 32 bytes as these tests had them: the committee's first sixteen, and nothing after, so that a leg said
+/// before its entry says no holding fee and no end where a leg that stands says them (docs/DESIGN-SWITCHES.md, B.5).
+fn unfee(mut c: [u8; 32]) -> [u8; 32] {
+    c[16..].fill(0);
+    c
 }
 /// An option leg of market `i` as an entry is given it: `way` 3 a call held, 4 a call written, 5 a put held, 6 a
 /// put written.
