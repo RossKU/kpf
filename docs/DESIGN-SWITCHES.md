@@ -4,7 +4,8 @@ Status: read by one reviewer (the section "Read against the code"); Part A built
 "As built, Part A"); Part B written again after that review, at `54fce3f`, read again at `3b81343` (the last section,
 "Part B read again") and amended after that reading at `84173bc`: its bilateral half is built first as B.9's first
 piece, and its reserve-backed half (B.5) is written again, read by no reviewer, and not to be built before it is read
-once more. Parts B to E on paper. Read against the committed state `4bb1ccd` (Part B: `84173bc`); the working tree's
+once more. The bilateral half's first piece and the merge's twin are built, read by no reviewer (the section "As built,
+Part B", at the end); the net's twin is not. Parts B to E otherwise on paper. Read against the committed state `4bb1ccd` (Part B: `84173bc`); the working tree's
 code was not read. It answers the founder's word of 3 December 2026, "first make the skeleton selectable: one chooses
 reserve or isolated, and position fee yes or no", and the sentence at the head of `GLOSSARY.md`. WHOLE is `DESIGN-WHOLE.md`,
 STEP1 `DESIGN-BILATERAL-STEP1.md`, LEGS `DESIGN-STEP2-LEGS.md`, STEP3 `DESIGN-STEP3-OFFERED.md`, REST
@@ -1890,3 +1891,140 @@ Each has a design above: the bound in the basis, the clock set to `t0`, a mark a
   - SB-8's flag against every reader of `MARK`;
   - SB-9's argument that a chosen `T` is never after the present;
   - that the basis design keeps the equity tests exact.
+
+## As built, Part B (both margins in the position) (3 and 4 December 2026; read by no reviewer)
+
+The bilateral half of Part B: B.9's pieces 0 to 3 and, of its piece 6, the merge's twin. Built on `4e58483` in a
+worktree's branch, one commit a step, the suite green at each. Nothing of B.5 (a fee the reserve's holder pays) is built:
+it is under review. No node was touched; nothing here ran on testnet-10. (m) measured at the engine or by the compiler,
+with where; (c) computed.
+
+### What was built, and where
+
+**Piece 0, the words** (`entrance.rs`, `lib.rs`, `reserve_cmds.rs`, `GLOSSARY.md`). Every refusal of a direction that is
+not built has one shape: "REFUSED: WHAT is not built (docs/DESIGN-SWITCHES.md, WHERE)", then what to do instead. Today:
+a holding fee the reserve's holder pays (B.5: a negative `--fee-bps` on a reserve-backed command), and a net of a
+bilateral position with a holding fee (B.9). No sentence says that a user is not paid as a rule; the reserve-backed cell with a fee
+says "a fee paid to you is not built on this form yet". The glossary's holding fee is B.1's; its reserve's holder runs
+no more "for a spread and a holding fee"; `reserve_cmds.rs` names the reserve's holder where it named a party by a role.
+
+**Piece 1, the model** (`crates/kpf-protocol/src/bilateral.rs`, its section "the holding fee").
+- A leg carries a fee or none: `Bilateral.fees`, one a leg or empty; `HoldingFee { fee, from }`. Its 129 bytes
+  (`fee_leg_bytes`) fold into the first chain (a preimage of 161); a position's file keeps them, told from a leg of 111
+  by the push of 8 that follows.
+- `FeeTerms`: the 201 bytes and `k` at 201..210 (1 to 5,000 in size); `unit_at`, the split product, rounded down, never
+  0. `bilateral_match_fee`: the eighth, the unit's fee signed by `k`, `from` the later landing, the count
+  `1 + 1000 (2 + m)`.
+- The fee at a time (`HoldingFee::paid_to`): a day's fee times whole ticks of 864 DAA over 1,000, rounded up, 10^6
+  ticks at the most, 0 where `t0` is not after `from`; `from'` moved by the ticks. `fee_row_after` and `fee_row_judged`
+  (the row's twin's rule); `trace_at`, `took_at`, `take_max_at`, `wrong_point_at`, `short_of_maintenance_at` take the
+  statement's time; the forms without it are of a position with no fee leg (a debug assertion holds them to it).
+- The flag: `marked()` is the count over 1,000 odd, `flagged()` 2 or 3. The check holds a fee leg to the flag and the
+  flag to a fee leg, a fee leg to `fee_leg_ok`, and the sums of a trace with the most fee within 64 bits (`fee_sums_ok`).
+  The models of `KpfBiMerge` and `KpfBiNet` refuse a flagged position; `merge_fee` and `merge_fee_refusal` are the
+  merge's twin's.
+
+**Piece 2, the twins** (`contracts/`; pinned under `contracts/artifacts/bilateral/`; builders `bilateral_match_fee`,
+`bilateral_answer_row_fee`, `bilateral_merge_fee` in `bilateral_build.rs`; `bilateral_answer_price` takes the price's twin
+for a fee leg).
+
+| Script | Bytes (m) | Its twin (m) | The paper's estimate | Arguments | Stack at its deepest run, of 244 (m) | A transaction (m) |
+|---|---|---|---|---|---|---|
+| `KpfOrderMatchHoldingFee` | 3,220 | 3,061 | about 3,200 | 25 | 119 | a match: 4,804 bytes, storage mass 12,678 |
+| `KpfBiAnswerRowHoldingFee` | 2,894 | 2,694 | 2,600 to 2,900 | 20 | 152 | a row answered: 4,386 bytes |
+| `KpfBiAnswerPriceHoldingFee` | 1,600 | 1,599 | about 1,600 | 22 | 111 | a price answered: 8,009 bytes |
+| `KpfBiMergeHoldingFee` | 2,599 | 2,445 | about 2,650 (its stack about 180) | 13 | 181 | a merge of two fee positions: 4,563 bytes, storage mass 4,061 |
+
+(m: `bilateral_fee.rs`, `fee_library_of_93` and the tests that print "the most stack of these runs".) No built script's
+bytes changed: the pinned artifacts of the 75 and of the fourteen are byte for byte as at `4e58483` (`git diff` lists
+none of their files); the bilateral manifest and `SHA256SUMS` gain the four.
+
+**Piece 3, the library and the commands.**
+- The library of both is 93 (`bilateral_lib_names`): 9 KAS a copy by the tool's rule; its genesis at 9 KAS is within a
+  block's storage mass, at 8 too, at 7 refused (m: `fee_library_of_93`; 92 scripts made 413,343 of 500,000 at 9 KAS).
+  `bilateral_lib_check` reads a library of 89 or of 92 written before (no twin of a fee, or the three without the
+  merge's), and refuses one with some of the three and not the rest.
+- `order place --fee-bps N` (a fee book; a book the market file does not name refused unless `--force`; B.2's sentence
+  before it signs), `order match` (the twin; the clock read from the orders' landings), `buy` and `sell --fee-bps N`,
+  `book`, `show`, `position withdraw | close | liquidate`, `statement dispute | answer | apply`, `offer take`,
+  `position merge` (the merge's twin, both keys), `leg net` and the jobs (refused or passed by: not built).
+- The watch's loop (`bwatch.rs`) judges fee rows at the statement's time and answers them by the twin; it and the
+  Indexer (`bsync.rs`) rebuild a match of a fee book with its clock (SW-15, B.6).
+
+**Piece 6 in part, the merge's twin** (`KpfBiMergeHoldingFee`): as B.4 and B.10 row 5 recommend, keyed off the flag
+(SB-8), both keys signing always.
+
+### Departures from the paper, and why
+
+1. **The row's twin is written compactly.** Written as its twin is, with one `if (...) { ok = 0; }` a condition, it was
+   4,118 bytes (m); each such statement costs about 70 bytes in SilverScript. The conditions are joined by `||` within
+   each paragraph: 2,894 bytes, and 152 places of stack where the long form asked 134 (m). The verdict is the same:
+   480 random rows and the out-of-bounds rows answered alike at the engine.
+2. **The leg's bounds in the row's twin** (B.9 item 5) also hold the scale to 1 to 10^9 and the limit and the size above
+   zero, so that no division of the eighth fails: a leg out of them makes its row wrong. No script writes such a leg.
+3. **A fee leg's whole term is within 6/8 of `MARGIN_MAX` and 5.25 times the leg's limit** (c: `fee_at_a_time_random`), not
+   6/8 alone as B.3 says: the eighth bounds whole units, and a leg's part of a unit adds up to its limit a day. For a
+   limit far below `MARGIN_MAX` (every market of the tool: 10^14 at the most) it is B.3's bound. One fee leg's row stays
+   within 64 bits at any limit (c: at most 6 `MARGIN_MAX` with A's margin 7); the tool states on no position whose sums
+   with the most fee pass 64 bits (`fee_sums_ok`), and several fee legs come only by the merge's twin, both keys signing.
+4. **A library of 89 or 92 written before is still read** (B.9 says every pin of 89 moves): an object stays under the
+   library it was made in, so the tool refuses no library the founder's testnet runs hold; a fee book is refused where
+   the library has no twin of it (the node finds no copy).
+5. **The market's fee books** (B.2): the market file's body, which its id hashes, is not changed: a key `fee_book_bps`
+   beside it says the level (1 bp where it says none), and the books are none and that level each way.
+6. **`--fee-bps` on `buy` and `sell`** is of the entry's notional as the match will write it: a fee book's `k` is a
+   number of the book, so a line's fee for the taker is `k` (a long) or `-k` (a short), compared with 100 N. An offered
+   side of a fee position is compared by its leg's fee over its entry.
+7. **A dry run of `order match`** of a fee book with no node takes an order whose file says no landing to land at
+   `--daa`, and says so; with a node the landings are read, as the script reads them.
+8. **The merge's twin asks both keys always, and so no wait** of two max delays and no parity of the sides' times
+   (B.10 row 5, recommended). The second position is shown with a mask of its legs of 129 bytes (13 arguments, as B.4).
+   The count written is `n1 + n2 + 1000 (m + 2)`; a position with no flag on either side is refused (SW-1).
+9. **The flag and a fee leg are held to each other** in the model's check (B.3: "a flag only with a 129-byte leg"). A
+   net's twin that cancels the last fee leg would leave the flag on a position with no fee leg; the check is to be
+   loosened with it.
+
+### The test counts
+
+One build, `cargo test --workspace` (m): 1,223 passed at `4e58483`; after the words, 1,223; after the model, 1,235 (12 in
+`bilateral_fee_model.rs`); after the three twins, 1,241 (6 in `bilateral_fee.rs`; `two_forms_apart` rerun alone after its
+count of the scripts that take 183 bytes by type was moved); after the commands, 1,243 (2 in `fee_cli.rs`); after the
+merge's twin, 1,245 (`fee_merge_twin`, `fee_merge_model`). None failed. `cargo run -p kpf-artifacts -- check`
+passes; `tools/check-sil-comments.py` is clean over the 96 scripts; `tools/check-words.py` is clean over its living set
+and this section.
+
+### What is left, and why
+
+- **`KpfBiNetHoldingFee` is not built**, and the tool says so (`leg net` and the net job: "REFUSED: a net of a position
+  with a holding fee is not built"). It was not written in this run: the four rules of B.4's table (the fold of one
+  payer, two payers paid to `T`, the set-off of equal units by the clocks, unequal units paid to `T`) on top of
+  `KpfBiNet`'s 3,843 bytes and 148 places, with legs of two lengths shown by a mask, `T` read from an input and held at or
+  after both clocks, and one side's signature by the rule. Two points the paper leaves to decide first: the merged
+  unit of two payers (the signed sum of two days is not a unit times the summed size: rounded against the payer on
+  balance, as the fold), and the flag where a net cancels the last fee leg (item 9). Its stack is the risk: the merge's
+  twin, with one loop of two lengths, asks 181 places where `KpfBiMerge` asks 172.
+- One review at the engine of the four twins (B.9 piece 4), and testnet-10 on a library of 93 (piece 5).
+- B.5 and pieces 7 and 8: the reserve-backed half, after it is read once more.
+- `KpfTFill2`, one book (B.2 (c)), and a part of an offered side of a fee position: as Part D says.
+
+### What only a node can show
+
+- A match by the twin landing (m: 4,804 bytes, storage mass 12,678), and that each order's `OpTxInputDaaScore` is the
+  landing the tool read from the chain or the node, so that the tool's `from` is the script's (B.6, 1 and 2).
+- The wait between an order's landing and its match: the fee its payer pays for time before the position stood.
+- A withdrawal that pays a fee, a close and a liquidation by the fee, and a dispute of a fee row and of its price
+  answered by the twins under a live committee; the loop's judgment of fee rows with `from` found without a search.
+- That `KpfBiMerge` and `KpfBiNet` refuse a fee position at the node as at the engine, and a merge by the twin.
+
+### What argues against it
+
+- Nobody has reviewed the four twins. Each is a copy of a reviewed script with its additions: a correction to one of
+  the pair is to be made to both (B.4's rule against drift), and nothing enforces that.
+- The row's twin was rewritten compactly after its first form passed the tests: the conditions joined by `||` are
+  evaluated whole (no short cut), so every division is under `ok == 1`; a reviewer should read that once more.
+- The fee is counted in A's gain only: what a payer owes is bounded by the other side's margin like any gain, and a
+  fee unpaid more than 1,000 days is forgiven at a close or a liquidation (B.3).
+- The three books of a market split its depth; the fee books may be thin (B.11, 6).
+- The Indexer's search for a clock (a day of DAA, one hash a try) is slow where neither order's landing is known; it
+  then writes no file of the position and says why.
+- A library of 93 costs 9 KAS a copy, 846 KAS with no fee pool (c: 94 outputs).
