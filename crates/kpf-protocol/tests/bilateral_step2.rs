@@ -1972,8 +1972,8 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 89);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 89"), w.lib);
+    assert_eq!(bilateral_lib_names().len(), 92);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 92"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();

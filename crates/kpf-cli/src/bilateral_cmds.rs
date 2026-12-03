@@ -58,7 +58,8 @@ of both forms read the form from the file; these are the bilateral form's flags
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
   library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   a library of the default
-                   library's 75 scripts and the fourteen (89; 9 KAS a copy unless --carrier), and a bilateral registry
+                   library's 75 scripts, the fourteen and three of a holding fee (92; 9 KAS a copy unless --carrier),
+                   and a bilateral registry
                    of it, anchors of tag 28 (with --lib: a registry of that library alone). It has no fee pool: the
                    oracle fee of each operation stays in the copy it used
   buy | sell       --dir DIR --market M.json --units N --price KAS | --at-market [--slippage 3] --margin KAS
@@ -237,7 +238,8 @@ fn opts_with(a: &Args, extra: &[&str], partial: bool) -> R<Network> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 89 scripts and nothing else (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
+/// 92 scripts (or the 89 of a library written before the three twins of a holding fee) and nothing else
+/// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
 pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
     if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -247,8 +249,10 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
         println!("WARNING: the library's genesis was NOT checked (--lib-unchecked)");
         return hex32(v).map_err(e);
     }
-    let id = tb::bilateral_lib_check(&tx_file(v)?).map_err(|x| format!("{v}: {x}"))?;
-    println!("library {}: its genesis writes the 89 scripts of a library with bilateral positions and nothing else under its id", to_hex(&id));
+    let tx = tx_file(v)?;
+    let id = tb::bilateral_lib_check(&tx).map_err(|x| format!("{v}: {x}"))?;
+    let fee = tb::lib_has_fee(&tb::bilateral_lib_scripts(&tx, 0));
+    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), if fee { 92 } else { 89 }, if fee { "" } else { " (written before the three twins of a holding fee: no fee book is of it)" });
     Ok(id)
 }
 
@@ -435,7 +439,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} (89 scripts: the default build's 75 and KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral; {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
+        println!("library {} (92 scripts: the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and three of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee); {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)

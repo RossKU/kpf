@@ -25,7 +25,7 @@ use crate::thin::{leg_bytes, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::bilateral::{anchor_bilateral_hash, both_paid, marks_of, offer_place_refusal, bilateral_match as match_model, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW};
+use crate::bilateral::{anchor_bilateral_hash, both_paid, marks_of, offer_place_refusal, bilateral_match as match_model, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, FeeTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW, fee_leg_bytes, fee_row_judged};
 use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
 
 fn iv(v: i64) -> Arg {
@@ -52,6 +52,15 @@ pub fn bilateral_lib_names() -> Vec<&'static str> {
     SCRIPTS.iter().chain(BILATERAL.iter()).copied().collect()
 }
 
+/// The three twins of a holding fee (docs/DESIGN-SWITCHES.md, B.9's first piece): a library of 92 has them, one of 89
+/// written before them has none.
+pub const FEE_TWINS: [&str; 3] = ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
+
+/// Whether a library (by the scripts its genesis wrote) has the three twins of a holding fee.
+pub fn lib_has_fee(scripts: &[LibScript]) -> bool {
+    FEE_TWINS.iter().all(|n| scripts.iter().any(|s| s.s == *n))
+}
+
 /// The least each copy of a library with the fourteen holds for its genesis to be one transaction a block takes (as
 /// `lib_copy_least`, for its 89 scripts: 9 KAS, docs/DESIGN-STEP3-OFFERED.md 2.6; `--carrier 8` is within a block too).
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
@@ -62,6 +71,12 @@ pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
 
 /// A library's genesis with the fourteen beside the default library's scripts (as `lib_genesis_for`).
 pub fn bilateral_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
+    bilateral_lib_genesis_of(&bilateral_lib_names(), copies, script_value, committee, p)
+}
+
+/// A library's genesis of the scripts `names` (the 92, or a test's library of the 89 written before the twins of a
+/// holding fee), as `bilateral_lib_genesis` writes it.
+pub fn bilateral_lib_genesis_of(names: &[&'static str], copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
     if !(1..=COPIES_MAX).contains(&copies) {
         return invalid(format!("a library holds 1 to {COPIES_MAX} copies of each script"));
     }
@@ -74,7 +89,7 @@ pub fn bilateral_lib_genesis(copies: usize, script_value: u64, committee: Option
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     d.fund(p.funds, &p.change_to);
     for _ in 0..copies {
-        for n in bilateral_lib_names() {
+        for n in names.iter().copied() {
             d.genesis_script(bilateral_script_spk(n)?, script_value, 0, true, n);
         }
     }
@@ -122,7 +137,11 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
             None => return invalid(format!("REFUSED: output {i} under the library's id is not one of the family's scripts. Whoever can spend it can take every object of this library")),
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n)) {
+    // (A library of 89, written before the three twins of a holding fee, has none of them: its objects stay under it, and
+    // a fee book is not of it. Of the three, all or none. docs/DESIGN-SWITCHES.md, "As built, Part B".)
+    let fee = |n: &&str| FEE_TWINS.contains(n);
+    let none_of_fee = !seen.iter().any(fee);
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if cites < 2 {
@@ -274,7 +293,9 @@ pub fn bilateral_match_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<BilateralOrde
     args.extend(order_args(&long.s));
     args.extend(order_args(&short.s));
     args.extend([iv(n), iv(x), iv(marks_of(&long.s, &short.s))]);
-    let (at, lid) = copy_in(&mut d, lib, script, "KpfOrderMatch", "match", args)?;
+    // (A fee book's orders are matched by the twin: the copy given names which.)
+    let name = if script.s == "KpfOrderMatchHoldingFee" { "KpfOrderMatchHoldingFee" } else { "KpfOrderMatch" };
+    let (at, lid) = copy_in(&mut d, lib, script, name, "match", args)?;
     debug_assert_eq!(at, 2);
     // What stands under the id, in its order; then who is paid at the orders' indexes.
     let mut under: std::collections::VecDeque<(u64, ScriptPublicKey, &str)> = std::collections::VecDeque::new();
@@ -653,7 +674,7 @@ pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilater
     if n.committee != l.committee || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > on.t.g_bps {
         return invalid("the citation is not of the leg's committee and market and the statement's time, or the committee's spread leaves the tolerance no margin");
     }
-    let prev = on.legs[..i - 1].iter().fold([0u8; 32], |g, x| blake2b(&[&g[..], &leg_bytes(x)].concat()));
+    let prev = on.chain_before(i - 1);
     let before_g = if i >= 2 { tk.rows[i - 2].g } else { [0; 32] };
     let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right(l, &tk.rows[i - 1], n.price, on.t.g_bps));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
@@ -661,8 +682,10 @@ pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilater
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(c.kind)];
     args.extend(point_args(q, tk.said(), at, rkey, right));
-    args.extend([bv(prev.to_vec()), bv(leg_bytes(l))]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerPrice", "answer", args)?;
+    // (A leg with a holding fee is shown whole, 129 bytes, to the twin: docs/DESIGN-SWITCHES.md, B.9.)
+    args.extend([bv(prev.to_vec()), bv(on.leg_bytes_at(i - 1))]);
+    let name = if on.fee_of(i - 1).is_some() { "KpfBiAnswerPriceHoldingFee" } else { "KpfBiAnswerPrice" };
+    let (_, lid) = copy_in(&mut d, lib, script, name, "answer", args)?;
     let (cat, _) = crate::thin_build::cite_in(&mut d, lib, cite.0, cite.1)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, Some((cite.0, cat)), p)?;
     Ok((d.finish()?, right))
@@ -766,7 +789,7 @@ pub fn bilateral_merge(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<Bilater
 pub fn bilateral_merge_as(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, script: &LibScript, out: &Bilateral, value: u64, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
     let (a, b) = (&x1.s, &x2.s);
     let last = a.legs.last().ok_or_else(|| Error::Invalid("the first position has no leg".into()))?;
-    let prev = crate::bilateral::chain_of([0; 32], &a.legs[..a.legs.len() - 1]);
+    let prev = a.chain_before(a.legs.len() - 1);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, x1, &a.hash(), 2, 0, "first bilateral position", 0)?;
     slot_in(&mut d, lib, x2, &b.hash(), 2, 1, "second bilateral position", 0)?;
@@ -1003,4 +1026,57 @@ pub fn bilateral_offer_take_as(lib: &[u8; 32], position: &OLive<Bilateral>, note
 /// position there): what a leaver's tool cancels at their expiry or where of no position (3.2, 8), and what `book` lists.
 pub fn offers_of(notes: &[OLive<BilateralOffer>], positions: &[OLive<Bilateral>], key: &[u8; 32]) -> Vec<(usize, Option<usize>)> {
     notes.iter().enumerate().filter(|(_, o)| o.s.key == *key).map(|(i, o)| (i, positions.iter().position(|x| o.s.of_position(&x.s) && x.id == o.id))).collect()
+}
+
+// ================================================================ the holding fee (docs/DESIGN-SWITCHES.md, B.9's first piece)
+//
+// A match of two orders of a fee book (`KpfOrderMatchHoldingFee`), and the answers of a row and of a price of a leg with a
+// holding fee (`KpfBiAnswerRowHoldingFee`, `KpfBiAnswerPriceHoldingFee`, the latter by `bilateral_answer_price`, which
+// takes the twin where the leg carries a fee). Everything else of such a position is its family's builders, as they are.
+
+/// `KpfOrderMatchHoldingFee.match`: as `bilateral_match`, of two orders of the fee book `ft`; the fee is counted from the
+/// later of the two orders' landings (their inputs' DAA, as the script reads them).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_match_fee(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, BilateralMatched)> {
+    let from = long.daa.max(short.daa) as i64;
+    let m = crate::bilateral::bilateral_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
+    let b = bilateral_match_as(lib, &ft.bytes(), long, short, script, n, x, &m, p)?;
+    Ok((b, m))
+}
+
+/// `KpfBiAnswerRowHoldingFee.answer` of the point `at`, the row of a leg with a holding fee, of a disputed statement on `on`
+/// (the position as the statement binds it): the row's chain opened by `prev` and the leg's 129 bytes. The verdict is the
+/// model's (`fee_row_judged`, at the statement's time); with `force` the one given, for whoever tests that the script
+/// refuses it. A point beyond the trace and a row of a leg with no fee are `bilateral_answer_row`'s (`KpfStmtAnswerRow`).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_answer_row_fee(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, at: i64, prev: &[u8; 32], script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    point_of_bilateral(obj, on, tk)?;
+    let q = &obj.s;
+    let c = &q.st;
+    if at < 1 || at % 2 != 1 {
+        return invalid("a row is the point 2i - 1");
+    }
+    let i = ((at + 1) / 2) as usize;
+    if i > on.legs.len() || i > tk.rows.len() {
+        return invalid("the point is beyond the legs or the trace: KpfStmtAnswerRow answers it, with no leg");
+    }
+    let (l, f) = (on.legs[i - 1], on.fee_of(i - 1).ok_or_else(|| Error::Invalid("the leg carries no holding fee: KpfStmtAnswerRow answers its row".into()))?);
+    let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
+    let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
+    let right = match (force, fee_row_judged(prev, &l, &f, &before, &tk.rows[i - 1], leave, c.t0)) {
+        (Some(v), _) => v,
+        (None, Some(v)) => v,
+        (None, None) => return invalid("the chain and the leg given do not open the row's chain: the row is answered by neither verdict"),
+    };
+    if force.is_none() && at != q.point && right {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
+    let mut args = vec![bv(vec![0; 24]), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(c.position.to_vec()), iv(c.kind)];
+    args.extend(point_args(q, tk.said(), at, rkey, right));
+    args.extend([bv(prev.to_vec()), bv(fee_leg_bytes(&l, Some(&f)))]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerRowHoldingFee", "answer", args)?;
+    point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
+    Ok((d.finish()?, right))
 }

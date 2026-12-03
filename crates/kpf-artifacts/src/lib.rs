@@ -283,19 +283,20 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The fourteen scripts of bilateral positions, steps 1 and 2, several legs and the offered side
-/// (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md, DESIGN-STEP2-LEGS.md and DESIGN-STEP3-OFFERED.md; pinned in every build):
+/// The seventeen scripts of bilateral positions, steps 1 and 2, several legs, the offered side and the three twins of a
+/// holding fee (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md, DESIGN-STEP2-LEGS.md, DESIGN-STEP3-OFFERED.md and
+/// DESIGN-SWITCHES.md B.9; pinned in every build):
 /// pinned under `contracts/artifacts/bilateral/` with a manifest and `SHA256SUMS` of their own, in no library of the default
-/// build (review S1). Each is compiled as a library holds it (version 1); `KpfBiAnswerPrice` with the address of the
-/// default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
-pub const BILATERAL: [&str; 14] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"];
+/// build (review S1). Each is compiled as a library holds it (version 1); `KpfBiAnswerPrice` and its twin with the
+/// address of the default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
+pub const BILATERAL: [&str; 17] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
 
 fn generate_bilateral(r: &Path) -> Vec<(String, String)> {
     let srcs: Vec<String> = BILATERAL.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     // (What reads a citation holds the citing input to the pinned KpfPriceCite's script, as `generate_thin` does.)
     let cite = kpf_protocol::tx::p2sh_spk(kpf_protocol::thin_artifacts::kit().script("KpfPriceCite").expect("KpfPriceCite is pinned"));
     let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
-    let arts: Vec<SilAbiArtifact> = BILATERAL.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfBiAnswerPrice" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
+    let arts: Vec<SilAbiArtifact> = BILATERAL.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfBiAnswerPrice" || *n == "KpfBiAnswerPriceHoldingFee" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut contracts = serde_json::Map::new();

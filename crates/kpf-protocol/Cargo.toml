@@ -393,6 +393,10 @@ name = "bilateral_fee_model"
 path = "tests/bilateral_fee_model.rs"
 
 [[test]]
+name = "bilateral_fee"
+path = "tests/bilateral_fee.rs"
+
+[[test]]
 name = "auditT34_offer"
 path = "tests/auditT34_offer.rs"
 

@@ -1048,27 +1048,28 @@ fn offer_forms_apart() {
     }
 }
 
-/// The library of the step: the default build's 75 and the fourteen, 89, pass `bilateral_lib_check`; a genesis of one
+/// The library of the step: the default build's 75, the fourteen and the three twins of a holding fee, 92, pass
+/// `bilateral_lib_check`; a genesis of one
 /// copy each at 8 KAS is within a block and at 7 KAS is not; the tool's least is 9 KAS a copy; `KpfLibCopy` copies the
 /// two new scripts; each entry's count of arguments and each size pinned.
 #[test]
 fn offer_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 89);
-    assert_eq!(&BILATERAL[12..], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 89"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64, "(89 + 2) x 4 x 10^12 / 450,000 is 8.09 KAS: 9 KAS a copy");
+    assert_eq!(bilateral_lib_names().len(), 92);
+    assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 92"), w.lib);
+    assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64, "(92 + 2) x 4 x 10^12 / 450,000 is 8.36 KAS: 9 KAS a copy");
     let funds = vec![fund_at(xk(&w.f), 1_700, 6_000)];
     for (value, within) in [(9, true), (8, true), (7, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));
         let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         match &at {
-            Ok(Ok((size, storage))) => println!("a library of 89 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
-            other => println!("a library of 89 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
+            Ok(Ok((size, storage))) => println!("a library of 92 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
+            other => println!("a library of 92 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
         }
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }
-    let sizes: Vec<usize> = BILATERAL[12..].iter().map(|n| code_of(n).expect("pinned").len()).collect();
+    let sizes: Vec<usize> = BILATERAL[12..14].iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(sizes, [1_789, 1_196], "the compiled sizes (the paper's estimates: 1,700 to 1,900 and 1,300)");
     let args = [("KpfOfferPlaceBilateral", "place", 12), ("KpfOfferPlaceBilateral", "cancel", 12), ("KpfOfferPlaceBilateral", "refund", 12), ("KpfOfferPlaceBilateral", "release", 2), ("KpfOfferTakeBilateral", "take", 15), ("KpfOfferTakeBilateral", "release", 2)];
     for (n, entry, count) in args {
