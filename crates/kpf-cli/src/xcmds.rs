@@ -44,7 +44,7 @@ use crate::ocmds::{finish_signed, out_dir, rate};
 use crate::tcmds::{lib_of, load_path, tx_file, write_made, write_made_as, Made, N};
 
 /// How far back `registry sync` and `legacy exec-run` read without being told to (`--catch-up`): half an hour of blue score.
-const BEHIND_MAX: u64 = 18_000;
+pub(crate) const BEHIND_MAX: u64 = 18_000;
 
 /// An object of the registry, in its file.
 #[derive(Clone)]
@@ -258,18 +258,18 @@ fn place_file(dir: &Path) -> PathBuf {
 /// Where the folder's reading of the chain stands: a place in the chain, and where the library's copies and the
 /// registry's anchors stood then.
 #[derive(Clone)]
-struct Place {
-    cursor: Cursor,
-    stood: HashSet<TransactionOutpoint>,
+pub(crate) struct Place {
+    pub(crate) cursor: Cursor,
+    pub(crate) stood: HashSet<TransactionOutpoint>,
 }
 
-fn place_read(dir: &Path) -> Option<Place> {
+pub(crate) fn place_read(dir: &Path) -> Option<Place> {
     let v = read_json(place_file(dir).to_str()?).ok()?;
     let stood = v.get("stood")?.as_array()?.iter().map(|o| crate::files::outpoint_from(o).ok()).collect::<Option<HashSet<_>>>()?;
     Some(Place { cursor: Cursor { hash: v.get("hash")?.as_str()?.to_string(), blue: v.get("blue")?.as_u64()?, daa: v.get("daa")?.as_u64()? }, stood })
 }
 
-fn place_write(dir: &Path, p: &Place) -> R<()> {
+pub(crate) fn place_write(dir: &Path, p: &Place) -> R<()> {
     let mut stood: Vec<String> = p.stood.iter().map(|o| format!("{}:{}", o.transaction_id, o.index)).collect();
     stood.sort();
     let stood: Vec<Value> = stood.iter().map(|x| x.rsplit_once(':').map(|(t, i)| json!({ "txid": t, "index": i.parse::<u32>().unwrap_or(0) })).unwrap_or(Value::Null)).collect();
@@ -357,7 +357,7 @@ fn num(v: Option<&Value>) -> Option<u64> {
 /// a new outpoint names the transaction that wrote it; the copy that one spent names the one before; the walk ends
 /// at an outpoint that stood. The node is asked for the ids the chain accepted since `from` (to learn the block of
 /// each), then for the blocks of those transactions only.
-fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, stood: &HashSet<TransactionOutpoint>, stand: &HashSet<TransactionOutpoint>, out: &mut Reading) -> R<()> {
+fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, stood: &HashSet<TransactionOutpoint>, stand: &HashSet<TransactionOutpoint>, out: &mut Reading) -> R<()> {
     let n = node.as_mut().ok_or("reading the chain needs --node URL")?;
     // Which chain block accepted which transaction, in the chain's order.
     let mut place: HashMap<String, (usize, String)> = HashMap::new();
@@ -366,15 +366,16 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, stood: &HashSet<
         let step = n.chain_ids(&at)?;
         out.calls += 1;
         out.bytes += step.bytes;
-        for (acc, ids) in step.groups {
+        for (acc, ids) in &step.groups {
             for id in ids {
-                place.entry(id).or_insert((k, acc.clone()));
+                place.entry(id.clone()).or_insert((k, acc.clone()));
                 k += 1;
             }
         }
-        match step.tip {
-            // The node answers a batch of chain blocks at a time: a full one is followed by another.
-            Some(t) if step.added >= 1_000 => at = t,
+        match step.tip.clone() {
+            // The node answers a batch of chain blocks at a time: one that does not reach the present is followed by
+            // another (review T37-3: by the present's block, never by a count).
+            Some(t) if !step.reaches(&to.hash) => at = t,
             _ => break,
         }
     }
@@ -464,7 +465,7 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, stood: &HashSet<
 }
 
 /// The present as a place in the chain.
-fn present(node: &mut N) -> R<(u64, Cursor)> {
+pub(crate) fn present(node: &mut N) -> R<(u64, Cursor)> {
     let n = node.as_mut().ok_or("--node URL is needed")?;
     let (daa, sink) = n.dag()?;
     let blue = n.sink_blue()?;
@@ -478,12 +479,12 @@ fn standing(a: &Args, node: &mut N, registry: &Registry) -> R<Option<Place>> {
         return Ok(None);
     }
     let (_, now) = present(node)?;
-    standing_at(a, &now, registry)
+    standing_at(a, &now, &registry.dir)
 }
 
 /// As `standing`, held to the present `now` already asked.
-fn standing_at(a: &Args, now: &Cursor, registry: &Registry) -> R<Option<Place>> {
-    let Some(p) = place_read(&registry.dir).filter(|_| !a.has("from-now")) else { return Ok(None) };
+pub(crate) fn standing_at(a: &Args, now: &Cursor, dir: &Path) -> R<Option<Place>> {
+    let Some(p) = place_read(dir).filter(|_| !a.has("from-now")) else { return Ok(None) };
     let behind = now.blue.saturating_sub(p.cursor.blue);
     if behind > BEHIND_MAX * 72 {
         return Err(format!("the folder's reading of the chain stopped {} hours ago: a node keeps about a day and a half. Go on from this moment with --from-now (what entered the registry meanwhile is known from files only)", behind / 36_000));
@@ -509,7 +510,7 @@ const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from
 /// that place. What the other folder says is not believed: a file is held to the node where it is used (an
 /// object that is not there is no object), and the place is one of the chain or the reading fails. What it left
 /// out is not seen. A folder that has a place of its own is left as it is.
-fn begin_from(dir: &str, from: &str) -> R<()> {
+pub(crate) fn begin_from(dir: &str, from: &str) -> R<()> {
     let (dir, from) = (Path::new(dir), Path::new(from));
     if place_file(dir).exists() {
         println!("the folder has a place in the chain of its own: --begin-from is not read");
@@ -561,6 +562,10 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
 /// `registry sync`, returning the addresses its folder lists now (what a loop that listens watches for it). The
 /// present is asked once (two small calls), the list once.
 pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
+    // (A library of the 89 and its registry of bilateral anchors: their own folder, `bsync.rs`.)
+    if crate::bsync::is_bilateral(a)? {
+        return crate::bsync::sync_read(a);
+    }
     let net = network(a)?;
     let mut node = connect(a)?;
     if node.is_none() {
@@ -572,14 +577,14 @@ pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
     let mut registry = Registry::open(a, net)?;
     // The place first, then the list: what the list shows is then never older than the place.
     let (daa, now) = present(&mut node)?;
-    let before = standing_at(a, &now, &registry)?;
+    let before = standing_at(a, &now, &registry.dir)?;
     let seen = look(&mut node, &registry, &[])?;
     match &before {
         None => begins(&registry, daa),
         Some(p) if p.stood == seen.stand => println!("nothing moved in the registry since DAA {} (every copy of a script and every anchor stands where it stood): nothing read", p.cursor.daa),
         Some(p) => {
             let mut r = Reading::default();
-            follow(&mut node, &mut registry, &p.cursor, &p.stood, &seen.stand, &mut r)?;
+            follow(&mut node, &mut registry, &p.cursor, &now, &p.stood, &seen.stand, &mut r)?;
             for l in &r.lines {
                 println!("{l}");
             }
@@ -1210,7 +1215,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
         st.waiting = still;
         if expect != seen.stand {
             let mut r = Reading::default();
-            follow(node, registry, &st.marks[0], &expect, &seen.stand, &mut r)?;
+            follow(node, registry, &st.marks[0], &mark, &expect, &seen.stand, &mut r)?;
             for l in &r.lines {
                 println!("{l}");
             }

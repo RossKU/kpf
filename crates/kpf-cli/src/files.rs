@@ -53,6 +53,9 @@ impl ObjFile {
     }
 
     pub fn from_json(v: &Value) -> Result<ObjFile, String> {
+        if v.get("outpoint").is_none() {
+            return Err(not_an_object(v));
+        }
         let g = |k: &str| v.get(k).ok_or_else(|| format!("no `{k}`"));
         Ok(ObjFile {
             op: outpoint_from(g("outpoint")?)?,
@@ -136,6 +139,21 @@ impl ObjFile {
             "amount": self.amount, "daa": self.daa, "covenantId": self.covenant_id.to_string(),
             "address": p2sh_address(&self.redeem, net), "redeem": to_hex(&self.redeem), "state": state,
         })
+    }
+}
+
+/// What a file of no `outpoint` is, by what it holds, and the file that is meant (docs/LIVE-36.md, its fourth note: a
+/// committee's description given where its object is asked was answered "no `outpoint`").
+fn not_an_object(v: &Value) -> String {
+    let made = "give the file of the object (`<tag>-out<N>-<kind>.json`, written beside the transaction that made it)";
+    match v.get("format").and_then(Value::as_str) {
+        Some("kpf-committee/1") => "a committee's description (format kpf-committee/1, what `market create --committee` reads), not the committee's object: give the committee's object file, the newest `*-committee.json` that `committee create` or `committee roll` wrote".into(),
+        Some(f @ ("kpf-committee-market/1" | "kpf-oracle-market/1")) => format!("a market's file (format {f}), not an object's file: {made}"),
+        Some("kpf-key/1") => "a key's file, not an object's file".into(),
+        Some("kpf-signed-price/1") => "a signed price (a price note), not an object's file".into(),
+        _ if v.get("transaction").is_some() => format!("a transaction's file (`<txid>-tx.json`), not an object's file: {made}"),
+        Some(f) => format!("a file of the format {f}, not an object's file (it has no `outpoint`): {made}"),
+        None => format!("no `outpoint`: not an object's file: {made}"),
     }
 }
 

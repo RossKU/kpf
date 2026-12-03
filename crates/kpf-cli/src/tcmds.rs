@@ -425,7 +425,12 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     }
     let file = read_json(v)?;
     let tx = kpf_protocol::tx::tx_from_rpc_json(file.get("transaction").ok_or_else(|| format!("{v}: no `transaction`: not the file of a transaction"))?).map_err(|x| format!("{v}: {x}"))?;
-    let id = tb::lib_check(&tx).map_err(|x| format!("{v}: {x}"))?;
+    // (A library of the 89 fails this check at its first script of the fourteen, as it should: its registry is a
+    // bilateral one. Said where it is one, so that the way to it is named.)
+    let id = tb::lib_check(&tx).map_err(|x| match kpf_protocol::bilateral_build::bilateral_lib_check(&tx) {
+        Ok(_) => format!("{v}: {x}. It is a library of the 89 (with bilateral positions), which this command does not take: its registry of bilateral anchors is made by `library create --form bilateral --lib GENESIS-tx.json`, and `registry sync` keeps that registry's folder"),
+        Err(_) => format!("{v}: {x}"),
+    })?;
     println!("library {}: its genesis writes the family's scripts and nothing else under its id", to_hex(&id));
     Ok(id)
 }

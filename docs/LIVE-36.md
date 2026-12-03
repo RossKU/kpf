@@ -54,3 +54,229 @@ Not run: a statement killed (`statement kill`: on a quiet node every statement l
 (items 4 and 15 of step 3's lists); a merge of two fresh positions of two markets; `--reoffer`; a shield; a dispute
 answered by a citation and `--resume`; a flood of the library's copies against the loop; the reserve-backed loop
 listening; the connection made again after a drop.
+
+## Corrected after the first part (3 December 2026; the tool alone: no script, artifact or rule changed; read by no reviewer; run on no node)
+
+Notes 1, 2, 4 and 5 above, then review T37 (of `53bb77c` and `54fce3f`, by reading). Every number below is of the
+tests' nodes of a script (`node::set_test_wire`, or a transport that answers from a table); nothing was sent to a node.
+
+### 1. A statement waits for the feed's next reading (note 1)
+
+`reserve_cmds::grid_tick_pick`, which every statement with `--feed-log` and no `--t0` goes through (`position withdraw`,
+`close`, `liquidate` of both forms, `leg close`, `position split`, `mark`, the token kinds, `reserve call`, the surplus
+withdrawal of `leg net`). With a node, where the newest reading of the log is more than 80 DAA old at the node
+(`FEED_STALE_DAA`), the command says so in one line ("nothing is stated at it; the next reading is waited for, two of
+the feed's intervals at the most (its interval taken as I DAA: WHERE), to DAA D") and waits on the DAA score's
+notifications of its own connection, reading the log again at each, asking nothing (`feed_step`). The interval is the
+spacing of the log's two newest readings where it is within the members' grid of 100 DAA, else the grid
+(`feed_interval`, which says which). A reading that comes is taken as before (the grid time no older than the max delay
+less 60, else the next, now waited for 120 DAA of the node's where there is a node, twelve seconds where there is
+none). None in two intervals: refused with the old words and "; the feed wrote no reading for N DAA: is it running?".
+A wall-clock bound (two intervals at ten DAA a second, and 30 s) ends a wait on a node that notifies nothing.
+`--no-wait` refuses at once, as before, and is now taken by the reserve-backed statements as well (they had no use for
+it: they wait for no landing). The loop's liquidation passes `--no-wait`, so the loop never waits on a stopped feed.
+Without a node nothing changed. Test: `listen_cli.rs` `a_statement_waits_for_the_feeds_next_reading` (the reading
+written at 31,112 while the close waits from 31,090: the close of 31,100, at most four `getBlockDagInfo` in all; the
+feed stopped: refused at 31,290, "290 DAA: is it running?", fewer than ten requests over the 200 DAA; `--no-wait`: at
+once).
+
+### 2. The Indexer of a bilateral registry (notes 2 and 5; part B's departure A1)
+
+`registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL` keeps the folder of a library of
+the 89 and its registry of bilateral anchors (`crates/kpf-cli/src/bsync.rs`, new). Which family a library is, is read
+from its genesis (`bsync::is_bilateral`: an output under its id of one of the fourteen's scripts; a bare id with
+`--lib-unchecked` by its registry's anchors); the 75's path is untouched. The folder holds:
+
+- the copies of the 89 scripts that stand, a file each in `DIR/scripts/` (`--scripts DIR/scripts` for the commands),
+  rewritten from each listing; the anchors that stand; and the bilateral objects under the registry, each rebuilt from
+  the chain and held to its output's script (`hash_spk`): orders and offered sides placed through an anchor (from
+  `KpfOrderPlace.place`'s and `KpfOfferPlaceBilateral.place`'s arguments alone), positions of a match (from
+  `KpfOrderMatch`'s arguments alone: the terms' 201 bytes, both orders' fields, the units, the price and the marks;
+  `bwatch::match_made`), and everything `bwatch::made_of` rebuilds from a spent object of the folder: statements,
+  disputes, answers, applications, voids, lapses, dismissals, additions, merges, nets, and now **hand-overs and
+  takings** (`Bilateral::passed` from the position's landing, the taking's delta added; what the input shown landed
+  at is the script's to hold, not what is made). A close by both makes nothing under the id: it is read as an end, as
+  it always was. Spent files go to `DIR/spent/`; one that stood, landed and stands no more with no spender read to
+  `DIR/gone/`. The terms a match shows are kept in `DIR/terms/`, and an order's file carries them where known.
+- The reading is the reserve-backed folder's (`xcmds::follow`'s shape): the place first (`DIR/cursor.json`), one list
+  (the 89 scripts' addresses, the anchors', the folder's objects'), nothing more where no copy and no anchor moved;
+  else the copies and anchors walked back from where they stand to where they stood, every operation of the family
+  spending a copy. `--catch-up`, `--from-now`, `--begin-from` as before; `--only`, `--market1`, `--dispute-daa`,
+  `--bond-bps` and `--exit-daa` refused ("a bilateral registry's folder learns its terms from the matches it reads").
+- A match is a trade (`DIR/trades.jsonl`: its market, price and units, side and kind "match"): `market candles --dir
+  DIR` draws bilateral matches (asked "if it is small": it was).
+- (c) The safety check: `bilateral_lib_check` holds such a library to the 89 exactly (the pinned artifacts of both
+  lists) and refuses an output under the id that is none of them with the 75's words ("REFUSED: output N under the
+  library's id is not one of the family's scripts"); the 75's `lib_check` is unchanged. `registry create` (and every
+  75-only command) given a library of the 89 says what it is and where its registry is made.
+
+**The loop.** `executor run ... --listen --sync-dir DIR2 --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` keeps
+the bilateral registry's folder on its one connection (`xcmds::sync_read` sends a bilateral library to `bsync`). Each
+round, after the sync, the loop **learns** (`bwatch::learn`): every object of the watched keys (a position, a statement
+on one, a note of the keys) that DIR2 holds and DIR does not, by outpoint, is copied into DIR with an alarm line
+"newly watched: FILE (KIND of the position ID; its output TXID:N), learnt from the registry's folder DIR2: watched from
+the next round on"; an object of DIR that DIR2 holds in its `spent/` goes to DIR's `spent/`. The next round watches it
+(listening: its address is held and "read once"). Tests: `indexer_cli.rs`
+`the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it` (a consistent chain of eight transactions
+built at the command line: four orders, two matches, an offer and a taking by a third key; the Indexer begun at `c0`
+reads them from the copies' walk in one block: two positions, the taking's position equal to the one its builder
+wrote, the four orders and the note spent, four anchors, ninety copies, two trades; a delegate of A begun with no file,
+listening, learns the second position and not the first, which the taking made C's; one connection, 17 requests; and
+`market candles` draws the two trades); `bsync.rs` `a_library_of_the_89_is_held_to_the_89_exactly`.
+
+### 3. Which file is meant (note 4)
+
+`files::ObjFile::from_json`, which every flag that takes an object's file goes through: a file of no `outpoint` is
+named by what it holds. A committee's description: "a committee's description (format kpf-committee/1, what `market
+create --committee` reads), not the committee's object: give the committee's object file, the newest `*-committee.json`
+that `committee create` or `committee roll` wrote". A market's file, a key's file, a price note and a transaction's
+file are named the same way ("give the file of the object (`<tag>-out<N>-<kind>.json`, written beside the transaction
+that made it)"); any other says its format. Every bare "no `outpoint`" of `ObjFile` was this one; no other flag had its
+own.
+
+### 4. One `executor run` over both forms: not reached
+
+Review T37 came first, as asked. Nothing of it was built: `executor run` refuses both forms in one process as before.
+
+### Review T37, corrected
+
+Each below in the review's order of priority; T37-1 and T37-2 first.
+
+- **T37-1 (high).** `listen::run` counts the slow round from the last round that read the chain (`last_chain`), not
+  from the last round of any kind; it is `Wake::all`. `executor run --listen` bounds `--resync-daa` by a third of the
+  shortest dispute period watched (`bwatch::shortest_period`): unsaid, it is the smaller of 600 and that third (200 for
+  the period of 600); said larger, it is refused unless `--force`, with the number ("At most 200"). A position learnt
+  later with a shorter period is held to its third all the same: the plan waits for `chain_at + period / 3` and that
+  round reads the chain (`chain_due`). Tests: `listen.rs` `t37_1_deadline_rounds_do_not_postpone_the_slow_round` (the
+  review's, made to compile: four chain reads in 2,000 DAA of grid deadlines, where one was); `listen_cli.rs`
+  `t37_1_a_slow_round_too_rare_for_the_period_is_refused`. The idle hour's count is now 723 requests (180 rounds of
+  four, the check and two subscriptions), where it was 243: the cost the review named.
+- **T37-2 (high).** A duty that failed or was not finished schedules a round 5 DAA on, the chain read, the pause
+  doubling to 40 DAA while it fails (`retry_soon`, `RETRY_FIRST`, `RETRY_MOST`; a retry of a duty, not a poll); a
+  round that finishes everything begins the pause again. Counted: a dispute, answer, shield, lapse, dismiss, void or
+  application not sent; the chain not read; a spender seen waiting or not found; a walk cut or short of the present; a
+  kept transaction not sent again; a round that returned an error. Not counted: a liquidation not sent (its grid
+  deadline comes each 100 DAA), a merge, a net, an offer. A dispute refused for "already spent by transaction ID" waits
+  for that transaction to leave the node's waiting transactions (`Node::wait_out`, asked every 2 s, within the
+  dispute's time less 60 DAA, a minute at the most) and is built again on the copy at the node then, three times at the
+  most. `tcmds::found` already takes a copy no waiting transaction spends where the library has more than one; where
+  the node lists one copy of `KpfStmtDisputePoint`, the loop alarms once ("Copy it (`library copy`)"). Test:
+  `listen_cli.rs` `t37_2_a_dispute_that_failed_is_sent_again_soon` (the busy copy: sent again in the same round after
+  `getMempoolEntry`; another refusal: sent again 5 DAA on). The polling loop already reran every `--loop` seconds.
+- **T37-5.** `bwatch::lines` returns nothing where the log has no reading of `t0` and has not passed it: the statement
+  is not judged yet and is judged again 20 DAA later (`later`); the times either side serve only once the log has
+  passed `t0` without it. Test: `bwatch.rs` `t37_5_a_statement_read_before_its_reading_is_not_judged_on_the_one_before`
+  (the review's, as given).
+- **T37-6.** Step 0: a kept transaction (a dispute or a liquidation) that is neither landed nor gone and that the node
+  does not hold waiting (`getMempoolEntry`) is submitted again while its time lasts, and looked at 20 DAA later; a
+  refusal that says "already" is taken as the node having it. Test: `listen_cli.rs`
+  `t36_7_a_dispute_that_did_not_land_by_the_last_time_to_dispute_is_killed`, its last assertion (the dispute the node
+  does not hold sent again before its kill).
+- **T37-3.** Read in rusty-kaspa v2.1.0 (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`): a batch is
+  bounded at ten mergeset limits of chain blocks (2,480 at ten blocks a second) and, with the accepted ids, truncated to
+  the chain blocks whose merged blocks fit, so a batch that is not the last may add fewer than 1,000. A walk (the
+  loop's `walk_from`, the reserve-backed `follow` and the Indexer's) now pages until an answer adds the snapshot's
+  block or adds nothing (`IdStep::reaches`), never by a count. Where 200 answers do not reach it, the cursor moves to
+  the last chain block read with what is left kept (the next round reads on from there; a round 5 DAA on), and it
+  alarms; it no longer reads the same 200 answers each round. Tests: `bwatch.rs` `t37_3_a_short_batch_is_not_the_present`
+  (a lie in the second of two answers, the first adding one block: read), `t36_1_a_cursor_never_moves_past_...`
+  turned round (the cursor at the last block read).
+- **T37-4.** The snapshot reads the chain's newest block before the copies' list (the list is never older than the
+  place), and the cursor keeps the place before it (`prev`); a walk's map begins there. A spend accepted before the
+  cursor while the index still listed its input is in the map. Test: `bwatch.rs`
+  `t37_4_the_walk_begins_at_the_place_before_the_cursor`.
+- **T37-7.** Where the node refuses the outputs' subscription the loop alarms once and reads the chain every half slow
+  round (a slow poll; 100 DAA for the period of 600, a sixth), and says so in every round's line; a new connection
+  asks the refused subscriptions again (`offered` reset). Tests: `listen.rs`
+  `a_node_that_notifies_no_outputs_leaves_a_slow_poll` (turned: six rounds where four), `t37_7_a_refusal_is_asked_again_of_a_new_connection`.
+  Not done: where the node notifies no DAA score, the present is still asked every 30 s.
+- **T37-8.** The loop that listens looks at the names of its folder's files every ten DAA (about a second; no request
+  to the node, `Listen::folder`); a new file starts a round that reads the chain. Test: `listen.rs`
+  `t37_8_a_file_written_into_the_folder_starts_a_round`.
+- **T37-9.** A bilateral `buy`/`sell` takes an offered side only with `--feed-log` (its maintenance judged at the feed's
+  reading), and says so where there is none; `--force` is not given to `offer take`; the cell's words say that a side
+  so taken comes with the margin it holds, nothing of `--margin` added. Test: `switches_cli.rs`
+  `a_bilateral_buy_takes_an_offered_side_first_where_it_is_better` (with a feed log; without one, passed over).
+- **T37-10.** A crossing order ends four max delays after the present (`CROSSING_LIFE`); where its match is not sent the
+  command names the time from which anyone may refund it; `--no-save` with `--submit` is refused. Test: `switches_cli.rs`
+  `a_bilateral_buy_meets_each_resting_level_at_its_price`.
+- **T37-13.** `ocmds::kill_late` says whether it is done; step 0 keeps a statement whose kill waits for its coin's
+  transaction and looks at it again. Test: `listen_cli.rs` `t37_13_a_kill_not_sent_now_is_kept`.
+- **T37-12.** An unlabelled `--feed-log` serves the folder's one market from the first round that holds one, kept in
+  the state and never given to another; another market is said (`unlabelled_serves`). Test: `bwatch.rs`
+  `t37_12_an_unlabelled_log_is_never_given_to_another_market`.
+- **T37-11.** The reserve-backed loop that listens waits for the next time of the price grid (plus 30) where
+  `liquidate` is asked, and a round that failed is tried again 5 DAA on, the registry read, the pause doubling to 40.
+  No test of its own (the round's closure is not reachable from a test without a reserve's world of files and a node).
+- **T37-14.** The book prints the asks lowest first (best first, as the help says) and says what its rank leaves out
+  (the fee a day, an order's tip, the counter margin; orders of other terms, library or registry that `buy` passes
+  over); `told(Cell::Bilateral)` gives the loop's whole command; `ARCHITECTURE-CLEARING.md` names `--fee-bps` and
+  `--fee-a-unit` in place of `--fee-max-a-unit`; a dispute sent whose chained answer failed is said as such. Test:
+  `switches_cli.rs` `the_one_book_lists_both_forms_with_their_switches`.
+
+### Departures, and why
+
+1. **The interval of note 1's wait is the feed's, read from its log**, not the members' grid alone: a feed of 20 DAA
+   that stopped is found in 40 DAA. A log of one reading, or of a spacing beyond the grid, is taken as the grid's 100.
+2. **The wait for a later grid time is 120 DAA of the node's where there is a node** (it was twelve seconds of the
+   clock): the wait reads the DAA score's notifications and so can be tested on the tests' node; the words of the
+   refusal say "in 120 DAA" there and "in twelve seconds" without a node.
+3. **The Indexer walks every copy of the 89** (not the fifteen the watch walks): a placement, a match and a cancel spend
+   copies of scripts the watch never needed; a copy made by `library copy` is followed too.
+4. **What the delegate learns comes at the end of the round**, after the sync: it is watched from the next round, which
+   a listening loop holds at once ("read once"). Learning first would delay every round's disputes by the sync's walk.
+5. **A taking and a hand-over are rebuilt from the position's landing**, as `Bilateral::passed` writes the side's time;
+   a file whose landing is not the chain's (a dry run's file kept by hand) rebuilds nothing, and is said.
+6. **T37-1's bound is a third of the shortest period, as the review asks; the review's alternative of refusing above
+   `period − 100`** was not taken: a third leaves two more tries in a period.
+7. **T37-2's busy copy is waited for in the round**, a minute at the most within the dispute's time: the round's other
+   duties wait behind it. Chaining the dispute on the busy transaction's own copy, unconfirmed, is not built.
+8. **T37-11 and T37-7's DAA part**: as said above.
+
+### Tests
+
+The whole suite: 1,223 passed, none failed (1,210 at `54fce3f`). New: `indexer_cli.rs` (one), `listen_cli.rs` (five:
+the feed's wait, T37-1, T37-2, T37-13, and T37-6 in an old one), `listen.rs` (three: T37-1, T37-7, T37-8), `bwatch.rs`
+(four: T37-3, T37-4, T37-5, T37-12), `bsync.rs` (one). Turned round: the idle hour (723 requests where 243;
+renamed `an_idle_hour_of_the_loop_listening_is_180_slow_rounds`), the node that notifies no outputs (six rounds where
+four), T36-1's cursor that did not reach the present (it moves on), `switches_cli.rs` (a feed log for the offered side,
+the expiry, the book's order). `kpf-artifacts check` passes with nothing regenerated; `tools/check-sil-comments.py` is
+clean.
+
+### What is left
+
+- One `executor run` over both forms (section 4).
+- The Indexer: an order's terms where no match of them was read (an order placed and not matched has a file without
+  them, and `order match --dir` cannot use it until a match of those terms is read); `--only KEY`; a reorganized chain
+  block (the walk reads added blocks only, as the reserve-backed folder's).
+- The loop learns from the registry's folder only what that folder rebuilt: a position that entered before the
+  Indexer's first reading is known from files only.
+- T37-7: a node that notifies no DAA score is asked the present every 30 s; T37-11 has no test; T37-2's dispute is not
+  chained on a busy copy's unconfirmed successor.
+
+### What only a node can show
+
+1. A statement started late in a grid interval waits for the next reading and lands: how long the wait is on testnet-10
+   (a reading 1.0 to 1.4 s after its grid time), and that the feed's clock and the command each keep one connection.
+2. `registry sync` of the bilateral registry of live run 36 from its genesis: every object of the run rebuilt (the
+   taking of the third key, the late void's position), and `node-load.txt`'s count; the scriptPublicKey of a listed
+   copy as the node writes it (the Indexer sorts by it: an entry without one is no copy).
+3. A delegate begun before a second match learns it within a round of the Indexer's reading, on one connection.
+4. The slow round every 200 DAA: the hour's count against 723.
+5. A dispute against a copy kept busy by another key's chain of waiting transactions: waited for, built again, landed
+   within its time.
+6. `getVirtualChainFromBlock`'s batches on testnet-10 (their `added` per answer), and a walk across several.
+7. A dispute evicted from the node's waiting transactions (a node restarted under the loop) sent again.
+
+### What argues against it
+
+- The slow round three times a period triples the idle requests (243 to 723 an hour); the review accepts it.
+- A busy copy waited for inside a round delays the round's other duties up to a minute.
+- The Indexer trusts nothing but the output's script, and so rebuilds only what its folder or the arguments show: a
+  library flooded with operations before the Indexer began leaves positions it cannot learn.
+- `--no-wait` now means two things on a bilateral statement (no wait for the feed, none for the landing), and one on a
+  reserve-backed one.
+- The folder is looked at every ten DAA by its names alone: a file rewritten in place (same name) starts no round.
+- A retry has no end of its own: a watched object whose spender is never found (spent before the cursor, or by a
+  transaction the walk cannot read) keeps a round every 40 DAA that reads the chain, about 3,600 requests an hour,
+  for as long as it is said. The duties with a time (a dispute, an answer) stop being tried at their time.

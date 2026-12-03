@@ -2003,3 +2003,307 @@ loop's liquidation looks at no reading older than the position's max delay, in D
 9. An hour of the watch's loop and the Indexer on one connection, its `node-load.txt` against this table.
 10. The websocket's own reads, which no test reaches: a wait of a second by the socket's read timeout, and what has come
     taken in by a non-blocking read (a read timeout of a millisecond may be held longer by the system), on Windows.
+
+## Read by reading (review T37; 3 December 2026; one reviewer; `git diff 4bb1ccd 53bb77c` and `git diff 344ada3 54fce3f`; nothing compiled or run)
+
+The loop that listens and the one entrance, read after they ran on a node (`LIVE-36.md`). Its corrections are in
+`LIVE-36.md`, "Review T37, corrected": every finding but the node that notifies no DAA score (T37-7, in part) and the
+reserve-backed loop's test (T37-11).
+
+One reviewer, 3 December 2026. **Nothing was executed.** No cargo, no test, no node, no network. Everything was read
+with `git show 54fce3f:<path>` and `git diff 4bb1ccd 53bb77c` / `git diff 344ada3 54fce3f`. The working tree was not
+read. Line numbers are at `54fce3f`.
+
+Two proposed tests are in this folder. Neither was compiled or run.
+- `t37_1_slow_round.rs`: paste into `crates/kpf-cli/src/listen.rs`, `mod tests`.
+- `t37_5_feed_not_read_yet.rs`: paste into `crates/kpf-cli/src/bwatch.rs`, `mod tests`.
+
+Both are expected to fail at 54fce3f.
+
+**Tool only: verified.** `git diff --stat` shows no change under `contracts/` in either commit. The only changes in
+`crates/kpf-protocol/src` are comments and removed `#[cfg(feature = "bilateral")]` lines. With those lines gone,
+`thin_artifacts::base` now also finds the bilateral artifacts in every build. That is harmless: the names differ.
+
+### Findings
+
+| | Severity | What | New? |
+|---|---|---|---|
+| T37-1 | **high** | The slow round is counted from the last round of any kind. Deadline, coins and registry rounds read no chain. With `liquidate` (a round every 100 DAA) or a live `--sync-dir`, the chain is never re-read unless a watched output is notified. Even when not postponed, 600 DAA cannot catch a lie whose first read failed. | new (53bb77c) |
+| T37-2 | **high** | A duty that fails in a listening round is never retried before the next event. This covers a dispute not sent, a failed chain read, and a spender "seen waiting". With the default jobs, the next event is the slow round, after the last time to dispute. An attacker can force the failure cheaply by keeping the `KpfStmtDisputePoint` copy busy. | new (53bb77c) |
+| T37-3 | medium (suspected; node behaviour) | The walk decides it has reached the present by `step.added >= 1_000`. rusty-kaspa bounds a batch by merged blocks, so a batch that is not the last can hold fewer than 1,000. The lie past it is then read as "older than the cursor", and the cursor jumps past it. The opposite case (no answer reaches the present) leaves the cursor stuck forever. | heuristic older; now reachable (T37-1) |
+| T37-4 | medium (suspected race) | The cursor is the consensus sink, but `stood` and the watched list come from the utxoindex. A spend accepted inside the index's lag lands before the cursor yet is missing from the list, so it is never read. | new (T36-1's fix) |
+| T37-5 | medium | `lines` judges a statement on t0−100 alone when the feed has not yet written t0. Two results follow. A lie can be judged right, with no retry. A right statement can be disputed: the bond is lost and the position stopped. The paper's "not read yet, 20 DAA later" row almost never fires. | older (T29-10); exposure raised |
+| T37-6 | medium | Because of T36-7's `disputing` skip, a kept dispute that the node dropped is never sent again. A node restart or a floor-priced eviction is enough, and the lie stands. | new (53bb77c) |
+| T37-7 | medium | Degraded modes. When the node refuses outputs, the loop runs on deadlines and the 600-DAA slow round only, which is not fail-closed. `offered` is never reset on reconnect, so one refusal lasts for the whole process. When the node refuses the DAA subscription, deadlines can fire up to 300 DAA late. | new |
+| T37-8 | medium | A position file that another process writes into DIR between rounds is not watched until the next round. With a different funder, that round can be the slow round. This is exactly the "false close right after the taking" window. | new |
+| T37-9 | medium | Bilateral `buy`/`sell`, offered side. Without `--feed-log`, maintenance is judged at the user's limit, which flatters the side. `--force` is passed on to `offer take`, which lifts its maintenance refusal. | new (54fce3f) |
+| T37-10 | low-medium | The crossing orders have no expiry. A failed or interrupted match leaves an order that can be matched at a stale price indefinitely. With `--no-save --submit`, the order is sent and no file is written to cancel it with. | new (54fce3f) |
+| T37-11 | low | Reserve-backed listening loop. It has no deadlines, so a liquidation waits for an event or the slow round. A failed round is not retried. | new |
+| T37-12 | low | T36-6 (a) is closed only for two markets at once. A folder that moves from market X to market Y has Y judged by X's unlabelled log. | older (T35-4) |
+| T37-13 | low | T36-4 (b) in the loop. `kill_late` returns Ok for a coin of DAA 0, so step 0 forgets the statement. The later kill the message asks for never happens. | new |
+| T37-14 | low | The book prints asks highest first while the help says "best first". The ranking ignores the fee a day, tips and the counter margin, and it lists orders that `buy` passes over. Two docs are out of date (`--fee-max-a-unit`, and a suggested `executor run` line that is refused). | new |
+
+Areas found clean are listed at the end.
+
+---
+
+#### T37-1 (high): the slow round is postponed by any round, and only chain rounds read the chain
+
+**Confirmed by reading.**
+- `listen.rs:244` sets `last = wake.daa.or(last)` after every round.
+- `listen.rs:317` runs the slow round only when `daa >= last + resync`.
+- `bwatch.rs:648` calls `read_chain` only when `wake.chain`.
+- A deadline round (`listen.rs:314-316`), a coins round and a sync round all have `chain = false`.
+- With `--jobs ...,liquidate`, `plan_of` (`bwatch.rs:436-441`) adds the next grid time + 30 after every round. That gives a round every 100 DAA, so `daa >= last + 600` never holds. With `--sync-dir`, the library's 75 copy addresses are in `p.sync` (`xcmds::addresses_of`), and they move on every operation anyone makes on the shared library.
+- From then on, the chain is read only when a watched output is notified, or by a "read once" round.
+
+**What it breaks.** The slow round is the only backstop for these cases:
+1. A watched output is not notified. Causes include the node dropping a subscription, utxoindex lag, or a refusal (T37-7).
+2. The notified round's read fails. Examples: `read_chain` errors (`bwatch.rs:649-651`), the spender is "seen waiting at the node" in the acceptance/mempool race (`bwatch.rs:1508-1511`), or the spender is not found (`bwatch.rs:1504-1506`).
+
+In each case no new event comes, because the position's output is already removed.
+
+**Numbers, default jobs (not postponed).**
+- A lie lands at t0+x, with x ≤ max delay = 100. Its last time to dispute is landing + 700 − x.
+- The backstop read comes at R+600, where R is the last round before the landing. R's phase is uniform.
+- A dispute needs about 50 DAA to land (the fee rule picks a bucket within half the time left).
+- So for a lie landed at x = 100, the backstop is too late when R > landing − 50: about 8 % of the time.
+- With `liquidate` or a busy `--sync-dir`, the backstop is late 100 % of the time.
+
+**A second effect: the cursor ages without bound.** The cursor moves only in rounds that read the chain (`bwatch.rs:1479, 1495`). With rounds suppressed, it can be hours old when a lie arrives.
+- The first walk then reads up to `PAGES_MAX` = 200 batches of `getVirtualChainFromBlock` with every accepted id. On testnet-10 traffic, that is megabytes and tens of seconds.
+- If the batches do not reach the present, the lie is beyond them and is never read (T37-3).
+- If the spender is never found, `unread` never empties and no bound stops the walk (`bwatch.rs:1672`). The round then walks the whole backlog while every other position goes unwatched.
+
+**Smallest fix.**
+- Keep `last_full`, the DAA of the last round with `wake.chain`. Fire the slow round on `daa >= last_full + resync`, and make the slow round `Wake::all`.
+- Bound `--resync-daa` (`bwatch.rs:351` only floors it at 10) by the shortest watched dispute period. The default should be `min(600, shortest_period / 3)`. Refuse a value above `shortest_period − 100`. In a 600-DAA period, 200 DAA leaves room for two more tries; the cost is about 720 requests an hour instead of 240, still far below polling.
+- Proposed test: `t37_1_slow_round.rs`.
+
+#### T37-2 (high): a duty that fails in a listening round waits for the next event
+
+**Confirmed by reading.** `round` returns `retry` only from `later()`, which is called only on a judging `Err` (`bwatch.rs:654-658, 817, 916`), and from unwaited statements (`679, 684, 984`). Nothing else schedules a retry:
+- a dispute that is not sent (`bwatch.rs:839-845`, just an alarm);
+- an answer, void, apply or lapse that is not sent (`892-894, 909-911, 969-971`);
+- the chain not read (`649-651`);
+- a spender seen waiting (`1508-1511`);
+- a spender not found (`1504-1506`);
+- an early `?` return of the whole round: `present` at 653, `coins` at 730, `state.write` at 1049. `listen_loop`'s `each` then returns `vec![]` (`bwatch.rs:358-364`).
+
+The polling loop retried two seconds later. The listening loop retries at:
+- the next notification of a watched or coin address. A failed send spends nothing, so the coins do not change.
+- a folder deadline. For a statement these are `landed + dispute_period` and `last_dispute`, both at or after the end of the window.
+- the slow round.
+
+**Numbers, default jobs.**
+- A lie lands at t0+x and is read about 5 DAA later. The dispute fails once.
+- The next round comes at about landing + 605. The dispute must land by landing + 700 − x and needs about 50 DAA.
+- So **any lie landed with x > 45 wins outright after one failed send.**
+- With `liquidate`, the 100-DAA rounds re-run duty 1, so this case is covered there. T37-1 is the other side of the same choice.
+
+**Attacker-forceable.** The dispute spends the library's single `KpfStmtDisputePoint` copy (`bwatch.rs:1079`, `script_in` → `found` at the node). LIVE-35's second note shows that on a busy node a copy "is taken for as long as the transaction that spent it waits".
+- The commands retry this case: `lib.rs:410-430` waits for the named spender, then sends again.
+- The loop's `send` does not retry.
+- The liar keeps a chain of its own operations through that copy waiting at the node for the second around its lie's landing. A few operations at about 0.005 KAS each are enough. The victim's one dispute is refused with "already spent by transaction".
+
+Other natural causes:
+- `priced_as` refusing under congestion ("would land late");
+- the pool being empty while an earlier send's change is unconfirmed;
+- a node timeout.
+
+**Smallest fix.**
+1. In a listening round, any of the following adds `now + RETRY_DAA` to `retry` (bounded by its `last_dispute` or period end) and sets `chain` on the next wake: an alarm on a statement or point still within its time, a failed or partial `read_chain`, a spender seen waiting or not found, or a round that returns `Err`. In short: poll every 20 DAA while anything is wrong.
+2. Give the loop's `send` the same retry the commands have: on "already spent by transaction", wait for the named spender (`node::spender_named`, `wait_out`), take the copy again, and rebuild.
+
+The same applies to the reserve-backed listening loop (T37-11).
+
+#### T37-3 (medium; suspected, it depends on the node): the walk's test for "reached the present"
+
+**Where:**
+- `bwatch.rs:1641-1647`: `Some(t) if step.added >= 1_000 => at = t`, otherwise `reached = true`.
+- `bwatch.rs:1678-1683`: with `reached` true, an outpoint whose creating transaction is not in the place map is counted as done ("older than the cursor").
+- `bwatch.rs:1716-1717`: the cursor moves to the present.
+
+**Suspected.** From my reading of rusty-kaspa's `get_virtual_chain_from_block_call` (not checked against v2.1.0 here):
+- With `includeAcceptedTransactionIds`, the batch is bounded by merged blocks: 10 × the mergeset size limit, about 2,480 at 10 BPS.
+- `added` is truncated to the chain blocks whose merge sets fit.
+- When merge sets average more than about 2.5 blocks, a batch that is not the last has fewer than 1,000 `added`. The code then reads it as the present.
+- The lie's transaction falls beyond the map. Its copy outpoint is counted done, the cursor jumps to the present, and the lie is never read. The only sign is the alarm "spent and its spender was not found" in every round.
+
+**Confirmed by reading (the converse).** When 200 batches do not reach the present (`bwatch.rs:1719`):
+- the cursor keeps `from`, and the next round reads the same 200 batches again;
+- this repeats for as long as the object is missing, so the spender is never read;
+- the alarm's advice "keep it running" (`bwatch.rs:1586`) cannot help.
+
+Both cases need an old cursor. Under polling the cursor was about 2 s old; T37-1 now makes it hours old.
+
+**Smallest fix.**
+- Page until a batch's `added` contains the sink read in the walk's own `snapshot` (or a later one), or `added` is empty. Never decide by a count.
+- When not reached, move the cursor to the last batch's tip (keeping `left`, `top` and the outpoints met beyond) rather than staying at `from`, so that each round advances 200 batches.
+- Make LIVE-36's item 7 a must-show: measure `added` per batch on testnet-10.
+
+#### T37-4 (medium; suspected race): the cursor can be ahead of the index the list reads
+
+**Where:**
+- `bwatch.rs:1454`: `first = snapshot()` reads `n.utxos(copies)` from the utxoindex, then `n.dag()`, whose sink comes from consensus.
+- `1458`: the watched outputs are listed from the utxoindex.
+- `1477-1479`: when nothing is gone, the cursor becomes `first.sink`. `1494-1495` does the same when every spender was found waiting.
+
+**The race (suspected).** rusty-kaspa commits the virtual state and then updates the utxoindex asynchronously, from the consensus notification. Suppose a chain-reading round runs in that lag, after a lie's acceptance but before the index removes the position's output:
+1. The list still shows the position, so nothing is gone, and the cursor is written as the sink, which is *after* the lie.
+2. The lie's own notification then starts a round. The position is gone and nothing is waiting, so the walk starts from the cursor.
+3. The lie's transaction is not in the map (it was accepted before the cursor). `now.stand`'s new copy has rank −1 and is counted done (`1678-1683`). The cursor moves on.
+4. The lie is never read, and the alarm "spent and its spender was not found" repeats in every round.
+
+The chance per lie is about the index lag divided by the interval between chain rounds. Polling every 2 s with a lag of milliseconds gives under 1 %. It is new with T36-1's "the cursor kept at the present".
+
+**Smallest fix.** Never let the next walk start exactly at the last `first.sink`. Keep the previous cursor, and start each walk from the older of the two. The `stop` set keeps the overlap cheap. Alternatively, treat a `now.stand` outpoint that is not in `stop` and whose creator is missing from a reached map as "map too short": walk the cursor back one cursor instead of counting it done.
+
+#### T37-5 (medium): a statement read before the feed wrote its grid time is judged on t0−100 alone
+
+**Confirmed by reading.**
+- `lines` (`bwatch.rs:595-603`) takes the readings at t0. When there are none, it takes those at |t − t0| = 100. In steady state t0−100 always exists, so `lines` returns `Some([p(t0−100)])`.
+- `judged` (`615-635`) then decides on that single line. `Err` (and so `later()`, the paper's "a statement whose price the feed has not read yet (20 DAA later)") happens only when t0−100 is missing too.
+
+LIVE-36 timings: the feed's line for t0 appears 1.0 to 1.4 s after t0, and the listening loop reacts within about 1 s of a landing. A statement landed at t0 + 0 to 15 DAA is therefore often judged before t0's line exists. A liar can pre-sign its lie and land it at once.
+
+The two errors:
+- **(a)** A lie whose price is within the tolerance of t0−100 but not of t0 is judged right: `Ok(None)`, no retry. In default jobs it is re-judged only at the next event (T37-2), about 85 DAA before its last time at best.
+- **(b)** A right statement, when the price moved more than g + margin in the 10 s from t0−100 to t0, is judged WRONG. It is disputed and the bond lost (14.4 KAS in LIVE-36). Worse, `state.stopped` (`bwatch.rs:760-763`) then stops every dispute on the position until `--resume`. A counterparty able to state within about 1 s of t0 can wait for a fast move to cause this.
+
+**Smallest fix.** In `lines`, return `None` when t0 has no reading and the log's newest tick is ≤ t0 (the feed has not passed t0). Use the neighbours only once the log has moved past t0 without a t0 line. `judged` then errs and `later()` wakes the round 20 DAA later. Proposed test: `t37_5_feed_not_read_yet.rs`.
+
+#### T37-6 (medium): a kept dispute that the node dropped is never sent again
+
+**Confirmed by reading.**
+- `kept_dispute` (`bwatch.rs:1170-1185`) puts the loop's dispute in `state.unwaited`.
+- Duty 1 skips any statement in `disputing` (`791, 808-811`): "none sent again".
+- Step 0 (`661-690`) checks `look_unwaited`. While the statement stands and the point does not, the answer is `Waiting`, and the record is kept until `last_dispute`, when `kill_late` kills the coin.
+
+Suppose the node drops the signed dispute before mining it. Causes include a node restart (the reconnect "does not replay"), a mempool eviction of a dispute sent at the floor under T36-5's no-estimate path, or a mempool expiry. Then no dispute is ever sent again, and the lie stands with the dispute bond unspent. Each round prints a plain line ("its dispute was sent and is looked at each round"), not an ALARM. The same holds for the liquidations kept as `Unwaited`.
+
+**Smallest fix.** In step 0, while a kept transaction is `Waiting` and before its deadline, submit the same signed transaction again. A duplicate is refused harmlessly as "already in the mempool". Or ask `getMempoolEntry` for its id and re-submit when it is absent.
+
+#### T37-7 (medium): the degraded modes are not fail-closed
+
+**Confirmed by reading.**
+- `hold` (`listen.rs:138-147`): when the node refuses `UtxosChanged`, it sets `offered.utxos = false` and says "rounds come at the slow round alone". Under T37-1 that means detection after up to the whole dispute period, or never with `liquidate`.
+- `offered` is created once (`listen.rs:163`) and never reset on reconnect (`179-196`). One transient refusal, for example during a restarted node's utxoindex resync, degrades the loop for the life of the process.
+- When the node refuses the DAA subscription (`listen.rs:129-132, 297-310`), the present is asked every 30 s. Deadlines can then fire up to 300 DAA late, including `later()`'s 20 DAA retries and an unwaited statement's `deadline + 1`.
+
+**Smallest fix.** Without outputs notified, fall back to the polling loop's behaviour (`--loop 2`): a round that lists the watched outputs every 2 s. Or refuse `--listen`, in keeping with fail-closed. Reset `offered` on every new connection. Without DAA notifications, ask the present every 2 s.
+
+#### T37-8 (medium): files that another process writes into the folder are not watched until the next round
+
+**Confirmed by reading.**
+- `Plan` is built from `folder(w)` only at a round (`listen.rs:210, 257`; `bwatch.rs:389-450`). Between rounds nothing reads the folder.
+- The participant's own `buy`, `order match`, `offer take` and so on, run in another process with `--out-dir DIR`, write the new position file into DIR. Nothing wakes the loop unless that process spends the loop's funder's coins, which triggers a coins round, then the plan, then "read once".
+- With a separate trading key, or any funder other than the loop's, the new position is first watched at the next deadline or the slow round, up to 600 DAA later.
+
+That is precisely the window the tool warns of ("your watch starts before you sign: a false close right after the taking takes your margin", `bilateral_cmds.rs` `offer_take_cmd`). The counterparty sees the match land and can lie at once. The odds are as in T37-1: about 8 % for a lie at the end of its max delay, more when the plan's deadlines suppress the slow round. The polling loop re-read the folder every 2 s.
+
+**Smallest fix.** Between rounds, list the folder's file names once a second (no node request). A new bilateral file of a watched key sets "watched from now: read once".
+
+#### T37-9 (medium): bilateral `buy`/`sell` can take an offered side that is already liquidatable
+
+**Confirmed by reading.** `bilateral_cmds.rs:844-850`: without `--feed-log`, `offer take` gets `--price limit`, and `--force` is passed through.
+- `offer_take_cmd` judges `short_of_maintenance` at that price (`bilateral_cmds.rs:2626, 2638-2645`).
+- For a buy, the limit is at or above the side's effective entry, which is the side's own favourable direction for a long. With `--at-market` the limit is the best price plus 3 %. A long that is below maintenance at the market passes at the limit. A sell is the mirror image.
+- The stayer may then liquidate the user at once.
+- `--force` given to `buy`, perhaps only to accept a dispute period below the measured loop (`period_held`) or the committee line in `place`, also lifts `offer take`'s maintenance refusal for every side taken ("WARNING ... (--force)").
+
+**Smallest fix.**
+- Without `--feed-log`, judge an offered side's maintenance at its effective entry `at`, never at the limit, or refuse offered sides without a feed.
+- Do not forward `force` to `offer take`; give it a flag of its own if one is wanted.
+- Say in `told(Cell::Bilateral)` that an offered side is taken with its own margin, added nothing, which may be far thinner than `--margin` per unit.
+
+#### T37-10 (low-medium): the crossing orders have no expiry; `--no-save`
+
+**Confirmed by reading.**
+- `bilateral_cmds.rs:863` builds the crossing order with `expiry: 0`, and `sub_args` (`875`) does not forward `expiry`/`days`.
+- When the match fails (`909-913`), when the order is not in a block within 30 s (`893-896`), or when the process is interrupted between the two transactions, the user's order rests at the level's price with no end. Anyone can match it hours later at that now-stale price, and its coins stay locked until `order cancel`. Only the first two cases are reported.
+- With `--no-save --submit`, `place` sends the order and returns `None` (`885-888`). The message says "the order stops here" but not that an order now rests, and there is no file to cancel it with.
+
+**Smallest fix.** Give each crossing order a short expiry (for example now + 4 max delays) so that anyone can refund it after. Refuse `--no-save` with `--submit` on a bilateral `buy`/`sell`.
+
+#### T37-11 (low): the reserve-backed listening loop
+
+**Confirmed by reading.** At `reserve_cmds.rs:1033-1066`, the plan has no deadlines and no watched objects. An `executor_round` error is printed and not retried.
+- Liquidations, driven by a price that `--price-file` dates by the clock, run only at an event or the slow round: up to 600 DAA, against `--every 10`.
+- A failed dispute or answer of the holder's waits the same way (T37-2).
+- In a busy registry the sync addresses (the 75 copies) suppress the slow round (T37-1). In a quiet one, time-only duties wait up to a minute, as the paper says.
+
+**Fix.** The same as T37-1 and T37-2, plus a deadline at the next grid time while `liquidate` is wanted.
+
+#### T37-12 (low): T36-6 (a) is closed only for the simultaneous case
+
+**Confirmed by reading.** `bwatch.rs:696-702` sets `one_market = ms.len() <= 1` and overwrites `served` whenever the folder holds one market. `log_of` (`520-522`) gives the unlabelled log to whichever single market the folder holds.
+
+So a folder that held market X (its positions closed, files moved to `spent/`) and then holds only market Y has Y's statements judged by X's log. Every right statement on Y is then disputed: bonds lost, the position stopped.
+
+**Fix.** Fix the unlabelled log's market at the first round where the folder holds one market. Never reassign it, and alarm on any other market.
+
+#### T37-13 (low): T36-4 (b) in the loop
+
+**Confirmed by reading.** `kill_late` (`ocmds.rs:670-673`) prints "kill it once that transaction lands" for a coin of DAA 0 and returns `Ok`. Step 0 (`bwatch.rs:672-677`) keeps a record only on `Err`, so the statement is forgotten and the later kill is never sent. This is reachable with `--funding FILE` coins that carry no DAA.
+
+**Fix.** Return a distinct value ("not yet") and keep the record.
+
+#### T37-14 (low): the book, and words
+
+- `entrance.rs:139` sorts both sides highest first, so the best ask is printed last, while the help says "best first".
+- The ranking is by price a unit alone. It ignores the daily fee shown beside the line, a bilateral order's tip and the counter margin it asks.
+- `bilateral_cmds::book_rows` lists orders of any terms, library or registry. `buy` passes over those not of the user's terms (`bilateral_cmds.rs:762-763`), so the "best ask" the INDEX line computes may be one this user cannot take.
+- `docs/ARCHITECTURE-CLEARING.md:2640` still names `--fee-max-a-unit`.
+- `told(Cell::Bilateral)` (`entrance.rs:69`) suggests `executor run --dir DIR --keys KEY`. That line is refused without `--bond-max` and `--feed-log` (`bwatch.rs:255-275`).
+- `dispute_and_answer` reports "its dispute was not sent" when the dispute *was* sent and only the chained answer failed (`bwatch.rs:1083-1095`, 839-845).
+
+---
+
+### T36's corrections: closed or only their test case
+
+- **T36-1.** The newest-first heap and the bound held while a spender is unread are as described. Three caveats:
+  - The cursor "never older than the last chain round" is undone by T37-1: chain rounds can stop.
+  - "Never past a map that did not reach the present" depends on the `added >= 1_000` heuristic and leaves the cursor stuck (T37-3).
+  - Keeping the cursor at the present opened T37-4.
+
+  On cost, an attacker cannot make the walk long directly, because only operations accepted between the lie and the walk's snapshot come first. Those are a few seconds' worth when the read is prompt. Combined with T37-1 or T37-3, the walk reads the whole backlog in one blocking round.
+- **T36-2.** Closed for the loop: the void is priced, with `Before(now + 100)`. Not escalated (admitted). In listening mode the void is re-sent only at events, and `VOID_ROUNDS` counts rounds, which can be minutes apart.
+- **T36-3.** Closed: `--no-wait` with `Unwaited`.
+  - A crash between the submission and `state.write` at the round's end loses the record. A late landing then costs the loop's own key 0.1 KAS plus a quarter of the rest of its bond, minus the 0.1 KAS that comes back where the loop voids it itself. Low.
+  - A dropped transaction is never re-sent (T37-6).
+- **T36-4.** (a) closed (`ocmds.rs` `kill_cmd`, every coin). (b) closed for the command; for the loop see T37-13. (c) closed (`killed`, `rate.max(paid)`, priority mass).
+- **T36-5.** Closed: only `lock_time > 0`, a statement, is refused unpriced (`fees.rs` `priced_as`).
+- **T36-6.** (b) closed: kept while the statement is in the folder. (a) closed for simultaneous markets only (T37-12).
+- **T36-7.** Closed for disputes the loop sends; the kill happens at `deadline + 1`. It introduced T37-6.
+
+### Clean, by reading
+
+- **A1 queue.** UTXO notifications are recorded in `Heard` when they arrive (`node.rs:375-404`). Only DAA notifications are coalesced. An overflow sets `blind`, which leads to a full read. `Heard::since` with several readers is sound, and no reader empties it.
+- **A1 subscriptions.** Subscribing before reading, and "read once" for new addresses, are sound. The reference-counted scopes stay consistent on the partial-failure paths I traced.
+- **A4 DAA only.** `present_heard` drains first and gives the newest notified score, falling back to asking after 3 s of silence. I found no case where a stale score makes a dispute or statement wrongly in time. The places still timed by the clock (`tick_pick` without a node, the maintenance shown, `--price-file`) are as the paper lists them.
+- **A6 counters.** Every frame passes through `Socket` (connections, `call`, `send`/`recv`, `take_note`), and the tool runs one thread (no `thread::spawn` in `kpf-cli/src`). The "296 requests in 64 minutes" rests on complete counts for that process.
+- **B1 gate.**
+  - `Network` has one variant, and `Network::parse` refuses mainnet everywhere. Every bilateral command, the new `buy`/`sell` and `book` included, is testnet-10 only.
+  - Form dispatch reads the file (`lib.rs:361-368`). The reserve-only verbs are unchanged.
+  - `executor run` refuses mixed flags, and a reserve-backed `--position`/`--statement` given to the bilateral loop.
+  - A reserve-style `buy` that omits `--reserve` fails in the bilateral path (unknown flags, `--margin` required) rather than opening a position.
+  - The newly global switches (`rest`, `no-wait`, `both`, ...) collide with no value-taking flag.
+- **B4 `--fee-bps`.**
+  - Hundredths of a basis point are parsed once (`entrance.rs:21-42`) and rounded down, which is in the payer's favour on every path (`bid place` `fmax`, reserve `buy` bound, `leg open`).
+  - Negative values are refused before anything is read.
+  - `--fee-max-a-unit` fails closed through `only`.
+  - A plain reserve-backed `buy` now takes fewer rows. That is the safe direction, it is said ("NOT TAKEN"), and no loop calls `trade_cmd`.
+- **B5 told().** I found no false sentence of consequence. The minor ones are in T37-9 (no mention of an offered side's own margin) and T37-14.
+
+### Verified only by reading; not executed
+
+- Nothing was compiled, run or sent.
+- The two proposed tests were traced by hand only.
+  - `t37_1` expects one chain read where three or more are wanted.
+  - `t37_5` expects `lines` to return the 6,400 reading for a statement of 6,500.
+- Not confirmed, because each needs a node or rusty-kaspa's source at v2.1.0:
+  - T37-3: how `getVirtualChainFromBlock` bounds and truncates `added`;
+  - T37-4: the utxoindex's lag behind the consensus sink;
+  - the relative order of mempool removal and utxoindex update (the "seen waiting" branch in T37-1 and T37-2);
+  - T37-6: how long a node keeps a transaction that was sent.

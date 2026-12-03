@@ -1,8 +1,10 @@
 //! A loop that listens (docs/DESIGN-STEP3-OFFERED.md, "Listening on one connection"). One connection to the node,
 //! subscribed to its DAA score and to the outputs of the addresses the loop watches; a round runs only where an event
-//! asks one: an output of a watched address changed, the DAA score reached a time the loop computed itself, or the
-//! slow round of every `--resync-daa` DAA. Between rounds nothing is sent. The DAA score is the node's, as it notified
-//! it; this machine's clock times the socket's waits, the backoff and the silence of a connection, and nothing else.
+//! asks one: an output of a watched address changed, the DAA score reached a time the loop computed itself, a file was
+//! written into the loop's folder, or the slow round, `--resync-daa` DAA after the last round that read the chain
+//! (review T37-1: a round of another kind reads no chain and postpones nothing). Between rounds nothing is sent. The
+//! DAA score is the node's, as it notified it; this machine's clock times the socket's waits, the backoff, the silence
+//! of a connection and the looks at the folder, and nothing else.
 //!
 //! A connection that drops is made again (1 s, doubling to 30 s), subscribed again, and everything is read again:
 //! what happened while it was away is not replayed. KOB's watch keeps the same shape
@@ -90,6 +92,14 @@ pub struct Listen<'a> {
     pub sleep: &'a dyn Fn(Duration),
     /// The load's line is written here after each round (one line on demand).
     pub load_file: Option<PathBuf>,
+    /// The loop's folder: its file names are looked at once a second between rounds (no request to the node), and a
+    /// file written into it by another process starts a round that reads the chain (review T37-8).
+    pub folder: Option<PathBuf>,
+}
+
+/// The names of the JSON files of `dir` (its top level).
+fn names_in(dir: &std::path::Path) -> BTreeSet<String> {
+    std::fs::read_dir(dir).map(|rd| rd.flatten().filter_map(|x| x.file_name().to_str().map(String::from)).filter(|n| n.ends_with(".json")).collect()).unwrap_or_default()
 }
 
 thread_local! {
@@ -119,8 +129,9 @@ struct Offered {
 
 /// Holds on the connection what `p` asks (the DAA score and the outputs of its addresses) and lets go of the
 /// addresses it no longer asks. Returns the addresses newly held. A refusal is said once, and the loop goes on
-/// without what was refused; an error of the connection is returned.
-fn hold(n: &mut Node<WsTransport>, p: &Plan, held: &mut BTreeSet<Scope>, offered: &mut Offered, resync: u64) -> R<BTreeSet<String>> {
+/// without what was refused; an error of the connection is returned. `poll`: how often the chain is read where the
+/// node notifies no outputs.
+fn hold(n: &mut Node<WsTransport>, p: &Plan, held: &mut BTreeSet<Scope>, offered: &mut Offered, poll: u64) -> R<BTreeSet<String>> {
     if offered.daa && !held.contains(&Scope::Daa) {
         match n.t.subscribe(&[Scope::Daa]) {
             Ok(()) => {
@@ -141,7 +152,7 @@ fn hold(n: &mut Node<WsTransport>, p: &Plan, held: &mut BTreeSet<Scope>, offered
             Ok(()) => held.extend(scopes),
             Err(x) if refused(&x) => {
                 offered.utxos = false;
-                println!("the node does not notify outputs ({x}): rounds come at the slow round alone, every {resync} DAA, and at the times the loop waits for");
+                println!("ALARM: the node does not notify outputs ({x}): nothing it watches wakes the loop; the chain is read every {poll} DAA (a slow poll, half the slow round's period), and at the times the loop waits for (review T37-7)");
             }
             Err(x) => return Err(x),
         }
@@ -171,6 +182,12 @@ pub fn run(l: &mut Listen, node: &mut N, plan: &mut dyn FnMut(Option<u64>) -> Pl
     let mut asked_at = Instant::now();
     let mut asked: Option<u64> = None;
     let mut lost: Option<String> = None;
+    // (The DAA of the last round that read the chain: the slow round is counted from it. Review T37-1.)
+    let mut last_chain: Option<u64> = None;
+    // (Where the node notifies no outputs, the chain is read twice as often: a slow poll. Review T37-7.)
+    let poll = (l.resync / 2).max(10);
+    let mut files: Option<BTreeSet<String>> = l.folder.as_deref().map(names_in);
+    let mut looked = 0u64;
     loop {
         if stopped() || (l.rounds > 0 && rounds >= l.rounds as u64) {
             return Ok(rounds);
@@ -188,6 +205,8 @@ pub fn run(l: &mut Listen, node: &mut N, plan: &mut dyn FnMut(Option<u64>) -> Pl
                     *node = Some(n);
                     mark = 0;
                     asked_at = Instant::now();
+                    // (What a node refused before is asked again of the new connection. Review T37-7.)
+                    offered = Offered { daa: true, utxos: true };
                     wake = Wake::all("connected again: everything is read again (what happened while the connection was lost is not replayed)");
                 }
                 Err(x) => lost = Some(x),
@@ -209,7 +228,7 @@ pub fn run(l: &mut Listen, node: &mut N, plan: &mut dyn FnMut(Option<u64>) -> Pl
             };
             p = plan(h.daa.or(asked));
             // (Subscribed before the round reads: a change in between is not lost.)
-            if let Err(x) = hold(n, &p, &mut held, &mut offered, l.resync) {
+            if let Err(x) = hold(n, &p, &mut held, &mut offered, poll) {
                 lost = Some(x);
                 continue;
             }
@@ -239,9 +258,16 @@ pub fn run(l: &mut Listen, node: &mut N, plan: &mut dyn FnMut(Option<u64>) -> Pl
             fold(&mut wake, &p, &h, &mut mark);
             wake.daa = h.daa.or(asked);
             rounds += 1;
-            println!("== round {rounds} (DAA {}): {}", wake.daa.map(|d| d.to_string()).unwrap_or_else(|| "not heard yet".into()), wake.why.join("; "));
+            let slow = if offered.utxos { String::new() } else { format!(" (the node notifies no outputs: the chain is read every {poll} DAA)") };
+            println!("== round {rounds} (DAA {}): {}{slow}", wake.daa.map(|d| d.to_string()).unwrap_or_else(|| "not heard yet".into()), wake.why.join("; "));
             let more = round(node, &wake);
             last = wake.daa.or(last);
+            if wake.chain {
+                last_chain = wake.daa.or(last_chain);
+            }
+            if let Some(d) = l.folder.as_deref() {
+                files = Some(names_in(d));
+            }
             wake = Wake::default();
             if rounds % SAY_EVERY == 0 {
                 println!("{}", crate::node::load_line());
@@ -255,7 +281,7 @@ pub fn run(l: &mut Listen, node: &mut N, plan: &mut dyn FnMut(Option<u64>) -> Pl
                 continue;
             };
             let after = plan(last);
-            match hold(n, &after, &mut held, &mut offered, l.resync) {
+            match hold(n, &after, &mut held, &mut offered, poll) {
                 Ok(new) => {
                     if new.iter().any(|a| after.watch.contains(a)) {
                         wake.chain = true;
@@ -310,13 +336,29 @@ pub fn run(l: &mut Listen, node: &mut N, plan: &mut dyn FnMut(Option<u64>) -> Pl
         }
         fold(&mut wake, &p, &h, &mut mark);
         let Some(daa) = h.daa.filter(|_| h.at.is_some_and(|t| t.elapsed() <= SILENT)).or(asked) else { continue };
+        // (A file another process wrote into the folder, a position it opened above all, is read at once: the folder's
+        // names looked at every ten DAA, about a second, with no request to the node. Review T37-8.)
+        if let (Some(d), Some(before)) = (l.folder.as_deref(), files.as_ref()) {
+            if daa >= looked + 10 {
+                looked = daa;
+                let now = names_in(d);
+                if now.difference(before).next().is_some() {
+                    wake.chain = true;
+                    wake.add("a file was written into the folder: read once".into());
+                }
+                files = Some(now);
+            }
+        }
         let from = last.map_or(0, |x| x + 1);
         if let Some(d) = deadlines.range(from..).next().filter(|d| **d <= daa) {
             wake.add(format!("the DAA score reached {d}, a time the loop waits for"));
         }
-        if last.is_some_and(|x| daa >= x + l.resync) {
+        // (The slow round is counted from the last round that read the chain, not from the last round of any kind: a
+        // deadline's, the coins' or the registry's round reads no chain. Review T37-1.)
+        let every = if offered.utxos { l.resync } else { poll };
+        if last_chain.is_some_and(|x| daa >= x + every) {
             let why = wake.why.clone();
-            wake = Wake::all(&format!("the slow round of every {} DAA", l.resync));
+            wake = Wake::all(&format!("the slow round, {every} DAA after the last round that read the chain"));
             for w in why {
                 wake.add(w);
             }
@@ -482,7 +524,7 @@ mod tests {
         set_test_stop(Some(Box::new(move || end.get())));
         let mut node = Some(conn(&r, None));
         let mut connect = || -> R<Node<WsTransport>> { Err("no second connection in this test".into()) };
-        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None };
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None, folder: None };
         let woke: RefCell<Vec<Wake>> = RefCell::new(vec![]);
         let asked_before = RefCell::new(vec![]);
         let sent = r.sent.clone();
@@ -519,7 +561,7 @@ mod tests {
         set_test_stop(Some(Box::new(move || end.get())));
         let mut node = Some(conn(&r, None));
         let mut connect = || -> R<Node<WsTransport>> { Err("no second connection".into()) };
-        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None };
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None, folder: None };
         let mut n = 0;
         let ran = run(&mut l, &mut node, &mut plan_wf, &mut |_, w| {
             n += 1;
@@ -555,7 +597,7 @@ mod tests {
         };
         let slept = RefCell::new(vec![]);
         let sleep = |d: Duration| slept.borrow_mut().push(d);
-        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &sleep, load_file: None };
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &sleep, load_file: None, folder: None };
         let woke: RefCell<Vec<Wake>> = RefCell::new(vec![]);
         run(&mut l, &mut node, &mut plan_wf, &mut |_, w| {
             woke.borrow_mut().push(w.clone());
@@ -602,10 +644,86 @@ mod tests {
         assert_eq!(l.notes.get("virtualDaaScoreChanged"), Some(&421));
     }
 
-    /// A node that refuses the subscription of outputs: said, and the loop goes on with the DAA score's (the slow
-    /// round and its times), never asking every second.
+    /// Review T37-1: a deadline every 100 DAA (`bwatch::plan_of` with `--jobs ...,liquidate`: the next grid time plus
+    /// 30) must not postpone the slow round, the one round that reads the chain when no watched output was notified.
+    /// Over 2,000 DAA with no output changed, the chain is read at least three times (the first round and a slow round
+    /// every 600 DAA).
     #[test]
-    fn a_node_that_notifies_no_outputs_leaves_the_slow_round() {
+    fn t37_1_deadline_rounds_do_not_postpone_the_slow_round() {
+        load_reset();
+        let r = rig((1_001..=3_000).map(daa).collect());
+        let end = r.end.clone();
+        set_test_stop(Some(Box::new(move || end.get())));
+        let mut node = Some(conn(&r, None));
+        let mut connect = || -> R<Node<WsTransport>> { Err("no second connection in this test".into()) };
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None, folder: None };
+        let mut plan = |d: Option<u64>| Plan {
+            watch: ["kaspatest:w".to_string()].into(),
+            coins: BTreeSet::new(),
+            sync: BTreeSet::new(),
+            deadlines: d.map(|d| (d / 100 + 1) * 100 + 30).into_iter().collect(),
+        };
+        let chain_reads = RefCell::new(0u32);
+        let rounds = RefCell::new(0u32);
+        run(&mut l, &mut node, &mut plan, &mut |_, w| {
+            *rounds.borrow_mut() += 1;
+            if w.chain {
+                *chain_reads.borrow_mut() += 1;
+            }
+            vec![]
+        })
+        .unwrap();
+        set_test_stop(None);
+        assert!(*rounds.borrow() >= 15, "a round at each grid deadline: {}", rounds.borrow());
+        assert!(*chain_reads.borrow() >= 3, "rounds that read the chain over 2,000 DAA: {} (the slow round never came)", chain_reads.borrow());
+        assert_eq!(*chain_reads.borrow(), 4, "the first, then 1,601, 2,201 and 2,801");
+    }
+
+    /// Review T37-8: a file another process writes into the loop's folder between rounds starts a round that reads the
+    /// chain, with no request to the node; a file it already had does not.
+    #[test]
+    fn t37_8_a_file_written_into_the_folder_starts_a_round() {
+        load_reset();
+        let dir = std::env::temp_dir().join(format!("kpf-t37-8-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.json"), "{}").unwrap();
+        // (Each DAA score is let out a few milliseconds apart, so that the once-a-second look comes between them.)
+        let r = rig((1_001..=1_400).map(daa).collect());
+        let end = r.end.clone();
+        set_test_stop(Some(Box::new(move || end.get())));
+        let mut node = Some(conn(&r, None));
+        let mut connect = || -> R<Node<WsTransport>> { Err("no second connection".into()) };
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None, folder: Some(dir.clone()) };
+        let woke: RefCell<Vec<Wake>> = RefCell::new(vec![]);
+        let calls = Cell::new(0);
+        // (The file is written by "another process" between rounds: here, as the plan is read after the first round.)
+        let mut plan = |_: Option<u64>| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                std::fs::write(dir.join("new-out0-bilateral-position.json"), "{}").unwrap();
+            }
+            Plan { watch: ["kaspatest:w".to_string()].into(), coins: BTreeSet::new(), sync: BTreeSet::new(), deadlines: BTreeSet::new() }
+        };
+        let sent_before = r.sent.borrow().len();
+        run(&mut l, &mut node, &mut plan, &mut |_, w| {
+            woke.borrow_mut().push(w.clone());
+            vec![]
+        })
+        .unwrap();
+        set_test_stop(None);
+        let woke = woke.into_inner();
+        assert_eq!(woke.len(), 2, "the first round, and the one the file started: {woke:?}");
+        assert!(woke[1].chain && woke[1].why.iter().any(|y| y.contains("a file was written into the folder")), "{woke:?}");
+        assert!(woke[1].daa.is_some_and(|d| d <= 1_012), "at the next look, within ten DAA: {woke:?}");
+        assert_eq!(r.sent.borrow().len(), sent_before + 2, "the DAA score and the address subscribed; the folder looked at with no request");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A node that refuses the subscription of outputs: said, and the loop goes on with the DAA score's: its times, and
+    /// the chain read twice as often as the slow round (a slow poll, review T37-7), never asking every second.
+    #[test]
+    fn a_node_that_notifies_no_outputs_leaves_a_slow_poll() {
         load_reset();
         struct NoUtxos(Fake);
         impl Wire for NoUtxos {
@@ -630,10 +748,47 @@ mod tests {
         n.check_network().unwrap();
         let mut node = Some(n);
         let mut connect = || -> R<Node<WsTransport>> { Err("none".into()) };
-        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None };
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &|_| panic!("no backoff"), load_file: None, folder: None };
         let ran = run(&mut l, &mut node, &mut plan_wf, &mut |_, _| vec![]).unwrap();
         set_test_stop(None);
-        assert_eq!(ran, 4, "the first, the deadline, two slow rounds");
+        assert_eq!(ran, 6, "the first, the deadline, and the chain read every 300 DAA from the first: 1,301, 1,601, 1,901, 2,201");
         assert_eq!(requests(&r, "subscribe").len(), 2, "the outputs asked once, refused, and not again");
+    }
+
+    /// Review T37-7: a refusal of the outputs' subscription is of one connection: the connection made again asks it
+    /// again, and the loop listens to the outputs on it.
+    #[test]
+    fn t37_7_a_refusal_is_asked_again_of_a_new_connection() {
+        load_reset();
+        struct NoUtxos(Fake);
+        impl Wire for NoUtxos {
+            fn send(&mut self, text: &str) -> Result<(), String> {
+                let v: Value = serde_json::from_str(text).unwrap();
+                if v["params"].get("UtxosChanged").is_some() {
+                    self.0.sent.borrow_mut().push(v.clone());
+                    self.0.replies.push_back(json!({"id": v["id"], "error": {"message": "Method unavailable: utxoindex is not enabled"}}).to_string());
+                    return Ok(());
+                }
+                self.0.send(text)
+            }
+            fn recv(&mut self, w: Duration) -> Result<Option<String>, String> {
+                self.0.recv(w)
+            }
+        }
+        let first = rig((1_001..=1_010).map(daa).collect());
+        let second = rig((1_011..=1_020).map(daa).collect());
+        let end = second.end.clone();
+        set_test_stop(Some(Box::new(move || end.get())));
+        let f = Fake { script: first.script.clone(), replies: VecDeque::new(), sent: first.sent.clone(), end: first.end.clone(), drop_after: Some(10), given: 0, daa: first.daa.clone() };
+        let mut n = Node::new(WsTransport::with_wire(Box::new(NoUtxos(f)), "ws://fake"));
+        n.check_network().unwrap();
+        let mut node = Some(n);
+        let mut connect = || -> R<Node<WsTransport>> { Ok(conn(&second, None)) };
+        let sleep = |_: Duration| {};
+        let mut l = Listen { resync: 600, rounds: 0, connect: &mut connect, sleep: &sleep, load_file: None, folder: None };
+        run(&mut l, &mut node, &mut plan_wf, &mut |_, _| vec![]).unwrap();
+        set_test_stop(None);
+        let asked = requests(&second, "subscribe");
+        assert!(asked.iter().any(|p| p.get("UtxosChanged").is_some()), "the outputs asked again of the new connection: {asked:?}");
     }
 }

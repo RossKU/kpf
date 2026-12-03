@@ -66,9 +66,10 @@ pub(crate) fn told(cell: Cell) -> Vec<String> {
         Cell::Bilateral => vec![
             "THE CELL: no reserve, no fee: a bilateral position (docs/DESIGN-SWITCHES.md, A.6)".into(),
             "  it faces one participant, by key: the owner of the order it matches, or later whoever takes a side offered".into(),
-            "  what backs your gain: the other side's margin in the position, at least the counter margin your order asks, at most all of that margin; nothing beyond it. A lie nobody disputes within the dispute period takes your margin: run your watch (`executor run --dir DIR --keys KEY`) or a delegate (`--watch-for KEY`)".into(),
+            "  what backs your gain: the other side's margin in the position, at least the counter margin your order asks, at most all of that margin; nothing beyond it. A lie nobody disputes within the dispute period takes your margin: run your watch (`executor run --dir DIR --keys KEY --bond-max KAS --feed-log MARKET=FEED --listen --node URL`) or a delegate (`--watch-for KEY` in place of `--keys`)".into(),
             "  by the day: nothing. Each operation pays the network's fee and the oracle fee (0.002 KAS), which stays in the copy of the script it used: a library of bilateral positions has no fee pool, and its oracle fees reach no committee".into(),
             "  unlike a reserve-backed position: an offered side is taken whole, never a part; a statement of yours on it is waited for until its time and killed where it has not landed (`statement kill`), where a reserve-backed one is sent and the command returns".into(),
+            "  an offered side taken by `buy` or `sell` comes with the margin it holds, and nothing of --margin is added to it: it may stand nearer its maintenance than a position of your order would (its maintenance is judged at the feed's reading, --feed-log; without it no offered side is taken)".into(),
         ],
         Cell::Backed { .. } | Cell::BackedUpTo { .. } => {
             let fee = matches!(cell, Cell::Backed { fee, .. } if fee > 0) || matches!(cell, Cell::BackedUpTo { hbps } if hbps > 0);
@@ -134,9 +135,14 @@ pub fn book_cmd(a: &Args) -> R<()> {
         }
     }
     let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
+    // (Best first, as the help says: the lowest ask, the highest bid. Review T37-14.)
     let side = |ask: bool| {
         let mut v: Vec<&BookRow> = rows.iter().filter(|r| r.ask == ask).collect();
-        v.sort_by_key(|r| std::cmp::Reverse(r.unit));
+        if ask {
+            v.sort_by_key(|r| r.unit);
+        } else {
+            v.sort_by_key(|r| std::cmp::Reverse(r.unit));
+        }
         for r in v {
             let first = match &r.reserve {
                 Some(n) => format!("reserve {n}"),
@@ -151,6 +157,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     println!("BIDS (to sell: to have a short, or to be out of a long)");
     side(false);
     println!("each line says its two switches: isolated (no reserve, a bilateral position) or the reserve that backs it; no fee, or the fee its taker pays a day");
+    println!("ranked by the price a unit alone: the fee a day, an order's tip and the counter margin it asks are beside it and not in the rank; a bilateral order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
     if form != "bilateral" && reserves.is_empty() {
         println!("no --reserve: no reserve-backed offer or bid is listed (--reserve FILE, once a reserve)");
     }

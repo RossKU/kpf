@@ -118,9 +118,11 @@ of both forms read the form from the file; these are the bilateral form's flags
   (A --price of these three is held to the feed's last reading (--feed-log FILE): further than the position's
     tolerance from it, or with no reading to hold it to, it is refused unless --force. Each is of a time of the
     members' price grid, a multiple of 100 DAA (a --t0 off it is refused; with --feed-log, the last reading on it no
-    older than the max delay less 60 DAA, else the next). A position of several markets takes a --price a market and
-    no --feed-log. Sent with --submit and a node, each is waited for until its time and max delay, and killed where it
-    has not landed by then (a coin of its funding spent back: `statement kill`); --no-wait returns at once)
+    older than the max delay less 60 DAA, else the next). With a node, a feed whose newest reading is more than 80 DAA
+    old is waited for, two of its intervals at the most, then refused (is it running?). A position of several
+    markets takes a --price a market and no --feed-log. Sent with --submit and a node, each is waited for until its
+    time and max delay, and killed where it has not landed by then (a coin of its funding spent back: `statement
+    kill`); --no-wait waits for neither: an old reading is refused at once, and a statement sent is not waited for)
   statement dispute --statement FILE (--point N | --price KAS) [--force]   a bond as large as the stater's; or the
                    first point wrong at the price (held to the reading, or to the statement's own price, unless
                    --force)
@@ -147,7 +149,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
   executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers]
                    --feed-log MARKET=FILE [...] --bond-max KAS [--coins N] [--margin-bps 16] [--reoffer]
-                   [--resume FILE] [--loop 2 | --listen [--resync-daa 600]] [--rounds N] [--begin-from DIR]
+                   [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
                    the watch's loop over the keys' positions in DIR
@@ -162,9 +164,14 @@ of both forms read the form from the file; these are the bilateral form's flags
                    liquidates, offers or sets off. With --node it reads the chain each round; without, the folder
                    alone, one round unless --rounds. --listen: one connection, subscribed to the DAA score and to the
                    outputs of the watched objects and the funder; a round where one changes, where the score reaches
-                   a time the folder waits for, and every --resync-daa DAA; nothing asked between rounds; the load's
-                   line in DIR/node-load.txt. --sync-dir: the registry's folder kept as `registry sync` keeps it, on
-                   the same connection. Its liquidations are not waited for: a later round kills one that did not land
+                   a time the folder waits for, where a file is written into DIR, and --resync-daa DAA after the
+                   last round that read the chain (a third of the shortest dispute period watched at the most, 600
+                   at the most where none is shorter; a larger one refused unless --force); a duty that failed is
+                   tried again 5 DAA on, the pause doubling to 40; nothing asked between rounds; the load's line in
+                   DIR/node-load.txt. --sync-dir: the registry's folder kept as `registry sync` keeps it, on the same
+                   connection (a reserve-backed registry's, or a bilateral one's: then the keys' positions it learns
+                   from the chain, a match's or a taking's, are watched from the next round on). Its liquidations
+                   are not waited for: a later round kills one that did not land
   position merge   --position FILE --with FILE [--alone | --both [--partial FILE]]   anyone: two positions of the
                    same two keys (one market, or both marked) made one at the first's place, legs side by side,
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
@@ -231,7 +238,7 @@ fn opts_with(a: &Args, extra: &[&str], partial: bool) -> R<Network> {
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
 /// 89 scripts and nothing else (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
-fn lib_of(a: &Args) -> R<[u8; 32]> {
+pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
     if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
         if !a.has("lib-unchecked") {
@@ -675,6 +682,9 @@ fn sub_args(a: &Args, command: &str, more: &[&str], script: Option<&str>) -> Arg
     b
 }
 
+/// A crossing order of a bilateral `buy` ends this many max delays after the present (review T37-10).
+const CROSSING_LIFE: i64 = 4;
+
 /// What is said of a bilateral `buy` between its crossing order and its match (review SW-4).
 pub(crate) const BETWEEN_THE_TWO: &str = "BETWEEN THE TWO TRANSACTIONS (an order and its match, about 6 s each: docs/LIVE-35.md): once your crossing order has landed anyone may match it before your match does, with that resting order or another of these terms, at a price no worse for you than the level's (your limit is the level's price, and its least fill all of it); whoever matches first has the resting order's tip; and where the resting order is gone first (matched, cancelled or refunded), your order rests at that price until you cancel it (`order cancel --order FILE`)";
 
@@ -701,6 +711,10 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         return Err("REFUSED: `buy` and `sell --position FILE` without --reserve (leaving a bilateral position) are not built (docs/DESIGN-SWITCHES.md, \"As built, Part A\"): offer your side (`offer place --position FILE --price KAS`), or close it alone (`position close --position FILE --side a|b --feed-log FEED`)".into());
     }
     let net = opts(a, &["dir", "market", "units", "price", "at-market", "slippage", "margin", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "scripts", "committee", "judge-stake", "rest", "tip", "min-fill", "expiry", "days", "small", "force"])?;
+    // (Review T37-10: an order sent and no file of it written could not be cancelled where its match fails.)
+    if a.has("no-save") && a.has("submit") {
+        return Err("REFUSED: --no-save with --submit: a crossing order sent with no file of it could not be cancelled where its match fails. Drop --no-save".into());
+    }
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -841,13 +855,16 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     println!("passed over: {what} at {} KAS a unit: an offered side is taken whole, and its {} unit(s) are more than the {} left", fmt_kas(at as i128), units_of(units), units_of(want - done));
                     continue;
                 }
-                let mut b = sub_args(a, "offer take", &["committee", "dir", "judge-stake", "feed-log", "force"], Some("KpfOfferTakeBilateral"));
+                // (Review T37-9: an offered side's maintenance is judged at the feed's reading alone, never at the user's
+                // limit, which flatters a side bought at it; and `--force` given to the order lifts nothing of the
+                // taking's refusals.)
+                if !a.has("feed-log") {
+                    println!("passed over: {what} at {} KAS a unit: an offered side is taken only where its maintenance is judged at the feed's reading (--feed-log FILE); at your limit it would look sounder than it stands", fmt_kas(at as i128));
+                    continue;
+                }
+                let mut b = sub_args(a, "offer take", &["committee", "dir", "judge-stake", "feed-log"], Some("KpfOfferTakeBilateral"));
                 b.set("offer", &note);
                 b.set("position", &position);
-                if !a.has("feed-log") {
-                    // (No feed: the side's maintenance is judged at the limit the user gave.)
-                    b.set("price", &format!("{limit}s"));
-                }
                 match offer_take_cmd(&b) {
                     Ok(()) => {
                         done += units;
@@ -882,6 +899,10 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                 b.set("min-fill", &format!("{n}s"));
                 b.set("price", &format!("{}s", o.price));
                 b.set("margin", &format!("{m}s"));
+                // (Review T37-10: a crossing order ends a few max delays on, so that one whose match failed or was never
+                // sent is not matched hours later at a stale price, and anyone may refund it from then.)
+                let expiry = now + CROSSING_LIFE * tpl.t.late_daa;
+                b.set("expiry", &expiry.to_string());
                 let Some(placed) = place(&b, false)? else {
                     println!("the order's file was not written (--no-save): its match is not sent; the order stops here");
                     return Ok(());
@@ -891,7 +912,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     let at = p2sh_address(&crate::files::ObjFile::load(&placed)?.redeem, net);
                     let landed = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |node| Ok(load(&placed, node, net).is_ok_and(|l| l.f.daa.is_some())))?;
                     if !landed {
-                        println!("your order ({placed}) is in no block after thirty seconds: its match is not sent. Match it (`order match --long FILE --short FILE --price KAS`) or cancel it (`order cancel --order {placed}`); the order stops here");
+                        println!("your order ({placed}) is in no block after thirty seconds: its match is not sent. Match it (`order match --long FILE --short FILE --price KAS`) or cancel it (`order cancel --order {placed}`); it ends at DAA {expiry}, from which anyone may refund it. The order stops here");
                         return Ok(());
                     }
                 }
@@ -908,7 +929,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     }
                     Err(x) => {
                         println!("the match was not sent: {x}");
-                        println!("YOUR ORDER RESTS at {} KAS ({placed}): `order cancel --order {placed}` takes it off. The order stops here; {} unit(s) of it are left", fmt_kas(o.price as i128), units_of(want - done));
+                        println!("YOUR ORDER RESTS at {} KAS ({placed}) until DAA {expiry}: `order cancel --order {placed}` takes it off now; from DAA {expiry} anyone may refund it (`order refund --order {placed}`). The order stops here; {} unit(s) of it are left", fmt_kas(o.price as i128), units_of(want - done));
                         return Ok(());
                     }
                 }

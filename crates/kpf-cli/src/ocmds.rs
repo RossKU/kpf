@@ -562,7 +562,7 @@ pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, s
         let _ = n.t.unsubscribe(&scopes);
     }
     match waited? {
-        Stands::Waiting => kill_late(a, node, &u, keys, net),
+        Stands::Waiting => kill_late(a, node, &u, keys, net).map(|_| ()),
         Stands::Gone => {
             println!("{}", gone_said(&u));
             Ok(())
@@ -661,24 +661,25 @@ pub(crate) fn gone_said(u: &Unwaited) -> String {
 
 /// The kill of a statement past its time and max delay that has not landed (review T35-7): its funding coin spent
 /// back to its funder, where that coin is still unspent. A coin of a transaction that is not in a block yet (a
-/// statement chained on another's change) is never said to have landed (review T36-4 b).
-pub(crate) fn kill_late(a: &Args, node: &mut Option<Node<WsTransport>>, u: &Unwaited, keys: &KeySet, net: Network) -> R<()> {
+/// statement chained on another's change) is never said to have landed (review T36-4 b). Returns whether it is done
+/// with (killed, or nothing to kill); `false`: not killed now, to be looked at again (review T37-13).
+pub(crate) fn kill_late(a: &Args, node: &mut Option<Node<WsTransport>>, u: &Unwaited, keys: &KeySet, net: Network) -> R<bool> {
     let n = node.as_mut().ok_or("the kill is sent with --node")?;
     let coin = &u.coin;
     let funder = coin.key;
     if !n.utxos(&[p2pk_address(&funder, net)])?.iter().any(|x| x.op == coin.outpoint) {
         if coin.daa == 0 {
             println!("NOT LANDED by DAA {}: its coin {}:{} is of a transaction that is not in a block yet (the statement is chained on it), so the statement has not landed and is not killed now; kill it once that transaction lands: `kpf statement kill --statement FILE --funder KEY --node URL --submit`", u.deadline, coin.outpoint.transaction_id, coin.outpoint.index);
-            return Ok(());
+            return Ok(false);
         }
         // (Its output may be spent already, by a dispute or an apply: where its coin is spent, it landed, or the coin
         // was spent otherwise, and nothing is killed.)
         println!("its coin {}:{} is spent: the statement landed (its output already spent on), or the coin was spent otherwise; nothing is killed", coin.outpoint.transaction_id, coin.outpoint.index);
-        return Ok(());
+        return Ok(true);
     }
     println!("NOT LANDED by DAA {}: it is killed. {}", u.deadline, kill_said(coin));
     let sg = killed(a, coin, funder, keys, u.rate)?;
-    finish_signed(a, "statement kill", &sg, net, node, true)
+    finish_signed(a, "statement kill", &sg, net, node, true).map(|_| true)
 }
 
 /// The kill of `coin`, signed at no less than `paid` (the statement's rate) of the mass a block counts, nor than the

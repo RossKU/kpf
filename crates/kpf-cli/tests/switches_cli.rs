@@ -53,6 +53,11 @@ fn a_bilateral_buy_meets_each_resting_level_at_its_price() {
     assert_eq!(placed.iter().map(|o| o.price).collect::<Vec<_>>(), vec![10 * KAS, 105 * KAS / 10], "one crossing order a level, at its price");
     assert!(placed.iter().all(|o| o.min_fill == o.left && o.owner == key_of(&a) && o.tip == 0 && o.margin == 20 * KAS), "{placed:?}");
     assert_eq!(files(&d, "-bilateral-position.json").len(), 2, "two matches");
+    // Review T37-10: each crossing order ends four max delays after the present, and --no-save with --submit is
+    // refused (an order sent with no file could not be cancelled).
+    assert!(placed.iter().all(|o| o.expiry > 30_500 && o.expiry == placed[0].expiry && (o.expiry - 30_500) % 4 == 0), "{placed:?}");
+    let err = h.refused(&a, &strs(&args(&["--no-save", "--submit"])));
+    assert!(err.contains("REFUSED: --no-save with --submit"), "{err}");
     // Twelve units with --rest: the two levels, and the 2 left rest as the funder's order at the limit.
     let (d, out) = h.build_at(&a, 30_400, &strs(&args(&["--units", "12", "--rest"])));
     assert!(out.contains("what is left rests: your order of 2 unit(s) at 11 KAS (--rest)"), "{out}");
@@ -104,13 +109,21 @@ fn a_bilateral_buy_takes_an_offered_side_first_where_it_is_better() {
     for (f, n) in [(&position, "position"), (&note, "note"), (&resting, "resting")] {
         std::fs::copy(f, format!("{book}/{n}.json")).unwrap();
     }
-    let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
+    // (The side's maintenance at the feed's reading: review T37-9.)
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let feed_log = h.p("feed.log");
+    std::fs::write(&feed_log, format!("{{\"tick\": 30700, \"t\": {ms}, \"p\": 9}}\n")).unwrap();
+    let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--feed-log", &feed_log, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
     let first = out.find("bought 10 unit(s) at 8.2 KAS a unit: the offered long for 3 KAS (the gift 1 KAS) is taken").unwrap_or_else(|| panic!("{out}"));
     let second = out.find("bought 5 unit(s) at 8.5 KAS a unit: a bilateral position").unwrap_or_else(|| panic!("{out}"));
     assert!(first < second && out.contains("the order: 15 of 15 unit(s) bought"), "{out}");
     // Without --committee the side is passed over, said so, and the order's level alone is met.
     let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
     assert!(out.contains("passed over: an offered long at 8.2 KAS a unit (effective entry) for 10 unit(s): not taken without --committee FILE") && out.contains("bought 5 unit(s) at 8.5 KAS a unit"), "{out}");
+    // Review T37-9: without --feed-log the side is passed over, said so; it was judged at the limit (9 KAS), which
+    // flatters a long bought there.
+    let (_, out) = h.build_at(&c, 30_700, &["buy", "--dir", &book, "--market", &market, "--units", "15", "--price", "9", "--margin", "30", "--committee", &staked, "--anchor", &anchors[3], "--registry", &registry, "--scripts", &lib, "--daa", "30700"]);
+    assert!(out.contains("an offered side is taken only where its maintenance is judged at the feed's reading (--feed-log FILE)") && out.contains("bought 5 unit(s) at 8.5 KAS a unit") && !out.contains("the offered long for 3 KAS (the gift 1 KAS) is taken"), "{out}");
 }
 
 #[test]
@@ -185,6 +198,10 @@ fn the_one_book_lists_both_forms_with_their_switches() {
     assert!(rb.contains("13 KAS") && rb.contains("reserve R1: holds") && rb.contains("pays 19.23 bp a day"), "{rb}");
     assert!(asks.contains("12 KAS") && asks.contains("10 KAS") && !bids.contains("unit(s)"), "{out}");
     assert!(out.contains("each line says its two switches"), "{out}");
+    // Review T37-14: the asks best first (the lowest), and what the rank leaves out said.
+    let (at10, at13) = (asks.find(" 10 KAS").expect("an ask at 10"), asks.find(" 13 KAS").expect("an ask at 13"));
+    assert!(at10 < at13, "the lowest ask first:\n{asks}");
+    assert!(out.contains("ranked by the price a unit alone"), "{out}");
     // --form narrows; a reserve-backed book is of a reserve.
     let out = h.ok(&["book", "--dir", &w.book, "--market", &w.market, "--form", "bilateral"]);
     assert!(out.contains("isolated") && !out.contains("reserve R1"), "{out}");

@@ -42,7 +42,8 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    runs 27 and 34 used it so).
 4. The library and registry you are given: `kpf library check --lib GENESIS-tx.json --registry REGISTRY-tx.json`
    (a genesis that wrote one output more makes every object anybody's: F4); `kpf library status ... --node URL`.
-5. Your folder of the chain: `kpf registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json
+5. Your folder of the chain (of a reserve-backed registry, or of a bilateral one: the same command, the library's
+   genesis telling which): `kpf registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json
    --node URL [--only YOURKEY]`; a folder begun from another's: `--begin-from OTHERDIR` (nothing of it believed:
    15.24a). A node keeps about a day and a half; after two days away, `--from-now` (15.24a).
 
@@ -80,7 +81,11 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    disputes it within its period; then `statement apply --statement FILE`). Every statement is of a time of the members'
    grid (a multiple of 100 DAA): a `--t0` off it is refused, and the script refuses it too (`KpfStmtState`,
    `KpfBiState`); `--feed-log` takes the feed's last reading on it where it is no older than the max delay less 60 DAA
-   (with no `--node`, by when the feed read it), else waits twelve seconds at the most for the next, or refuses.
+   (with no `--node`, by when the feed read it), else waits for the next (twelve seconds at the most with no `--node`,
+   120 DAA with one), or refuses. With a `--node`, a feed whose newest reading is more than 80 DAA old at the node is
+   not stated at: the command says so in one line and waits for the next reading on the node's DAA score, two of the
+   feed's intervals at the most (the spacing of its log's two newest readings, else 100 DAA), and only then refuses
+   ("the feed wrote no reading for N DAA: is it running?"); `--no-wait` refuses at once (live run 36, note 1).
    An entry with no `--t0` is of the last time of the grid no later than its funder's coin: with `--submit` and
    a node the coin is sent just after a time of the grid.
 4. Under a silent committee (section 6.5), do not state on a reserve-backed position: a disputed price point that no
@@ -211,11 +216,18 @@ folder runs it with `--watch-for YOUR-KEY --begin-from YOUR-DIR` and no key of y
 answer pay the node's fee estimate for the time they have (`--fee-rate N` instead; `--fee-max KAS`, 1 KAS unless said).
 With `--listen` (in place of `--loop`) the loop keeps one connection and asks the node nothing between rounds: a round
 comes where an output it watches changes (your positions, your funder's coins), where the DAA score reaches a time your
-folder waits for (a dispute period's end, an offer's expiry, a cooldown), and every `--resync-daa` DAA (600: about a
-minute). Add `--sync-dir DIR2 --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` to keep a registry's folder
-(`registry sync`, the Indexer; `market candles --dir DIR2` draws it) on the same connection. What it asked and heard is
-the line in `DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see
-them land, or kill them past their time; so its disputes past the last time to dispute.
+folder waits for (a dispute period's end, an offer's expiry, a cooldown), where a file is written into DIR (a position
+your trading tool just opened), and `--resync-daa` DAA after the last round that read the chain (a third of the
+shortest dispute period you watch at the most: 200 for a period of 600; a larger one is refused unless `--force`). A
+duty that fails (a dispute the node refused, a chain not read) is tried again 5 DAA later, the pause doubling to 40
+while it fails; a dispute whose copy of `KpfStmtDisputePoint` a waiting transaction holds waits for that one in a
+block, within the dispute's time, and is built again; a dispute the node dropped is sent again. Add `--sync-dir DIR2
+--sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` to keep a registry's folder (`registry sync`, the Indexer;
+`market candles --dir DIR2` draws it) on the same connection: of a bilateral registry (the library of 89), the loop
+learns from it each round the positions of your keys that it does not hold (a second match, a taking), each said
+"newly watched", and watches them from the next round on. What it asked and heard is the line in
+`DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see them land,
+or kill them past their time; so its disputes past the last time to dispute.
 6. A dispute of your own statement: `kpf executor run --statement FILE --feed-log FEED --jobs answer`, or by hand
    `kpf statement answer --statement FILE` (the end or a row); a price asks the committee's price note: section 6.2. You have one
    dispute period from the dispute's landing.

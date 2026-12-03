@@ -2637,7 +2637,7 @@ standing beyond its time (the command sets it a day ahead, more by `--fee-days`)
 
 **Built.** The five scripts (`KpfBackedAnswerRow` 8,061 bytes from 7,778; `KpfResCallClose` 7,413 from 6,543, the fee once a leg
 of six; `KpfBackedOpenLeg` 3,118 from 3,039), the model, the commands (`leg open --fee-bps N` or `--fee-a-unit KAS`;
-`bid place --fee-max-a-unit KAS --fee-days N`; `book`, `buy`, `sell`, `offer --unit-price` and the loop's take
+`bid place --fee-bps N | --fee-a-unit KAS --fee-days N` (`--fee-max-a-unit` is gone: docs/DESIGN-SWITCHES.md, "As built, Part A"); `book`, `buy`, `sell`, `offer --unit-price` and the loop's take
 count what a leg owes to the chain's time, or to `--now DAA`). At the engine (`docs_15_19_*`): an entry with a
 fee at the cap, and above it, below nothing, with a time back or a fourth number refused; forty rows of five
 statements answered as the model writes them, a mark among them; two legs made one by the rule and by no other

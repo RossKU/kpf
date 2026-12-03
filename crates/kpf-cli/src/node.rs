@@ -761,7 +761,7 @@ impl<T: Transport> Node<T> {
             .filter_map(|g| Some((text(g.get("acceptingBlockHash")?)?, g.get("acceptedTransactionIds")?.as_array()?.iter().filter_map(text).collect::<Vec<_>>())))
             .collect();
         let added = p.get("addedChainBlockHashes").and_then(Value::as_array).unwrap_or(&none);
-        Ok(IdStep { groups, tip: added.last().and_then(text), added: added.len(), bytes })
+        Ok(IdStep { groups, tip: added.last().and_then(text), added: added.len(), bytes, hashes: added.iter().filter_map(text).collect() })
     }
 
     /// A block: its header and merge set, and with `bodies` its transactions. Returns it with the answer's size.
@@ -913,6 +913,19 @@ pub struct IdStep {
     pub tip: Option<String>,
     pub added: usize,
     pub bytes: usize,
+    /// The chain blocks it added, in order.
+    pub hashes: Vec<String>,
+}
+
+impl IdStep {
+    /// Whether this answer reaches the present `sink` (a chain block read before it): it adds that block, or adds
+    /// nothing. Never by a count (review T37-3): rusty-kaspa v2.1.0 bounds a batch by ten mergeset limits of chain
+    /// blocks (2,480 at ten blocks a second) and, with the accepted ids, truncates it to the chain blocks whose merged
+    /// blocks fit (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`): a batch that is not the last may
+    /// hold fewer than 1,000, or more.
+    pub fn reaches(&self, sink: &str) -> bool {
+        self.added == 0 || self.hashes.iter().any(|h| h == sink)
+    }
 }
 
 /// A transaction as the node shows it (in a block, or in a chain answer).

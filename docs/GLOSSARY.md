@@ -139,12 +139,21 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
 - **Listening on one connection** (`DESIGN-STEP3-OFFERED.md`, its section of that name): `--listen` of `executor run`
   (both forms: a round where a watched output, the funder's coins or the registry's outputs change, where the DAA
   score reaches a time the folder waits for, and the slow round) and of `node daa` (the score as the node notifies
-  it); `--resync-daa N` (the slow round's period, 600 DAA unless said; not `--fallback-daa`, which is a market's
-  term); `--every N` of `node daa --listen` (a line `score S` where the score passes a multiple of N); `--sync-dir
-  DIR --sync-registry REGISTRY-tx.json` with `--lib` on the watch's loop (the folder `registry sync` keeps, on the
-  loop's connection: what the runs call the **Indexer**, with `market candles`); the **slow round** (a round that
-  reads everything again where nothing asked one); the **load's line** (`node load: N connection(s) opened; ...`,
-  said every twenty rounds and at the end, and written to `DIR/node-load.txt` after each round).
+  it); `--resync-daa N` (the slow round's period, counted from the last round that read the chain: a third of the
+  shortest dispute period watched at the most, 600 DAA where none is shorter, a larger one refused unless `--force`;
+  not `--fallback-daa`, which is a market's term); `--every N` of `node daa --listen` (a line `score S` where the
+  score passes a multiple of N); `--sync-dir DIR --sync-registry REGISTRY-tx.json` with `--lib` on the watch's loop
+  (the folder `registry sync` keeps, on the loop's connection, of a reserve-backed registry or of a bilateral one:
+  what the runs call the **Indexer**, with `market candles`; of a bilateral registry the loop **learns** from it the
+  watched keys' new positions, each said "newly watched"); the **slow round** (a round that reads everything again
+  where nothing asked one); a **slow poll** (where the node notifies no outputs: the chain read every half slow
+  round); a duty **tried again** (a round 5 DAA after one that failed, the pause doubling to 40: not a poll); the
+  **load's line** (`node load: N connection(s) opened; ...`, said every twenty rounds and at the end, and written to
+  `DIR/node-load.txt` after each round).
+- **After live run 36** (`LIVE-36.md`, "Corrected after the first part"): a statement with `--feed-log` and a node
+  **waits for the feed's next reading** where its newest is more than 80 DAA old (two of the feed's intervals at the
+  most, then "is it running?"); `--no-wait` refuses at once, and is taken by the reserve-backed statements too. A
+  crossing order of a bilateral `buy` carries an expiry four max delays on.
 - **The one entrance** (`DESIGN-SWITCHES.md`, Part A, 3 December 2026): `--reserve FILE` on `buy` and `sell` is the
   first switch (none: a bilateral position); `--fee-bps N` the second, with one meaning wherever it is taken ("this
   side pays its counterparty N basis points of the entry's notional a day", two decimals, turned to a unit's fee and

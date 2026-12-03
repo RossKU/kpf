@@ -21,13 +21,20 @@ use serde_json::{json, Value};
 const KAS: u64 = 100_000_000;
 
 /// The node: its DAA score goes up by one each time the loop waits for a notification, to `end`; it answers from a
-/// table of outputs by address. `touch` notifies a change of an address's outputs once, at a score.
+/// table of outputs by address. `touch` notifies a change of an address's outputs once, at a score; `writes` appends a
+/// line to a file once, at a score (the feed writing its log as the chain passes a time). `refuse`: the refusals of the
+/// next submissions, in order; `submits`: the score at each submission. It holds no transaction waiting: asked of one,
+/// it answers "not found".
+#[derive(Default)]
 struct Shared {
     daa: u64,
     end: u64,
     outputs: BTreeMap<String, Vec<Value>>,
     touch: Vec<(u64, String)>,
     sent: Vec<Value>,
+    writes: Vec<(u64, String, String)>,
+    refuse: VecDeque<String>,
+    submits: Vec<u64>,
 }
 
 struct FakeNode {
@@ -40,6 +47,18 @@ impl Wire for FakeNode {
         let v: Value = serde_json::from_str(text).unwrap();
         let mut st = self.st.borrow_mut();
         st.sent.push(v.clone());
+        if v["method"] == "submitTransaction" {
+            let d = st.daa;
+            st.submits.push(d);
+            if let Some(no) = st.refuse.pop_front() {
+                self.incoming.push_back(json!({"id": v["id"], "error": {"message": no}}).to_string());
+                return Ok(());
+            }
+        }
+        if v["method"] == "getMempoolEntry" {
+            self.incoming.push_back(json!({"id": v["id"], "error": {"message": "transaction not found in the mempool"}}).to_string());
+            return Ok(());
+        }
         let p = match v["method"].as_str().unwrap() {
             "getBlockDagInfo" => json!({"network": "testnet-10", "virtualDaaScore": st.daa, "sink": format!("sink{}", st.daa)}),
             "getUtxosByAddresses" => {
@@ -79,6 +98,11 @@ impl Wire for FakeNode {
         }
         st.daa += 1;
         let d = st.daa;
+        while let Some(k) = st.writes.iter().position(|(at, _, _)| *at == d) {
+            let (_, f, line) = st.writes.remove(k);
+            let text = std::fs::read_to_string(&f).unwrap_or_default();
+            std::fs::write(&f, format!("{text}{line}\n")).unwrap();
+        }
         if let Some(k) = st.touch.iter().position(|(at, _)| *at == d) {
             let (_, a) = st.touch.remove(k);
             self.incoming.push_back(json!({"method": "utxosChangedNotification", "params": {"UtxosChanged": {"added": [], "removed": [{"address": a, "outpoint": {"transactionId": "00", "index": 0}, "utxoEntry": {"amount": 1}}]}}}).to_string());
@@ -177,24 +201,25 @@ fn run_args(args: Vec<String>, st: Rc<RefCell<Shared>>) -> Result<(), String> {
 }
 
 /// An idle hour: 36,000 DAA scores notified and no output changed. The loop asks the node at its first round and at
-/// each slow round of 600 DAA (60 in the hour), four calls each: the copies' outputs and the chain's newest block (the
-/// cursor kept at the present, review T36-1), the watched outputs, the funder's coins; the present is the score
-/// notified. Between rounds nothing is asked. The loop that polls every two seconds asked three calls a round, 1,800
-/// rounds an hour.
+/// each slow round, four calls each: the copies' outputs and the chain's newest block (the cursor kept at the present,
+/// review T36-1), the watched outputs, the funder's coins; the present is the score notified. The slow round comes
+/// 200 DAA after the last round that read the chain, a third of the position's dispute period of 600 (review T37-1;
+/// it was every 600 DAA, 60 in the hour): 180 rounds. Between rounds nothing is asked. The loop that polls every two
+/// seconds asked three calls a round, 1,800 rounds an hour.
 #[test]
-fn an_idle_hour_of_the_loop_listening_is_sixty_slow_rounds() {
+fn an_idle_hour_of_the_loop_listening_is_180_slow_rounds() {
     let m = made("idle");
     let (table, _) = outputs(&m);
-    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_000 + 36_000, outputs: table, touch: vec![], sent: vec![] }));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_000 + 36_000, outputs: table, touch: vec![], sent: vec![], writes: vec![], ..Default::default() }));
     run_on(&m, st.clone(), &[]).unwrap();
     let l = load();
     println!("an idle hour, listening: {}", load_line());
     let req = |k: &str| l.requests.get(k).copied().unwrap_or(0);
     assert_eq!(l.connections, 1, "one connection");
     assert_eq!(req("subscribe"), 2, "the DAA score, then the two addresses");
-    assert_eq!(req("getBlockDagInfo"), 1 + 60, "the network checked once, and the chain's newest block each round");
-    assert_eq!(req("getUtxosByAddresses"), 3 * 60, "the copies, the watched outputs, the funder's coins, each round");
-    assert_eq!(l.requests.values().sum::<u64>(), 243, "{:?}", l.requests);
+    assert_eq!(req("getBlockDagInfo"), 1 + 180, "the network checked once, and the chain's newest block each round");
+    assert_eq!(req("getUtxosByAddresses"), 3 * 180, "the copies, the watched outputs, the funder's coins, each round");
+    assert_eq!(l.requests.values().sum::<u64>(), 723, "{:?}", l.requests);
     assert_eq!(l.notes.get("virtualDaaScoreChanged"), Some(&36_000));
     // The cursor is at the present, and the load's line is in the folder.
     let cur: Value = serde_json::from_str(&std::fs::read_to_string(format!("{}/watch-cursor.json", m.w)).unwrap()).unwrap();
@@ -210,7 +235,7 @@ fn an_idle_hour_of_the_loop_listening_is_sixty_slow_rounds() {
 fn the_loop_that_polls_asks_five_calls_a_round() {
     let m = made("poll");
     let (table, _) = outputs(&m);
-    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_000, outputs: table, touch: vec![], sent: vec![] }));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_000, outputs: table, touch: vec![], sent: vec![], writes: vec![], ..Default::default() }));
     let mut args = listen_args(&m, &["--loop", "1", "--rounds", "3"]);
     args.retain(|x| x != "--listen");
     run_args(args, st).unwrap();
@@ -226,7 +251,7 @@ fn the_loop_that_polls_asks_five_calls_a_round() {
 fn a_notified_change_of_the_watched_output_starts_a_round_at_once() {
     let m = made("touch");
     let (table, at) = outputs(&m);
-    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_300, outputs: table, touch: vec![(31_100, "kaspatest:qnobody".into()), (31_200, at)], sent: vec![] }));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_300, outputs: table, touch: vec![(31_100, "kaspatest:qnobody".into()), (31_200, at)], sent: vec![], writes: vec![], ..Default::default() }));
     run_on(&m, st.clone(), &[]).unwrap();
     let l = load();
     // The first round and the one at 31,200: two readings of the chain (two calls of the chain's newest block and
@@ -287,7 +312,7 @@ fn t36_6_b_a_wrong_verdict_is_kept_across_rounds() {
 fn t36_2_the_void_of_a_counterpartys_late_statement_is_priced_and_one_that_does_not_land_is_said() {
     let mut m = made("void");
     let (_, table) = a_lie(&mut m, 31_200);
-    let st = Rc::new(RefCell::new(Shared { daa: 31_300, end: 31_360, outputs: table, touch: vec![], sent: vec![] }));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_300, end: 31_360, outputs: table, touch: vec![], sent: vec![], writes: vec![], ..Default::default() }));
     let feed = format!("{}={}", m.market, m.feed);
     let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--resync-daa", "10", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "1", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
     run_args(args, st.clone()).unwrap();
@@ -309,7 +334,7 @@ fn t36_7_a_dispute_that_did_not_land_by_the_last_time_to_dispute_is_killed() {
     let (_, table) = a_lie(&mut m, 31_010);
     let key = kpf_cli::keys::party(&m.c, Network::Testnet10).unwrap();
     let coin = table[&p2pk_address(&key, Network::Testnet10)][0].clone();
-    let st = Rc::new(RefCell::new(Shared { daa: 31_020, end: 31_800, outputs: table, touch: vec![], sent: vec![] }));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_020, end: 31_800, outputs: table, touch: vec![], sent: vec![], writes: vec![], ..Default::default() }));
     let feed = format!("{}={}", m.market, m.feed);
     let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
     run_args(args, st.clone()).unwrap();
@@ -321,6 +346,106 @@ fn t36_7_a_dispute_that_did_not_land_by_the_last_time_to_dispute_is_killed() {
     assert_eq!((kill.inputs.len(), kill.inputs[0].previous_outpoint.transaction_id.to_string(), kill.outputs.len()), (1, coin_txid.clone(), 1), "the kill spends the dispute's coin alone, back to the funder");
     assert!(subs[0].inputs.iter().any(|i| i.previous_outpoint.transaction_id.to_string() == coin_txid), "the dispute was funded by that coin");
     assert_eq!(watch_state(&m)["unwaited"].as_array().map(Vec::len), Some(0), "nothing kept after the kill");
+    // Review T37-6: the node holds no dispute waiting (it answers "not found"): while its time lasts, it is sent again.
+    let again = subs.iter().filter(|t| t.id() == subs[0].id()).count();
+    assert!(again > 1, "the dispute the node does not hold is sent again: {again}");
+}
+
+/// Review T37-1: `--resync-daa` above a third of the shortest dispute period watched (600 DAA: 200) is refused, with
+/// the number.
+#[test]
+fn t37_1_a_slow_round_too_rare_for_the_period_is_refused() {
+    let m = made("resync");
+    let (table, _) = outputs(&m);
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_010, outputs: table, ..Default::default() }));
+    let err = run_on(&m, st, &["--resync-daa", "600"]).unwrap_err();
+    assert!(err.contains("REFUSED: --resync-daa 600 is more than a third of the shortest dispute period watched (600 DAA)") && err.contains("At most 200"), "{err}");
+}
+
+/// Review T37-2. B's close at 20 KAS lands in time (31,010); the delegate disputes it. (a) The node refuses the
+/// dispute once for its copy of KpfStmtDisputePoint, taken by a transaction waiting there: that one is waited for (the
+/// node holds it no more) and the dispute is built again and sent in the same round. (b) The node refuses it once for
+/// another cause: the round says so, and a round 5 DAA later reads the chain and sends it. Before: the next try came at
+/// the next event, the slow round, after the last time to dispute where the lie landed late in its max delay.
+#[test]
+fn t37_2_a_dispute_that_failed_is_sent_again_soon() {
+    for (tag, no) in [("busy", format!("node rejected the request: output (x, 1) already spent by transaction {} in the mempool", "ab".repeat(32))), ("other", "node rejected the request: something went wrong".to_string())] {
+        let mut m = made(&format!("t37-2-{tag}"));
+        let (_, table) = a_lie(&mut m, 31_010);
+        let st = Rc::new(RefCell::new(Shared { daa: 31_020, end: 31_100, outputs: table, refuse: [no.clone()].into(), ..Default::default() }));
+        let feed = format!("{}={}", m.market, m.feed);
+        let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+        run_args(args, st.clone()).unwrap();
+        let s = st.borrow();
+        let subs: Vec<kaspa_consensus_core::tx::Transaction> = s.sent.iter().filter(|v| v["method"] == "submitTransaction").map(|v| kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap()).collect();
+        assert!(s.submits.len() >= 2, "{tag}: refused, then sent: {:?}", s.submits);
+        if tag == "busy" {
+            assert_eq!(s.submits[0], s.submits[1], "the same round, after the busy copy's spender was waited for");
+            assert!(s.sent.iter().any(|v| v["method"] == "getMempoolEntry"), "the spender looked for");
+        } else {
+            let gap = s.submits[1] - s.submits[0];
+            assert!((1..=10).contains(&gap), "a round again soon: {gap} DAA");
+        }
+        assert!(subs[1].inputs.len() >= 2, "a dispute");
+    }
+}
+
+/// Review T37-13. The dispute is funded by a coin of a funding file that says no landing (DAA 0) and that the node does
+/// not list: past the last time to dispute its kill is not sent now ("kill it once that transaction lands"), and the
+/// loop keeps it to look at again. Before: it was forgotten, and the later kill never came.
+#[test]
+fn t37_13_a_kill_not_sent_now_is_kept() {
+    let mut m = made("t37-13");
+    let (_, table) = a_lie(&mut m, 31_010);
+    let coins = m.h.funding_at(1_000, 0);
+    let st = Rc::new(RefCell::new(Shared { daa: 31_020, end: 31_800, outputs: table, ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--funding", &coins, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    assert_eq!(watch_state(&m)["unwaited"].as_array().map(Vec::len), Some(1), "kept: its kill waits for its coin's transaction");
+}
+
+/// docs/LIVE-36.md, its first note. A close with `--feed-log` and a node, the feed's newest reading (31,000) 90 DAA old at
+/// the node: the command waits on the DAA score's notifications, reading the log again at each and asking nothing; the
+/// feed writes 31,100 at 31,112, and the close is of 31,100. With the feed stopped it waits two of the feed's intervals
+/// (the log's two newest readings are 100 apart: 200 DAA) and refuses, asking whether the feed runs. With `--no-wait` it
+/// refuses at once, as before.
+#[test]
+fn a_statement_waits_for_the_feeds_next_reading() {
+    let mut m = made("feedwait");
+    let (table, _) = outputs(&m);
+    let reading = |tick: u64| json!({"tick": tick, "t": 1_700_000_000_000u64, "p": 10}).to_string();
+    let state = m.h.obj(&m.lib, "script-KpfBiState", 30_050);
+    let coins = m.h.funding_at(1_000, 30_000);
+    let close = |m: &Made, out: &str, more: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = ["position", "close", "--position", &m.position, "--side", "a", "--feed-log", &m.feed, "--script", &state, "--node", "ws://fake:1", "--funder", &m.a, "--funding", &coins, "--out-dir", out].iter().map(|s| s.to_string()).collect();
+        v.extend(more.iter().map(|s| s.to_string()));
+        v
+    };
+    let asked = |st: &Rc<RefCell<Shared>>, k: &str| st.borrow().sent.iter().filter(|v| v["method"] == k).count();
+    // The next reading comes: the close is of it.
+    std::fs::write(&m.feed, format!("{}\n{}\n", reading(30_900), reading(31_000))).unwrap();
+    let out = m.h.p("feedwait-1");
+    let st = Rc::new(RefCell::new(Shared { daa: 31_090, end: 31_400, outputs: table.clone(), touch: vec![], sent: vec![], writes: vec![(31_112, m.feed.clone(), reading(31_100))], ..Default::default() }));
+    run_args(close(&m, &out, &[]), st.clone()).unwrap();
+    let stated = std::fs::read_dir(format!("{out}/dry-run")).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-bilateral-statement.json")).expect("the close's file");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&stated).unwrap()).unwrap();
+    assert!(v["state"].as_str().unwrap().contains("t0: 31100"), "the close is of the reading that came: {}", v["state"]);
+    assert!(st.borrow().daa >= 31_112, "it waited for the reading");
+    assert!(asked(&st, "getBlockDagInfo") <= 4, "the wait asks nothing: {:?}", load().requests);
+    // The feed stopped: two intervals, then refused.
+    std::fs::write(&m.feed, format!("{}\n{}\n", reading(30_900), reading(31_000))).unwrap();
+    let st = Rc::new(RefCell::new(Shared { daa: 31_090, end: 31_600, outputs: table.clone(), touch: vec![], sent: vec![], writes: vec![], ..Default::default() }));
+    let err = run_args(close(&m, &m.h.p("feedwait-2"), &[]), st.clone()).unwrap_err();
+    assert!(err.contains("REFUSED: the feed's last reading (31000) is 290 DAA old at the node: nothing is stated at a price of the past") && err.contains("the feed wrote no reading for 290 DAA: is it running?"), "{err}");
+    assert_eq!(st.borrow().daa, 31_290, "two of the feed's intervals from 31,090");
+    assert!(asked(&st, "getBlockDagInfo") <= 3 && st.borrow().sent.len() < 10, "200 DAA waited, nothing asked a wait: {:?}", load().requests);
+    // --no-wait: at once.
+    let st = Rc::new(RefCell::new(Shared { daa: 31_090, end: 31_600, outputs: table, touch: vec![], sent: vec![], writes: vec![], ..Default::default() }));
+    let err = run_args(close(&m, &m.h.p("feedwait-3"), &["--no-wait"]), st.clone()).unwrap_err();
+    assert!(err.contains("is 90 DAA old at the node: nothing is stated at a price of the past") && !err.contains("is it running"), "{err}");
+    assert_eq!(st.borrow().daa, 31_090, "no wait");
+    drop(m.h);
 }
 
 // ------------------------------------------------------------------------------------------- the harness (copied)

@@ -1041,23 +1041,48 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
         let sync_addrs: std::cell::RefCell<std::collections::BTreeSet<String>> = Default::default();
         let first = std::cell::Cell::new(true);
         let mut connect = || -> R<crate::node::Node<crate::node::WsTransport>> { crate::cmds::connect(a)?.ok_or_else(|| "no --node".to_string()) };
-        let mut l = crate::listen::Listen { resync, rounds, connect: &mut connect, sleep: &crate::listen::sleep, load_file: Some(std::path::Path::new(&dir).join("node-load.txt")) };
-        let mut plan = |_: Option<u64>| crate::listen::Plan { sync: sync_addrs.borrow().clone(), coins: funder.iter().filter(|_| !a.has("funding")).cloned().collect(), ..Default::default() };
+        let mut l = crate::listen::Listen { resync, rounds, connect: &mut connect, sleep: &crate::listen::sleep, load_file: Some(std::path::Path::new(&dir).join("node-load.txt")), folder: None };
+        // (Review T37-11: with `liquidate`, a round at each time of the price grid, as the bilateral loop's; and a round
+        // that failed is tried again soon, the registry read, the pause doubling from 5 to 40 DAA while it fails.)
+        let again = std::cell::Cell::new(0u32);
+        let reread = std::cell::Cell::new(false);
+        let mut plan = |d: Option<u64>| {
+            let mut p = crate::listen::Plan { sync: sync_addrs.borrow().clone(), coins: funder.iter().filter(|_| !a.has("funding")).cloned().collect(), ..Default::default() };
+            if let Some(d) = d.filter(|_| wanted.contains(&"liquidate")) {
+                let g = GRID_DAA as u64;
+                p.deadlines.insert((d / g + 1) * g + 30);
+            }
+            p
+        };
         let mut each = |_: &mut N, wake: &crate::listen::Wake| -> Vec<u64> {
-            if wake.sync || wake.chain {
+            let mut failed = false;
+            if wake.sync || wake.chain || reread.replace(false) {
                 let mut s = a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"]);
                 if !first.replace(false) {
                     s.unset("from-now");
                 }
                 match crate::xcmds::sync_read(&s) {
                     Ok(x) => *sync_addrs.borrow_mut() = x,
-                    Err(x) => println!("the folder is not brought to the present: {x}"),
+                    Err(x) => {
+                        println!("the folder is not brought to the present: {x}");
+                        failed = true;
+                    }
                 }
             }
             if let Err(x) = executor_round(a, &dir, &ident, sid, price_age, &wanted) {
                 println!("the round: {x}");
+                failed = true;
             }
-            vec![]
+            if !failed {
+                again.set(0);
+                return vec![];
+            }
+            let k = again.get();
+            again.set(k.saturating_add(1));
+            reread.set(true);
+            let pause = (5u64 << k.min(8)).min(40);
+            println!("the round did not finish: a round again in {pause} DAA, the registry read (the pause doubles to 40 DAA while it fails)");
+            wake.daa.map(|d| vec![d + pause]).unwrap_or_default()
         };
         let r = crate::listen::run(&mut l, &mut node, &mut plan, &mut each);
         println!("{}", crate::node::load_line());
@@ -2024,7 +2049,7 @@ pub fn net_cmd(a: &Args) -> R<()> {
 ///   `leg token-sold`  the token leg `--leg` is sold in the user's partial liquidation: the funder pays
 ///                      `--amount` KAS (default: the least the rule allows) and has the vault note (kind 15)
 pub fn kind_cmd(a: &Args, title: &'static str) -> R<()> {
-    only(a, &["position", "leg", "amount", "entry", "prices", "t0", "script"])?;
+    only(a, &["position", "leg", "amount", "entry", "prices", "t0", "script", "no-wait"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = position_of(a, &mut node, net)?;
@@ -2866,10 +2891,12 @@ pub(crate) fn grid_tick_of(ticks: &[(i64, i64, i64)], now_ms: i64, chain: Option
 
 /// As `tick_pick`, for a statement (`KpfStmtState`, `KpfBiState`) of the max delay `late`: the feed's last time of the
 /// members' grid and its reading, where it is no older than the max delay less sixty DAA (`grid_tick_of`); else the
-/// next time of the grid, waited for in the log, twelve seconds at the most, as `stated_t0` waits for the chain where
-/// there is no log (review T31-3). The chain's time is the node's; with no node, its age is told by when the feed
-/// read it, and where no reading fresh enough comes the command is refused, nothing stated late. A feed whose last
-/// reading is old states nothing. Picked once a statement (`Picks`).
+/// next time of the grid, waited for in the log (review T31-3): twelve seconds at the most with no node, 120 DAA with
+/// one. The chain's time is the node's; with no node, a reading's age is told by when the feed read it, and a feed
+/// whose newest reading is old states nothing. With a node, a newest reading more than `FEED_STALE_DAA` old is waited
+/// past (docs/LIVE-36.md, its first note): the next reading is waited for, two of the feed's intervals at the most,
+/// and only then is the command refused; `--no-wait` refuses at once. Nothing is ever stated at an old price. Picked
+/// once a statement (`Picks`).
 pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
     if let Some(p) = PICKS.with(|c| c.borrow().grid.clone()) {
         return p;
@@ -2879,12 +2906,20 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
     let held = node.as_mut().is_some_and(|n| n.t.subscribe(&[crate::node::Scope::Daa]).is_ok());
     let p = (|| {
         let f = a.need("feed-log")?;
-        // (The last time of the grid passed over for its age, and that age.)
+        // (The last time of the grid passed over for its age, and that age; with a node, the DAA it is waited for to.)
         let mut passed: Option<(i64, i64)> = None;
-        for k in 0..30 {
+        let mut passed_until: Option<i64> = None;
+        // (With a node: the DAA a newest reading too old is waited past to.)
+        let mut stale_until: Option<i64> = None;
+        let began = std::time::Instant::now();
+        let mut guard = std::time::Duration::from_secs(30);
+        let mut k = 0usize;
+        let mut silent = false;
+        loop {
             if k > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                feed_step(node, held, &mut silent)?;
             }
+            k += 1;
             let text = std::fs::read_to_string(f).map_err(|x| format!("--feed-log {f}: {x}"))?;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |x| x.as_millis() as i64);
             let ticks = tick_readings(&text);
@@ -2894,7 +2929,27 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
             // feed read it where there is none.)
             match chain {
                 Some(c) if passed.is_none() && c - tick > FEED_STALE_DAA => {
-                    return Err(format!("REFUSED: the feed's last reading ({tick}) is {} DAA old at the node: nothing is stated at a price of the past", c - tick));
+                    let old = format!("REFUSED: the feed's last reading ({tick}) is {} DAA old at the node: nothing is stated at a price of the past", c - tick);
+                    if a.has("no-wait") {
+                        return Err(old);
+                    }
+                    match stale_until {
+                        None => {
+                            let (every, from) = feed_interval(&ticks);
+                            let until = c + 2 * every;
+                            println!("the feed's newest reading ({tick}) is {} DAA old at the node, more than {FEED_STALE_DAA}: nothing is stated at it; the next reading is waited for, two of the feed's intervals at the most (its interval taken as {every} DAA: {from}), to DAA {until}", c - tick);
+                            stale_until = Some(until);
+                            guard = guard.max(std::time::Duration::from_secs((2 * every / 10 + 30) as u64));
+                        }
+                        Some(until) if c >= until => {
+                            return Err(format!("{old}; the feed wrote no reading for {} DAA: is it running?", c - tick));
+                        }
+                        Some(_) => {}
+                    }
+                    if began.elapsed() > guard {
+                        return Err(format!("{old}; the node's DAA score did not reach DAA {} in {} s while the next reading was waited for", stale_until.unwrap_or(c), guard.as_secs()));
+                    }
+                    continue;
                 }
                 None if passed.is_none() && now - t > 8_000 => {
                     return Err(format!("REFUSED: the feed's last reading ({tick}) was read {} s ago: nothing is stated at a price of the past", (now - t) / 1000));
@@ -2912,11 +2967,23 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
                 }
                 _ => {}
             }
+            // (The bound of the wait for a later time of the grid: thirty readings of the log 400 ms apart with no node;
+            // 120 DAA of the node's with one, from the first look.)
+            match chain {
+                None if k >= 30 => break,
+                Some(c) => {
+                    let until = *passed_until.get_or_insert(c + GRID_WAIT_DAA);
+                    if c >= until || began.elapsed() > guard {
+                        break;
+                    }
+                }
+                None => {}
+            }
         }
-        let by = if node.is_some() { "the chain's time at the node" } else { "when the feed read it, at ten DAA a second (no --node)" };
+        let (by, bound) = if node.is_some() { ("the chain's time at the node", format!("{GRID_WAIT_DAA} DAA")) } else { ("when the feed read it, at ten DAA a second (no --node)", "twelve seconds".to_string()) };
         Err(match passed {
-            Some((tick, age)) => format!("REFUSED: the feed's last reading of the price grid, {tick}, was {age} DAA old (by {by}), more than the max delay less sixty ({} DAA), and no later time of the grid came in twelve seconds: a statement of it would land late and lose its bond. Nothing is stated; run the command again as the next time of the grid is read", late - 60),
-            None => format!("REFUSED: the feed's log {f} has no time of the members' grid (a multiple of {GRID_DAA} DAA) the chain has reached, and none came in twelve seconds: run the feed with ticks whose spacing divides {GRID_DAA}"),
+            Some((tick, age)) => format!("REFUSED: the feed's last reading of the price grid, {tick}, was {age} DAA old (by {by}), more than the max delay less sixty ({} DAA), and no later time of the grid came in {bound}: a statement of it would land late and lose its bond. Nothing is stated; run the command again as the next time of the grid is read", late - 60),
+            None => format!("REFUSED: the feed's log {f} has no time of the members' grid (a multiple of {GRID_DAA} DAA) the chain has reached, and none came in {bound}: run the feed with ticks whose spacing divides {GRID_DAA}"),
         })
     })();
     if held {
@@ -2931,6 +2998,39 @@ pub(crate) fn grid_tick_pick(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)>
 /// The oldest a feed's newest reading is, in DAA at the node, for a statement to be of the feed's present (the eight
 /// seconds of a feed read by its own clock, at ten DAA a second).
 pub(crate) const FEED_STALE_DAA: i64 = 80;
+
+/// With a node, how long a statement waits for a later time of the grid where the last is too old for its max delay
+/// (the twelve seconds of the wait with no node, at ten DAA a second).
+const GRID_WAIT_DAA: i64 = 120;
+
+/// The feed's interval as its log shows it: the spacing of its two newest readings where it is within the members'
+/// grid, else the grid; and where it was taken from.
+pub(crate) fn feed_interval(ticks: &[(i64, i64, i64)]) -> (i64, String) {
+    match ticks {
+        [(a, _, _), (b, _, _), ..] if (1..=GRID_DAA).contains(&(a - b)) => (a - b, "the spacing of the log's two newest readings".into()),
+        [(a, _, _), (b, _, _), ..] => (GRID_DAA, format!("the members' grid; the log's two newest readings are {} DAA apart", a - b)),
+        _ => (GRID_DAA, "the members' grid; the log holds one reading".into()),
+    }
+}
+
+/// One step of a wait for the feed: with a node that notifies its DAA score, the next notification (a second at the
+/// most), nothing asked; with one that does not, a second (said once); with none, 400 ms of this machine's clock.
+fn feed_step(node: &mut N, held: bool, silent: &mut bool) -> R<()> {
+    match node.as_mut() {
+        Some(n) if held => {
+            n.t.next_note(std::time::Duration::from_secs(1))?;
+        }
+        Some(_) => {
+            if !*silent {
+                println!("the node does not notify its DAA score: it is asked every second while the feed is waited for");
+                *silent = true;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        None => std::thread::sleep(std::time::Duration::from_millis(400)),
+    }
+    Ok(())
+}
 
 /// The prices of a statement (`KpfStmtState`) of the max delay `late`: `--prices`, or with `--feed-log` the reading of
 /// the feed's grid time the statement is of (`grid_tick_pick`), one a leg (of one market).
@@ -3545,7 +3645,7 @@ fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Ne
 /// of the time `--t0`: a call (docs 14.6). Applied after the reserve's dispute period (`statement apply --reserve FILE`,
 /// the reserve's file for the leaves of its tree), every position under it is liquidated at these prices.
 pub fn reserve_call_cmd(a: &Args) -> R<()> {
-    only(a, &["reserve", "prices", "t0", "script"])?;
+    only(a, &["reserve", "prices", "t0", "script", "no-wait"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, reserve) = reserve_of(a, &mut node, net)?;
@@ -4001,7 +4101,7 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
 /// time `--t0`, so that what `--side` gained since is margin of its own, and that `--amount` KAS of it are withdrawn
 /// (default: all it can withdraw, less `--leave`). The funder is the side's key. Of a position no reserve backs.
 pub fn withdraw_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "side", "amount", "leave", "prices", "t0", "script"])?;
+    only(a, &["position", "side", "amount", "leave", "prices", "t0", "script", "no-wait"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = position_of(a, &mut node, net)?;
@@ -4024,7 +4124,7 @@ pub fn withdraw_cmd(a: &Args) -> R<()> {
 /// `leg close`: the owner of `--side` states that the leg `--leg` (1, 2, ...) of `--position` closes at the prices
 /// `--prices` of the time `--t0`: its gain or loss is settled between the margins. Of a position no reserve backs.
 pub fn leg_close_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "side", "leg", "prices", "t0", "script"])?;
+    only(a, &["position", "side", "leg", "prices", "t0", "script", "no-wait"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = position_of(a, &mut node, net)?;
@@ -4049,7 +4149,7 @@ pub fn leg_close_cmd(a: &Args) -> R<()> {
 /// of the time `--t0`, and that the leg `--leg` leaves it: a partial liquidation, for the liquidation fee of
 /// the leg's notional.
 pub fn liquidate_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "side", "leg", "prices", "t0", "script"])?;
+    only(a, &["position", "side", "leg", "prices", "t0", "script", "no-wait"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, x) = position_of(a, &mut node, net)?;

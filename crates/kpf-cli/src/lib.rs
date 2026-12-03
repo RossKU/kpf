@@ -19,6 +19,7 @@ pub mod report;
 pub mod tcmds;
 pub mod bilateral_cmds;
 pub mod bwatch;
+mod bsync;
 mod reserve_cmds;
 mod ncmds;
 pub mod xcmds;
@@ -97,9 +98,10 @@ Positions (reserve-backed here; the bilateral form's flags are below, under \"Bi
   position pay-owed --position FILE --amount KAS   anyone pays what the position owes its reserve (an IOU)
   Every statement is of a time of the members' price grid, a multiple of 100 DAA (a --t0 off it is refused);
     with --feed-log FILE and no --t0 and no --prices it is of the feed's last reading on the grid (as `tools/feed
-    --tick` writes them; docs 15.23; one older than the max delay less 60 DAA is passed over for the next). A
-    reserve-backed position's own kinds are stated by its user; a liquidation and a hand-over by its user or the
-    reserve's holder; a withdrawal from the reserve by its holder; a call by anyone.
+    --tick` writes them; docs 15.23; one older than the max delay less 60 DAA is passed over for the next; with a
+    node, a newest reading more than 80 DAA old is waited past, two of the feed's intervals at the most, then refused;
+    --no-wait refuses it at once). A reserve-backed position's own kinds are stated by its user; a liquidation and a
+    hand-over by its user or the reserve's holder; a withdrawal from the reserve by its holder; a call by anyone.
 
 Legs
   leg open         --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N
@@ -212,7 +214,11 @@ Library, registry, fees
                    positions enter through
   registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now | --catch-up]
                    [--begin-from DIR] [--only KEY]   the folder DIR brought to the present: the files of what the
-                   registry's transactions made are written, and those of what was spent go to DIR/spent
+                   registry's transactions made are written, and those of what was spent go to DIR/spent. A library
+                   of the 89 and its registry of bilateral anchors (`library create --form bilateral`): the copies
+                   of its scripts that stand in DIR/scripts, its anchors, and the bilateral objects rebuilt from the
+                   chain (orders, positions of a match, a taking or a hand-over, statements, disputes, offered
+                   sides), each held to its output's script; a match a trade (DIR/trades.jsonl); no --only
   registry read    --tx FILE --dir DIR [--registry REGISTRY-tx.json]   the folder after one transaction's file
   fees sweep       --lib GENESIS-tx.json --node URL --funder KEY [--copy NAME]   the oracle fees gathered in a copy
                    of a script, to the library's fee pool; the sender keeps a twentieth (its keeper fee)

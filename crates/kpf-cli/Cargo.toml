@@ -161,5 +161,9 @@ name = "listen_cli"
 path = "tests/listen_cli.rs"
 
 [[test]]
+name = "indexer_cli"
+path = "tests/indexer_cli.rs"
+
+[[test]]
 name = "switches_cli"
 path = "tests/switches_cli.rs"
