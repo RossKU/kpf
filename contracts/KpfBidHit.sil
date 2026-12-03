@@ -111,23 +111,26 @@ contract KpfBidHit(int init_version) {
     }
 
     // What the leg `lg`, of the scale `sc`, owes for being held, for `units`
-    // of it, to the time `upto`. The leg says how long before its time the fee
-    // is counted from, and the fee a unit a day. It owes a day's fee by the
-    // whole ticks of 864 since, a million at the most, over a thousand,
-    // rounded up (docs/ARCHITECTURE-CLEARING.md, 15.19).
+    // of it, to the time `upto`, as side A has it. The leg says how long
+    // before its time the fee is counted from, the fee a unit a day, signed
+    // by the direction, and its end. It owes a day's fee by the whole ticks
+    // of 864 from then to the earlier of `upto` and the end, a million at the
+    // most, over a thousand, rounded down. It is above nothing where side A
+    // pays and below nothing where side B pays (docs/DESIGN-SWITCHES.md, B.5).
     function feeOf(byte[] lg, int units, int sc, int upto) : int {
         int hfee = 0;
         int hfu = int(byte[8](lg.slice(50, 58)));
-        if (hfu > 0) {
-            int hfc = (units / sc) * hfu + (units % sc) * (hfu / sc) + ((units % sc) * (hfu % sc)) / sc;
-            if (hfc > 0) {
-                int hfd = upto - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
-                if (hfd > 0) {
-                    int hft = hfd / 864;
-                    if (hft > 1000000) { hft = 1000000; }
-                    hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000;
-                }
-            }
+        if (int(byte[8](lg.slice(94, 102))) == 2) { hfu = 0 - hfu; }
+        int hfc = hfu;
+        if (hfc < 0) { hfc = 0 - hfc; }
+        hfc = (units / sc) * hfc + (units % sc) * (hfc / sc) + ((units % sc) * (hfc % sc)) / sc;
+        if (hfc > 0) {
+            int hfd = int(byte[8](lg.slice(58, 66)));
+            if (hfd > upto) { hfd = upto; }
+            int hft = (hfd - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))))) / 864;
+            if (hft > 1000000) { hft = 1000000; }
+            if (hft > 0) { hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft) / 1000; }
+            if (hfu < 0) { hfee = 0 - hfee; }
         }
         return hfee;
     }
@@ -193,9 +196,12 @@ contract KpfBidHit(int init_version) {
         int pay = coins + wp - we;
         if (way == 2) { pay = coins + we - wp; }
 
-        // The fee. The leg's fee a unit a day is at most the bid's, and what
-        // is paid is less by what the leg owes to the bid's time.
-        require(int(byte[8](lg.slice(50, 58))) <= fmax);
+        // The fee. The leg's fee a unit a day, as side A pays it, is at most
+        // the bid's, and what is paid is less by what the leg owes to the
+        // bid's time where side A pays, and more where side B pays.
+        int hfa = int(byte[8](lg.slice(50, 58)));
+        if (way == 2) { hfa = 0 - hfa; }
+        require(hfa <= fmax);
         pay = pay - feeOf(lg, size, sc, upto);
 
         // The bounds. The coins are at most the units' notional at cmax. What

@@ -2974,17 +2974,25 @@ pub fn open_leg_state(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLiv
     open_leg_state_fee(lib, position, reserve, script, seed, leg, 0, more, a, t0, p)
 }
 
-/// As `open_leg_state`, a futures leg with the fee a unit a day `unit` (docs 15.19).
+/// As `open_leg_state`, a futures leg with the fee a unit a day `unit`, signed, to its longest end
+/// (docs/DESIGN-SWITCHES.md, B.5).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn open_leg_state_fee(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve)> {
+    open_leg_state_until(lib, position, reserve, script, seed, leg, unit, crate::holding::end_at(t0, unit), more, a, t0, p)
+}
+
+/// As `open_leg_state_fee`, the fee to the end `end` (docs/DESIGN-SWITCHES.md, B.5, item 2). The reserve after holds
+/// the leg's bound in its basis where side B pays.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn open_leg_state_until(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, end: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve)> {
     let s = &reserve.s;
     if !s.of_committee(&seed, &leg) {
         return invalid("the leg is not of the reserve's committee (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }
     let head = crate::reserve::RowHead::of(&leg);
     let r = s.row_for(&head).ok_or_else(|| Error::Invalid("the reserve has no row for the leg's market: its four are other markets'".into()))?;
-    let next = s.entered(&leg, r, t0)?;
-    let (st, said, marked, after) = position.s.c_enter_fee(leg, unit, more, r as i64, a, t0, position.value as i64)?;
+    let next = s.entered(&crate::backed::leg_entered_until(&leg, t0, unit, end), r, t0)?;
+    let (st, said, marked, after) = position.s.c_enter_until(leg, unit, end, more, r as i64, a, t0, position.value as i64)?;
     let b = open_leg_state_as(lib, position, reserve, script, seed, leg.committee, &st, &said, &next, p)?;
     Ok((b, st, said, marked, after, next))
 }

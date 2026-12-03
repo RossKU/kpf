@@ -18,6 +18,8 @@ use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
+mod stack;
+
 const KAS1: i64 = 100_000_000;
 const T0: i64 = 6_500;
 const P10: i64 = 1_000_000_000;
@@ -46,6 +48,7 @@ fn signed(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
     let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(v.is_ok(), "{what}: {:?}", v.errors());
+    stack::deepest(what, &sg);
     sg
 }
 fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
@@ -556,56 +559,8 @@ fn t21_held_a_payload_of_any_bytes_is_read_without_a_panic() {
 
 // ---------------------------------------------------------------- Docs 15.19: a leg's fee for being held
 
-/// Engine. Two legs with a fee made one: the merged leg says the fee a unit a day and the time back the model's
-/// rule gives, and `KpfBackedNet` takes it; a unit's fee one more or one less, or a time back a tick more or less,
-/// it refuses. A leg with a fee and one without are made one; two without say nothing, as before.
-#[test]
-fn docs_15_19_two_legs_with_a_fee_are_made_one_by_the_rule_and_no_other() {
-    use kpf_protocol::backed::{fee_at, fee_back, fee_day, fee_unit, leg_more};
-    let w = world();
-    let base = seeded(&w);
-    let script = w.script("KpfBackedNet");
-    let fw = [fund(xk(&w.w), 61)];
-    let with = |l: XLeg, t: i64, back: i64, unit: i64| XLeg { committee: leg_more(t, back, unit, 0), ..l };
-    // Ten units charged 0.25 KAS a day each from 5,000, and seven charged 0.1 KAS a day each from a day and
-    // 1,000 before 6,050.
-    let la = with(fleg(&w, 0, 10, LONG, P10), 5_000, 0, P10 / 40);
-    let lb = with(fleg(&w, 0, 7, LONG, P10 / 10 * 11), 6_050, 865_000, P10 / 100);
-    let pos = cov(&w, &base, &[la, lb], 40 * KAS1);
-    let (b, next) = position_net(&w.lib, &pos, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
-    signed("two legs with a fee made one", &b, &w.keys);
-    let one = next.legs[0];
-    // (3.2 KAS a day over 17 units: 18,823,530 a unit a day, the least that charges no less. Counted from the later
-    // of the two times, 5,000, less the earlier leg's part, 0.7 of 3.2, of the 1,000 ticks between, rounded up.)
-    assert_eq!((fee_day(&la), fee_day(&lb), fee_unit(&one), fee_day(&one)), (Some(250_000_000), Some(70_000_000), 18_823_530, Some(320_000_010)));
-    assert_eq!((kpf_protocol::backed::leg_time(&one), fee_back(&one)), (6_050, 6_050 - (5_000 - 864 * 219)));
-    for t in [6_100, 100_000, 5_000_000, 900_000_000] {
-        let (two, got) = (fee_at(&la, t).unwrap() + fee_at(&lb, t).unwrap(), fee_at(&one, t).unwrap());
-        assert!(got >= two - 1 && got <= two + 2 * 320_000 + 2 + 10 * ((t - 5_000 + 864 * 219) / 864).min(1_000_000) / 1_000, "at {t}: {got} against {two}");
-    }
-    for (what, back, unit) in [("a unit's fee one more", 0, 1), ("a unit's fee one less", 0, -1), ("a tick more back", 864, 0), ("a tick less back", -864, 0), ("no fee said", -fee_back(&one), -fee_unit(&one))] {
-        let mut wrong = next.clone();
-        wrong.legs[0] = with(one, 6_050, fee_back(&one) + back, fee_unit(&one) + unit);
-        let t = position_net_as(&w.lib, &pos, &script, 0, 1, &wrong, w.payer(&w.w, &fw));
-        assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "{what}");
-    }
-    // One with a fee and one without: the units of both are charged what the one was.
-    let plain = with(fleg(&w, 0, 3, LONG, P10), 6_020, 0, 0);
-    let pos = cov(&w, &base, &[plain, lb], 40 * KAS1);
-    let (b, next) = position_net(&w.lib, &pos, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
-    signed("a leg with a fee and one without made one", &b, &w.keys);
-    // (Counted from the leg that owes' own time, to the tick: the ticks between rounded up, 758 DAA earlier.)
-    assert_eq!((fee_day(&next.legs[0]), fee_unit(&next.legs[0]), fee_back(&next.legs[0])), (Some(70_000_000), 7_000_000, 865_758));
-    // Two without: nothing said, and a fee said for them is refused.
-    let pos = cov(&w, &base, &[plain, with(fleg(&w, 0, 4, LONG, P10), 6_000, 0, 0)], 40 * KAS1);
-    let (b, next) = position_net(&w.lib, &pos, &script, 0, 1, w.payer(&w.w, &fw)).unwrap();
-    signed("two legs with no fee made one", &b, &w.keys);
-    assert_eq!(next.legs[0].committee, leg_more(6_020, 0, 0, 0));
-    let mut wrong = next.clone();
-    wrong.legs[0] = with(next.legs[0], 6_020, 0, 1);
-    let t = position_net_as(&w.lib, &pos, &script, 0, 1, &wrong, w.payer(&w.w, &fw));
-    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a fee said for two legs that had none");
-}
+// (Two legs with a fee made one: under B.5's rule, one payer and one end, at the engine in tests/holding_engine.rs,
+// `b5_two_legs_of_one_payer_and_one_end_are_made_one_and_no_other`, and in the model in tests/holding_model.rs.)
 
 /// Engine. A bid says the most a fee a unit a day it takes and the time its fills count a leg's fee to. A position
 /// whose leg owes is handed to it whole and in part: its user is paid its coins and what the leg gained less the
@@ -616,8 +571,8 @@ fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_
     use kpf_protocol::backed::{fee_at, leg_more};
     let w = world();
     let base = seeded(&w);
-    // Ten units long from 10, charged 0.25 KAS a day each from 6,000.
-    let l1 = XLeg { committee: leg_more(6_000, 0, P10 / 40, 0), ..fleg(&w, 0, 10, LONG, P10) };
+    // Ten units long from 10, charged 0.25 KAS a day each from 6,000 for 30 days, side A paying.
+    let l1 = XLeg { committee: leg_more(6_000, 0, P10 / 40, 6_000 + kpf_protocol::backed::FEE_TERM), ..fleg(&w, 0, 10, LONG, P10) };
     let reserve = live(&base, base.s.booked(&l1).unwrap());
     let a1 = cov(&w, &reserve, &[l1], 20 * KAS1);
     let upto = 6_000 + 3 * 864_000;
@@ -644,8 +599,10 @@ fn docs_15_19_a_bid_pays_less_by_the_fee_to_its_time_and_takes_no_leg_above_its_
     let low = Bid { fmax: P10 / 40 - 1, ..bid };
     let live_low = opened(&w, &reserve, &low, 100 * KAS1, 64);
     assert!(bid_hit(&w.lib, &a1, &live_low, &w.script("KpfBidHit"), w.payer(&w.w, &fw)).is_err() && bid_hit_part(&w.lib, &a1, &live_low, &w.script("KpfBidHitPart"), 4 * l1.scale, w.payer(&w.w, &fw)).is_err());
-    // A bid of a fee below nothing, or of a time that is none, is not opened.
-    for (what, other) in [("a most below nothing", Bid { fmax: -1, ..bid }), ("a time below nothing", Bid { upto: -1, ..bid })] {
+    // A bid of a most beyond what is counted, or of a time that is none, is not opened. (A most below nothing is
+    // the least a leg pays the bidder: docs/DESIGN-SWITCHES.md, B.5, item 9.)
+    assert!(Bid { fmax: -1, ..bid }.opens());
+    for (what, other) in [("a most below what is counted", Bid { fmax: -MARGIN_MAX - 1, ..bid }), ("a time below nothing", Bid { upto: -1, ..bid })] {
         assert!(!other.opens(), "{what}");
     }
 }
@@ -796,8 +753,8 @@ fn docs_15_24_a_user_met_with_itself_pays_no_fee_and_its_own_meeting_pays_it_wha
 #[test]
 fn docs_15_24_the_script_of_a_meeting() {
     let k = kpf_protocol::thin_artifacts::kit();
-    assert_eq!(k.script("KpfBidMatch").unwrap().len(), 2_027);
-    assert_eq!(k.script("KpfBidHitOffered").unwrap().len(), 2_093);
+    assert_eq!(k.script("KpfBidMatch").unwrap().len(), 2_115);
+    assert_eq!(k.script("KpfBidHitOffered").unwrap().len(), 2_181);
     assert!(kpf_protocol::thin_artifacts::SCRIPTS.contains(&"KpfBidMatch") && kpf_protocol::thin_artifacts::SCRIPTS.contains(&"KpfBidHitOffered"));
     let w = world();
     let (pos, note, bid, at) = crossing(&w, 35 * KAS1, xk(&w.f));
@@ -870,6 +827,6 @@ fn docs_15_24_a_bid_that_takes_fewer_units_is_met_by_a_part_of_the_position() {
     let coins = [KeyUtxo { daa: at, ..fund(xk(&w.c), 43) }];
     assert!(bid_match_part(&w.lib, &pos, &bid, &note, &script, w.payer(&w.c, &coins)).is_err());
     assert!(bid_match(&w.lib, &pos, &bid, &note, &w.script("KpfBidMatch"), false, w.payer(&w.c, &coins)).is_ok(), "it is met whole");
-    assert_eq!(kpf_protocol::thin_artifacts::kit().script("KpfBidMatchPart").unwrap().len(), 2_363);
+    assert_eq!(kpf_protocol::thin_artifacts::kit().script("KpfBidMatchPart").unwrap().len(), 2_440);
 }
 

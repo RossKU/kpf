@@ -207,11 +207,11 @@ contract KpfBackedOpenLeg(int init_version) {
         require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + byte[](cmt) + tb + mv.slice(93, 120))));
 
         // The futures leg. The leg's second push says the time it was opened,
-        // which is the statement's. Then it says nothing, its fee a unit a day,
-        // and nothing. See docs/ARCHITECTURE-CLEARING.md, 17.2, 15.19.
+        // which is the statement's. Then it says nothing, its fee a unit a day
+        // and its end. See docs/ARCHITECTURE-CLEARING.md, 17.2, and
+        // docs/DESIGN-SWITCHES.md, B.5.
         require(t0 >= 0);
         require(lg.slice(34, 50) == byte[](t0 as byte[8]) + z8);
-        require(lg.slice(58, 66) == z8);
 
         // The leg's numbers. It is long or short. Its scale, size, price limit
         // and entry are positive and within bounds, and the entry is within the
@@ -232,17 +232,39 @@ contract KpfBackedOpenLeg(int init_version) {
         require(size / sc <= MARGIN_MAX / pm - 1);
 
         // The fee a unit a day, for being held. It is written as a price is,
-        // as a number is written, and not below nothing. It is at most a
-        // two-hundredth of the entry. A leg with a fee is an eighth of the
-        // largest leg at the most, so that with a thousand days of its fee it
-        // is in a trace's sums no more than a leg without one
-        // (docs/ARCHITECTURE-CLEARING.md, 15.19).
+        // as a number is written, and signed by the direction: above nothing
+        // the long pays the short, below nothing the short pays the long. Its
+        // size is at most a two-hundredth of the entry. A leg with a fee is an
+        // eighth of the largest leg at the most, so that with its fee counted
+        // it is in a trace's sums no more than a leg without one. Its end is
+        // the time after which it counts no more, after the opening's and 30
+        // days after it at the most. A leg with no fee has no end
+        // (docs/DESIGN-SWITCHES.md, B.5).
+        //
+        // The bound. Where side B pays the fee, side A short at a fee above
+        // nothing or long at one below, its fee from the opening to its end,
+        // by the whole ticks of 864 over a thousand and rounded down, is held
+        // in what the legs were entered at. The row's gate asks it beside the
+        // row.
         int hfu = iAt(lg, 50);
-        require(hfu >= 0);
         require(lg.slice(50, 58) == byte[](hfu as byte[8]));
-        require(hfu <= e / 200);
-        if (hfu > 0) {
+        int hb = 0;
+        if (hfu == 0) {
+            require(lg.slice(58, 66) == z8);
+        } else {
+            int hfa = hfu;
+            if (hfa < 0) { hfa = 0 - hfa; }
+            require(hfa <= e / 200);
+            int hend = iAt(lg, 58);
+            require(lg.slice(58, 66) == byte[](hend as byte[8]));
             require(size / sc <= (MARGIN_MAX / pm - 1) / 8);
+            require(hend > t0);
+            require(hend <= t0 + 25920000);
+            if ((dir == 1 && hfu < 0) || (dir == 2 && hfu > 0)) {
+                int hfc = (size / sc) * hfa + (size % sc) * (hfa / sc) + ((size % sc) * (hfa % sc)) / sc;
+                int hft = (hend - t0) / 864;
+                hb = (hfc / 1000) * hft + ((hfc % 1000) * hft) / 1000;
+            }
         }
 
         // The row. It is the futures row of the leg's market, with the leg's
@@ -287,9 +309,13 @@ contract KpfBackedOpenLeg(int init_version) {
         require(rn <= MARGIN_MAX);
         require(rn >= 0 - MARGIN_MAX);
 
+        // The bound, held in what the legs were entered at.
+        basis = basis + hb;
+
         // The row's gate. What the reserve holds, less what it owes, is at
         // least the upper requirement of this row with the leg, at the leg's
-        // own entry. Or the row is asked no more with the leg than without it.
+        // own entry, and the leg's bound. Or the row is asked no more with the
+        // leg and its bound than without them.
         // So an owner's leg of any size, opened to bring a call about, is paid
         // for first. See docs/ARCHITECTURE-CLEARING.md, 17.8c.
         int gt = iAt(tb, 19);
@@ -311,7 +337,7 @@ contract KpfBackedOpenLeg(int init_version) {
         int wbg = (rg0 / sc) * e + (rg0 % sc) * (e / sc) + ((rg0 % sc) * (e % sc)) / sc;
         int gneed = (wan / BPS) * gn + ((wan % BPS) * gn + BPS - 1) / BPS + (wag / BPS) * gg + ((wag % BPS) * gg + BPS - 1) / BPS;
         int gneed0 = (wbn / BPS) * gn + ((wbn % BPS) * gn + BPS - 1) / BPS + (wbg / BPS) * gg + ((wbg % BPS) * gg + BPS - 1) / BPS;
-        require(iAt(sm, 67) - iAt(sm, 76) >= gneed || gneed <= gneed0);
+        require(iAt(sm, 67) - iAt(sm, 76) >= gneed + hb || gneed + hb <= gneed0);
 
         // The ledger. The row is written with the leg. The sum of the rows'
         // gross units, which is in the ledger's hash, grows by the size. See

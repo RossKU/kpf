@@ -164,7 +164,14 @@ fn world() -> World {
 
 fn fleg(w: &World, i: usize, units: i64, dir: i64, entry: i64) -> XLeg {
     let m = &w.markets[i];
-    XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+    XLeg { market: m.id(), committee: unfee(m.committee_id), scale: m.p.scale, price_max: m.p.price_max, size: units * m.p.scale, dir, entry }
+}
+
+/// A leg's 32 bytes as these tests had them: the committee's first sixteen, and nothing after, so that a leg said
+/// before its entry says no holding fee and no end where a leg that stands says them (docs/DESIGN-SWITCHES.md, B.5).
+fn unfee(mut c: [u8; 32]) -> [u8; 32] {
+    c[16..].fill(0);
+    c
 }
 
 /// A reserve of 100 KAS with no leg, to book legs in by hand (the statement of an entry does it: stage 4).
@@ -330,7 +337,7 @@ fn gate_takes(w: &World, base: &OLive<Reserve>, held: i64, ledger: Reserve, leg:
     let rich = Reserve { held: i64::MAX / 4, ..reserve.s }.entered(&leg, r, T0).expect("a reserve that holds enough takes the leg");
     let next = Reserve { held, ..rich };
     let model = reserve.s.entered(&leg, r, T0);
-    let b = open_leg_state_as(&w.lib, &pos, &reserve, &w.script("KpfBackedOpenLeg"), SEED, leg.committee, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
+    let b = open_leg_state_as(&w.lib, &pos, &reserve, &w.script("KpfBackedOpenLeg"), SEED, w.markets[0].committee_id, &st, &said, &next, w.payer(&w.w, &f)).unwrap();
     let taken = accepted(&b, &w.keys);
     assert_eq!(taken, model.is_ok(), "the gate: the engine and the model");
     taken

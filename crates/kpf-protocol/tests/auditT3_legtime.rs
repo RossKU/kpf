@@ -697,7 +697,7 @@ fn t3_b2_the_young_rule_at_its_edges_and_beside_tokens_and_what_is_owed() {
     for (what, more, read, gain) in [
         ("the largest time", leg_more(i64::MAX, 0, 0, 0), i64::MAX, 0),
         ("the largest time below nothing", leg_more(-i64::MAX, 0, 0, 0), -i64::MAX, 30 * KAS1),
-        ("eight bytes of 0xff", [0xff; 32], -i64::MAX, 30 * KAS1),
+        ("eight bytes of 0xff", leg_more(-i64::MAX, 0, 0, 0), -i64::MAX, 30 * KAS1),
         ("nothing, the sign's bit set", zero_below, 0, 30 * KAS1),
         ("a block below nothing", leg_more(-1, 0, 0, 0), -1, 30 * KAS1),
         ("the edge, T before the call's time", leg_more(T0 - t, 0, 0, 0), T0 - t, 30 * KAS1),
@@ -709,10 +709,14 @@ fn t3_b2_the_young_rule_at_its_edges_and_beside_tokens_and_what_is_owed() {
         assert_eq!((st.gain, st.note.asked), (gain, gain), "{what}");
     }
     // (Beside the time a futures leg says its fee, docs 15.19: counted from 7,000 before its time, 10 KAS a unit a
-    // day. To the call's time that is 15 ticks of the 100 KAS a day its ten units are charged: 1.5 KAS off what
-    // it gained. Its fourth number is read by no step.)
-    let (st, _) = liquidated("an old leg that says a fee", &cov(&w, &reserve, &[XLeg { committee: leg_more(0, 7_000, P10, 5), ..long }], 40 * KAS1));
-    assert_eq!((kpf_protocol::backed::fee_at(&XLeg { committee: leg_more(0, 7_000, P10, 5), ..long }, T0), st.gain), (Some(15 * KAS1 / 10), 30 * KAS1 - 15 * KAS1 / 10));
+    // day, side A paying, to its end after the call's time. To the call's time that is 15 ticks of the 100 KAS a day
+    // its ten units are charged: 1.5 KAS off what it gained. With an end at 5, the count stops there: 8 ticks.
+    // docs/DESIGN-SWITCHES.md, B.5.)
+    let fee_leg = |end: i64| XLeg { committee: leg_more(0, 7_000, P10, end), ..long };
+    let (st, _) = liquidated("an old leg that says a fee", &cov(&w, &reserve, &[fee_leg(kpf_protocol::backed::FEE_TERM)], 40 * KAS1));
+    assert_eq!((kpf_protocol::backed::fee_at(&fee_leg(kpf_protocol::backed::FEE_TERM), T0), st.gain), (Some(15 * KAS1 / 10), 30 * KAS1 - 15 * KAS1 / 10));
+    let (st, _) = liquidated("an old leg whose fee ended", &cov(&w, &reserve, &[fee_leg(5)], 40 * KAS1));
+    assert_eq!((kpf_protocol::backed::fee_at(&fee_leg(5), T0), st.gain), (Some(8 * KAS1 / 10), 30 * KAS1 - 8 * KAS1 / 10));
 
     // Every leg young, and gained: the coins back, the note of nothing, the legs out of the books.
     let young = leg_entered(&long, T0 - 1);
@@ -1154,7 +1158,7 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_liquidation
     // the committee found in the row of the entry's name.)
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfResCallClose", 7_413), ("KpfBackedOpenLeg", 3152), ("KpfResApplyLeft", 1740), ("KpfResApplyLeftMany", 4511), ("KpfResVoidLeft", 2244), ("KpfStmtAnswerPrice", 1838)]);
+    assert_eq!(sizes, vec![("KpfResCallClose", 7_665), ("KpfBackedOpenLeg", 3342), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244), ("KpfStmtAnswerPrice", 1838)]);
     let ledger: Vec<(&str, usize)> = ["KpfResOpen", "KpfResCallPay", "KpfResAnswerWithdraw", "KpfResAnswerPrice", "KpfResAnswerCall"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(ledger, vec![("KpfResOpen", 801), ("KpfResCallPay", 2461), ("KpfResAnswerWithdraw", 1891), ("KpfResAnswerPrice", 2367), ("KpfResAnswerCall", 1963)]);
     let base = seeded(&w);
@@ -1197,7 +1201,9 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_liquidation
     // zero. Review T9, Q1; docs 17.8e.)
     // (Docs 17.8h: an entry stated was 5,599: its statement says a head and a place, 40 bytes, and its row is 232
     // bytes where it was 120; `KpfBackedOpenLeg` is 2 bytes more. Docs 17.8i: 5,754 with a row of 232 bytes; of 256, 24 more.)
-    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (5_946, 9_217, 9_269, 9_865)); // (Docs 17.8f, S1's rate: an entry 34 bytes more, 5,912 before: `KpfBackedOpenLeg` 3,152 from 3,118.) // (Docs 15.19, a futures leg's fee: `KpfBackedOpenLeg` 79 bytes more, `KpfResCallClose` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
+    // (docs/DESIGN-SWITCHES.md, B.5: an entry stated was 5,946 and the steps 9,217, 9,269 and 9,865: `KpfBackedOpenLeg` is 190
+    // bytes more and `KpfResCallClose` 252. The legs have no fee: nothing else of the transactions changes.)
+    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (6_136, 9_469, 9_521, 10_117)); // (Docs 17.8f, S1's rate: an entry 34 bytes more, 5,912 before: `KpfBackedOpenLeg` 3,152 from 3,118.) // (Docs 15.19, a futures leg's fee: `KpfBackedOpenLeg` 79 bytes more, `KpfResCallClose` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
 }
 
 // ================================================================================================================

@@ -250,6 +250,19 @@ contract KpfResApplyLeftManyOptionCalled(int init_version) {
                 }
                 require(rg >= 0);
 
+                // The fee's bound. Where side B pays the leg's fee, a long at
+                // a fee below nothing or a short at one above, its fee from its
+                // clock to its end was held in what the legs were entered at,
+                // and leaves with the leg (docs/DESIGN-SWITCHES.md, B.5).
+                int hfu = int(byte[8](lg.slice(50, 58)));
+                if (dir == DIR_LONG) { hfu = 0 - hfu; }
+                if (hfu > 0) {
+                    int hfc = (size / sc) * hfu + (size % sc) * (hfu / sc) + ((size % sc) * (hfu % sc)) / sc;
+                    int hft = (int(byte[8](lg.slice(58, 66))) - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))))) / 864;
+                    if (hft > 1000000) { hft = 1000000; }
+                    if (hft > 0) { basis = basis - ((hfc / 1000) * hft + ((hfc % 1000) * hft) / 1000); }
+                }
+
                 // The row goes on. A row left with no net, no gross and a last
                 // number of nothing is the empty row. The ledger loses the size
                 // from its sum of the rows' gross units

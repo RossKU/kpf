@@ -179,6 +179,10 @@ name = "holding_model"
 path = "tests/holding_model.rs"
 
 [[test]]
+name = "holding_engine"
+path = "tests/holding_engine.rs"
+
+[[test]]
 name = "research_position_rows"
 path = "tests/research_position_rows.rs"
 

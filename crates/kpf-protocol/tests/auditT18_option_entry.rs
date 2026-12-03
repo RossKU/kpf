@@ -25,6 +25,8 @@ use secp256k1::{Keypair, Secp256k1, SecretKey};
 use silverscript_abi::ArtifactValue;
 use std::cell::RefCell;
 
+mod stack;
+
 const KAS1: i64 = 100_000_000;
 const T0: i64 = 6_500;
 const P10: i64 = 1_000_000_000;
@@ -1903,4 +1905,43 @@ fn t18_held_the_models_words_and_the_sizes_printed() {
     // (Round one measured the note of an option leg spent by KpfResVoidLeft, 4,091 bytes: it is spent so no more.)
     let v = void_left(&w.lib, &sh1, &left_note(&sh1, &n1, 1), 0, &w.script("KpfResVoidLeft"), w.payer(&w.f, &ff)).unwrap();
     assert!(!accepted(&v, &w.keys), "U1 (closed): a note of an option leg is spent by KpfResVoidLeft");
+}
+
+/// docs/DESIGN-SWITCHES.md, B.5, item 5, engine. A note of option legs and of a futures leg whose fee side B pays (a long
+/// at a fee below nothing) is applied by `KpfResApplyLeftManyOption`, and under a call by
+/// `KpfResApplyLeftManyOptionCalled`: each takes the futures leg's bound off the basis with its entry, as the model
+/// does. The same reserve after, with the bound left in its basis, is refused.
+#[test]
+fn b5_a_note_of_options_and_a_leg_side_b_pays_takes_its_bound_off_the_basis() {
+    use kpf_protocol::backed::{fee_bound, leg_entered_until, FEE_TERM};
+    let w = world();
+    let base = w.bare();
+    let ff = [fund(xk(&w.f), 36)];
+    let k1 = key_of(&w, true, P10 / 10 * 11, DAY);
+    let (s0, b0) = listed(&w, base.s, &Ledger::opened(), k1);
+    let long = leg_entered_until(&fleg(&w, 0, 10, LONG, P10), T0, -(P10 / 400), T0 + FEE_TERM);
+    let c4 = leg_entered(&oleg(&w, 0, 4, 3, k1.strike, P10, DAY, KAS1 / 2), T0);
+    let s = s0.entered(&long, 0, T0).unwrap();
+    let (s, b) = Reserve { cooldown: 0, ..s }.entered_d(&b0, &c4, T0).unwrap();
+    let bound = fee_bound(&long).unwrap();
+    assert!(bound > 0);
+    for called in [0, T0] {
+        let reserve = live(&base, Reserve { called, ..s });
+        let note = left_note(&reserve, &Left { sid: s.sid, legs: vec![c4, long], key: xk(&w.w), asked: 0 }, 7);
+        let (tx, next) = if called == 0 {
+            let (tx, next, _, _) = apply_left_option(&w.lib, &reserve, &b, &note, &w.script("KpfResApplyLeftManyOption"), w.payer(&w.f, &ff)).unwrap();
+            (tx, next)
+        } else {
+            let (tx, next, _, _) = apply_left_option_called(&w.lib, &reserve, &b, &note, NOTE_LEFT, 0, &w.script("KpfResApplyLeftManyOptionCalled"), w.payer(&w.f, &ff)).unwrap();
+            (tx, next)
+        };
+        let sg = signed(&format!("a note of an option and a leg side B pays, applied (called {called})"), &tx, &w.keys);
+        stack::deepest(if called == 0 { "KpfResApplyLeftManyOption" } else { "KpfResApplyLeftManyOptionCalled" }, &sg);
+        assert_eq!(reserve.s.basis - next.basis, kpf_protocol::holding::basis_of(&long).unwrap() + Reserve::book_of_option(&c4).unwrap().2, "called {called}");
+        let at = tx.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &next.hash())).expect("the reserve after");
+        let left_in = Reserve { basis: next.basis + bound, ..next };
+        let mut t = tx.clone();
+        t.tx.outputs[at].script_public_key = hash_spk(&w.lib, &left_in.hash());
+        assert!(!accepted(&t, &w.keys), "the bound left in the basis, called {called}");
+    }
 }

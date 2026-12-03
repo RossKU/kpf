@@ -6,9 +6,11 @@ pragma silverscript ^0.1.0;
 // the sum has the notional that the two legs have at their own entries, rounded
 // against the user. That is the least such price for a long and the greatest
 // for a short. The leg's time is the later of the two. Its fee is the two legs'
-// fee. The coins, the other legs and the reserve stay as they are. The reserve
-// is not shown. Its rows count the same units. The entry prices of its legs
-// read lower by the rounding after the leg has left, never higher.
+// fee, which one side pays, to their one end. The coins, the other legs and the
+// reserve stay as they are. The reserve is not shown. Its rows count the same
+// units. The entry prices of its legs read lower by the rounding after the leg
+// has left, never higher. What the legs were entered at holds no less than the
+// netted leg's bound (docs/DESIGN-SWITCHES.md, B.5).
 //
 // Entries:
 //   net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, fp, f, s)
@@ -183,55 +185,69 @@ contract KpfBackedNet(int init_version) {
         int tm = ta;
         if (tk > tm) { tm = tk; }
 
-        // The fee (docs/ARCHITECTURE-CLEARING.md, 15.19). A leg says how long
-        // before its time its fee is counted from, and its fee a unit a day.
-        // `ca` and `cb` are what the two legs are charged a day, which is
-        // the units' worth at that number, and nothing where it is not above
-        // nothing. `fp` is the least number at which the sum of the units is
-        // charged no less a day, and nothing where the two are charged
-        // nothing.
+        // The fee (docs/DESIGN-SWITCHES.md, B.5). A leg says how long before
+        // its time its fee is counted from, its fee a unit a day, signed by
+        // the direction, and its end. The two fees are of one sign, or one is
+        // nothing: one side pays both, for the side behind the reserve signs
+        // no net. `ca` and `cb` are what the two legs are charged a day, the
+        // units' worth at the fee's size. `fp` is the greatest number of their
+        // sign at which the sum of the units is charged no more a day, and
+        // nothing where the two are charged nothing.
         int fa = int(byte[8](la.slice(50, 58)));
         int fb = int(byte[8](lb.slice(50, 58)));
-        int ca = 0;
-        int cb = 0;
-        if (fa > 0) { ca = (sa / sc) * fa + (sa % sc) * (fa / sc) + ((sa % sc) * (fa % sc)) / sc; }
-        if (fb > 0) { cb = (sb / sc) * fb + (sb % sc) * (fb / sc) + ((sb % sc) * (fb % sc)) / sc; }
+        require(fa >= 0 || fb <= 0);
+        require(fa <= 0 || fb >= 0);
+        int sg = 1;
+        if (fa < 0 || fb < 0) { sg = 0 - 1; }
+        int ua = sg * fa;
+        int ub = sg * fb;
+        int ca = (sa / sc) * ua + (sa % sc) * (ua / sc) + ((sa % sc) * (ua % sc)) / sc;
+        int cb = (sb / sc) * ub + (sb % sc) * (ub / sc) + ((sb % sc) * (ub % sc)) / sc;
         int cs = ca + cb;
-        int back = 0;
-        require(fp >= 0);
+        int fu = sg * fp;
+        require(fu >= 0);
         if (cs == 0) {
             require(fp == 0);
         } else {
-            int fl = fp - 1;
-            require((size / sc) * fp + (size % sc) * (fp / sc) + ((size % sc) * (fp % sc)) / sc >= cs);
-            require((size / sc) * fl + (size % sc) * (fl / sc) + ((size % sc) * (fl % sc)) / sc < cs);
+            int fl = fu + 1;
+            require((size / sc) * fu + (size % sc) * (fu / sc) + ((size % sc) * (fu % sc)) / sc <= cs);
+            require((size / sc) * fl + (size % sc) * (fl / sc) + ((size % sc) * (fl % sc)) / sc > cs);
+        }
 
-            // The time the fee is counted from. It is the later of the two
-            // such times, less so many ticks of 864 as the earlier leg's part
-            // of a day's fee is of the ticks between, both rounded up. So the
-            // merged leg owes from then on no less than the two owed. The leg
-            // says how long that is before its time.
-            int t1 = ta - int(byte[8](la.slice(42, 50)));
-            int c1 = ca;
-            int t2 = tk - int(byte[8](lb.slice(42, 50)));
-            if (t2 < t1) {
-                t2 = t1;
-                t1 = tk - int(byte[8](lb.slice(42, 50)));
-                c1 = cb;
+        // The end and the clock. Two fees end at one time: netted at the
+        // earlier of two ends, a payer would end the later fee alone, or leave
+        // its bound in the reserve for nothing. The end is the fee legs' end.
+        // `ho` is what the two legs owe at that end, each counted as a
+        // statement counts it. The netted leg's clock is so many ticks before
+        // the end that the two's day reaches `ho` there, rounded down, so that
+        // it owes there no more than the two. It says how long before its time
+        // that is, which may be below nothing. A leg with a fee is an eighth
+        // of the largest leg at the most, as one that is opened with a fee is.
+        require(fa == 0 || fb == 0 || int(byte[8](la.slice(58, 66))) == int(byte[8](lb.slice(58, 66))));
+        int back = 0;
+        int hend = 0;
+        if (fu > 0) {
+            hend = int(byte[8](la.slice(58, 66)));
+            if (fa == 0) { hend = int(byte[8](lb.slice(58, 66))); }
+            int ho = 0;
+            if (ca > 0) {
+                int hta = (hend - (ta - int(byte[8](la.slice(42, 50))))) / 864;
+                if (hta > 1000000) { hta = 1000000; }
+                if (hta > 0) { ho = (ca / 1000) * hta + ((ca % 1000) * hta) / 1000; }
             }
-            int dk = (t2 - t1 + 863) / 864;
-            back = tm - (t2 - 864 * ((dk / cs) * c1 + ((dk % cs) * c1 + cs - 1) / cs));
-            require(back >= 0);
-
-            // The size. A leg with a fee is an eighth of the largest leg at the
-            // most, as one that is opened with a fee is.
+            if (cb > 0) {
+                int htb = (hend - (tk - int(byte[8](lb.slice(42, 50))))) / 864;
+                if (htb > 1000000) { htb = 1000000; }
+                if (htb > 0) { ho = ho + (cb / 1000) * htb + ((cb % 1000) * htb) / 1000; }
+            }
+            back = tm - (hend - 864 * ((ho / cs) * 1000 + ((ho % cs) * 1000) / cs));
             require(size / sc <= (MARGIN_MAX / lim - 1) / 8);
         }
 
         // The netted leg. It has the first leg's fields, with the later of the
-        // two times, the fee's two numbers, the two sizes summed and the entry
-        // `ep`.
-        byte[] lm = la.slice(0, 34) + byte[](tm as byte[8]) + byte[](back as byte[8]) + byte[](fp as byte[8]) + byte[](0 as byte[8]) + la.slice(66, 85) + byte[](size as byte[8]) + la.slice(93, 103) + byte[](ep as byte[8]);
+        // two times, the fee's three numbers, the two sizes summed and the
+        // entry `ep`.
+        byte[] lm = la.slice(0, 34) + byte[](tm as byte[8]) + byte[](back as byte[8]) + byte[](fp as byte[8]) + byte[](hend as byte[8]) + la.slice(66, 85) + byte[](size as byte[8]) + la.slice(93, 103) + byte[](ep as byte[8]);
 
         // The chains. `g` is the chain of the legs as they stand, and `g2` the
         // chain of the legs after. The merged leg stands in the first leg's

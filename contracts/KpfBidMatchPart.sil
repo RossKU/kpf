@@ -95,20 +95,22 @@ contract KpfBidMatchPart(int init_version) {
         return wt;
     }
 
-    // The leg's fee to the time `upto`, as KpfBidHit counts it.
+    // The leg's fee to the time `upto`, as KpfBidHit counts it: as side A
+    // has it, signed (docs/DESIGN-SWITCHES.md, B.5).
     function feeOf(byte[] lg, int units, int sc, int upto) : int {
         int hfee = 0;
         int hfu = int(byte[8](lg.slice(50, 58)));
-        if (hfu > 0) {
-            int hfc = (units / sc) * hfu + (units % sc) * (hfu / sc) + ((units % sc) * (hfu % sc)) / sc;
-            if (hfc > 0) {
-                int hfd = upto - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))));
-                if (hfd > 0) {
-                    int hft = hfd / 864;
-                    if (hft > 1000000) { hft = 1000000; }
-                    hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft + 999) / 1000;
-                }
-            }
+        if (int(byte[8](lg.slice(94, 102))) == 2) { hfu = 0 - hfu; }
+        int hfc = hfu;
+        if (hfc < 0) { hfc = 0 - hfc; }
+        hfc = (units / sc) * hfc + (units % sc) * (hfc / sc) + ((units % sc) * (hfc % sc)) / sc;
+        if (hfc > 0) {
+            int hfd = int(byte[8](lg.slice(58, 66)));
+            if (hfd > upto) { hfd = upto; }
+            int hft = (hfd - (int(byte[8](lg.slice(34, 42))) - int(byte[8](lg.slice(42, 50))))) / 864;
+            if (hft > 1000000) { hft = 1000000; }
+            if (hft > 0) { hfee = (hfc / 1000) * hft + ((hfc % 1000) * hft) / 1000; }
+            if (hfu < 0) { hfee = 0 - hfee; }
         }
         return hfee;
     }
@@ -190,7 +192,9 @@ contract KpfBidMatchPart(int init_version) {
         int u = units / sc;
         int pay = c1 + u * price - u * xe;
         if (way == 2) { pay = c1 + u * xe - u * price; }
-        require(int(byte[8](lg.slice(50, 58))) <= fmax);
+        int hfa = int(byte[8](lg.slice(50, 58)));
+        if (way == 2) { hfa = 0 - hfa; }
+        require(hfa <= fmax);
         pay = pay - feeOf(lg, units, sc, upto);
 
         // The bid's bounds. The coins a unit, the least a unit, and what the
