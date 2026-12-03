@@ -681,3 +681,30 @@ The whole suite: 1,241 passed, none failed (1,236 at e154a18). `kpf-artifacts ch
 - `buy` writes `DIR/terms/` where it meets an order of its own terms without `template`, and the Indexer rewrites an
   order's file to add its terms: a read of the folder is no longer free of writes.
 - Light acts make the store larger: one act a transaction of the library walked (what it spent), for 1,000 blocks.
+
+## Live run 36, third part: the corrections on a node (testnet-10, 4 December 2026)
+
+The release build of `94fe5b1`. The same library, registry and keys. The delegate's loop for key A with the Indexer
+of the bilateral registry on its one connection, both begun from the present with empty folders.
+
+| | | |
+|---|---|---|
+| `order place` by side B | read by the Indexer from the chain; **`book --dir` of the Indexer's folder alone shows it**, its terms resolved from the market's file | the second defect, corrected |
+| `buy` by side A, from the Indexer's folder alone | a crossing order at the resting order's price and its match | 21.1 s for the two |
+| the Indexer, the round after | the list was ahead of the chain read again, as in the second part: "1 copy or anchor output(s) the node lists were written by transactions the chain read does not hold yet" and "stands no more and its spender is not read yet (owed ...)", both alarmed; read on; **"KpfOrderMatch: made [bilateral position]"** | the first defect, corrected: nothing went to `gone/` |
+| the delegate | **"newly watched: ... learnt from the registry's folder"**: one object of the watched key | |
+| a reorganization | "112 chain block(s) added, 3 removed (2 of them held nothing of the folder's)": followed | 32 of the chain's answers in 17 minutes removed blocks |
+| a false close by side B on the learnt position, 3 % off the feed | **disputed by the delegate 3.6 s after it landed** | |
+| the lapse | refused once by the node ("is an orphan where orphan is disallowed": the loop chained on an output not yet at the node), sent again by the retry round, and the point lapsed: the position again, both bonds back | |
+
+**The load** over 10,150 DAA (about 17 minutes), with an order, a match, a dispute and a lapse in them: 1 connection;
+387 requests (`getUtxosByAddresses` 162, `getVirtualChainFromBlock` 137, `getBlockDagInfo` 27, `getSinkBlueScore`
+25, `getBlock` 16, and the rest); 57 rounds. It is about four times the first part's rate (296 requests in 64
+minutes): the slow round comes every 200 DAA where it came every 600 (review T37-1), the Indexer reads on the same
+connection, and what a folder owes starts a round soon. The loop that polls every 2 s would have asked about 2,500 in
+that time (computed).
+
+Found: the loop's first lapse was refused as an orphan and sent again a round later; a statement command started by a
+slow shell is still refused where its grid time is past ("it would land late"), which is right, and the run's script
+now asks the node its score and sends at the next grid time. Not run: a statement killed, the fee under congestion, a
+citation, a position with one side behind a reserve on a loop that listens.
