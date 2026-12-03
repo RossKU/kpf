@@ -249,6 +249,7 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
         count: 1,
         a_cooldown: 0,
         b_cooldown: 0,
+        fees: vec![],
     };
     let rest = |o: &BilateralOrder, v: i64, m: i64, f: i64| {
         if o.left - n > 0 {

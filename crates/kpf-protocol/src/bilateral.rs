@@ -384,11 +384,13 @@ pub struct Bilateral {
     pub a_price: i64,
     /// B's price: down to it B was promised A is not bust.
     pub b_price: i64,
-    /// The count of legs as the moving part has it: the number of legs, and `MARK` more where the position may be
-    /// merged across markets (`legs_n`, `marked`).
+    /// The count of legs as the moving part has it: the number of legs, `MARK` more where the position may be merged
+    /// across markets (`legs_n`, `marked`), and `2 MARK` more where a leg carries a holding fee (`flagged`).
     pub count: i64,
     pub a_cooldown: i64,
     pub b_cooldown: i64,
+    /// The holding fee of each leg (docs/DESIGN-SWITCHES.md, B.3): one a leg, or empty where no leg carries one.
+    pub fees: Vec<Option<HoldingFee>>,
 }
 
 impl Bilateral {
@@ -413,9 +415,35 @@ impl Bilateral {
         self.count % MARK
     }
 
-    /// Whether the position may be merged across markets (the mark in its count).
+    /// Whether the position may be merged across markets (the mark in its count: `count / MARK` odd).
     pub fn marked(&self) -> bool {
-        self.count / MARK == 1
+        (self.count / MARK) % 2 == 1
+    }
+
+    /// Whether the count carries the flag of a holding fee (docs/DESIGN-SWITCHES.md, B.3: `count / MARK` 2 or 3). No
+    /// built script merges or nets such a position: `KpfBiMerge` asks a mark of 0 or 1.
+    pub fn flagged(&self) -> bool {
+        self.count / MARK >= FEE_FLAG
+    }
+
+    /// The holding fee of leg `i` (from 0), if it carries one.
+    pub fn fee_of(&self, i: usize) -> Option<HoldingFee> {
+        self.fees.get(i).copied().flatten()
+    }
+
+    /// Whether a leg carries a holding fee.
+    pub fn has_fee(&self) -> bool {
+        self.fees.iter().any(|f| f.is_some())
+    }
+
+    /// The bytes of leg `i` as the chain folds it: 111, or 129 with its fee.
+    pub fn leg_bytes_at(&self, i: usize) -> Vec<u8> {
+        fee_leg_bytes(&self.legs[i], self.fee_of(i).as_ref())
+    }
+
+    /// The chain of the first `k` legs (32 zero bytes for none): what opens the row of leg `k + 1`.
+    pub fn chain_before(&self, k: usize) -> [u8; 32] {
+        (0..k).fold([0u8; 32], |g, i| blake2b(&[&g[..], &self.leg_bytes_at(i)].concat()))
     }
 
     /// Whether nobody's signature may merge or net it: both sides' times are nothing or even (the review's L1: a
@@ -452,9 +480,10 @@ impl Bilateral {
         v
     }
 
-    /// The root of the legs' chain: `g_0` = 32 zero bytes, `g_i = blake2b(g_(i-1) + leg_i)`.
+    /// The root of the legs' chain: `g_0` = 32 zero bytes, `g_i = blake2b(g_(i-1) + leg_i)`, a leg with a fee of 129
+    /// bytes.
     pub fn legs_root(&self) -> [u8; 32] {
-        self.legs.iter().fold([0u8; 32], |g, l| blake2b(&[&g[..], &leg_bytes(l)].concat()))
+        (0..self.legs.len()).fold([0u8; 32], |g, i| blake2b(&[&g[..], &self.leg_bytes_at(i)].concat()))
     }
 
     pub fn fixed_hash(&self) -> [u8; 32] {
@@ -497,14 +526,25 @@ impl Bilateral {
         if self.legs.iter().any(|l| !leg_size_ok(l) || l.entry <= 0 || l.entry > l.price_max || !leg_kind_ok(l)) || !legs_sum_ok(&self.legs) {
             return bad("a leg is out of its bound");
         }
+        // (A holding fee: one a leg or none; each within its bounds, the sums of a trace with the most fee counted
+        // within 64 bits; a fee leg only under the count's flag. docs/DESIGN-SWITCHES.md, B.3.)
+        if !self.fees.is_empty() && self.fees.len() != self.legs.len() {
+            return bad("its fees are one a leg, or none");
+        }
+        if (0..self.legs.len()).any(|i| self.fee_of(i).is_some_and(|f| !fee_leg_ok(&self.legs[i], &f))) || !fee_sums_ok(self) {
+            return bad("a leg's holding fee is out of its bounds");
+        }
+        if self.has_fee() != self.flagged() {
+            return bad("a leg with a holding fee stands under the count's flag, and only such a position does");
+        }
         if !(0..=MARGIN_MAX).contains(&self.a_margin) || !(0..=MARGIN_MAX).contains(&self.b_margin) || self.pot_bond() <= 0 {
             return bad("a margin is out of range, or the pot is too small for a bond");
         }
         if !(1..=DISPUTE_PERIOD_MAX).contains(&self.dispute_period) || !(1..=BPS).contains(&self.bond_bps) || !(0..LATE_AGAIN).contains(&self.t.late_daa) {
             return bad("the max delay, the dispute period or the bond rate is out of range");
         }
-        if self.count < 1 || (!count_free && self.legs_n() != self.legs.len() as i64) || !(0..=1).contains(&(self.count / MARK)) {
-            return bad("its count of legs is not its legs' (and a mark of 0 or 1)");
+        if self.count < 1 || (!count_free && self.legs_n() != self.legs.len() as i64) || !(0..=1 + FEE_FLAG).contains(&(self.count / MARK)) {
+            return bad("its count of legs is not its legs' (and a mark of 0 or 1, with the flag of a holding fee or without)");
         }
         if self.a_key == self.b_key {
             return bad("its two keys are one: a position of one owner is no bilateral position");
@@ -519,10 +559,16 @@ impl Bilateral {
     /// The position of its terms (90 bytes), its legs and a moving part, refusing a moving part of any other length
     /// (1.2: the form is the length) and a max delay not the terms'.
     pub fn from_parts(terms: &[u8], legs: Vec<XLeg>, moving: &[u8]) -> Result<Bilateral> {
-        Bilateral::from_parts_with(terms, legs, moving, false)
+        Bilateral::from_parts_with(terms, legs, vec![], moving, false)
     }
 
-    fn from_parts_with(terms: &[u8], legs: Vec<XLeg>, moving: &[u8], count_free: bool) -> Result<Bilateral> {
+    /// `from_parts`, with each leg's holding fee (one a leg, or none).
+    pub fn from_parts_fees(terms: &[u8], legs: Vec<XLeg>, fees: Vec<Option<HoldingFee>>, moving: &[u8]) -> Result<Bilateral> {
+        Bilateral::from_parts_with(terms, legs, fees, moving, false)
+    }
+
+    fn from_parts_with(terms: &[u8], legs: Vec<XLeg>, fees: Vec<Option<HoldingFee>>, moving: &[u8], count_free: bool) -> Result<Bilateral> {
+        let fees = if fees.iter().all(|f| f.is_none()) { vec![] } else { fees };
         let bad = |why: &str| Error::Decode(format!("not a bilateral position: {why}"));
         if moving.len() != BILATERAL_MOVING_LEN {
             return Err(bad("its moving part is 183 bytes"));
@@ -552,6 +598,7 @@ impl Bilateral {
             count: v(at::COUNT),
             a_cooldown: v(at::A_TIME),
             b_cooldown: v(at::B_TIME),
+            fees,
         };
         if a.moving() != moving {
             return Err(bad("its bytes"));
@@ -614,8 +661,21 @@ pub struct BilateralMatched {
 /// `KpfOrderMatch`: a long order holding `long_value` and a short one holding `short_value`, of the template `tpl`,
 /// matched for `n` units at `x`. Refuses what the script refuses (3.2, row by row, with review S2, S4 and S8).
 pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
+    match_of(tpl.hash(), tpl, None, long, long_value, short, short_value, n, x)
+}
+
+/// `KpfOrderMatchHoldingFee` (docs/DESIGN-SWITCHES.md, B.9, the first piece): two orders of the fee book `ft` matched
+/// as `bilateral_match` matches them, `from` the later of the two orders' landings. Beyond its twin: the leg an eighth
+/// of a leg's bound; the unit's fee `ft.unit_at(x)`, rounded down and never 0, the long's to pay where `k` is above
+/// zero; the leg of 129 bytes; the count `1 + MARK (2 + m)`.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_match_fee(ft: &FeeTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64, from: i64) -> Result<BilateralMatched> {
+    match_of(ft.hash(), &ft.terms, Some((ft.k, from)), long, long_value, short, short_value, n, x)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn match_of(h: [u8; 32], tpl: &BilateralTerms, fee: Option<(i64, i64)>, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
     // Row 2: one template, the long of way 1 (11 with the mark), the short of way 2 (12).
-    let h = tpl.hash();
     if long.tpl != h || short.tpl != h {
         return no("the two orders are not of the same terms: they do not mean the same position");
     }
@@ -647,6 +707,18 @@ pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: 
     if !tpl.leg_ok(n) {
         return no("the leg is beyond what is computed at its market's limit");
     }
+    // The fee (B.9, items 3 and 5 to 7): an eighth of the leg's bound, `k` 1 to 5,000 in size, the unit's fee never 0.
+    let fee = match fee {
+        None => None,
+        Some((k, from)) => {
+            if n / tpl.scale > (MARGIN_MAX / tpl.price_max - 1) / 8 {
+                return no("a leg with a holding fee is an eighth of a leg's bound at the most");
+            }
+            let ft = FeeTerms { terms: *tpl, k };
+            ft.check()?;
+            Some(HoldingFee { fee: ft.unit_at(x)?, from })
+        }
+    };
     let mmr = tpl.t.mmr_bps;
     // Row 9.
     let (am, lf, lrest) = long.filled(long_value, n)?;
@@ -682,9 +754,10 @@ pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: 
         b_counter_margin: cb,
         a_price: promised(true, x, ca, n, tpl.scale, tpl.price_max),
         b_price: promised(false, x, cb, n, tpl.scale, tpl.price_max),
-        count: 1 + if long.marked() && short.marked() { MARK } else { 0 },
+        count: 1 + if long.marked() && short.marked() { MARK } else { 0 } + if fee.is_some() { FEE_FLAG * MARK } else { 0 },
         a_cooldown: 0,
         b_cooldown: 0,
+        fees: fee.map(|f| vec![Some(f)]).unwrap_or_default(),
     };
     position.check()?;
     Ok(BilateralMatched { position, tips: lf + sf, long: lrest, short: srest })
@@ -713,9 +786,10 @@ pub enum BilateralObj {
     Offer(BilateralOffer),
 }
 
-/// A position's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes.
+/// A position's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg (129 with a holding fee:
+/// its two pushes of 8 bytes follow, where the next leg or the 183 bytes begin with a push of 32), the 183 bytes.
 fn position_bytes(a: &Bilateral) -> Vec<u8> {
-    [a.terms(), vec![a.legs.len() as u8], a.legs.iter().flat_map(leg_bytes).collect(), a.moving()].concat()
+    [a.terms(), vec![a.legs.len() as u8], (0..a.legs.len()).flat_map(|i| a.leg_bytes_at(i)).collect(), a.moving()].concat()
 }
 
 /// A position read from the front of `rest`, and how many bytes it took.
@@ -729,12 +803,29 @@ fn position_read_with(rest: &[u8], count_free: bool) -> Result<(Bilateral, usize
         return Err(bad("a position's length"));
     }
     let k = rest[90] as usize;
-    let end = 91 + 111 * k + BILATERAL_MOVING_LEN;
+    let (mut legs, mut fees, mut at) = (vec![], vec![], 91);
+    for _ in 0..k {
+        let l = rest.get(at..at + 111).and_then(crate::thin::leg_read).ok_or_else(|| bad("a leg"))?;
+        at += 111;
+        // (A leg with a holding fee: the next byte is a push of 8, where a leg or the moving part begins with one of 32.)
+        let f = if rest.get(at) == Some(&0x08) {
+            let b = rest.get(at..at + 18).ok_or_else(|| bad("a leg's holding fee"))?;
+            if b[9] != 0x08 {
+                return Err(bad("a leg's holding fee"));
+            }
+            at += 18;
+            Some(HoldingFee { fee: int8(&b[1..9]), from: int8(&b[10..18]) })
+        } else {
+            None
+        };
+        legs.push(l);
+        fees.push(f);
+    }
+    let end = at + BILATERAL_MOVING_LEN;
     if rest.len() < end {
         return Err(bad("a position's length"));
     }
-    let legs = rest[91..91 + 111 * k].chunks(111).map(crate::thin::leg_read).collect::<Option<Vec<_>>>().ok_or_else(|| bad("a leg"))?;
-    Ok((Bilateral::from_parts_with(&rest[..90], legs, &rest[91 + 111 * k..end], count_free)?, end))
+    Ok((Bilateral::from_parts_with(&rest[..90], legs, fees, &rest[at..end], count_free)?, end))
 }
 
 impl BilateralObj {
@@ -761,7 +852,8 @@ impl BilateralObj {
     }
 
     /// Kind 26 an order (its terms' hash, the owner's key, nine pushed numbers); kind 27 a position (its 90
-    /// bytes of terms, a count of legs, 111 bytes a leg, the 183 bytes); kind 28 a bilateral anchor (nothing more);
+    /// bytes of terms, a count of legs, 111 bytes a leg or 129 with a holding fee, the 183 bytes); kind 28 a bilateral
+    /// anchor (nothing more);
     /// kind 29 a statement (the position as it binds it, the statement, what it says); kind 30 a statement disputed
     /// at a point (the same, with the disputer's key and the point before what it says); kind 31 the note of an
     /// offered side (its hash `h`, the leaver's key, the key it names, five pushed numbers: the side, the base, the price,
@@ -1071,18 +1163,32 @@ impl Bilateral {
         [self.terms(), self.legs_root().to_vec()].concat()
     }
 
-    /// The trace at the prices `a` (one a leg) of a statement that leaves the leg `skip` out (0: none).
+    /// The trace at the prices `a` (one a leg) of a statement that leaves the leg `skip` out (0: none), of a position
+    /// with no holding fee (`trace_without_at` counts a fee to a statement's time).
     pub fn trace_without(&self, a: &[i64], skip: i64) -> Vec<Row> {
+        debug_assert!(!self.has_fee(), "a position with a holding fee is traced at a time: trace_without_at");
+        self.trace_without_at(a, skip, 0)
+    }
+
+    /// The trace at the prices `a` of a statement of the time `t0` that leaves the leg `skip` out: a leg with a holding
+    /// fee counts it to `t0` (docs/DESIGN-SWITCHES.md, B.3; `fee_row_after`).
+    pub fn trace_without_at(&self, a: &[i64], skip: i64, t0: i64) -> Vec<Row> {
         let mut rows: Vec<Row> = vec![];
         for (i, (l, p)) in self.legs.iter().zip(a).enumerate() {
-            rows.push(crate::thin::row_after(rows.last().unwrap_or(&Row::ZERO), l, *p, skip == i as i64 + 1));
+            let before = rows.last().copied().unwrap_or(Row::ZERO);
+            rows.push(fee_row_after(&before, l, self.fee_of(i).as_ref(), *p, skip == i as i64 + 1, t0));
         }
         rows
     }
 
-    /// The trace of a withdrawal at the prices `a`.
+    /// The trace of a withdrawal at the prices `a`, of a position with no holding fee.
     pub fn trace(&self, a: &[i64]) -> Vec<Row> {
         self.trace_without(a, 0)
+    }
+
+    /// The trace of a withdrawal at the prices `a` stated at `t0`.
+    pub fn trace_at(&self, a: &[i64], t0: i64) -> Vec<Row> {
+        self.trace_without_at(a, 0, t0)
     }
 
     /// The position as `crate::thin::Position` reads its legs (no reserve; the counter margins where the 138 form has its asks),
@@ -1124,7 +1230,13 @@ impl Bilateral {
 
     /// The most `side` withdraws at the prices `a`: its due less its floor (no less than nothing).
     pub fn take_max(&self, side: i64, a: &[i64]) -> i64 {
-        let rows = self.trace(a);
+        debug_assert!(!self.has_fee(), "a position with a holding fee: take_max_at");
+        self.take_max_at(side, a, 0)
+    }
+
+    /// `take_max` at a statement's time `t0` (a holding fee counted to it).
+    pub fn take_max_at(&self, side: i64, a: &[i64], t0: i64) -> i64 {
+        let rows = self.trace_at(a, t0);
         let Some(last) = rows.last() else { return 0 };
         (self.due_by(side, last) - self.floor(side, last).min(self.due_by(side, last))).max(0)
     }
@@ -1133,6 +1245,13 @@ impl Bilateral {
     /// gain moved to A's margin, the amount out of the side's, the legs' entries at the rows' prices, the rest as it
     /// is (the stater's time written where `self` is the bound position). `None` where a margin falls below zero.
     pub fn took(&self, side: i64, amount: i64, rows: &[Row]) -> Option<Bilateral> {
+        debug_assert!(!self.has_fee(), "a position with a holding fee: took_at");
+        self.took_at(side, amount, rows, 0)
+    }
+
+    /// `took` of a withdrawal stated at `t0`: a leg with a holding fee is counted from `from'`, its clock moved by the
+    /// whole ticks the row paid (B.3, the second chain).
+    pub fn took_at(&self, side: i64, amount: i64, rows: &[Row], t0: i64) -> Option<Bilateral> {
         let last = rows.last()?;
         let (mut am, mut bm) = (self.a_margin + last.gain, self.b_margin - last.gain);
         match side {
@@ -1144,7 +1263,8 @@ impl Bilateral {
             return None;
         }
         let legs = self.legs.iter().zip(rows).map(|(l, r)| XLeg { entry: r.a, ..*l }).collect();
-        Some(Bilateral { legs, a_margin: am, b_margin: bm, ..self.clone() })
+        let fees = (0..self.fees.len()).map(|i| self.fee_of(i).map(|f| f.paid_to(&self.legs[i], t0).1)).collect();
+        Some(Bilateral { legs, a_margin: am, b_margin: bm, fees, ..self.clone() })
     }
 
     /// `KpfBiAnswerWithdraw`: whether the end of a withdrawal is right on this position as the statement binds it (`self`, the
@@ -1316,10 +1436,52 @@ impl Bilateral {
     /// (one a leg): 0 the end, 2i - 1 row i, 2i the price of row i; the rows by `KpfStmtAnswerRow`'s and
     /// `KpfBiAnswerPrice`'s rules (`thin::Position::rows_wrong_point` on a shell of no reserve). `None`: the rule's.
     pub fn wrong_point(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64]) -> Option<i64> {
+        debug_assert!(!self.has_fee(), "a position with a holding fee is judged at a time: wrong_point_at");
+        self.wrong_point_at(kind, tk, stater_key, outs, held, c, 0)
+    }
+
+    /// `wrong_point` of a statement of the time `t0`: a row of a leg with a holding fee by `KpfBiAnswerRowHoldingFee`'s
+    /// rule (`fee_row_judged`), a row of a leg with none by `KpfStmtAnswerRow`'s.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wrong_point_at(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
         }
-        self.shell().rows_wrong_point(kind, tk, c)
+        if !self.has_fee() {
+            return self.shell().rows_wrong_point(kind, tk, c);
+        }
+        self.rows_wrong_point_fee(kind, tk, c, t0)
+    }
+
+    /// `thin::Position::rows_wrong_point_by` over the chain of this position's legs, 129 bytes a leg with a fee: the
+    /// first row or price of the trace that is wrong at the committee's prices `c`, its end being right.
+    fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64) -> Option<i64> {
+        let rows = &tk.rows;
+        let (n, m) = (rows.len(), self.legs.len());
+        let mut chain = vec![[0u8; 32]];
+        for i in 0..m {
+            chain.push(blake2b(&[&chain[i][..], &self.leg_bytes_at(i)].concat()));
+        }
+        let own = |k: usize| -> Option<[u8; 32]> { (k + m >= n + 1).then(|| chain[k + m - n]) };
+        if let Some(k) = (1..=n).rev().find(|k| own(*k) != Some(rows[k - 1].g) || rows[k - 1].g == [0; 32]) {
+            return Some(if rows[k - 1].g == [0; 32] || k == n { 2 * k as i64 - 1 } else { 2 * k as i64 + 1 });
+        }
+        for (i, l) in self.legs.iter().enumerate() {
+            let Some(row) = rows.get(i) else { return Some(2 * i as i64 + 1) };
+            let before = if i == 0 { Row::ZERO } else { rows[i - 1] };
+            let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
+            let judged = match self.fee_of(i) {
+                Some(f) => fee_row_judged(&before.g, l, &f, &before, row, leave, t0),
+                None => crate::thin::row_judged_in(kind, &before.g, l, &before, row, leave, tk.side),
+            };
+            if judged != Some(true) {
+                return Some(2 * i as i64 + 1);
+            }
+            if !crate::thin::price_right(l, row, c[i], self.t.g_bps) {
+                return Some(2 * i as i64 + 2);
+            }
+        }
+        None
     }
 
     /// The statement a stater's tool makes: refused where `KpfBiState` refuses it (`change_refusal`) or where its
@@ -1344,10 +1506,10 @@ impl Bilateral {
         if a.len() != self.legs.len() {
             return no("a withdrawal states one price a leg");
         }
-        let tk = PosWithdraw { side, amount, rows: self.trace(a), skip: 0, leave: None };
+        let tk = PosWithdraw { side, amount, rows: self.trace_at(a, t0), skip: 0, leave: None };
         let key = self.key_of(side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
-        let after = b.took(side, amount, &tk.rows).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
+        let after = b.took_at(side, amount, &tk.rows, t0).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
         let outs = Outs::of(&[Out { key: false, to: after.hash(), value: held - amount }, Out { key: true, to: key, value: amount }]).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
         Ok((self.statement(KIND_POSITION_WITHDRAW, &tk, &outs, t0, held)?, tk))
     }
@@ -1361,7 +1523,7 @@ impl Bilateral {
         }
         let stater_key = self.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
         let named = self.end_named();
-        let rows = self.trace_without(a, named);
+        let rows = self.trace_without_at(a, named, t0);
         let b = self.bound(kind, side, t0);
         let e = b.ended(kind, side, named, &rows, &stater_key).ok_or_else(|| {
             Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "the side is not below its maintenance less the tolerance at the prices stated: no liquidation".into() } else { "the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close".into() })
@@ -1588,6 +1750,9 @@ pub fn merge_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -
         return Some("each position has a leg or more, and the two together six at the most");
     }
     let mk = a.count / MARK;
+    if a.flagged() || b.flagged() {
+        return Some("a position under the count's flag of a holding fee is not merged by KpfBiMerge (its mark is 0 or 1)");
+    }
     if b.count / MARK != mk || mk > 1 {
         return Some("the two marks differ (or are not 0 or 1): only positions of equal marks are merged");
     }
@@ -1636,8 +1801,12 @@ impl Bilateral {
         let will = a.cooldown.max(b.cooldown).max(x1.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?).max(x2.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
         let mut legs = a.legs.clone();
         legs.extend(o.legs.iter().copied());
+        // (Each leg keeps its holding fee and its clock, the turn changing no byte of it: docs/DESIGN-SWITCHES.md, B.2.)
+        let fees: Vec<Option<HoldingFee>> = (0..a.legs.len()).map(|i| a.fee_of(i)).chain((0..o.legs.len()).map(|i| o.fee_of(i))).collect();
+        let fees = if fees.iter().any(|f| f.is_some()) { fees } else { vec![] };
         Ok(Bilateral {
             legs,
+            fees,
             a_margin: a.a_margin + o.a_margin,
             b_margin: a.b_margin + o.b_margin,
             cooldown: will,
@@ -1724,6 +1893,9 @@ impl Bilateral {
         }
         if ia >= ib || ib as i64 >= n {
             return bad("the two legs are named first before second, within the position");
+        }
+        if self.has_fee() {
+            return bad("a leg carries a holding fee: KpfBiNet shows legs of 111 bytes alone");
         }
         let (la, lb) = (self.legs[ia], self.legs[ib]);
         if Bilateral::head_of(&la) != Bilateral::head_of(&lb) {
@@ -2095,6 +2267,12 @@ impl Bilateral {
     /// it keeps whole): the stayer may liquidate it at a grid time up to a max delay before the taking. `None` where the
     /// prices are not one a leg or the side is not 1 or 2.
     pub fn short_of_maintenance(&self, side: i64, delta: i64, p: &[i64]) -> Option<bool> {
+        debug_assert!(!self.has_fee(), "a position with a holding fee: short_of_maintenance_at");
+        self.short_of_maintenance_at(side, delta, p, 0)
+    }
+
+    /// `short_of_maintenance` at the time `t0` (a holding fee counted to it).
+    pub fn short_of_maintenance_at(&self, side: i64, delta: i64, p: &[i64], t0: i64) -> Option<bool> {
         if p.len() != self.legs.len() || self.legs.is_empty() {
             return None;
         }
@@ -2104,9 +2282,220 @@ impl Bilateral {
             SIDE_B => x.b_margin = x.b_margin.checked_add(delta)?,
             _ => return None,
         }
-        let rows = x.trace(p);
+        let rows = x.trace_at(p, t0);
         let last = rows.last()?;
         let (w, e) = last.asked(side);
         Some(x.due_by(side, last) < rate_up(w, x.t.mmr_bps + x.t.g_bps) + e)
+    }
+}
+
+// ================================================================ the holding fee (docs/DESIGN-SWITCHES.md, Part B, the
+// bilateral half; B.9's first piece)
+//
+// A leg's holding fee is one signed number, a unit a day, that its two sides agree at its entry: above zero the long pays
+// the short, below zero the short pays the long. Two orders agree it by signing one template of 210 bytes, the 201 of
+// the terms and the fee `k` in hundredths of a basis point (a fee book, B.2 (b)); `KpfOrderMatchHoldingFee` turns it into
+// the unit's fee at the match's price, rounded down, and writes the leg of 129 bytes: the 111, the fee and `from`, the
+// later of the two orders' landings. A statement's row counts the fee to its time `t0` in A's gain
+// (`KpfBiAnswerRowHoldingFee`); a withdrawal pays it, the second chain moving `from` by the whole ticks paid. The count
+// carries a flag, `n + MARK (2 + m)`, so that no built script merges or nets such a position.
+
+/// The length of a bilateral leg with a holding fee: the 111 bytes, the fee a unit a day and `from`, each a push of 8.
+pub const FEE_LEG_LEN: usize = 129;
+/// The length of the terms of a fee book: the 201 bytes of the terms and the push of `k`.
+pub const FEE_TEMPLATE_LEN: usize = 210;
+/// The most `k` says in size, in hundredths of a basis point: 50 basis points a day, a two-hundredth of the price.
+pub const FEE_K_MAX: i64 = 5_000;
+/// The flag of a holding fee in a position's count (B.3): `n + MARK (FEE_FLAG + m)`.
+pub const FEE_FLAG: i64 = 2;
+/// The DAA of one tick of a fee: a thousandth of a day.
+pub const FEE_TICK: i64 = 864;
+/// The most ticks counted between two payments: 1,000 days (an overflow bound at a withdrawal; B.3).
+pub const FEE_TICKS_MAX: i64 = 1_000_000;
+
+/// The holding fee of a bilateral leg (B.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoldingFee {
+    /// The fee a unit a day, signed and never 0: above zero the long pays the short.
+    pub fee: i64,
+    /// The DAA score it is counted from.
+    pub from: i64,
+}
+
+impl HoldingFee {
+    /// The fee a day of the leg `l`: `quoteAt(size, scale, |fee|)`, rounded down.
+    pub fn day(&self, l: &XLeg) -> i64 {
+        worth(l.size, self.fee.saturating_abs(), l.scale)
+    }
+
+    /// The whole ticks of 864 DAA from `from` to `t0`: 0 where `t0` is not after it, `FEE_TICKS_MAX` at the most.
+    pub fn ticks(&self, t0: i64) -> i64 {
+        if t0 <= self.from {
+            0
+        } else {
+            ((t0 - self.from) / FEE_TICK).min(FEE_TICKS_MAX)
+        }
+    }
+
+    /// What is owed to `t0`, rounded up (`day x ticks / 1,000`), and the fee as the second chain writes it: `from`
+    /// moved by the whole ticks counted, so that the part of a tick stays owed.
+    pub fn paid_to(&self, l: &XLeg, t0: i64) -> (i64, HoldingFee) {
+        let (day, ticks) = (self.day(l), self.ticks(t0));
+        let owed = (day / 1_000) * ticks + ((day % 1_000) * ticks + 999) / 1_000;
+        (owed, HoldingFee { fee: self.fee, from: self.from + FEE_TICK * ticks })
+    }
+
+    /// Whether side A pays it on the leg `l`: A long and the fee above zero, or A short and the fee below.
+    pub fn a_pays(&self, l: &XLeg) -> bool {
+        (l.dir == LONG) == (self.fee > 0)
+    }
+
+    /// What it moves to A's gain at `t0`: less by what is owed where A pays, more where A is paid.
+    pub fn a_gain(&self, l: &XLeg, t0: i64) -> i64 {
+        let owed = self.paid_to(l, t0).0;
+        if self.a_pays(l) {
+            -owed
+        } else {
+            owed
+        }
+    }
+}
+
+/// The bytes of a leg as a chain folds it: its 111, and with a holding fee the fee and `from`, 129.
+pub fn fee_leg_bytes(l: &XLeg, f: Option<&HoldingFee>) -> Vec<u8> {
+    match f {
+        None => leg_bytes(l),
+        Some(f) => [leg_bytes(l), i9(f.fee), i9(f.from)].concat(),
+    }
+}
+
+/// The chain of `legs` (each with its holding fee, or none) from `g`.
+pub fn chain_of_fees(g: [u8; 32], legs: &[(XLeg, Option<HoldingFee>)]) -> [u8; 32] {
+    legs.iter().fold(g, |g, (l, f)| blake2b(&[&g[..], &fee_leg_bytes(l, f.as_ref())].concat()))
+}
+
+/// Whether a leg with the holding fee `f` is within the bounds `KpfBiAnswerRowHoldingFee` holds it to (B.9, item 5): a
+/// futures leg (direction 1 or 2) of a scale of 1 to 10^9, a limit and a size above zero; its size an eighth of a
+/// leg's bound; its fee never 0 and at most the limit over 200 in size; `from` not below zero and below the lock-time
+/// threshold. Outside them a row of the leg is wrong.
+pub fn fee_leg_ok(l: &XLeg, f: &HoldingFee) -> bool {
+    (l.dir == LONG || l.dir == SHORT)
+        && l.scale > 0
+        && l.scale <= SCALE_MAX
+        && l.price_max > 0
+        && l.size > 0
+        && l.size / l.scale <= (MARGIN_MAX / l.price_max - 1) / 8
+        && f.fee != 0
+        && f.fee.checked_abs().is_some_and(|v| v <= l.price_max / 200)
+        && (0..LOCK_TIME_THRESHOLD).contains(&f.from)
+}
+
+/// Whether the sums of a trace of the position, at any prices within its markets' limits and with the most fee a row
+/// counts (1,000 days of each fee leg), stay within 64 bits: `legs_sum_ok` with each fee's term (B.3, "Bounds"). The
+/// tool states on no position beyond it.
+pub fn fee_sums_ok(a: &Bilateral) -> bool {
+    a.legs
+        .iter()
+        .enumerate()
+        .try_fold(0i64, |s, (i, l)| {
+            if l.scale <= 0 {
+                return None;
+            }
+            let w = (l.size / l.scale).checked_add(1)?.checked_mul(l.price_max)?;
+            let f = match a.fee_of(i) {
+                None => 0,
+                Some(f) => (l.size / l.scale).checked_add(1)?.checked_mul(f.fee.checked_abs()?)?.checked_mul(1_000)?.checked_add(1)?,
+            };
+            s.checked_add(w)?.checked_add(f)
+        })
+        .is_some()
+}
+
+/// The row after `before` for the leg `l` (with the holding fee `f`, or none) at the price `a` in a statement of the
+/// time `t0`; `left_out`: the statement leaves the leg out. Of a leg with no fee, `thin::row_after`. Of a leg with a
+/// fee (`KpfBiAnswerRowHoldingFee`, B.9 items 7 and 8): A's gain is the futures leg's, less what is owed to `t0` where A
+/// pays and more where A is paid; the notional of each side the leg's worth; the chain the 129 bytes; the second chain
+/// the leg at its new entry with `from` moved by the whole ticks counted, or the one before where the leg leaves.
+pub fn fee_row_after(before: &Row, l: &XLeg, f: Option<&HoldingFee>, a: i64, left_out: bool, t0: i64) -> Row {
+    let Some(f) = f else { return crate::thin::row_after(before, l, a, left_out) };
+    let (w, we) = (l.worth(a), l.worth(l.entry));
+    let d = if l.dir == LONG { w - we } else { we - w };
+    let (_, next) = f.paid_to(l, t0);
+    let h = if left_out { before.h } else { blake2b(&[&before.h[..], &fee_leg_bytes(&XLeg { entry: a, ..*l }, Some(&next))].concat()) };
+    Row { a, gain: before.gain + (d + f.a_gain(l, t0)), wa: before.wa + w, wb: before.wb + w, ea: before.ea, eb: before.eb, tk: 0, g: blake2b(&[&before.g[..], &fee_leg_bytes(l, Some(f))].concat()), h }
+}
+
+/// `KpfBiAnswerRowHoldingFee`'s verdict of the row `row` of a statement of the time `t0`, opened by the chain `prev` and
+/// the leg `l` with the fee `f`: `None` where they do not open the row's chain (the script takes neither verdict). A
+/// row that carries the seed of every chain is wrong (`KpfStmtAnswerRow` answers it so, with no leg). The row is right
+/// where `prev` is the chain of the row before, the price is above zero and within the limit, the leg is within its
+/// bounds (`fee_leg_ok`), the leg that leaves is what the statement says of it, and the row is `fee_row_after`'s.
+pub fn fee_row_judged(prev: &[u8; 32], l: &XLeg, f: &HoldingFee, before: &Row, row: &Row, leave: Option<(crate::reserve::Head, i64)>, t0: i64) -> Option<bool> {
+    if row.g == [0; 32] {
+        return Some(false);
+    }
+    if blake2b(&[&prev[..], &fee_leg_bytes(l, Some(f))].concat()) != row.g {
+        return None;
+    }
+    let said = leave.is_none_or(|(head, units)| head == crate::reserve::Head::of(l) && units == crate::reserve::units_of(l));
+    Some(*prev == before.g && row.a > 0 && row.a <= l.price_max && fee_leg_ok(l, f) && said && *row == fee_row_after(before, l, Some(f), row.a, leave.is_some(), t0))
+}
+
+/// The terms of a fee book (B.2 (b)): the 201 bytes of `BilateralTerms` and `k`, hundredths of a basis point of the
+/// match's price a unit a day, signed (above zero the long pays the short), 1 to 5,000 in size. Its 210 bytes are
+/// what both orders of the book hash; `KpfOrderMatch` (typed 201) opens no order of it, and its twin no order of 201.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeeTerms {
+    pub terms: BilateralTerms,
+    pub k: i64,
+}
+
+impl FeeTerms {
+    /// The 210 bytes: the 201, then `k` at 201..210 (its number at 202).
+    pub fn bytes(&self) -> Vec<u8> {
+        [self.terms.bytes(), i9(self.k)].concat()
+    }
+
+    pub fn hash(&self) -> [u8; 32] {
+        blake2b(&self.bytes())
+    }
+
+    /// `k`: never 0, and 5,000 at the most in size.
+    pub fn check(&self) -> Result<()> {
+        if self.k == 0 || self.k.abs() > FEE_K_MAX {
+            return no("a fee book's fee is 0.01 to 50 basis points a day in size: no book of a fee of nothing (that is the book of 201 bytes)");
+        }
+        Ok(())
+    }
+
+    /// Reads 210 bytes back, refusing anything that is not exactly the terms of a fee book.
+    pub fn from_bytes(b: &[u8]) -> Result<FeeTerms> {
+        if b.len() != FEE_TEMPLATE_LEN || b[201] != 0x08 {
+            return Err(Error::Decode("not the terms of a fee book: they are the 201 bytes and a push of the fee, 210 bytes".into()));
+        }
+        let ft = FeeTerms { terms: BilateralTerms::from_bytes(&b[..201])?, k: int8(&b[202..210]) };
+        ft.check()?;
+        Ok(ft)
+    }
+
+    /// The unit's fee a day at the price `x`: the split product `(x / 10^6) |k| + ((x % 10^6) |k|) / 10^6`, rounded
+    /// down (never above `x / 200`), signed as `k`. Refused where it is 0 (review SW-10: never raised to 1).
+    pub fn unit_at(&self, x: i64) -> Result<i64> {
+        let k = self.k.abs();
+        let u = (x / 1_000_000) * k + ((x % 1_000_000) * k) / 1_000_000;
+        if u <= 0 {
+            return no("the fee rounds to no sompi a unit at this price: no leg is written with a fee of nothing");
+        }
+        Ok(if self.k > 0 { u } else { -u })
+    }
+
+    /// The `k` of a side that says `--fee-bps` in hundredths of a basis point `h` (what it pays a day; below zero, what
+    /// it is paid): a long's `h`, a short's `-h`.
+    pub fn k_of(long: bool, h: i64) -> i64 {
+        if long {
+            h
+        } else {
+            -h
+        }
     }
 }

@@ -160,7 +160,7 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
     let (ca, cb) = (up(qa), up(qb));
     let pa = (x + (ca / n) * sc + ((ca % n) * sc) / n).min(t.price_max);
     let pb = (x - (cb / n) * sc - ((cb % n) * sc) / n).max(0);
-    let position = Bilateral { t: t.t, legs: vec![t.leg(n, x)], a_key: l.owner, b_key: s.owner, a_margin: am, b_margin: bm, cooldown: 0, dispute_period: t.dispute_period, bond_bps: t.bond_bps, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, count: 1, a_cooldown: 0, b_cooldown: 0 };
+    let position = Bilateral { t: t.t, legs: vec![t.leg(n, x)], a_key: l.owner, b_key: s.owner, a_margin: am, b_margin: bm, cooldown: 0, dispute_period: t.dispute_period, bond_bps: t.bond_bps, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
     let rest = |o: &BilateralOrder, v: i64, m: i64, f: i64| {
         if o.left - n > 0 {
             BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, ..*o }, v - m - f)
@@ -420,7 +420,7 @@ fn t28_add_random() {
         let t = BilateralTerms { t: terms(500, late), ..base_t };
         let (am, bm) = if r.one_in(5) { (MARGIN_MAX - r.below(3 * KAS), r.range(0, 50 * KAS)) } else { (r.range(KAS, 50 * KAS), r.range(KAS, 50 * KAS)) };
         let at_will = if r.one_in(3) { 0 } else { r.range(0, 20_000) };
-        let a = Bilateral { t: t.t, legs: vec![t.leg(10 * SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: am, b_margin: bm, cooldown: at_will, dispute_period: 600, bond_bps: 1_000, a_counter_margin: 5 * KAS, b_counter_margin: 5 * KAS, a_price: P10 + P10 / 20, b_price: P10 - P10 / 20, count: 1, a_cooldown: 0, b_cooldown: 0 };
+        let a = Bilateral { t: t.t, legs: vec![t.leg(10 * SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: am, b_margin: bm, cooldown: at_will, dispute_period: 600, bond_bps: 1_000, a_counter_margin: 5 * KAS, b_counter_margin: 5 * KAS, a_price: P10 + P10 / 20, b_price: P10 - P10 / 20, count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
         let landed = r.range(1_000, 20_000) as u64;
         let value = (am.min(100 * KAS) + bm) as u64;
         let pos = OLive { s: a.clone(), value, id: Some(w.rid), op: op(5_000 + i), daa: landed };
