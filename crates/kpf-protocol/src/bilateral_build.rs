@@ -519,9 +519,21 @@ pub fn bilateral_apply(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScrip
     crate::thin_build::stated_apply(lib, obj, script, p)
 }
 
-/// `KpfStmtVoid` of a bilateral statement out of its time (`thin_build::stated_void`, as it is).
-pub fn bilateral_void(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
-    crate::thin_build::stated_void(lib, obj, script, ender, p)
+/// `KpfStmtVoid` of a bilateral statement out of its time, `on` the position as the statement binds it (its stater's
+/// time written), which is shown (`thin_build::stated_void_shown`): landed late, before its stater may state again, the
+/// stater has the bond back but a tenth; of a time ahead, or later than that, the stake is lost, half to `ender` and half
+/// burned (docs/DESIGN-STEP3-OFFERED.md, its last section).
+pub fn bilateral_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &Bilateral, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if on.hash() != obj.s.position {
+        return invalid("the position shown is not the one the statement binds (its stater's time written)");
+    }
+    crate::thin_build::stated_void_shown(lib, obj, &bilateral_shown(on), script, ender, p)
+}
+
+/// What `KpfStmtVoid` is shown of a bilateral position: the push of its fixed part's hash and its 183 bytes, the
+/// `BILATERAL_SHOWN` bytes whose hash is its state.
+pub fn bilateral_shown(on: &Bilateral) -> Vec<u8> {
+    [&[0x20u8][..], &on.fixed_hash()[..], &on.moving()[..]].concat()
 }
 
 /// `KpfStmtDisputePoint.lapse` of a point nobody answered (`thin_build::point_lapse`, as it is): the position as bound, both

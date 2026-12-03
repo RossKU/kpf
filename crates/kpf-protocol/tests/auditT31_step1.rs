@@ -865,13 +865,18 @@ fn r11_late_ends_and_dismissals_burn_what_the_model_says_to_the_sompi() {
         let held = g.range(NOTE_MIN, 1_000 * KAS1);
         let late = g.pick(&[100i64, 1_000]);
         let st = Statement { position: g.bytes32(), dispute_period: g.pick(&[600, 700]), max_delay: late, kind, t0: T0, arg: g.bytes32(), outs: Outs::of(&[Out { key: true, to: xk(&w.f), value: held }]).unwrap(), bond, stater_key: xk(stater_key), held };
+        // (Since 3 December 2026 a statement of kinds 2 to 4 is ended with the position it binds shown: here one of 138
+        // bytes, shown in 171, which loses its stake as every form but a bilateral position. DESIGN-STEP3-OFFERED.md,
+        // its last section.)
+        let shown: Vec<u8> = if (2..=4).contains(&kind) { vec![0x5c ^ case as u8; 171] } else { vec![] };
+        let st = if shown.is_empty() { st } else { Statement { position: blake2b(&shown), ..st } };
         let sender = g.pick(&[stater_key, &w.c2, &w.f]);
         let f = [fund(xk(sender), 94)];
         let (b, what) = if !dismiss {
             // Landed before its time, or after its max delay.
             let daa = if g.range(0, 1) == 0 { T0 - g.range(1, 50) } else { T0 + late + g.range(1, 500) };
             let live = OLive { s: st, value: (held + bond) as u64, id: Some(w.rid()), op: op(95), daa: daa as u64 };
-            (stated_void(&w.lib, &live, &late_s, xk(sender), w.payer(sender, &f)).unwrap(), "late")
+            (stated_void_shown(&w.lib, &live, &shown, &late_s, xk(sender), w.payer(sender, &f)).unwrap(), "late")
         } else {
             let q = Pointed { st, disputer: xk(g.pick(&keys)), point: g.range(0, 9) };
             let live = OLive { s: q, value: (held + 2 * bond) as u64, id: Some(w.rid()), op: op(96), daa: (st.last_dispute() + g.range(1, 300)) as u64 };
@@ -918,10 +923,11 @@ fn r11_late_ends_and_dismissals_burn_what_the_model_says_to_the_sompi() {
     // Bonds no script asks (kinds 1 to 4 of 138 bytes, a rate on a pot of a few sompi): which a builder makes.
     let mut tiny = vec![];
     for bond in [1i64, 2, 3, 6, 1_000_000, 5_000_000, 10_000_000, 15_000_000, 19_999_999, NOTE_MIN] {
-        let st = Statement { position: [0x61; 32], dispute_period: 600, max_delay: 100, kind: 2, t0: T0, arg: [0x62; 32], outs: Outs::of(&[Out { key: true, to: xk(&w.f), value: KAS1 }]).unwrap(), bond, stater_key: xk(&w.w), held: KAS1 };
+        let shown = vec![0x61u8; 171];
+        let st = Statement { position: blake2b(&shown), dispute_period: 600, max_delay: 100, kind: 2, t0: T0, arg: [0x62; 32], outs: Outs::of(&[Out { key: true, to: xk(&w.f), value: KAS1 }]).unwrap(), bond, stater_key: xk(&w.w), held: KAS1 };
         let live = OLive { s: st, value: (KAS1 + bond) as u64, id: Some(w.rid()), op: op(97), daa: (T0 + 500) as u64 };
         let f = [fund(xk(&w.f), 98)];
-        let late_ok = stated_void(&w.lib, &live, &late_s, xk(&w.f), w.payer(&w.f, &f)).is_ok_and(|b| accepted(&b, &w.keys));
+        let late_ok = stated_void_shown(&w.lib, &live, &shown, &late_s, xk(&w.f), w.payer(&w.f, &f)).is_ok_and(|b| accepted(&b, &w.keys));
         let q = OLive { s: Pointed { st, disputer: xk(&w.c), point: 2 }, value: (KAS1 + 2 * bond) as u64, id: Some(w.rid()), op: op(99), daa: (st.last_dispute() + 5) as u64 };
         let dismiss_ok = point_dismiss(&w.lib, &q, &point, xk(&w.f), w.payer(&w.f, &f)).is_ok_and(|b| accepted(&b, &w.keys));
         tiny.push((bond, late_ok, dismiss_ok));

@@ -49,9 +49,13 @@ A number is 8 bytes after `0x08`.
   settled): the price grid, every time of which the members sign, so that a disputed price is answered by a citation of
   the statement's own time. An entry (`KpfBackedOpenLeg`, kind 10) is not held to it: its time is any up to its coin's
   landing, and the tool states it at the last grid time no later than that.
-- **What a statement out of its time and a late dispute lose** (review T31-5): `KpfStmtVoid` pays half of a
-  statement's bond (less what its ledger note would have held, back two before the last) to whoever ends it at the last
-  output and the other half to the burn script (P2SH of `OP_RETURN`) at the output before; `KpfStmtDisputePoint.dismiss`
+- **What a statement out of its time and a late dispute lose** (review T31-5; the void's late bilateral rule since 3
+  December 2026): `KpfStmtVoid` pays half of a statement's bond (less what its ledger note would have held, back two
+  before the last) to whoever ends it at the last output and the other half to the burn script (P2SH of `OP_RETURN`) at
+  the output before. A statement of kinds 2 to 4 is ended with the position it binds shown (its last argument, bytes
+  that hash to it); shown in 216 bytes, a bilateral position's, one that landed late and no more than twice its max
+  delay and two dispute periods after its time loses a tenth of its stake, and its stater has the rest back two before
+  the last; `KpfStmtDisputePoint.dismiss`
   pays the stater at the last output, whoever dismissed it two before where a quarter is 0.1 KAS or more, and the
   rest of the disputer's bond to the burn script at the output before the last. No copy keeps anything but its
   fee.

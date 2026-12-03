@@ -205,6 +205,7 @@ liquidation of that side.
 - **In its time:** a statement that stands as stated (its max delay below `LATE_AGAIN`) landed within its max delay
   of its time; one that did not is `KpfStmtVoid`'s first, for half its bond (F105). **CHOSEN HERE**, so that a
   liquidation over it is no way to give a late stater its whole bond back.
+  Since 3 December 2026 a statement that lands late on a bilateral position gives nine tenths of its bond back: `DESIGN-STEP3-OFFERED.md`, its last section.
 - **The bonds back,** as `KpfResCallClose`: the stater's to its key at `outputs.length - 1 - 4j`, a disputer's to its key
   at the one before; each is at least 0.2 KAS (2.5), so each is payable. The position holds `held' = value - form x
   bond` (form 1 standing, 2 disputed; `KpfResCallClose` lines 325-328).

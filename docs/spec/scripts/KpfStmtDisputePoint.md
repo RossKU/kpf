@@ -129,13 +129,43 @@ gains its fee alone (2,716 to 2,763 bytes, with `KpfStmtVoid`'s change below).
 ## KpfStmtVoid
 
 A statement that landed before its time or more than its max delay after it is ended by anyone: the
-object again, half of the bond (less what its ledger note would have held, which goes back to the stater at
-`m - 2`) to whoever ends it at the last output (`m`), and, review T31-5, the other half to the burn
-script at the output before (`m - 1`), where the copy kept it beside its fee for the pool. The ender
-is paid half and not all, so that a stater that states a time ahead and ends it by a key of its own
-still loses half a bond; the other half is burned, so that no pool pays the members for a statement
-out of its time and no sender takes it as a fee. The copy gains its fee alone, by `goesOn` (795 to
-855 bytes). Where half the stake is nothing (a stake of a sompi) no output is asked.
+object again, holding the bond less. The stake (the bond less what its ledger note would have held,
+`NOTE_BACK` in kinds 8 and 13, which is no price of being late) is lost:
+
+- whoever ends it is paid half of what is lost, rounded down, at the last output (`m`);
+- the burn script is paid the rest (its odd sompi) at the output before (`m - 1`), where half is above
+  nothing;
+- the stater is paid the bond less what is lost at `m - 2`, where that is above nothing.
+
+**A late statement on a bilateral position loses a tenth of its stake** (`LATE_CUT`), where it landed at
+its time or after (late, not ahead) and no more than twice its max delay and two dispute periods after it:
+before the time its stater may state again, which `KpfBiState` wrote into the position the statement
+binds. The script tells the form by what it is shown. A statement of kinds 2 to 4 is ended with the
+position it binds shown, bytes whose hash is the statement's `position`, and whoever ends it must show
+them, so it cannot hide the form to take half. Shown in 216 bytes (`BI_SHOWN`: the push of the fixed part's
+hash and a moving part of 183 bytes) it is a bilateral position. `KpfStmtState` states kinds 2 to 4 on 138
+bytes alone (171 shown), and no other script writes those kinds. A stater cannot show 216 bytes for
+another form's position: the hash of a string of another length. Of any other kind nothing shown is
+read.
+
+Why the bilateral form alone, and only late. A statement of the tool is never ahead: its transaction
+carries a lock time of its `t0`. One ahead is the stater's own doing, voidable at once, and its price is
+the header's second reason: a stater could else state a time ahead, end it by a key of its own, and keep
+the object out of everybody's hands for two fees; so it keeps the whole stake. A statement that a node's
+queue made late is honest (live run 35, its first note: a right close lost 2.17 KAS). On a bilateral
+position its stater's time is written at `t0` and twice the statement's life, and the void keeps it, so a
+side is late on purpose and paid back at most once in that time (2,700 DAA at the testnet's terms, beside
+one more where the first landed at the edge of its window). The window keeps a side whose time is far
+behind the chain from being late again and again at once. A reserve-backed position and a reserve write
+no such time, and a reserve is called by anyone: they keep the whole stake.
+
+The builders top the two halves of a tenth up to 0.07 KAS (`thin_build::VOID_OUTPUT_MIN`): at the least
+bond, 0.2 KAS, each is 0.01 KAS, an output no block takes beside the others. They are of the bond alone
+from a stake of 1.4 KAS. The copy gains its fee alone, by `goesOn`.
+
+History: review T31-5 burned the half the copy kept for the pool (795 to 855 bytes). On 3 December 2026 a
+late statement on a bilateral position is given nine tenths back, and the position shown (855 to 940
+bytes; `docs/DESIGN-STEP3-OFFERED.md`, its last section).
 
 ## KpfStmtAnswerRow
 

@@ -498,15 +498,21 @@ fn t29_time_a_side() {
     };
     let sg = ok("settled", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 431))).expect("settled"), &w.keys);
     a_after(&sg, &after, "settled");
-    // Late: built for a landing a DAA past its max delay; run at each landing about the two edges.
-    let late = tb::bilateral_void(&w.lib, &OLive { daa: (T0 + 101) as u64, ..s.clone() }, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 432))).expect("late");
+    // Late: built for a landing a DAA past its max delay; run at each landing about the two edges. (Since 3 December
+    // 2026 a late one on a bilateral position has nine tenths of its bond back and one of a time ahead does not: the
+    // void of a landing a DAA before its time is built for that landing, and the late one's split is refused there.
+    // Docs/DESIGN-STEP3-OFFERED.md, its last section.)
+    let late = tb::bilateral_void(&w.lib, &OLive { daa: (T0 + 101) as u64, ..s.clone() }, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 432))).expect("late");
+    let ahead = tb::bilateral_void(&w.lib, &OLive { daa: (T0 - 1) as u64, ..s.clone() }, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 432))).expect("ahead");
+    assert!(!accepted(&with_daa(&late, 0, (T0 - 1) as u64), &w.keys), "a time ahead ended with nine tenths back");
     let settle = tb::bilateral_apply(&w.lib, &OLive { daa: (T0 + 50) as u64, ..s.clone() }, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 433))).expect("in time");
     for (daa, in_time) in [(T0 - 1, false), (T0, true), (T0 + 100, true), (T0 + 101, false)] {
-        assert_eq!(accepted(&with_daa(&late, 0, daa as u64), &w.keys), !in_time, "late at {daa}");
+        let void = if daa < T0 { &ahead } else { &late };
+        assert_eq!(accepted(&with_daa(void, 0, daa as u64), &w.keys), !in_time, "late at {daa}");
         assert_eq!(accepted(&with_daa(&settle, 0, daa as u64), &w.keys), in_time, "settled at {daa}");
         assert_eq!(st.in_time(daa as u64), in_time, "the model at {daa}");
     }
-    let sg = ok("ended as late, landed before its time", &with_daa(&late, 0, (T0 - 1) as u64), &w.keys);
+    let sg = ok("ended as late, landed before its time", &with_daa(&ahead, 0, (T0 - 1) as u64), &w.keys);
     a_after(&sg, &bound, "late");
     // Dismissed: the statement stands again and is applied at once.
     let q = w.pointed(&s, 2, DISPUTED);
@@ -681,7 +687,7 @@ fn t29_twins_and_patterns() {
     let sb = tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 464))).expect("settle");
     ok("settled as 4", &sb, &w.keys);
     refused_at("KpfStmtApply shown kind 3 for 4", &with_arg(&sb, 1, 4, iv(3)), &w.keys, 1);
-    let lb = tb::bilateral_void(&w.lib, &OLive { daa: (T0 + 101) as u64, ..s.clone() }, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 465))).expect("late");
+    let lb = tb::bilateral_void(&w.lib, &OLive { daa: (T0 + 101) as u64, ..s.clone() }, &on, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 465))).expect("late");
     ok("late as 4", &lb, &w.keys);
     refused_at("KpfStmtVoid shown kind 2 for 4", &with_arg(&lb, 1, 4, iv(2)), &w.keys, 1);
     let pb = tb::bilateral_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &coin(&w.f, 466))).expect("lapse");

@@ -303,7 +303,10 @@ Each: how it is noticed, the clock, the act, what is lost if late.
 - **Noticed**: the command reports no acceptance; `kpf node status --object FILE` says the object is not live;
   LIVE-34 saw a placement wait more than a minute, cause not understood.
 - **Clock**: a statement must land within its max delay of `t0` (100 DAA, 10 s), or anyone voids it for
-  half its bond, the other half burned (`statement void`); a dispute must land before `t0` + max delay +
+  half its bond, the other half burned (`statement void`). Since 3 December 2026, on a bilateral position one that
+  landed late (not ahead) and within twice its life (2,600 DAA at the testnet's terms) gives you the bond back but a
+  tenth, half of the tenth to whoever voids it and half burned; void it yourself and that half is yours too. Your
+  side cooldown stays written. A dispute must land before `t0` + max delay +
   period, or it is dismissed and its bond split (LIVE-26: of 6 KAS, 1.5 to who dismissed, 1.5 to the stater, 3
   to the copy; since review T31-5 those 3 are burned).
 - **Act**: do not send the same thing again by hand: the tool sends again only where its try sent nothing, three

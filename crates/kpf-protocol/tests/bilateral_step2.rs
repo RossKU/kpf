@@ -20,7 +20,7 @@ use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::error::to_hex;
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{sm8, LONG, SHORT};
-use kpf_protocol::thin::price_right;
+use kpf_protocol::thin::{price_right, VoidRule};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_artifacts::BILATERAL;
@@ -933,7 +933,8 @@ fn two2_points() {
 }
 
 /// On 183 bytes as on 138: a point nobody answers lapses with both bonds back and the position as bound; a late
-/// statement is ended for half its bond; a dispute after the last time to dispute is dismissed.
+/// statement is ended for half its bond (since 3 December 2026, one landed late on a bilateral position for a tenth); a
+/// dispute after the last time to dispute is dismissed.
 #[test]
 fn two2_lapse_late_dismiss() {
     let w = world();
@@ -949,15 +950,198 @@ fn two2_lapse_late_dismiss() {
     assert_eq!((sg.tx.outputs[m].value as i64, sg.tx.outputs[m - 1].value as i64), (st.bond, st.bond), "both bonds back");
     // Late: landed 101 DAA after its time.
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
-    let sg = ok("late", &tb::bilateral_void(&w.lib, &late, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 61))).expect("late"), &w.keys);
+    let sg = ok("late", &tb::bilateral_void(&w.lib, &late, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 61))).expect("late"), &w.keys);
     let m = sg.tx.outputs.len() - 1;
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &bound.hash())));
-    assert_eq!(sg.tx.outputs[m].value as i64, st.bond / 2, "half the bond to who ended it");
-    assert!(tb::bilateral_void(&w.lib, &s, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 62))).is_err(), "in time: not late");
+    // (Since 3 December 2026 a twentieth of the bond to who ended it, a twentieth burned, the rest to the stater:
+    // `two2_void_gives_nine_tenths_back`. It was half the bond.)
+    assert_eq!(sg.tx.outputs[m].value as i64, st.void_split(late.daa, true).1, "half of a tenth of the bond to who ended it");
+    assert!(tb::bilateral_void(&w.lib, &s, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 62))).is_err(), "in time: not late");
     // A dispute that landed after T0 + 100 + 50: dismissed, the statement standing again.
     let tardy = OLive { daa: (st.last_dispute() + 1) as u64, ..q.clone() };
     let sg = ok("dismissed", &tb::bilateral_dismiss(&w.lib, &tardy, &w.script("KpfStmtDisputePoint"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 63))).expect("dismissed"), &w.keys);
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.again().hash()));
+}
+
+/// A bilateral position at the testnet's terms (a max delay of 100, a dispute period of 600): A long 10 units at 10 KAS
+/// against B, 20 KAS a side. A statement's bond is 4 KAS, and its stater's time is written 2,601 DAA after its own.
+fn at_testnet_terms(w: &W, n: u32) -> OLive<Bilateral> {
+    w.live(Bilateral { dispute_period: 600, ..w.two(10, P10, 20 * KAS, 20 * KAS) }, 0, n)
+}
+
+/// What the key has of the outputs of `sg` beside the 1,000 KAS of its one coin.
+fn nets(sg: &OSigned, k: &Keypair) -> i64 {
+    sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(k))).map(|o| o.value as i64).sum::<i64>() - 1_000 * KAS
+}
+
+/// `on` stated on by A (`st`), signed and run, live as landed at `landed`.
+fn stated_at(w: &W, on: &OLive<Bilateral>, st: &Statement, said: &[u8], landed: u64, n: u32) -> (OSigned, OLive<Statement>) {
+    let b = tb::bilateral_state(&w.lib, on, &w.script("KpfBiState"), st, said, w.payer(&w.a, &coin(&w.a, n))).expect("a statement");
+    let sg = ok("stated", &b, &w.keys);
+    let live = nth(&sg, 0, *st, landed);
+    (sg, live)
+}
+
+/// Since 3 December 2026 (docs/DESIGN-STEP3-OFFERED.md, its last section) a statement on a bilateral position that lands
+/// late, before its stater may state again, has nine tenths of its bond back; one of a time ahead, or later than that,
+/// pays as it did. A's withdrawal of a bond of 4 KAS, stated by `KpfBiState`, at the testnet's terms:
+///  - landed a block past its max delay and ended by a third key: A 3.6 KAS two before the last, the third key 0.2 KAS
+///    last, the burn 0.2 before it, to the sompi; each a sompi short, A's 3.6 KAS to the ender's key, the burn and the
+///    ender swapped: refused; the inputs' value is the outputs' and the fee. Ended by A's own key: A has the bond back
+///    less the burned twentieth, the copy's fee and its own;
+///  - landed at the edge of the window, 2,600 DAA after its time, the same; a DAA later, at A's time written, its stake
+///    is lost: 2 KAS to whoever ends it and 2 burned, nothing to A;
+///  - of a time ahead (T0 + 1,000, landed at 6,510): 2 KAS to whoever ends it and 2 burned, nothing to A, as before;
+///  - whoever ends it cannot hide the form: the position shown left out, or bytes that are not it: refused; the split
+///    of a time ahead sent for a late one, and the late split for one ahead: refused;
+///  - in its time: not ended.
+#[test]
+fn two2_void_late_ahead_and_beyond() {
+    let w = world();
+    let pos = at_testnet_terms(&w, 360);
+    let x = &pos.s;
+    let p = P10 * 11 / 10;
+    let p2pk = |k: &Keypair| kpf_protocol::tx::p2pk_spk(&xk(k));
+    let burn = kpf_protocol::lock::burn_spk();
+    let void = w.script("KpfStmtVoid");
+    let (st, tk) = x.take(SIDE_A, KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    assert_eq!((st.bond, bound.a_cooldown, 2 * (st.max_delay + 2 * st.dispute_period)), (4 * KAS, T0 + 2_601, 2_600), "a bond of 4 KAS; A's time written 2,601 DAA on");
+    let (_, s) = stated_at(&w, &pos, &st, &tk.said(), LANDED, 361);
+    let at_daa_of = |daa: i64| OLive { daa: daa as u64, ..s.clone() };
+    // The model, each landing.
+    for (daa, rule, split) in [
+        (T0 + 101, VoidRule::LateBilateral, (360_000_000, 20_000_000, 20_000_000)),
+        (T0 + 2_600, VoidRule::LateBilateral, (360_000_000, 20_000_000, 20_000_000)),
+        (T0 + 2_601, VoidRule::LateBeyond, (0, 200_000_000, 200_000_000)),
+        (T0 - 1, VoidRule::Ahead, (0, 200_000_000, 200_000_000)),
+    ] {
+        assert_eq!((st.void_rule(daa as u64, true), st.void_split(daa as u64, true)), (rule, split), "landed at {daa}");
+        assert_eq!((st.void_rule(daa as u64, false), st.void_split(daa as u64, false).0), (if daa < T0 { VoidRule::Ahead } else { VoidRule::Late }, 0), "landed at {daa}, not shown as bilateral");
+    }
+    // Late, ended by a third key.
+    let b = tb::bilateral_void(&w.lib, &at_daa_of(T0 + 101), &bound, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 362))).expect("late");
+    let sg = ok("late, ended by a third key", &b, &w.keys);
+    let m = sg.tx.outputs.len() - 1;
+    let pay = |sg: &OSigned, k: usize| (sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64);
+    assert_eq!(pay(&sg, 0), (hash_spk(&w.lib, &bound.hash()), pos.value as i64), "the position as bound, A's time written");
+    assert_eq!((pay(&sg, m), pay(&sg, m - 1), pay(&sg, m - 2)), ((p2pk(&w.c), 20_000_000), (burn.clone(), 20_000_000), (p2pk(&w.a), 360_000_000)));
+    for (k, what) in [(m, "the ender's"), (m - 1, "the burn's"), (m - 2, "A's")] {
+        refused_at(&format!("{what} a sompi short"), &set_value(&b, k, sg.tx.outputs[k].value - 1), &w.keys, 1);
+    }
+    refused_at("A's 3.6 KAS to the ender's key", &set_spk(&b, m - 2, p2pk(&w.c)), &w.keys, 1);
+    let mut t = b.clone();
+    t.tx.outputs.swap(m - 1, m);
+    refused_at("the burn and the ender swapped", &t, &w.keys, 1);
+    let (ins, outs) = (sg.entries.iter().map(|e| e.amount).sum::<u64>(), sg.tx.outputs.iter().map(|o| o.value).sum::<u64>());
+    assert_eq!(ins, outs + sg.fee, "value conserved");
+    assert_eq!(nets(&sg, &w.c), 20_000_000 - 200_000 - sg.fee as i64, "the third key: the ender's twentieth less the copy's fee and its own");
+    // The form cannot be hidden: the position shown left out, or other bytes.
+    refused_at("the position shown left out", &with_arg(&b, 1, 14, bv(&[])), &w.keys, 1);
+    refused_at("216 bytes that are not the position", &with_arg(&b, 1, 14, bv(&[0x20; 216])), &w.keys, 1);
+    // Ended by A's own key.
+    let sg2 = ok("late, ended by A's own key", &tb::bilateral_void(&w.lib, &at_daa_of(T0 + 101), &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 363))).expect("late, by A"), &w.keys);
+    assert_eq!(nets(&sg2, &w.a), st.bond - 20_000_000 - 200_000 - sg2.fee as i64, "A has the bond back less the burned twentieth, the copy's fee and the network's");
+    // The edge of the window, and a DAA beyond it.
+    let edge = ok("landed 2,600 DAA after its time", &tb::bilateral_void(&w.lib, &at_daa_of(T0 + 2_600), &bound, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 364))).expect("edge"), &w.keys);
+    assert_eq!(pay(&edge, edge.tx.outputs.len() - 3), (p2pk(&w.a), 360_000_000), "at the edge: nine tenths back");
+    let bb = tb::bilateral_void(&w.lib, &at_daa_of(T0 + 2_601), &bound, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 365))).expect("beyond");
+    let beyond = ok("landed 2,601 DAA after its time", &bb, &w.keys);
+    let n = beyond.tx.outputs.len() - 1;
+    assert_eq!((pay(&beyond, n), pay(&beyond, n - 1)), ((p2pk(&w.c), 200_000_000), (burn.clone(), 200_000_000)), "beyond: half to the ender, half burned");
+    assert!(!beyond.tx.outputs.iter().any(|o| o.script_public_key == p2pk(&w.a)), "beyond: nothing back to A");
+    let mut t = b.clone();
+    t.entries[0].block_daa_score = (T0 + 2_601) as u64;
+    refused_at("the late split sent for one landed beyond the window", &t, &w.keys, 1);
+    // A time ahead: as before.
+    let ahead = T0 + 1_000;
+    let (sa, tka) = x.take(SIDE_A, KAS, &at(p), ahead, pos.value as i64).expect("a withdrawal of a time ahead");
+    let (_, s_ahead) = stated_at(&w, &pos, &sa, &tka.said(), LANDED, 366);
+    let bound_ahead = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, ahead);
+    assert_eq!((sa.void_rule(LANDED, true), sa.void_split(LANDED, true)), (VoidRule::Ahead, (0, 200_000_000, 200_000_000)));
+    let ab = tb::bilateral_void(&w.lib, &s_ahead, &bound_ahead, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 367))).expect("ahead");
+    let sa_g = ok("a time ahead, ended by a third key", &ab, &w.keys);
+    let n = sa_g.tx.outputs.len() - 1;
+    assert_eq!((pay(&sa_g, 0), pay(&sa_g, n), pay(&sa_g, n - 1)), ((hash_spk(&w.lib, &bound_ahead.hash()), pos.value as i64), (p2pk(&w.c), 200_000_000), (burn.clone(), 200_000_000)), "ahead: half to the ender, half burned, as before");
+    assert!(!sa_g.tx.outputs.iter().any(|o| o.script_public_key == p2pk(&w.a)), "ahead: nothing back to A");
+    for (k, what) in [(n, "the ender's half"), (n - 1, "the burned half")] {
+        refused_at(&format!("ahead: {what} a sompi short"), &set_value(&ab, k, sa_g.tx.outputs[k].value - 1), &w.keys, 1);
+    }
+    // The late split for one ahead; the split of a time ahead for a late one (a third key ends both).
+    let late_a = tb::bilateral_void(&w.lib, &OLive { daa: (ahead + 101) as u64, ..s_ahead.clone() }, &bound_ahead, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 368))).expect("built as late");
+    let mut t = late_a.clone();
+    t.entries[0].block_daa_score = LANDED;
+    refused_at("the late split sent for one of a time ahead", &t, &w.keys, 1);
+    let mut t = ab.clone();
+    t.entries[0].block_daa_score = (ahead + 101) as u64;
+    refused_at("the split of a time ahead sent for a late one", &t, &w.keys, 1);
+    // In its time.
+    assert!(tb::bilateral_void(&w.lib, &s, &bound, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 369))).is_err(), "in time: the builder");
+    for daa in [T0, T0 + 100] {
+        let mut t = b.clone();
+        t.entries[0].block_daa_score = daa as u64;
+        refused_at(&format!("landed at {daa}, in its time"), &t, &w.keys, 1);
+    }
+    println!("two2 void: late, a third key nets {} sompi, A by its own key {}; ahead, a third key nets {}; fees {} {} {}", nets(&sg, &w.c), nets(&sg2, &w.a), nets(&sa_g, &w.c), sg.fee, sg2.fee, sa_g.fee);
+}
+
+/// Since 3 December 2026, what a side's deliberate statements out of their time cost on a bilateral position at the
+/// testnet's terms, a round each, stated by A's key and ended by it (docs/DESIGN-STEP3-OFFERED.md, its last section):
+///  - a time ahead, ended at once, then the next of a time 2,700 DAA further ahead, stated and ended at once: each round
+///    loses half the bond (2 KAS), two copies' fees and two network fees, the price it paid at `5b26ad3`;
+///  - a time past, landed late, ended at once: the burned twentieth (0.2 KAS) and the same fees. A's next statement of a
+///    time before its time written (t0 + 2,601), of the grid's t0 + 2,600, is refused by `KpfBiState`
+///    (`require(t0 >= iAt(mv, timeAt))`, line 184), and of t0 + 2,700 taken: a side is late on purpose and paid back at
+///    most once in 2,700 DAA, beside a second where the first landed at the edge of its window;
+///  - a time far behind the chain (the side's time banked): landed more than 2,600 DAA after it, it pays as before.
+#[test]
+fn two2_void_deliberate_rounds() {
+    let w = world();
+    let pos = at_testnet_terms(&w, 370);
+    let x = &pos.s;
+    let p = P10 * 11 / 10;
+    let void = w.script("KpfStmtVoid");
+    // A time ahead, three rounds in a row.
+    let (mut on, mut t0, mut n) = (pos.clone(), T0 + 1_000, 371u32);
+    let mut ahead_rounds = vec![];
+    for round in 0..3u64 {
+        let (st, tk) = on.s.take(SIDE_A, KAS, &at(p), t0, on.value as i64).expect("a withdrawal of a time ahead");
+        let (s1, live) = stated_at(&w, &on, &st, &tk.said(), LANDED + round, n);
+        let bound = on.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, t0);
+        let v1 = ok("ahead, ended at once by A", &tb::bilateral_void(&w.lib, &live, &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, n + 1))).expect("ahead"), &w.keys);
+        let cost = -(nets(&s1, &w.a) + nets(&v1, &w.a));
+        assert_eq!(cost, 2 * KAS + 2 * 200_000 + s1.fee as i64 + v1.fee as i64, "round {round}: half the bond, the copies' fees, the network's");
+        ahead_rounds.push((cost, s1.fee, v1.fee));
+        on = at_daa(&w, &bound, v1.tx.outputs[0].value as i64, LANDED + round + 1, n + 2);
+        t0 += 2_700;
+        n += 3;
+    }
+    // A time past, landed late, ended at once.
+    let (st, tk) = x.take(SIDE_A, KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let (s1, live) = stated_at(&w, &pos, &st, &tk.said(), (T0 + 101) as u64, 380);
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    let v1 = ok("late, ended at once by A", &tb::bilateral_void(&w.lib, &live, &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 381))).expect("late"), &w.keys);
+    let late_cost = -(nets(&s1, &w.a) + nets(&v1, &w.a));
+    assert_eq!(late_cost, 20_000_000 + 2 * 200_000 + s1.fee as i64 + v1.fee as i64, "a late round: the burned twentieth and the fees");
+    let after = at_daa(&w, &bound, v1.tx.outputs[0].value as i64, (T0 + 102) as u64, 382);
+    let (r1, rt1) = raw_take(&bound, SIDE_A, KAS, p, T0 + 2_600, after.value as i64);
+    assert!(!states(&w, &after, &r1, &rt1.said()), "A's next statement of t0 + 2,600, before its time written");
+    let (r2, rt2) = bound.take(SIDE_A, KAS, &at(p), T0 + 2_700, after.value as i64).expect("at its time");
+    assert!(states(&w, &after, &r2, &rt2.said()), "A's next statement of t0 + 2,700");
+    // The model: at most two late rounds paid back in quick succession, then one in 2,601 DAA.
+    let w2 = 2 * (st.max_delay + 2 * st.dispute_period);
+    assert_eq!(w2, 2_600);
+    // A time far behind the chain: landed 2,601 DAA after it, it pays as before.
+    let (sb, tkb) = x.take(SIDE_A, KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let (s2, live2) = stated_at(&w, &pos, &sb, &tkb.said(), (T0 + 2_601) as u64, 383);
+    let v2 = ok("banked, landed beyond the window, ended by A", &tb::bilateral_void(&w.lib, &live2, &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 384))).expect("beyond"), &w.keys);
+    let banked_cost = -(nets(&s2, &w.a) + nets(&v2, &w.a));
+    assert_eq!(banked_cost, 2 * KAS + 2 * 200_000 + s2.fee as i64 + v2.fee as i64, "beyond the window: half the bond and the fees");
+    println!("two2 deliberate rounds (sompi: cost, statement fee, void fee): of a time ahead {ahead_rounds:?}; late {late_cost} ({} {}); banked, beyond the window {banked_cost}", s1.fee, v1.fee);
+    // Pinned, at the relay floor: a round of a time ahead 2.016152 KAS (2 KAS lost, 0.004 to the copies, 0.006968 and
+    // 0.005184 of fees: the price of `5b26ad3` to the sompi, the void's fee about 0.0004 KAS more for the 218 bytes of
+    // the position shown and the script's 85); a late round 0.216564; banked, beyond the window, as a time ahead.
+    assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (201_615_200, 21_656_400, 201_615_200));
 }
 
 /// A position holding a sompi less than its pot (a state no script builds) is answered wrong at every end and handed
@@ -1456,7 +1640,7 @@ fn two2_holds() {
     back(&ok("lapsed", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &coin(&w.f, 57))).expect("lapse"), &w.keys), "lapsed");
     // Late.
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
-    back(&ok("late", &tb::bilateral_void(&w.lib, &late, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 58))).expect("late"), &w.keys), "late");
+    back(&ok("late", &tb::bilateral_void(&w.lib, &late, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 58))).expect("late"), &w.keys), "late");
     // A step stated by a fresh key at a false price: refused (only B steps A).
     let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).expect("a step");
     assert!(!states(&w, &pos, &Statement { stater_key: xk(&w.c), ..sst }, &stk.said()), "a step by a third key");
@@ -1669,7 +1853,7 @@ fn two2_sizes() {
     note("a point disputed (KpfStmtDisputePoint)", &tb::bilateral_point(&w.lib, &s, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &coin(&w.w, 141))).unwrap().0, 1);
     note("a point lapsed (KpfStmtDisputePoint)", &tb::bilateral_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &coin(&w.f, 142))).unwrap(), 1);
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
-    note("a statement ended as late (KpfStmtVoid)", &tb::bilateral_void(&w.lib, &late, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 143))).unwrap(), 1);
+    note("a statement ended as late (KpfStmtVoid)", &tb::bilateral_void(&w.lib, &late, &on, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 143))).unwrap(), 1);
     note("a hand-over (KpfBiHandOver)", &tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), KAS, w.payer(&w.n, &coin(&w.n, 144))).unwrap().0, 1);
     for (what, size, storage, deepest) in &rows {
         println!("{what}: {size} bytes, storage mass {storage}, stack {deepest} of 244");

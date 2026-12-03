@@ -1836,75 +1836,106 @@ pub fn stmt_lapse(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, p:
 }
 
 /// `KpfStmtVoid`: `ender` ends a statement that landed before its time or more than the position's max delay
-/// after it: the position again, half the bond to `ender`, half burned (review 58, F105; review T31-5: the half
-/// the script's copy kept for the fee pool is burned, at the output before the ender's).
+/// after it: the position again, half the stake to `ender`, half burned ([`void_outputs`]; review 58, F105; review
+/// T31-5). A statement of kinds 2 to 4 is ended with the position it binds shown, here a position of 138 bytes, which is
+/// no bilateral position: its price is the whole stake.
 pub fn stmt_void(lib: &[u8; 32], change: &OLive<Change>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<(OBuilt, ThinPosition)> {
     let c = &change.s;
     if c.disputer.is_some() || c.in_time(change.daa) {
         return invalid("the statement landed in time (or is disputed): it is applied, disputed or answered, not voided");
     }
+    let st = c.as_stated();
+    let shown = if (2..=4).contains(&st.kind) { [&[0x20u8][..], &c.position.fixed_hash()[..], &c.position.moving()[..]].concat() } else { vec![] };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = change_head(0, c, false);
     args.push(bv(ender.to_vec()));
+    args.push(bv(shown));
     let (id, lid) = enter(&mut d, lib, change, TObj::Change(*c), script, "KpfStmtVoid", "void", args, 0)?;
-    let half = c.bond / 2;
     d.out(change.value - c.bond as u64, object_spk(lib, &TObj::ThinPosition(c.position)), Some((0, id)), "position", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    if half > 0 {
-        d.last_script(burn_of(c.bond - half), crate::lock::burn_spk(), "half the bond, burned", &p.change_to);
-        d.payout(half, &ender, "half the bond, to who ended the statement");
-    }
+    void_outputs(&mut d, &st, change.daa, false, ender, &p.change_to);
     Ok((d.finish()?, c.position))
 }
 
 /// `KpfStmtVoid` on a statement of a position or of a reserve (`Statement`): anyone ends one that landed before the
-/// time it says, or more than its max delay after: the object again, half the bond to `ender`, half burned
-/// ([`void_burned`]; review T31-5).
+/// time it says, or more than its max delay after: the object again, half the stake to `ender`, half burned
+/// ([`void_outputs`]). A statement of kinds 2 to 4 needs the position it binds shown: [`stated_void_shown`], and on a
+/// bilateral position `bilateral_build::bilateral_void`.
 pub fn stated_void(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+    stated_void_shown(lib, obj, &[], script, ender, p)
+}
+
+/// `KpfStmtVoid` with `shown`, the position the statement binds (the push of its fixed part's hash and its moving part,
+/// which hash to the statement's `position`), which the script asks of kinds 2 to 4 and reads of no other. Shown in
+/// `BILATERAL_SHOWN` bytes it is a bilateral position, and a statement that landed late on it, before its stater may
+/// state again, has the bond back but a tenth of its stake ([`Statement::void_rule`]; docs/DESIGN-STEP3-OFFERED.md, its
+/// last section). Every other one loses its stake, half to `ender` and half burned.
+pub fn stated_void_shown(lib: &[u8; 32], obj: &OLive<Statement>, shown: &[u8], script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
     if c.in_time(obj.daa) {
         return invalid("the statement landed in time: it is applied, disputed or answered, not voided");
     }
-    // (What of the bond is a note's goes back to the stater: a void statement costs the rest. Docs 15.21.)
-    let back = crate::reserve::note_back(c.kind, c.bond);
-    let half = (c.bond - back) / 2;
+    let shown_counts = (2..=4).contains(&c.kind);
+    if shown_counts && crate::committee::blake2b(shown) != c.position {
+        return invalid("a statement of kind 2 to 4 is ended with the position it binds shown, which hashes to it (on a bilateral position: `bilateral_void` with the position as the statement binds it)");
+    }
+    let bilateral = shown_counts && shown.len() == crate::thin::BILATERAL_SHOWN;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = stated_head(0, c, false);
     args.push(bv(ender.to_vec()));
+    args.push(bv(shown.to_vec()));
     let (id, lid) = enter_hash(&mut d, lib, obj, &c.hash(), "statement", script, "KpfStmtVoid", "void", args, 0)?;
     d.out(obj.value - c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "object", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
-    // (The other half of the rest is burned, at the output before the ender's: no copy keeps it, so no pool pays the
-    // committee's members for a statement out of its time and no sender takes it as its fee. Review T31-5.)
-    if back > 0 {
-        d.last(back, &c.stater_key, "what the statement's note would have held, back to the stater", &p.change_to);
-        d.out(burn_of(void_burned(c)), crate::lock::burn_spk(), None, "half the rest of the bond, burned", None);
-        d.payout(half, &ender, "half the rest of the bond, to who ended the statement");
-    } else if half > 0 {
-        d.last_script(burn_of(void_burned(c)), crate::lock::burn_spk(), "half the bond, burned", &p.change_to);
-        d.payout(half, &ender, "half the bond, to who ended the statement");
-    }
+    void_outputs(&mut d, c, obj.daa, bilateral, ender, &p.change_to);
     d.finish()
 }
 
-/// The burn output of `KpfStmtVoid` and of `KpfStmtDisputePoint.dismiss` (review T31-5), of `value` at the least: below
+/// The least the ender's and the burn's outputs of `KpfStmtVoid` hold where a late statement on a bilateral position
+/// loses a tenth of its stake, which the funder tops them up to (the script bounds them from below only). Two outputs
+/// of this take about 285,700 grams of storage mass (KIP-9, `10^12 / value` each) and leave the rest of a void's
+/// transaction more than two fifths of the block's 500,000. At the least bond, 0.2 KAS, each half of the tenth is 0.01
+/// KAS, an output no block takes, and two of `VIABLE_OUTPUT_MIN` are 800,000 grams. Both are of the bond alone from a
+/// stake of 1.4 KAS. (Where the whole stake is lost, its halves are 0.1 KAS at the least bond and `VIABLE_OUTPUT_MIN`
+/// tops up only what no script asks.)
+pub const VOID_OUTPUT_MIN: u64 = 7_000_000;
+
+/// The outputs `KpfStmtVoid` places from the end ([`Statement::void_split`]): what the stater has back two before the
+/// last (where it is above nothing), the burn's half of what is lost before the last and the ender's half last; where
+/// the stater has nothing back, the burn's and the ender's alone, where half of what is lost is above nothing. The two
+/// halves are topped up to `VOID_OUTPUT_MIN` where a tenth is lost, to `VIABLE_OUTPUT_MIN` where the stake is. The burn
+/// is no copy's: no pool pays the committee's members for a statement out of its time and no sender takes it as its
+/// fee (review T31-5).
+fn void_outputs(d: &mut ODraft, c: &Statement, landed: u64, bilateral: bool, ender: [u8; 32], filler_to: &[u8; 32]) {
+    let rule = c.void_rule(landed, bilateral);
+    let (back, to_ender, burned) = c.void_split(landed, bilateral);
+    let (least, of) = if rule == crate::thin::VoidRule::LateBilateral { (VOID_OUTPUT_MIN, "a tenth of the bond") } else { (crate::oracle::VIABLE_OUTPUT_MIN, "the stake") };
+    let to = |v: i64| (v.max(0) as u64).max(least);
+    if back > 0 {
+        let what = if rule == crate::thin::VoidRule::LateBilateral { "the bond less a tenth, back to the stater" } else { "what the statement's note would have held, back to the stater" };
+        d.last(back, &c.stater_key, what, filler_to);
+        d.out(to(burned), crate::lock::burn_spk(), None, &format!("half {of}, burned"), None);
+        d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, &format!("half {of}, to who ended the statement"), None);
+    } else if to_ender > 0 {
+        d.last_script(to(burned), crate::lock::burn_spk(), &format!("half {of}, burned"), filler_to);
+        d.out(to(to_ender), crate::tx::p2pk_spk(&ender), None, &format!("half {of}, to who ended the statement"), None);
+    }
+}
+
+/// The burn output of `KpfStmtDisputePoint.dismiss` (review T31-5), of `value` at the least: below
 /// `VIABLE_OUTPUT_MIN` (a bond no script asks: of a few sompi) the funder tops it up to that, as `ODraft::payout` does a
 /// payment, which the scripts take (they bound the burn from below only), instead of a transaction never mined.
 fn burn_of(value: i64) -> u64 {
     (value.max(0) as u64).max(crate::oracle::VIABLE_OUTPUT_MIN)
 }
 
-/// What `KpfStmtVoid` burns of the bond of a statement out of its time: the half of the bond less what its note
-/// would have held that is not the ender's (nothing where that half is nothing). Review T31-5.
+/// What `KpfStmtVoid` burns of the bond of a statement out of its time where it loses its stake (a time ahead, or any
+/// form but a bilateral position): the half of the bond less what its note would have held that is not the ender's
+/// (nothing where that half is nothing). Review T31-5. A late one on a bilateral position: [`Statement::void_split`].
 pub fn void_burned(c: &Statement) -> i64 {
-    let stake = c.bond - crate::reserve::note_back(c.kind, c.bond);
-    if stake / 2 > 0 {
-        stake - stake / 2
-    } else {
-        0
-    }
+    c.void_split(0, false).2
 }
 
 /// What `KpfStmtDisputePoint.dismiss` burns of the bond a disputer lost by a dispute that landed too late: the half that is not

@@ -304,6 +304,10 @@ name = "auditT31_step1"
 path = "tests/auditT31_step1.rs"
 
 [[test]]
+name = "stmt_void_refund"
+path = "tests/stmt_void_refund.rs"
+
+[[test]]
 name = "research_committee_cap"
 path = "tests/research_committee_cap.rs"
 

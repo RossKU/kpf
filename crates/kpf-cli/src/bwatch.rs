@@ -604,14 +604,14 @@ fn round(w: &Watch, node: &mut N) -> R<()> {
     // ---- 5: statements that stood applied (the counterparty's too: Q6), late ones voided.
     if keep {
         for en in &watched {
-            let BilateralObj::Statement { st, .. } = &en.l.obj else { continue };
+            let BilateralObj::Statement { on, st, .. } = &en.l.obj else { continue };
             let Some(landed) = en.l.f.daa else { continue };
             let lib = en.l.lib;
             let r = if !st.in_time(landed) && st.max_delay < LATE_AGAIN {
                 one_coin(&mut pool).and_then(|c| {
                     let s = script(w, &lib, "KpfStmtVoid", node)?;
-                    let b = tb::bilateral_void(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, w.funder, payer(w, &c)).map_err(e)?;
-                    println!("void: {} landed outside its max delay", en.path);
+                    let b = tb::bilateral_void(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, on, &s, w.funder, payer(w, &c)).map_err(e)?;
+                    println!("void: {} landed outside its max delay; {}", en.path, crate::reserve_cmds::void_told(st, landed, true));
                     send(w, node, "statement void", b, Some(Bound::Before(st.last_dispute())), &lib, &[Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
                 })
             } else if now >= landed as i64 + st.dispute_period || landed as i64 >= st.last_dispute() {

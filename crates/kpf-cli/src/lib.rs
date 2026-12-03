@@ -111,7 +111,9 @@ Statements (a change one side makes alone, with a bond; applied unless disputed 
   statement answer --statement FILE [--at N] [--price-note FILE --seed SEED --node URL]   the row itself, or a price
                    with the citation of a price note
   statement lapse  --statement FILE   a disputed point nobody answered within the dispute period
-  statement void   --statement FILE   a statement that landed outside its max delay: the object again
+  statement void   --statement FILE   a statement that landed outside its max delay: the object again; half the
+                   bond to the funder and half burned, but on a bilateral position landed late (and before its
+                   stater may state again) the bond back but a tenth (half of the tenth to the funder, half burned)
   statement dismiss --statement FILE   a dispute that came too late: the statement stands again
   statement end-by-note --statement FILE --ledger-note FILE   a withdrawal from a reserve ended by a ledger note that
                    landed before it and is not applied: the stater's bond is lost, half of it to the funder

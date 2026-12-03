@@ -886,7 +886,8 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     if kind == KIND_POSITION_WITHDRAW || x.legs.len() > 1 {
         println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
     }
-    // (Bound to its time: it lands within the max delay of t0, or it is void and half its bond burned. LIVE-35, 1.)
+    // (Bound to its time: it lands within the max delay of t0, or it is void, a tenth of its bond lost (its stake where it
+    // lands more than twice its life late). LIVE-35, 1; DESIGN-STEP3-OFFERED.md, its last section.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(t0 + x.t.late_daa))?;
     let title = match kind {
         KIND_POSITION_WITHDRAW => "position withdraw",
@@ -1048,7 +1049,9 @@ pub fn apply_cmd(a: &Args) -> R<()> {
 }
 
 /// `statement void`: anyone ends the statement `--statement`, which landed outside the max delay of its time: the position
-/// as it binds it (its stater's cooldown written), half of the bond to the funder.
+/// as it binds it (its stater's cooldown written), which is shown. Landed late, before its stater may state again: the
+/// bond back to the stater but a tenth, of which half is the funder's and half is burned; of a time ahead, or later than
+/// that: half the bond to the funder and half burned (`reserve_cmds::void_told`).
 pub fn void_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "script"])?;
     let mut node = connect(a)?;
@@ -1059,8 +1062,8 @@ pub fn void_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &l.lib, "KpfStmtVoid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
-    let b = tb::bilateral_void(&l.lib, &obj, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("ended as void: the position again, its stater's cooldown written; half of the bond, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
+    let b = tb::bilateral_void(&l.lib, &obj, &on, &script, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("ended as void: the position again, its stater's cooldown written; {}", crate::reserve_cmds::void_told(&st, obj.daa, true));
     // (Until the last time to dispute, a dispute may come first.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(st.last_dispute()))?;
     sent(a, "statement void", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Position(on), None), Made2::Script(1, "KpfStmtVoid")])

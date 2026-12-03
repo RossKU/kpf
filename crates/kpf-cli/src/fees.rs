@@ -82,8 +82,9 @@ impl Estimate {
 /// What a transaction bound to a time must land by (DAA scores of the chain).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bound {
-    /// It loses where it lands after this: a statement after its time and max delay (void, half its bond burned), a
-    /// dispute after the last time to dispute (dismissed, half its bond lost).
+    /// It loses where it lands after this: a statement after its time and max delay (void: on a bilateral position a
+    /// tenth of its bond lost, and its stater not stating again before its cooldown; on any other form its bond lost,
+    /// half burned), a dispute after the last time to dispute (dismissed, its bond lost).
     Land(i64),
     /// After this another may come first: an answer, a lapse (`KpfStmtDisputePoint.lapse`: a dispute period after the
     /// dispute landed); a dismiss, an answer (the answers' scripts read no time); a void, a dispute (until the last
@@ -144,7 +145,7 @@ pub fn priced<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound) -> R<Priced
     };
     if let Bound::Land(d) = bound {
         if d <= now && !force {
-            return Err(format!("REFUSED: this transaction must land by DAA {d} and the chain is at {now}: it would land late (a statement after its time and max delay is void, half its bond burned; a dispute after the last time to dispute is dismissed). Nothing is sent; --force sends it all the same"));
+            return Err(format!("REFUSED: this transaction must land by DAA {d} and the chain is at {now}: it would land late (a statement after its time and max delay is void: a tenth of its bond lost on a bilateral position, its bond on any other; a dispute after the last time to dispute is dismissed, its bond lost). Nothing is sent; --force sends it all the same"));
         }
     }
     if let Some(r) = a.get("fee-rate") {
@@ -163,7 +164,7 @@ pub fn priced<T: Transport>(a: &Args, n: &mut Node<T>, bound: Bound) -> R<Priced
             let p = pick(&e, left);
             let said = format!("the node's estimate for landing within {:.1} s is {} sompi a gram (its bucket: {:.1} s; {what})", p.within, p.rate, p.bucket.seconds);
             if !p.fits && matches!(bound, Bound::Land(_)) {
-                let refusal = format!("REFUSED: the node's fastest bucket, {} sompi a gram, is estimated at {:.1} s, and this transaction has {:.1} s ({what}): it would land late and lose its bond. Nothing is sent; --force sends it all the same", p.rate, p.bucket.seconds, left.max(0.0));
+                let refusal = format!("REFUSED: the node's fastest bucket, {} sompi a gram, is estimated at {:.1} s, and this transaction has {:.1} s ({what}): it would land late (a statement void: a tenth of its bond lost on a bilateral position, its bond on any other; a dispute dismissed, its bond lost). Nothing is sent; --force sends it all the same", p.rate, p.bucket.seconds, left.max(0.0));
                 if !force {
                     return Err(refusal);
                 }

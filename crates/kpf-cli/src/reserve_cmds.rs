@@ -23,7 +23,7 @@ use kpf_protocol::error::{from_hex, hex32, to_hex};
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive};
 use kpf_protocol::reserve::{Draw, Reserve, RESERVE_ROWS};
-use kpf_protocol::thin::{leg_bytes, PosWithdraw, Position, Pointed, Statement, TObj, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, KIND_RESERVE_WITHDRAW};
+use kpf_protocol::thin::{leg_bytes, PosWithdraw, Position, Pointed, Statement, TObj, VoidRule, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, KIND_RESERVE_WITHDRAW};
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{self as tb, Payer};
 use kpf_protocol::tx::KeySet;
@@ -4049,7 +4049,9 @@ pub fn dismiss_cmd(a: &Args) -> R<()> {
 }
 
 /// `statement void`: anyone (the funder) ends the statement `--statement`, which landed outside the max delay of its time
-/// (it is neither applied nor answered): the object again.
+/// (it is neither applied nor answered): the object again, half the stake to the funder and half burned ([`void_told`]).
+/// A statement of kinds 2 to 4 is ended with the position it binds shown (`KpfStmtVoid`); none here is a bilateral
+/// position's (`bilateral_cmds::void_cmd`).
 pub fn void_cmd(a: &Args) -> R<()> {
     only(a, &["statement", "script"])?;
     let net = network(a)?;
@@ -4060,10 +4062,37 @@ pub fn void_cmd(a: &Args) -> R<()> {
     }
     let s = script_of(a, &l.lib, "KpfStmtVoid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let b = tb::stated_void(&l.lib, &alive(&l, st, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let shown = match &on {
+        Host::Position(x) if (2..=4).contains(&st.kind) => [&[0x20u8][..], &x.fixed_hash()[..], &x.moving()[..]].concat(),
+        _ => vec![],
+    };
+    let live = alive(&l, st, true)?;
+    let b = tb::stated_void_shown(&l.lib, &live, &shown, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     bound(crate::fees::Bound::Before(st.last_dispute()));
-    println!("voided: the object again");
+    println!("voided: the object again; {}", void_told(&st, live.daa, false));
     adone(a, "statement void", &b, &keys, net, &mut node, &l.lib, &[host_obj(&on)], &["KpfStmtVoid"])
+}
+
+/// What `KpfStmtVoid` pays of the bond of a statement out of its time that landed at `landed`, said before it is signed
+/// (`Statement::void_rule`, `void_split`; `bilateral`: the position it binds is shown as a bilateral position): which
+/// rule applied, what goes back to the stater, to the funder (which ends it) and to the burn; where a tenth is lost, each
+/// half of it topped up to `VOID_OUTPUT_MIN` by the funder.
+pub(crate) fn void_told(st: &Statement, landed: u64, bilateral: bool) -> String {
+    let rule = st.void_rule(landed, bilateral);
+    let (back, to_ender, burned) = st.void_split(landed, bilateral);
+    let min = tb::VOID_OUTPUT_MIN as i64;
+    let topped = if rule == VoidRule::LateBilateral && to_ender + burned > 0 && to_ender.min(burned) < min {
+        format!(" (each half topped up to {} KAS by the funder: a block takes no smaller output beside the others)", fmt_kas(min as i128))
+    } else {
+        String::new()
+    };
+    format!(
+        "{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS burned{topped}",
+        rule.said(),
+        fmt_kas(back as i128),
+        fmt_kas(to_ender as i128),
+        fmt_kas(burned as i128)
+    )
 }
 
 fn host_obj(on: &Host) -> PosObj {

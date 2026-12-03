@@ -319,7 +319,7 @@ pub fn change_lapse_cmd(a: &Args) -> R<()> {
 }
 
 /// `legacy change-late`: the funder ends a statement that landed outside the position's max delay of its time, and has
-/// half its bond (the other half stays in the script's copy).
+/// half its bond (the other half is burned).
 pub fn change_late_cmd(a: &Args) -> R<()> {
     only(a, &["change", "script"])?;
     let net = network(a)?;
@@ -327,8 +327,9 @@ pub fn change_late_cmd(a: &Args) -> R<()> {
     let (l, c) = change_of(a, &mut node, net)?;
     let s = script_of(a, &l.lib, "KpfStmtVoid", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, again) = tb::stmt_void(&l.lib, &live(&l, c, true)?, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("ended as late: the position again; half the bond, {} KAS, to the funder", fmt_kas((c.bond / 2) as i128));
+    let lc = live(&l, c, true)?;
+    let (b, again) = tb::stmt_void(&l.lib, &lc, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("ended as late: the position again; {}", crate::reserve_cmds::void_told(&c.as_stated(), lc.daa, false));
     done(a, "legacy change-late", &b, &keys, net, &mut node, &l.lib, &[Made::Obj(0, TObj::ThinPosition(again)), Made::Script(1, "KpfStmtVoid")])
 }
 

@@ -1048,6 +1048,44 @@ pub struct Statement {
 /// the mark (the place holds the two, added): the last time to dispute it is counted by it.
 pub const LATE_AGAIN: i64 = 499_999_999_999;
 
+/// `KpfStmtVoid.LATE_CUT`: a statement on a bilateral position that landed late, and before its stater may state again,
+/// loses a tenth of its stake (its bond less what its ledger note would have held) and its stater has the rest of the
+/// bond back (docs/DESIGN-STEP3-OFFERED.md, its last section). Every other statement out of its time loses its stake.
+pub const LATE_CUT: i64 = 10;
+/// `KpfStmtVoid.BI_SHOWN`: the length of what a statement of kinds 2 to 4 is ended with, the position it binds (the
+/// push of its fixed part's hash and its moving part), where that is a bilateral position (183 bytes): a position of
+/// 138 bytes is shown in 171.
+pub const BILATERAL_SHOWN: usize = 216;
+
+/// Which price `KpfStmtVoid` asks of a statement out of its time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoidRule {
+    /// Landed before its time (a time ahead, which no statement of the tool's does: its lock time is its time): its
+    /// stake lost, half to whoever ends it and half burned.
+    Ahead,
+    /// Landed late on a bilateral position, before its stater may state again (`t0` and twice its max delay and two
+    /// dispute periods, which `KpfBiState` writes): a tenth of its stake lost, half of the tenth to whoever ends it, the
+    /// rest of it burned, and the bond less the tenth back to the stater.
+    LateBilateral,
+    /// Landed late on a bilateral position, at or after the time its stater may state again: its stake lost.
+    LateBeyond,
+    /// Landed late on any other form (a reserve-backed position, a reserve, an entry, a position of 138 bytes): its
+    /// stake lost.
+    Late,
+}
+
+impl VoidRule {
+    /// What the tool says of the rule that applied.
+    pub fn said(&self) -> &'static str {
+        match self {
+            VoidRule::Ahead => "of a time ahead: half of the stake to whoever ended it, half burned",
+            VoidRule::LateBilateral => "landed late on a bilateral position: nine tenths of the bond back",
+            VoidRule::LateBeyond => "landed on a bilateral position after its stater could state again: half of the stake to whoever ended it, half burned",
+            VoidRule::Late => "landed late, not on a bilateral position (a reserve-backed position, a reserve, an entry): half of the stake to whoever ended it, half burned",
+        }
+    }
+}
+
 impl Statement {
     pub fn hash(&self) -> [u8; 32] {
         self.hash_with_outs(&self.outs.hash())
@@ -1086,6 +1124,41 @@ impl Statement {
 
     pub fn in_time(&self, landed: u64) -> bool {
         (0..=self.max_delay).contains(&(landed as i64 - self.t0))
+    }
+
+    /// The price `KpfStmtVoid` asks of the statement out of its time, landed at `landed`; `bilateral`: the position it
+    /// binds is shown as a bilateral position (`BILATERAL_SHOWN` bytes that hash to it), which counts for kinds 2 to 4
+    /// alone (the script reads no shown position of another kind).
+    pub fn void_rule(&self, landed: u64, bilateral: bool) -> VoidRule {
+        let d = landed as i64 - self.t0;
+        if d < 0 {
+            return VoidRule::Ahead;
+        }
+        if !(bilateral && (2..=4).contains(&self.kind)) {
+            return VoidRule::Late;
+        }
+        // (`KpfBiState` wrote `t0 + 2 * (maxDelay + 2 * disputePeriod) + 1` as its stater's time: none overflows.)
+        let window = self.dispute_period.checked_mul(2).and_then(|x| x.checked_add(self.max_delay)).and_then(|x| x.checked_mul(2));
+        if window.is_some_and(|w| d <= w) {
+            VoidRule::LateBilateral
+        } else {
+            VoidRule::LateBeyond
+        }
+    }
+
+    /// `KpfStmtVoid` of the statement out of its time: (to the stater, to whoever ends it, burned). What is lost is the
+    /// stake, the bond less what its ledger note would have held (`reserve::note_back`), or, landed late on a bilateral
+    /// position before its stater may state again (`VoidRule::LateBilateral`), a tenth of it rounded down. Whoever ends
+    /// it has half of what is lost, rounded down, the burn the rest (its odd sompi), and the stater the bond less what is
+    /// lost (the note's coins and the sompi the tenth rounds off with it). Where half of what is lost is nothing, the
+    /// script asks neither the ender's nor the burn's output, and nothing is burned (a stake of a sompi, or below twenty
+    /// sompi late on a bilateral position). The script asks the stater's at the output two before the last where it is
+    /// above nothing, the burn's before the last and the ender's last.
+    pub fn void_split(&self, landed: u64, bilateral: bool) -> (i64, i64, i64) {
+        let stake = self.bond - crate::reserve::note_back(self.kind, self.bond);
+        let lost = if self.void_rule(landed, bilateral) == VoidRule::LateBilateral { stake / LATE_CUT } else { stake };
+        let half = lost / 2;
+        (self.bond - lost, half, if half > 0 { lost - half } else { 0 })
     }
 }
 
