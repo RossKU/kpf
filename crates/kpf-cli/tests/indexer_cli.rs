@@ -350,6 +350,112 @@ fn the_indexer_follows_a_reorganization_of_the_newest_block_and_of_the_one_befor
     drop(h);
 }
 
+/// Live run 36, second part, its second defect: an order read from the chain shows its terms' hash alone, and its file
+/// had no `template`, so `book` and `buy` did not see it. A's two resting short orders, one of the tool's terms and one
+/// of a dispute period of 700 DAA, read by an Indexer that is given the market's file (`--market`) and holds no key: the
+/// first's file gets its terms; the second's cannot (no terms known here hash to it). From the Indexer's folder alone,
+/// `book` shows the first and says the second beside the book, of terms not known here; B's `buy` passes the second
+/// over, says why, and meets the first (B's crossing order and the match, as dry runs).
+#[test]
+fn an_order_the_indexer_read_is_on_the_book_and_met_by_buy() {
+    let mut h = H::new("idx-terms");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let committee = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee]);
+    let market = h.market("1", FEED, &committee, &[]);
+    let lib = h.lib(&funder, 4);
+    let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
+    let short = |h: &mut H, anchor: &str, script: &str, more: &[&str]| {
+        let mut args: Vec<&str> = vec!["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &lib.registry, "--script", script];
+        args.extend_from_slice(more);
+        h.build(&a, &args).0
+    };
+    let dd = short(&mut h, &lib.anchors[0], &place, &[]);
+    let (r1, place2) = (tx_in(&dd), h.obj(&dd, "script-KpfOrderPlace", 31_000));
+    let dd = short(&mut h, &lib.anchors[1], &place2, &["--dispute-period", "700"]);
+    let r2 = tx_in(&dd);
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        (kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap(), 30_050)
+    }).collect();
+    let d = h.p("registry");
+    let sync: Vec<String> = ["registry", "sync", "--dir", &d, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1", "--market", &market].iter().map(|s| s.to_string()).collect();
+    run_args(sync.clone(), Rc::new(RefCell::new(Shared { daa: 30_900, end: 30_910, sink: "c0".into(), outputs: standing(&genesis_txs), chain: BTreeMap::new(), blocks: BTreeMap::new() }))).unwrap();
+    let both = vec![r1.clone(), r2.clone()];
+    let mut all = genesis_txs.clone();
+    all.extend(both.iter().map(|t| (t.clone(), 31_000)));
+    let mut blocks = BTreeMap::new();
+    block(&mut blocks, "c1", 31_000, &both);
+    run_args(sync, Rc::new(RefCell::new(Shared { daa: 31_100, end: 31_110, sink: "c1".into(), outputs: standing(&all), chain: [("c0".to_string(), answer(&[("c1", both.as_slice())], &[]))].into_iter().collect(), blocks }))).unwrap();
+    let orders = files(&d, "bilateral-order");
+    assert_eq!(orders.len(), 2, "both orders read: {orders:?}");
+    let template = |f: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(f).unwrap()).unwrap().get("template").is_some();
+    let of = |t: &Transaction| orders.iter().find(|f| f.contains(&t.id().to_string()[..8])).expect("its file").clone();
+    assert!(template(&of(&r1)), "the first order's file has its terms: the market given, at the tool's dispute period");
+    assert!(!template(&of(&r2)), "no terms known here hash to the second's");
+    // `book` from the Indexer's folder alone.
+    let out = h.ok(&["book", "--dir", &d, "--market", &market, "--daa", "31100"]);
+    assert!(out.contains("a bilateral short order"), "{out}");
+    assert!(out.contains("beside the book: a short order at 10 KAS a unit") && out.contains("of terms not known here"), "{out}");
+    // B's `buy` from the same folder: the first met, the second passed over and said.
+    let (_, out) = h.build(&b, &["buy", "--dir", &d, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--lib", &lib.genesis, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "31100"]);
+    assert!(out.contains("passed over: a short order at 10 KAS a unit") && out.contains("it is met only by an order of its terms"), "{out}");
+    assert!(out.contains("bought 10 unit(s) at 10 KAS a unit"), "{out}");
+    drop(h);
+}
+
+/// Rule 1 of live run 36, second part, its other side: only a spender older than the stored chain puts an object aside.
+/// A's first order is on the node and its file given when the folder begins; A's second order's file is given too, and
+/// the node never listed it: it goes to `gone/` at once (nothing the node lists is ahead of the reading). Then the first
+/// is spent by a transaction the chain read does not hold, with no copy or anchor ahead: it is owed (in the store,
+/// read on) for three readings to the present and a hundred DAA, and only then goes to `gone/`.
+#[test]
+fn an_object_whose_spender_is_older_than_the_chain_read_goes_to_gone_only_then() {
+    let mut h = H::new("idx-gone");
+    let (funder, a) = (h.key("funder"), h.key("a"));
+    let committee = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee]);
+    let market = h.market("1", FEED, &committee, &[]);
+    let lib = h.lib(&funder, 4);
+    let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
+    let order = |h: &mut H, anchor: &str, script: &str| h.build(&a, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &lib.registry, "--script", script]).0;
+    let dd = order(&mut h, &lib.anchors[0], &place);
+    let (r1, f1, place2) = (tx_in(&dd), h.obj(&dd, "bilateral-order", 30_800), h.obj(&dd, "script-KpfOrderPlace", 30_800));
+    let dd = order(&mut h, &lib.anchors[1], &place2);
+    let f2 = h.obj(&dd, "bilateral-order", 30_800);
+    let mut on: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        (kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap(), 30_050)
+    }).collect();
+    on.push((r1.clone(), 30_800));
+    let d = h.p("registry");
+    std::fs::create_dir_all(&d).unwrap();
+    for f in [&f1, &f2] {
+        std::fs::copy(f, format!("{d}/{}", std::path::Path::new(f).file_name().unwrap().to_string_lossy())).unwrap();
+    }
+    let sync: Vec<String> = ["registry", "sync", "--dir", &d, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
+    let node = |daa: u64, outputs: BTreeMap<String, Vec<Value>>| Rc::new(RefCell::new(Shared { daa, end: daa + 5, sink: "c0".into(), outputs, chain: BTreeMap::new(), blocks: BTreeMap::new() }));
+    let listed = standing(&on);
+    run_args(sync.clone(), node(30_900, listed.clone())).unwrap();
+    let gone = || files(&format!("{d}/gone"), "bilateral-order").len();
+    assert_eq!((files(&d, "bilateral-order").len(), gone()), (1, 1), "the file the node never listed is put aside at once");
+    // The first order spent by what the chain read does not hold; no copy or anchor moved.
+    let r1_at = spk_address(&r1.outputs[0].script_public_key, Network::Testnet10).unwrap();
+    let mut spent = listed.clone();
+    spent.remove(&r1_at);
+    let owed = || -> Value { serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{d}/cursor.json")).unwrap()).unwrap()["owed"].clone() };
+    for (k, daa) in [(1u64, 31_000u64), (2, 31_050)] {
+        run_args(sync.clone(), node(daa, spent.clone())).unwrap();
+        assert_eq!((files(&d, "bilateral-order").len(), gone()), (1, 1), "reading {k}: owed, not put aside");
+        assert_eq!(owed()[0]["rounds"], json!(k), "reading {k}: {}", owed());
+        assert_eq!(owed()[0]["since"], json!(31_000));
+    }
+    run_args(sync, node(31_110, spent)).unwrap();
+    assert_eq!((files(&d, "bilateral-order").len(), gone()), (0, 2), "three readings and a hundred DAA: its spender is older than the chain read");
+    assert!(owed().is_null(), "owed no more: {}", owed());
+    drop(h);
+}
+
 /// The path of the transaction's file of a command's dry run in `dir`.
 fn tx_path(dir: &str) -> String {
     std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("a transaction's file").display().to_string()

@@ -59,11 +59,31 @@ struct Mini {
     made: usize,
     /// The chain blocks each chain answer added, and the block it was asked from.
     asked: Vec<(String, usize)>,
+    /// The outputs it lists carry their scripts (as a node's do; the Indexer reads the copies by them).
+    spk: bool,
+    /// Empty chain blocks, landed at these scores.
+    empty: Vec<u64>,
+    /// Transactions that land in a block of their own at the first list of outputs asked right after a chain answer, at
+    /// this score or later: between the chain reading and the listing (live run 36, second part).
+    between: Option<(u64, Vec<Transaction>)>,
+    /// From the first score to before the second, the chain answers and the sink stop before the blocks landed at the
+    /// first or later: the list is ahead of the chain by those blocks.
+    ahead: Option<(u64, u64)>,
+    /// The method of the last request.
+    last: String,
 }
 
 impl Mini {
     fn new(first: &str, daa: u64, base: BTreeMap<String, Vec<Value>>) -> Mini {
-        Mini { chain: vec![(first.to_string(), daa, vec![])], side: vec![], side_base: 0, waiting: vec![], base, reorgs: vec![], sends: vec![], cap: 0, made: 0, asked: vec![] }
+        Mini { chain: vec![(first.to_string(), daa, vec![])], side: vec![], side_base: 0, waiting: vec![], base, reorgs: vec![], sends: vec![], cap: 0, made: 0, asked: vec![], spk: false, empty: vec![], between: None, ahead: None, last: String::new() }
+    }
+
+    /// The chain blocks the chain answers show at the score `now` (`ahead`).
+    fn shown(&self, now: u64) -> usize {
+        match self.ahead {
+            Some((from, to)) if now >= from && now < to => self.chain.iter().take_while(|(_, d, _)| *d < from).count().max(1),
+            _ => self.chain.len(),
+        }
     }
 
     /// Empty chain blocks after the first: `prefix1`, `prefix2`, ..., at the first's score.
@@ -93,6 +113,9 @@ impl Mini {
                     if let Some(c) = o.covenant {
                         u["covenantId"] = json!(c.covenant_id.to_string());
                     }
+                    if self.spk {
+                        u["scriptPublicKey"] = json!(kpf_protocol::tx::spk_hex(&o.script_public_key));
+                    }
                     set.insert((t.id().to_string(), k as u32), (at.clone(), json!({"address": at, "outpoint": {"transactionId": t.id().to_string(), "index": k}, "utxoEntry": u})));
                 }
             }
@@ -118,6 +141,10 @@ impl Mini {
             self.made += 1;
             self.chain.push((format!("k{}", self.made), daa, due));
         }
+        if self.empty.contains(&daa) {
+            self.made += 1;
+            self.chain.push((format!("e{}", self.made), daa, vec![]));
+        }
         while let Some(k) = self.reorgs.iter().position(|(at, _, _)| *at == daa) {
             let (_, depth, again) = self.reorgs.remove(k);
             let keep = self.chain.len() - depth;
@@ -132,7 +159,7 @@ impl Mini {
         before.keys().chain(after.keys()).filter(|a| before.get(*a) != after.get(*a)).cloned().collect()
     }
 
-    fn answer(&mut self, start: &str) -> Result<Value, String> {
+    fn answer(&mut self, start: &str, now: u64) -> Result<Value, String> {
         let (removed, from): (Vec<String>, usize) = if let Some(i) = self.chain.iter().position(|(h, _, _)| h == start) {
             (vec![], i)
         } else if let Some(j) = self.side.iter().position(|h| h == start) {
@@ -141,7 +168,8 @@ impl Mini {
             return Err(format!("node rejected the request: cannot find header {start}"));
         };
         let cap = if self.cap == 0 { usize::MAX } else { self.cap };
-        let added: Vec<&(String, u64, Vec<Transaction>)> = self.chain[from + 1..].iter().take(cap).collect();
+        let shown = self.shown(now).max(from + 1);
+        let added: Vec<&(String, u64, Vec<Transaction>)> = self.chain[from + 1..shown].iter().take(cap).collect();
         self.asked.push((start.to_string(), added.len()));
         Ok(json!({
             "removedChainBlockHashes": removed,
@@ -191,15 +219,24 @@ impl Wire for FakeNode {
         }
         if let Some(m) = st.mini.as_mut() {
             let p = &v["params"];
+            let method = v["method"].as_str().unwrap().to_string();
+            // (A landing between a chain answer and the list after it.)
+            if method == "getUtxosByAddresses" && m.last == "getVirtualChainFromBlock" && m.between.as_ref().is_some_and(|(at, _)| d >= *at) {
+                let (_, txs) = m.between.take().unwrap();
+                m.made += 1;
+                let h = format!("k{}", m.made);
+                m.chain.push((h, d, txs));
+            }
+            m.last = method;
             let got: Option<Result<Value, String>> = match v["method"].as_str().unwrap() {
                 "getUtxosByAddresses" => {
                     let outs = m.outputs();
                     let entries: Vec<Value> = p["addresses"].as_array().unwrap().iter().flat_map(|a| outs.get(a.as_str().unwrap()).cloned().unwrap_or_default()).collect();
                     Some(Ok(json!({ "entries": entries })))
                 }
-                "getBlockDagInfo" => Some(Ok(json!({"network": "testnet-10", "virtualDaaScore": d, "sink": m.chain.last().unwrap().0}))),
+                "getBlockDagInfo" => Some(Ok(json!({"network": "testnet-10", "virtualDaaScore": d, "sink": m.chain[m.shown(d) - 1].0}))),
                 "getSinkBlueScore" => Some(Ok(json!({"blueScore": d}))),
-                "getVirtualChainFromBlock" => Some(m.answer(p["startHash"].as_str().unwrap())),
+                "getVirtualChainFromBlock" => Some(m.answer(p["startHash"].as_str().unwrap(), d)),
                 "getBlock" => Some(m.block(p["hash"].as_str().unwrap()).ok_or_else(|| format!("node rejected the request: block {} not found", p["hash"]))),
                 "submitTransaction" => {
                     let t = kpf_protocol::tx::tx_from_rpc_json(&p["transaction"]).unwrap();
@@ -770,6 +807,174 @@ fn a_registry_far_behind_is_read_a_round_at_a_time_after_the_duties() {
     assert!(cur.get("read").is_none() && cur["hash"].as_str().is_some_and(|h| !h.starts_with('r') || h == "r1800"), "the registry's folder at the present: {}", cur["hash"]);
     drop(s);
     drop(m.h);
+}
+
+/// Live run 36, second part: A's resting short order, B's crossing long order and the match of the two, built at the
+/// command line as one chain (each spends the copies and anchors the one before wrote); the node's outputs before them
+/// (the library's and the registry's genesis, with their scripts); a delegate of A that keeps the Indexer's folder on
+/// its connection, with the market's file in its `--feed-log`.
+struct Crossing {
+    h: H,
+    w: String,
+    d2: String,
+    a: String,
+    c: String,
+    market: String,
+    feed: String,
+    genesis: String,
+    registry: String,
+    resting: Transaction,
+    crossing: Transaction,
+    matched: Transaction,
+    position: String,
+    base: BTreeMap<String, Vec<Value>>,
+    /// An address the Indexer's folder lists (the copy of `KpfOrderMatch`): a change of it wakes a round.
+    wake: String,
+}
+
+fn tx_at(f: &str) -> Transaction {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+    kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap()
+}
+
+/// The outputs under a covenant that stand after `txs`, by address, as a node lists them (with their scripts).
+fn standing(txs: &[(Transaction, u64)]) -> BTreeMap<String, Vec<Value>> {
+    let mut set: BTreeMap<(String, u32), (String, Value)> = BTreeMap::new();
+    for (t, daa) in txs {
+        for i in &t.inputs {
+            set.remove(&(i.previous_outpoint.transaction_id.to_string(), i.previous_outpoint.index));
+        }
+        for (k, o) in t.outputs.iter().enumerate() {
+            let Some(c) = o.covenant else { continue };
+            let at = spk_address(&o.script_public_key, Network::Testnet10).expect("an address");
+            let e = json!({"address": at, "outpoint": {"transactionId": t.id().to_string(), "index": k}, "utxoEntry": {"amount": o.value, "blockDaaScore": daa, "covenantId": c.covenant_id.to_string(), "scriptPublicKey": kpf_protocol::tx::spk_hex(&o.script_public_key)}});
+            set.insert((t.id().to_string(), k as u32), (at, e));
+        }
+    }
+    let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for (_, (at, e)) in set {
+        out.entry(at).or_default().push(e);
+    }
+    out
+}
+
+fn crossing(tag: &str) -> Crossing {
+    let mut h = H::new(tag);
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let committee = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &committee]);
+    let market = h.market("1", FEED, &committee, &[]);
+    let lib = h.lib(&funder, 4);
+    let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
+    let mat = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
+    let (dd, _) = h.build(&a, &["order", "place", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &place]);
+    let resting = tx_in(&dd);
+    let rest_file = h.obj(&dd, "bilateral-order", 31_010);
+    let place2 = h.obj(&dd, "script-KpfOrderPlace", 31_010);
+    let (dd, _) = h.build(&b, &["order", "place", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &place2]);
+    let crossing = tx_in(&dd);
+    let cross_file = h.obj(&dd, "bilateral-order", 31_050);
+    let (dd, _) = h.build(&funder, &["order", "match", "--long", &cross_file, "--short", &rest_file, "--script", &mat, "--price", "10", "--daa", "30500"]);
+    let matched = tx_in(&dd);
+    let position = h.obj(&dd, "bilateral-position", 31_050);
+    let base = standing(&[(tx_at(&lib.genesis), 30_050), (tx_at(&lib.registry), 30_050)]);
+    let wake = p2sh_address(&ObjFile::load(&mat).unwrap().redeem, Network::Testnet10);
+    let w = h.p("watch");
+    std::fs::create_dir_all(&w).unwrap();
+    let feed = h.p("feed.log");
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
+    let d2 = h.p("registry");
+    Crossing { h, w, d2, a, c, market, feed, genesis: lib.genesis, registry: lib.registry, resting, crossing, matched, position, base, wake }
+}
+
+/// The delegate of A, listening, with the Indexer's folder on its connection.
+fn delegate_args(x: &mut Crossing) -> Vec<String> {
+    let coins = x.h.funding_at(1_000, 30_000);
+    let feed = format!("{}={}", x.market, x.feed);
+    ["executor", "run", "--dir", &x.w, "--watch-for", &x.a, "--listen", "--node", "ws://fake:1", "--sync-dir", &x.d2, "--sync-registry", &x.registry, "--lib", &x.genesis, "--bond-max", "1", "--feed-log", &feed, "--funder", &x.c, "--funding", &coins, "--out-dir", &x.w].iter().map(|s| s.to_string()).collect()
+}
+
+fn names(dir: &str, end: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).map(|rd| rd.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(end)).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// What both tests below end with: the match read, its position made in the Indexer's folder (both orders spent, one
+/// trade), nothing in `gone/`, the resting order's file with its terms (the market of `--feed-log`), and the position
+/// learnt by the delegate (its "newly watched").
+fn the_match_is_read_and_learnt(x: &Crossing) {
+    let d2 = &x.d2;
+    let made: Vec<String> = names(d2, "-bilateral-position.json");
+    assert_eq!(made.len(), 1, "the match's position made in the Indexer's folder: {made:?}");
+    let redeem = |f: &str| ObjFile::load(f).unwrap().redeem;
+    assert_eq!(redeem(&format!("{d2}/{}", made[0])), redeem(&x.position), "the match's own position");
+    assert!(names(&format!("{d2}/gone"), ".json").is_empty(), "nothing put aside: {:?}", names(&format!("{d2}/gone"), ".json"));
+    assert!(names(d2, "-bilateral-order.json").is_empty(), "both orders used up");
+    let spent = names(&format!("{d2}/spent"), "-bilateral-order.json");
+    assert_eq!(spent.len(), 2, "both orders spent: {spent:?}");
+    let resting = spent.iter().find(|n| n.starts_with(&x.resting.id().to_string()[..8])).expect("the resting order read");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/spent/{resting}")).unwrap()).unwrap();
+    assert!(v.get("template").is_some(), "the resting order's terms, of the market of --feed-log");
+    let trades = std::fs::read_to_string(format!("{d2}/trades.jsonl")).unwrap();
+    assert_eq!(trades.lines().count(), 1, "{trades}");
+    let learnt = names(&x.w, "-bilateral-position.json");
+    assert_eq!(learnt.len(), 1, "the delegate of A learnt the position: {learnt:?}");
+    assert_eq!(redeem(&format!("{}/{}", x.w, learnt[0])), redeem(&x.position));
+    let cur: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/cursor.json")).unwrap()).unwrap();
+    assert!(cur.get("owed").is_none(), "nothing owed at the end: {}", cur["owed"]);
+}
+
+/// Live run 36, second part, its own sequence. A's resting order lands at 31,010 and the Indexer reads it. At 31,050 a
+/// round reads the chain, and B's crossing order and the match land before its list of outputs: the list shows the
+/// resting order spent and the copies moved by transactions no block read accepted. They are owed (no file goes to
+/// `gone/`, where the copies stood is not taken from the list), and a round soon reads on. At 31,053 the node sets the
+/// four newest blocks aside (the three the Indexer read, and the match's) and accepts both again in one block: the
+/// reading takes the three removed blocks out, reads the new one, and makes the position; the delegate learns it.
+#[test]
+fn a_match_that_lands_between_the_chain_and_the_list_is_read_and_learnt() {
+    let mut x = crossing("between");
+    let args = delegate_args(&mut x);
+    let mut mini = Mini::new("c0", 31_000, x.base.clone());
+    mini.spk = true;
+    mini.sends.push((31_010, x.resting.clone()));
+    mini.empty = vec![31_030, 31_040, 31_045];
+    mini.between = Some((31_050, vec![x.crossing.clone(), x.matched.clone()]));
+    mini.reorgs.push((31_053, 4, Box::new(|_: &Transaction| true)));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_150, mini: Some(mini), touch: vec![(31_050, x.wake.clone())], ..Default::default() }));
+    run_args(args, st.clone()).unwrap();
+    let s = st.borrow();
+    let m = s.mini.as_ref().unwrap();
+    assert!(m.between.is_none(), "the two landed between a chain answer and the list");
+    assert!(m.asked.iter().any(|(from, _)| m.side.contains(from)), "a reading asked from a block set aside: {:?}", m.asked);
+    drop(s);
+    the_match_is_read_and_learnt(&x);
+    drop(x.h);
+}
+
+/// As the test before, with the list ahead of the chain by several blocks: from 31,040 to 31,090 the node's chain
+/// answers stop before the blocks landed from 31,040 (five: two empty, the crossing order's, the match's, one empty),
+/// and its list shows them. The rounds the landings and the retries wake (at least three) owe the match and read on;
+/// nothing goes to `gone/`; the first round after 31,090 reads all and makes the position.
+#[test]
+fn a_list_ahead_of_the_chain_for_rounds_in_a_row_puts_nothing_aside() {
+    let mut x = crossing("ahead");
+    let args = delegate_args(&mut x);
+    let mut mini = Mini::new("c0", 31_000, x.base.clone());
+    mini.spk = true;
+    mini.sends.push((31_010, x.resting.clone()));
+    mini.sends.push((31_045, x.crossing.clone()));
+    mini.sends.push((31_048, x.matched.clone()));
+    mini.empty = vec![31_041, 31_042, 31_060];
+    mini.ahead = Some((31_040, 31_090));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_250, mini: Some(mini), ..Default::default() }));
+    run_args(args, st.clone()).unwrap();
+    let s = st.borrow();
+    let hidden = s.sent.iter().zip(&s.sent_at).filter(|(v, d)| v["method"] == "getVirtualChainFromBlock" && **d >= 31_045 && **d < 31_090).count();
+    assert!(hidden >= 3, "three readings or more while the list was ahead: {hidden}");
+    drop(s);
+    the_match_is_read_and_learnt(&x);
+    drop(x.h);
 }
 
 // ------------------------------------------------------------------------------------------- the harness (copied)

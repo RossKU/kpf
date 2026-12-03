@@ -63,6 +63,15 @@ pub const RECENT_IDS: usize = 20_000;
 /// An object is settled once its landing is this deep: the reference's settle depth (`settle_depth_daa`, about ten
 /// seconds at ten a second). A listing says it; the watch does not wait for it.
 pub const SETTLE_DAA: u64 = 100;
+/// A copy or an anchor the node lists, written by a transaction that no chain block of the store accepted, landed after
+/// the chain read while its landing is within this many DAA of the present: it is owed, and the next round reads on.
+/// Older, it is older than the stored chain (a gap, said). The node's list is newer than the chain read: it is asked
+/// after it, and it shows what the virtual block accepts before any chain block does (live run 36, second part).
+pub const AHEAD_DAA: u64 = SETTLE_DAA;
+/// An object the folder saw standing whose spender is not read is owed, and read on, until this many rounds read the
+/// chain to the present and `AHEAD_DAA` passed with it owed and nothing ahead: its spender is then older than the stored
+/// chain.
+pub const OWED_ROUNDS: u32 = 3;
 /// A chain answer is waited for this long (each doubling of the window's timeout scale doubles it).
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// A windowed answer should come in about this long: the window halves above it and doubles below half of it.
@@ -408,9 +417,11 @@ impl Store {
         m
     }
 
-    /// Keeps what the folder did of a transaction, under the chain block that accepted it.
+    /// Keeps what the folder did of a transaction, under the chain block that accepted it. A transaction walked that
+    /// changed no file is kept too (a light act: what it spent), so that undoing it gives the reader's place back; a
+    /// light act is kept for the newest `DENSE` blocks alone.
     pub fn record(&mut self, block: &str, act: Act) {
-        if act.wrote.is_empty() && act.spent.is_empty() && act.lines.is_empty() {
+        if act.wrote.is_empty() && act.spent.is_empty() && act.lines.is_empty() && act.ins.is_empty() {
             return;
         }
         if let Some(b) = self.blocks.iter_mut().rev().find(|b| b.hash == block) {
@@ -444,6 +455,10 @@ impl Store {
         let mut out = Vec::with_capacity(len.min(DENSE + 64));
         let (mut dropped, mut new_walked) = (false, 0usize);
         for (i, mut b) in std::mem::take(&mut self.blocks).into_iter().enumerate() {
+            // (A light act beyond the dense blocks: no reorganization reaches it.)
+            if i + DENSE < len {
+                b.acts.retain(|a| !(a.wrote.is_empty() && a.spent.is_empty() && a.lines.is_empty()));
+            }
             let keep = i + DENSE >= len || i + 1 >= walked || (!b.acts.is_empty() && b.seen >= floor);
             if !keep {
                 dropped = true;
@@ -659,6 +674,88 @@ pub fn depth_said(daa: Option<u64>, now: Option<u64>) -> String {
         (Some(d), Some(n)) => format!("{} DAA deep, not settled (a reorganization may still undo it; {SETTLE_DAA} settles)", n.saturating_sub(d)),
         (None, _) => "not landed".into(),
         (Some(_), None) => "depth unknown (no present: --now or --node)".into(),
+    }
+}
+
+/// Where a reader's copies and anchors stood at the cursor, and what the node's list showed that the chain read does
+/// not explain (live run 36, second part: the list is asked after the chain, and a transaction that landed between the
+/// two was taken for read).
+#[derive(Clone, Debug, Default)]
+pub struct Place {
+    pub stood: HashSet<TransactionOutpoint>,
+    /// Listed, written by a transaction of no block read, landed within `AHEAD_DAA` of the present: it landed after the
+    /// chain read. Owed: never in the place, and the next round reads on.
+    pub ahead: Vec<(TransactionOutpoint, u64)>,
+    /// Listed, written by a transaction of no block read, landed before that: older than the stored chain. Taken as
+    /// standing, and said.
+    pub older: Vec<(TransactionOutpoint, u64)>,
+}
+
+impl Place {
+    /// The place at the cursor. `before`: the place before the reading, as an undo left it. `walked`: the transactions
+    /// walked, in the chain's order, each with what it spent and the copies and anchors it wrote. `listed`: the copies
+    /// and anchors the node lists, each with its landing. `map`: the store's map of the chain read (`Store::map`).
+    /// `present`: the DAA score asked before the reading.
+    ///
+    /// The list is held to the chain read, never taken for it: a copy or an anchor that stood is kept; one written by a
+    /// transaction of a block read stands (the watch walks only where a watched object went); one written by a
+    /// transaction of no block read is ahead or older. What stood before and is listed no more stays, since its spender
+    /// may lie beyond the reading; it goes only where nothing is ahead and no block read wrote it.
+    pub fn at_cursor(before: &HashSet<TransactionOutpoint>, walked: &[(Vec<TransactionOutpoint>, Vec<TransactionOutpoint>)], listed: &[(TransactionOutpoint, u64)], map: &HashMap<String, (usize, String)>, present: u64) -> Place {
+        let mut stood = before.clone();
+        let mut wrote: HashSet<TransactionOutpoint> = HashSet::new();
+        for (ins, outs) in walked {
+            for i in ins {
+                stood.remove(i);
+                wrote.remove(i);
+            }
+            stood.extend(outs.iter().copied());
+            wrote.extend(outs.iter().copied());
+        }
+        let shown: HashSet<TransactionOutpoint> = listed.iter().map(|(o, _)| *o).collect();
+        let read = |o: &TransactionOutpoint| map.contains_key(&o.transaction_id.to_string());
+        let (mut ahead, mut older) = (vec![], vec![]);
+        for (o, d) in listed {
+            if stood.contains(o) {
+                continue;
+            }
+            if read(o) {
+                stood.insert(*o);
+            } else if d.saturating_add(AHEAD_DAA) > present {
+                ahead.push((*o, *d));
+            } else {
+                older.push((*o, *d));
+                stood.insert(*o);
+            }
+        }
+        if ahead.is_empty() {
+            stood.retain(|o| shown.contains(o) || wrote.contains(o) || read(o));
+        }
+        let key = |(o, d): &(TransactionOutpoint, u64)| (*d, o.transaction_id.to_string(), o.index);
+        ahead.sort_by_key(key);
+        older.sort_by_key(key);
+        Place { stood, ahead, older }
+    }
+
+    /// The place where a reading begins, at the present `present` (the node's sink asked with it): what the list shows
+    /// landed before it. One that landed at it or after is ahead: a chain block after the sink accepts it, and the
+    /// next round reads it.
+    pub fn at_begin(listed: &[(TransactionOutpoint, u64)], present: u64) -> Place {
+        let (mut stood, mut ahead) = (HashSet::new(), vec![]);
+        for (o, d) in listed {
+            if *d < present {
+                stood.insert(*o);
+            } else {
+                ahead.push((*o, *d));
+            }
+        }
+        Place { stood, ahead, older: vec![] }
+    }
+
+    /// The landing of the newest copy or anchor ahead, said: "N copy or anchor output(s) ... (the newest landed at DAA d)".
+    pub fn ahead_said(&self) -> Option<String> {
+        let newest = self.ahead.iter().map(|(_, d)| *d).max()?;
+        Some(format!("{} copy or anchor output(s) the node lists were written by transactions the chain read does not hold yet (they landed after it; the newest at DAA {newest}): owed, and read on in a round soon", self.ahead.len()))
     }
 }
 
@@ -1089,6 +1186,37 @@ mod tests {
         assert_eq!(s.cursor(), "b199");
         assert!(s.blocks.iter().filter(|b| b.ids.is_some()).count() <= RECENT);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Live run 36, second part: the place at the cursor is held to the chain read, never taken from the list. A copy
+    /// written by a transaction of no block read and landed within `AHEAD_DAA` of the present is ahead: not in the place,
+    /// and what stood before stays (its spender may be that transaction). One landed before that is older: taken as
+    /// standing. A transaction walked moves the place from what it spent to what it wrote. With nothing ahead, what
+    /// stood, is listed no more and was written by no block read goes.
+    #[test]
+    fn the_place_at_the_cursor_is_the_chain_reads_and_never_the_lists() {
+        let map: HashMap<String, (usize, String)> = [(op(0x41, 0).transaction_id.to_string(), (0, "c1".to_string()))].into_iter().collect();
+        let before: HashSet<TransactionOutpoint> = [op(0x30, 0), op(0x31, 0)].into_iter().collect();
+        // A match that landed after the reading spent 0x30's copy and wrote 0x50's; 0x41 (read) moved 0x31's to its own.
+        let walked = vec![(vec![op(0x31, 0)], vec![op(0x41, 0)])];
+        let listed = [(op(0x41, 0), 7_000), (op(0x50, 0), 7_095), (op(0x20, 0), 6_000)];
+        let p = Place::at_cursor(&before, &walked, &listed, &map, 7_100);
+        assert_eq!(p.ahead, vec![(op(0x50, 0), 7_095)], "landed after the reading: owed");
+        assert_eq!(p.older, vec![(op(0x20, 0), 6_000)], "older than the stored chain: said");
+        assert!(!p.stood.contains(&op(0x50, 0)), "never taken from the list");
+        assert!(p.stood.contains(&op(0x30, 0)), "what stood stays: its spender lies beyond the reading");
+        assert!(p.stood.contains(&op(0x41, 0)) && !p.stood.contains(&op(0x31, 0)), "the walked transaction moved the place");
+        assert!(p.stood.contains(&op(0x20, 0)), "older: taken as standing");
+        // The next reading holds the match: it is walked, and 0x30's copy goes from the place.
+        let map2: HashMap<String, (usize, String)> = [(op(0x50, 0).transaction_id.to_string(), (1, "c2".to_string()))].into_iter().collect();
+        let q = Place::at_cursor(&p.stood, &[(vec![op(0x30, 0)], vec![op(0x50, 0)])], &listed, &map2, 7_110);
+        assert!(q.ahead.is_empty() && q.stood.contains(&op(0x50, 0)) && !q.stood.contains(&op(0x30, 0)), "{q:?}");
+        // Nothing ahead: what stood, is listed no more and no block read wrote, goes.
+        let r = Place::at_cursor(&[op(0x30, 0), op(0x20, 0)].into_iter().collect(), &[], &[(op(0x20, 0), 6_000)], &HashMap::new(), 7_200);
+        assert_eq!(r.stood, [op(0x20, 0)].into_iter().collect::<HashSet<_>>());
+        // Where a reading begins, what landed at the present or after is ahead.
+        let b = Place::at_begin(&[(op(0x20, 0), 6_999), (op(0x50, 0), 7_000)], 7_000);
+        assert!(b.stood.contains(&op(0x20, 0)) && !b.stood.contains(&op(0x50, 0)) && b.ahead.len() == 1);
     }
 
     #[test]

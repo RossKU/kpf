@@ -221,6 +221,11 @@ struct Runtime {
     begun: std::cell::Cell<bool>,
     /// The registry's folder is not read to the present: it is read on at the next round, whatever wakes it.
     sync_again: std::cell::Cell<bool>,
+    /// What the registry's folder owed at its last reading: an alarm every round until the next (docs/LIVE-36.md,
+    /// "Live run 36, second part").
+    sync_owes: RefCell<Vec<String>>,
+    /// Readings in a row in which the registry's folder owed what landed after its reading: the pause doubles with it.
+    sync_owing: std::cell::Cell<u32>,
 }
 
 impl Watch {
@@ -249,6 +254,15 @@ fn sync_args(a: &Args) -> R<Option<Args>> {
     s.set("registry", reg);
     // (A round's budget of the chain: the rest in a round soon, never a long reading on the loop's connection.)
     s.set("budget", "round");
+    // (A bilateral registry's orders show their terms' hash alone: the markets of `--feed-log MARKET=FILE` named by
+    // their files give the terms they are held to.)
+    if crate::bsync::is_bilateral(&s)? {
+        for f in a.all("feed-log") {
+            if let Some((m, _)) = f.split_once('=').filter(|(m, _)| !(m.len() == 64 && m.bytes().all(|b| b.is_ascii_hexdigit()))) {
+                s.add("market", m);
+            }
+        }
+    }
     Ok(Some(s))
 }
 
@@ -1190,10 +1204,27 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         w.rt.sync_again.set(false);
         match crate::xcmds::sync_read(&s) {
             Ok(addrs) => {
+                let owes = crate::xcmds::SYNC_OWES.with(|x| std::mem::take(&mut *x.borrow_mut()));
+                let d = s.get("dir").unwrap_or("?");
+                for l in &owes.once {
+                    alarms.push(format!("the registry's folder {d}: {l}"));
+                }
+                *w.rt.sync_owes.borrow_mut() = owes.keep;
                 if crate::xcmds::SYNC_SHORT.with(|x| x.replace(false)) {
                     w.rt.sync_again.set(true);
                     retry.push((now + RETRY_FIRST) as u64);
                     println!("the registry's folder is read on in a round soon, at DAA {} (a round's budget of the chain each round)", now + RETRY_FIRST);
+                } else if owes.read_on {
+                    // (What landed after its reading is read in a round soon, the pause doubling from 5 to 40 DAA while
+                    // the folder owes it: review T37-2's.)
+                    let k = w.rt.sync_owing.get();
+                    w.rt.sync_owing.set(k.saturating_add(1));
+                    let at = now + (RETRY_FIRST << k.min(8)).min(RETRY_MOST);
+                    w.rt.sync_again.set(true);
+                    retry.push(at as u64);
+                    println!("the registry's folder owes what landed after its reading: it is read on in a round soon, at DAA {at}");
+                } else {
+                    w.rt.sync_owing.set(0);
                 }
                 *w.sync_addrs.borrow_mut() = addrs;
                 // (`--from-now` is of the first reading alone: the later ones go on from the place it left.)
@@ -1206,6 +1237,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 w.rt.sync_again.set(!x.contains("is stopped"));
                 alarms.push(format!("the registry's folder {} is not brought to the present: {x}", s.get("dir").unwrap_or("?")));
             }
+        }
+    }
+    // (What the registry's folder owes, every round until its next reading: never silent.)
+    if let Some(d) = w.sync.borrow().as_ref().and_then(|s| s.get("dir").map(String::from)) {
+        for l in w.rt.sync_owes.borrow().iter() {
+            alarms.push(format!("the registry's folder {d} owes: {l}"));
         }
     }
     // (docs/LIVE-36.md, its fifth note: what the registry's folder holds of the watched keys and this one does not is
@@ -1852,7 +1889,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     let watched: Vec<&Entry> = all.iter().filter(|en| is_watched(w, &en.l.obj)).collect();
     let snap = snapshot(w.net, n, &lib)?;
     if begun {
-        stood = snap.stand.clone();
+        stood = follow::Place::at_begin(&snap.listed, seen).stood;
     }
     // (Review T37-2: a library of one copy of the dispute's script is one that anyone keeps busy.)
     if snap.disputes == Some(1) && !w.rt.one_copy.replace(true) {
@@ -1932,9 +1969,14 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     }
     let mut whole = true;
     let mut left: Vec<TransactionOutpoint> = vec![];
+    // (Where the copies stood at the cursor: the list held to the chain read, never taken for it. A copy written by a
+    // transaction no block read accepted landed after the reading: it is walked from in a round soon. Live run 36,
+    // second part.)
+    let place = follow::Place::at_cursor(&stood, &[], &snap.listed, &st.map(), seen);
+    let ahead: HashSet<TransactionOutpoint> = place.ahead.iter().map(|(o, _)| *o).collect();
     if missing.is_empty() {
         st.walked_all(seen);
-        stood = snap.stand.clone();
+        stood = place.stood.clone();
         top.clear();
     } else {
         let wk = walk_with(n, &st, &snap.stand, &stood, &top, &left_before, WALK_MAX, &missing)?;
@@ -1946,10 +1988,10 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         }
         if wk.left.is_empty() {
             st.walked_all(seen);
-            stood = snap.stand.clone();
+            stood = place.stood.clone();
             top.clear();
         } else {
-            top.extend(snap.stand.iter().copied());
+            top.extend(snap.stand.iter().copied().filter(|o| !ahead.contains(o)));
             left = wk.left;
             whole = false;
         }
@@ -1959,7 +2001,11 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         let op = en.l.f.op;
         let Some((at, t)) = spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) else {
             whole = false;
-            alarms.push(format!("{} is spent (its output {}:{} at {}) and its spender was not found, neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given. A human finds what spent that output (an explorer of the chain, or the counterparty's files) and disputes it by hand by its last time (`statement dispute --statement FILE`)", en.path, op.transaction_id, op.index, p2sh_address(&en.l.f.redeem, w.net)));
+            if let Some(s) = place.ahead_said() {
+                alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: {s}", en.path, op.transaction_id, op.index));
+            } else {
+                alarms.push(format!("{} is spent (its output {}:{} at {}) and its spender was not found, neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given. A human finds what spent that output (an explorer of the chain, or the counterparty's files) and disputes it by hand by its last time (`statement dispute --statement FILE`)", en.path, op.transaction_id, op.index, p2sh_address(&en.l.f.redeem, w.net)));
+            }
             continue;
         };
         let Some((daa, acc)) = at else {
@@ -2007,6 +2053,8 @@ pub(crate) const WALK_MAX: usize = 200;
 /// scripts.
 pub(crate) struct Snap {
     stand: HashSet<TransactionOutpoint>,
+    /// The same, each with its landing (`follow::Place`).
+    listed: Vec<(TransactionOutpoint, u64)>,
     disputes: Option<usize>,
 }
 
@@ -2015,10 +2063,11 @@ fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T
     let addrs: Vec<String> = WALKED.iter().map(|s| p2sh_address(tb::code_of(s).expect("a script"), net)).collect();
     let list = n.utxos(&addrs)?;
     let lib_id = kaspa_consensus_core::Hash::from_bytes(*lib);
-    let stand = list.iter().filter(|u| u.covenant_id == Some(lib_id)).map(|u| u.op).collect();
+    let listed: Vec<(TransactionOutpoint, u64)> = list.iter().filter(|u| u.covenant_id == Some(lib_id)).map(|u| (u.op, u.daa)).collect();
+    let stand = listed.iter().map(|(o, _)| *o).collect();
     let spk = tb::bilateral_script_spk("KpfStmtDisputePoint").ok();
     let disputes = list.iter().any(|u| u.spk.is_some()).then(|| list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.is_some() && u.spk == spk).count());
-    Ok(Snap { stand, disputes })
+    Ok(Snap { stand, listed, disputes })
 }
 
 /// What one walk read: the transactions found, each with the chain block that accepted it, in the chain's order; and

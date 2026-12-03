@@ -53,7 +53,15 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    nothing past it: run it again. "The reading of the chain is stopped" (the node pruned the cursor, knows
    none of the stored blocks, or contradicts them) asks nothing more until you begin again: `--from-now`, or
    `--begin-from OTHERDIR`. The count's "N of M settled" is of objects 100 DAA deep: a reorganization can still undo
-   the rest, and the folder follows it.
+   the rest, and the folder follows it. The node's list of outputs is asked after the chain and is newer than it: what
+   it shows is held to the chain read, never taken for it (`docs/LIVE-36.md`, "Live run 36, second part"). An `OWED:`
+   line is what landed after the reading, an object spent whose spender is not read yet, or an output under the
+   registry not rebuilt: run it again in a moment (a loop that keeps the folder does, and alarms each line every round).
+   An `ALARM:` line names what went to `DIR/gone/` (its spender older than the chain read: never one that may lie just
+   past the reading) and what is known from files only. The summary ends "it owes nothing" or "it OWES N". Of a
+   bilateral registry, give `--market M.json` (each market traded): an order read from the chain shows its terms' hash
+   alone, and its file gets its terms (`template`, what `book` and `buy` read) where they hash to it; one of terms not
+   known here is said as such, with its price and units.
 
 ## 1. A user of a reserve-backed position
 
@@ -233,7 +241,10 @@ block, within the dispute's time, and is built again; a dispute the node dropped
 --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` to keep a registry's folder (`registry sync`, the Indexer;
 `market candles --dir DIR2` draws it) on the same connection: of a bilateral registry (the library of 89), the loop
 learns from it each round the positions of your keys that it does not hold (a second match, a taking), each said
-"newly watched", and watches them from the next round on. The registry's folder takes sixteen chain answers a round
+"newly watched", and watches them from the next round on. The markets of `--feed-log MARKET=FILE` named by their files
+are given to a bilateral registry's folder (the terms of its orders). What that folder owes (what landed after its
+reading, a spender not read yet, an output not rebuilt) is an `ALARM` every round until it is read, and a round soon
+reads on (5 DAA, the pause doubling to 40 while it owes). The registry's folder takes sixteen chain answers a round
 at the most, after your own duties; a folder far behind is read on a round every 5 DAA until it is at the present. The
 loop's own reading of the chain (`DIR/watch-cursor.json`) is followed as `registry sync`'s: what a reorganization takes
 out is undone to `DIR/undone/` and read again from the new chain, with its new landing (every time the loop waits for is

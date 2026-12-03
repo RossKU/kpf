@@ -509,3 +509,175 @@ The whole suite: 1,236 passed, none failed (1,223 at 484c67c). `kpf-artifacts ch
   round, not this one.
 - Undo moves files a user may have opened; `undone/` grows and is never pruned.
 - Two requests an answer more while a window is asked.
+
+## Live run 36, second part (testnet-10, 4 December 2026; the release build of e154a18)
+
+A delegate's watch loop for key A, on one connection, for 40 minutes: `executor run --dir W --watch-for A --listen
+--node URL --sync-dir IDX --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json --from-now ...` (the library of 89 and
+its bilateral registry); then `buy` without `--reserve` by key B against A's resting order.
+
+### What ran and worked
+
+1. The Indexer on the loop's connection: the round that read a new order took 5.1 s and 4 chain answers (74 s and 118
+   before the follower of the section above).
+2. A real reorganization was followed without complaint: "26 chain block(s) added, 3 removed" in one round.
+3. `buy` without `--reserve` placed a crossing order and sent its match in 12.6 s: a position between A and B.
+
+The load of the 40 minutes: 1 connection, 96 requests (getUtxosByAddresses 34, getVirtualChainFromBlock 24,
+getBlockDagInfo 14, getSinkBlueScore 13, getBlock 4; 5 subscriptions begun and 2 ended); 4,259 notifications of the DAA
+score and 11 of outputs; 104 kB sent, 5.74 MB received. 8 of the chain answers in that time removed blocks.
+
+### Two defects, as found
+
+**1. The match was never read, the position was never made in the Indexer's folder, the watch never learnt it, and no
+alarm said so.** The loop's lines (`run/live36/w3/loop.txt`):
+- round 8 (DAA 639768480): the crossing order read ("af8a09c4 KpfOrderPlace: made [bilateral order, bilateral
+  anchor]"); "read to DAA 639768480: 4 calls ... 2 of the library fetched, 1 of this registry; WARNING: 1 transactions
+  of the library are older than the span read"; then "1 object(s) of the folder stand no more and what spent them was
+  not read: moved to IDX\gone".
+- round 9 (DAA 639768528): "the chain: ... 26 chain block(s) added, 3 removed; at the node's present"; "nothing moved
+  in the registry since the last reading (every copy of a script and every anchor stands where it stood): no
+  transaction fetched"; again one object to `gone/`; the folder: 0 positions, 0 orders, from then on; "no alarm".
+
+`IDX/gone/` holds both orders, the resting one (61f6cd71) and the crossing one (af8a09c4); no position, no trade.
+
+The cause, in `crates/kpf-cli/src/bsync.rs` at e154a18. Since review T37-4 the reader reads the chain first (line 463)
+and lists the node's outputs after (line 474): the list is newer than the chain read, and the match landed between the
+two. The walk from the list met the match's copy, whose transaction no block read accepted, and counted it as older
+than the span read (line 213: it was newer). The resting order, which the list showed spent, went to `gone/` as an
+object "whose spender was not read" (line 418). Where every copy and anchor stood was then taken from that list (line
+513): the next round compared against a place that already held the match's copy, saw nothing moved (line 485) and
+never fetched the match; the crossing order, written in round 8 and spent by the match, went to `gone/` in round 9.
+The window is not rare. A node lists the outputs of a transaction its virtual block accepts, at the virtual's DAA
+score, before any chain block accepts it; a chain answer names it only once one does. Every transaction is in the
+window for a moment.
+
+**2. An order the Indexer rebuilds has no `template`, so `book` and `buy` do not see it.** The placer's own file holds
+the terms' 201 bytes; an order read from the chain shows their hash alone (`KpfOrderPlace.place`'s arguments). `book`
+passed over an order's file without `template` silently, and `buy` read resting orders with `order_at`, which refused
+it: with only the Indexer's folder, `book --dir IDX --market M.json` said "nothing on the book" and `buy --dir IDX`
+found nothing to meet.
+
+### Corrected (4 December 2026; the tool alone: no script, artifact or rule changed; read by no reviewer; run on no node)
+
+**Where the copies stood is the chain read's (rule 2): `follow::Place`, one for the three readers.** Where the copies
+and anchors stood is what stood at the cursor: the place before, less what each transaction walked spent, with the
+copies and anchors it wrote. A copy or an anchor the list shows, written by a transaction no block of the store
+accepted, is ahead where it landed within `AHEAD_DAA` (100) of the present: it never enters the place, what stood
+before stays (its spender may be that transaction), and the reading owes it. Landed earlier, it is older than the
+stored chain: taken as standing, and said once. One written by a block read and not walked (the watch walks only where
+a watched object went) stands. With nothing ahead, what stood, is listed no more and was written by no block of the
+store leaves the place. Where a reading begins, what landed at the present or after is ahead (`Place::at_begin`). A
+transaction walked that changed no file is kept as a light act (what it spent) for the newest 1,000 blocks, so that a
+reorganization that removes it gives the place back.
+
+**Nothing is put aside while its spender may lie beyond the reading (rule 1): `bsync::classify`.** An object of the
+Indexer's folder that the list does not show, that landed and was asked for, is owed: in a reading short of the
+present; while anything is ahead; and, for an object the folder saw standing or made (its spender came after the
+cursor), until three readings to the present (`OWED_ROUNDS`) and 100 DAA have passed with nothing ahead. Its spender is
+then older than the stored chain, and only then does it go to `gone/`, with an ALARM line that names it and says why.
+A file given that the folder never saw standing goes at once where nothing is ahead, as before, and is said. The store
+keeps the objects owed (`owed`, each with the DAA it was first owed at and the readings since), what the folder saw
+standing (`objects`) and the outputs under the registry not rebuilt (`unrebuilt`).
+
+**Never silent (rule 3).** Every reading of `registry sync` prints an `OWED:` line for each thing owed (what landed
+after the reading; each object spent whose spender is not read yet; each output under the registry not rebuilt, while
+it stands) and an `ALARM:` line for each thing said once (what went to `gone/`, what is older than the chain read, a
+transaction not found in the blocks its chain block merged); its summary ends "it owes nothing" or "it OWES N".
+`xcmds::SYNC_OWES` gives them to a loop that keeps the folder: the lines said once are alarms of that round, the owed
+lines an alarm every round until the next reading, and where the folder owes what landed after its reading a round
+soon reads on (5 DAA, the pause doubling to 40 while it owes: review T37-2's), within the round's budget. Round 8 of the
+run would now have owed the match's copy and the resting order, read on 5 DAA later and made the position there.
+
+**The other two readers (rule 4).**
+- The reserve-backed registry's (`xcmds::sync_read`, and its executor's rounds, `turn`). Rule 2 was broken the same way
+  (`set_ops("stood", &seen.stand)` at line 635 of e154a18, `std::mem::take(&mut seen.stand)` at line 1280; `out.lost`
+  counted a newer transaction as older): corrected with `Place`, `walk_apply` returning what each transaction spent and
+  wrote. Rule 1: its `registry sync` puts nothing aside (kept); its executor's rounds moved a file the node had not
+  listed for ten minutes to `gone/` whatever the reading: now only in a round that read to the present with nothing
+  ahead. Rule 3: its `registry sync` prints the same `OWED:` and `ALARM:` lines (an object of its folder that the list
+  does not show is said while it is there) and gives them to a loop; its executor prints them in its round's lines.
+- The watch's (`bwatch::read_chain`). Rule 2 was broken (`stood = snap.stand.clone()` at lines 1855, 1937 and 1949; the
+  place where a walk stopped at its bound, `top`, took the list's copies too, line 1952): a lie that landed between the
+  chain and the list of copies was never walked, and every round alarmed that its spender was not found and asked a
+  human for it. Corrected with `Place` (the copies listed with their landings); `top` holds no copy ahead. Rule 1: the
+  watch never moved a watched object aside (kept); where something is ahead, a spender not found is said as not read
+  yet and read in a round soon. Rule 3: as it was (it alarmed every round).
+
+**The terms of an order (defect 2).** `registry sync --market M.json` (one or more; the loop gives it the markets of
+`--feed-log MARKET=FILE` named by their files): an order that shows its terms' hash alone is held to each market given
+at the tool's dispute period and bond rate (600 DAA, 1,000 basis points) and at those the folder knows (of the terms
+learnt from matches, and of its positions); where one hashes to it, its file gets its `template` and the terms are
+kept in `DIR/terms/`. An order no terms known here hash to is said, with its price and what is left ("of terms not known
+here"). `book` holds such an order to the market's terms at the pairs the folder knows and lists it, or says it beside
+the book; `buy` and `sell` hold it to the terms the user's own order would have (`--market`, `--dispute-period`,
+`--bond-bps`), meet it where they hash to it (the terms kept in `DIR/terms/` for the match), and pass over, and say, one
+of terms not known here; `order_at` (`order match`, `order cancel`) reads a file without `template` by the terms its
+folder keeps. What stays unknown: an order whose market no reader was given, or whose dispute period and bond rate are
+none the folder knows and not the user's: a hash is not reversed.
+
+Where: `crates/kpf-cli/src/follow.rs` (`Place`, `AHEAD_DAA`, `OWED_ROUNDS`, light acts), `bsync.rs` (the reading,
+`classify`, the terms), `xcmds.rs` (`Owes`, `SYNC_OWES`, the reserve-backed reader and its executor's rounds),
+`bwatch.rs` (`read_chain`, the loop's alarms and reading on, the markets given to the folder), `bilateral_cmds.rs`
+(`order_terms`, `book`, `buy`, `order_at`, the help), `lib.rs` (the help of `registry sync` and `book`),
+`docs/RUNBOOK.md`.
+
+### Tests
+
+- `follow.rs`: `the_place_at_the_cursor_is_the_chain_reads_and_never_the_lists` (ahead, older, a walked transaction, what
+  leaves the place with nothing ahead, a reading that begins).
+- `listen_cli.rs`, on the test's node of a chain (`Mini`, which now can list ahead of its chain answers, land
+  transactions between a chain answer and the list after it, land empty blocks, and list the outputs' scripts):
+  `a_match_that_lands_between_the_chain_and_the_list_is_read_and_learnt` (the run's own sequence: A's resting order read;
+  B's crossing order and the match land between the chain reading and the list at 31,050; at 31,053 the node sets the
+  four newest blocks aside, the three the Indexer read among them, and accepts both again in one block: the position is
+  made in the Indexer's folder, one trade, both orders spent, nothing in `gone/`, the resting order's file with its
+  terms, the delegate holds the position, nothing owed at the end);
+  `a_list_ahead_of_the_chain_for_rounds_in_a_row_puts_nothing_aside` (the chain answers stop before five blocks for 50
+  DAA while the list shows them: three readings or more in that time, and the same end).
+- `indexer_cli.rs`: `an_order_the_indexer_read_is_on_the_book_and_met_by_buy` (two resting orders of A read by an
+  Indexer given the market's file and no key: one of the tool's terms on `book` and met by B's `buy` from that folder
+  alone; one of a dispute period of 700 DAA said beside the book and passed over by `buy`, as of terms not known here);
+  `an_object_whose_spender_is_older_than_the_chain_read_goes_to_gone_only_then` (a file the node never listed goes at
+  once; one the folder saw standing is owed for three readings and 100 DAA, then goes).
+- The three tests of the run's defects fail on e154a18's source: "the match's position made in the Indexer's folder:
+  []"; two readings, not three, while the list was ahead; `--market` unknown.
+
+The whole suite: 1,241 passed, none failed (1,236 at e154a18). `kpf-artifacts check` passes;
+`tools/check-sil-comments.py` and `tools/check-words.py` (on the files touched) are clean.
+
+### What is left
+
+- `gone/` is still not undone; a file that went there with an ALARM comes back by hand.
+- An object owed stays owed while anything is ahead: on a registry whose list is always ahead of the chain read, an
+  object whose spender is older than the stored chain is said every round and never put aside.
+- An output not rebuilt leaves the store where a transaction walked spends it, or where its own transaction is undone;
+  a reorganization that undoes its spender does not bring it back.
+- The Indexer's list is two or three calls (50 addresses a call): a transaction landing between them can make a copy
+  look unmoved while an object it spent is gone. That object is owed and read on; a copy that left the place so is then
+  said once as older than the chain read when its spender is walked.
+- `bwatch::walk_from` (a test's copy of the watch's reading) still takes the list for the place.
+- The reserve-backed executor's own sends are still not walked (as before).
+
+### What only a node can show
+
+1. How often the list is ahead of the chain read at a round on testnet-10 (the run met it once in 40 minutes, at a
+   match), and by how much: `AHEAD_DAA` of 100 takes an output the virtual block accepted to be named by a chain answer
+   within ten seconds.
+2. Whether such an output is listed at the virtual's DAA score and then again at its accepting chain block's (the
+   reader takes either).
+3. The round that reads on: that 5 DAA later the chain answer holds the match, and what it costs.
+4. A list of two or three calls against transactions landing between them.
+5. Run 36's sequence again: an order met by `buy` while the delegate's loop and its Indexer run, the position learnt
+   within a round or two, `book` and `buy` from the Indexer's folder alone.
+
+### What argues against it
+
+- Owed lines are alarms: an ordinary landing inside the window makes one round of alarms (read on 5 DAA later), and a
+  busy registry may alarm often.
+- A round that reads on asks four or five requests every 5 to 40 DAA while something is owed.
+- The rule that puts an object aside (three readings and 100 DAA with nothing ahead) is chosen, not read from the
+  chain.
+- `buy` writes `DIR/terms/` where it meets an order of its own terms without `template`, and the Indexer rewrites an
+  order's file to add its terms: a read of the folder is no longer free of writes.
+- Light acts make the store larger: one act a transaction of the library walked (what it spent), for 1,000 blocks.
