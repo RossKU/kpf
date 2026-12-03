@@ -57,6 +57,12 @@ pub const QUEUE_MAX: usize = 4_096;
 /// One request/response exchange.
 pub trait Transport {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String>;
+    /// `call`, its answer waited for `within` at the most (a chain answer: `follow::ANSWER_WITHIN`). A transport that
+    /// keeps no time of its own (a test's) answers as `call` does.
+    fn call_within(&mut self, method: &str, params: Value, within: Duration) -> Result<Value, String> {
+        let _ = within;
+        self.call(method, params)
+    }
     /// The DAA score the node last notified on this connection, where the connection listens to it, its network was
     /// checked and a score came within [`HEARD_FRESH`]; none otherwise (then the node is asked).
     fn present_heard(&mut self) -> Option<u64> {
@@ -558,6 +564,10 @@ fn utxo_scope_holds(addrs: &[String]) -> Result<(), String> {
 
 impl Transport for WsTransport {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.call_within(method, params, TIMEOUT)
+    }
+
+    fn call_within(&mut self, method: &str, params: Value, within: Duration) -> Result<Value, String> {
         let mut s = self.s.borrow_mut();
         let id = s.next;
         s.next += 1;
@@ -566,9 +576,9 @@ impl Transport for WsTransport {
         s.send(&request(id, method, params).to_string())?;
         let began = Instant::now();
         loop {
-            let left = TIMEOUT.saturating_sub(began.elapsed());
+            let left = within.saturating_sub(began.elapsed());
             if left.is_zero() {
-                return Err(format!("node {} did not answer {method} within {} s", shown(&self.url), TIMEOUT.as_secs()));
+                return Err(format!("node {} did not answer {method} within {} s", shown(&self.url), within.as_secs()));
             }
             // (A notification that comes while the answer is awaited is kept for whoever listens.)
             match s.recv(left).map_err(|e| if e.contains("closed the connection") { format!("{e} before answering") } else { e })? {
@@ -749,7 +759,14 @@ impl<T: Transport> Node<T> {
     /// transactions, which `getVirtualChainFromBlockV2` gives, are thirty times that). The node answers a batch of
     /// chain blocks at a time.
     pub fn chain_ids(&mut self, start: &str) -> Result<IdStep, String> {
-        let p = self.t.call("getVirtualChainFromBlock", json!({ "startHash": start, "includeAcceptedTransactionIds": true, "minConfirmationCount": null }))?;
+        self.chain_ids_at(start, None, TIMEOUT)
+    }
+
+    /// `chain_ids` bounded: `min_conf` is the request's `minConfirmationCount` (the node keeps an added chain block
+    /// only while the sink's blue score less the block's is above it: a window of blue score, `follow::Window`), and
+    /// the answer is waited for `within` at the most.
+    pub fn chain_ids_at(&mut self, start: &str, min_conf: Option<u64>, within: Duration) -> Result<IdStep, String> {
+        let p = self.t.call_within("getVirtualChainFromBlock", json!({ "startHash": start, "includeAcceptedTransactionIds": true, "minConfirmationCount": min_conf }), within)?;
         let bytes = p.to_string().len();
         let none = vec![];
         let text = |v: &Value| v.as_str().map(str::to_owned);
@@ -761,7 +778,8 @@ impl<T: Transport> Node<T> {
             .filter_map(|g| Some((text(g.get("acceptingBlockHash")?)?, g.get("acceptedTransactionIds")?.as_array()?.iter().filter_map(text).collect::<Vec<_>>())))
             .collect();
         let added = p.get("addedChainBlockHashes").and_then(Value::as_array).unwrap_or(&none);
-        Ok(IdStep { groups, tip: added.last().and_then(text), added: added.len(), bytes, hashes: added.iter().filter_map(text).collect() })
+        let removed = p.get("removedChainBlockHashes").and_then(Value::as_array).unwrap_or(&none).iter().filter_map(text).collect();
+        Ok(IdStep { groups, tip: added.last().and_then(text), added: added.len(), bytes, hashes: added.iter().filter_map(text).collect(), removed })
     }
 
     /// A block: its header and merge set, and with `bodies` its transactions. Returns it with the answer's size.
@@ -915,19 +933,21 @@ pub struct IdStep {
     pub bytes: usize,
     /// The chain blocks it added, in order.
     pub hashes: Vec<String>,
+    /// The chain blocks it removed, the newest first: the start, then back to the block before what it added.
+    pub removed: Vec<String>,
 }
 
 impl IdStep {
-    /// Whether this answer reaches the present `sink` (a chain block read before it): it adds that block, or it is
-    /// too small to have been cut. rusty-kaspa v2.1.0 bounds a batch by ten mergeset limits (2,480 at ten blocks a
-    /// second) and, with the accepted ids, cuts it to the chain blocks whose merged blocks fit that number
-    /// (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`). A chain block merges 248 at the most, so
-    /// a batch that was cut holds nine chain blocks at the least: one of fewer is all the node had, and the node's
-    /// present is no earlier than `sink`. Never by a larger count (review T37-3): a batch that is not the last may
-    /// hold far fewer than 1,000. Without the small answer the walk chased the chain's tip where `sink` had been
-    /// set aside by a reorganization (live run 36: 118 answers and 74 s for 1,000 DAA).
-    pub fn reaches(&self, sink: &str) -> bool {
-        self.added < Self::CUT_LEAST || self.hashes.iter().any(|h| h == sink)
+    /// Whether the node did not cut this answer: it is all the node had when it answered (`follow::read` takes it for
+    /// the present, where no window was asked). rusty-kaspa v2.1.0 bounds a batch by ten mergeset limits (2,480 at ten
+    /// blocks a second) and, with the accepted ids, cuts it to the chain blocks whose merged blocks fit that number
+    /// (`rpc/service/src/service.rs`, `get_virtual_chain_from_block_call`). A chain block merges 248 at the most, so a
+    /// batch that was cut holds nine chain blocks at the least; one of fewer was not cut. Never by a larger count
+    /// (review T37-3): a batch that is not the last may hold far fewer than 1,000. Without it a reading ends only at an
+    /// answer that adds nothing, which a node at ten blocks a second rarely gives: the reading chases the tip (live
+    /// run 36: 118 answers and 74 s for 1,000 DAA).
+    pub fn uncut(&self) -> bool {
+        self.added < Self::CUT_LEAST
     }
 
     /// The fewest chain blocks an answer that was cut holds.

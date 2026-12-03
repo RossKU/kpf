@@ -457,9 +457,11 @@ pub fn candles_cmd(a: &Args) -> R<()> {
         write_json(&out.join(format!("candles-{name}.json")), &Value::from(list))?;
         println!("candles-{name}.json: {} candle(s)", rows.len());
     }
-    let newest: Vec<Value> = trades.iter().rev().take(200).map(|(ts, price, units, scale, v)| serde_json::json!({ "t": *ts as i64, "price": fmt_kas(*price), "units": crate::args::fmt_units(*units, *scale), "side": v["side"], "kind": v["kind"], "txid": v["txid"] })).collect();
+    // (A trade is settled once its landing is `follow::SETTLE_DAA` deep: a reorganization can still undo the rest.)
+    let settled = |v: &Value| v["daa"].as_i64().is_some_and(|d| now_daa - d as i128 >= crate::follow::SETTLE_DAA as i128);
+    let newest: Vec<Value> = trades.iter().rev().take(200).map(|(ts, price, units, scale, v)| serde_json::json!({ "t": *ts as i64, "price": fmt_kas(*price), "units": crate::args::fmt_units(*units, *scale), "side": v["side"], "kind": v["kind"], "txid": v["txid"], "settled": settled(v) })).collect();
     write_json(&out.join("trades.json"), &Value::from(newest))?;
-    println!("{} trade(s) of the market", trades.len());
+    println!("{} trade(s) of the market ({} settled: {} DAA deep or more at DAA {now_daa})", trades.len(), trades.iter().filter(|t| settled(&t.4)).count(), crate::follow::SETTLE_DAA);
     Ok(())
 }
 
@@ -1091,8 +1093,15 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
                 if !first.replace(false) {
                     s.unset("from-now");
                 }
+                // (A round's budget of the chain: what is left is read on in a round soon.)
+                s.set("budget", "round");
                 match crate::xcmds::sync_read(&s) {
-                    Ok(x) => *sync_addrs.borrow_mut() = x,
+                    Ok(x) => {
+                        *sync_addrs.borrow_mut() = x;
+                        if crate::xcmds::SYNC_SHORT.with(|x| x.get()) {
+                            failed = true;
+                        }
+                    }
                     Err(x) => {
                         println!("the folder is not brought to the present: {x}");
                         failed = true;
@@ -1123,7 +1132,9 @@ pub fn executor_run_cmd(a: &Args) -> R<()> {
         n += 1;
         println!("== round {n}");
         if a.has("node") {
-            if let Err(x) = crate::xcmds::sync_of(&a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"])) {
+            let mut s = a.with_only(&["dir", "lib", "lib-unchecked", "registry", "node", "network", "from-now"]);
+            s.set("budget", "round");
+            if let Err(x) = crate::xcmds::sync_of(&s) {
                 println!("the folder is not brought to the present: {x}");
             }
         }
@@ -2033,7 +2044,7 @@ pub(crate) fn book_rows(a: &Args, reserve_file: &str, rows: &mut Vec<crate::entr
                         // (Who pays whom a day, and until when, as its taker would have it: docs/DESIGN-SWITCHES.md, B.5.)
                         let f = kpf_protocol::backed::fee_of_a(g);
                         let fee = (f != 0).then(|| format!("{} {} bp a day until DAA {}", if f > 0 { "pays" } else { "is paid" }, crate::entrance::bps_of(f.abs(), unit.clamp(0, i64::MAX as i128) as i64), kpf_protocol::backed::fee_end(g)));
-                        rows.push(crate::entrance::BookRow { ask: long, unit, units: g.size, reserve: Some(held.clone()), fee, what: format!("an offered position: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g)) });
+                        rows.push(crate::entrance::BookRow { ask: long, unit, units: g.size, reserve: Some(held.clone()), fee, what: format!("an offered position: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g)), landed: l.f.daa });
                     }
                     _ => aside.push(format!("an offered position of {} leg(s) for {} KAS under {name}: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
                 }
@@ -2045,7 +2056,7 @@ pub(crate) fn book_rows(a: &Args, reserve_file: &str, rows: &mut Vec<crate::entr
                     f if f < 0 => format!(" (it takes only a leg whose fee is paid to its bidder, {} KAS a unit a day at the least, counted to DAA {})", fmt_kas(-f as i128), b.upto),
                     _ => format!(" (it takes a leg with no fee, or one whose fee is paid to its bidder, counted to DAA {})", b.upto),
                 };
-                rows.push(crate::entrance::BookRow { ask: !long, unit: b.price as i128, units: b.left, reserve: Some(held.clone()), fee: None, what: format!("a bid holding {} KAS: hand a position of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" }) });
+                rows.push(crate::entrance::BookRow { ask: !long, unit: b.price as i128, units: b.left, reserve: Some(held.clone()), fee: None, what: format!("a bid holding {} KAS: hand a position of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" }), landed: l.f.daa });
             }
             _ => {}
         }

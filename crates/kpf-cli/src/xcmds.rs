@@ -2,15 +2,15 @@
 //! it (`legacy exec-run`): matches orders that cross, puts positions together, takes a user out of two that cancel, ends what
 //! is late, and (asked to) disputes what the rule does not give.
 //!
-//! Load on the node. A round asks the node three small things: its DAG info, its sink's blue score, and one list of
-//! UTXOs (the library's scripts, the registry's anchors, the objects in the folder, the sender's coins). Every
+//! Load on the node. A round asks the node its DAG info and its sink's blue score, the chain from the folder's cursor
+//! (`follow.rs`, as the reference follows it: which chain block accepted which id, ids only, about 70 bytes a
+//! transaction of the chain; one answer where nothing is behind; what a reorganization took out undone first), and one
+//! list of UTXOs (the library's scripts, the registry's anchors, the objects in the folder, the sender's coins). Every
 //! transaction of the family spends a copy of a script of the library and writes it again, so while the copies and
-//! the anchors stand where the folder's last reading left them nothing happened in the registry and nothing more is
-//! asked. When one moved, the transaction that moved it is named by where the copy stands now, and the one before it
+//! the anchors stand where the folder's last reading left them nothing happened in the registry and no transaction is
+//! fetched. When one moved, the transaction that moved it is named by where the copy stands now, and the one before it
 //! by what that one spent: the transactions of the registry since the last reading are a chain walked back from the
-//! present, and only they are fetched (each from the blocks its accepting chain block merged). To find those blocks
-//! the node is asked which chain block accepted which id since the last reading: ids only, about 70 bytes a
-//! transaction of the chain.
+//! present, and only they are fetched (each from the blocks its accepting chain block merged).
 //!
 //! KOB's indexer (`vendor/kob`, `kobd`) reads every transaction of the chain whole and without pause
 //! (`getVirtualChainFromBlockV2` at verbosity High), next to a node of its own. Live run 11 read the chain that way,
@@ -39,6 +39,7 @@ use serde_json::{json, Value};
 use crate::args::{fmt_kas, Args};
 use crate::cmds::{connect, e, int_or, network, R};
 use crate::files::{funding_utxos, parse_utxos, read_json, write_json, ListedUtxo, ObjFile};
+use crate::follow::{self, Store};
 use crate::node::{chain_tx, ChainTx, Cursor};
 use crate::ocmds::{finish_signed, out_dir, rate};
 use crate::tcmds::{lib_of, load_path, tx_file, write_made, write_made_as, Made, N};
@@ -251,29 +252,64 @@ impl Registry {
     }
 }
 
-fn place_file(dir: &Path) -> PathBuf {
+pub(crate) fn place_file(dir: &Path) -> PathBuf {
     dir.join("cursor.json")
 }
 
-/// Where the folder's reading of the chain stands: a place in the chain, and where the library's copies and the
-/// registry's anchors stood then.
-#[derive(Clone)]
-pub(crate) struct Place {
-    pub(crate) cursor: Cursor,
-    pub(crate) stood: HashSet<TransactionOutpoint>,
+thread_local! {
+    /// The last `registry sync` of this thread read the chain short of the node's present (its budget): a loop that keeps
+    /// the folder reads on in a round soon.
+    pub(crate) static SYNC_SHORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What the last `registry sync` of this thread left owed (docs/LIVE-36.md, "Live run 36, second part").
+    pub(crate) static SYNC_OWES: std::cell::RefCell<Owes> = std::cell::RefCell::new(Owes::default());
 }
 
-pub(crate) fn place_read(dir: &Path) -> Option<Place> {
-    let v = read_json(place_file(dir).to_str()?).ok()?;
-    let stood = v.get("stood")?.as_array()?.iter().map(|o| crate::files::outpoint_from(o).ok()).collect::<Option<HashSet<_>>>()?;
-    Some(Place { cursor: Cursor { hash: v.get("hash")?.as_str()?.to_string(), blue: v.get("blue")?.as_u64()?, daa: v.get("daa")?.as_u64()? }, stood })
+/// What a reading of a registry's folder owes: what it says every reading while it lasts (`keep`; a loop that keeps the
+/// folder says it every round until the next reading), what it says once (`once`: what went to `gone/`, what is older
+/// than the chain read), and whether a round soon reads on (a spender or a transaction that landed after the reading).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Owes {
+    pub(crate) keep: Vec<String>,
+    pub(crate) once: Vec<String>,
+    pub(crate) read_on: bool,
 }
 
-pub(crate) fn place_write(dir: &Path, p: &Place) -> R<()> {
-    let mut stood: Vec<String> = p.stood.iter().map(|o| format!("{}:{}", o.transaction_id, o.index)).collect();
-    stood.sort();
-    let stood: Vec<Value> = stood.iter().map(|x| x.rsplit_once(':').map(|(t, i)| json!({ "txid": t, "index": i.parse::<u32>().unwrap_or(0) })).unwrap_or(Value::Null)).collect();
-    write_json(&place_file(dir), &json!({ "format": "kpf-cursor/2", "hash": p.cursor.hash, "blue": p.cursor.blue, "daa": p.cursor.daa, "stood": stood }))
+impl Owes {
+    /// Every line, as `registry sync` prints them.
+    fn print(&self) {
+        for l in &self.once {
+            println!("ALARM: {l}");
+        }
+        for l in &self.keep {
+            println!("OWED: {l}");
+        }
+    }
+}
+
+/// The copies and anchors the node lists, each with its landing (`follow::Place`).
+fn listed_of(seen: &Seen) -> Vec<(TransactionOutpoint, u64)> {
+    seen.list.iter().filter(|u| seen.stand.contains(&u.op)).map(|u| (u.op, u.daa)).collect()
+}
+
+/// What `follow::Place` says of the list against the chain read, as lines of `owes`.
+fn place_owes(place: &follow::Place, owes: &mut Owes) {
+    if let Some(d) = place.older.iter().map(|(_, d)| *d).max() {
+        owes.once.push(format!("{} copy or anchor output(s) the node lists were written by transactions older than the chain read (the newest landed at DAA {d}): taken as standing; what those transactions made is known from files only", place.older.len()));
+    }
+    if let Some(s) = place.ahead_said() {
+        owes.keep.push(s);
+        owes.read_on = true;
+    }
+}
+
+/// The budget of a reading of the chain: a round's where a loop keeps the folder (`budget` set to `round` by the loop),
+/// else a command's.
+pub(crate) fn budget_of(a: &Args) -> follow::Budget {
+    if a.get("budget") == Some("round") {
+        follow::ROUND
+    } else {
+        follow::COMMAND
+    }
 }
 
 /// What a reading of the chain cost and found.
@@ -284,15 +320,15 @@ struct Reading {
     /// The ids of the chain's transactions the node listed, and the transactions of the library fetched.
     ids: usize,
     fetched: usize,
-    /// Transactions of the library that the span read did not hold (the reading began after them).
-    lost: usize,
+    /// What the walk could not read: a copy a transaction read spent that one older than the chain read wrote, a
+    /// transaction not found in its chain block's merged blocks (said once).
+    older: Vec<String>,
     lines: Vec<String>,
 }
 
 impl Reading {
     fn say(&self) -> String {
-        let lost = if self.lost > 0 { format!("; WARNING: {} transactions of the library are older than the span read: what they made is known from files only", self.lost) } else { String::new() };
-        format!("{} calls, {} bytes: the ids of {} transactions of the chain, {} of the library fetched, {} of this registry{lost}", self.calls, self.bytes, self.ids, self.fetched, self.lines.len())
+        format!("{} calls, {} bytes: the ids of {} transactions of the chain, {} of the library fetched, {} of this registry", self.calls, self.bytes, self.ids, self.fetched, self.lines.len())
     }
 }
 
@@ -352,34 +388,41 @@ fn num(v: Option<&Value>) -> Option<u64> {
     }
 }
 
-/// Reads into the registry what moved the library's copies and the registry's anchors from where they `stood` to where they
-/// `stand`: the transactions of the registry since the place `from`, walked back from the present. A copy that stands at
-/// a new outpoint names the transaction that wrote it; the copy that one spent names the one before; the walk ends
-/// at an outpoint that stood. The node is asked for the ids the chain accepted since `from` (to learn the block of
-/// each), then for the blocks of those transactions only.
-fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, stood: &HashSet<TransactionOutpoint>, stand: &HashSet<TransactionOutpoint>, out: &mut Reading) -> R<()> {
+/// The chain read into the store from its newest block read (`follow::read`, a budget `b`): what a reorganization took
+/// out is undone first, its lines said and the reading's cost counted in `out`. `stood` is the place the reading gives
+/// back what an undone transaction spent to. Returns the reading.
+fn read_on(node: &mut N, dir: &Path, st: &mut Store, stood: &mut HashSet<TransactionOutpoint>, daa: u64, b: &follow::Budget, out: &mut Reading) -> R<follow::Read> {
     let n = node.as_mut().ok_or("reading the chain needs --node URL")?;
-    // Which chain block accepted which transaction, in the chain's order.
-    let mut place: HashMap<String, (usize, String)> = HashMap::new();
-    let (mut at, mut k) = (from.hash.clone(), 0usize);
-    for _ in 0..200 {
-        let step = n.chain_ids(&at)?;
-        out.calls += 1;
-        out.bytes += step.bytes;
-        for (acc, ids) in &step.groups {
-            for id in ids {
-                place.entry(id.clone()).or_insert((k, acc.clone()));
-                k += 1;
-            }
-        }
-        match step.tip.clone() {
-            // The node answers a batch of chain blocks at a time: one that does not reach the present is followed by
-            // another (review T37-3: by the present's block, never by a count).
-            Some(t) if !step.reaches(&to.hash) => at = t,
-            _ => break,
-        }
+    let r = follow::read(n, st, dir, b, stood, daa);
+    out.calls += r.answers;
+    out.bytes += r.bytes;
+    for l in r.undone_lines() {
+        println!("{l}");
     }
-    out.ids = k;
+    if r.removed > 0 || r.rewound > 0 {
+        println!("the chain: {}", r.said());
+    }
+    match &r.stop {
+        Some(follow::Stop::Gap(g)) => return Err(follow::gap_said(g, &format!("the folder {}", dir.display()))),
+        Some(follow::Stop::Retry(x)) => println!("the chain was read short of the node's present: {x}; read on from the last block read next time"),
+        None => {}
+    }
+    Ok(r)
+}
+
+/// Reads into the registry the transactions that moved the library's copies and the registry's anchors from where they
+/// `stood` to where they `stand`, walked back from the present through the store's map of the chain read (which chain
+/// block accepted which transaction: `Store::map`). A copy that stands at a new outpoint names the transaction that
+/// wrote it; the copy that one spent names the one before; the walk ends at an outpoint that stood. The transactions
+/// are applied in the chain's order, and what each did kept under the block that accepted it (`follow::act_since`),
+/// to be undone if a reorganization takes that block out. A copy the list shows whose transaction no block read
+/// accepted is left to `follow::Place` (ahead of the reading, or older). Returns what each transaction walked spent
+/// and the copies and anchors it wrote, in the chain's order (`follow::Place::at_cursor`).
+#[allow(clippy::type_complexity)]
+fn walk_apply(node: &mut N, registry: &mut Registry, st: &mut Store, stood: &HashSet<TransactionOutpoint>, stand: &HashSet<TransactionOutpoint>, out: &mut Reading) -> R<Vec<(Vec<TransactionOutpoint>, Vec<TransactionOutpoint>)>> {
+    let n = node.as_mut().ok_or("reading the chain needs --node URL")?;
+    let place = st.map();
+    out.ids = place.len();
     // The walk goes through outpoints: each is held, once its transaction is fetched, to being a copy of a script
     // under the library's id or an anchor under the registry's. An input that only looks like one (the same script under
     // another id, which anyone can make, with a long history of its own) is followed one transaction and no further.
@@ -393,7 +436,7 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, sto
             (id == Some(registry.lib) && scripts.contains(&o.script_public_key)) || (id == Some(registry.id) && o.script_public_key == anchor_spk)
         })
     };
-    let mut got: BTreeMap<usize, ChainTx> = BTreeMap::new();
+    let mut got: BTreeMap<usize, (String, ChainTx, Vec<TransactionOutpoint>)> = BTreeMap::new();
     let mut heads: HashMap<String, (u64, Vec<String>)> = HashMap::new();
     let mut bodies: HashMap<String, Vec<Value>> = HashMap::new();
     let anchor = TObj::Anchor.hash();
@@ -404,7 +447,9 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, sto
         }
         let want = id.to_string();
         let Some((k, acc)) = place.get(&want).cloned() else {
-            out.lost += 1;
+            if !stand.contains(&op) {
+                out.older.push(format!("the copy or anchor output {}:{} that a transaction read spent was written by a transaction older than the chain read: what that one made is known from files only", op.transaction_id, op.index));
+            }
             continue;
         };
         if !heads.contains_key(&acc) {
@@ -431,7 +476,10 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, sto
         }
         // Held to what was asked for: a transaction is its id.
         let Some(t) = found.filter(|t| t.tx.id() == id) else {
-            out.lost += 1;
+            let said = format!("the transaction {want}, which the chain block {acc} accepted, is not in the blocks that block merged: what it made is not read");
+            if !out.older.contains(&said) {
+                out.older.push(said);
+            }
             continue;
         };
         out.fetched += 1;
@@ -444,11 +492,13 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, sto
                 queue.push(i.previous_outpoint);
             }
         }
-        got.insert(k, t);
+        let outs: Vec<TransactionOutpoint> = (0..t.tx.outputs.len() as u32).filter(|j| true_one(&t, *j)).map(|j| TransactionOutpoint { transaction_id: t.tx.id(), index: j }).collect();
+        got.insert(k, (acc, t, outs));
     }
     // In the chain's order. What an input held: what the folder knows of it, or what an earlier one of these wrote.
     let mut values: HashMap<TransactionOutpoint, u64> = registry.items.iter().map(|i| (i.f.op, i.f.amount)).collect();
-    for t in got.values_mut() {
+    let mut walked = vec![];
+    for (acc, t, outs) in got.values_mut() {
         for (j, i) in t.tx.inputs.iter().enumerate() {
             if t.amounts[j].is_none() {
                 t.amounts[j] = values.get(&i.previous_outpoint).copied();
@@ -457,11 +507,14 @@ fn follow(node: &mut N, registry: &mut Registry, from: &Cursor, to: &Cursor, sto
         for (j, o) in t.tx.outputs.iter().enumerate() {
             values.insert(TransactionOutpoint { transaction_id: t.id, index: j as u32 }, o.value);
         }
+        let before = follow::Shot::of(&registry.dir);
         out.lines.extend(registry.apply(t)?);
         // (The positions' objects, which a transaction publishes: docs 15.16.)
         out.lines.extend(crate::reserve_cmds::chain_apply(&registry.dir, &registry.lib, &registry.id, registry.net, t.id, Some(t.daa), &t.tx)?);
+        st.record(acc, follow::act_since(&registry.dir, &before, &t.tx, t.daa));
+        walked.push((t.tx.inputs.iter().map(|i| i.previous_outpoint).collect(), outs.clone()));
     }
-    Ok(())
+    Ok(walked)
 }
 
 /// The present as a place in the chain.
@@ -472,20 +525,21 @@ pub(crate) fn present(node: &mut N) -> R<(u64, Cursor)> {
     Ok((daa, Cursor { hash: sink, blue, daa }))
 }
 
-/// Where the folder's reading stands. None: it has none, or was told to forget it (`--from-now`); it begins this
-/// moment. Refused: one further back than the tool reads unasked.
-fn standing(a: &Args, node: &mut N, registry: &Registry) -> R<Option<Place>> {
-    if place_read(&registry.dir).filter(|_| !a.has("from-now")).is_none() {
+/// The folder's store of the chain (`DIR/cursor.json`). None: it has none, or was told to forget it (`--from-now`); it
+/// begins this moment. Refused: one further back than the tool reads unasked.
+fn standing(a: &Args, node: &mut N, registry: &Registry) -> R<Option<Store>> {
+    if Store::open(&place_file(&registry.dir)).filter(|_| !a.has("from-now")).is_none() {
         return Ok(None);
     }
     let (_, now) = present(node)?;
     standing_at(a, &now, &registry.dir)
 }
 
-/// As `standing`, held to the present `now` already asked.
-pub(crate) fn standing_at(a: &Args, now: &Cursor, dir: &Path) -> R<Option<Place>> {
-    let Some(p) = place_read(dir).filter(|_| !a.has("from-now")) else { return Ok(None) };
-    let behind = now.blue.saturating_sub(p.cursor.blue);
+/// As `standing`, held to the present `now` already asked: how far behind is counted from the node's blue score when the
+/// folder last read to the present (`blue`).
+pub(crate) fn standing_at(a: &Args, now: &Cursor, dir: &Path) -> R<Option<Store>> {
+    let Some(st) = Store::open(&place_file(dir)).filter(|_| !a.has("from-now")) else { return Ok(None) };
+    let behind = now.blue.saturating_sub(st.rest.get("blue").and_then(Value::as_u64).unwrap_or(now.blue));
     if behind > BEHIND_MAX * 72 {
         return Err(format!("the folder's reading of the chain stopped {} hours ago: a node keeps about a day and a half. Go on from this moment with --from-now (what entered the registry meanwhile is known from files only)", behind / 36_000));
     }
@@ -493,28 +547,47 @@ pub(crate) fn standing_at(a: &Args, now: &Cursor, dir: &Path) -> R<Option<Place>
         return Err(format!(
             "the folder's reading of the chain stopped {} minutes ago (DAA {}). Reading on asks the node which transactions the chain accepted since (their ids, about 70 bytes each, of every user of the chain): say so with --catch-up, or go on from this moment with --from-now (what entered the registry meanwhile is then known from files only)",
             behind / 600,
-            p.cursor.daa
+            st.seen()
         ));
     }
-    Ok(Some(p))
+    Ok(Some(st))
+}
+
+/// A store that begins at the present `now` (the node's sink), the copies and anchors standing where `stand` lists them.
+pub(crate) fn begin_at(dir: &Path, now: &Cursor, daa: u64, stand: &HashSet<TransactionOutpoint>) -> Store {
+    let mut st = Store::begin(&place_file(dir), &now.hash, daa);
+    st.set_ops("stood", stand);
+    st.rest.insert("blue".into(), json!(now.blue));
+    st
 }
 
 fn begins(registry: &Registry, daa: u64) {
     println!("the folder's reading of the chain begins this moment (DAA {daa}): what entered the registry before it is known from files only (those of this machine's commands, and those given: put them in {})", registry.dir.display());
 }
 
-const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from-now", "catch-up", "begin-from", "market1", "dispute-daa", "bond-bps", "exit-daa", "only"];
+/// How many of the folder's objects `landed` (their landings) are settled at the present `now` (`follow::SETTLE_DAA`),
+/// said.
+pub(crate) fn settled_said(landed: &[Option<u64>], now: u64) -> String {
+    let n = landed.iter().filter(|d| d.is_some_and(|d| follow::settled(d, now))).count();
+    format!("{n} of {} settled ({} DAA deep or more at DAA {now}; a reorganization can still undo the rest, and the folder follows it)", landed.len(), follow::SETTLE_DAA)
+}
+
+const SYNC: &[&str] = &["dir", "lib", "lib-unchecked", "registry", "node", "from-now", "catch-up", "begin-from", "market", "market1", "dispute-daa", "bond-bps", "exit-daa", "only"];
 
 /// `--begin-from DIR` (docs 15.24a): a folder that has read nothing yet begins from another's: the files of the
 /// objects that stand there, its templates and its place in the chain are copied, and the reading goes on from
 /// that place. What the other folder says is not believed: a file is held to the node where it is used (an
 /// object that is not there is no object), and the place is one of the chain or the reading fails. What it left
-/// out is not seen. A folder that has a place of its own is left as it is.
+/// out is not seen. A folder that has a place of its own is left as it is, unless its reading stopped (a gap).
 pub(crate) fn begin_from(dir: &str, from: &str) -> R<()> {
     let (dir, from) = (Path::new(dir), Path::new(from));
     if place_file(dir).exists() {
-        println!("the folder has a place in the chain of its own: --begin-from is not read");
-        return Ok(());
+        let Some(g) = Store::open(&place_file(dir)).and_then(|s| s.gap) else {
+            println!("the folder has a place in the chain of its own: --begin-from is not read");
+            return Ok(());
+        };
+        std::fs::rename(place_file(dir), dir.join("cursor-stopped.json")).map_err(e)?;
+        println!("the folder's reading was stopped ({g}): it begins again from {} (its stopped place kept as cursor-stopped.json)", from.display());
     }
     if !place_file(from).exists() {
         return Err(format!("--begin-from {}: no folder that read the chain (it has no cursor.json)", from.display()));
@@ -543,12 +616,13 @@ pub(crate) fn begin_from(dir: &str, from: &str) -> R<()> {
     Ok(())
 }
 
-/// `registry sync`: the folder `--dir` of the registry `--registry` is brought to the present. If no copy of a script and no
-/// anchor moved since the folder's last reading, nothing happened in the registry and nothing is read (one list asked of
-/// the node). Else the transactions that moved them are fetched, the files of the orders and positions they made are
-/// written (`--only KEY`: those this key is a party of), and those of what they spent go to `spent/`. An order
-/// somebody matched, a position somebody merged or took a user out of: the file of what it became is here after
-/// this, with nobody sending it.
+/// `registry sync`: the folder `--dir` of the registry `--registry` is brought to the present. The chain is read from
+/// the folder's cursor as the reference follows it (`follow.rs`): what a reorganization took out undone first. Then one
+/// list; if no copy of a script and no anchor moved since the folder's last reading, nothing happened in the registry
+/// and no transaction is fetched. Else the transactions that moved them are fetched, the files of the orders and
+/// positions they made are written (`--only KEY`: those this key is a party of), and those of what they spent go to
+/// `spent/`. An order somebody matched, a position somebody merged or took a user out of: the file of what it became
+/// is here after this, with nobody sending it.
 pub fn registry_sync_cmd(a: &Args) -> R<()> {
     a.only(SYNC)?;
     sync_of(a)
@@ -560,11 +634,18 @@ pub(crate) fn sync_of(a: &Args) -> R<()> {
 }
 
 /// `registry sync`, returning the addresses its folder lists now (what a loop that listens watches for it). The
-/// present is asked once (two small calls), the list once.
+/// present is asked once (two small calls), the chain from the cursor (one answer where nothing is behind), the list
+/// once. Where the chain is not read to the node's present in the reading's budget, nothing past the cursor is applied
+/// and `SYNC_SHORT` says so (a loop reads on in a round soon).
 pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
+    SYNC_SHORT.with(|x| x.set(false));
+    SYNC_OWES.with(|x| *x.borrow_mut() = Owes::default());
     // (A library of the 89 and its registry of bilateral anchors: their own folder, `bsync.rs`.)
     if crate::bsync::is_bilateral(a)? {
         return crate::bsync::sync_read(a);
+    }
+    if a.has("market") {
+        return Err("--market is of a bilateral registry's folder (the terms of its orders): a reserve-backed registry's folder takes --market1".into());
     }
     let net = network(a)?;
     let mut node = connect(a)?;
@@ -575,25 +656,65 @@ pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
         begin_from(a.need("dir")?, from)?;
     }
     let mut registry = Registry::open(a, net)?;
-    // The place first, then the list: what the list shows is then never older than the place.
     let (daa, now) = present(&mut node)?;
-    let before = standing_at(a, &now, &registry.dir)?;
-    let seen = look(&mut node, &registry, &[])?;
-    match &before {
-        None => begins(&registry, daa),
-        Some(p) if p.stood == seen.stand => println!("nothing moved in the registry since DAA {} (every copy of a script and every anchor stands where it stood): nothing read", p.cursor.daa),
-        Some(p) => {
+    let mut owes = Owes::default();
+    match standing_at(a, &now, &registry.dir)? {
+        None => {
+            // The place first, then the list: what the list shows landed at the present or after is read next time.
+            let seen = look(&mut node, &registry, &[])?;
+            let place = follow::Place::at_begin(&listed_of(&seen), daa);
+            begin_at(&registry.dir, &now, daa, &place.stood).save()?;
+            place_owes(&place, &mut owes);
+            begins(&registry, daa);
+        }
+        Some(mut st) => {
             let mut r = Reading::default();
-            follow(&mut node, &mut registry, &p.cursor, &now, &p.stood, &seen.stand, &mut r)?;
-            for l in &r.lines {
-                println!("{l}");
+            let mut stood = st.ops("stood");
+            let read = read_on(&mut node, &registry.dir, &mut st, &mut stood, daa, &budget_of(a), &mut r)?;
+            // The chain first, then the list (review T37-4); what the list shows is held to the chain read, never
+            // taken for it (`follow::Place`: live run 36, second part).
+            registry.reload();
+            let asked: HashSet<String> = addresses_of(&registry, &[]).into_iter().collect();
+            let seen = look(&mut node, &registry, &[])?;
+            if !read.reached {
+                st.set_ops("stood", &stood);
+                st.save()?;
+                SYNC_SHORT.with(|x| x.set(true));
+                println!("read {} of the chain, short of the node's present (DAA {daa}): nothing past the cursor is applied; the rest is read next time from the last block read", read.said());
+            } else {
+                let map = st.map();
+                let mut walked = vec![];
+                if seen.stand.difference(&stood).next().is_none() {
+                    println!("nothing moved in the registry since the last reading (every copy of a script and every anchor stands where it stood): no transaction fetched");
+                } else {
+                    walked = walk_apply(&mut node, &mut registry, &mut st, &stood, &seen.stand, &mut r)?;
+                    for l in &r.lines {
+                        println!("{l}");
+                    }
+                    println!("read to DAA {daa}: {}", r.say());
+                    owes.once.append(&mut r.older);
+                }
+                let place = follow::Place::at_cursor(&stood, &walked, &listed_of(&seen), &map, daa);
+                place_owes(&place, &mut owes);
+                st.walked_all(daa);
+                st.set_ops("stood", &place.stood);
+                st.rest.insert("blue".into(), json!(now.blue));
+                st.save()?;
             }
-            println!("read to DAA {daa}: {}", r.say());
+            // (This folder puts nothing aside: an object of it the list does not show is said while it is there.)
+            registry.reload();
+            let at: HashSet<TransactionOutpoint> = seen.list.iter().map(|u| u.op).collect();
+            for i in registry.items.iter().filter(|i| i.f.daa.is_some() && !at.contains(&i.f.op) && asked.contains(&p2sh_address(&i.f.redeem, net))) {
+                owes.keep.push(format!("{} stands no more (its output {}:{}) and its spender is not read: {}", i.path.display(), i.f.op.transaction_id, i.f.op.index, if read.reached { "read on where it landed after the reading; else whoever holds the files of what followed has them" } else { "read on: the chain is read short of the present" }));
+            }
         }
     }
-    place_write(&registry.dir, &Place { cursor: now, stood: seen.stand })?;
-    println!("{}: {} of the positions' objects stand in the folder ({} of the thin position family's, {} templates known)", registry.dir.display(), crate::reserve_cmds::chain_count(&registry.dir), registry.items.len(), registry.tpls.len());
     registry.reload();
+    owes.print();
+    let landed: Vec<Option<u64>> = registry.items.iter().map(|i| i.f.daa).collect();
+    let owing = if owes.keep.is_empty() { "it owes nothing".to_string() } else { format!("it OWES {} (said above)", owes.keep.len()) };
+    println!("{}: {} of the positions' objects stand in the folder ({} of the thin position family's, {} templates known); of the latter {}; {owing}", registry.dir.display(), crate::reserve_cmds::chain_count(&registry.dir), registry.items.len(), registry.tpls.len(), settled_said(&landed, daa));
+    SYNC_OWES.with(|x| *x.borrow_mut() = owes);
     Ok(addresses_of(&registry, &[]).into_iter().collect())
 }
 
@@ -814,12 +935,12 @@ pub fn exec_run_cmd(a: &Args) -> R<()> {
     };
     println!("executor {}: registry {} in {}; doing {}; a round every {every} s: the node is asked three small things a round, and for the registry's transactions only when a copy of a script or an anchor moved", c.me, to_hex(&registry.id), registry.dir.display(), c.wanted.join(", "));
 
-    let mut st = Loop { marks: vec![], stood: None, waiting: vec![], avoid: HashMap::new(), alone: HashSet::new(), under: String::new(), told: HashSet::new(), round: 0 };
+    let mut st = Loop { store: None, stood: None, waiting: vec![], avoid: HashMap::new(), alone: HashSet::new(), under: String::new(), told: HashSet::new(), round: 0 };
     if live {
         match standing(c.a, &mut node, &registry)? {
-            Some(p) => {
-                st.marks.push(p.cursor);
-                st.stood = Some(p.stood);
+            Some(s) => {
+                st.stood = Some(s.ops("stood"));
+                st.store = Some(s);
             }
             None => begins(&registry, present(&mut node)?.0),
         }
@@ -1166,8 +1287,8 @@ struct Cfg<'a> {
 
 /// What the loop keeps from round to round.
 struct Loop {
-    /// Where the chain was at the last two rounds in which nothing moved (a reading starts at the older).
-    marks: Vec<Cursor>,
+    /// The folder's store of the chain (`DIR/cursor.json`, `follow.rs`), once a round read it.
+    store: Option<Store>,
     /// Where the library's copies and the registry's anchors stood when the folder was last brought to the present.
     stood: Option<HashSet<TransactionOutpoint>>,
     waiting: Vec<Sent>,
@@ -1187,16 +1308,22 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
     let (a, net, f, guard, max_tx, min_gain, live, round) = (c.a, c.net, c.f, c.guard, c.max_tx, c.min_gain, c.live, st.round);
     let wanted = &c.wanted;
     registry.reload();
-    // What a round asks: the present, and one list (the place first: the list is then never older than it).
-    let (now, mut seen) = if live {
+    // What a round asks: the present, the chain from the folder's cursor (what a reorganization took out undone first),
+    // and one list (after the chain: review T37-4).
+    let (now, mut seen, quiet) = if live {
         let (daa, mark) = present(node)?;
+        let (mut store, begun) = match st.store.take() {
+            Some(s) => (s, false),
+            None => (Store::begin(&place_file(&registry.dir), &mark.hash, daa), true),
+        };
+        let mut stood = st.stood.clone().unwrap_or_default();
+        let mut r = Reading::default();
+        let read = if begun { follow::Read { reached: true, ..Default::default() } } else { read_on(node, &registry.dir, &mut store, &mut stood, daa, &follow::ROUND, &mut r)? };
+        registry.reload();
         let mut seen = look(node, registry, std::slice::from_ref(&c.me))?;
-        if st.marks.is_empty() {
-            st.marks.push(mark.clone());
-        }
         // Did the registry move by another hand? What this machine sent is expected: a copy it spent stands where it
-        // wrote it.
-        let mut expect = st.stood.clone().unwrap_or_else(|| seen.stand.clone());
+        // wrote it. (What the list shows is held to the chain read, never taken for it: `follow::Place`.)
+        let mut expect = if begun { follow::Place::at_begin(&listed_of(&seen), daa).stood } else { stood };
         let mut still = vec![];
         for w in st.waiting.drain(..) {
             if seen.stand.contains(&w.new) {
@@ -1213,28 +1340,40 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             // copy that moved, and the chain is read.
         }
         st.waiting = still;
-        if expect != seen.stand {
-            let mut r = Reading::default();
-            follow(node, registry, &st.marks[0], &mark, &expect, &seen.stand, &mut r)?;
-            for l in &r.lines {
-                println!("{l}");
-            }
-            println!("round {round}, DAA {daa}: the registry moved: {}", r.say());
-            // What the reading wrote is looked up in this same round: a claim is disputed within its dispute period.
-            st.stood = Some(std::mem::take(&mut seen.stand));
-            seen = look(node, registry, std::slice::from_ref(&c.me))?;
-            st.waiting.clear();
-            st.marks = vec![mark];
-        } else {
+        let mut quiet = false;
+        if !read.reached {
+            // (Short of the node's present: nothing past the cursor is applied; read on next round.)
+            println!("round {round}, DAA {daa}: the chain is read short of the node's present ({}): the registry is read on next round", read.said());
             st.stood = Some(expect);
-            st.marks.push(mark);
-            if st.marks.len() > 2 {
-                st.marks.remove(0);
+        } else {
+            let map = store.map();
+            let moved = seen.stand.difference(&expect).next().is_some();
+            let walked = if moved { walk_apply(node, registry, &mut store, &expect, &seen.stand, &mut r)? } else { vec![] };
+            let place = follow::Place::at_cursor(&expect, &walked, &listed_of(&seen), &map, daa);
+            let mut owes = Owes::default();
+            owes.once.append(&mut r.older);
+            place_owes(&place, &mut owes);
+            for l in owes.once.iter().map(|l| format!("ALARM: {l}")).chain(owes.keep.iter().map(|l| format!("OWED: {l}"))) {
+                println!("round {round}, DAA {daa}: {l}");
             }
+            quiet = place.ahead.is_empty();
+            if moved {
+                for l in &r.lines {
+                    println!("{l}");
+                }
+                println!("round {round}, DAA {daa}: the registry moved: {}", r.say());
+                // What the reading wrote is looked up in this same round: a claim is disputed within its dispute period.
+                seen = look(node, registry, std::slice::from_ref(&c.me))?;
+                st.waiting.clear();
+            }
+            st.stood = Some(place.stood);
+            store.walked_all(daa);
+            store.rest.insert("blue".into(), json!(mark.blue));
         }
-        // Nothing unread is older than the older mark: a reading after a restart starts there.
-        place_write(&registry.dir, &Place { cursor: st.marks[0].clone(), stood: st.stood.clone().unwrap_or_default() })?;
-        (daa, seen)
+        store.set_ops("stood", st.stood.as_ref().expect("a place"));
+        store.save()?;
+        st.store = Some(store);
+        (daa, seen, quiet)
     } else {
         // Without a node: the folder as it is, the coins of the funding file, and one copy of each script taken as
         // standing (a trial builds on it).
@@ -1247,7 +1386,7 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
             let op = TransactionOutpoint { transaction_id: kaspa_consensus_core::Hash::from_bytes(kpf_protocol::committee::blake2b(code)), index: 1 };
             seen.copies.entry(n).or_default().push(OLive { s: n, value: tb::SCRIPT_VALUE_MIN, id: Some(lib_id), op, daa: 0 });
         }
-        (crate::ocmds::now(a, node)?, seen)
+        (crate::ocmds::now(a, node)?, seen, false)
     };
     let registry_id = kaspa_consensus_core::Hash::from_bytes(registry.id);
     let (list, copies) = (&seen.list, std::mem::take(&mut seen.copies));
@@ -1257,8 +1396,9 @@ fn turn(st: &mut Loop, c: &Cfg, node: &mut N, registry: &mut Registry) -> R<()> 
         // What is live of the folder, by what the node lists at each object's own script.
         let listed: HashMap<TransactionOutpoint, &ListedUtxo> = list.iter().map(|u| (u.op, u)).collect();
         // A file whose object the node has not listed for ten minutes is of nothing live (a transaction that never
-        // landed, or one spent while the chain was not read): out of the way, in `gone/`.
-        if live {
+        // landed, or one spent while the chain was not read): out of the way, in `gone/`. Never in a round whose
+        // reading is short of the present or has a transaction ahead of it: its spender may lie there.
+        if live && quiet {
             for i in &registry.items {
                 let old = std::fs::metadata(&i.path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 600);
                 if old && !listed.contains_key(&i.f.op) {
