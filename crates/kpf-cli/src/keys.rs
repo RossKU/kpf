@@ -65,9 +65,8 @@ pub fn generate(path: &Path, net: Network, allow_in_repo: bool) -> Result<KeyFil
     Ok(KeyFile { secret, public, permissions })
 }
 
-/// A key file of the secret `secret` written as `generate` writes one (the feature `bilateral`'s `order place --apart`: a key
+/// A key file of the secret `secret` written as `generate` writes one (`order place --apart`: a key
 /// derived by the tool). An existing file of the same secret is read back; another is refused.
-#[cfg(feature = "bilateral")]
 pub(crate) fn write_key(path: &Path, secret: &[u8; 32], net: Network) -> Result<KeyFile, String> {
     if path.exists() {
         let k = load(path)?;

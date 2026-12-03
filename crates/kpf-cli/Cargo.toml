@@ -27,8 +27,6 @@ tungstenite = { version = "0.24", default-features = false, features = ["handsha
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
-# Bilateral positions (docs/DESIGN-BILATERAL-STEP1.md and after): the bilateral form of the commands (review S1).
-bilateral = ["kpf-protocol/bilateral"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -133,39 +131,35 @@ required-features = ["legacy"]
 [[test]]
 name = "bilateral_cli"
 path = "tests/bilateral_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral2_cli"
 path = "tests/bilateral2_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral3_cli"
 path = "tests/bilateral3_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral4_cli"
 path = "tests/bilateral4_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT34_cli"
 path = "tests/auditT34_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral5_cli"
 path = "tests/bilateral5_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT35_cli"
 path = "tests/auditT35_cli.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "listen_cli"
 path = "tests/listen_cli.rs"
-required-features = ["bilateral"]
+
+[[test]]
+name = "switches_cli"
+path = "tests/switches_cli.rs"

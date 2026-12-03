@@ -28,9 +28,6 @@ thiserror.workspace = true
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = []
-# Bilateral positions (docs/DESIGN-BILATERAL-STEP1.md and after): the modules `bilateral`, `bilateral_artifacts`, `bilateral_build`
-# and their tests, at the engine only. Not in the default build (review S1).
-bilateral = []
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -366,44 +363,35 @@ path = "tests/research_judge_from_members.rs"
 [[test]]
 name = "bilateral_step1"
 path = "tests/bilateral_step1.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT28_bilateral"
 path = "tests/auditT28_bilateral.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral_step2"
 path = "tests/bilateral_step2.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT29_bilateral"
 path = "tests/auditT29_bilateral.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral_legs"
 path = "tests/bilateral_legs.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT32_legs"
 path = "tests/auditT32_legs.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "bilateral_offer"
 path = "tests/bilateral_offer.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT34_offer"
 path = "tests/auditT34_offer.rs"
-required-features = ["bilateral"]
 
 [[test]]
 name = "auditT35_void"
 path = "tests/auditT35_void.rs"
-required-features = ["bilateral"]

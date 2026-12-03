@@ -1,4 +1,4 @@
-//! Bilateral positions, step 1, at the command line (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11; the feature `bilateral`): the
+//! Bilateral positions, step 1, at the command line (docs/DESIGN-BILATERAL-STEP1.md 7.3 and 11): the
 //! paths a node takes, run on files (`--funding FILE` in place of the node, the files' `node daa` set as a node would say
 //! it). A library of 89 and a bilateral registry; A places a long with an end, B a short; the match is refused past the long's
 //! end without `--past-expiry` (2.3, F7) and made with it; C adds to B's side; A and B close it, all of it to the two

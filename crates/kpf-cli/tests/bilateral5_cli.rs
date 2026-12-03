@@ -1,4 +1,4 @@
-//! Step 3, part B, at the command line (docs/DESIGN-STEP3-OFFERED.md, "As built, part B"; the feature `bilateral`), offline
+//! Step 3, part B, at the command line (docs/DESIGN-STEP3-OFFERED.md, "As built, part B"), offline
 //! on files as `bilateral4_cli.rs` runs it (its harness, copied): no node, so the fee of a transaction bound to a time
 //! is as before (its picking is `fees.rs`'s unit tests), and the loop reads the folder alone.
 //!

@@ -1,5 +1,5 @@
 //! The builders of bilateral positions, steps 1 and 2, several legs and the offered side (docs/DESIGN-BILATERAL-STEP1.md 7.2,
-//! -STEP2.md 6.2, DESIGN-STEP2-LEGS.md 5.2, DESIGN-STEP3-OFFERED.md 6.2; the feature `bilateral`): a library that holds the
+//! -STEP2.md 6.2, DESIGN-STEP2-LEGS.md 5.2, DESIGN-STEP3-OFFERED.md 6.2): a library that holds the
 //! default library's scripts and the fourteen (89: one library, the testnet's expedient), a bilateral registry (anchors of tag 28),
 //! an order placed, two orders matched, an order cancelled or refunded, margin added, a position closed by both; and a
 //! statement on a bilateral position, its answers, its application or end, a side handed to a newcomer, two positions

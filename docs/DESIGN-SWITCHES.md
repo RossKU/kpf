@@ -1,6 +1,7 @@
 # The two switches: with a reserve or without, with a holding fee or without (on paper)
 
-Status: on paper; read by no reviewer; nothing built. Read against the committed state `4bb1ccd`; the working tree was
+Status: read by one reviewer (the section "Read against the code"); Part A built as its review left it (the last
+section, "As built, Part A"); Parts B to E on paper. Read against the committed state `4bb1ccd`; the working tree was
 not read. It answers the founder's word of 3 December 2026, "first make the skeleton selectable: one chooses reserve
 or isolated, and position fee yes or no", and the sentence at the head of `GLOSSARY.md`. WHOLE is `DESIGN-WHOLE.md`,
 STEP1 `DESIGN-BILATERAL-STEP1.md`, LEGS `DESIGN-STEP2-LEGS.md`, STEP3 `DESIGN-STEP3-OFFERED.md`, REST
@@ -82,7 +83,7 @@ The rules:
 
 **CHOSEN HERE: a bilateral `buy` is an order and a match until `KpfTFill2` exists.** The founder's tenth ("taken by
 whoever chooses to take it") then needs no new script: a taker's loop takes a resting order by placing a crossing
-order and matching it, two transactions of about 12 s together (c: 6.2 s and 5.9 s, LIVE-35). `KpfTFill2` makes it one
+order and matching it, two transactions of about 12 s together (m: 6.2 s and 5.9 s, LIVE-35 line 14; a second placement took 4.4 s). `KpfTFill2` makes it one
 transaction; STEP3's open question 7 calls it convenience, not safety. Either way the resting order is matched at
 any price within both limits: only `order cancel` protects a stale limit (the help of `order place`).
 
@@ -140,24 +141,30 @@ gate changes no compiled byte. What it costs, and the two ways to make the defau
 
 | | One binary, the library of both as the default (recommended) | One binary, the 75 as the default | The gate kept |
 |---|---|---|---|
-| `library create` writes | the library of both families: 94 scripts with Part B (89 today), 9 KAS a copy, 855 KAS (c: 95 copies); `--form reserve-backed` the 75 | the 75: 7 KAS a copy, 532 KAS (c: (75 + 2) x 4 x 10^12 / 450,000 = 6.84 x 10^8 sompi, up to 7 KAS; 76 copies); `--form bilateral` the library of both | the 75 |
-| Its genesis's storage mass | 422,222 of 500,000 at 9 KAS (c: 95 x 4 x 10^12 / 9 x 10^8) | 434,286 at 7 KAS (c: 76 x 4 x 10^12 / 7 x 10^8) | |
-| Tests in the default run | 979 to 1,182 (m: `aae565d`): the 16 targets lose `required-features` | the same | 979 |
+| `library create` writes | the library of both families: 94 scripts with Part B (89 today), 9 KAS a copy, 864 KAS with a fee pool (c: 96 outputs; SW-11), 855 without; of 89, 819 and 810; `--form reserve-backed` the 75 | the 75: 7 KAS a copy at the rule's least, 539 KAS with a fee pool (c: 77 outputs; SW-11), where its own default is 2 copies at 10 KAS (152 outputs, 608,000 of storage mass: SW-11); `--form bilateral` the library of both | the 75 |
+| Its genesis's storage mass | 426,667 of 500,000 at 9 KAS with a fee pool (c: 96 x 4 x 10^12 / 9 x 10^8; SW-11) | 440,000 at 7 KAS with a fee pool (c: 77 x 4 x 10^12 / 7 x 10^8; SW-11) | |
+| Tests in the default run | at `53bb77c` 988 and, with the feature, 1,204 (m); one run of both after the gate goes ("As built, Part A"): 17 targets lose `required-features` | the same | 988 |
 | The help | one list: `BILATERAL_COMMANDS` joins `COMMANDS`; `help_cli.rs` holds it | the same | two |
 | `kpf-artifacts check` | pins the 75 and the bilateral list in every build | the same | the bilateral list only with the feature |
 
 **Recommended: one binary, and the library of both as the default.** The one entrance is the default; a library made
-by default then serves all four cells, and a folder holds objects of one library. The cost is 323 KAS a library more
-than the 75 alone (c: 855 - 532), paid once by whoever makes it. The 75 stays for a deployment of reserves alone.
+by default then serves all four cells, and a folder holds objects of one library. The cost is 325 KAS a library more
+than the 75 alone (c: 864 - 539, both with a fee pool; SW-11), paid once by whoever makes it. The 75 stays for a deployment of reserves alone.
 
 ### A.6 What a user is told before it signs, cell by cell
 
 | Cell | It faces | What backs its gain | What it pays by the day |
 |---|---|---|---|
-| **No reserve, no fee** | one participant, by key: the owner of the order matched, or later the taker of a side offered | the other side's margin in the position, at least the counter margin this order asked, at most all of that margin; nothing beyond it. "A lie nobody disputes within 600 DAA takes your margin: run your watch or a delegate" | nothing. Each operation pays its network fee and 0.002 KAS to the committee's pool (m: `ORACLE_FEE`) |
+| **No reserve, no fee** | one participant, by key: the owner of the order matched, or later the taker of a side offered. A `buy` against a resting order is two transactions: until its match lands, anyone may match the user's crossing order first (at no worse a price: it stands at the resting order's limit, its least fill all of it), the resting order's tip going to whoever matches first; and a race can leave it resting at that price (SW-4) | the other side's margin in the position, at least the counter margin this order asked, at most all of that margin; nothing beyond it. "A lie nobody disputes within 600 DAA takes your margin: run your watch or a delegate" | nothing. Each operation pays its network fee and the oracle fee, 0.002 KAS (m: `ORACLE_FEE`), which stays in the copy of the script it used: the bilateral library has no fee pool, so it reaches no committee (SW-3) |
 | **No reserve, a fee** | the same | the same; the fee it is paid is part of its gain, so also bounded by the other side's margin | "you pay (or are paid) N bps a day of the entry's notional: X KAS a day at this size; counted from the match; paid at each withdrawal, close or liquidation; at a constant price your margin above the maintenance less the tolerance lasts D days" |
 | **A reserve, no fee** | the reserve's holder (one key), and through its reserve every other user of it (its gross shown) | that reserve, as far as it holds; and, once step 5 is built, at 5 % of it at once and 2 % an hour. "Nothing of worth in a reserve before step 5: a lie nobody disputes can still empty it (T31-1)" | nothing |
 | **A reserve, a fee** | the same | the same | "you pay the reserve's holder N bps a day: X KAS a day, off what your leg gains, paid where the leg closes; you are never paid a fee" |
+
+Said beside the cells (SW-13): an offered side of a bilateral position is taken whole (`KpfOfferTakePart` is the
+reserve-backed form's alone); a bilateral statement sent is waited for until its time and killed where it has not
+landed, where a reserve-backed one is sent and the command returns; and only a reserve-backed library made with
+`--committee` has a fee pool. A reserve-backed `buy` with no `--fee-bps` shows the offers whose leg charges a fee and
+takes none of them unasked, saying the flag that takes them (SW-14).
 
 ### A.7 What is tool only
 
@@ -409,6 +416,9 @@ Found here:
 | 8 | Options and token legs | none | built | WHOLE 4.5 | a paper of its own |
 | 9 | Coins that wait to buy a side | none: an order opens a new position; a side is taken only by whoever pays its note | a bid (`KpfBidPlace`, `KpfBidMatch`) | not designed for the bilateral form | a bilateral bid: a note of coins that takes an offered side |
 | 10 | What backs a gain | the other side's margin | the reserve, as far as it holds | this is the switch itself, not a gap | none |
+| 11 | A fee pool for the committee (SW-13) | none: `library create --form bilateral` writes none and takes no `--committee`; each oracle fee stays in its copy | where the library was made with `--committee` | the library of both is made by the bilateral builder alone | `library create` of both taking `--committee` (SW-3's 1b) |
+| 12 | A part of an offered side (SW-13) | taken whole | `KpfOfferTakePart` | not designed for the bilateral form (STEP3 open question 8) | a bilateral part-taking script |
+| 13 | A statement sent (SW-13) | waited for until its time and killed where it has not landed | sent, and the command returns | the bilateral late rule pays the other side, so a statement that lands late costs its stater (STEP3, "Left") | the same wait on the reserve-backed form |
 
 ## Part E. The order of building
 
@@ -455,9 +465,9 @@ can be built beside them.
 |---|---|---|---|---|
 | 1 | Who pays a bilateral fee | **(b)**: the long pays the short at a signed fee the orders' book holds | a book a fee: liquidity split by fee | (a): three order scripts changed, a book of two prices, the match's stack at risk; (c): a user does not know what it pays when it signs |
 | 2 | Off free by twins, or branches | **twins** | five new scripts, a library of 94, 855 KAS | branches: two new and three changed (91, 828 KAS), three reviewed scripts opened again, every no-fee merge about 2 % and net about 8 % heavier |
-| 3 | The default library | **of both families** (94) | 855 KAS a library, 323 more than the 75 | the 75 by default: two libraries beside each other in one entrance, two registries to read |
+| 3 | The default library | **of both families** (94); not as built: the review's SW-3 keeps the 75 the default | 864 KAS a library with a fee pool, 325 more than the 75 (SW-11) | the 75 by default: two libraries beside each other in one entrance. Two registries to read either way: a bilateral anchor has its own tag (SW-3) |
 | 4 | One library for step 3's run and the fee | **one**: step 3's run waits for pieces 3 to 10 | step 3 on a node later | step 3 now on a library of 89 (810 KAS); the fee on no node until step 4's library |
-| 5 | No `--fee-bps` on a reserve-backed `buy` | **no fee rows** (one meaning in both forms) | a user who takes fee rows today must say `--fee-bps` | absence means "off" in one form and "any" in the other |
+| 5 | No `--fee-bps` on a reserve-backed `buy` | **no fee rows** (one meaning in both forms) | a user who takes fee rows today must say `--fee-bps`; where every holder charges, a default `buy` finds nothing (SW-14): it shows those rows and the flag that takes them | absence means "off" in one form and "any" in the other |
 | 6 | Which fee books a market has | **named by the market file** (no fee, and a fee each way), the tool placing in no other unless forced | a market file's field; kept out of the market's id (its id is a hash of its body: `cmarket.rs` 90), or every market is new | any fee a placer writes: books too thin to match |
 | 7 | The cap | **50 bps a day, as 15.19** | a payer at its maintenance is liquidatable in a day at the cap (B.4) | a lower cap for the bilateral form: two caps, two meanings |
 | 8 | When the gate goes | **now** (piece 1): the bilateral commands refuse every network but testnet-10, so no value is at risk | the bilateral form in every user's help before step 3 ran on a node | after step 3's node run: the skeleton is not selectable until then |
@@ -796,3 +806,149 @@ signature) is then liquidated with it.
   - the preimage argument that a 111-typed script cannot open a 129-byte leg (143- against 161-byte preimages);
   - SW-2's window from `KpfBiNet` 258-261;
   - SW-3's breakage from `lib_check` 178.
+
+## As built, Part A (3 December 2026, on `53bb77c`; tool alone: no script, artifact or rule changed; read by no reviewer)
+
+Pieces 1 and 2 of E.1, as the review's "What follows from it" left them: piece 1 as SW-3's 1a (the gate goes, the
+default library stays the 75), and piece 2 with SW-4, SW-13 and SW-14. Nothing of Part B is built.
+
+### What was built, and where
+
+**1. The gate is gone: one binary serves both forms.**
+- Removed under `crates/`: 39 lines `#[cfg(feature = "bilateral")]` (the review's count holds), 15
+  `#[cfg(not(feature = "bilateral"))]` with the arms they chose, 9 `cfg_attr(not(feature = "bilateral"), ...)` in
+  `ocmds.rs` and one `cfg!` in `args.rs`; `required-features = ["bilateral"]` of 17 test targets (9 in `kpf-protocol`,
+  8 in `kpf-cli`: `listen_cli` came after the review counted 16); the feature itself from `kpf-protocol`, `kpf-cli` and
+  `kpf-tests`.
+- `kpf-artifacts` keeps `bilateral = []`, which gates nothing: the pinned `contracts/artifacts/bilateral/manifest.json`
+  names it in its line "regenerate", and no artifact changes. Its `write` and `check` pin the 75 and the fourteen in
+  every build.
+- `BILATERAL_COMMANDS` joined `COMMANDS` (`lib.rs`); the bilateral form's switches are switches in every build
+  (`args.rs`). The help is one text in two parts, both printed by `kpf help`, held to one list by `help_cli.rs`, each
+  part's entries run as its form; a new test there holds every build to the bilateral commands.
+- The default library stays the 75 (SW-3): `library create` writes it, and `library create --form bilateral` the 89 and
+  its bilateral registry, as before.
+
+**2. One entrance.**
+- `crates/kpf-cli/src/entrance.rs` (new): `--fee-bps N` read in hundredths of a basis point (two decimals at the most);
+  on a reserve-backed command below 0 refused with Part C item 3's words ("a user is never paid a holding fee on a
+  reserve-backed position"), above 50 refused where the command bounds a fee; the one rounding, `fee_unit_at` (a unit's
+  fee at a price, rounded down); the four cells' sentences (`told`); the one `book`.
+- `buy` and `sell` without `--reserve` (`bilateral_cmds::trade_cmd`): the folder's offered sides of one leg whose
+  effective entry crosses, taken whole (`offer take`, a transaction each); then each resting order of the other
+  direction whose limit crosses, met by an order of the funder's at THAT order's limit, its least fill its whole size,
+  no tip, and at once their match at that price (`order place`, `order match`; SW-4). Best first, at one price an
+  offered side first. `--margin KAS` is for all the units, each order its share. Each match is checked by the model
+  (`bilateral_match`) before its order is placed, so an order the match would refuse is never placed. With a node the
+  order is waited for in a block before its match, and each step for the funder's coins of the one before. What is
+  left is said, or with `--rest` placed as the funder's order at the limit; `--at-market [--slippage]` as on the other
+  form. `--fee-bps` is refused with Part B's words, as on `order place`.
+- What remains exposed between the two transactions is said once in the output before the first crossing order
+  (`BETWEEN_THE_TWO`), and in the help and `RUNBOOK.md` 3: once the crossing order has landed anyone may match it before
+  the user's match does, with that resting order or another of these terms, at a price no worse for the user than the
+  level's (its limit is the level's price and its least fill all of it); whoever matches first has the resting order's
+  tip; and where the resting order is gone first (matched, cancelled or refunded), the user's order rests at that price
+  until `order cancel`. Where a match is not sent the command says the order rests, names its file and stops.
+- `buy` and `sell` with `--reserve FILE` (`reserve_cmds::trade_cmd`): as before, and `--fee-bps N`, the most a leg taken
+  pays a day, N basis points of the price a unit it is taken at. With no `--fee-bps` a row whose leg charges a fee is
+  shown ("NOT TAKEN: ...") with the line that says how to take it, and none is taken (SW-14); with it, a row whose fee a
+  unit is above N at its price is shown the same way. What a leg taken pays a day is said where it is taken. An order
+  that closes (`--position`) refuses `--fee-bps`.
+- `leg open --fee-bps N`: two decimals, turned to a unit's fee at the entry and rounded down; below 0 refused before
+  anything is read (it was written as nothing, `.max(0)`); a fee that rounds to no sompi a unit refused; `--fee-a-unit
+  KAS` the exact form, below 0 refused.
+- `bid place --fee-bps N | --fee-a-unit KAS` in place of `--fee-max-a-unit` (Part C item 1): N turned to a unit's at the
+  bid's price, rounded down; below 0 and above 50 refused.
+- One `book` (`entrance::book_cmd`): the folder's bilateral orders and offered sides (`bilateral_cmds::book_rows`) and,
+  for each `--reserve FILE` (given once or more), that reserve's offers and bids (`reserve_cmds::book_rows`), on one
+  price axis, each line saying its two switches: "isolated" or "reserve NAME: holds X KAS" (and how many times its
+  requirement, where the index prices every market of its ledger), and "no fee" or "pays N bp a day". `--form any`
+  (the default) `| bilateral | reserve-backed`; a reserve-backed book asks `--reserve`.
+- `show --object FILE` reads the form from the file: a bilateral position (legs, both margins and counter margins, both
+  side cooldowns and their parity, the prices promised, the terms; no fee leg), order, offered side, anchor and statement
+  (with `--prices`, its first wrong point) by `bilateral_cmds::show_cmd`.
+- `executor run`: `--reserve FILE` the reserve-backed loop; `--keys`, `--watch-for`, or a file (`--position`,
+  `--statement`) the bilateral one, the file's form read (a reserve-backed file is refused, pointing to the reserve's
+  loop). Both given are refused (below).
+- What a user is told before it signs (A.6): `buy` and `sell` of both forms, `order place` (the first cell) and `leg
+  open` (the third and fourth) print the cell, what it faces, what backs its gain and what it pays by the day, with
+  SW-13's three asymmetries and, for the bilateral cell, that its library has no fee pool (SW-3); the reserve-backed
+  cell says its oracle fee reaches a fee pool only where the library was made with `--committee`.
+- `GLOSSARY.md`: the holding fee's row as Part C item 4 words it, the bilateral half "not built"; "cross trader" and
+  "clearing party" gone from the roles, "the reserve's holder" and "a taker" said; "What is not yet so in the code" as it
+  stands now; a bullet of the one entrance's flags. `RUNBOOK.md` and the help follow.
+- In this paper: SW-11's numbers in place in A.2 and A.5; SW-13 and SW-14 written into A.6, Part D (rows 11 to 13) and
+  E.3 (rows 3 and 5), as "What follows from it" says.
+
+### Departures from the paper and the review, and why
+
+1. **The default library stays the 75** (A.5 recommended the library of both): SW-3, as "What follows from it" decides.
+2. **A level is one resting order.** Two orders at one price are two levels: a match pairs two orders, and a crossing
+   order whose least fill is all of it cannot be split between two.
+3. **Which resting orders a bilateral `buy` meets**: those of the terms the user's own order would have (the market's,
+   `--dispute-period` 600 and `--bond-bps` 1,000 unless said), of the same library and registry, not the funder's own
+   and not past their expiry. Others that cross are said as passed over. A.2 said every resting order that crosses: a
+   user would otherwise enter positions of terms it never chose.
+4. **An offered side is taken only with `--committee FILE`** (`offer take` refuses one without the committee's line),
+   whole (SW-13), with no delta, its maintenance judged at `--feed-log` or, with none, at the user's limit.
+5. **`--fee-bps` on a reserve-backed `buy` is of the price a unit the leg is taken at**, the taker's entry; a leg's fee
+   is fixed a unit a day at its holder's entry, so a leg of 25 basis points of 10 is 19.23 of 13 (the test's case). The
+   book and the "NOT TAKEN" lines say a fee as bps of the line's price and in KAS a unit.
+6. **`--fee-max-a-unit` is gone, with no alias** (Part C item 1, "in place of"); `--fee-a-unit KAS` is the exact form on
+   `bid place` as on `leg open`.
+7. **`--rest` on the bilateral form alone.** A reserve-backed order says what is left and the bid command, as before.
+8. **Not built of A.2 and A.4**: `buy`/`sell --position` without `--reserve` (leaving by a side offered at the limit)
+   and `--close` (refused, naming `offer place` and `position close`); and one `executor run` round over both forms.
+   The two loops keep their folders by different readers (the reserve-backed one by `registry sync` of a reserve
+   registry, the bilateral one by its own walk and `--sync-dir` of a bilateral registry), and their job names are each
+   form's; whether one folder kept by both stays sound only a node can show. One process a form; both flags given are
+   refused with the words "one round over both forms is not built".
+9. **A bid's line in the book says "no fee"**: whoever hits it pays nothing a day; its text says the most fee a leg it
+   takes may charge.
+10. **The cells' sentences are printed** by the entering commands named above, not by `offer take` (which has its own
+    lines) nor by `bid place`.
+
+### The test counts
+
+At `53bb77c`: the default build 988 passed, the build with `bilateral` 1,204 (the 216 more are the tests of the 17
+gated targets). After the gate went (piece 1): one build, 1,205 passed (the 1,204 and one test in `help_cli.rs`,
+`every_build_has_both_forms`). After piece 2: 1,210 passed, none failed: those and five tests in the new
+`crates/kpf-cli/tests/switches_cli.rs` (each of the three built cells entered through `buy`, the fourth refused, two
+resting levels met by two crossing orders at their prices, an offered side taken first where better, a negative
+`--fee-bps` refused on `buy`, `leg open` and `bid place`, a reserve-backed `buy` with no `--fee-bps` showing and not
+taking the row that charges, the one book of both forms). Changed tests: `help_cli.rs` (one list), `bilateral4_cli.rs`
+(`book --form reserve-backed` with no reserve asks for one), `clearing_cli.rs` (`--fee-a-unit` in place of
+`--fee-max-a-unit`). `kpf-artifacts check` passes, with and without `--features bilateral` (now empty);
+`tools/check-sil-comments.py` is clean.
+
+### What is left of Part A
+
+- One `executor run` round over both forms, with `--listen` (A.4), and a job's name meaning one thing across them.
+- `buy`/`sell --position` without `--reserve` and `--close` (A.2's second row).
+- A reserve-backed `--rest` (a bid of what is left).
+- The library of both as the default: SW-3's piece 1b (`lib_of`, `lib_check`, `library status`, `fees sweep` and
+  `registry sync` taking it; `library create` of both with `--committee` and a fee pool; the tests that make the 75).
+- `KpfTFill2`, which would make a taker's fill one transaction and end the exposure above (REST 3.4 (i)); and `order
+  place` refusing a marketable limit unless `--marketable` (REST 3.4 (ii)), which a `buy` would then force.
+
+### What only a node can show
+
+- How often another sender matches a crossing order first, and how often a race leaves one resting; the two waits on a
+  busy node (6.2 s and 5.9 s on LIVE-35's).
+- Whether a `buy` of several levels finds an anchor for each order without waiting (each order spends one, found at
+  the node), and the funder's coins back between steps.
+- An offered side taken inside a `buy` with a node: its committee's line and its maintenance at `--feed-log`.
+- A reserve-backed `buy`'s fee rows at the node's time (in the tests `--now` stands for it).
+
+### What argues against it
+
+- SW-4's exposure is narrowed, not closed: two transactions remain, a race can leave an order resting, and the user
+  must cancel it; the command stops at the first match not sent.
+- `--force` on a `buy` is passed to each order it places and each side it takes.
+- One price axis ranks lines backed by different things; only the switches' columns tell a reserve's line from a
+  margin's.
+- A reserve-backed `buy` with no flag now takes fewer rows than before: a user who took fee rows unasked finds nothing
+  until it says `--fee-bps` (SW-14's cost).
+- Two readings of one fee in basis points: of the holder's entry where it is set, of the taker's price where it is
+  bounded; both are shown with the KAS a unit.
+- An empty feature named `bilateral` stays in `kpf-artifacts`.

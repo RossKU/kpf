@@ -1,6 +1,6 @@
-//! Bilateral positions, step 2, at the command line (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds; the
-//! feature `bilateral`): the whole story offline, on files (`--funding FILE` in place of the node, the files' `node daa` set as a
-//! node would say it). A library of 89 and a bilateral registry; two pairs of orders, each matched into a position. On
+//! Bilateral positions, step 2, at the command line (docs/DESIGN-BILATERAL-STEP2.md 6.3; its section 10 holds): the
+//! whole story offline, on files (`--funding FILE` in place of the node, the files' `node daa` set as a node would
+//! say it). A library of 89 and a bilateral registry; two pairs of orders, each matched into a position. On
 //! the first: A takes a gain by a statement, applied by `executor run --jobs apply`; A states nothing again before its
 //! time; B's side is handed to N, partly signed by N and landed by B (`key sign`); N closes alone, applied. On the
 //! second: A cannot step itself; B steps A, A disputes the end, it is answered right, and it is applied. Every

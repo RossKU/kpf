@@ -11,8 +11,8 @@
 //! Nothing here touches the 138-byte position, the reserve-backed position (171) or their readers (`thin`, `backed`,
 //! `posobj`): a bilateral position is a form of its own, 183 bytes of moving part, told apart by its length alone. The
 //! statements reuse `thin`'s `Statement`, `Pointed`, `PosWithdraw`, `Row` and `Outs` (the same kinds 2 to 4 and the same
-//! words, told apart by the length of the moving part the position hashes). The whole module is of the cargo
-//! feature `bilateral` (review S1: in no library of the default build).
+//! words, told apart by the length of the moving part the position hashes). Its scripts are in no library of the default
+//! build (review S1): `library create --form bilateral` writes the library that holds them.
 
 use crate::committee::blake2b;
 use crate::cross::{Cross, XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};

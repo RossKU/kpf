@@ -1,0 +1,172 @@
+//! The one entrance (docs/DESIGN-SWITCHES.md, Part A): the skeleton a user chooses from by two switches, with a
+//! reserve or without (`--reserve FILE`) and with a holding fee or without (`--fee-bps N`). No `--reserve`: a
+//! bilateral position. No `--fee-bps`: no fee. Here are what both forms share: the one flag of the fee and its one
+//! rounding, what a user is told of each cell before it signs, and the one book.
+
+use crate::args::{fmt_kas, fmt_units, parse_amount, Args};
+use crate::cmds::R;
+
+/// The fourth cell's words: a bilateral command given `--fee-bps` (Part B is not built).
+pub(crate) const BILATERAL_FEE_NOT_BUILT: &str = "REFUSED: a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, Part B). Leave out --fee-bps: a bilateral position has no fee";
+
+/// A negative `--fee-bps` on a reserve-backed command (Part C, item 3).
+pub(crate) const NEVER_PAID: &str = "REFUSED: a user is never paid a holding fee on a reserve-backed position (docs/DESIGN-SWITCHES.md, Part C): --fee-bps N is what this side pays its counterparty a day, 0 to 50 basis points";
+
+/// The most `--fee-bps` says, in hundredths of a basis point: 50 basis points a day (a two-hundredth of the entry,
+/// `backed::FEE_CAP`).
+pub(crate) const FEE_HBPS_MAX: i64 = 5_000;
+
+/// `--fee-bps N` (two decimals at the most): "this side pays its counterparty N basis points of the entry's notional
+/// a day", in hundredths of a basis point. `None`: not given, and no fee.
+pub(crate) fn fee_bps(a: &Args) -> R<Option<i64>> {
+    let Some(s) = a.get("fee-bps") else { return Ok(None) };
+    let h = parse_amount(s, 100).map_err(|x| format!("--fee-bps: basis points a day, two decimals at the most: {x}"))?;
+    Ok(Some(h))
+}
+
+/// `--fee-bps` of a reserve-backed command: below nothing refused (Part C, item 3); above 50 basis points refused
+/// where `capped` (a command that sets a leg's fee refuses it by the unit, in the words it had).
+pub(crate) fn fee_bps_backed(a: &Args, capped: bool) -> R<Option<i64>> {
+    let h = fee_bps(a)?;
+    match h {
+        Some(h) if h < 0 => Err(NEVER_PAID.into()),
+        Some(h) if capped && h > FEE_HBPS_MAX => Err(format!("REFUSED: --fee-bps {} is above 50 basis points a day (a two-hundredth of the entry): no leg is charged more", fmt_units(h as i128, 100))),
+        h => Ok(h),
+    }
+}
+
+/// The one rounding (Part C, item 2): a unit's fee a day at the price `x` (sompi a unit) of `h` hundredths of a basis
+/// point, rounded down.
+pub(crate) fn fee_unit_at(x: i64, h: i64) -> i64 {
+    (x as i128 * h as i128 / 1_000_000) as i64
+}
+
+/// The basis points a day of a fee a unit `unit` against the price `x`, as text (two decimals, rounded down).
+pub(crate) fn bps_of(unit: i64, x: i64) -> String {
+    if x <= 0 {
+        return "?".into();
+    }
+    fmt_units(unit as i128 * 1_000_000 / x as i128, 100)
+}
+
+/// The three built cells (A.1, A.6); the fourth, a fee on a bilateral position, is refused (`BILATERAL_FEE_NOT_BUILT`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cell {
+    /// No reserve, no fee: a bilateral position.
+    Bilateral,
+    /// A reserve, with a fee a unit a day `fee` (none where it is 0) at the entry `entry`, `day` at the leg's units.
+    Backed { fee: i64, entry: i64, day: i64 },
+    /// A reserve, with a fee of at most `hbps` hundredths of a basis point a day (a `buy` or `sell --fee-bps`).
+    BackedUpTo { hbps: i64 },
+}
+
+/// What a user is told of its cell before it signs (A.6; with the review's SW-3, SW-4 and SW-13).
+pub(crate) fn told(cell: Cell) -> Vec<String> {
+    match cell {
+        Cell::Bilateral => vec![
+            "THE CELL: no reserve, no fee: a bilateral position (docs/DESIGN-SWITCHES.md, A.6)".into(),
+            "  it faces one participant, by key: the owner of the order it matches, or later whoever takes a side offered".into(),
+            "  what backs your gain: the other side's margin in the position, at least the counter margin your order asks, at most all of that margin; nothing beyond it. A lie nobody disputes within the dispute period takes your margin: run your watch (`executor run --dir DIR --keys KEY`) or a delegate (`--watch-for KEY`)".into(),
+            "  by the day: nothing. Each operation pays the network's fee and the oracle fee (0.002 KAS), which stays in the copy of the script it used: a library of bilateral positions has no fee pool, and its oracle fees reach no committee".into(),
+            "  unlike a reserve-backed position: an offered side is taken whole, never a part; a statement of yours on it is waited for until its time and killed where it has not landed (`statement kill`), where a reserve-backed one is sent and the command returns".into(),
+        ],
+        Cell::Backed { .. } | Cell::BackedUpTo { .. } => {
+            let fee = matches!(cell, Cell::Backed { fee, .. } if fee > 0) || matches!(cell, Cell::BackedUpTo { hbps } if hbps > 0);
+            let mut v = vec![
+                format!("THE CELL: a reserve, {} (a reserve-backed position; docs/DESIGN-SWITCHES.md, A.6)", if fee { "a holding fee" } else { "no fee" }),
+                "  it faces the reserve's holder (one key), and through its reserve every other user of it: its gross".into(),
+                "  what backs your gain: that reserve, as far as it holds. Nothing of worth in a reserve before the payout limit (step 5): a lie nobody disputes can still empty it (T31-1)".into(),
+            ];
+            v.push(match cell {
+                Cell::Backed { fee, entry, day } if fee > 0 => format!("  by the day: you pay the reserve's holder {} basis points of the entry's notional: {} KAS a day at this size ({} KAS a unit), off what your leg gains, paid where the leg closes; you are never paid a fee", bps_of(fee, entry), fmt_kas(day as i128), fmt_kas(fee as i128)),
+                Cell::BackedUpTo { hbps } if hbps > 0 => format!("  by the day: you pay the reserve's holder at most {} basis points of the price a unit you take a leg at (each leg's own fee is said where it is taken), off what your leg gains, paid where the leg closes; you are never paid a fee", fmt_units(hbps as i128, 100)),
+                _ => "  by the day: nothing. Each operation pays the network's fee and the oracle fee (0.002 KAS), gathered to the library's fee pool for its committee where the library has one (`library create --committee`)".into(),
+            });
+            v
+        }
+    }
+}
+
+/// One line of the one book (A.3): an ask where whoever takes it holds a long (or is out of a short).
+pub(crate) struct BookRow {
+    pub(crate) ask: bool,
+    /// The price a unit it is ranked at, sompi.
+    pub(crate) unit: i128,
+    /// Its units, in base units of the market's scale.
+    pub(crate) units: i64,
+    /// The first switch: `None` isolated (no reserve), or the reserve's file's name.
+    pub(crate) reserve: Option<String>,
+    /// The second switch, as whoever takes the line pays it: `None` no fee.
+    pub(crate) fee: Option<String>,
+    pub(crate) what: String,
+}
+
+/// The name a reserve-backed line says of its reserve: the file's name (never a hash; A.3).
+pub(crate) fn reserve_name(path: &str) -> String {
+    std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or(path).to_string()
+}
+
+/// `book` (A.3): the bilateral orders and offered sides of the folder `--dir` in the market `--market`, and for each
+/// `--reserve FILE` that reserve's offers and bids, on one price axis, each line saying its two switches. `--form
+/// bilateral` or `--form reserve-backed` narrows; `any`, the default, lists both.
+pub fn book_cmd(a: &Args) -> R<()> {
+    a.only(&["dir", "market", "reserve", "committee", "judge-stake", "price", "price-file", "feed", "now", "form", "node", "daa"])?;
+    let form = a.get("form").unwrap_or("any");
+    if !["any", "bilateral", "reserve-backed"].contains(&form) {
+        return Err(format!("--form is any, bilateral or reserve-backed, not `{form}`"));
+    }
+    let reserves = a.all("reserve");
+    if form == "reserve-backed" && reserves.is_empty() {
+        return Err("REFUSED: a reserve-backed book is of a reserve: give --reserve FILE".into());
+    }
+    if form == "bilateral" && !reserves.is_empty() {
+        return Err("--reserve is of a reserve-backed book: not with --form bilateral".into());
+    }
+    let index = crate::reserve_cmds::index_of(a)?;
+    let scale = crate::ccmds::market_parts(a.need("market")?)?.3;
+    let (mut rows, mut aside): (Vec<BookRow>, Vec<String>) = (vec![], vec![]);
+    if form != "reserve-backed" {
+        crate::bilateral_cmds::book_rows(a, &mut rows, &mut aside)?;
+    }
+    if form != "bilateral" {
+        for r in &reserves {
+            crate::reserve_cmds::book_rows(a, r, &mut rows, &mut aside)?;
+        }
+    }
+    let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
+    let side = |ask: bool| {
+        let mut v: Vec<&BookRow> = rows.iter().filter(|r| r.ask == ask).collect();
+        v.sort_by_key(|r| std::cmp::Reverse(r.unit));
+        for r in v {
+            let first = match &r.reserve {
+                Some(n) => format!("reserve {n}"),
+                None => "isolated".into(),
+            };
+            let second = r.fee.clone().unwrap_or_else(|| "no fee".into());
+            println!("  {:>14} KAS{}  {:>10} unit(s)  {first:<20} {second:<22} {}", fmt_kas(r.unit), over(r.unit), fmt_units(r.units as i128, scale as i128), r.what);
+        }
+    };
+    println!("ASKS (to buy: to have a long, or to be out of a short)");
+    side(true);
+    println!("BIDS (to sell: to have a short, or to be out of a long)");
+    side(false);
+    println!("each line says its two switches: isolated (no reserve, a bilateral position) or the reserve that backs it; no fee, or the fee its taker pays a day");
+    if form != "bilateral" && reserves.is_empty() {
+        println!("no --reserve: no reserve-backed offer or bid is listed (--reserve FILE, once a reserve)");
+    }
+    if let Some(i) = index {
+        let (ask, bid) = (rows.iter().filter(|r| r.ask).map(|r| r.unit).min(), rows.iter().filter(|r| !r.ask).map(|r| r.unit).max());
+        let said = match (ask, bid) {
+            (Some(x), Some(y)) => format!("the best ask{}, the best bid{}, their middle{}", over(x), over(y), over((x + y) / 2)),
+            (Some(x), None) => format!("the best ask{}, and no bid", over(x)),
+            (None, Some(y)) => format!("the best bid{}, and no ask", over(y)),
+            (None, None) => "nothing on the book".to_string(),
+        };
+        println!("INDEX {} KAS: {said}", fmt_kas(i as i128));
+    }
+    crate::reserve_cmds::feed_held(a)?;
+    for x in aside {
+        println!("beside the book: {x}");
+    }
+    Ok(())
+}

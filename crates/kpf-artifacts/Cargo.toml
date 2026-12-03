@@ -17,6 +17,7 @@ silverscript-abi.workspace = true
 silverscript-lang.workspace = true
 
 [features]
-# Bilateral positions (docs/DESIGN-BILATERAL-STEP1.md and after): `write` and `check` also pin their scripts, under
-# contracts/artifacts/bilateral/. Not in the default build (review S1).
+# `write` and `check` pin the bilateral scripts under contracts/artifacts/bilateral/ in every build. This feature
+# gates nothing: it is kept because the pinned bilateral manifest's line "regenerate" names it
+# (docs/DESIGN-SWITCHES.md, "As built, Part A").
 bilateral = []

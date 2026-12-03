@@ -7,6 +7,7 @@
 pub mod args;
 pub mod ccmds;
 pub mod cmds;
+pub mod entrance;
 pub mod evcmds;
 pub mod fees;
 pub mod ocmds;
@@ -16,9 +17,7 @@ pub mod listen;
 pub mod node;
 pub mod report;
 pub mod tcmds;
-#[cfg(feature = "bilateral")]
 pub mod bilateral_cmds;
-#[cfg(feature = "bilateral")]
 pub mod bwatch;
 mod reserve_cmds;
 mod ncmds;
@@ -38,9 +37,17 @@ Offline first: every command works on files. A node is used only with --node <ws
 Nothing is submitted without --submit. Every transaction is verified locally in the script engine first.
 
 A position is one output between two sides, each with its margin, holding up to six legs. Its form is read from
-its file, and one verb serves both forms: a bilateral position (both sides' margins in it: isolated; the build with
-the feature `bilateral`) and a reserve-backed position (the user's side isolated, the other side cross: its margin
-is the reserve of that side's holder, and the user is paid as far as that reserve holds).
+its file, and one verb serves both forms: a bilateral position (both sides' margins in it: isolated) and a
+reserve-backed position (the user's side isolated, the other side cross: its margin is the reserve of that side's
+holder, and the user is paid as far as that reserve holds).
+
+Two switches (docs/DESIGN-SWITCHES.md, Part A): with a reserve or without (--reserve FILE), with a holding fee or
+without (--fee-bps N: this side pays its counterparty N basis points of the entry's notional a day, two decimals).
+No --reserve: a bilateral position; no --fee-bps: no fee. Of the four cells three are built: no reserve and no fee,
+a reserve and no fee, a reserve and a fee. A holding fee on a bilateral position is not built: --fee-bps on a
+bilateral command is refused. On a reserve-backed command a negative --fee-bps is refused: a user is never paid a fee
+there. Before it signs, each command that enters says what its cell faces, what backs its gain and what it pays by
+the day.
 
 Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
   Every command below that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node
@@ -48,17 +55,24 @@ Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
     --script FILE names one. The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small
     writes it.
   buy | sell       --dir DIR --reserve FILE --market M.json --units N --price KAS | --at-market [--slippage 3]
-                   [--pay-max KAS] [--position FILE] [--into FILE] [--registry R-tx.json] [--scripts DIR]
-                   buy: the best offers taken; sell: the position handed to the best bids. Every row that crosses,
-                   the best first, a transaction each until the units are taken; --at-market: from the best row to
-                   --slippage percent beyond it. --into FILE: what was taken is then merged into the user's own
-                   position FILE (`position merge --net`; docs 15.25)
-  book             --dir DIR --reserve FILE --market M.json [--price KAS | --price-file FILE | --feed FEED.txt]
-                   the book of one market: the offers, bids and positions of a folder, best first
-  show             --object FILE [--prices FILE]   what a position, a reserve, a bid, an offer, a ledger note or a
-                   statement says; of a statement, with --prices, the first point of it that is wrong
+                   [--fee-bps N] [--pay-max KAS] [--position FILE] [--into FILE] [--registry R-tx.json] [--scripts DIR]
+                   a reserve-backed position under that reserve. buy: the best offers taken; sell: the position
+                   handed to the best bids. Every row that crosses, the best first, a transaction each until the units
+                   are taken; --at-market: from the best row to --slippage percent beyond it. --fee-bps N: the most a
+                   leg taken pays the reserve's holder a day, N basis points of the price a unit it is taken at;
+                   without it no row whose leg charges a fee is taken, and those rows are shown. --into FILE: what was
+                   taken is then merged into the user's own position FILE (`position merge --net`; docs 15.25).
+                   Without --reserve: a bilateral position (below, under \"Bilateral positions\")
+  book             --dir DIR --market M.json [--reserve FILE ...] [--committee FILE] [--judge-stake FILE]
+                   [--price KAS | --price-file FILE] [--feed FEED.txt] [--now DAA] [--form any|bilateral|reserve-backed]
+                   the book of one market, one price axis, best first: the bilateral orders and offered sides of the
+                   folder, and for each --reserve FILE that reserve's offers and bids; each line says its two switches
+                   (isolated or the reserve that backs it; no fee or the fee its taker pays a day). --form narrows
+  show             --object FILE [--prices FILE]   what a position, a reserve, a bid, an offer, an order, a ledger note
+                   or a statement says, of either form (read from the file); of a statement, with --prices (one a leg,
+                   or a row), the first point of it that is wrong
 
-Positions (reserve-backed here; the bilateral form's flags are below, in the build with the feature `bilateral`)
+Positions (reserve-backed here; the bilateral form's flags are below, under \"Bilateral positions\")
   position open    --reserve FILE --a KEY --b HOLDER-KEY --a-margin KAS --seed FILE --market1 M.json --registry R-tx.json
                    [--anchor FILE] [--dispute-period N] [--bond-bps N]   a position with no leg, holding the user's
                    coins (5 KAS at the least), against the reserve's holder; both keys sign (--key twice)
@@ -92,7 +106,8 @@ Legs
                    --price KAS --prices FILE [--t0 DAA] [--more KAS] [--fee-bps N | --fee-a-unit KAS]
                    [--kind call|put --side held|written --expiry DAA --strike KAS --premium KAS]
                    a leg is opened (stated, signed by the reserve's holder too, then the reserve applies it); the fee is
-                   a holding fee a day, off what the leg gains (docs 15.19)
+                   a holding fee a day the user pays the reserve's holder, off what the leg gains (docs 15.19): --fee-bps
+                   N turned to a unit's at the entry, rounded down (0 to 50; below 0 refused), --fee-a-unit KAS exactly
   leg cancel       --position FILE   anyone undoes a leg opening that ended (answered wrong, or lapsed)
   leg close        --position FILE --side a|b --leg N --prices FILE [--t0 DAA]   a leg closes at a price (stated;
                    anyone may dispute it within the dispute period); of a position no reserve backs
@@ -132,7 +147,9 @@ Offers and bids (the book)
                    tool, with its own key (not an Executor's act)
   bid place        --reserve FILE --market M.json --direction long|short --price KAS --units N --coins KAS
                    --anchor FILE | --registry R-tx.json [--coins-a-unit KAS] [--floor-a-unit KAS]
-                   [--fee-max-a-unit KAS --fee-days N]   coins that wait to take one side of a position at a price
+                   [--fee-bps N | --fee-a-unit KAS] [--fee-days N]   coins that wait to take one side of a position at
+                   a price; a leg that charges a fee is taken where its fee is at most --fee-bps N (turned to a unit's at
+                   the bid's price, rounded down) or --fee-a-unit KAS; none: a leg with no fee alone
   bid hit          --position FILE --bid FILE [--units N]   the position's user sells it (or a part) into the bid
   bid hit          --position FILE --offer FILE --bid FILE   the user of an offered position sells it into the bid,
                    paid what the bid pays
@@ -167,7 +184,8 @@ The Executor (carries trades and watches statements; it holds no position)
                    reserve's holder's own key (as `offer sweep`: not an Executor's act). --listen [--resync-daa 600]:
                    one connection, subscribed to the DAA score and to the outputs of the registry's folder and the
                    funder; a round where they change and every N DAA, nothing asked between rounds (in place of
-                   --every)
+                   --every). The form is read from what is given: --reserve FILE this loop; `--keys` or `--watch-for`
+                   (or `--position`, `--statement`) the bilateral form's, below. One process serves one form
 
 Markets
   market create    --committee COMMITTEE.json --feed FEED.txt [--out M.json] [--term-daa N] [--idle-daa N]
@@ -303,11 +321,8 @@ pub const COMMANDS: &[&str] = &[
     "key create", "key address", "key sign", "key coins", "key send",
     "node utxos", "node status", "node daa", "node verify", "node submit", "node call", "node probe-seq-commit",
     "node probe-cite",
+    "order place", "order match", "order cancel", "order refund", "offer refund",
 ];
-
-/// The commands of bilateral positions alone (orders of two users; the build with the feature `bilateral`).
-#[cfg(feature = "bilateral")]
-pub const BILATERAL_COMMANDS: &[&str] = &["order place", "order match", "order cancel", "order refund", "offer refund"];
 
 /// The earlier families' commands, each under `kpf legacy`.
 pub const LEGACY_COMMANDS: &[&str] = &[
@@ -352,11 +367,6 @@ fn form_of(a: &Args, flag: &str) -> Result<Form, String> {
     Ok(if v.get("bilateral").is_some() { Form::Bilateral } else { Form::ReserveBacked })
 }
 
-#[cfg(not(feature = "bilateral"))]
-fn no_bilateral() -> Result<(), String> {
-    Err("the file is of a bilateral position: the build with the feature `bilateral` serves it".into())
-}
-
 /// The commands of the book and of a position at will, each one transaction: sent again where the node refused the
 /// transaction for an output another transaction spent (docs 15.20).
 const AGAIN: [&str; 14] = ["buy", "sell", "offer place", "offer take", "offer cancel", "bid place", "bid hit", "bid cancel", "bid match", "position hand-over", "leg net", "position deposit", "library copy", "fees sweep"];
@@ -375,7 +385,6 @@ pub fn run(argv: &[String]) -> Result<(), String> {
     let several = a.command == "library copy" && a.get("count").and_then(|c| c.parse::<i64>().ok()).is_some_and(|c| c > 8);
     let again = a.has("submit") && a.has("node") && !a.has("script") && !several && AGAIN.contains(&a.command.as_str());
     // (The commands of bilateral positions that send one transaction, the same way.)
-    #[cfg(feature = "bilateral")]
     let again = again || (a.has("submit") && a.has("node") && !a.has("script") && bilateral_cmds::AGAIN.contains(&a.command.as_str()));
     let (mut tried, mut fresh) = (0, false);
     loop {
@@ -474,7 +483,6 @@ fn shell(first: &[String]) -> Result<(), String> {
 fn run_one(a: &Args) -> Result<(), String> {
     if a.has("help") || a.command.is_empty() || a.command == "help" {
         print!("{HELP}");
-        #[cfg(feature = "bilateral")]
         print!("{}", bilateral_cmds::HELP);
         return Ok(());
     }
@@ -485,11 +493,7 @@ fn run_one(a: &Args) -> Result<(), String> {
     if cmd == "legacy" {
         return Err("kpf legacy COMMAND: `kpf legacy help` lists the earlier families' commands".into());
     }
-    #[cfg(feature = "bilateral")]
-    let known = COMMANDS.contains(&cmd) || BILATERAL_COMMANDS.contains(&cmd);
-    #[cfg(not(feature = "bilateral"))]
-    let known = COMMANDS.contains(&cmd);
-    if !known {
+    if !COMMANDS.contains(&cmd) {
         return Err(if args::OBJECTS.contains(&cmd) {
             format!("`kpf {cmd}` needs a verb (try `kpf help`)")
         } else {
@@ -497,69 +501,53 @@ fn run_one(a: &Args) -> Result<(), String> {
         });
     }
     match cmd {
-        "buy" | "sell" => {
+        // The one entrance (docs/DESIGN-SWITCHES.md, Part A): `--reserve FILE` a reserve-backed position under that
+        // reserve; without it a bilateral position.
+        "buy" | "sell" if a.has("reserve") => {
             // (`--into FILE`: what the order was handed is then merged into the user's own position: docs 15.25.)
             let since = std::time::SystemTime::now();
             reserve_cmds::trade_cmd(a, cmd == "buy")?;
             reserve_cmds::into_after(a, since)
         }
-        // (`--form bilateral`: the offered sides and orders of bilateral positions: docs/DESIGN-STEP3-OFFERED.md 6.3.)
-        #[cfg(feature = "bilateral")]
-        "book" if a.get("form") == Some("bilateral") => bilateral_cmds::book_cmd(&without(a, "form")),
-        "book" if a.has("form") => Err("--form is bilateral (the build with the feature `bilateral`), or left out".into()),
-        "book" => reserve_cmds::book_cmd(a),
-        "show" => reserve_cmds::show_cmd(a),
+        "buy" | "sell" => bilateral_cmds::trade_cmd(a, cmd == "buy"),
+        // (One book of both forms; `--form` narrows.)
+        "book" => entrance::book_cmd(a),
+        "show" => match form_of(a, "object")? {
+            Form::ReserveBacked => reserve_cmds::show_cmd(a),
+            Form::Bilateral => bilateral_cmds::show_cmd(a),
+        },
 
         // Positions: the form is read from the file.
         "position open" => reserve_cmds::open_cmd(a),
         "position deposit" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::deposit_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::deposit_cmd(a),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "position withdraw" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::withdraw_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_WITHDRAW),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "position close" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::close_cmd(a),
             // (`--both`: both sides sign an end with no price.)
-            #[cfg(feature = "bilateral")]
             Form::Bilateral if a.has("both") => bilateral_cmds::close_cmd(&without(a, "both")),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_CLOSE),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "position liquidate" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::liquidate_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "position mark" => reserve_cmds::kind_cmd(a, "position mark"),
         "position split" => reserve_cmds::kind_cmd(a, "position split"),
         "position hand-over" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::hand_over_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::hand_over_cmd(a),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "position merge" => match form_of(a, "position")? {
             // (`--net`: one merge after another, the legs of one market netted after each, by the user's key.)
             Form::ReserveBacked if a.has("net") => reserve_cmds::merge_net_cmd(&without(a, "net")),
             Form::ReserveBacked => reserve_cmds::merge_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::merge_cmd(a),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "position pay-owed" => reserve_cmds::pay_owed_cmd(a),
 
@@ -568,10 +556,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         "leg close" => reserve_cmds::leg_close_cmd(a),
         "leg net" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::net_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::net_cmd(a),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "leg expire" => reserve_cmds::leg_expire_cmd(a),
         "leg token-in" => reserve_cmds::token_in_cmd(a),
@@ -589,7 +574,6 @@ fn run_one(a: &Args) -> Result<(), String> {
                 "statement void" => reserve_cmds::void_cmd(a),
                 _ => reserve_cmds::dismiss_cmd(a),
             },
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => match cmd {
                 "statement apply" => bilateral_cmds::apply_cmd(a),
                 "statement dispute" => bilateral_cmds::dispute_cmd(a),
@@ -598,8 +582,6 @@ fn run_one(a: &Args) -> Result<(), String> {
                 "statement void" => bilateral_cmds::void_cmd(a),
                 _ => bilateral_cmds::lapse_cmd(a, true),
             },
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "statement end-by-note" => reserve_cmds::end_by_note_cmd(a),
         "statement kill" => {
@@ -608,46 +590,29 @@ fn run_one(a: &Args) -> Result<(), String> {
             let net = cmds::network(a)?;
             let deadline = match form_of(a, "statement")? {
                 Form::ReserveBacked => reserve_cmds::statement_deadline(a, net)?,
-                #[cfg(feature = "bilateral")]
                 Form::Bilateral => bilateral_cmds::statement_deadline(a.need("statement")?, net)?,
-                #[cfg(not(feature = "bilateral"))]
-                Form::Bilateral => return no_bilateral(),
             };
             ocmds::kill_cmd(a, deadline)
         }
 
-        #[cfg(feature = "bilateral")]
         "order place" => bilateral_cmds::place_cmd(a),
-        #[cfg(feature = "bilateral")]
         "order match" => bilateral_cmds::match_cmd(a),
-        #[cfg(feature = "bilateral")]
         "order cancel" => bilateral_cmds::cancel_cmd(a, true),
-        #[cfg(feature = "bilateral")]
         "order refund" => bilateral_cmds::cancel_cmd(a, false),
 
         // Offers: the form is read from the file (`--position` of a placement, `--offer` of the rest).
         "offer place" => match form_of(a, "position")? {
             Form::ReserveBacked => reserve_cmds::offer_place_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::offer_place_cmd(a),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "offer take" => match form_of(a, "offer")? {
             Form::ReserveBacked => reserve_cmds::offer_take_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::offer_take_cmd(a),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
         "offer cancel" => match form_of(a, "offer")? {
             Form::ReserveBacked => reserve_cmds::offer_cancel_cmd(a),
-            #[cfg(feature = "bilateral")]
             Form::Bilateral => bilateral_cmds::offer_end_cmd(a, true),
-            #[cfg(not(feature = "bilateral"))]
-            Form::Bilateral => no_bilateral(),
         },
-        #[cfg(feature = "bilateral")]
         "offer refund" => bilateral_cmds::offer_end_cmd(a, false),
         "offer sweep" => reserve_cmds::offer_sweep_cmd(a),
         "bid place" => reserve_cmds::bid_place_cmd(a),
@@ -667,21 +632,15 @@ fn run_one(a: &Args) -> Result<(), String> {
         "reserve row" => reserve_cmds::reserve_row_cmd(a),
         "reserve expiry" => reserve_cmds::reserve_expiry_cmd(a),
 
-        // (A reserve's folder: the reserve-backed loop. Without `--reserve`: a pass over bilateral positions.)
-        "executor run" if a.has("reserve") || FORM_HINT.with(|c| c.get()) == Some(Form::ReserveBacked) => reserve_cmds::executor_run_cmd(a),
-        #[cfg(feature = "bilateral")]
-        "executor run" => bilateral_cmds::run_cmd(a),
-        #[cfg(not(feature = "bilateral"))]
-        "executor run" => Err("--reserve FILE is required: a file of the reserve this Executor serves".into()),
+        "executor run" => executor_run(a),
 
         "market create" => ccmds::market_cmd(a),
         "market check" => ccmds::check_cmd(a),
         "market risk" => reserve_cmds::market_risk_cmd(a),
         "market candles" => reserve_cmds::candles_cmd(a),
 
-        #[cfg(feature = "bilateral")]
         "library create" if a.get("form") == Some("bilateral") => bilateral_cmds::lib_cmd(&without(a, "form")),
-        "library create" if a.has("form") => Err("--form is bilateral (the build with the feature `bilateral`), or left out".into()),
+        "library create" if a.has("form") => Err("--form is bilateral, or left out".into()),
         "library create" => tcmds::lib_create_cmd(a),
         "library copy" => tcmds::lib_copy_cmd(a),
         "library check" => tcmds::lib_check_cmd(a),
@@ -736,6 +695,28 @@ fn run_one(a: &Args) -> Result<(), String> {
     }
 }
 
+/// `executor run` (docs/DESIGN-SWITCHES.md, A.4): a reserve's folder (`--reserve FILE`) is the reserve-backed loop; the
+/// keys' positions (`--keys`, `--watch-for`) or one file (`--position`, `--statement`, whose form is read from it) the
+/// bilateral. Both forms in one process are not built: two are run.
+fn executor_run(a: &Args) -> Result<(), String> {
+    let hint = FORM_HINT.with(|c| c.get());
+    let bilateral = ["keys", "watch-for", "position", "statement"].iter().any(|f| a.has(f));
+    if bilateral && a.has("reserve") {
+        return Err("REFUSED: one `executor run` serves one form: --reserve FILE the reserve-backed duties of a reserve's folder, --keys or --watch-for (or --position, --statement) the bilateral ones. One round over both forms is not built (docs/DESIGN-SWITCHES.md, \"As built, Part A\"): run one of each".into());
+    }
+    if a.has("reserve") || hint == Some(Form::ReserveBacked) {
+        return reserve_cmds::executor_run_cmd(a);
+    }
+    if hint.is_none() {
+        for flag in ["position", "statement"] {
+            if a.has(flag) && form_of(a, flag)? == Form::ReserveBacked {
+                return Err(format!("--{flag} is a file of a reserve-backed position: its statements are kept and watched by the reserve's loop (`executor run --dir DIR --reserve FILE ...`)"));
+            }
+        }
+    }
+    bilateral_cmds::run_cmd(a)
+}
+
 /// These arguments without the switch `name`, which chose the command and is none of its own options.
 fn without(a: &Args, name: &str) -> Args {
     let mut b = a.clone();
@@ -746,7 +727,6 @@ fn without(a: &Args, name: &str) -> Args {
 /// `key sign`: a partly signed transaction is read by the signer of its own form and family.
 fn sign(a: &Args) -> Result<(), String> {
     match FORM_HINT.with(|c| c.get()) {
-        #[cfg(feature = "bilateral")]
         Some(Form::Bilateral) => return bilateral_cmds::cosign_cmd(a),
         Some(_) => return reserve_cmds::cosign_cmd(a, &serde_json::Value::Null),
         None => {}
@@ -754,7 +734,6 @@ fn sign(a: &Args) -> Result<(), String> {
     match a.get("tx").map(files::read_json) {
         Some(Ok(v)) if v["format"].as_str() == Some(tcmds::THIN_PARTIAL) => tcmds::cosign_cmd(a, &v),
         Some(Ok(v)) if v["format"].as_str() == Some(reserve_cmds::POSITION_PARTIAL) => reserve_cmds::cosign_cmd(a, &v),
-        #[cfg(feature = "bilateral")]
         Some(Ok(v)) if v["format"].as_str() == Some(bilateral_cmds::BILATERAL_PARTIAL) => bilateral_cmds::cosign_cmd(a),
         _ => ocmds::cosign_cmd(a),
     }

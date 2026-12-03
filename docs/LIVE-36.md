@@ -26,7 +26,8 @@ the orders' dispute period 600 DAA. The node was quiet: its fee estimate stood a
 lapse in them: 1 connection opened; 124 requests (`getUtxosByAddresses` 74, `getBlockDagInfo` 27, `getBlock` 6,
 `getVirtualChainFromBlock` 3, `getMempoolEntriesByAddresses` 3, `getFeeEstimate` 2, `submitTransaction` 2, 4
 subscriptions begun and 3 ended); 12,452 notifications of the DAA score and 9 of outputs; 58 kB sent, 3.55 MB
-received. Idle, a slow round every 600 DAA asked 4. The feed's clock: one connection, 2 requests, then nothing asked.
+received. Idle, a slow round every 600 DAA asked 4. Left running, over 38,308 DAA (about 64 minutes) in all: the
+same one connection, never made again; 296 requests; 38,294 notifications of the DAA score. The feed's clock: one connection, 2 requests, then nothing asked.
 The loop that polls every 2 s would have asked about 3,100 in that time (computed: 5 a round by its test, 30 rounds
 a minute); it was not run here.
 

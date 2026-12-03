@@ -8,9 +8,13 @@ open.
 active and passive are ways of running, not things in code; so the parties are three: participants, Executors, the
 committee."
 
-**What is not yet so in the code as it stands:** the two forms are still two families of scripts (a bilateral
-position of 183 bytes, a reserve-backed position of 171); a holding fee exists on reserve-backed positions alone;
-and a position with both sides cross is not designed.
+**What is not yet so in the code as it stands:** one binary and one entrance serve both forms (`buy`, `sell`,
+`book` and `show`; no `--reserve FILE` is a bilateral position, no `--fee-bps` is no fee: `DESIGN-SWITCHES.md`,
+Part A), but the two forms are still two families of scripts (a bilateral position of 183 bytes, a reserve-backed
+position of 171) in two libraries, each with its own registry: `library create` writes the reserve-backed form's 75
+scripts, `library create --form bilateral` the 89 and a bilateral registry, which has no fee pool. A holding fee
+exists on reserve-backed positions alone (on a bilateral one it is not built: Part B), and a position with both
+sides cross is not designed.
 
 ## The roles
 
@@ -21,12 +25,12 @@ and a position with both sides cross is not designed.
 | **committee**; one staked signer is a **member** | 委員会；メンバー | Signs a price only where a statement is disputed; a quorum (67 % of the weight) makes a price | Member stake | The oracle fee, from the fee pool, by weight |
 | **judge** (a mechanism, not a party) | 審判 | Decides a charge that a member signed a false price, with judge stake on two sides | Judge stakers' stake | The losing side's stake |
 
-A participant that holds a **reserve** is cross on its side of each reserve-backed position. How it runs the reserve
-has a word, and the word is not a thing in code: a **cross trader** chooses its own legs and their time; a
-**clearing party** takes the other side of what comes, by its terms, for a spread and a holding fee. Nothing in the
-scripts tells them apart: every reserve's holder signs each entry itself today, and a reserve that takes entries by
-rule is research. Where either may be meant, the word is **the reserve's holder**. The **operator** runs an
-Executor; the **funder** is the key that pays and sends a transaction.
+A participant that holds a **reserve** is cross on its side of each reserve-backed position: it is **the reserve's
+holder**, whatever way it runs the reserve (choosing its own legs and their time, or taking the other side of what
+comes by its terms, for a spread and a holding fee). Nothing in the scripts tells those ways apart, and no word names
+them: every reserve's holder signs each entry itself today, and a reserve that takes entries by rule is research. A
+participant that takes what another offered or left resting is **a taker**. The **operator** runs an Executor; the
+**funder** is the key that pays and sends a transaction.
 
 ## The words
 
@@ -73,7 +77,7 @@ Executor; the **funder** is the key that pays and sends a transaction.
 | **pot** | 証拠金合計 | Both margins of a position together: the most a winner can be paid |
 | **notional** | 想定元本 | Size times price |
 | **bond**, **stake** | 保証金、ステーク | A statement's or dispute's deposit (never a reserve); a member's or judge staker's deposit |
-| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather; a reserve-backed leg's daily fee; the sender's share for upkeep; the liquidator's |
+| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, agreed at its entry, a unit a day (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day; no flag, no fee): on a reserve-backed position the user pays the reserve's holder and is never paid; on a bilateral one not built (`DESIGN-SWITCHES.md`, Part B); the sender's share for upkeep; the liquidator's |
 | **carrier** | キャリア | KAS held in an object, returned when it is spent (KOB's word) |
 | **auto top-up** | 自動追加証拠金 | The user's own coins, which its tool adds to a position's margin before liquidation |
 | **signed price**, **epoch table**, **price note**, **citation** | 署名価格、エポック表、価格ノート、引用 | A member's signature on one price at one time; the members and stakes of one epoch; a signed price written on chain once; proof a block accepted it |
@@ -81,7 +85,7 @@ Executor; the **funder** is the key that pays and sends a transaction.
 | **charge**, **verdict**, **unbonding stake** | 告発、裁定、解除中のステーク | The accusation that a member signed a false price; the judge's decision; a member's stake on its way out |
 | **library**, **script copy**, **registry**, **anchor**, **object**, **terms** | ライブラリ、スクリプトのコピー、登録簿、アンカー、オブジェクト、条件 | Every script copy under one covenant id; one output of a script; the genesis of anchors orders and positions enter through; one of its entry points; any state output; what two orders must share |
 | **cover** | 保証 | A reserve's insurance product: research only, not built |
-| **`bilateral`** | | The cargo feature of the bilateral form |
+| **`bilateral`** | | Was the cargo feature of the bilateral form. Since `DESIGN-SWITCHES.md` Part A every build serves both forms; the name stays an empty feature of `kpf-artifacts` alone, because the pinned bilateral manifest's line "regenerate" names it |
 
 ## The commands
 
@@ -141,6 +145,14 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   loop's connection: what the runs call the **Indexer**, with `market candles`); the **slow round** (a round that
   reads everything again where nothing asked one); the **load's line** (`node load: N connection(s) opened; ...`,
   said every twenty rounds and at the end, and written to `DIR/node-load.txt` after each round).
+- **The one entrance** (`DESIGN-SWITCHES.md`, Part A, 3 December 2026): `--reserve FILE` on `buy` and `sell` is the
+  first switch (none: a bilateral position); `--fee-bps N` the second, with one meaning wherever it is taken ("this
+  side pays its counterparty N basis points of the entry's notional a day", two decimals, turned to a unit's fee and
+  rounded down once): on `leg open`, on `buy` and `sell` with a reserve (the most a leg taken pays, of the price it is
+  taken at), and on `bid place` in place of `--fee-max-a-unit` (turned at the bid's price; `--fee-a-unit KAS` the exact
+  form there as on `leg open`). `--rest` of a bilateral `buy` places what is left as the user's order at the limit.
+  `book --form any`, the default, lists both forms; `--reserve FILE` may be given more than once. `executor run`
+  serves one form a process, read from what it is given.
 - **Batch 2, with the next library** (`NAMING-AUDIT.md` 10): every current script's file, contract and entries
   (`KpfTChange` is `KpfStmtState`, `KpfTCStep` is `KpfResCallClose` and its `step` is `close`, `KpfSlot` is
   `KpfObject`, `KpfNote` is `KpfPriceNote`; the table is 10.1), a few of the scripts' parameters (`claimer`,

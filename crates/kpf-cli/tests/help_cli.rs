@@ -1,7 +1,7 @@
 //! The help held to the dispatcher (docs/NAMING-AUDIT.md 3.6 and 5.4): every command the help names is dispatched,
 //! every dispatched command is in the help, and every flag a command's lines of the help name is one the parser
-//! takes for that command. Of the main help, of the bilateral form's (the build with the feature `bilateral`) and
-//! of the earlier families' (`kpf legacy help`).
+//! takes for that command. Of the one help (its part of both forms and its part of the bilateral form's flags, held to
+//! one list) and of the earlier families' (`kpf legacy help`).
 //!
 //! How a flag is held to its command: the command is run in this process with every flag its lines name (a value
 //! `1` for each that takes one) while `args::FLAG_CHECK` is set; the parser's `only` then answers `FLAGS_TAKEN`
@@ -129,23 +129,28 @@ fn hold(help: &str, list: &[&str], form: Option<Form>, prefix: &[&str], legacy: 
 
 #[test]
 fn the_help_names_every_command_dispatched_and_only_flags_the_parser_takes() {
-    #[allow(unused_mut)]
-    let mut wrong = hold(kpf_cli::HELP, kpf_cli::COMMANDS, Some(Form::ReserveBacked), &[], false, &["help", "shell", "legacy"]);
-    #[cfg(feature = "bilateral")]
-    {
-        let mut list: Vec<&str> = kpf_cli::BILATERAL_COMMANDS.to_vec();
-        // (The bilateral help's verbs of both forms are dispatched by the main list.)
-        for e in entries(kpf_cli::bilateral_cmds::HELP, false) {
-            for c in e.commands {
-                let c: &'static str = Box::leak(c.into_boxed_str());
-                if kpf_cli::COMMANDS.contains(&c) && !list.contains(&c) {
-                    list.push(c);
-                }
-            }
-        }
-        wrong.extend(hold(kpf_cli::bilateral_cmds::HELP, &list, Some(Form::Bilateral), &[], false, &[]));
+    // (One help in two parts, one list: every command of the list is named by one part or the other, and each part's
+    // entries are run as the form of that part.)
+    let skip = ["help", "shell", "legacy"];
+    let named: BTreeSet<String> = [kpf_cli::HELP, kpf_cli::bilateral_cmds::HELP].iter().flat_map(|h| entries(h, false)).flat_map(|e| e.commands).filter(|c| !skip.contains(&c.as_str())).collect();
+    let listed: BTreeSet<String> = kpf_cli::COMMANDS.iter().map(|c| c.to_string()).filter(|c| !skip.contains(&c.as_str())).collect();
+    let mut wrong: Vec<String> = named.difference(&listed).map(|c| format!("the help names `{c}`, which is not dispatched")).collect();
+    wrong.extend(listed.difference(&named).map(|c| format!("`{c}` is dispatched and not in the help")));
+    for (help, form) in [(kpf_cli::HELP, Form::ReserveBacked), (kpf_cli::bilateral_cmds::HELP, Form::Bilateral)] {
+        let mine: Vec<&str> = entries(help, false).into_iter().flat_map(|e| e.commands).map(|c| &*Box::leak(c.into_boxed_str())).collect();
+        wrong.extend(hold(help, &mine, Some(form), &[], false, &skip));
     }
     assert!(wrong.is_empty(), "{} disagreement(s) of the help and the dispatcher:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// docs/DESIGN-SWITCHES.md, Part A: no build leaves the bilateral form out. Its commands are in the one list and run.
+#[test]
+fn every_build_has_both_forms() {
+    for c in ["order place", "order match", "order cancel", "order refund", "offer refund"] {
+        assert!(kpf_cli::COMMANDS.contains(&c), "`{c}` is not in the one list");
+    }
+    let r = kpf_cli::run(&["order".to_string(), "match".to_string(), "--long".to_string(), "no-such-file.json".to_string()]);
+    assert!(r.as_ref().is_err_and(|x| !x.contains("unknown command")), "`order match` is not dispatched: {r:?}");
 }
 
 #[test]

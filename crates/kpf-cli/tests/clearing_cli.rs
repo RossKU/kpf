@@ -1740,7 +1740,7 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     // A bid that takes a leg of that fee and counts it to that time; and one that takes a leg with no fee alone.
     let bs = script(&h, "KpfBidPlace");
     let open = ["bid", "place", "--reserve", &reserve1, "--market", &market, "--direction", "long", "--price", "12", "--units", "15", "--coins", "100", "--coins-a-unit", "3", "--anchor", &anchors[2], "--registry", &registry, "--script", &bs];
-    let (d, out) = h.build(&exec, &[&open[..], &["--fee-max-a-unit", "0.025", "--fee-upto", now]].concat());
+    let (d, out) = h.build(&exec, &[&open[..], &["--fee-a-unit", "0.025", "--fee-upto", now]].concat());
     let bid = h.obj(&d, "bid", 40_000);
     assert!(out.contains("a leg charged 0.025 KAS a unit a day at the most, its fee counted to DAA 1761150"), "{out}");
     let book = h.p("board");

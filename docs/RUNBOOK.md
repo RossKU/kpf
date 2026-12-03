@@ -12,6 +12,14 @@ corrections of `docs/THREAT_MODEL-WHOLE.md` 6 (a) are built.
 **A bilateral position only with a counterparty you control**, until T29-8 (additions hold a hand-over) and
 T29-10 (the watch judges at the last feed reading) are closed (`DESIGN-BILATERAL-STEP2.md` 14, 15).
 
+**One binary, one entrance** (3 December 2026, `DESIGN-SWITCHES.md` Part A). Every build serves both forms; there is no
+cargo feature to turn on. `buy` and `sell` with `--reserve FILE` enter a reserve-backed position, without it a bilateral
+one; `--fee-bps N` (two decimals) is what your side pays its counterparty a day, in basis points of the entry's
+notional: no flag, no fee. A holding fee on a bilateral position is not built (`--fee-bps` there is refused); on a
+reserve-backed command a negative `--fee-bps` is refused. One `book` lists both forms, each line with its two
+switches. Before it signs, a command that enters says what its cell faces, what backs your gain and what you pay by
+the day: read it.
+
 What an operator does, as steps with the commands that exist. Every command named here is in the HELP of
 `lib.rs` or of `bilateral_cmds.rs`, or in the dispatch of `lib.rs` 564-831; flags are as the HELP gives them. Where no
 command does a step, it says "no command: by hand" and what that means. The threats behind each step are in
@@ -47,14 +55,18 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
    (`docs/DESIGN-STEP1-HARDENING.md`) the scripts take no statement on an object of N below 600 and the tool opens,
    enters and states on none. A reserve of a library made before step 1 is worth nothing. Remember X15: step 1 does
    not make a reserve safe (a leg nobody entered, a mark below nothing, a false call, an owner's own outputs).
-3. `kpf book --dir DIR --reserve FILE --market M.json --price-file FEED` for the book.
+3. `kpf book --dir DIR --reserve FILE --market M.json --price-file FEED` for the book (the folder's bilateral orders
+   and offered sides are listed with it, each line saying "isolated" or the reserve, and its fee).
 
 **Opening and entering.**
 1. `kpf position open --reserve FILE --a YOURKEY --b OWNER-KEY --a-margin KAS --seed FILE --market1 M.json --registry
    R-tx.json` (5 KAS at least). Do not pass `--dispute-period` (accepted, not in the HELP; below 600 refused).
 2. A leg: `kpf leg open --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N
-   --price KAS --key OWNER-KEY [--fee-bps N]` (the owner signs too), or `kpf buy --dir DIR --reserve FILE --market
-   M.json --units N --price KAS [--pay-max KAS] [--into FILE]` (`--pay-max` bounds what an offer's coins cost: Z6).
+   --price KAS --key OWNER-KEY [--fee-bps N]` (the owner signs too; N from 0 to 50, two decimals, turned to a unit's
+   fee at the entry and rounded down; below 0 refused), or `kpf buy --dir DIR --reserve FILE --market M.json --units N
+   --price KAS [--fee-bps N] [--pay-max KAS] [--into FILE]` (`--pay-max` bounds what an offer's coins cost: Z6). Without
+   `--fee-bps` no offered leg that charges a fee is taken: such rows are shown as NOT TAKEN; `--fee-bps N` takes those
+   charging at most N basis points of the price a unit they are taken at.
 
 **Every day.**
 1. Watch your own position: `kpf registry sync --dir DIR ... --only YOURKEY`, then `kpf show --object FILE
@@ -86,7 +98,9 @@ waits); move the position to another reserve (no script does: `DESIGN-SHARD-SERV
    T30 H1). `reserve open` refuses terms the rules do not mean (T23 L4).
 2. Hold little (X15). `kpf reserve deposit --reserve FILE --amount KAS` adds.
 3. Price X12 yourself until a close is checked on one side: the `--fee-bps` you sign on entries and the spread
-   of the loop's `--jobs take` (open row X12).
+   of the loop's `--jobs take` (open row X12). A user's `buy` takes your offered legs that charge a fee only where it
+   says `--fee-bps` at or above it. A bid of yours that takes legs with a fee says `--fee-bps N` (turned at the bid's
+   price) or `--fee-a-unit KAS` (it was `--fee-max-a-unit`).
 
 **The loop.** One process a reserve; the feed beside it.
 
@@ -137,7 +151,7 @@ paid at a share. A false call closes every position at its prices (CS13): watch 
 answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve only after its positions are gone
 (no closing command was found in the HELP: unverified).
 
-## 3. The two sides of a bilateral position (a build with the cargo feature `bilateral`)
+## 3. The two sides of a bilateral position
 
 **Setting up.**
 1. A library and a bilateral registry, once: `kpf library create --form bilateral [--anchors N] [--carrier KAS]` (85 scripts at 7 KAS a
@@ -147,6 +161,14 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve onl
    period at 600 or more: at 50 DAA (live run 34) no citation can answer a price, and the other side blocks your
    withdrawals for fees (TW16, P6). Only `order cancel --order FILE` protects an order whose limit went stale (S9).
 3. A match by anyone: `kpf order match --long FILE --short FILE [--units N] [--price KAS]`.
+4. Or the one entrance: `kpf buy | sell --dir DIR --market M.json --units N --price KAS --margin KAS --registry R-tx.json
+   (--lib GENESIS-tx.json | --anchor FILE) [--committee FILE] [--rest]` (no `--reserve`). It takes the folder's offered
+   sides whose effective entry crosses (whole, with `--committee`), then meets each resting order that crosses by an
+   order of yours AT THAT ORDER'S PRICE, its least fill all of it, and their match at once. Between the two transactions
+   (about 6 s each) anyone may match your order first: at no worse a price for you, but the resting order's tip is
+   theirs; and where the resting order went first, yours rests until `order cancel`. The command says so and names the
+   file. `--rest` places what is left as your order at the limit. Leaving by `buy`/`sell --position` is not built here:
+   `offer place` or `position close`.
 
 **Running it.**
 - Deposit margin: `kpf position deposit --position FILE --side a|b --amount KAS` (0.2 KAS at least; anyone).

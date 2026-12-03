@@ -79,11 +79,8 @@ pub mod thin_artifacts;
 pub mod thin_build;
 pub mod thin_read;
 pub mod tx;
-#[cfg(feature = "bilateral")]
 pub mod bilateral;
-#[cfg(feature = "bilateral")]
 pub mod bilateral_artifacts;
-#[cfg(feature = "bilateral")]
 pub mod bilateral_build;
 pub mod verify;
 

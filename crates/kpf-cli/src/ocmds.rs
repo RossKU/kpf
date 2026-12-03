@@ -500,7 +500,6 @@ pub(crate) fn kill_said(coin: &KeyUtxo) -> String {
 /// With `--no-wait` and a submission, the statement is kept for whoever sent it to look at later (`unwaited_take`:
 /// the loop looks at its own at the start of its later rounds and kills them there).
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, sg: &OSigned, landed_at: &str, on: Option<(String, TransactionOutpoint)>, deadline: i64, keys: &KeySet, coins: &[KeyUtxo], net: Network) -> R<()> {
     let later = format!("where it has not landed by DAA {deadline}, kill it before anyone lands it late: `kpf statement kill --statement FILE --funder KEY --node URL --submit` (FILE: the statement's file)");
     let stmt = &sg.tx;
@@ -573,7 +572,6 @@ pub(crate) fn landed_or_killed(a: &Args, node: &mut Option<Node<WsTransport>>, s
 }
 
 /// A statement sent and not waited for (`--no-wait`; review T36-3): what is needed to see it land, or to kill it.
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 #[derive(Clone, Debug)]
 pub(crate) struct Unwaited {
     pub(crate) tx: kaspa_consensus_core::tx::Transaction,
@@ -589,7 +587,6 @@ pub(crate) struct Unwaited {
 }
 
 /// The rate a fee paid of a mass, rounded up; the relay floor at the least.
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 pub(crate) fn rate_paid(fee: u64, mass: u64) -> u64 {
     fee.div_ceil(mass.max(1)).max(MIN_FEE_RATE)
 }
@@ -599,12 +596,10 @@ thread_local! {
 }
 
 /// The statements this thread sent with `--no-wait` since it last asked.
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 pub(crate) fn unwaited_take() -> Vec<Unwaited> {
     UNWAITED.with(|x| std::mem::take(&mut *x.borrow_mut()))
 }
 
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 impl Unwaited {
     pub(crate) fn to_json(&self) -> Value {
         let op = |o: &TransactionOutpoint| json!({ "txid": o.transaction_id.to_string(), "index": o.index });
@@ -631,7 +626,6 @@ impl Unwaited {
 }
 
 /// Where a statement sent stands at the node.
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stands {
     /// Its output stands.
@@ -643,7 +637,6 @@ pub(crate) enum Stands {
 }
 
 /// One call: the outputs of the statement's address and of the position's.
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 pub(crate) fn look_unwaited<T: crate::node::Transport>(n: &mut Node<T>, u: &Unwaited) -> R<Stands> {
     let mut addrs = vec![u.landed_at.clone()];
     if let Some((at, _)) = &u.on {
@@ -662,7 +655,6 @@ pub(crate) fn look_unwaited<T: crate::node::Transport>(n: &mut Node<T>, u: &Unwa
     Ok(Stands::Waiting)
 }
 
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 pub(crate) fn gone_said(u: &Unwaited) -> String {
     format!("the statement {} cannot land: the position's output it spends stands no more and its own output does not stand (another transaction took the position first, or it landed and was spent on at once); nothing waits more and nothing is killed", u.tx.id())
 }
@@ -670,7 +662,6 @@ pub(crate) fn gone_said(u: &Unwaited) -> String {
 /// The kill of a statement past its time and max delay that has not landed (review T35-7): its funding coin spent
 /// back to its funder, where that coin is still unspent. A coin of a transaction that is not in a block yet (a
 /// statement chained on another's change) is never said to have landed (review T36-4 b).
-#[cfg_attr(not(feature = "bilateral"), allow(dead_code))]
 pub(crate) fn kill_late(a: &Args, node: &mut Option<Node<WsTransport>>, u: &Unwaited, keys: &KeySet, net: Network) -> R<()> {
     let n = node.as_mut().ok_or("the kill is sent with --node")?;
     let coin = &u.coin;

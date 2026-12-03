@@ -24,9 +24,6 @@ silverscript-lang.workspace = true
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
-# Bilateral positions: so that `--workspace --features bilateral` builds every member alike (its tests are in
-# kpf-protocol and kpf-cli).
-bilateral = ["kpf-protocol/bilateral"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 

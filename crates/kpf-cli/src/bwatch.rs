@@ -1,5 +1,5 @@
 //! The watch's loop over bilateral positions, and its delegate (docs/DESIGN-STEP3-OFFERED.md 3, as review T33 left it;
-//! its section "As built, part B"; the feature `bilateral`).
+//! its section "As built, part B").
 //!
 //! `executor run --dir DIR (--keys KEY,... | --watch-for KEY,...) --jobs ...`: a loop that never exits. Each round (a
 //! fast listing and the work it starts, every `--loop` seconds) does, in this order: disputes of the other side's wrong

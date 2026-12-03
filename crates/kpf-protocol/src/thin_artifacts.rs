@@ -207,8 +207,7 @@ fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
 /// The pinned artifact of a contract of the family (its ABI encodes the signature script of an entry).
 pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
     let b = bases().get(name);
-    // (With the feature `bilateral`, the five scripts of bilateral positions are found here too: `bilateral_artifacts`.)
-    #[cfg(feature = "bilateral")]
+    // (The scripts of bilateral positions are found here too: `bilateral_artifacts`.)
     let b = b.or_else(|| crate::bilateral_artifacts::base(name));
     b
 }

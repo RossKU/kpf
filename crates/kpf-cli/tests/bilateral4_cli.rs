@@ -1,5 +1,5 @@
 //! The offered side of a bilateral position at the command line (docs/DESIGN-STEP3-OFFERED.md 6.3 and 7; its last
-//! section, review T33, holds; the feature `bilateral`): the story offline, on files (`--funding FILE` in place of the
+//! section, review T33, holds): the story offline, on files (`--funding FILE` in place of the
 //! node, the files' `node daa` set as a node would say it). A library of 89 and a bilateral registry; a committee with a
 //! member of 5,000 KAS and the empty committee it began as. (a) A offers its side, B adds three times (once to A's
 //! side), C takes and adds to the side, and A is paid the price, the margin added to its side since and the note's
@@ -125,7 +125,7 @@ fn the_offered_side_at_the_command_line() {
     let out = h.ok(&["book", "--form", "bilateral", "--dir", &dir, "--market", &m1, "--committee", &empty]);
     assert!(out.contains("NOT RANKED") && !out.split("BIDS").next().unwrap_or_default().contains("an offered side"), "{out}");
     let err = h.fail(&["book", "--form", "reserve-backed", "--dir", &dir, "--market", &m1]);
-    assert!(err.contains("--form is bilateral"), "{err}");
+    assert!(err.contains("a reserve-backed book is of a reserve: give --reserve FILE"), "{err}");
 
     // (e) Refused even with --force: a broken position, a max delay of 40, a committee below the line or not given.
     let broken = h.p("broken.json");

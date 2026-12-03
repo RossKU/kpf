@@ -1,5 +1,5 @@
 //! The pinned compiled scripts of bilateral positions, steps 1 and 2 and several legs (`contracts/artifacts/bilateral/`, written
-//! and checked by `kpf-artifacts --features bilateral`): a list of their own, in no library of the default build (review S1
+//! and checked by `kpf-artifacts` in every build): a list of their own, in no library of the default build (review S1
 //! of docs/DESIGN-BILATERAL-STEP1.md). A library that holds them is the library of the default build and these fourteen
 //! (`bilateral_build::bilateral_lib_genesis`): 89 scripts, on testnet-10 alone (docs/DESIGN-STEP2-LEGS.md, its last section: one
 //! library as the testnet's expedient; 87 before the offered side's two, docs/DESIGN-STEP3-OFFERED.md 2.6).

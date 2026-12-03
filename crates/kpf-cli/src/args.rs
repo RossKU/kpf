@@ -26,13 +26,13 @@ thread_local! {
 /// What `only` answers in the help's test where every option given is one the command takes.
 pub const FLAGS_TAKEN: &str = "(the help's test: every option given is one this command takes)";
 
-/// Whether `--name` takes no value (in this build).
+/// Whether `--name` takes no value.
 pub fn is_switch(name: &str) -> bool {
-    SWITCHES.contains(&name) || (cfg!(feature = "bilateral") && BILATERAL_SWITCHES.contains(&name))
+    SWITCHES.contains(&name) || BILATERAL_SWITCHES.contains(&name)
 }
 
-/// The switches of the bilateral form's commands (the build with the feature `bilateral`).
-const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait"];
+/// The switches of the bilateral form's commands.
+const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest"];
 
 /// Parsed arguments of one command.
 #[derive(Clone, Debug, Default)]
@@ -56,9 +56,6 @@ impl Args {
                     Some((n, v)) => (n, Some(v.to_string())),
                     None => (name, None),
                 };
-                // (`--force` of the bilateral form's statements, and `--both`, `--alone`, `--withdraw-surplus`,
-                // `--market-only` and `--apart` of several of its commands are switches in the build with the feature
-                // `bilateral` alone.)
                 if is_switch(name) {
                     if inline.is_some() {
                         return Err(format!("--{name} takes no value"));
