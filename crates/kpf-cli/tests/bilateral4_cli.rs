@@ -23,7 +23,7 @@ fn the_offered_side_at_the_command_line() {
     let mut h = H::new("offer");
     let (funder, a, b, c, d, m0) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("d"), h.key("member0"));
     let help = h.ok(&["help"]);
-    for cmd in ["offer place", "offer take", "offer cancel", "offer refund", "book             --form bilateral", "the fourteen and three of a holding fee (92"] {
+    for cmd in ["offer place", "offer take", "offer cancel", "offer refund", "book             --form bilateral", "the fourteen and four twins of a holding fee (93"] {
         assert!(help.contains(cmd), "the help has no {cmd}");
     }
     // The committee: empty, then with a member of 5,000 KAS.
@@ -239,7 +239,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("92 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and three of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee); 9 KAS a copy"), "{out}");
+        assert!(out.contains("93 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee); 9 KAS a copy"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);

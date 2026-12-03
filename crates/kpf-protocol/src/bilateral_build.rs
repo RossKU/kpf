@@ -56,6 +56,10 @@ pub fn bilateral_lib_names() -> Vec<&'static str> {
 /// written before them has none.
 pub const FEE_TWINS: [&str; 3] = ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
 
+/// The twin of a merge of a position with a holding fee (B.9, piece 6): a library of 93 has it, one of 92 or 89 written
+/// before it has none.
+pub const MERGE_TWIN: &str = "KpfBiMergeHoldingFee";
+
 /// Whether a library (by the scripts its genesis wrote) has the three twins of a holding fee.
 pub fn lib_has_fee(scripts: &[LibScript]) -> bool {
     FEE_TWINS.iter().all(|n| scripts.iter().any(|s| s.s == *n))
@@ -139,9 +143,10 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     }
     // (A library of 89, written before the three twins of a holding fee, has none of them: its objects stay under it, and
     // a fee book is not of it. Of the three, all or none. docs/DESIGN-SWITCHES.md, "As built, Part B".)
-    let fee = |n: &&str| FEE_TWINS.contains(n);
+    let fee = |n: &&str| FEE_TWINS.contains(n) || *n == MERGE_TWIN;
     let none_of_fee = !seen.iter().any(fee);
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n))) {
+    let no_merge = !seen.contains(MERGE_TWIN);
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN)) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if cites < 2 {
@@ -1079,4 +1084,38 @@ pub fn bilateral_answer_row_fee(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilat
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerRowHoldingFee", "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
+}
+
+/// `KpfBiMergeHoldingFee.merge`: the positions `x1` (input 0) and `x2` (input 1), one of them under the count's flag of a
+/// holding fee, made one (the model's `Bilateral::merge_fee`), both sides signing; the script at input 2, the payer's
+/// coins after it. As `bilateral_merge`, the first shown by its last leg (111 or 129 bytes) and the chain before it, the
+/// second by all its legs and the mask of its legs of 129 bytes. Returns the transaction and the position.
+pub fn bilateral_merge_fee(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, script: &LibScript, p: Payer) -> Result<(OBuilt, Bilateral)> {
+    let (f, f_landed) = landed_from(merge_time(&x1.s, &x2.s), &[(0, x1.daa), (1, x2.daa)], p.funds, 3)?;
+    let out = Bilateral::merge_fee(&Shown { x: &x1.s, held: x1.value as i64, landed: x1.daa as i64 }, &Shown { x: &x2.s, held: x2.value as i64, landed: x2.daa as i64 }, f_landed)?;
+    let b = bilateral_merge_fee_as(lib, x1, x2, script, &out, x1.value + x2.value, f, p)?;
+    Ok((b, out))
+}
+
+/// The same with the position written and its value as given (a test's forgeries): nothing is checked here.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_merge_fee_as(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<Bilateral>, script: &LibScript, out: &Bilateral, value: u64, f: i64, p: Payer) -> Result<OBuilt> {
+    let (a, b) = (&x1.s, &x2.s);
+    let n = a.legs.len();
+    if n == 0 {
+        return invalid("the first position has no leg");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, x1, &a.hash(), 2, 0, "first bilateral position", 0)?;
+    slot_in(&mut d, lib, x2, &b.hash(), 2, 1, "second bilateral position", 0)?;
+    let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
+    let legs2: Vec<u8> = (0..b.legs.len()).flat_map(|i| b.leg_bytes_at(i)).collect();
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.terms()), bv(a.leg_bytes_at(n - 1)), bv(a.chain_before(n - 1).to_vec()), bv(a.moving()), bv(legs2), iv(b.fee_mask()), bv(b.moving()), iv(f)];
+    args.extend(sig_args(a, By::Both));
+    let (at, lid) = copy_in(&mut d, lib, script, "KpfBiMergeHoldingFee", "merge", args)?;
+    debug_assert_eq!(at, 2);
+    d.out(value, hash_spk(lib, &out.hash()), Some((0, id)), "bilateral position", None);
+    d.fund(p.funds, &p.change_to);
+    keep_out(&mut d, script, 2, lid)?;
+    d.finish()
 }

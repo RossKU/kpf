@@ -5,7 +5,7 @@
 //! A long that pays 1 bp a day and a short that is paid it are of one book, matched by `KpfOrderMatchHoldingFee`, the
 //! fee counted from the later order's landing; a short that pays is of another book and does not match them. `show` and
 //! `book` say the fee by side; a withdrawal counts it to its time and moves the clock by whole ticks; its row is answered
-//! by `KpfBiAnswerRowHoldingFee`; a merge of a position with a fee is refused as not built. `buy` meets a fee line only
+//! by `KpfBiAnswerRowHoldingFee`; a merge of a position with a fee asks both keys (the merge's twin). `buy` meets a fee line only
 //! within its `--fee-bps`, and says the line it passed over with the flag that takes it.
 
 use std::path::PathBuf;
@@ -29,7 +29,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     };
     let (long, out) = place(&mut h, &a, "long", "1", &w.anchors[0], 30_100);
     assert!(out.contains("HOLDING FEE: you pay 1.00 bp of the entry's notional a day") && out.contains("counted from the later order's landing"), "{out}");
-    assert!(out.contains("a position with a holding fee is not merged or netted: not built (docs/DESIGN-SWITCHES.md, B.9)"), "{out}");
+    assert!(out.contains("a position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)"), "{out}");
     let (short, out) = place(&mut h, &b, "short", "-1", &w.anchors[1], 30_150);
     assert!(out.contains("HOLDING FEE: you are paid 1.00 bp of the entry's notional a day"), "{out}");
     let (other, _) = place(&mut h, &c, "short", "1", &w.anchors[2], 30_160);
@@ -73,9 +73,9 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     let BilateralObj::Position(y) = state(&after) else { panic!("a position") };
     assert_eq!(y.fee_of(0).map(|f| f.from), Some(30_150 + 864 * 2_000));
     assert_eq!((y.a_margin, y.b_margin), (x.a_margin - 800_000, x.b_margin + 800_000 - KAS));
-    // A merge of a position with a fee is refused as not built.
-    let err = h.refused(&a, &["position", "merge", "--position", &position, "--with", &after, "--both", "--key", &b]);
-    assert!(err.contains("REFUSED: a merge of a position with a holding fee") || err.contains("not built"), "{err}");
+    // A merge of a position with a holding fee: by both keys alone, through its twin (one key is refused).
+    let err = h.refused(&a, &["position", "merge", "--position", &position, "--with", &after]);
+    assert!(err.contains("merged by both keys alone (KpfBiMergeHoldingFee"), "{err}");
 }
 
 #[test]
@@ -128,7 +128,7 @@ impl World {
         let market = h.p("market.json");
         h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4"]);
-        assert!(out.contains("92 scripts"), "{out}");
+        assert!(out.contains("93 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

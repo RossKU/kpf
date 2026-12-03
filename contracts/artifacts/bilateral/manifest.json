@@ -64,6 +64,13 @@
       "source": "contracts/KpfBiMerge.sil",
       "source_sha256": "903f9edc6f3adcb2c2839bd3bc0e8c0d2c50677f7df423c861370ef147f5c71a"
     },
+    "KpfBiMergeHoldingFee": {
+      "artifact": "KpfBiMergeHoldingFee.json",
+      "artifact_sha256": "9cd24a86a502664b9055fa0a5a7b7c07f48a9001c7b10892d72ec2d1c19f01ee",
+      "script_len": 2599,
+      "source": "contracts/KpfBiMergeHoldingFee.sil",
+      "source_sha256": "87529545000e84a12f6e626098c894ba8efdc5be04f5c6af37ac95aaab53cbf1"
+    },
     "KpfBiNet": {
       "artifact": "KpfBiNet.json",
       "artifact_sha256": "f5c5163e07a2c598949a44ba3482b87e5869ab98e23f7039bef0ea398f415fcf",

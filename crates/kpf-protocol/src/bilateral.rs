@@ -2499,3 +2499,93 @@ impl FeeTerms {
         }
     }
 }
+
+/// Why `KpfBiMergeHoldingFee` refuses to make one position of `x1` and `x2` (`None`: it takes it, the two signatures
+/// aside: both sides sign, always), with an input that landed at `f_landed` (docs/DESIGN-SWITCHES.md, B.4 and B.10 row 5;
+/// "As built, Part B"). As `merge_refusal`, with these departures: one of the two carries the count's flag at the least
+/// (a merge of no fee is `KpfBiMerge`'s alone); each count over `MARK` is 0 to 3 and the marks, its last bit, are equal;
+/// a side's odd time and the two max delays after a landing refuse nothing, both sides signing.
+pub fn merge_fee_refusal(x1: &Shown, x2: &Shown, f_landed: i64) -> Option<&'static str> {
+    let (a, b) = (x1.x, x2.x);
+    if a.terms() != b.terms() {
+        return Some("the two positions are not of the same terms");
+    }
+    let turned = if (b.a_key, b.b_key) == (a.a_key, a.b_key) {
+        false
+    } else if (b.a_key, b.b_key) == (a.b_key, a.a_key) {
+        true
+    } else {
+        return Some("the two positions are not of the same two keys");
+    };
+    if (a.t.late_daa, a.dispute_period, a.bond_bps) != (b.t.late_daa, b.dispute_period, b.bond_bps) {
+        return Some("the max delay, the dispute period or the bond rate differs");
+    }
+    let (n1, n2) = (a.legs_n(), b.legs_n());
+    if n1 < 1 || n2 < 1 || n1 + n2 > BILATERAL_LEGS_MAX as i64 {
+        return Some("each position has a leg or more, and the two together six at the most");
+    }
+    let (k1, k2) = (a.count / MARK, b.count / MARK);
+    if !(0..=1 + FEE_FLAG).contains(&k1) || !(0..=1 + FEE_FLAG).contains(&k2) || k1 % 2 != k2 % 2 {
+        return Some("the two marks differ (or a count over 1,000 is not 0 to 3): only positions of equal marks are merged");
+    }
+    if !a.flagged() && !b.flagged() {
+        return Some("neither position carries the flag of a holding fee: KpfBiMerge merges them, never this twin");
+    }
+    if a.legs.is_empty() || b.legs.len() as i64 != n2 {
+        return Some("the legs shown are not the positions'");
+    }
+    let head = Bilateral::head_of(a.legs.last().expect("a leg"));
+    if k1 % 2 == 0 && b.legs.iter().any(|l| Bilateral::head_of(l) != head) {
+        return Some("without the mark the legs are of one market: every order behind a position said market-only");
+    }
+    if x1.held < a.pot() || x2.held < b.pot() {
+        return Some("a position holds less than its two margins");
+    }
+    let o = if turned { b.turned() } else { b.clone() };
+    if a.a_margin.checked_add(o.a_margin).is_none_or(|v| v > MARGIN_MAX) || a.b_margin.checked_add(o.b_margin).is_none_or(|v| v > MARGIN_MAX) {
+        return Some("a summed margin is above MARGIN_MAX");
+    }
+    if [a.cooldown, b.cooldown, a.a_cooldown, a.b_cooldown, b.a_cooldown, b.b_cooldown].iter().any(|t| f_landed < *t) {
+        return Some("no input shown landed at or after both position cooldowns and the four side cooldowns");
+    }
+    None
+}
+
+impl Bilateral {
+    /// `KpfBiMergeHoldingFee`: `x1` and `x2` made one, both sides signing: as `merge`, each leg keeping its fee and its clock
+    /// (the turn flips a leg's direction and keeps its fee, so the same key pays), the count with the mark and the flag,
+    /// and the position cooldown the later of both and of each landing and two max delays.
+    pub fn merge_fee(x1: &Shown, x2: &Shown, f_landed: i64) -> Result<Bilateral> {
+        if let Some(why) = merge_fee_refusal(x1, x2, f_landed) {
+            return no(format!("KpfBiMergeHoldingFee refuses it: {why}"));
+        }
+        let (a, b) = (x1.x, x2.x);
+        let o = if (b.a_key, b.b_key) == (a.a_key, a.b_key) { b.clone() } else { b.turned() };
+        let late2 = a.t.late_daa.checked_mul(2).ok_or_else(|| Error::Invalid("the time overflows".into()))?;
+        let will = a.cooldown.max(b.cooldown).max(x1.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?).max(x2.landed.checked_add(late2).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+        let mut legs = a.legs.clone();
+        legs.extend(o.legs.iter().copied());
+        let fees: Vec<Option<HoldingFee>> = (0..a.legs.len()).map(|i| a.fee_of(i)).chain((0..o.legs.len()).map(|i| o.fee_of(i))).collect();
+        let fees = if fees.iter().any(|f| f.is_some()) { fees } else { vec![] };
+        Ok(Bilateral {
+            legs,
+            fees,
+            a_margin: a.a_margin + o.a_margin,
+            b_margin: a.b_margin + o.b_margin,
+            cooldown: will,
+            a_counter_margin: a.a_counter_margin.checked_add(o.a_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
+            b_counter_margin: a.b_counter_margin.checked_add(o.b_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
+            a_price: PROMISED_NONE.0,
+            b_price: PROMISED_NONE.1,
+            count: a.legs_n() + o.legs_n() + MARK * ((a.count / MARK) % 2 + FEE_FLAG),
+            a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
+            b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
+            ..a.clone()
+        })
+    }
+
+    /// The mask of a position's legs as `KpfBiMergeHoldingFee` shows the second's: bit i set where leg i carries a fee.
+    pub fn fee_mask(&self) -> i64 {
+        (0..self.legs.len()).filter(|i| self.fee_of(*i).is_some()).map(|i| 1i64 << i).sum()
+    }
+}

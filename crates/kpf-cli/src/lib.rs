@@ -47,7 +47,7 @@ without (--fee-bps N: this side pays its counterparty N basis points of the entr
 No --reserve: a bilateral position; no --fee-bps: no fee. The four cells are built: no reserve and no fee, no
 reserve and a fee (a fee book: docs/DESIGN-SWITCHES.md, B.9), a reserve and no fee, a reserve and a fee. What is
 not built is refused in one shape, REFUSED: ... is not built: a holding fee the reserve's holder pays (a negative
---fee-bps on a reserve-backed command), and a merge or a net of a bilateral position with a holding fee. Before it
+--fee-bps on a reserve-backed command), and a net of a bilateral position with a holding fee. Before it
 signs, each command that enters says what its cell faces, what backs its gain and what it pays by the day.
 
 Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)

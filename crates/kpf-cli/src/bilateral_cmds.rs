@@ -57,7 +57,7 @@ of both forms read the form from the file; these are the bilateral form's flags
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
   library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   a library of the default
-                   library's 75 scripts, the fourteen and three of a holding fee (92; 9 KAS a copy unless --carrier),
+                   library's 75 scripts, the fourteen and four twins of a holding fee (93; 9 KAS a copy unless --carrier),
                    and a bilateral registry
                    of it, anchors of tag 28 (with --lib: a registry of that library alone). It has no fee pool: the
                    oracle fee of each operation stays in the copy it used
@@ -103,7 +103,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    B.9): this side pays N basis points of the entry's notional a day (two decimals, 50 at the most;
                    below zero, what it is paid; 0 the book of no fee). Its position's one leg carries the fee, counted
                    from the later order's landing and paid at each withdrawal, close or liquidation; it is matched by
-                   KpfOrderMatchHoldingFee alone, and is not merged or netted (not built). A book the market file
+                   KpfOrderMatchHoldingFee alone, merged by both keys alone (KpfBiMergeHoldingFee) and not netted
+                   (not built). A book the market file
                    does not name (none and `fee_book_bps` each way, 1 bp where it says none) is refused unless --force
   order match      (--long FILE --short FILE | --dir DIR) [--units N] [--price KAS] [--past-expiry] [--small]
                    anyone: two crossing orders become a bilateral position; the tips are the sender's. --dir: the
@@ -324,7 +325,7 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 92 scripts (or the 89 of a library written before the three twins of a holding fee) and nothing else
+/// 93 scripts (or the 89 or 92 of a library written before the twins of a holding fee) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
 pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
@@ -337,8 +338,9 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     }
     let tx = tx_file(v)?;
     let id = tb::bilateral_lib_check(&tx).map_err(|x| format!("{v}: {x}"))?;
-    let fee = tb::lib_has_fee(&tb::bilateral_lib_scripts(&tx, 0));
-    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), if fee { 92 } else { 89 }, if fee { "" } else { " (written before the three twins of a holding fee: no fee book is of it)" });
+    let made = tb::bilateral_lib_scripts(&tx, 0);
+    let (fee, merge) = (tb::lib_has_fee(&made), made.iter().any(|s| s.s == tb::MERGE_TWIN));
+    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), if merge { 93 } else if fee { 92 } else { 89 }, if merge { "" } else if fee { " (written before the merge's twin: a position with a holding fee is not merged in it)" } else { " (written before the twins of a holding fee: no fee book is of it)" });
     Ok(id)
 }
 
@@ -525,7 +527,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} (92 scripts: the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and three of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee); {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
+        println!("library {} (93 scripts: the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee); {} KAS a copy)", to_hex(&lib), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)
@@ -2123,7 +2125,7 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let [(l1, x1), (l2, x2)] = two_positions(a, &mut node, net)?;
     if x1.flagged() || x2.flagged() {
-        return Err(crate::entrance::MERGE_FEE_NOT_BUILT.into());
+        return merge_fee_cmd(a, net, &mut node, (l1, x1), (l2, x2));
     }
     let (d1, d2) = (l1.f.known_daa()?, l2.f.known_daa()?);
     let (s1, s2) = (OLive { daa: d1, ..live(&l1, x1.clone()) }, OLive { daa: d2, ..live(&l2, x2.clone()) });
@@ -2162,6 +2164,39 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     }
     let made = [Made2::Obj(0, BilateralObj::Position(one.clone()), None), Made2::Script(2, "KpfBiMerge")];
     sent_or_partial(a, "position merge", &mk, &keys, net, &mut node, &lib, &made, &[BilateralObj::Position(x1), BilateralObj::Position(x2), BilateralObj::Position(one)])
+}
+
+/// `position merge` where either position carries the flag of a holding fee (docs/DESIGN-SWITCHES.md, B.4 and B.10 row 5):
+/// `KpfBiMergeHoldingFee`, both keys signing always (the flag says that a fee is there, not who pays it). Before they sign,
+/// what the merge does to each payer (B.7, 9): the one position is liquidated as a whole, so the payer's margin of both
+/// carries the fee, its liquidation comes later and costs the fee of the largest leg, and the position of no fee is
+/// liquidated with it.
+fn merge_fee_cmd(a: &Args, net: Network, node: &mut N, (l1, x1): (Loaded, Bilateral), (l2, x2): (Loaded, Bilateral)) -> R<()> {
+    let (d1, d2) = (l1.f.known_daa()?, l2.f.known_daa()?);
+    let (s1, s2) = (OLive { daa: d1, ..live(&l1, x1.clone()) }, OLive { daa: d2, ..live(&l2, x2.clone()) });
+    fn shown(x: &OLive<Bilateral>) -> kpf_protocol::bilateral::Shown<'_> {
+        kpf_protocol::bilateral::Shown { x: &x.s, held: x.value as i64, landed: x.daa as i64 }
+    }
+    if let Some(why) = kpf_protocol::bilateral::merge_fee_refusal(&shown(&s1), &shown(&s2), i64::MAX) {
+        return Err(format!("REFUSED: {why}. Nothing is sent"));
+    }
+    if a.has("alone") || !a.has("both") {
+        return Err("REFUSED: a position with a holding fee is merged by both keys alone (KpfBiMergeHoldingFee: the flag says that a fee is there, not who pays it): give --both and both keys (--key twice, or the funder and --key)".into());
+    }
+    let script = script_in(a, &l1.lib, "KpfBiMergeHoldingFee", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    if !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
+        return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key)".into());
+    }
+    let (b, one) = tb::bilateral_merge_fee(&l1.lib, &s1, &s2, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("one bilateral position of {} legs with a holding fee (KpfBiMergeHoldingFee, signed by both keys): {}", one.legs_n(), legs_line(&one));
+    for line in fee_lines(&one, None) {
+        println!("{line}");
+    }
+    println!("WHAT THE MERGE DOES TO A PAYER (docs/DESIGN-SWITCHES.md, B.7 row 9): the one position is liquidated as a whole: the payer's margin of both carries its fee, so its liquidation comes later and more fee is paid before it; its fee is the largest leg's; and a leg of no fee is liquidated with it. --apart keeps a fee position on a key of its own");
+    println!("A's margin {} KAS, B's {} KAS; nothing promised; the position cooldown is DAA {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), one.cooldown);
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "position merge", &sg, net, node, &l1.lib, &[Made2::Obj(0, BilateralObj::Position(one), None), Made2::Script(2, "KpfBiMergeHoldingFee")])
 }
 
 /// `leg net`: two legs of one market of `--position` (`--legs I,J`, from 0, or the tool's pair: opposite ones first)

@@ -21,7 +21,7 @@ use kpf_protocol::thin_build::{self as thb, hash_spk, Cited, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_artifacts::BILATERAL;
 use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy_least, bilateral_lib_genesis, bilateral_lib_genesis_of, bilateral_lib_names, bilateral_lib_scripts};
-use kpf_protocol::tx::{iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
+use kpf_protocol::tx::{bv, iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
 const KAS: i64 = 100_000_000;
@@ -308,15 +308,15 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
 
 // ============================================================================ the library of 92
 
-/// The library of both of 92 (B.9): the 75, the fourteen and the three twins, `bilateral_lib_check` over it; a genesis of one
+/// The library of both of 93 (B.9): the 75, the fourteen, the three twins and the merge's, `bilateral_lib_check` over it; a genesis of one
 /// copy each at 9 KAS (the tool's least) and at 8 KAS is a transaction a block takes, at 7 KAS it is not (its storage mass);
-/// a library of 89 written before the twins is still read; the three twins' sizes, arguments and heads as the pins say;
+/// libraries of 89 and of 92 written before the twins are still read; the three twins' sizes, arguments and heads as the pins say;
 /// the fourteen's sizes as they were.
 #[test]
-fn fee_library_of_92() {
+fn fee_library_of_93() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 92);
-    assert_eq!(&BILATERAL[14..17], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"]);
+    assert_eq!(bilateral_lib_names().len(), 93);
+    assert_eq!(&BILATERAL[14..18], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 92"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
@@ -333,6 +333,11 @@ fn fee_library_of_92() {
     let (g89, lib89) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 89");
     let s89 = ok("a library of 89", &g89, &w.keys);
     assert_eq!(bilateral_lib_check(&s89.tx).expect("a library of 89 is read"), lib89);
+    // A library of 92, written before the merge's twin, is still read.
+    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee").collect();
+    assert_eq!(names.len(), 92);
+    let (g92, lib92) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 92");
+    assert_eq!(bilateral_lib_check(&ok("a library of 92", &g92, &w.keys).tx).expect("a library of 92 is read"), lib92);
     // Two of the three twins and not the third: refused.
     let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiAnswerPriceHoldingFee").collect();
     let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 91");
@@ -340,7 +345,9 @@ fn fee_library_of_92() {
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the fourteen as they were pinned");
     println!("the three twins' bytes: {:?}", &sizes[14..]);
-    assert_eq!(&sizes[14..], &[3_220, 2_894, 1_600], "the three twins as pinned (the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600)");
+    assert_eq!(&sizes[14..], &[3_220, 2_894, 1_600, 2_599], "the four twins as pinned (the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650)");
+    let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
+    assert_eq!(merge.contracts.values().next().expect("one").entries["merge"].params.len(), 13, "KpfBiMergeHoldingFee.merge: 13 arguments");
     for (n, entry, count) in [("KpfOrderMatchHoldingFee", "match", 25), ("KpfBiAnswerRowHoldingFee", "answer", 20), ("KpfBiAnswerPriceHoldingFee", "answer", 22)] {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
@@ -743,4 +750,104 @@ fn fee_flag_at_the_built_merge_and_net() {
     let goes = BilateralNet::Ends { pay_a: y.a_margin, pay_b: y.b_margin };
     let b = tb::bilateral_net_as(&w.lib, &ly, &w.script("KpfBiNet"), 0, 1, 0, &goes, 2, false, w.payer(&w.f, &[fund_at(xk(&w.f), 6_001, 7_000)])).expect("built");
     refused_at("KpfBiNet shown a fee position", &b, &w.keys, 1);
+}
+
+// ============================================================================ the merge's twin
+
+/// A position of no fee between A and B (the long A's), of `units` at `x`.
+fn plain_pos(w: &W, units: i64, x: i64) -> Bilateral {
+    let t = w.tpl();
+    let (l, s) = w.orders(t.hash(), units, x, 20 * KAS, 20 * KAS, 0, 0, 0);
+    bilateral_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, units * SC, x).expect("a match of no fee").position
+}
+
+/// `KpfBiMergeHoldingFee` (docs/DESIGN-SWITCHES.md, B.4 and B.10 row 5; "As built, Part B"): a fee position and one of no
+/// fee in either place, two fee positions the second turned, and a fee position with a merged one, each merged by both
+/// keys: the legs side by side, each keeping its fee and its clock (the turned one's direction flipped and its fee kept,
+/// so that the same key pays), the margins summed, the count with the flag. Refused at the engine: two positions with
+/// no flag (KpfBiMerge's alone), one signature or none, the mask a bit off, the marks unequal, the count written
+/// without the flag. A withdrawal on the merged position is answered at each row by its own script: the fee legs' by
+/// the row's twin, the leg of no fee's by `KpfStmtAnswerRow`. The stack and the size are printed.
+#[test]
+fn fee_merge_twin() {
+    let w = world();
+    let mut most = BTreeMap::new();
+    let fee1 = w.fee_pos(100, 4, P10, 1_000);
+    let fee2 = w.fee_pos(-250, 3, P10 * 11 / 10, 2_000).turned();
+    let plain = plain_pos(&w, 2, P10);
+    let script = w.script("KpfBiMergeHoldingFee");
+    let mut n = 7_000u32;
+    let mut merged = vec![];
+    for (what, x1, x2) in [("a fee position, then one of no fee", fee1.clone(), plain.clone()), ("one of no fee, then a fee position", plain.clone(), fee1.clone()), ("two fee positions, the second turned", fee1.clone(), fee2.clone())] {
+        n += 10;
+        let (l1, l2) = (w.at(&x1, n), w.at(&x2, n + 1));
+        let (b, out) = tb::bilateral_merge_fee(&w.lib, &l1, &l2, &script, w.payer(&w.f, &[fund_at(xk(&w.f), n + 2, 7_000)])).expect("a merge of a fee position");
+        let sg = ok(what, &b, &w.keys);
+        let d = note(&mut most, "KpfBiMergeHoldingFee", &sg, 2);
+        println!("{what}: {} bytes, storage mass {}; stack {d} of 244", sg.mass.size, sg.mass.storage);
+        out.check().expect("the merged position checks");
+        assert!(out.flagged() && out.legs_n() == 2, "{what}: the flag");
+        // Each leg keeps its fee and its clock; the same key pays where the second was turned.
+        for (i, (x, k)) in [(&x1, 0usize), (&x2, 0usize)].into_iter().enumerate() {
+            let f = x.fee_of(k);
+            assert_eq!(out.fee_of(i).map(|g| (g.fee, g.from)), f.map(|g| (g.fee, g.from)), "{what}: leg {i}'s fee and clock");
+            if let Some(f) = f {
+                let payer = if f.a_pays(&x.legs[k]) { x.a_key } else { x.b_key };
+                let now = if out.fee_of(i).unwrap().a_pays(&out.legs[i]) { out.a_key } else { out.b_key };
+                assert_eq!(payer, now, "{what}: the same key pays leg {i}");
+            }
+        }
+        // Refused: the mask a bit off; one signature; none; the count written without the flag.
+        refused_at(&format!("{what}: the mask a bit off"), &with_arg(&b, 2, 8, iv(x2.fee_mask() ^ 1)), &w.keys, 2);
+        refused_at(&format!("{what}: B does not sign"), &with_arg(&b, 2, 12, bv(&[0; 65])), &w.keys, 2);
+        refused_at(&format!("{what}: A does not sign"), &with_arg(&b, 2, 11, bv(&[0; 65])), &w.keys, 2);
+        let unflagged = Bilateral { count: out.count - FEE_FLAG * MARK, ..out.clone() };
+        let fb = tb::bilateral_merge_fee_as(&w.lib, &l1, &l2, &script, &unflagged, l1.value + l2.value, 3, w.payer(&w.f, &[fund_at(xk(&w.f), n + 3, 7_000)])).expect("built");
+        refused_at(&format!("{what}: the count written without the flag"), &fb, &w.keys, 2);
+        merged.push(out);
+    }
+    // Two positions of no fee: KpfBiMerge's alone, the twin refuses them.
+    let p2 = plain_pos(&w, 3, P10 * 11 / 10);
+    let (l1, l2) = (w.at(&plain, 7_100), w.at(&p2, 7_101));
+    assert!(merge_fee_refusal(&Shown { x: &plain, held: plain.pot(), landed: 6_000 }, &Shown { x: &p2, held: p2.pot(), landed: 6_000 }, 7_000).is_some());
+    let out = Bilateral::merge(&Shown { x: &plain, held: plain.pot(), landed: 6_000 }, &Shown { x: &p2, held: p2.pot(), landed: 6_000 }, 7_000, true).expect("KpfBiMerge's merge");
+    let out = Bilateral { count: out.count + FEE_FLAG * MARK, ..out };
+    let b = tb::bilateral_merge_fee_as(&w.lib, &l1, &l2, &script, &out, l1.value + l2.value, 3, w.payer(&w.f, &[fund_at(xk(&w.f), 7_102, 7_000)])).expect("built");
+    refused_at("two positions with no flag shown to the twin", &b, &w.keys, 2);
+    // The marks unequal: a marked fee position and one of no mark.
+    let marked = Bilateral { count: fee1.count + MARK, ..fee1.clone() };
+    marked.check().expect("marked by hand");
+    let (l1, l2) = (w.at(&marked, 7_110), w.at(&plain, 7_111));
+    assert!(merge_fee_refusal(&Shown { x: &marked, held: marked.pot(), landed: 6_000 }, &Shown { x: &plain, held: plain.pot(), landed: 6_000 }, 7_000).is_some());
+    let forged = Bilateral { legs: [marked.legs.clone(), plain.legs.clone()].concat(), fees: vec![marked.fees[0], None], count: 2 + MARK * 3, ..merged[0].clone() };
+    let b = tb::bilateral_merge_fee_as(&w.lib, &l1, &l2, &script, &forged, l1.value + l2.value, 3, w.payer(&w.f, &[fund_at(xk(&w.f), 7_112, 7_000)])).expect("built");
+    refused_at("marks unequal", &b, &w.keys, 2);
+    // A fee position and a position the twin merged: three legs, the flag kept.
+    let three_in = merged[2].clone();
+    let (l1, l2) = (w.at(&three_in, 7_120), w.at(&plain, 7_121));
+    let (b, three) = tb::bilateral_merge_fee(&w.lib, &l1, &l2, &script, w.payer(&w.f, &[fund_at(xk(&w.f), 7_122, 7_000)])).expect("a third leg");
+    let sg = ok("a merged fee position and one of no fee", &b, &w.keys);
+    note(&mut most, "KpfBiMergeHoldingFee", &sg, 2);
+    three.check().expect("three legs");
+    assert_eq!((three.legs_n(), three.flagged(), three.fee_mask()), (3, true, 0b011));
+    // A withdrawal on it, each row answered by its own script: the fee legs' by the twin, the last by KpfStmtAnswerRow.
+    let pos = w.at(&three, 7_200);
+    let c = P10 * 104 / 100;
+    let (sb, st, tk) = tb::bilateral_withdraw(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, KAS, &[c, c, c], T0, w.payer(&w.a, &coin(&w.a, 7_201))).expect("a withdrawal on three legs");
+    ok("stated", &sb, &w.keys);
+    let s = w.stated(&pos, &st, &tk.said());
+    let on = three.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    for at in [1i64, 3, 5] {
+        let q = w.pointed(&s, at, 7_210 + at as u32);
+        let i = ((at + 1) / 2) as usize;
+        let prev = on.chain_before(i - 1);
+        let (b, right) = if on.fee_of(i - 1).is_some() {
+            row_twin(&w, &q, &on, &tk, at, &prev, None, 7_220 + at as u32).expect("a fee row")
+        } else {
+            tb::bilateral_answer_row(&w.lib, &q, &tk, at, &prev, &on.legs[i - 1], &w.script("KpfStmtAnswerRow"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 7_230)), None).expect("a row of no fee")
+        };
+        assert!(right, "the row {i}");
+        ok(&format!("the row {i} of three answered right"), &b, &w.keys);
+    }
+    println!("the most stack of these runs, of 244: {most:?}; KpfBiMergeHoldingFee {} bytes, KpfBiMerge {}", code_of("KpfBiMergeHoldingFee").unwrap().len(), code_of("KpfBiMerge").unwrap().len());
 }

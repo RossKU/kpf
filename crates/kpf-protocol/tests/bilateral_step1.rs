@@ -570,7 +570,7 @@ fn two_forms_apart() {
                 };
                 if len == Some(183) {
                     // (A merge shows two positions: `moving1` and `moving2`: docs/DESIGN-STEP2-LEGS.md 3.2.)
-                    assert!(BILATERAL.contains(&name) && (p.name == "moving" || (name == "KpfBiMerge" && ["moving1", "moving2"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
+                    assert!(BILATERAL.contains(&name) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee"].contains(&name) && ["moving1", "moving2"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
                     taken.insert(format!("{name}.{entry}"));
                 }
                 // The lengths of the four forms the parameter takes.
@@ -616,7 +616,7 @@ fn two_forms_apart() {
     // (Step 2's five take a bilateral position by type as well: docs/DESIGN-BILATERAL-STEP2.md 2.2 and 3.)
     // (Several legs' two as well: docs/DESIGN-STEP2-LEGS.md 3.2 and 3.3; and the offered side's taking:
     // docs/DESIGN-STEP3-OFFERED.md 2.3; and the price's twin of a holding fee: docs/DESIGN-SWITCHES.md, B.9.)
-    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
+    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
     assert_eq!(listed, LISTED.iter().map(|(n, _)| *n).collect::<BTreeSet<_>>(), "a script of LISTED takes no moving part of any length any more");
     println!("{checked} parameters that hold a moving part refused every other form at their checks and took their own past them; {runs} parameters of the library refused 183 bytes");
     assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");
@@ -1472,8 +1472,8 @@ fn bilateral_library() {
     // legs grow it to 87: docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; `two3_library` holds the two. The offered
     // side grows it to 89: docs/DESIGN-STEP3-OFFERED.md 2.6; `offer_library` holds its two; the three twins of a
     // holding fee to 92: docs/DESIGN-SWITCHES.md, B.9; `fee_library_of_92` holds them.)
-    assert_eq!(bilateral_lib_names().len(), 92);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 92"), w.lib);
+    assert_eq!(bilateral_lib_names().len(), 93);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 93"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     let funds = vec![fund(xk(&w.f), 50)];
     let (g, _) = kpf_protocol::thin_build::lib_genesis(1, 10 * KAS as u64, w.payer(&w.f, &funds)).expect("a default library");

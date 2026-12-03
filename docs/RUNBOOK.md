@@ -17,7 +17,7 @@ cargo feature to turn on. `buy` and `sell` with `--reserve FILE` enter a reserve
 one; `--fee-bps N` (two decimals) is what your side pays its counterparty a day, in basis points of the entry's
 notional: no flag, no fee. On a bilateral command `--fee-bps N` places an order in a fee book (`order place`) or meets
 the lines of fee books within N (`buy`, `sell`): the position's leg carries the fee, counted from the later order's
-landing and paid at each withdrawal, close or liquidation; such a position is not merged or netted yet
+landing and paid at each withdrawal, close or liquidation; such a position is merged by both keys alone and not netted yet
 (`DESIGN-SWITCHES.md`, B.9). On a reserve-backed command a negative `--fee-bps` is refused (not built). One `book` lists both forms, each line with its two
 switches. Before it signs, a command that enters says what its cell faces, what backs your gain and what you pay by
 the day: read it.

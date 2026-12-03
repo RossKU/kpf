@@ -462,3 +462,43 @@ fn fee_objects_round_trip() {
     b.remove(1 + 90 + 1 + 111 + 9);
     assert!(BilateralObj::decode(&b).is_err());
 }
+
+// ============================================================================ the merge's twin
+
+/// `merge_fee` (the model of `KpfBiMergeHoldingFee`): a fee position with one of no fee, the other way round, and two fee
+/// positions the second turned: the legs side by side with their fees and clocks, the same key paying each, the count
+/// with the flag; two positions of no fee, marks that differ, and a count over 1000 of 4 refused; the merged position
+/// checks, and its mask is its fee legs'.
+#[test]
+fn fee_merge_model() {
+    let t = tpl();
+    let (l, s) = (order(t.hash(), 1, LONG, 4, P10, 20 * KAS), order(t.hash(), 2, SHORT, 4, P10, 20 * KAS));
+    let plain = bilateral_match(&t, &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10).unwrap().position;
+    let fee = fee_pos(100, 4, P10, 20 * KAS, 20 * KAS, 1_000);
+    let other = fee_pos(-250, 3, P10, 20 * KAS, 20 * KAS, 2_000).turned();
+    fn shown(x: &Bilateral) -> Shown<'_> {
+        Shown { x, held: x.pot(), landed: 6_000 }
+    }
+    for (x1, x2) in [(&fee, &plain), (&plain, &fee), (&fee, &other)] {
+        let m = Bilateral::merge_fee(&shown(x1), &shown(x2), 7_000).expect("merged by both");
+        m.check().expect("the merged position");
+        assert_eq!((m.legs_n(), m.flagged(), m.marked()), (2, true, false));
+        for (i, x) in [x1, x2].into_iter().enumerate() {
+            assert_eq!(m.fee_of(i).map(|f| (f.fee, f.from)), x.fee_of(0).map(|f| (f.fee, f.from)));
+            if let Some(f) = x.fee_of(0) {
+                let payer = if f.a_pays(&x.legs[0]) { x.a_key } else { x.b_key };
+                let g = m.fee_of(i).unwrap();
+                assert_eq!(if g.a_pays(&m.legs[i]) { m.a_key } else { m.b_key }, payer, "the same key pays");
+            }
+        }
+        assert_eq!(m.fee_mask(), (0..2).filter(|i| m.fee_of(*i).is_some()).map(|i| 1 << i).sum::<i64>());
+        assert!(merge_refusal(&shown(x1), &shown(x2), 7_000, By::Both).is_some(), "KpfBiMerge refuses it");
+    }
+    let p2 = Bilateral { a_margin: 7 * KAS, ..plain.clone() };
+    assert!(merge_fee_refusal(&shown(&plain), &shown(&p2), 7_000).unwrap().contains("neither position carries the flag"));
+    let marked = Bilateral { count: fee.count + MARK, ..fee.clone() };
+    assert!(merge_fee_refusal(&shown(&marked), &shown(&plain), 7_000).unwrap().contains("marks differ"));
+    let four = Bilateral { count: fee.count + 2 * MARK, ..fee.clone() };
+    assert!(merge_fee_refusal(&shown(&four), &shown(&fee), 7_000).is_some());
+    assert!(merge_fee_refusal(&shown(&fee), &shown(&plain), 6_100).is_none(), "no wait of two max delays: both sign");
+}

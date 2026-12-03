@@ -73,7 +73,7 @@ const STATE: &str = "watch-state.json";
 /// Where its reading of the chain stands.
 const CURSOR: &str = "watch-cursor.json";
 /// The scripts whose copies a transaction on a bilateral position spends: walked back where a watched object went.
-const WALKED: [&str; 17] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
+const WALKED: [&str; 18] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"];
 
 /// The jobs of the loop, and which a delegate may not have.
 const JOBS: [&str; 6] = ["keep", "watch", "liquidate", "merge", "net", "offers"];
