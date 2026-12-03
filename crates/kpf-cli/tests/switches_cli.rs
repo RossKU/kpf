@@ -6,7 +6,7 @@
 //!
 //! The three built cells entered through `buy`: no reserve and no fee (a bilateral position: one crossing order for
 //! each resting level, at that level's price, its least fill all of it, then the match: review SW-4), a reserve and no
-//! fee, a reserve and a fee (`--fee-bps`). The fourth refused with its words. A negative `--fee-bps` refused on the
+//! fee, a reserve and a fee (`--fee-bps`); the fourth, a fee on a bilateral position, is `fee_cli.rs`'s. A negative `--fee-bps` refused on the
 //! reserve-backed commands. A reserve-backed `buy` with no `--fee-bps` shows the row that charges and takes none
 //! (review SW-14). The one `book` lists both forms, each line with its two switches.
 
@@ -31,11 +31,10 @@ fn a_bilateral_buy_meets_each_resting_level_at_its_price() {
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
-    // The fourth cell: a holding fee on a bilateral position is not built.
-    let err = h.refused(&a, &strs(&args(&["--fee-bps", "1"])));
-    assert!(err.contains("REFUSED: a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, B.9)"), "{err}");
-    let err = h.refused(&a, &["order", "place", "--direction", "long", "--market", &w.market, "--units", "5", "--price", "10", "--margin", "20", "--anchor", &w.bi_anchor, "--registry", &w.bi_registry, "--fee-bps", "1"]);
-    assert!(err.contains("REFUSED: a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, B.9)"), "{err}");
+    // The fourth cell is built (docs/DESIGN-SWITCHES.md, B.9's first piece): `--fee-bps` on a bilateral `buy` also meets the
+    // lines of a fee book within it; this folder has none, so it meets the levels of no fee as it would without it.
+    let out = h.said_at(&a, 30_400, &strs(&args(&["--fee-bps", "1"])));
+    assert!(out.contains("THE CELL: no reserve, a holding fee") && out.contains("bought 5 unit(s) at 10 KAS a unit"), "{out}");
     // Ten units at 11 at the most: the level at 10 and the level at 10.5, each met by an order at its own price.
     let (d, out) = h.build_at(&a, 30_400, &strs(&args(&[])));
     assert!(out.contains("THE CELL: no reserve, no fee: a bilateral position") && out.contains("a library of bilateral positions has no fee pool"), "{out}");

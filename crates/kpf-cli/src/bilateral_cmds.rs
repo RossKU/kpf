@@ -18,7 +18,6 @@ use std::path::Path;
 
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
-use kpf_protocol::thin::leg_bytes;
 use kpf_protocol::thin_build::{self as thb, Anchor};
 use kpf_protocol::bilateral::{anchor_bilateral_hash, stater_of, PosWithdraw, Pointed, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
 
@@ -32,13 +31,13 @@ use kpf_protocol::thin::ORACLE_FEE;
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{hash_spk, LibScript, Payer, ANCHOR_VALUE_MIN};
 use kpf_protocol::tx::KeyUtxo;
-use kpf_protocol::bilateral::{both_paid, past_expiry, By, Bilateral, BilateralObj, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, NOTE_MIN, OFFER_EXPIRY_DEFAULT, OFFER_MAX_DELAY_MIN};
+use kpf_protocol::bilateral::{both_paid, past_expiry, By, Bilateral, BilateralObj, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, FeeTerms, HoldingFee, FEE_TEMPLATE_LEN, NOTE_MIN, OFFER_EXPIRY_DEFAULT, OFFER_MAX_DELAY_MIN};
 use kpf_protocol::bilateral_build as tb;
 use serde_json::Value;
 
 use crate::fees::{sign_bound, Bound};
 use crate::reserve_cmds::{fresh_coin_at, LATE_COIN};
-use crate::args::{fmt_kas, parse_amount, Args};
+use crate::args::{fmt_kas, fmt_units, parse_amount, Args};
 use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
 use crate::files::{read_json, write_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, now, only, out_dir, rate};
@@ -76,11 +75,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    match your order first (at no worse a price; the tip is theirs) and a resting order gone first leaves
                    yours resting until `order cancel`. Orders of the terms your order would have alone (the market's,
                    --dispute-period, --bond-bps); --margin is for all the units, each order its share. What is left is
-                   said, or with --rest placed as your order at the limit. `--fee-bps` is refused: a holding fee on a
-                   bilateral position is not built
+                   said, or with --rest placed as your order at the limit. [--fee-bps N]: also the lines of a fee
+                   book whose fee for your side is N basis points a day or less (below zero: where you are paid that
+                   at the least), each met by an order of yours in its book; with no flag, the lines of no fee alone,
+                   and a fee line passed over is said with the flag that takes it (docs/DESIGN-SWITCHES.md, B.2)
   order place      --market M.json --direction long|short --units N --price KAS --margin KAS [--counter-margin-bps N]
                    [--margin-cap-bps N] [--tip KAS] [--min-fill N] [--expiry DAA | --days N] [--dispute-period 600]
-                   [--bond-bps 1000] [--small] [--market-only] [--apart]
+                   [--bond-bps 1000] [--small] [--market-only] [--apart] [--fee-bps N]
                    --registry REGISTRY-tx.json (--lib GENESIS-tx.json | --anchor FILE) [--committee FILE [--dir DIR]
                    [--judge-stake FILE]] [--force]   an order for a bilateral
                    position, in the funder's name. MARKED by default (direction 11 or 12): its position may be merged
@@ -97,7 +98,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    below what the measured loop supports (600 DAA, six max delays, one and a half of the larger of D
                    and C) or a max delay below 50 DAA refused unless --force; the warnings of 4.3
                    ONLY `order cancel` protects an order whose price is stale or whose expiry is past: until
-                   somebody refunds it, it is matched at whatever price within both limits its sender picks
+                   somebody refunds it, it is matched at whatever price within both limits its sender picks.
+                   --fee-bps N: the order is of a fee book (210 bytes of terms; docs/DESIGN-SWITCHES.md, B.2 and
+                   B.9): this side pays N basis points of the entry's notional a day (two decimals, 50 at the most;
+                   below zero, what it is paid; 0 the book of no fee). Its position's one leg carries the fee, counted
+                   from the later order's landing and paid at each withdrawal, close or liquidation; it is matched by
+                   KpfOrderMatchHoldingFee alone, and is not merged or netted (not built). A book the market file
+                   does not name (none and `fee_book_bps` each way, 1 bp where it says none) is refused unless --force
   order match      (--long FILE --short FILE | --dir DIR) [--units N] [--price KAS] [--past-expiry] [--small]
                    anyone: two crossing orders become a bilateral position; the tips are the sender's. --dir: the
                    one long and the one short order of a folder. Default: all both allow, at the price of the order
@@ -237,6 +244,85 @@ fn opts_with(a: &Args, extra: &[&str], partial: bool) -> R<Network> {
     }
 }
 
+/// The terms two orders share (docs/DESIGN-SWITCHES.md, B.2 (b)): the 201 bytes of the book of no fee (`k` 0), or the 210
+/// of a fee book, `k` hundredths of a basis point of the match's price a unit a day, above zero the long's to pay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Book {
+    pub(crate) terms: BilateralTerms,
+    pub(crate) k: i64,
+}
+
+impl Book {
+    pub(crate) fn of(terms: BilateralTerms) -> Book {
+        Book { terms, k: 0 }
+    }
+    pub(crate) fn fee(&self) -> Option<FeeTerms> {
+        (self.k != 0).then_some(FeeTerms { terms: self.terms, k: self.k })
+    }
+    pub(crate) fn bytes(&self) -> Vec<u8> {
+        self.fee().map_or_else(|| self.terms.bytes(), |f| f.bytes())
+    }
+    pub(crate) fn hash(&self) -> [u8; 32] {
+        blake2b(&self.bytes())
+    }
+    /// 201 bytes (a book of no fee) or 210 (a fee book).
+    pub(crate) fn read(b: &[u8]) -> kpf_protocol::error::Result<Book> {
+        if b.len() == FEE_TEMPLATE_LEN {
+            let f = FeeTerms::from_bytes(b)?;
+            Ok(Book { terms: f.terms, k: f.k })
+        } else {
+            BilateralTerms::from_bytes(b).map(Book::of)
+        }
+    }
+    /// What the side that is long (`long`) or short pays a day on a position of this book, in hundredths of a basis
+    /// point of the match's price (below zero: what it is paid).
+    pub(crate) fn mine(&self, long: bool) -> i64 {
+        if long {
+            self.k
+        } else {
+            -self.k
+        }
+    }
+}
+
+/// The fee books a market names, in hundredths of a basis point (B.2: three by default, no fee, +k and -k; `k` the market
+/// file's `fee_book_bps`, 1 basis point where it says none). The file's body its id hashes is not read for it.
+fn market_books(path: &str) -> R<Vec<i64>> {
+    let v = read_json(path)?;
+    let k = match v.get("fee_book_bps") {
+        None => 100,
+        Some(x) => parse_amount(&x.as_str().map(String::from).unwrap_or_else(|| x.to_string()), 100).map_err(|m| format!("{path}: fee_book_bps: {m}"))?,
+    };
+    Ok(vec![0, k, -k])
+}
+
+/// The holding fee of a position's legs said in words, one line a fee leg: its fee a unit a day, who pays, its clock;
+/// with the present `now`, what is owed to it, the ticks of the thousand days left, and at a constant price the days
+/// before the payer stands at its maintenance less the tolerance (B.2, B.3).
+pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
+    let mut v = vec![];
+    for (i, l) in x.legs.iter().enumerate() {
+        let Some(f) = x.fee_of(i) else { continue };
+        let a_pays = f.a_pays(l);
+        let day = f.day(l);
+        let bps = if l.entry > 0 { fmt_units(f.fee.unsigned_abs() as i128 * 1_000_000 / l.entry as i128, 100) } else { "?".into() };
+        let mut line = format!("  leg {}: a holding fee of {} sompi a unit a day ({bps} bp of its entry), {} KAS a day: {} pays {} (the {} pays where the fee is above zero); counted from DAA {}", i + 1, f.fee.abs(), fmt_kas(day as i128), if a_pays { "A" } else { "B" }, if a_pays { "B" } else { "A" }, if f.fee > 0 { "long" } else { "short" }, f.from);
+        if let Some(t) = now {
+            let (owed, _) = f.paid_to(l, t);
+            let left = kpf_protocol::bilateral::FEE_TICKS_MAX - f.ticks(t);
+            line.push_str(&format!("; owed to DAA {t}: {} KAS; {} of the thousand days left before what is older is forgiven at a close", fmt_kas(owed as i128), left / 1_000));
+        }
+        let payer_margin = if a_pays { x.a_margin } else { x.b_margin };
+        let w = kpf_protocol::bilateral::worth(l.size, l.entry, l.scale);
+        let line_at = (w as i128 * (x.t.mmr_bps - x.t.g_bps).max(0) as i128 / 10_000) as i64;
+        if day > 0 && payer_margin > line_at {
+            line.push_str(&format!("; at its entry's price the payer's margin stands above its maintenance less the tolerance for {} days", (payer_margin - line_at) / day));
+        }
+        v.push(line);
+    }
+    v
+}
+
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
 /// 92 scripts (or the 89 of a library written before the three twins of a holding fee) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
@@ -312,12 +398,12 @@ pub(crate) fn live<T>(l: &Loaded, s: T) -> OLive<T> {
     OLive { s, value: l.f.amount, id: (l.f.covenant_id != Hash::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
 }
 
-/// The order of the file at `path`, and its terms (the file holds its 201 bytes).
-fn order_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, BilateralOrder, BilateralTerms)> {
+/// The order of the file at `path`, and its book (the file holds its terms' 201 bytes, or a fee book's 210).
+fn order_at(path: &str, node: &mut N, net: Network) -> R<(Loaded, BilateralOrder, Book)> {
     let l = load(path, node, net)?;
     let BilateralObj::Order(o) = l.obj else { return Err(format!("{path} is an {}, not a bilateral order", l.obj.kind())) };
     let hex = l.v.get("template").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `template`"))?;
-    let tpl = BilateralTerms::from_bytes(&from_hex(hex).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
+    let tpl = Book::read(&from_hex(hex).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
     if tpl.hash() != o.tpl {
         return Err(format!("{path}: the terms are not the order's"));
     }
@@ -358,7 +444,7 @@ fn position_to_close(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Bilater
 /// What a transaction made that a later command takes as a file.
 pub(crate) enum Made2 {
     /// A bilateral object at an output (an order with its terms).
-    Obj(usize, BilateralObj, Option<BilateralTerms>),
+    Obj(usize, BilateralObj, Option<Book>),
     /// The copy of a script, gone on.
     Script(usize, &'static str),
 }
@@ -462,13 +548,16 @@ pub fn place_cmd(a: &Args) -> R<()> {
 /// `order place`, and the path of the order's file it wrote (none with `--no-save`). `told`: the cell's sentences said
 /// (a `buy` says them once, before its first order).
 fn place(a: &Args, told: bool) -> R<Option<String>> {
-    // (docs/DESIGN-SWITCHES.md, Part B: no fee on a bilateral position is built.)
-    if a.has("fee-bps") {
-        return Err(crate::entrance::BILATERAL_FEE_NOT_BUILT.into());
+    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force", "fee-bps"])?;
+    // (A fee book, docs/DESIGN-SWITCHES.md, B.2 (b): --fee-bps N is what this side pays a day, N basis points of the
+    // entry's notional; below zero what it is paid; 0 the book of no fee.)
+    let fee_h = crate::entrance::fee_bps(a)?.unwrap_or(0);
+    if fee_h.abs() > crate::entrance::FEE_HBPS_MAX {
+        return Err(format!("REFUSED: --fee-bps {} is beyond 50 basis points a day in size (a two-hundredth of the entry): no leg is charged more", fmt_units(fee_h as i128, 100)));
     }
-    let net = opts(a, &["market", "direction", "units", "price", "margin", "counter-margin-bps", "margin-cap-bps", "tip", "min-fill", "expiry", "days", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "small", "market-only", "apart", "committee", "dir", "judge-stake", "force"])?;
     if told {
-        crate::entrance::told(crate::entrance::Cell::Bilateral).iter().for_each(|s| println!("{s}"));
+        let cell = if fee_h == 0 { crate::entrance::Cell::Bilateral } else { crate::entrance::Cell::BilateralFee { mine: fee_h, up_to: false } };
+        crate::entrance::told(cell).iter().for_each(|s| println!("{s}"));
     }
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
@@ -504,6 +593,12 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     // The mark by default (docs/DESIGN-STEP2-LEGS.md 3.1, decided): direction 11 or 12; --market-only writes 1 or 2.
     let marked = !a.has("market-only");
     let way = BilateralOrder::way_of(side_way, marked);
+    let book = Book { terms: tpl, k: FeeTerms::k_of(side_way == LONG, fee_h) };
+    // (A book the market file does not name is refused unless --force: three by default, no fee and one level each way.
+    // A `buy` places its crossing order in the book of the order it meets: `told` false.)
+    if book.k != 0 && told && !a.has("force") && !market_books(a.need("market")?)?.contains(&book.k) {
+        return Err(format!("REFUSED: the market names no fee book of {} bp a day (its books: none, and {} bp each way: `fee_book_bps` in its file). --force places it all the same", crate::entrance::bp2(book.k.abs()), crate::entrance::bp2(market_books(a.need("market")?)?[1])));
+    }
     let left = parse_amount(a.need("units")?, scale)?;
     let (margin, tip) = (price(a, "margin")?, if a.has("tip") { price(a, "tip")? } else { 0 });
     if margin + tip < TOOL_MIN && !a.has("small") {
@@ -548,8 +643,20 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     } else {
         fk
     };
-    let o = BilateralOrder { tpl: tpl.hash(), owner, direction: way, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill: least, expiry: end };
+    let o = BilateralOrder { tpl: book.hash(), owner, direction: way, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill: least, expiry: end };
     o.check().map_err(e)?;
+    // What a user is told of a fee before it signs (B.2): what it pays (or is paid) a day at its limit and size, from
+    // when, when it is paid, and at a constant price how long its margin stands above the line.
+    if let Some(ft) = book.fee() {
+        let mine = book.mine(side_way == LONG);
+        let unit = ft.unit_at(o.price).map_err(|x| format!("REFUSED: at its limit {}", x))?.abs();
+        let day = kpf_protocol::bilateral::worth(left, unit, scale);
+        let w = kpf_protocol::bilateral::worth(left, o.price, scale);
+        let line_at = (w as i128 * (tpl.t.mmr_bps - tpl.t.g_bps).max(0) as i128 / 10_000) as i64;
+        let lasts = if mine > 0 && day > 0 && margin > line_at { format!("; at a constant price your margin above the maintenance less the tolerance lasts {} days", (margin - line_at) / day) } else { String::new() };
+        println!("HOLDING FEE: {} of the entry's notional a day: {} KAS a day at this size and your limit ({} sompi a unit), counted from the later order's landing, paid at each withdrawal, close or liquidation; a fee you are paid is paid no further than the other side's margin{lasts}", if mine > 0 { format!("you pay {} bp", crate::entrance::bp2(mine)) } else { format!("you are paid {} bp", crate::entrance::bp2(-mine)) }, fmt_kas(day as i128), unit);
+        println!("{}", crate::entrance::FEE_NO_NET);
+    }
     // What the order's position will be, said before it is placed (WHOLE 4.7).
     if marked {
         println!("MARKED: its position will be one margin with everything this key holds with whoever fills it, in every market whose orders were marked too (--market-only keeps it to this market; --apart to a key of its own)");
@@ -560,7 +667,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     println!("{}", legs_limits(tpl.t.late_daa, tpl.dispute_period));
     let b = tb::bilateral_place(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
-    let files = sent_files(a, "order place", &sg, net, &mut node, &lib, &[Made2::Obj(0, BilateralObj::Order(o), Some(tpl)), Made2::Script(1, "KpfOrderPlace"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
+    let files = sent_files(a, "order place", &sg, net, &mut node, &lib, &[Made2::Obj(0, BilateralObj::Order(o), Some(book)), Made2::Script(1, "KpfOrderPlace"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
     println!("NOTE: the most the bilateral position can pay you is the other side's margin, at least the counter margin this order asks; no cover");
     println!("NOTE: only order cancel protects an order whose price is stale or whose expiry is past: until somebody refunds it, it is matched at whatever price within both limits its sender picks");
     Ok(files.into_iter().next())
@@ -611,7 +718,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
             }
         }
     }
-    let n = if a.has("units") { parse_amount(a.need("units")?, tpl.scale)? } else { l.left.min(s.left) };
+    let n = if a.has("units") { parse_amount(a.need("units")?, tpl.terms.scale)? } else { l.left.min(s.left) };
     let x = if a.has("price") {
         price(a, "price")?
     } else {
@@ -628,9 +735,27 @@ pub fn match_cmd(a: &Args) -> R<()> {
             _ => return Err("which order landed first is not known (an order's file says no DAA: --node URL reads it), and the tool picks no price of its own: give --price KAS, within both limits".into()),
         }
     };
-    let script = script_in(a, &ll.lib, "KpfOrderMatch", &mut node, net)?;
+    let name = if tpl.k != 0 { "KpfOrderMatchHoldingFee" } else { "KpfOrderMatch" };
+    let script = script_in(a, &ll.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, m) = tb::bilateral_match(&ll.lib, &tpl, &live(&ll, l), &live(&sl, s), &script, n, x, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, m) = match tpl.fee() {
+        None => tb::bilateral_match(&ll.lib, &tpl.terms, &live(&ll, l), &live(&sl, s), &script, n, x, pay).map_err(e)?,
+        Some(ft) => {
+            // (The script reads each order's landing, and counts the fee from the later: docs/DESIGN-SWITCHES.md, B.6. With
+            // a node the tool reads them; with none nothing is sent, and an order whose file says no DAA is taken to land
+            // at --daa, the present said, so that the dry run shows the match.)
+            let dry = if node.is_none() && a.has("daa") { Some(int_or(a, "daa", 0)? as u64) } else { None };
+            let landed = |x: &Loaded| x.f.daa.or(dry);
+            let (Some(dl), Some(ds)) = (landed(&ll), landed(&sl)) else {
+                return Err("REFUSED: a fee book's position is counted from the later of the two orders' landings, which the script reads: an order's file says no DAA (--node URL reads it)".into());
+            };
+            if ll.f.daa.is_none() || sl.f.daa.is_none() {
+                println!("NOTE: an order's landing is not known: taken as DAA {} (--daa) for this dry run; with a node the tool reads it, as the script does", dry.unwrap_or(0));
+            }
+            tb::bilateral_match_fee(&ll.lib, &ft, &OLive { daa: dl, ..live(&ll, l) }, &OLive { daa: ds, ..live(&sl, s) }, &script, n, x, pay).map_err(e)?
+        }
+    };
     let small = [Some(m.position.pot()), if let BilateralRest::Order(_, v) = m.long { Some(v) } else { None }, if let BilateralRest::Order(_, v) = m.short { Some(v) } else { None }];
     if small.iter().flatten().any(|v| *v < TOOL_MIN) && !a.has("small") {
         return Err("REFUSED: the match writes a position or a rest of less than 5 KAS (docs 15.21); --small writes it".into());
@@ -640,22 +765,26 @@ pub fn match_cmd(a: &Args) -> R<()> {
         println!("NOTE: the tips ({} KAS) do not pay this match's fees ({} KAS): a sender looking for a gain does not send it", fmt_kas(m.tips as i128), fmt_kas((sg.fee as i64 + ORACLE_FEE) as i128));
     }
     let find = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&ll.lib, h));
-    let mut made = vec![Made2::Obj(find(&m.position.hash()).ok_or("the position is not written")?, BilateralObj::Position(m.position.clone()), None), Made2::Script(2, "KpfOrderMatch")];
+    let mut made = vec![Made2::Obj(find(&m.position.hash()).ok_or("the position is not written")?, BilateralObj::Position(m.position.clone()), None), Made2::Script(2, name)];
     for r in [m.long, m.short] {
         if let BilateralRest::Order(o, _) = r {
             made.push(Made2::Obj(find(&o.hash()).ok_or("a rest is not written")?, BilateralObj::Order(o), Some(tpl)));
         }
     }
-    let w = kpf_protocol::bilateral::worth(n, x, tpl.scale);
+    let w = kpf_protocol::bilateral::worth(n, x, tpl.terms.scale);
+    if let Some(f) = m.position.fee_of(0) {
+        let now = if a.has("daa") || node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
+        println!("a holding fee of {} sompi a unit a day ({} KAS a day): the {} pays the {}; counted from DAA {} (the later order's landing{})", f.fee.abs(), fmt_kas(f.day(&m.position.legs[0]) as i128), if f.fee > 0 { "long (A)" } else { "short (B)" }, if f.fee > 0 { "short (B)" } else { "long (A)" }, f.from, now.map(|t| format!(", {} DAA before this match", t - f.from)).unwrap_or_default());
+    }
     println!("{}", if m.position.marked() { "the position is MARKED (both orders were): it may be merged across markets" } else { "the position is of this market alone (an order was not marked)" });
-    println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); the prices promised {} and {}", fmt_kas(n as i128 * 100_000_000 / tpl.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), fmt_kas(m.position.a_price as i128), fmt_kas(m.position.b_price as i128));
+    println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); the prices promised {} and {}", fmt_kas(n as i128 * 100_000_000 / tpl.terms.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), fmt_kas(m.position.a_price as i128), fmt_kas(m.position.b_price as i128));
     sent(a, "order match", &sg, net, &mut node, &ll.lib, &made)
 }
 
 /// What a bilateral `buy` or `sell` may take: an offered side of one leg, or a resting order of the other direction.
 enum Taken {
     Offer { note: String, position: String, units: i64, at: i64, what: String },
-    Order { file: String, o: BilateralOrder, value: i64 },
+    Order { file: String, o: BilateralOrder, value: i64, book: Book },
 }
 
 impl Taken {
@@ -707,14 +836,15 @@ pub(crate) const BETWEEN_THE_TWO: &str = "BETWEEN THE TWO TRANSACTIONS (an order
 /// With a node each order is waited for in a block before its match, and each step for the funder's coins of the one
 /// before. A holding fee is not built on this form (`--fee-bps` refused).
 pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
-    use crate::entrance::{told, Cell, BILATERAL_FEE_NOT_BUILT};
-    if a.has("fee-bps") {
-        return Err(BILATERAL_FEE_NOT_BUILT.into());
-    }
+    use crate::entrance::{fee_words, told, Cell};
+    // (--fee-bps N: the most this side pays a day, N basis points; below zero the least it is paid. No flag: no fee
+    // lines. docs/DESIGN-SWITCHES.md, B.2.)
+    let fee_most = crate::entrance::fee_bps(a)?;
+    let takes = |mine: i64| mine == 0 || fee_most.is_some_and(|h| mine <= h);
     if a.has("position") {
         return Err("REFUSED: `buy` and `sell --position FILE` without --reserve (leaving a bilateral position) are not built (docs/DESIGN-SWITCHES.md, \"As built, Part A\"): offer your side (`offer place --position FILE --price KAS`), or close it alone (`position close --position FILE --side a|b --feed-log FEED`)".into());
     }
-    let net = opts(a, &["dir", "market", "units", "price", "at-market", "slippage", "margin", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "scripts", "committee", "judge-stake", "rest", "tip", "min-fill", "expiry", "days", "small", "force"])?;
+    let net = opts(a, &["dir", "market", "units", "price", "at-market", "slippage", "margin", "counter-margin-bps", "margin-cap-bps", "dispute-period", "bond-bps", "market-only", "lib", "lib-unchecked", "anchor", "registry", "registry-unchecked", "scripts", "committee", "judge-stake", "rest", "tip", "min-fill", "expiry", "days", "small", "force", "fee-bps"])?;
     // (Review T37-10: an order sent and no file of it written could not be cancelled where its match fails.)
     if a.has("no-save") && a.has("submit") {
         return Err("REFUSED: --no-save with --submit: a crossing order sent with no file of it could not be cancelled where its match fails. Drop --no-save".into());
@@ -770,21 +900,24 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         match &l.obj {
             BilateralObj::Order(r) if r.side_way() == other => {
                 let Ok((_, r, rt)) = order_at(path, &mut None, net) else { continue };
-                if rt.market != market {
+                if rt.terms.market != market {
                     continue;
                 }
+                let mine = rt.mine(buy);
                 let at = format!("a resting {} order at {} KAS for {} unit(s)", if other == LONG { "long" } else { "short" }, fmt_kas(r.price as i128), units_of(r.left));
                 if !crosses(r.price, limit) {
                     continue;
                 }
-                if rt != tpl || l.lib != lib || Some(l.f.covenant_id) != registry {
-                    passed.push(format!("{at}: of other terms (its dispute period {} DAA, bond rate {} basis points), or of another library or registry: give --dispute-period and --bond-bps to meet it", rt.dispute_period, rt.bond_bps));
+                if rt.terms != tpl || l.lib != lib || Some(l.f.covenant_id) != registry {
+                    passed.push(format!("{at}: of other terms (its dispute period {} DAA, bond rate {} basis points), or of another library or registry: give --dispute-period and --bond-bps to meet it", rt.terms.dispute_period, rt.terms.bond_bps));
+                } else if !takes(mine) {
+                    passed.push(format!("{at}: of a holding fee, {}{}: `--fee-bps {}` takes it", fee_words(mine), if fee_most.is_some() { ", above your --fee-bps" } else { "" }, fmt_units(mine as i128, 100)));
                 } else if r.owner == fk {
                     passed.push(format!("{at}: your own"));
                 } else if past_expiry(&r, now) {
                     passed.push(format!("{at}: past its expiry (DAA {})", r.expiry));
                 } else {
-                    found.push(Taken::Order { file: path.clone(), o: r, value: l.f.amount as i64 });
+                    found.push(Taken::Order { file: path.clone(), o: r, value: l.f.amount as i64, book: rt });
                 }
             }
             BilateralObj::Offer(o) => {
@@ -797,7 +930,11 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     continue;
                 }
                 let said = format!("an offered {} at {} KAS a unit (effective entry) for {} unit(s)", if long { "long" } else { "short" }, fmt_kas(at as i128), units_of(g.size));
-                if x.t.late_daa < OFFER_MAX_DELAY_MIN {
+                // (A side of a fee leg: what its taker pays a day, of its entry.)
+                let side_fee = x.fee_of(0).map(|f| (if (f.fee > 0) == long { 1 } else { -1 }) * (f.fee.unsigned_abs() as i128 * 1_000_000 / g.entry.max(1) as i128) as i64).unwrap_or(0);
+                if !takes(side_fee) {
+                    passed.push(format!("{said}: of a holding fee, {}{}: `--fee-bps {}` takes it", fee_words(side_fee), if fee_most.is_some() { ", above your --fee-bps" } else { "" }, fmt_units(side_fee as i128, 100)));
+                } else if x.t.late_daa < OFFER_MAX_DELAY_MIN {
                     passed.push(format!("{said}: its max delay is below {OFFER_MAX_DELAY_MIN} DAA"));
                 } else if !o.anyone() && o.to != fk {
                     passed.push(format!("{said}: offered to another key alone"));
@@ -823,7 +960,11 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
             println!("at the market: the best is at {} KAS a unit; nothing beyond {} KAS a unit is taken ({slip} %)", fmt_kas(best), fmt_kas(worst));
         }
     }
-    told(Cell::Bilateral).iter().for_each(|s| println!("{s}"));
+    let cell = match fee_most {
+        Some(h) => Cell::BilateralFee { mine: h, up_to: true },
+        None => Cell::Bilateral,
+    };
+    told(cell).iter().for_each(|s| println!("{s}"));
     for p in &passed {
         println!("passed over: {p}");
     }
@@ -878,13 +1019,17 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     Err(x) => println!("passed over: {what} at {} KAS a unit: {x}", fmt_kas(at as i128)),
                 }
             }
-            Taken::Order { file, o, value } => {
+            Taken::Order { file, o, value, book } => {
                 let n = (want - done).min(o.left);
                 let m = kpf_protocol::bilateral::share(margin, n, want);
-                let mine = BilateralOrder { tpl: tpl.hash(), owner: fk, direction: BilateralOrder::way_of(way, marked), left: n, price: o.price, margin: m, tip: 0, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill: n, expiry: 0 };
+                let mine = BilateralOrder { tpl: book.hash(), owner: fk, direction: BilateralOrder::way_of(way, marked), left: n, price: o.price, margin: m, tip: 0, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill: n, expiry: 0 };
                 let (long, lv, short, sv) = if buy { (&mine, mine.value(), &o, value) } else { (&o, value, &mine, mine.value()) };
                 let level = format!("the resting order at {} KAS ({} unit(s) left)", fmt_kas(o.price as i128), units_of(o.left));
-                if let Err(x) = kpf_protocol::bilateral::bilateral_match(&tpl, long, lv, short, sv, n, o.price) {
+                let checked = match book.fee() {
+                    None => kpf_protocol::bilateral::bilateral_match(&tpl, long, lv, short, sv, n, o.price),
+                    Some(ft) => kpf_protocol::bilateral::bilateral_match_fee(&ft, long, lv, short, sv, n, o.price, now),
+                };
+                if let Err(x) = checked {
                     println!("passed over: {level}: your order of {} unit(s) at its price with {} KAS of margin would not match it: {x}", units_of(n), fmt_kas(m as i128));
                     continue;
                 }
@@ -899,6 +1044,11 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     b.unset("anchor");
                 }
                 b.set("direction", if buy { "long" } else { "short" });
+                if book.k != 0 {
+                    // (Its order is of the resting order's book: what this side pays a day there.)
+                    b.set("fee-bps", &fmt_units(book.mine(buy) as i128, 100));
+                    println!("the level is of a holding fee: {}", fee_words(book.mine(buy)));
+                }
                 b.set("units", &format!("{n}s"));
                 b.set("min-fill", &format!("{n}s"));
                 b.set("price", &format!("{}s", o.price));
@@ -920,7 +1070,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                         return Ok(());
                     }
                 }
-                let mut b = sub_args(a, "order match", &["small"], Some("KpfOrderMatch"));
+                let mut b = sub_args(a, "order match", &["small"], Some(if book.k != 0 { "KpfOrderMatchHoldingFee" } else { "KpfOrderMatch" }));
                 b.set(if buy { "long" } else { "short" }, &placed);
                 b.set(if buy { "short" } else { "long" }, &file);
                 b.set("units", &format!("{n}s"));
@@ -1258,7 +1408,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, st, tk) = match kind {
         KIND_POSITION_WITHDRAW => {
-            let max = x.take_max(side, &prices);
+            let max = x.take_max_at(side, &prices, t0);
             let amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0) };
             println!("side {} withdraws {} KAS (the most it withdraws at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
@@ -1271,6 +1421,13 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     };
     let on = x.bound(kind, side, t0);
     show_stated(&on, &st, &tk, None);
+    // (What the fee moves in the row: docs/DESIGN-SWITCHES.md, B.3.)
+    for (i, l) in x.legs.iter().enumerate() {
+        if let Some(f) = x.fee_of(i) {
+            let (owed, next) = f.paid_to(l, t0);
+            println!("the holding fee to DAA {t0} of leg {}: {} KAS, side {} pays: it moves in the row's gain{}", i + 1, fmt_kas(owed as i128), if f.a_pays(l) { "A" } else { "B" }, if kind == KIND_POSITION_WITHDRAW { format!("; applied, the leg is counted from DAA {} (whole ticks; the part of a tick stays owed)", next.from) } else { String::new() });
+        }
+    }
     if x.legs.len() > 1 {
         println!("of the whole: {} legs, one price a market of one grid time; no leg leaves alone", x.legs.len());
     }
@@ -1339,7 +1496,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         one_market_log(a, &on)?;
         price_checked(a, p, on.t.g_bps, last_tick(a)?, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
         let c = vec![p; on.legs.len()];
-        on.wrong_point(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
+        on.wrong_point_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0).ok_or("REFUSED: at this price the statement is the rule's: a dispute would be answered right and lose its bond")?
     };
     let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -1351,17 +1508,18 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfStmtDisputePoint")])
 }
 
-/// How a row of a trace on `x` is opened: the chain before it and the leg (`None`: a chain of none of its legs).
-pub(crate) fn opening_bilateral(x: &Bilateral, g: &[u8; 32]) -> Option<([u8; 32], XLeg)> {
+/// How a row of a trace on `x` is opened: the chain before it, the leg and its holding fee, 129 bytes where it has one
+/// (`None`: a chain of none of its legs).
+pub(crate) fn opening_bilateral(x: &Bilateral, g: &[u8; 32]) -> Option<([u8; 32], XLeg, Option<HoldingFee>)> {
     let mut prev = [0u8; 32];
-    for l in &x.legs {
-        let next = blake2b(&[&prev[..], &leg_bytes(l)].concat());
+    for (i, l) in x.legs.iter().enumerate() {
+        let next = blake2b(&[&prev[..], &x.leg_bytes_at(i)].concat());
         if next == *g {
-            return Some((prev, *l));
+            return Some((prev, *l, x.fee_of(i)));
         }
         prev = next;
     }
-    (*g == [0; 32]).then(|| ([0; 32], x.legs[0]))
+    (*g == [0; 32]).then(|| ([0; 32], x.legs[0], None))
 }
 
 /// `statement answer`: anyone answers a point of the disputed statement `--statement`: the point disputed, or `--at N`, another
@@ -1385,10 +1543,18 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     } else if at % 2 == 1 || (at as usize + 1) / 2 > tk.rows.len() {
         let i = ((at + 1) / 2) as usize;
         let g = tk.rows.get(i - 1).map(|r| r.g).unwrap_or([0; 32]);
-        let (prev, leg) = opening_bilateral(&on, &g).ok_or("the row carries a chain that is none of the position's: nobody opens it. The row after it (or the end, if it is the last) is the point that is wrong: answer that one (--at)")?;
-        let s = script_in(a, &l.lib, "KpfStmtAnswerRow", &mut node, net)?;
-        let (b, r) = tb::bilateral_answer_row(&l.lib, &obj, &tk, at, &prev, &leg, &s, fk, p, None).map_err(e)?;
-        (b, r, "KpfStmtAnswerRow", false)
+        let (prev, leg, fee) = opening_bilateral(&on, &g).ok_or("the row carries a chain that is none of the position's: nobody opens it. The row after it (or the end, if it is the last) is the point that is wrong: answer that one (--at)")?;
+        if fee.is_some() && i <= tk.rows.len() {
+            // (A row of a leg with a holding fee: its twin, docs/DESIGN-SWITCHES.md, B.9.)
+            let s = script_in(a, &l.lib, "KpfBiAnswerRowHoldingFee", &mut node, net)?;
+            let (b, r) = tb::bilateral_answer_row_fee(&l.lib, &obj, &on, &tk, at, &prev, &s, fk, p, None).map_err(e)?;
+            println!("the row is of a leg with a holding fee: KpfBiAnswerRowHoldingFee answers it");
+            (b, r, "KpfBiAnswerRowHoldingFee", false)
+        } else {
+            let s = script_in(a, &l.lib, "KpfStmtAnswerRow", &mut node, net)?;
+            let (b, r) = tb::bilateral_answer_row(&l.lib, &obj, &tk, at, &prev, &leg, &s, fk, p, None).map_err(e)?;
+            (b, r, "KpfStmtAnswerRow", false)
+        }
     } else {
         if at != q.point {
             return Err("a price is answered only where it is the point disputed".into());
@@ -1397,9 +1563,10 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, n)?;
         kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
         let copy = crate::ncmds::copy_at(&l.lib, "KpfPriceCite", &mut node, net, &[])?;
-        let s = script_in(a, &l.lib, "KpfBiAnswerPrice", &mut node, net)?;
+        let name = if on.fee_of((at / 2 - 1) as usize).is_some() { "KpfBiAnswerPriceHoldingFee" } else { "KpfBiAnswerPrice" };
+        let s = script_in(a, &l.lib, name, &mut node, net)?;
         let (b, r) = tb::bilateral_answer_price(&l.lib, &obj, &on, &tk, &s, (&copy, &cited), fk, p, None).map_err(e)?;
-        (b, r, "KpfBiAnswerPrice", true)
+        (b, r, name, true)
     };
     let made = if right {
         println!("answered: the point {at} is RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond");
@@ -1435,7 +1602,7 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
     if !first.key {
-        match on.took(tk.side, tk.amount, &tk.rows).filter(|x| x.hash() == first.to) {
+        match on.took_at(tk.side, tk.amount, &tk.rows, st.t0).filter(|x| x.hash() == first.to) {
             Some(after) => {
                 println!("applied as stated: the position goes on (A {} KAS, B {} KAS), {} KAS to the stater; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
                 made.insert(0, Made2::Obj(0, BilateralObj::Position(after), None));
@@ -1752,7 +1919,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
         for side in [SIDE_A, SIDE_B] {
             let t = x.time_of(side).unwrap_or(0);
             let free = if now >= t { "free to state".to_string() } else { format!("states nothing before DAA {t}") };
-            let max = x.take_max(side, &c);
+            let max = x.take_max_at(side, &c, now);
             let liq = x.liq(side, &c, now, l.f.amount as i64).is_ok();
             let leave = x.leave(side, &c, now, l.f.amount as i64).is_ok();
             println!("  side {}: {free}; withdraws up to {} KAS; closes alone: {}; liquidated by the other side: {}", side_word(side), fmt_kas(max as i128), if leave { "yes" } else { "no" }, if liq { "YES (position liquidate)" } else { "no" });
@@ -1770,7 +1937,7 @@ pub fn run_cmd(a: &Args) -> R<()> {
     let landed = l.f.known_daa()?;
     show_stated(&on, &st, &tk, if q.is_none() { Some(landed) } else { None });
     let c = vec![p; on.legs.len()];
-    let wrong = on.wrong_point(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c);
+    let wrong = on.wrong_point_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0);
     let mut next = a.clone();
     next.unset("jobs");
     next.unset("price");
@@ -1955,6 +2122,9 @@ pub fn merge_cmd(a: &Args) -> R<()> {
     let net = opts_with(a, &["position", "with", "both", "alone", "script"], true)?;
     let mut node = connect(a)?;
     let [(l1, x1), (l2, x2)] = two_positions(a, &mut node, net)?;
+    if x1.flagged() || x2.flagged() {
+        return Err(crate::entrance::MERGE_FEE_NOT_BUILT.into());
+    }
     let (d1, d2) = (l1.f.known_daa()?, l2.f.known_daa()?);
     let (s1, s2) = (OLive { daa: d1, ..live(&l1, x1.clone()) }, OLive { daa: d2, ..live(&l2, x2.clone()) });
     fn shown(x: &OLive<Bilateral>) -> kpf_protocol::bilateral::Shown<'_> {
@@ -2006,6 +2176,9 @@ pub fn net_cmd(a: &Args) -> R<()> {
     }
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
+    if x.flagged() {
+        return Err(crate::entrance::NET_FEE_NOT_BUILT.into());
+    }
     let landed = l.f.known_daa()?;
     let (ia, ib) = match a.get("legs") {
         Some(s) => {
@@ -2184,6 +2357,11 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     for f in files {
         let Ok(l) = load(&f, node, net) else { continue };
         if let BilateralObj::Position(x) = l.obj.clone() {
+            // (A position with a holding fee is merged by both signatures alone, and netted by no script: passed by.)
+            if x.flagged() {
+                println!("passed by: {f}: a position with a holding fee ({})", crate::entrance::FEE_NO_NET);
+                continue;
+            }
             if me.contains(&x.a_key) || me.contains(&x.b_key) {
                 let daa = l.f.daa.unwrap_or(0);
                 found.push((f, OLive { daa, ..live(&l, x) }));
@@ -2660,8 +2838,16 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     if sets.is_empty() && !a.has("force") {
         return Err("REFUSED: the side's maintenance is judged at the price before it is taken (the stayer may liquidate it at a grid time up to a max delay before): give --feed-log FILE or --price KAS, or --force".into());
     }
+    let now_t = if a.has("daa") || node.is_some() { now(a, &mut node)? as i64 } else { 0 };
+    if x.has_fee() {
+        let l = &x.legs[0];
+        if let Some(f) = x.fee_of(0) {
+            let taker_pays = (o.side == SIDE_A) == f.a_pays(l);
+            println!("you take over a holding fee: you {} {} sompi a unit a day; {} KAS owed to DAA {now_t} is yours{} (docs/DESIGN-SWITCHES.md, B.7 row 8)", if taker_pays { "pay" } else { "are paid" }, f.fee.abs(), fmt_kas(f.paid_to(l, now_t).0 as i128), if taker_pays { " to pay" } else { " to be paid" });
+        }
+    }
     for (what, p) in &sets {
-        if x.short_of_maintenance(o.side, delta, p).unwrap_or(true) {
+        if x.short_of_maintenance_at(o.side, delta, p, now_t).unwrap_or(true) {
             if !a.has("force") {
                 return Err(format!("REFUSED: at {what} ({}) the side with your {} KAS stands below its maintenance and the tolerance: the stayer may liquidate it at a grid time up to a max delay before the taking. Take it with more --delta, or --force", p.iter().map(|v| format!("{} KAS", fmt_kas(*v as i128))).collect::<Vec<_>>().join(", "), fmt_kas(delta as i128)));
             }
@@ -2747,7 +2933,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
     let positions: Vec<(&Loaded, &Bilateral)> = objs.iter().filter_map(|(_, l)| if let BilateralObj::Position(x) = &l.obj { Some((l, x)) } else { None }).collect();
     let under: Vec<Bilateral> = positions.iter().map(|(_, x)| (*x).clone()).collect();
     let given = if a.has("price") { Some(price(a, "price")?) } else { None };
-    let mut row = |ask: bool, unit: i128, units: i64, what: String| rows.push(crate::entrance::BookRow { ask, unit, units, reserve: None, fee: None, what });
+    let mut books: Vec<(bool, i64, i64)> = vec![];
     for (_, l) in &objs {
         match &l.obj {
             BilateralObj::Offer(o) => {
@@ -2778,7 +2964,8 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                     (Some(e), Some(long)) => {
                         let g = &x.legs[0];
                         let m = if o.side == SIDE_A { x.a_margin } else { x.b_margin };
-                        row(long, e as i128, g.size, format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }));
+                        let fee = x.fee_of(0).map(|f| crate::entrance::fee_words((if (f.fee > 0) == long { 1 } else { -1 }) * (f.fee.unsigned_abs() as i128 * 1_000_000 / g.entry.max(1) as i128) as i64));
+                        rows.push(crate::entrance::BookRow { ask: long, unit: e as i128, units: g.size, reserve: None, fee, what: format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }) });
                     }
                     _ => {
                         let equity = given.map(|p| format!("its equity at {} KAS: {} KAS", fmt_kas(p as i128), fmt_kas(kpf_protocol::bilateral::due_at(x, o.side, &vec![p; x.legs.len()]) as i128))).unwrap_or_else(|| "its equity: give --price KAS".into());
@@ -2787,16 +2974,25 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                 }
             }
             BilateralObj::Order(r) => {
-                let Some(t) = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| BilateralTerms::from_bytes(&b).ok()) else { continue };
-                if t.market != market || t.hash() != r.tpl {
+                let Some(t) = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok()) else { continue };
+                if t.terms.market != market || t.hash() != r.tpl {
                     continue;
                 }
+                books.push((r.side_way() != LONG, r.price, t.k));
                 let soft = if r.expiry > 0 { format!("expiry DAA {} (soft)", r.expiry) } else { "no expiry (soft: 90 days unchanged)".to_string() };
                 let long = r.side_way() == LONG;
                 let asked = if r.counter_margin > 0 { format!("{} basis points", r.counter_margin) } else { "the maintenance".into() };
-                row(!long, r.price as i128, r.left, format!("a bilateral {} order: margin {} KAS for what is left; counter margin asked {asked}; dispute period {} DAA; {soft}", if long { "long" } else { "short" }, fmt_kas(r.margin as i128), t.dispute_period));
+                let fee = (t.k != 0).then(|| crate::entrance::fee_words(t.mine(!long)));
+                rows.push(crate::entrance::BookRow { ask: !long, unit: r.price as i128, units: r.left, reserve: None, fee, what: format!("a bilateral {} order: margin {} KAS for what is left; counter margin asked {asked}; dispute period {} DAA; {soft}{}", if long { "long" } else { "short" }, fmt_kas(r.margin as i128), t.terms.dispute_period, if t.k == 0 { String::new() } else { format!("; the fee book of {} bp a day, the {} pays", crate::entrance::bp2(t.k.abs()), if t.k > 0 { "long" } else { "short" }) }) });
             }
             _ => {}
+        }
+    }
+    // (Two orders of different books do not match, whatever their prices: B.2 (b).)
+    for (ask, p, k) in &books {
+        if *ask && books.iter().any(|(bid, q, j)| !*bid && q >= p && j != k) {
+            aside.push(format!("an ask at {} KAS and a bid at or above it are of different fees: they do not match", fmt_kas(*p as i128)));
+            break;
         }
     }
     Ok(())
@@ -2806,17 +3002,25 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
 /// counter margins, both side cooldowns and their parity and the prices promised; of an order, an offered side, an
 /// anchor and a statement what it says; of a statement with `--prices P[,P...]` (one a leg), its first wrong point.
 pub fn show_cmd(a: &Args) -> R<()> {
-    a.only(&["object", "node", "network", "prices"])?;
+    a.only(&["object", "node", "network", "prices", "daa"])?;
     let net = Network::parse(a.get("network").unwrap_or("testnet-10")).map_err(|x| x.to_string())?;
     let mut node = connect(a)?;
     let path = a.need("object")?;
     let l = load(path, &mut node, net)?;
-    println!("{}: state hash {} (a bilateral object: both sides isolated, no reserve, no fee)", l.obj.kind(), to_hex(&l.obj.hash()));
+    let at_now = if a.has("daa") || node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
+    let with_fee = matches!(&l.obj, BilateralObj::Position(x) | BilateralObj::Statement { on: x, .. } | BilateralObj::Pointed { on: x, .. } if x.has_fee());
+    println!("{}: state hash {} (a bilateral object: both sides isolated, no reserve, {})", l.obj.kind(), to_hex(&l.obj.hash()), if with_fee { "a holding fee" } else { "no fee" });
     let position = |x: &Bilateral| {
         println!("  A {} margin {} KAS; the counter margin A keeps (asked by B) {} KAS", p2pk_address(&x.a_key, net), fmt_kas(x.a_margin as i128), fmt_kas(x.counter_margin_of(SIDE_A) as i128));
         println!("  B {} margin {} KAS; the counter margin B keeps (asked by A) {} KAS", p2pk_address(&x.b_key, net), fmt_kas(x.b_margin as i128), fmt_kas(x.counter_margin_of(SIDE_B) as i128));
         for (i, g) in x.legs.iter().enumerate() {
-            println!("  leg {}: A is {} {} unit(s) of market {} from {} KAS; no fee", i + 1, if g.dir == LONG { "long" } else { "short" }, crate::args::fmt_units(g.size as i128, g.scale as i128), &to_hex(&g.market)[..8], fmt_kas(g.entry as i128));
+            println!("  leg {}: A is {} {} unit(s) of market {} from {} KAS; {}", i + 1, if g.dir == LONG { "long" } else { "short" }, crate::args::fmt_units(g.size as i128, g.scale as i128), &to_hex(&g.market)[..8], fmt_kas(g.entry as i128), if x.fee_of(i).is_some() { "a holding fee (below)" } else { "no fee" });
+        }
+        for line in fee_lines(x, at_now) {
+            println!("{line}");
+        }
+        if x.flagged() {
+            println!("  the count carries the flag of a holding fee: {}", crate::entrance::FEE_NO_NET);
         }
         for side in [SIDE_A, SIDE_B] {
             let t = x.time_of(side).unwrap_or(0);
@@ -2825,19 +3029,19 @@ pub fn show_cmd(a: &Args) -> R<()> {
         if (x.a_price, x.b_price) == kpf_protocol::bilateral::PROMISED_NONE {
             println!("  the prices promised: none (the sentinel of several legs)");
         } else {
-            println!("  the prices promised: A's {} KAS, B's {} KAS (read by no script)", fmt_kas(x.a_price as i128), fmt_kas(x.b_price as i128));
+            println!("  the prices promised: A's {} KAS, B's {} KAS (read by no script){}", fmt_kas(x.a_price as i128), fmt_kas(x.b_price as i128), if x.has_fee() { ", and the fee owed: at the price promised a payer's loss is the counter margin and the fee owed" } else { "" });
         }
         println!("  {}; the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points; the pot {} KAS", if x.marked() { "MARKED (merged across markets)" } else { "of its market alone" }, x.dispute_period, x.t.late_daa, x.bond_bps, fmt_kas(x.pot() as i128));
     };
     match &l.obj {
         BilateralObj::Position(x) => position(x),
         BilateralObj::Order(o) => {
-            let t = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| BilateralTerms::from_bytes(&b).ok());
-            let scale = t.map_or(1, |t| t.scale);
+            let t = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok());
+            let scale = t.map_or(1, |t| t.terms.scale);
             println!("  {} {} unit(s) left at {} KAS a unit {}, by {}{}", if o.side_way() == LONG { "long" } else { "short" }, crate::args::fmt_units(o.left as i128, scale as i128), fmt_kas(o.price as i128), if o.side_way() == LONG { "at the most" } else { "at the least" }, p2pk_address(&o.owner, net), if o.marked() { "; MARKED" } else { "" });
             println!("  margin {} KAS and tip {} KAS for what is left; counter margin asked {} basis points (0: the maintenance); margin cap {}; least fill {} unit(s); {}", fmt_kas(o.margin as i128), fmt_kas(o.tip as i128), o.counter_margin, o.margin_cap, crate::args::fmt_units(o.least_fill() as i128, scale as i128), if o.expiry > 0 { format!("expiry DAA {} (soft)", o.expiry) } else { "no expiry".into() });
             if let Some(t) = t {
-                println!("  its terms: market {}, the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points", &to_hex(&t.market)[..8], t.dispute_period, t.t.late_daa, t.bond_bps);
+                println!("  its terms: market {}, the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points; {}", &to_hex(&t.terms.market)[..8], t.terms.dispute_period, t.terms.t.late_daa, t.terms.bond_bps, if t.k == 0 { "the book of no fee".to_string() } else { format!("the fee book of {} bp a day, the {} pays: its owner {}", crate::entrance::bp2(t.k.abs()), if t.k > 0 { "long" } else { "short" }, crate::entrance::fee_words(t.mine(o.side_way() == LONG))) });
             }
         }
         BilateralObj::Offer(o) => println!("  side {} ({}) offered for {} KAS, the gift {} KAS, its margin read {} KAS, to {}; {}", side_word(o.side), p2pk_address(&o.key, net), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(o.base as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, if o.expiry > 0 { format!("expiry DAA {} (soft)", o.expiry) } else { "no expiry".into() }),
@@ -2856,7 +3060,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
                 if c.len() != on.legs.len() {
                     return Err(format!("--prices gives {} prices and the position has {} legs: one each, separated by commas", c.len(), on.legs.len()));
                 }
-                match on.wrong_point(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c) {
+                match on.wrong_point_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0) {
                     None => println!("at these prices the statement is the rule's"),
                     Some(p) => println!("at these prices the statement is WRONG at the point {p} (0 its end, 2i - 1 the row i, 2i the price of the row i): `kpf statement dispute --statement FILE --point {p}`"),
                 }

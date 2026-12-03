@@ -1,12 +1,12 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part"; docs/DESIGN-STEP3-OFFERED.md,
 //! part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json` of a library of
-//! the 89 scripts and its registry of bilateral anchors (tag 28). The folder holds the files of the copies of the
+//! the 92 scripts (or 89) and its registry of bilateral anchors (tag 28). The folder holds the files of the copies of the
 //! library's scripts that stand (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the
 //! registry it rebuilt from the chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender was
 //! not read to `DIR/gone/`. The matches it reads are trades (`DIR/trades.jsonl`, which `market candles` draws).
 //!
 //! The reading is the reserve-backed folder's (`xcmds::follow`): the place in the chain and where every copy and anchor
-//! stood (`DIR/cursor.json`); one list of the node's outputs (the 89 scripts' addresses, the anchors', the folder's
+//! stood (`DIR/cursor.json`); one list of the node's outputs (the library's scripts' addresses, the anchors', the folder's
 //! objects'); where nothing moved, nothing more is asked; else the transactions that moved them are walked back from
 //! where they stand to where they stood, through the chain blocks that accepted them, and read in the chain's order.
 //! Every operation of the family spends a copy of one of the library's scripts, so the copies' walk reaches each.
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use kaspa_consensus_core::tx::{ScriptPublicKey, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
-use kpf_protocol::bilateral::{anchor_bilateral_hash, BilateralObj, BilateralOffer, BilateralOrder, BilateralTerms};
+use kpf_protocol::bilateral::{anchor_bilateral_hash, BilateralObj, BilateralOffer, BilateralOrder};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
 use kpf_protocol::network::{p2sh_address, Network};
@@ -31,8 +31,8 @@ use kpf_protocol::thin_read::pushes;
 use serde_json::{json, Value};
 
 use crate::args::Args;
-use crate::bilateral_cmds::{load, write_bilateral, Loaded, Made2};
-use crate::bwatch::{candidates, match_made, num, spender_of, under_id};
+use crate::bilateral_cmds::{load, write_bilateral, Book, Loaded, Made2};
+use crate::bwatch::{candidates, fee_match_found, match_made, num, spender_of, under_id};
 use crate::cmds::{connect, e, network, R};
 use crate::files::{read_json, write_json, ListedUtxo, ObjFile};
 use crate::node::{chain_tx, ChainTx, Cursor};
@@ -40,7 +40,7 @@ use crate::tcmds::{tx_file, N};
 use crate::xcmds::{place_write, present, standing_at, Place};
 
 /// Whether `--lib` is a library with the fourteen: a genesis that writes a copy of one of them under its id is read as
-/// one (and held to the 89 exactly by `bilateral_lib_check` where it is opened), any other as the 75's; a bare id
+/// one (and held to the 92, or the 89, exactly by `bilateral_lib_check` where it is opened), any other as the 75's; a bare id
 /// (`--lib-unchecked`) by its registry, where that is one of bilateral anchors of it.
 pub(crate) fn is_bilateral(a: &Args) -> R<bool> {
     let v = a.need("lib")?;
@@ -60,7 +60,7 @@ struct Folder {
     id: [u8; 32],
     net: Network,
     items: Vec<(PathBuf, Loaded)>,
-    terms: Vec<BilateralTerms>,
+    terms: Vec<Book>,
 }
 
 impl Folder {
@@ -90,7 +90,7 @@ impl Folder {
             }
             let Ok(l) = load(&s, &mut None, self.net) else { continue };
             if l.lib == self.lib && l.f.covenant_id == rid {
-                if let Some(t) = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| BilateralTerms::from_bytes(&b).ok()) {
+                if let Some(t) = l.v.get("template").and_then(Value::as_str).and_then(|h| from_hex(h).ok()).and_then(|b| Book::read(&b).ok()) {
                     self.learn(t);
                 }
                 self.items.push((p, l));
@@ -98,7 +98,7 @@ impl Folder {
         }
         if let Ok(rd) = std::fs::read_dir(self.dir.join("terms")) {
             for x in rd.flatten() {
-                let t = x.path().to_str().and_then(|p| read_json(p).ok()).and_then(|v| v.get("terms").and_then(Value::as_str).and_then(|h| from_hex(h).ok())).and_then(|b| BilateralTerms::from_bytes(&b).ok());
+                let t = x.path().to_str().and_then(|p| read_json(p).ok()).and_then(|v| v.get("terms").and_then(Value::as_str).and_then(|h| from_hex(h).ok())).and_then(|b| Book::read(&b).ok());
                 if let Some(t) = t {
                     self.learn(t);
                 }
@@ -106,14 +106,14 @@ impl Folder {
         }
     }
 
-    fn learn(&mut self, t: BilateralTerms) {
+    fn learn(&mut self, t: Book) {
         if !self.terms.contains(&t) {
             self.terms.push(t);
         }
     }
 
     /// Terms learnt are kept in `DIR/terms/` (an order's file carries its terms where they are known).
-    fn keep_terms(&mut self, t: BilateralTerms) -> R<()> {
+    fn keep_terms(&mut self, t: Book) -> R<()> {
         if !self.terms.contains(&t) {
             let h = to_hex(&t.hash());
             write_json(&self.dir.join("terms").join(format!("{}.json", &h[..16])), &json!({ "format": "kpf-bilateral-terms/1", "hash": h, "terms": to_hex(&t.bytes()) }))?;
@@ -122,7 +122,7 @@ impl Folder {
         Ok(())
     }
 
-    /// What one list asks: the library's 89 scripts, the registry's anchors and the folder's objects; sorted, each once.
+    /// What one list asks: the library's scripts, the registry's anchors and the folder's objects; sorted, each once.
     fn addresses(&self) -> Vec<String> {
         let mut v: Vec<String> = tb::bilateral_lib_names().into_iter().filter_map(|n| tb::code_of(n).ok().map(|c| p2sh_address(c, self.net))).collect();
         v.push(p2sh_address(&pinned::kit().object(&self.lib, &anchor_bilateral_hash()), self.net));
@@ -179,7 +179,7 @@ struct Count {
 /// `stand`, since the place `from`, in the chain's order (as `xcmds::follow` walks a registry of the 75): a copy or an
 /// anchor at a new outpoint names the transaction that wrote it, and what that one spent of them the one before; the
 /// walk ends at an outpoint that stood. An outpoint is followed past its transaction only where that wrote, at its index,
-/// a copy of the 89 under the library's id or an anchor under the registry's.
+/// a copy of the library's scripts under its id or an anchor under the registry's.
 fn walk(node: &mut N, f: &Folder, from: &Cursor, to: &Cursor, stood: &HashSet<TransactionOutpoint>, stand: &HashSet<TransactionOutpoint>, c: &mut Count) -> R<Vec<ChainTx>> {
     let n = node.as_mut().ok_or("reading the chain needs --node URL")?;
     let mut place: HashMap<String, (usize, String)> = HashMap::new();
@@ -296,7 +296,7 @@ fn apply(f: &mut Folder, t: &ChainTx) -> R<Option<String>> {
     }
     let mut cands: Vec<BilateralObj> = vec![BilateralObj::Anchor];
     let mut names: Vec<&'static str> = vec![];
-    let mut matches: Vec<(BilateralTerms, i64, i64)> = vec![];
+    let mut matches: Vec<(Book, i64, i64)> = vec![];
     let mut why: Vec<String> = vec![];
     // (What the arguments alone show whole: an order or a note placed, a match.)
     for i in &tx.inputs {
@@ -309,9 +309,27 @@ fn apply(f: &mut Folder, t: &ChainTx) -> R<Option<String>> {
             "KpfOfferPlaceBilateral" => cands.extend(note_placed(&p).map(BilateralObj::Offer)),
             "KpfOrderMatch" => {
                 // (Both orders' inputs are named by the one copy: read once.)
-                if let Some((tpl, v)) = match_made(&p).filter(|(_, v)| !cands.contains(&v[0])) {
+                if let Some((tpl, v)) = match_made(&p, None).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[22]).unwrap_or(0), num(&p[23]).unwrap_or(0)));
                     cands.extend(v);
+                }
+            }
+            "KpfOrderMatchHoldingFee" => {
+                // (The clock is the later of the two orders' landings, which the chain's reading wrote into their files:
+                // docs/DESIGN-SWITCHES.md, B.6, 1. An order the folder does not hold is searched for: B.6, 4.)
+                let landing = |j: i64| -> Option<i64> {
+                    let op = tx.inputs.get(usize::try_from(j).ok()?)?.previous_outpoint;
+                    f.items.iter().find(|(_, l)| l.f.op == op).and_then(|(_, l)| l.f.daa).map(|d| d as i64)
+                };
+                let places = p.first().filter(|w| w.len() == 24).map(|w| [kpf_protocol::state::int8(&w[0..8]), kpf_protocol::state::int8(&w[8..16])]).unwrap_or([-1, -1]);
+                let known = [landing(places[0]), landing(places[1])];
+                match fee_match_found(tx, &p, &f.lib, known).filter(|(_, v)| !cands.contains(&v[0])) {
+                    Some((tpl, v)) => {
+                        matches.push((tpl, num(&p[22]).unwrap_or(0), num(&p[23]).unwrap_or(0)));
+                        cands.extend(v);
+                    }
+                    None if known.iter().all(|k| k.is_none()) => why.push("a match of a fee book whose two orders' landings are not known: its clock is not read, and its position is not judged (docs/DESIGN-SWITCHES.md, B.6)".into()),
+                    None => {}
                 }
             }
             _ => {}
@@ -362,9 +380,9 @@ fn apply(f: &mut Folder, t: &ChainTx) -> R<Option<String>> {
     }
     // (A match is a trade, at its price, of its units: of each position it made.)
     for (tpl, units, price) in &matches {
-        if made.iter().any(|(_, o)| matches!(o, BilateralObj::Position(x) if x.legs.len() == 1 && x.legs[0].market == tpl.market)) {
+        if made.iter().any(|(_, o)| matches!(o, BilateralObj::Position(x) if x.legs.len() == 1 && x.legs[0].market == tpl.terms.market)) {
             use std::io::Write;
-            let line = json!({ "daa": t.daa, "txid": tx.id().to_string(), "market": to_hex(&tpl.market), "price": price.to_string(), "units": units, "scale": tpl.scale, "side": "match", "kind": "match" });
+            let line = json!({ "daa": t.daa, "txid": tx.id().to_string(), "market": to_hex(&tpl.terms.market), "price": price.to_string(), "units": units, "scale": tpl.terms.scale, "fee_k": tpl.k, "side": "match", "kind": "match" });
             let mut out = std::fs::OpenOptions::new().create(true).append(true).open(f.dir.join("trades.jsonl")).map_err(e)?;
             writeln!(out, "{line}").map_err(e)?;
         }

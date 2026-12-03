@@ -15,8 +15,10 @@ T29-10 (the watch judges at the last feed reading) are closed (`DESIGN-BILATERAL
 **One binary, one entrance** (3 December 2026, `DESIGN-SWITCHES.md` Part A). Every build serves both forms; there is no
 cargo feature to turn on. `buy` and `sell` with `--reserve FILE` enter a reserve-backed position, without it a bilateral
 one; `--fee-bps N` (two decimals) is what your side pays its counterparty a day, in basis points of the entry's
-notional: no flag, no fee. A holding fee on a bilateral position is not built (`--fee-bps` there is refused); on a
-reserve-backed command a negative `--fee-bps` is refused. One `book` lists both forms, each line with its two
+notional: no flag, no fee. On a bilateral command `--fee-bps N` places an order in a fee book (`order place`) or meets
+the lines of fee books within N (`buy`, `sell`): the position's leg carries the fee, counted from the later order's
+landing and paid at each withdrawal, close or liquidation; such a position is not merged or netted yet
+(`DESIGN-SWITCHES.md`, B.9). On a reserve-backed command a negative `--fee-bps` is refused (not built). One `book` lists both forms, each line with its two
 switches. Before it signs, a command that enters says what its cell faces, what backs your gain and what you pay by
 the day: read it.
 

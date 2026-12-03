@@ -73,7 +73,7 @@ const STATE: &str = "watch-state.json";
 /// Where its reading of the chain stands.
 const CURSOR: &str = "watch-cursor.json";
 /// The scripts whose copies a transaction on a bilateral position spends: walked back where a watched object went.
-const WALKED: [&str; 15] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral"];
+const WALKED: [&str; 17] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
 
 /// The jobs of the loop, and which a delegate may not have.
 const JOBS: [&str; 6] = ["keep", "watch", "liquidate", "merge", "net", "offers"];
@@ -720,7 +720,7 @@ fn newest(w: &Watch, market: &[u8; 32]) -> Option<(i64, i64, String)> {
 /// `Err`: why it cannot judge a price (no log, no reading), where nothing exact is wrong.
 fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
     let own: Vec<i64> = (0..on.legs.len()).map(|i| tk.rows.get(i).map(|r| r.a).unwrap_or(0)).collect();
-    if let Some(pt) = on.wrong_point(st.kind, tk, &st.stater_key, &st.outs, st.held, &own).filter(|p| *p == 0 || p % 2 == 1) {
+    if let Some(pt) = on.wrong_point_at(st.kind, tk, &st.stater_key, &st.outs, st.held, &own, st.t0).filter(|p| *p == 0 || p % 2 == 1) {
         return Ok(Some((pt, if pt == 0 { "its end is not the rule's at its own prices".into() } else { format!("its row {} is not the rule's", (pt + 1) / 2) })));
     }
     let g = on.t.g_bps + w.margin_bps;
@@ -1034,7 +1034,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 // script answers (3: the loop's own, or anyone's); a right point disputed (a shield, 2) is answered
                 // right and the wrong one disputed after it.
                 Some(pt) if answerable(q.point) && !w.me.contains(&st.stater_key) => {
-                    let point_wrong = q.point == pt || (on.wrong_point(st.kind, &tk, &st.stater_key, &st.outs, st.held, &(0..on.legs.len()).map(|i| tk.rows.get(i).map(|r| r.a).unwrap_or(0)).collect::<Vec<_>>()) == Some(q.point));
+                    let point_wrong = q.point == pt || (on.wrong_point_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, &(0..on.legs.len()).map(|i| tk.rows.get(i).map(|r| r.a).unwrap_or(0)).collect::<Vec<_>>(), st.t0) == Some(q.point));
                     if point_wrong {
                         if watch {
                             if let Err(x) = answer(w, node, &mut pool, &en.l, live(&en.l, *q), on, &tk, q.point, None) {
@@ -1340,10 +1340,16 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
     } else {
         let i = ((at + 1) / 2) as usize;
         let g = tk.rows.get(i - 1).map(|r| r.g).unwrap_or([0; 32]);
-        let (prev, leg) = opening_bilateral(on, &g).ok_or("the row carries a chain none of the position's: answer the row after it, or the end")?;
-        let s = script(w, &lib, "KpfStmtAnswerRow", node)?;
-        let (b, r) = tb::bilateral_answer_row(&lib, &obj, tk, at, &prev, &leg, &s, w.funder, payer(w, &coin), None).map_err(e)?;
-        (b, r, "KpfStmtAnswerRow")
+        let (prev, leg, fee) = opening_bilateral(on, &g).ok_or("the row carries a chain none of the position's: answer the row after it, or the end")?;
+        if fee.is_some() && i <= tk.rows.len() {
+            let s = script(w, &lib, "KpfBiAnswerRowHoldingFee", node)?;
+            let (b, r) = tb::bilateral_answer_row_fee(&lib, &obj, on, tk, at, &prev, &s, w.funder, payer(w, &coin), None).map_err(e)?;
+            (b, r, "KpfBiAnswerRowHoldingFee")
+        } else {
+            let s = script(w, &lib, "KpfStmtAnswerRow", node)?;
+            let (b, r) = tb::bilateral_answer_row(&lib, &obj, tk, at, &prev, &leg, &s, w.funder, payer(w, &coin), None).map_err(e)?;
+            (b, r, "KpfStmtAnswerRow")
+        }
     };
     println!("answer{}: the point {at} is {}", if chained.is_some() { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
     let made = if right { BilateralObj::Statement { on: on.clone(), st: st.again(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
@@ -1367,10 +1373,16 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
     } else {
         let i = ((at + 1) / 2) as usize;
         let g = tk.rows.get(i - 1).map(|r| r.g).unwrap_or([0; 32]);
-        let (prev, leg) = opening_bilateral(on, &g).ok_or("the row carries a chain none of the position's")?;
-        let s = script(w, &lib, "KpfStmtAnswerRow", node)?;
-        let (b, r) = tb::bilateral_answer_row(&lib, &obj, tk, at, &prev, &leg, &s, w.funder, payer(w, &coin), None).map_err(e)?;
-        (b, r, "KpfStmtAnswerRow")
+        let (prev, leg, fee) = opening_bilateral(on, &g).ok_or("the row carries a chain none of the position's")?;
+        if fee.is_some() && i <= tk.rows.len() {
+            let s = script(w, &lib, "KpfBiAnswerRowHoldingFee", node)?;
+            let (b, r) = tb::bilateral_answer_row_fee(&lib, &obj, on, tk, at, &prev, &s, w.funder, payer(w, &coin), None).map_err(e)?;
+            (b, r, "KpfBiAnswerRowHoldingFee")
+        } else {
+            let s = script(w, &lib, "KpfStmtAnswerRow", node)?;
+            let (b, r) = tb::bilateral_answer_row(&lib, &obj, tk, at, &prev, &leg, &s, w.funder, payer(w, &coin), None).map_err(e)?;
+            (b, r, "KpfStmtAnswerRow")
+        }
     };
     if !right {
         return Err(format!("the point {at} disputed is not right after all: it is answered wrong as it is"));
@@ -1678,7 +1690,21 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded]) -> Re
         },
         BilateralObj::Order(_) => {
             if let Some(p) = args_of("KpfOrderMatch") {
-                cands.extend(match_made(&p).map(|(_, v)| v).unwrap_or_default());
+                cands.extend(match_made(&p, None).map(|(_, v)| v).unwrap_or_default());
+            }
+            if let Some(p) = args_of("KpfOrderMatchHoldingFee") {
+                // (The clock is the later of the two orders' landings: each read from the folder's files where they are
+                // there, else searched against the transaction's outputs: docs/DESIGN-SWITCHES.md, B.6.)
+                let landing = |j: i64| -> Option<i64> {
+                    let op = tx.inputs.get(usize::try_from(j).ok()?)?.previous_outpoint;
+                    if op == l.f.op {
+                        return l.f.daa.map(|d| d as i64);
+                    }
+                    others.iter().find(|o| o.f.op == op).and_then(|o| o.f.daa).map(|d| d as i64)
+                };
+                let places = p.first().filter(|w| w.len() == 24).map(|w| [kpf_protocol::state::int8(&w[0..8]), kpf_protocol::state::int8(&w[8..16])]).unwrap_or([-1, -1]);
+                let known = [landing(places[0]), landing(places[1])];
+                cands.extend(fee_match_found(tx, &p, &l.lib, known).map(|(_, v)| v).unwrap_or_default());
             }
         }
         BilateralObj::Statement { on, st, said } => {
@@ -1688,7 +1714,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded]) -> Re
                 cands.push(BilateralObj::Position(on.voided(st, d)));
             }
             if let Some(tk) = PosWithdraw::read(said) {
-                if let Some(y) = on.took(tk.side, tk.amount, &tk.rows) {
+                if let Some(y) = on.took_at(tk.side, tk.amount, &tk.rows, st.t0) {
                     cands.push(BilateralObj::Position(y));
                 }
             }
@@ -1710,34 +1736,68 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded]) -> Re
 }
 
 /// What `KpfOrderMatch` made, from its arguments alone (`bilateral_build::bilateral_match_as`: the terms' 201 bytes, each
-/// order's fields but its direction, the units, the price and the marks, which give the directions): the terms, the
-/// position and what rests of each order. What an order held is not shown and changes none of these (it is what
-/// rests, an output's value); each is held to an output's script by whoever takes it. `None` where the arguments do not
-/// read, or the model refuses the match.
-pub(crate) fn match_made(p: &[Vec<u8>]) -> Option<(kpf_protocol::bilateral::BilateralTerms, Vec<BilateralObj>)> {
-    use kpf_protocol::bilateral::{BilateralOrder, BilateralRest, BilateralTerms};
+/// order's fields, the units, the price and the marks), or `KpfOrderMatchHoldingFee` of a fee book's 210 bytes with the
+/// clock `from` (the later of the two orders' landings, which the arguments do not show: `None` where it is not known,
+/// and nothing is made of a fee book then). Each order is taken as holding plenty: what it held decides only what rests
+/// of it holds, an output's value.
+pub(crate) fn match_made(p: &[Vec<u8>], from: Option<i64>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+    use kpf_protocol::bilateral::{BilateralOrder, BilateralRest};
     use kpf_protocol::state::{LONG, SHORT};
     if p.len() < 25 {
         return None;
     }
-    let tpl = BilateralTerms::from_bytes(&p[3]).ok()?;
+    let book = crate::bilateral_cmds::Book::read(&p[3]).ok()?;
     let order = |k: usize, way: i64| -> Option<BilateralOrder> {
         let n = |j: usize| num(&p[k + j]);
-        Some(BilateralOrder { tpl: tpl.hash(), owner: <[u8; 32]>::try_from(&p[k][..]).ok()?, direction: way, left: n(1)?, price: n(2)?, margin: n(3)?, tip: n(4)?, counter_margin: n(5)?, margin_cap: n(6)?, min_fill: n(7)?, expiry: n(8)? })
+        Some(BilateralOrder { tpl: book.hash(), owner: <[u8; 32]>::try_from(&p[k][..]).ok()?, direction: way, left: n(1)?, price: n(2)?, margin: n(3)?, tip: n(4)?, counter_margin: n(5)?, margin_cap: n(6)?, min_fill: n(7)?, expiry: n(8)? })
     };
     let g = num(&p[24])?;
     let long = order(4, BilateralOrder::way_of(LONG, g & 1 != 0))?;
     let short = order(13, BilateralOrder::way_of(SHORT, g & 2 != 0))?;
-    // (Each order taken as holding plenty: what it held decides only what rests of it holds, an output's value.)
     let plenty = i64::MAX / 4;
-    let m = kpf_protocol::bilateral::bilateral_match(&tpl, &long, plenty, &short, plenty, num(&p[22])?, num(&p[23])?).ok()?;
+    let (n, x) = (num(&p[22])?, num(&p[23])?);
+    let m = match book.fee() {
+        None => kpf_protocol::bilateral::bilateral_match(&book.terms, &long, plenty, &short, plenty, n, x).ok()?,
+        Some(ft) => kpf_protocol::bilateral::bilateral_match_fee(&ft, &long, plenty, &short, plenty, n, x, from?).ok()?,
+    };
     let mut v = vec![BilateralObj::Position(m.position)];
     for r in [m.long, m.short] {
         if let BilateralRest::Order(o, _) = r {
             v.push(BilateralObj::Order(o));
         }
     }
-    Some((tpl, v))
+    Some((book, v))
+}
+
+/// The most DAA a search for a fee position's clock goes over (B.6, 4): a day.
+const FEE_SEARCH_DAA: i64 = 864_000;
+
+/// What `KpfOrderMatchHoldingFee` made in `tx` (its arguments `p`), its clock the later of the two orders' landings
+/// `known` (docs/DESIGN-SWITCHES.md, B.6): where both are known, that; where one is, each DAA score from it a day on is
+/// tried, the position's state held to an output of `tx` under the library `lib`; where none is, nothing.
+pub(crate) fn fee_match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+    let fits = |v: &[BilateralObj]| v.first().is_some_and(|o| tx.outputs.iter().any(|out| out.script_public_key == hash_spk(lib, &o.hash())));
+    match known {
+        [Some(a), Some(b)] => match_made(p, Some(a.max(b))),
+        [Some(a), None] | [None, Some(a)] => {
+            let (book, v) = match_made(p, Some(a))?;
+            if fits(&v) {
+                return Some((book, v));
+            }
+            let BilateralObj::Position(x) = &v[0] else { return None };
+            let spks: Vec<_> = tx.outputs.iter().map(|o| o.script_public_key.clone()).collect();
+            let mut y = x.clone();
+            let f = y.fee_of(0)?;
+            for from in a + 1..=a + FEE_SEARCH_DAA {
+                y.fees = vec![Some(kpf_protocol::bilateral::HoldingFee { from, ..f })];
+                if spks.contains(&hash_spk(lib, &y.hash())) {
+                    return match_made(p, Some(from));
+                }
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 /// The reading of the chain of a round (3.1): where the library's copies stand and the chain's newest block are read
@@ -2076,6 +2136,8 @@ mod tests {
     use kaspa_consensus_core::tx::{CovenantBinding, ScriptPublicKey, TransactionId, TransactionInput, TransactionOutput};
     use kaspa_consensus_core::Hash;
     use kpf_protocol::bilateral::{bilateral_match, BilateralOrder, BilateralTerms};
+    #[allow(unused_imports)]
+    use crate::bilateral_cmds::Book;
     use kpf_protocol::cmarket::CMarket;
     use kpf_protocol::cross::XTerms;
     use kpf_protocol::oracle_build::OPlan;

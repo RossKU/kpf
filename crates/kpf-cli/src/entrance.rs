@@ -9,8 +9,28 @@ use crate::cmds::R;
 // Every refusal of a direction that is not built has one shape, alike in every form (Part C, item 3): "REFUSED: WHAT
 // is not built (docs/DESIGN-SWITCHES.md, WHERE)", then what to do instead.
 
-/// The fourth cell's words: a bilateral command given `--fee-bps` (Part B is not built).
-pub(crate) const BILATERAL_FEE_NOT_BUILT: &str = "REFUSED: a holding fee on a bilateral position is not built (docs/DESIGN-SWITCHES.md, B.9). Leave out --fee-bps: a bilateral position has no fee";
+/// A merge of a bilateral position with a holding fee (B.9: its twin comes after the first piece).
+pub(crate) const MERGE_FEE_NOT_BUILT: &str = "REFUSED: a merge of a position with a holding fee is not built (docs/DESIGN-SWITCHES.md, B.9). KpfBiMerge refuses the count's flag; keep it apart, or close it";
+
+/// A net of a bilateral position with a holding fee (B.9: its twin comes after the first piece).
+pub(crate) const NET_FEE_NOT_BUILT: &str = "REFUSED: a net of a position with a holding fee is not built (docs/DESIGN-SWITCHES.md, B.9). KpfBiNet shows legs of 111 bytes alone; close it, or offer a side";
+
+/// What `order place --fee-bps` says of merges and nets before it signs.
+pub(crate) const FEE_NO_NET: &str = "a position with a holding fee is not merged or netted: not built (docs/DESIGN-SWITCHES.md, B.9)";
+
+/// Hundredths of a basis point as basis points with two decimals, its sign kept.
+pub(crate) fn bp2(h: i64) -> String {
+    format!("{}{}.{:02}", if h < 0 { "-" } else { "" }, h.unsigned_abs() / 100, h.unsigned_abs() % 100)
+}
+
+/// The words of a fee a day this side pays, in hundredths of a basis point (below zero: what it is paid; 0: none).
+pub(crate) fn fee_words(mine: i64) -> String {
+    match mine {
+        0 => "no fee".into(),
+        m if m > 0 => format!("you pay {} bp a day", bp2(m)),
+        m => format!("you are paid {} bp a day", bp2(-m)),
+    }
+}
 
 /// A negative `--fee-bps` on a reserve-backed command (Part C, item 3): a fee the reserve's holder pays (B.5).
 pub(crate) const RESERVE_PAYS_NOT_BUILT: &str = "REFUSED: a holding fee the reserve's holder pays is not built (docs/DESIGN-SWITCHES.md, B.5). On a reserve-backed position --fee-bps N is what the side in the position pays a day: 0 to 50 basis points";
@@ -55,11 +75,14 @@ pub(crate) fn bps_of(unit: i64, x: i64) -> String {
     fmt_units(unit as i128 * 1_000_000 / x as i128, 100)
 }
 
-/// The three built cells (A.1, A.6); the fourth, a fee on a bilateral position, is refused (`BILATERAL_FEE_NOT_BUILT`).
+/// The four cells (A.1, A.6; the fourth, a fee on a bilateral position, as B.9's first piece builds it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Cell {
     /// No reserve, no fee: a bilateral position.
     Bilateral,
+    /// No reserve, a fee: a bilateral position of a fee book, this side paying `mine` hundredths of a basis point of the
+    /// entry's notional a day (below zero: paid it); with a line, the most this side pays (a `buy` or `sell --fee-bps`).
+    BilateralFee { mine: i64, up_to: bool },
     /// A reserve, with a fee a unit a day `fee` (none where it is 0) at the entry `entry`, `day` at the leg's units.
     Backed { fee: i64, entry: i64, day: i64 },
     /// A reserve, with a fee of at most `hbps` hundredths of a basis point a day (a `buy` or `sell --fee-bps`).
@@ -77,6 +100,18 @@ pub(crate) fn told(cell: Cell) -> Vec<String> {
             "  unlike a reserve-backed position: an offered side is taken whole, never a part; a statement of yours on it is waited for until its time and killed where it has not landed (`statement kill`), where a reserve-backed one is sent and the command returns".into(),
             "  an offered side taken by `buy` or `sell` comes with the margin it holds, and nothing of --margin is added to it: it may stand nearer its maintenance than a position of your order would (its maintenance is judged at the feed's reading, --feed-log; without it no offered side is taken)".into(),
         ],
+        Cell::BilateralFee { mine, up_to } => {
+            let mut v = told(Cell::Bilateral);
+            v[0] = "THE CELL: no reserve, a holding fee: a bilateral position of a fee book (docs/DESIGN-SWITCHES.md, A.6 and B.2)".into();
+            v[2].push_str("; the fee you are paid is part of your gain, so it too is bounded by the other side's margin");
+            v[3] = if up_to {
+                format!("  by the day: no fee, or a fee line where you pay {} bp of the entry's notional a day at the most (below zero: where you are paid that at the least); each line's fee is said where it is met. Counted from the later order's landing, paid at each withdrawal, close or liquidation", bp2(mine))
+            } else {
+                format!("  by the day: {} of the entry's notional, counted from the later order's landing, paid at each withdrawal, close or liquidation; the network's fee and the oracle fee of each operation as with no fee", fee_words(mine))
+            };
+            v.push(format!("  {FEE_NO_NET}"));
+            v
+        }
         Cell::Backed { .. } | Cell::BackedUpTo { .. } => {
             let fee = matches!(cell, Cell::Backed { fee, .. } if fee > 0) || matches!(cell, Cell::BackedUpTo { hbps } if hbps > 0);
             let mut v = vec![

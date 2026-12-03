@@ -12,9 +12,11 @@ committee."
 `book` and `show`; no `--reserve FILE` is a bilateral position, no `--fee-bps` is no fee: `DESIGN-SWITCHES.md`,
 Part A), but the two forms are still two families of scripts (a bilateral position of 183 bytes, a reserve-backed
 position of 171) in two libraries, each with its own registry: `library create` writes the reserve-backed form's 75
-scripts, `library create --form bilateral` the 89 and a bilateral registry, which has no fee pool. A holding fee
-exists on reserve-backed positions alone (on a bilateral one it is not built: Part B), and a position with both
-sides cross is not designed.
+scripts, `library create --form bilateral` the 92 (the fourteen and three twins of a holding fee) and a bilateral
+registry, which has no fee pool. A holding fee is built on a bilateral position as `DESIGN-SWITCHES.md` B.9's first
+piece (the orders of a fee book, matched by their twin; such a position is not merged or netted yet) and where the side
+in a reserve-backed position pays; a fee the reserve's holder pays is not built, and a position with both sides cross
+is not designed.
 
 ## The roles
 
@@ -77,7 +79,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **pot** | 証拠金合計 | Both margins of a position together: the most a winner can be paid |
 | **notional** | 想定元本 | Size times price |
 | **bond**, **stake** | 保証金、ステーク | A statement's or dispute's deposit (never a reserve); a member's or judge staker's deposit |
-| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, one signed number a unit a day that its two sides agree at its entry; the side it names pays the other (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day, below zero what it is paid; no flag, no fee): built where the side in a reserve-backed position pays; a fee the reserve's holder pays and a fee on a bilateral position are not built (`DESIGN-SWITCHES.md`, B.5 and B.9); the sender's share for upkeep; the liquidator's |
+| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, one signed number a unit a day that its two sides agree at its entry; the side it names pays the other (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day, below zero what it is paid; no flag, no fee): built on a bilateral position (a fee book: `DESIGN-SWITCHES.md`, B.9) and where the side in a reserve-backed position pays; a fee the reserve's holder pays is not built (B.5); the sender's share for upkeep; the liquidator's |
 | **carrier** | キャリア | KAS held in an object, returned when it is spent (KOB's word) |
 | **auto top-up** | 自動追加証拠金 | The user's own coins, which its tool adds to a position's margin before liquidation |
 | **signed price**, **epoch table**, **price note**, **citation** | 署名価格、エポック表、価格ノート、引用 | A member's signature on one price at one time; the members and stakes of one epoch; a signed price written on chain once; proof a block accepted it |

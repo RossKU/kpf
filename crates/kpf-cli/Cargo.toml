@@ -167,3 +167,7 @@ path = "tests/indexer_cli.rs"
 [[test]]
 name = "switches_cli"
 path = "tests/switches_cli.rs"
+
+[[test]]
+name = "fee_cli"
+path = "tests/fee_cli.rs"
