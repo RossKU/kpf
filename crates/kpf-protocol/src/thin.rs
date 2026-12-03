@@ -1056,6 +1056,26 @@ pub const LATE_CUT: i64 = 10;
 /// push of its fixed part's hash and its moving part), where that is a bilateral position (183 bytes): a position of
 /// 138 bytes is shown in 171.
 pub const BILATERAL_SHOWN: usize = 216;
+/// `KpfStmtVoid.A_KEY_AT`, `B_KEY_AT`: where the bytes shown of a bilateral position have side A's key and side B's
+/// (after the push of its fixed part's hash, 33 bytes, and each key's own push byte).
+pub const SHOWN_A_KEY_AT: usize = 34;
+pub const SHOWN_B_KEY_AT: usize = 67;
+
+/// The key of the side that did not state, of a bilateral position shown as `KpfStmtVoid` is shown it: B's where the
+/// stater is A's key, else A's where it is B's; none where it is neither (the script refuses that void) or the bytes are
+/// too short. A late statement's twentieth that is not the ender's is paid to it (docs/DESIGN-STEP3-OFFERED.md, its last
+/// section).
+pub fn other_side(shown: &[u8], stater: &[u8; 32]) -> Option<[u8; 32]> {
+    let key = |at: usize| -> Option<[u8; 32]> { shown.get(at..at + 32)?.try_into().ok() };
+    let (a, b) = (key(SHOWN_A_KEY_AT)?, key(SHOWN_B_KEY_AT)?);
+    if a == *stater {
+        Some(b)
+    } else if b == *stater {
+        Some(a)
+    } else {
+        None
+    }
+}
 
 /// Which price `KpfStmtVoid` asks of a statement out of its time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1065,7 +1085,7 @@ pub enum VoidRule {
     Ahead,
     /// Landed late on a bilateral position, before its stater may state again (`t0` and twice its max delay and two
     /// dispute periods, which `KpfBiState` writes): a tenth of its stake lost, half of the tenth to whoever ends it, the
-    /// rest of it burned, and the bond less the tenth back to the stater.
+    /// rest of it to the side that did not state (`other_side`), and the bond less the tenth back to the stater.
     LateBilateral,
     /// Landed late on a bilateral position, at or after the time its stater may state again: its stake lost.
     LateBeyond,
@@ -1079,7 +1099,7 @@ impl VoidRule {
     pub fn said(&self) -> &'static str {
         match self {
             VoidRule::Ahead => "of a time ahead: half of the stake to whoever ended it, half burned",
-            VoidRule::LateBilateral => "landed late on a bilateral position: nine tenths of the bond back",
+            VoidRule::LateBilateral => "landed late on a bilateral position: nine tenths of the bond back, a twentieth to whoever ended it, a twentieth to the other side",
             VoidRule::LateBeyond => "landed on a bilateral position after its stater could state again: half of the stake to whoever ended it, half burned",
             VoidRule::Late => "landed late, not on a bilateral position (a reserve-backed position, a reserve, an entry): half of the stake to whoever ended it, half burned",
         }
@@ -1146,14 +1166,15 @@ impl Statement {
         }
     }
 
-    /// `KpfStmtVoid` of the statement out of its time: (to the stater, to whoever ends it, burned). What is lost is the
+    /// `KpfStmtVoid` of the statement out of its time: (to the stater, to whoever ends it, the rest). What is lost is the
     /// stake, the bond less what its ledger note would have held (`reserve::note_back`), or, landed late on a bilateral
     /// position before its stater may state again (`VoidRule::LateBilateral`), a tenth of it rounded down. Whoever ends
-    /// it has half of what is lost, rounded down, the burn the rest (its odd sompi), and the stater the bond less what is
-    /// lost (the note's coins and the sompi the tenth rounds off with it). Where half of what is lost is nothing, the
-    /// script asks neither the ender's nor the burn's output, and nothing is burned (a stake of a sompi, or below twenty
-    /// sompi late on a bilateral position). The script asks the stater's at the output two before the last where it is
-    /// above nothing, the burn's before the last and the ender's last.
+    /// it has half of what is lost, rounded down, and the rest (its odd sompi) is burned, or in `LateBilateral` paid to
+    /// the side that did not state (`other_side`). The stater has the bond less what is lost (the note's coins and the
+    /// sompi the tenth rounds off with it). Where half of what is lost is nothing, the script asks neither the ender's
+    /// output nor the rest's, and the rest is nothing (a stake of a sompi, or below twenty sompi late on a bilateral
+    /// position). The script asks the stater's at the output two before the last where it is above nothing, the rest's
+    /// before the last and the ender's last.
     pub fn void_split(&self, landed: u64, bilateral: bool) -> (i64, i64, i64) {
         let stake = self.bond - crate::reserve::note_back(self.kind, self.bond);
         let lost = if self.void_rule(landed, bilateral) == VoidRule::LateBilateral { stake / LATE_CUT } else { stake };

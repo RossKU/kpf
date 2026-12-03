@@ -9,15 +9,18 @@ pragma silverscript ^0.1.0;
 // of its own, and keep the object out of everybody's hands for two fees. A
 // statement on a bilateral position that landed late, and before its stater
 // may state again, loses a tenth of its stake. A queue at the node makes an
-// honest statement late, and a side is late at most once in that time.
+// honest statement late, and a side is late at most once in that time. Half
+// of that tenth goes to the other side, whom the fault held up and who cannot
+// cause it.
 //
 // Entries:
 //   void(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
 //        disputePeriod, maxDelay, held, ender, shown)
 //       Anyone, and nobody signs. The object is the position again, holding the
 //       bond less. The stater is paid the bond less what is lost. Whoever ends
-//       it is paid half of what is lost, and the rest is burned. Of kinds 2 to
-//       4, `shown` is the position the statement binds, which hashes to it.
+//       it is paid half of what is lost. The rest is burned, or paid to the
+//       other side of a bilateral position. Of kinds 2 to 4, `shown` is the
+//       position the statement binds, which hashes to it.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -41,6 +44,10 @@ contract KpfStmtVoid(int init_version) {
     // part's hash and a moving part of 183 bytes. No other script states kinds
     // 2 to 4 on an object of so long a state.
     int constant BI_SHOWN = 216;
+    // Where `shown` has side A's key and side B's, after the fixed part's
+    // push and each key's own push byte.
+    int constant A_KEY_AT = 34;
+    int constant B_KEY_AT = 67;
     int constant CHANGE_TAG = 10;
     // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
@@ -139,12 +146,21 @@ contract KpfStmtVoid(int init_version) {
         // position it binds shown, so that whoever ends it cannot hide its
         // form. Shown in BI_SHOWN bytes it is a bilateral position. Landed
         // late, at its time or after, and before the time its stater may
-        // state again, it loses a tenth of its stake.
+        // state again, it loses a tenth of its stake. What is not the ender's
+        // goes to the side that did not state, and the stater is one side.
+        byte[] sink = byte[](new ScriptPubKeyP2SH(BURN));
         if (kind >= 2 && kind <= 4) {
             require(blake2b(shown) == position);
             if (shown.length == BI_SHOWN) {
                 if (landed >= t0) {
-                    if (landed - t0 <= 2 * (maxDelay + 2 * disputePeriod)) { lost = lost / LATE_CUT; }
+                    if (landed - t0 <= 2 * (maxDelay + 2 * disputePeriod)) {
+                        lost = lost / LATE_CUT;
+                        byte[] ka = shown.slice(A_KEY_AT, A_KEY_AT + 32);
+                        byte[] kb = shown.slice(B_KEY_AT, B_KEY_AT + 32);
+                        byte[] other = ka;
+                        if (ka == byte[](stater)) { other = kb; } else { require(kb == byte[](stater)); }
+                        sink = byte[](new ScriptPubKeyP2PK(pubkey(byte[32](other))));
+                    }
                 }
             }
         }
@@ -158,15 +174,15 @@ contract KpfStmtVoid(int init_version) {
             require(tx.outputs[m - 2].value >= bond - lost);
         }
 
-        // The ender and the burn. Whoever ends it is paid half of what is
-        // lost, rounded down, at the last output. The burn script is paid the
-        // rest at the output before. No copy keeps it.
+        // The ender and the rest. Whoever ends it is paid half of what is
+        // lost, rounded down, at the last output. The burn script, or the
+        // other side, is paid the rest at the output before. No copy keeps it.
         int half = lost / 2;
         if (half > 0) {
             require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
             require(tx.outputs[m].value >= half);
-            require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2SH(BURN)));
+            require(tx.outputs[m - 1].scriptPubKey == sink);
             require(tx.outputs[m - 1].value >= lost - half);
         }
 

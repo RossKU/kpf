@@ -1050,7 +1050,7 @@ pub fn apply_cmd(a: &Args) -> R<()> {
 
 /// `statement void`: anyone ends the statement `--statement`, which landed outside the max delay of its time: the position
 /// as it binds it (its stater's cooldown written), which is shown. Landed late, before its stater may state again: the
-/// bond back to the stater but a tenth, of which half is the funder's and half is burned; of a time ahead, or later than
+/// bond back to the stater but a tenth, of which half is the funder's and half the other side's; of a time ahead, or later than
 /// that: half the bond to the funder and half burned (`reserve_cmds::void_told`).
 pub fn void_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["statement", "script"])?;

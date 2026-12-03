@@ -953,8 +953,8 @@ fn two2_lapse_late_dismiss() {
     let sg = ok("late", &tb::bilateral_void(&w.lib, &late, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 61))).expect("late"), &w.keys);
     let m = sg.tx.outputs.len() - 1;
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &bound.hash())));
-    // (Since 3 December 2026 a twentieth of the bond to who ended it, a twentieth burned, the rest to the stater:
-    // `two2_void_gives_nine_tenths_back`. It was half the bond.)
+    // (Since 3 December 2026 a twentieth of the bond to who ended it, a twentieth to the other side, the rest to the
+    // stater: `two2_void_late_ahead_and_beyond`. It was half the bond.)
     assert_eq!(sg.tx.outputs[m].value as i64, st.void_split(late.daa, true).1, "half of a tenth of the bond to who ended it");
     assert!(tb::bilateral_void(&w.lib, &s, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 62))).is_err(), "in time: not late");
     // A dispute that landed after T0 + 100 + 50: dismissed, the statement standing again.
@@ -986,9 +986,9 @@ fn stated_at(w: &W, on: &OLive<Bilateral>, st: &Statement, said: &[u8], landed: 
 /// late, before its stater may state again, has nine tenths of its bond back; one of a time ahead, or later than that,
 /// pays as it did. A's withdrawal of a bond of 4 KAS, stated by `KpfBiState`, at the testnet's terms:
 ///  - landed a block past its max delay and ended by a third key: A 3.6 KAS two before the last, the third key 0.2 KAS
-///    last, the burn 0.2 before it, to the sompi; each a sompi short, A's 3.6 KAS to the ender's key, the burn and the
-///    ender swapped: refused; the inputs' value is the outputs' and the fee. Ended by A's own key: A has the bond back
-///    less the burned twentieth, the copy's fee and its own;
+///    last, B (the side that did not state) 0.2 before it, to the sompi; each a sompi short, A's 3.6 KAS to the ender's
+///    key, B's twentieth to the ender's key, B's and the ender's swapped: refused; the inputs' value is the outputs' and
+///    the fee. Ended by A's own key: A has the bond back less B's twentieth, the copy's fee and its own;
 ///  - landed at the edge of the window, 2,600 DAA after its time, the same; a DAA later, at A's time written, its stake
 ///    is lost: 2 KAS to whoever ends it and 2 burned, nothing to A;
 ///  - of a time ahead (T0 + 1,000, landed at 6,510): 2 KAS to whoever ends it and 2 burned, nothing to A, as before;
@@ -1025,14 +1025,17 @@ fn two2_void_late_ahead_and_beyond() {
     let m = sg.tx.outputs.len() - 1;
     let pay = |sg: &OSigned, k: usize| (sg.tx.outputs[k].script_public_key.clone(), sg.tx.outputs[k].value as i64);
     assert_eq!(pay(&sg, 0), (hash_spk(&w.lib, &bound.hash()), pos.value as i64), "the position as bound, A's time written");
-    assert_eq!((pay(&sg, m), pay(&sg, m - 1), pay(&sg, m - 2)), ((p2pk(&w.c), 20_000_000), (burn.clone(), 20_000_000), (p2pk(&w.a), 360_000_000)));
-    for (k, what) in [(m, "the ender's"), (m - 1, "the burn's"), (m - 2, "A's")] {
+    assert_eq!((pay(&sg, m), pay(&sg, m - 1), pay(&sg, m - 2)), ((p2pk(&w.c), 20_000_000), (p2pk(&w.b), 20_000_000), (p2pk(&w.a), 360_000_000)));
+    assert!(!sg.tx.outputs.iter().any(|o| o.script_public_key == burn), "late on a bilateral position: nothing burned");
+    refused_at("B's twentieth to the ender's key", &set_spk(&b, m - 1, p2pk(&w.c)), &w.keys, 1);
+    refused_at("B's twentieth burned", &set_spk(&b, m - 1, burn.clone()), &w.keys, 1);
+    for (k, what) in [(m, "the ender's"), (m - 1, "B's"), (m - 2, "A's")] {
         refused_at(&format!("{what} a sompi short"), &set_value(&b, k, sg.tx.outputs[k].value - 1), &w.keys, 1);
     }
     refused_at("A's 3.6 KAS to the ender's key", &set_spk(&b, m - 2, p2pk(&w.c)), &w.keys, 1);
     let mut t = b.clone();
     t.tx.outputs.swap(m - 1, m);
-    refused_at("the burn and the ender swapped", &t, &w.keys, 1);
+    refused_at("B's and the ender's swapped", &t, &w.keys, 1);
     let (ins, outs) = (sg.entries.iter().map(|e| e.amount).sum::<u64>(), sg.tx.outputs.iter().map(|o| o.value).sum::<u64>());
     assert_eq!(ins, outs + sg.fee, "value conserved");
     assert_eq!(nets(&sg, &w.c), 20_000_000 - 200_000 - sg.fee as i64, "the third key: the ender's twentieth less the copy's fee and its own");
@@ -1041,7 +1044,7 @@ fn two2_void_late_ahead_and_beyond() {
     refused_at("216 bytes that are not the position", &with_arg(&b, 1, 14, bv(&[0x20; 216])), &w.keys, 1);
     // Ended by A's own key.
     let sg2 = ok("late, ended by A's own key", &tb::bilateral_void(&w.lib, &at_daa_of(T0 + 101), &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 363))).expect("late, by A"), &w.keys);
-    assert_eq!(nets(&sg2, &w.a), st.bond - 20_000_000 - 200_000 - sg2.fee as i64, "A has the bond back less the burned twentieth, the copy's fee and the network's");
+    assert_eq!(nets(&sg2, &w.a), st.bond - 20_000_000 - 200_000 - sg2.fee as i64, "A has the bond back less B's twentieth, the copy's fee and the network's");
     // The edge of the window, and a DAA beyond it.
     let edge = ok("landed 2,600 DAA after its time", &tb::bilateral_void(&w.lib, &at_daa_of(T0 + 2_600), &bound, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 364))).expect("edge"), &w.keys);
     assert_eq!(pay(&edge, edge.tx.outputs.len() - 3), (p2pk(&w.a), 360_000_000), "at the edge: nine tenths back");
@@ -1089,7 +1092,7 @@ fn two2_void_late_ahead_and_beyond() {
 /// testnet's terms, a round each, stated by A's key and ended by it (docs/DESIGN-STEP3-OFFERED.md, its last section):
 ///  - a time ahead, ended at once, then the next of a time 2,700 DAA further ahead, stated and ended at once: each round
 ///    loses half the bond (2 KAS), two copies' fees and two network fees, the price it paid at `5b26ad3`;
-///  - a time past, landed late, ended at once: the burned twentieth (0.2 KAS) and the same fees. A's next statement of a
+///  - a time past, landed late, ended at once: the twentieth paid to B (0.2 KAS) and the same fees. A's next statement of a
 ///    time before its time written (t0 + 2,601), of the grid's t0 + 2,600, is refused by `KpfBiState`
 ///    (`require(t0 >= iAt(mv, timeAt))`, line 184), and of t0 + 2,700 taken: a side is late on purpose and paid back at
 ///    most once in 2,700 DAA, beside a second where the first landed at the edge of its window;
@@ -1122,7 +1125,8 @@ fn two2_void_deliberate_rounds() {
     let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
     let v1 = ok("late, ended at once by A", &tb::bilateral_void(&w.lib, &live, &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 381))).expect("late"), &w.keys);
     let late_cost = -(nets(&s1, &w.a) + nets(&v1, &w.a));
-    assert_eq!(late_cost, 20_000_000 + 2 * 200_000 + s1.fee as i64 + v1.fee as i64, "a late round: the burned twentieth and the fees");
+    assert_eq!(late_cost, 20_000_000 + 2 * 200_000 + s1.fee as i64 + v1.fee as i64, "a late round: B's twentieth and the fees");
+    assert_eq!(nets(&v1, &w.b) + 1_000 * KAS, 20_000_000, "B is paid A's twentieth");
     let after = at_daa(&w, &bound, v1.tx.outputs[0].value as i64, (T0 + 102) as u64, 382);
     let (r1, rt1) = raw_take(&bound, SIDE_A, KAS, p, T0 + 2_600, after.value as i64);
     assert!(!states(&w, &after, &r1, &rt1.said()), "A's next statement of t0 + 2,600, before its time written");
@@ -1138,10 +1142,79 @@ fn two2_void_deliberate_rounds() {
     let banked_cost = -(nets(&s2, &w.a) + nets(&v2, &w.a));
     assert_eq!(banked_cost, 2 * KAS + 2 * 200_000 + s2.fee as i64 + v2.fee as i64, "beyond the window: half the bond and the fees");
     println!("two2 deliberate rounds (sompi: cost, statement fee, void fee): of a time ahead {ahead_rounds:?}; late {late_cost} ({} {}); banked, beyond the window {banked_cost}", s1.fee, v1.fee);
-    // Pinned, at the relay floor: a round of a time ahead 2.016152 KAS (2 KAS lost, 0.004 to the copies, 0.006968 and
-    // 0.005184 of fees: the price of `5b26ad3` to the sompi, the void's fee about 0.0004 KAS more for the 218 bytes of
-    // the position shown and the script's 85); a late round 0.216564; banked, beyond the window, as a time ahead.
-    assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (201_615_200, 21_656_400, 201_615_200));
+    // Pinned, at the relay floor: a round of a time ahead 2.016212 KAS (2 KAS lost, 0.004 to the copies, 0.006968 and
+    // 0.005244 of fees: the price of `5b26ad3` to the sompi, the void's fee about 0.0005 KAS more for the 218 bytes of
+    // the position shown and the script's 145); a late round 0.216613 (0.2 to B where `7186434` burned it: the same
+    // sompi, the void's fee 0.000049 more for the script's 60 bytes); banked, beyond the window, as a time ahead.
+    const AHEAD_ROUND: i64 = 201_621_200;
+    const LATE_ROUND: i64 = 21_661_300;
+    assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
+}
+
+/// Since 3 December 2026 the twentieth of a late statement on a bilateral position that is not the ender's goes to the
+/// side that did not state, the one the fault held up and that cannot cause it (docs/DESIGN-STEP3-OFFERED.md, its last
+/// section). At the testnet's terms, A's withdrawal of a bond of 4 KAS landed late:
+///  - (a) ended by B, the other side: B has the whole tenth, 0.4 KAS, in two outputs (pinned);
+///  - (b) ended by A's own key: A's deliberate late round costs it 0.2 KAS paid to B and the fees, the sompi `7186434`
+///    burned (pinned in `two2_void_deliberate_rounds`);
+///  - (c) A and B one holder: over the round the pair loses the copies' fees and the network's, nothing else;
+///  - (d) B cannot make A late: B's own statement and A's spend the position's same output, so whichever lands first
+///    makes the other fail to land at all, which costs it nothing (no fee, no bond); a statement's landing is no
+///    script's and no other key's to move;
+///  - (e) at the least bond (0.2 KAS) B's twentieth is 0.01 KAS and the funder of the void tops it up to 0.07 KAS: a
+///    third key that ends it pays B 0.06 of its own, and A ending its own pays B 0.07 in all.
+///  - the stater neither side of the position shown: the builder refuses (the script: `stmt_void_refund.rs` v3).
+#[test]
+fn two2_void_the_other_side() {
+    // (Pinned at the relay floor: B's net where it ends A's late statement; A's own late round at the least bond.)
+    const B_ENDS: i64 = 39_235_500;
+    const SMALL_LATE_ROUND: i64 = 8_661_200;
+    let w = world();
+    let pos = at_testnet_terms(&w, 390);
+    let x = &pos.s;
+    let p = P10 * 11 / 10;
+    let p2pk = |k: &Keypair| kpf_protocol::tx::p2pk_spk(&xk(k));
+    let void = w.script("KpfStmtVoid");
+    let (st, tk) = x.take(SIDE_A, KAS, &at(p), T0, pos.value as i64).expect("a withdrawal");
+    let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    let (s1, s) = stated_at(&w, &pos, &st, &tk.said(), (T0 + 101) as u64, 391);
+    // (a) Ended by B.
+    let vb = ok("late, ended by B", &tb::bilateral_void(&w.lib, &s, &bound, &void, xk(&w.b), w.payer(&w.b, &coin(&w.b, 392))).expect("by B"), &w.keys);
+    let m = vb.tx.outputs.len() - 1;
+    assert_eq!((&vb.tx.outputs[m].script_public_key, &vb.tx.outputs[m - 1].script_public_key), (&p2pk(&w.b), &p2pk(&w.b)), "B ends it and is the other side");
+    assert_eq!(nets(&vb, &w.b), 40_000_000 - 200_000 - vb.fee as i64, "B has the whole tenth less the copy's fee and its own");
+    // (c) A and B one holder: A stated, B ended (or A ended): the pair loses the fees alone.
+    let pair = nets(&s1, &w.a) + nets(&vb, &w.a) + 1_000 * KAS + nets(&vb, &w.b);
+    assert_eq!(pair, -(2 * 200_000 + s1.fee as i64 + vb.fee as i64), "the pair loses the copies' fees and the network's");
+    let va = ok("late, ended by A", &tb::bilateral_void(&w.lib, &s, &bound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 393))).expect("by A"), &w.keys);
+    let pair_a = nets(&s1, &w.a) + nets(&va, &w.a) + (nets(&va, &w.b) + 1_000 * KAS);
+    assert_eq!(pair_a, -(2 * 200_000 + s1.fee as i64 + va.fee as i64), "ended by A: the pair loses the fees alone too");
+    // (d) B's own statement on the same position spends the same output as A's.
+    let (sb, tkb) = x.take(SIDE_B, KAS, &at(p), T0, pos.value as i64).expect("B's withdrawal");
+    let a_tx = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 394))).expect("A's");
+    let b_tx = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &sb, &tkb.said(), w.payer(&w.b, &coin(&w.b, 395))).expect("B's");
+    assert_eq!(a_tx.tx.inputs[0].previous_outpoint, b_tx.tx.inputs[0].previous_outpoint, "the two spend the position's one output: one lands, the other never does");
+    assert_eq!(a_tx.tx.inputs[0].previous_outpoint, pos.op);
+    // (e) The least bond: margins of 1 KAS a side, a bond of 0.2 KAS.
+    let small = w.live(Bilateral { dispute_period: 600, ..w.two(1, P10, KAS, KAS) }, 0, 396);
+    let (ss, stk) = small.s.take(SIDE_A, KAS / 10, &at(P10), T0, small.value as i64).expect("a withdrawal of the least");
+    assert_eq!(ss.bond, NOTE_MIN, "the least bond");
+    let sbound = small.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
+    let (s2, l2) = stated_at(&w, &small, &ss, &stk.said(), (T0 + 101) as u64, 397);
+    let vc = ok("the least bond, late, ended by a third key", &tb::bilateral_void(&w.lib, &l2, &sbound, &void, xk(&w.c), w.payer(&w.c, &coin(&w.c, 398))).expect("small"), &w.keys);
+    let n = vc.tx.outputs.len() - 1;
+    assert_eq!((vc.tx.outputs[n].value, vc.tx.outputs[n - 1].value, vc.tx.outputs[n - 2].value), (7_000_000, 7_000_000, 18_000_000), "0.01 KAS halves topped up to 0.07");
+    assert_eq!((&vc.tx.outputs[n - 1].script_public_key, nets(&vc, &w.c)), (&p2pk(&w.b), 2_000_000 - 7_000_000 - 200_000 - vc.fee as i64), "B has 0.07; the third key pays B's top-up of 0.06");
+    let va2 = ok("the least bond, late, ended by A", &tb::bilateral_void(&w.lib, &l2, &sbound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 399))).expect("small, by A"), &w.keys);
+    let small_round = -(nets(&s2, &w.a) + nets(&va2, &w.a));
+    assert_eq!(small_round, 7_000_000 + 2 * 200_000 + s2.fee as i64 + va2.fee as i64, "A's own late round at the least bond: 0.07 to B and the fees");
+    // The stater neither side of the position shown: the builder refuses it (the script: `stmt_void_refund.rs` v3).
+    let stranger = Statement { stater_key: xk(&w.c), ..st };
+    let ls = OLive { s: stranger, value: s.value, id: s.id, op: s.op, daa: s.daa };
+    assert!(tb::bilateral_void(&w.lib, &ls, &bound, &void, xk(&w.f), w.payer(&w.f, &coin(&w.f, 400))).is_err(), "the builder: the stater is neither side");
+    println!("two2 the other side: (a) B nets {}; (c) the pair {} / {}; (e) the third key {}, A's own round {}", nets(&vb, &w.b), pair, pair_a, nets(&vc, &w.c), small_round);
+    assert_eq!(small_round, SMALL_LATE_ROUND);
+    assert_eq!(nets(&vb, &w.b), B_ENDS);
 }
 
 /// A position holding a sompi less than its pot (a state no script builds) is answered wrong at every end and handed

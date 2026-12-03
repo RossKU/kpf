@@ -14817,8 +14817,9 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
     // (3 December 2026, a late statement on a bilateral position gives nine tenths back, the position it binds shown:
-    // KpfStmtVoid 940 from 855. Docs/DESIGN-STEP3-OFFERED.md, its last section.)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 940), ("KpfBackedOpenLeg", 3152), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8061), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_413), ("KpfStmtDisputePoint", 2763), ("KpfBackedAnswerSplit", 2716)]);
+    // KpfStmtVoid 940 from 855; and its twentieth paid to the other side, not burned: 1,000. Docs/DESIGN-STEP3-OFFERED.md,
+    // its last section.)
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1000), ("KpfBackedOpenLeg", 3152), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8061), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_413), ("KpfStmtDisputePoint", 2763), ("KpfBackedAnswerSplit", 2716)]);
 }
 
 // ================================================================================================================

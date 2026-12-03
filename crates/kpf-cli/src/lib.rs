@@ -113,7 +113,8 @@ Statements (a change one side makes alone, with a bond; applied unless disputed 
   statement lapse  --statement FILE   a disputed point nobody answered within the dispute period
   statement void   --statement FILE   a statement that landed outside its max delay: the object again; half the
                    bond to the funder and half burned, but on a bilateral position landed late (and before its
-                   stater may state again) the bond back but a tenth (half of the tenth to the funder, half burned)
+                   stater may state again) the bond back but a tenth (a twentieth to the funder, a twentieth to
+                   the other side)
   statement dismiss --statement FILE   a dispute that came too late: the statement stands again
   statement end-by-note --statement FILE --ledger-note FILE   a withdrawal from a reserve ended by a ledger note that
                    landed before it and is not applied: the stater's bond is lost, half of it to the funder

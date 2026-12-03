@@ -5,8 +5,10 @@
 //! above nothing. A statement of kinds 2 to 4 is ended with the position it binds shown (bytes that hash to it); shown in
 //! 216 bytes it is a bilateral position (`KpfBiState`'s 183 and its fixed part's push), and one that landed late, at
 //! its time or after and no more than twice its max delay and two dispute periods after it (before its stater may state
-//! again), loses a tenth of its stake. Every other statement pays as it did: one of a time ahead, one on a reserve-backed
-//! position, a reserve's withdrawal and call, an entry, a position of 138 bytes.
+//! again), loses a tenth of its stake: half of the tenth to whoever ends it and the rest to the side that did not
+//! state, whose key the script reads from the bytes shown (A's at 34, B's at 67). Every other statement pays as it did,
+//! half burned: one of a time ahead, one on a reserve-backed position, a reserve's withdrawal and call, an entry, a
+//! position of 138 bytes.
 //!
 //! The model (`Statement::void_rule`, `void_split`) against the engine, on statements made by hand (the script reads a
 //! statement's hash, and of kinds 2 to 4 the bytes shown, whatever its object) and on statements stated by
@@ -21,7 +23,7 @@ use kpf_protocol::backed::{KIND_C_LEG_CLOSE, KIND_C_LIQUIDATE, KIND_C_MARK, KIND
 use kpf_protocol::cross::XTerms;
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::reserve::{Reserve, ReserveRow, DRAW_BOND_MIN, KIND_CALL, NOTE_BACK, NOTE_MIN, RESERVE_CARRIER};
-use kpf_protocol::thin::{Out, Outs, Position, Statement, VoidRule, BILATERAL_SHOWN, KIND_RESERVE_WITHDRAW, LATE_CUT, ORACLE_FEE};
+use kpf_protocol::thin::{other_side, Out, Outs, Position, Statement, VoidRule, BILATERAL_SHOWN, KIND_RESERVE_WITHDRAW, LATE_CUT, ORACLE_FEE, SHOWN_A_KEY_AT, SHOWN_B_KEY_AT};
 use kpf_protocol::thin_build::*;
 use kpf_protocol::tx::{bv, p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -64,6 +66,14 @@ fn script_takes(sg: &OSigned, f: impl Fn(&mut kaspa_consensus_core::tx::Transact
     let mut t = sg.tx.clone();
     f(&mut t);
     kpf_protocol::verify::run_inputs(&t, &sg.entries, kpf_protocol::verify::Meter::Unlimited)[1].is_ok()
+}
+/// As `script_takes`, the statement's output shown as landed at `daa`.
+fn script_takes_landed(sg: &OSigned, daa: u64, f: impl Fn(&mut kaspa_consensus_core::tx::Transaction)) -> bool {
+    let mut t = sg.tx.clone();
+    f(&mut t);
+    let mut e = sg.entries.clone();
+    e[0].block_daa_score = daa;
+    kpf_protocol::verify::run_inputs(&t, &e, kpf_protocol::verify::Meter::Unlimited)[1].is_ok()
 }
 fn paid(sg: &OSigned, key: &[u8; 32]) -> i64 {
     sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(key)).map(|o| o.value as i64).sum()
@@ -173,12 +183,25 @@ enum Form {
     Other,
 }
 
+/// The side that did not state, of the bilateral positions made by hand here (their stater is side A).
+fn other() -> [u8; 32] {
+    xk(&kp(13))
+}
+
+/// What a void is shown of a bilateral position made by hand: its fixed part's push, then side A's key and side B's,
+/// each pushed, as its 183 bytes begin, then the rest of them.
+fn bilateral_bytes(a: [u8; 32], b: [u8; 32], seed: u8) -> Vec<u8> {
+    let v = [vec![0x20], vec![seed; 32], vec![0x20], a.to_vec(), vec![0x20], b.to_vec(), vec![seed; 183 - 66]].concat();
+    assert_eq!((v.len(), &v[SHOWN_A_KEY_AT..SHOWN_A_KEY_AT + 32], &v[SHOWN_B_KEY_AT..SHOWN_B_KEY_AT + 32]), (BILATERAL_SHOWN, &a[..], &b[..]));
+    v
+}
+
 /// A statement made by hand of kind `kind` and bond `bond` by `stater`, whose object held `held`, of the time `t0`, at the
 /// testnet's max delay and dispute period; and what its void is shown (bytes that hash to its position, of the form's
-/// length, `seed` making them its own).
+/// length, `seed` making them its own; of a bilateral position, `stater` side A and `other()` side B).
 fn by_hand(form: Form, kind: i64, bond: i64, held: i64, t0: i64, stater: [u8; 32], seed: u8) -> (Statement, Vec<u8>) {
     let shown: Vec<u8> = match form {
-        Form::Bilateral => [vec![0x20], vec![seed; BILATERAL_SHOWN - 1]].concat(),
+        Form::Bilateral => bilateral_bytes(stater, other(), seed),
         Form::Plain => [vec![0x20], vec![seed; 170]].concat(),
         Form::Other => vec![],
     };
@@ -223,6 +246,11 @@ fn v1_the_rule_and_the_split_to_the_sompi() {
         assert_eq!((s.void_rule(landed, bilateral), s.void_split(landed, bilateral)), (rule, want), "{what}");
     }
     assert_eq!(void_burned(&st(KIND_C_WITHDRAW, NOTE_MIN)), 10_000_000, "`void_burned` is the burn where the stake is lost");
+    // The side that did not state, read where the script reads it.
+    let (a, b, c) = ([0xa1; 32], [0xb2; 32], [0xc3; 32]);
+    let bytes = bilateral_bytes(a, b, 9);
+    assert_eq!((other_side(&bytes, &a), other_side(&bytes, &b), other_side(&bytes, &c), other_side(&bytes[..98], &a)), (Some(b), Some(a), None, None));
+    assert_eq!(other_side(&bilateral_bytes(a, a, 9), &a), Some(a), "one key both sides: itself");
     // 30,000 statements: the parts sum to the bond less what no output is asked (a sompi, where half of what is lost is
     // nothing), none below nothing; the stake or its tenth is lost by the rule.
     let mut x: u64 = 0x5eed_0000_0000_0d1d;
@@ -251,7 +279,9 @@ fn v1_the_rule_and_the_split_to_the_sompi() {
 /// up to `VOID_OUTPUT_MIN` where a tenth is lost, to `VIABLE_OUTPUT_MIN` where the stake is), the copy its fee alone, the
 /// inputs' value the outputs' and the fee. A sompi short of what the script asks at each output it asks: refused (the
 /// script's verdict, whatever a block would take); at what it asks: taken. The stater's output to another key, the burn
-/// to the sender, the burn and the ender swapped: refused. In its time: refused. What the ender nets.
+/// (or, late on a bilateral position, the other side's) to the sender, it and the ender's swapped: refused. Late on a
+/// bilateral position, the rest is paid to the other side's key and nothing is burned. In its time: refused. What the
+/// ender nets.
 #[test]
 fn v2_the_engine_pays_what_the_model_says() {
     let w = world();
@@ -288,7 +318,9 @@ fn v2_the_engine_pays_what_the_model_says() {
                 assert_eq!(pay(0), (hash_spk(&w.lib, &st.position), held), "{what}: the object again, the bond less");
                 assert_eq!(sg.tx.outputs[1].value, w.script("KpfStmtVoid").value + ORACLE_FEE as u64, "{what}: the copy its fee alone");
                 assert_eq!(pay(m), (p2pk_spk(&xk(ender)), to_ender.max(least)), "{what}: the ender's half, last");
-                assert_eq!(pay(m - 1), (burn.clone(), burned.max(least)), "{what}: the burn's half, before it");
+                let sink = if rule == VoidRule::LateBilateral { p2pk_spk(&other()) } else { burn.clone() };
+                assert_eq!(pay(m - 1), (sink, burned.max(least)), "{what}: the rest, burned or the other side's, before it");
+                assert_eq!(sg.tx.outputs.iter().any(|o| o.script_public_key == burn), rule != VoidRule::LateBilateral, "{what}: burned where the stake is lost alone");
                 if back > 0 {
                     assert_eq!(pay(m - 2), (p2pk_spk(&st.stater_key), back), "{what}: the stater's, two before the last");
                     assert!(script_takes(&sg, |t| t.outputs[m - 2].value = back as u64) && !script_takes(&sg, |t| t.outputs[m - 2].value = back as u64 - 1), "{what}: the stater's a sompi short");
@@ -296,12 +328,15 @@ fn v2_the_engine_pays_what_the_model_says() {
                 } else {
                     assert!(!sg.tx.outputs.iter().any(|o| o.script_public_key == p2pk_spk(&st.stater_key) && !own), "{what}: nothing back to the stater");
                 }
-                for (k, v, part) in [(m, to_ender, "the ender's"), (m - 1, burned, "the burn's")] {
+                for (k, v, part) in [(m, to_ender, "the ender's"), (m - 1, burned, "the rest's")] {
                     assert!(script_takes(&sg, |t| t.outputs[k].value = v as u64), "{what}: {part} at what the script asks");
                     assert!(!script_takes(&sg, |t| t.outputs[k].value = v as u64 - 1), "{what}: {part} a sompi short");
                 }
-                assert!(!script_takes(&sg, |t| t.outputs[m - 1].script_public_key = p2pk_spk(&xk(ender))), "{what}: the burn to the sender");
-                assert!(!script_takes(&sg, |t| t.outputs.swap(m - 1, m)), "{what}: the burn and the ender swapped");
+                assert!(!script_takes(&sg, |t| t.outputs[m - 1].script_public_key = p2pk_spk(&xk(ender))), "{what}: the rest to the sender");
+                assert!(!script_takes(&sg, |t| t.outputs.swap(m - 1, m)), "{what}: the rest and the ender's swapped");
+                if rule == VoidRule::LateBilateral {
+                    assert!(!script_takes(&sg, |t| t.outputs[m - 1].script_public_key = burn.clone()), "{what}: the other side's twentieth burned");
+                }
                 let ins: u64 = sg.entries.iter().map(|e| e.amount).sum();
                 let outs: u64 = sg.tx.outputs.iter().map(|o| o.value).sum();
                 assert_eq!(ins, outs + sg.fee, "{what}: value conserved");
@@ -391,6 +426,27 @@ fn v3_a_form_cannot_pass_for_another() {
     let mut t = whole.clone();
     t.entries[0].block_daa_score = late;
     assert!(!accepted(&t, &w.keys), "the whole stake's split for a late bilateral statement");
+    // The stater neither side of the position shown: the builder refuses the late void; the script refuses the outputs it
+    // takes where the stater is side A (the void built as of a time ahead, then shown landed late, its outputs the late
+    // split's: the stater 3.6 KAS, side B 0.2, the ender 0.2).
+    let (kz, kw) = (xk(&w.z), xk(&w.w));
+    for (a, what) in [(kw, "the stater side A"), (xk(&w.c), "the stater neither side")] {
+        let bytes = bilateral_bytes(a, kz, 51);
+        let (base, _) = by_hand(Form::Other, 2, 4 * KAS1, held, T0, kw, 51);
+        let sn = Statement { position: blake2b(&bytes), ..base };
+        let ln = OLive { s: sn, value: (held + 4 * KAS1) as u64, id: Some(w.rid()), op: op(51), daa: late };
+        assert_eq!(w.void(&ln, &bytes, &w.f, 52).is_ok(), a == kw, "the builder, {what}");
+        let ahead = signed(&format!("{what}: as of a time ahead"), &w.void(&OLive { daa: (T0 - 1) as u64, ..ln }, &bytes, &w.f, 53).unwrap(), &w.keys);
+        // (The stater's output is put before side B's: two before the last, at no input's place.)
+        let taken = script_takes_landed(&ahead, late, |t| {
+            let k = t.outputs.len();
+            t.outputs[k - 1].value = 20_000_000;
+            t.outputs[k - 2].script_public_key = p2pk_spk(&kz);
+            t.outputs[k - 2].value = 20_000_000;
+            t.outputs.insert(k - 2, kaspa_consensus_core::tx::TransactionOutput { value: 360_000_000, script_public_key: p2pk_spk(&kw), covenant: None });
+        });
+        assert_eq!(taken, a == kw, "the script, {what}");
+    }
 }
 
 /// Stated by `KpfStmtState` on a reserve-backed position by its user, of a time ahead, and ended at once by the user's
@@ -421,8 +477,9 @@ fn v4_a_reserve_backed_position_pays_as_it_did() {
         }
     }
     println!("v4 a reserve-backed position at the least bond, each round by the user's own key (the time, sompi, the statement's fee, the void's): {costs:?}");
-    // Pinned, at the relay floor: 0.116152 KAS a round, ahead or late (0.1 lost, 0.004 to the copies, the fees).
-    assert!(costs.iter().all(|c| c.1 == 11_615_200), "{costs:?}");
+    // Pinned, at the relay floor: 0.116212 KAS a round, ahead or late (0.1 lost, 0.004 to the copies, the fees; the
+    // price of `5b26ad3`, the void's fee 0.00006 KAS more than at `7186434` for the script's 60 more bytes).
+    assert!(costs.iter().all(|c| c.1 == 11_621_200), "{costs:?}");
 }
 
 /// Stated by `KpfStmtState` on a reserve: a call (kind 11) by a stranger's key of a time ahead, and a withdrawal by its

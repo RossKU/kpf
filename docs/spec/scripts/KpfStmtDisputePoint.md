@@ -134,7 +134,7 @@ object again, holding the bond less. The stake (the bond less what its ledger no
 
 - whoever ends it is paid half of what is lost, rounded down, at the last output (`m`);
 - the burn script is paid the rest (its odd sompi) at the output before (`m - 1`), where half is above
-  nothing;
+  nothing (in the case below, the side that did not state);
 - the stater is paid the bond less what is lost at `m - 2`, where that is above nothing.
 
 **A late statement on a bilateral position loses a tenth of its stake** (`LATE_CUT`), where it landed at
@@ -146,7 +146,18 @@ them, so it cannot hide the form to take half. Shown in 216 bytes (`BI_SHOWN`: t
 hash and a moving part of 183 bytes) it is a bilateral position. `KpfStmtState` states kinds 2 to 4 on 138
 bytes alone (171 shown), and no other script writes those kinds. A stater cannot show 216 bytes for
 another form's position: the hash of a string of another length. Of any other kind nothing shown is
-read.
+read. In this case the rest of the tenth, half and its odd sompi, is paid not to the burn script but to
+the side that did not state, a plain P2PK output at `m - 1`. Its key is read from what is shown: A's at
+34..66 and B's at 67..99 (`A_KEY_AT`, `B_KEY_AT`: after the fixed part's push and each key's push byte).
+The stater is side A's key or side B's, and the other is paid; a stater that is neither is refused, which
+no statement of `KpfBiState` is (it holds the stater to the side's key).
+
+What is forfeited goes to the party the fault inconvenienced, never to one that can cause it. The other
+side's position was held while the late statement stood, and it cannot make the stater late: it delays no
+block, and a statement of its own on the position spends the same output, so that the stater's statement
+fails to land at all, which costs the stater nothing. Burning it would take coins out of circulation for a
+fault that is often a node's queue. Paying it as a miner's fee is unsound: a stater that mines takes it
+back, and no opcode reads a fee. The other cases still burn half the stake; they are for step 4's paper.
 
 Why the bilateral form alone, and only late. A statement of the tool is never ahead: its transaction
 carries a lock time of its `t0`. One ahead is the stater's own doing, voidable at once, and its price is
@@ -165,7 +176,8 @@ from a stake of 1.4 KAS. The copy gains its fee alone, by `goesOn`.
 
 History: review T31-5 burned the half the copy kept for the pool (795 to 855 bytes). On 3 December 2026 a
 late statement on a bilateral position is given nine tenths back, and the position shown (855 to 940
-bytes; `docs/DESIGN-STEP3-OFFERED.md`, its last section).
+bytes); the same day its twentieth that is not the ender's is paid to the other side and not burned (940
+to 1,000 bytes; `docs/DESIGN-STEP3-OFFERED.md`, its last section).
 
 ## KpfStmtAnswerRow
 

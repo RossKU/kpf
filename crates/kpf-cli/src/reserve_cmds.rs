@@ -4075,23 +4075,25 @@ pub fn void_cmd(a: &Args) -> R<()> {
 
 /// What `KpfStmtVoid` pays of the bond of a statement out of its time that landed at `landed`, said before it is signed
 /// (`Statement::void_rule`, `void_split`; `bilateral`: the position it binds is shown as a bilateral position): which
-/// rule applied, what goes back to the stater, to the funder (which ends it) and to the burn; where a tenth is lost, each
-/// half of it topped up to `VOID_OUTPUT_MIN` by the funder.
+/// rule applied, what goes back to the stater, to the funder (which ends it) and to the burn, or where a tenth is lost
+/// to the side that did not state; each half of a tenth topped up to `VOID_OUTPUT_MIN` by the funder.
 pub(crate) fn void_told(st: &Statement, landed: u64, bilateral: bool) -> String {
     let rule = st.void_rule(landed, bilateral);
-    let (back, to_ender, burned) = st.void_split(landed, bilateral);
+    let (back, to_ender, rest) = st.void_split(landed, bilateral);
     let min = tb::VOID_OUTPUT_MIN as i64;
-    let topped = if rule == VoidRule::LateBilateral && to_ender + burned > 0 && to_ender.min(burned) < min {
+    let late = rule == VoidRule::LateBilateral;
+    let topped = if late && to_ender + rest > 0 && to_ender.min(rest) < min {
         format!(" (each half topped up to {} KAS by the funder: a block takes no smaller output beside the others)", fmt_kas(min as i128))
     } else {
         String::new()
     };
     format!(
-        "{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS burned{topped}",
+        "{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS {}{topped}",
         rule.said(),
         fmt_kas(back as i128),
         fmt_kas(to_ender as i128),
-        fmt_kas(burned as i128)
+        fmt_kas(rest as i128),
+        if late { "to the other side" } else { "burned" }
     )
 }
 
