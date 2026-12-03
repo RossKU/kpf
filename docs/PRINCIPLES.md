@@ -1,0 +1,62 @@
+# Principles (read before anything else; one page)
+
+What the founder decided on 2 and 3 December 2026, in the founder's own sentences where they are on record. Where
+another document, a comment or the code says otherwise, this page holds and the other is a gap to close: it is never
+explained as the design. A rule that is replaced is deleted, not kept beside the new one ("keeping it is confusing").
+
+Status: drafted by the tool's writer from the founder's words; **awaiting the founder's reading**.
+
+## 原則（創業者の言葉）
+
+1. **当事者は 3 つだけ**: 利用者・執行者（Executor）・委員会。「業者」という当事者はいない。
+2. **ポジションは必ず利用者と利用者の間のもの。**「リザーブ相手」という種類の相手は存在しない。
+3. **コード上のスイッチは 2 つだけ**: リザーブの有無（各側が証拠金を箱の中に置くか、自分のリザーブで支えるか）と、
+   保有手数料の有無。能動・受動は運用の言い方で、コード上の物ではない。
+4. **リザーブは誰でも選べる。** 大きな持ち主が 1 人で数十人の相手になるのは構わないが、それは規模であって身分ではない。
+5. **「引き受ける」役割はない。** 保有手数料は役割への対価ではなく、入るときに 2 人が合意する符号付きの数字 1 つ。
+   動くのは差額だけ。どの組み合わせでも同じ決まり。
+6. **9 割は利用者どうし、残りを取りたい人が取る。** 取る人は役割で、誰でもなれる。
+7. **骨格を先に。** 4 つの組み合わせ（リザーブの有無 × 手数料の有無）を 1 つの入口から選べることが、機能の追加より先。
+8. **資金は後ろで持てることが大事。** 1 対 1 の箱を活かしつつ、証拠金は後ろに置けて、複数の相手と個別にレッグを組める。
+
+## The same, for whoever writes code or documents here
+
+1. Three parties: participants, Executors, the committee. No dealer, no house, no clearing party.
+2. Every position is between two participants. A reserve is where one side keeps its margin; it is not a kind of
+   counterparty.
+3. Two switches in code and no more: with a reserve or without (each side: its margin in the position, or behind in
+   its own reserve), with a holding fee or without. Active and passive are ways of running, not things in code.
+4. Anyone may hold a reserve. Size is not a role.
+5. Nobody is paid for a role. A holding fee is one signed number the two sides agree at entry; only the net moves; one
+   rule for every combination.
+6. Nine tenths between participants; whoever chooses takes what nobody matched.
+7. The skeleton first: the four combinations chosen from one entrance, before features.
+8. Margin kept behind matters: one position between two, margins behind, legs with many counterparties.
+
+## Words not to write, and what to write instead
+
+| Not | Instead |
+|---|---|
+| 業者, dealer, house, market maker (as a party), clearing party, cross trader | 利用者 / participant; where the reserve matters: "リザーブで支える側", "the side backed by a reserve", "the reserve's holder" (a participant) |
+| リザーブ相手（のポジション）, "against a reserve", "the user and the holder" as two kinds | "片側がリザーブのポジション", "a position with one side behind a reserve"; side A, side B |
+| 引き受ける, carries / takes on the other side (as a role), "is paid for carrying" | "合意した保有手数料", "the fee the two sides agreed" |
+| "the user always pays", "a user is never paid" (as a rule) | "not built" for a direction that is not built |
+| 口座, account (for a position) | ポジション / position |
+
+## Where the code is not yet so (gaps, not rules)
+
+- Two families of scripts: both sides in the position (183 bytes), and one side behind a reserve (171 bytes) with side
+  A fixed as the side in the position and side B as the side behind the reserve.
+- A holding fee is built only as "the side in the position pays the side behind the reserve".
+- Both sides behind reserves is not designed.
+- Two libraries, two registries, two loops, two chain readers.
+- The glossary's and the help's English still say "the user's side" and "the reserve's holder" as if they were two
+  kinds; `position open --a KEY --b HOLDER-KEY`.
+
+## How this page is kept
+
+- Every brief to a builder, a writer or a reviewer begins with this page's path and its eight lines.
+- `python tools/check-words.py` lists the words of the table in the living documents and the tool's texts; it is run
+  before a commit.
+- A document written before 2 December 2026 that contradicts this page gets one line at its top saying so, or goes to
+  `docs/legacy/`.
