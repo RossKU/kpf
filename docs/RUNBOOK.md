@@ -45,7 +45,15 @@ connection (a command alone spends most of its seconds starting: `lib.rs` 459-46
 5. Your folder of the chain (of a reserve-backed registry, or of a bilateral one: the same command, the library's
    genesis telling which): `kpf registry sync --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json
    --node URL [--only YOURKEY]`; a folder begun from another's: `--begin-from OTHERDIR` (nothing of it believed:
-   15.24a). A node keeps about a day and a half; after two days away, `--from-now` (15.24a).
+   15.24a). A node keeps about a day and a half; after two days away, `--from-now` (15.24a). The chain is followed
+   from `DIR/cursor.json` as the reference's Indexer follows it (`docs/LIVE-36.md`, "The chain followed as the
+   reference follows it"): a block a reorganization takes out is undone first (what its transactions wrote goes to
+   `DIR/undone/`, what they spent comes back from `DIR/spent/`, a trade's line is taken out) and read again where the
+   new chain accepts it. A reading short of the node's present (it says so: 200 answers, or two minutes, a run) applies
+   nothing past it: run it again. "The reading of the chain is stopped" (the node pruned the cursor, knows
+   none of the stored blocks, or contradicts them) asks nothing more until you begin again: `--from-now`, or
+   `--begin-from OTHERDIR`. The count's "N of M settled" is of objects 100 DAA deep: a reorganization can still undo
+   the rest, and the folder follows it.
 
 ## 1. A user of a reserve-backed position
 
@@ -225,7 +233,13 @@ block, within the dispute's time, and is built again; a dispute the node dropped
 --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json` to keep a registry's folder (`registry sync`, the Indexer;
 `market candles --dir DIR2` draws it) on the same connection: of a bilateral registry (the library of 89), the loop
 learns from it each round the positions of your keys that it does not hold (a second match, a taking), each said
-"newly watched", and watches them from the next round on. What it asked and heard is the line in
+"newly watched", and watches them from the next round on. The registry's folder takes sixteen chain answers a round
+at the most, after your own duties; a folder far behind is read on a round every 5 DAA until it is at the present. The
+loop's own reading of the chain (`DIR/watch-cursor.json`) is followed as `registry sync`'s: what a reorganization takes
+out is undone to `DIR/undone/` and read again from the new chain, with its new landing (every time the loop waits for is
+counted from it again); a lie is disputed as soon as it is read, settled or not; a dispute of yours that a
+reorganization removes and the new chain does not take is sent again on its coin, which stands again. `--from-now`
+begins the loop's reading at the present (a stopped reading says so every round). What it asked and heard is the line in
 `DIR/node-load.txt`, written after each round. Its own liquidations are not waited for: the next rounds see them land,
 or kill them past their time; so its disputes past the last time to dispute.
 6. A dispute of your own statement: `kpf executor run --statement FILE --feed-log FEED --jobs answer`, or by hand

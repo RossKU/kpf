@@ -161,8 +161,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
-                   liquidates, offers or sets off. With --node it reads the chain each round; without, the folder
-                   alone, one round unless --rounds. --listen: one connection, subscribed to the DAA score and to the
+                   liquidates, offers or sets off. With --node it reads the chain each round, from
+                   DIR/watch-cursor.json as `registry sync` follows it (what a reorganization takes out undone to
+                   DIR/undone and read again from the new chain; a lie is disputed as soon as it is read, settled or
+                   not; --from-now begins its reading at the present); without, the folder alone, one round unless
+                   --rounds. --listen: one connection, subscribed to the DAA score and to the
                    outputs of the watched objects and the funder; a round where one changes, where the score reaches
                    a time the folder waits for, where a file is written into DIR, and --resync-daa DAA after the
                    last round that read the chain (a third of the shortest dispute period watched at the most, 600
@@ -2743,7 +2746,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
     let positions: Vec<(&Loaded, &Bilateral)> = objs.iter().filter_map(|(_, l)| if let BilateralObj::Position(x) = &l.obj { Some((l, x)) } else { None }).collect();
     let under: Vec<Bilateral> = positions.iter().map(|(_, x)| (*x).clone()).collect();
     let given = if a.has("price") { Some(price(a, "price")?) } else { None };
-    let mut row = |ask: bool, unit: i128, units: i64, what: String| rows.push(crate::entrance::BookRow { ask, unit, units, reserve: None, fee: None, what });
+    let mut row = |ask: bool, unit: i128, units: i64, what: String, landed: Option<u64>| rows.push(crate::entrance::BookRow { ask, unit, units, reserve: None, fee: None, what, landed });
     for (_, l) in &objs {
         match &l.obj {
             BilateralObj::Offer(o) => {
@@ -2774,7 +2777,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                     (Some(e), Some(long)) => {
                         let g = &x.legs[0];
                         let m = if o.side == SIDE_A { x.a_margin } else { x.b_margin };
-                        row(long, e as i128, g.size, format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }));
+                        row(long, e as i128, g.size, format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }), l.f.daa);
                     }
                     _ => {
                         let equity = given.map(|p| format!("its equity at {} KAS: {} KAS", fmt_kas(p as i128), fmt_kas(kpf_protocol::bilateral::due_at(x, o.side, &vec![p; x.legs.len()]) as i128))).unwrap_or_else(|| "its equity: give --price KAS".into());
@@ -2790,7 +2793,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                 let soft = if r.expiry > 0 { format!("expiry DAA {} (soft)", r.expiry) } else { "no expiry (soft: 90 days unchanged)".to_string() };
                 let long = r.side_way() == LONG;
                 let asked = if r.counter_margin > 0 { format!("{} basis points", r.counter_margin) } else { "the maintenance".into() };
-                row(!long, r.price as i128, r.left, format!("a bilateral {} order: margin {} KAS for what is left; counter margin asked {asked}; dispute period {} DAA; {soft}", if long { "long" } else { "short" }, fmt_kas(r.margin as i128), t.dispute_period));
+                row(!long, r.price as i128, r.left, format!("a bilateral {} order: margin {} KAS for what is left; counter margin asked {asked}; dispute period {} DAA; {soft}", if long { "long" } else { "short" }, fmt_kas(r.margin as i128), t.dispute_period), l.f.daa);
             }
             _ => {}
         }

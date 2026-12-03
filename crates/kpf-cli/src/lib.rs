@@ -12,6 +12,7 @@ pub mod evcmds;
 pub mod fees;
 pub mod ocmds;
 pub mod files;
+pub mod follow;
 pub mod keys;
 pub mod listen;
 pub mod node;
@@ -68,7 +69,8 @@ Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
                    [--price KAS | --price-file FILE] [--feed FEED.txt] [--now DAA] [--form any|bilateral|reserve-backed]
                    the book of one market, one price axis, best first: the bilateral orders and offered sides of the
                    folder, and for each --reserve FILE that reserve's offers and bids; each line says its two switches
-                   (isolated or the reserve that backs it; no fee or the fee its taker pays a day). --form narrows
+                   (isolated or the reserve that backs it; no fee or the fee its taker pays a day) and how deep its
+                   object is (settled at 100 DAA, at --now or the node's present). --form narrows
   show             --object FILE [--prices FILE]   what a position, a reserve, a bid, an offer, an order, a ledger note
                    or a statement says, of either form (read from the file); of a statement, with --prices (one a leg,
                    or a row), the first point of it that is wrong
@@ -197,7 +199,8 @@ Markets
                    market's committee began empty and that its spread leaves the tolerance a margin
   market risk      --reserve FILE --market M.json --committee COMMITTEE.json --price KAS [--dir DIR]   before
                    entering: who prices the market and with what at stake, and what a price moves under the reserve
-  market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles
+  market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
+                   trade of trades.json says whether it is settled (100 DAA deep at --now-daa)
 
 Library, registry, fees
   library create   [--copies 2] [--carrier 10] [--committee ID]   copies of each script under one covenant id. Every
@@ -218,7 +221,12 @@ Library, registry, fees
                    of the 89 and its registry of bilateral anchors (`library create --form bilateral`): the copies
                    of its scripts that stand in DIR/scripts, its anchors, and the bilateral objects rebuilt from the
                    chain (orders, positions of a match, a taking or a hand-over, statements, disputes, offered
-                   sides), each held to its output's script; a match a trade (DIR/trades.jsonl); no --only
+                   sides), each held to its output's script; a match a trade (DIR/trades.jsonl); no --only. The
+                   chain is followed from DIR/cursor.json as the reference's Indexer follows it: a block a
+                   reorganization takes out is undone first (what it wrote to DIR/undone, what it spent back from
+                   DIR/spent, its trade's line out) and read again where the new chain accepts it; a reading short
+                   of the node's present applies nothing past it; a contradiction or a pruned cursor stops it
+                   until --from-now or --begin-from. The count says how many objects are settled (100 DAA deep)
   registry read    --tx FILE --dir DIR [--registry REGISTRY-tx.json]   the folder after one transaction's file
   fees sweep       --lib GENESIS-tx.json --node URL --funder KEY [--copy NAME]   the oracle fees gathered in a copy
                    of a script, to the library's fee pool; the sender keeps a twentieth (its keeper fee)

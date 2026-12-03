@@ -100,6 +100,8 @@ pub(crate) struct BookRow {
     /// The second switch, as whoever takes the line pays it: `None` no fee.
     pub(crate) fee: Option<String>,
     pub(crate) what: String,
+    /// Where its object landed, as its file says.
+    pub(crate) landed: Option<u64>,
 }
 
 /// The name a reserve-backed line says of its reserve: the file's name (never a hash; A.3).
@@ -135,6 +137,14 @@ pub fn book_cmd(a: &Args) -> R<()> {
         }
     }
     let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
+    // (How deep each line's object is: settled from `follow::SETTLE_DAA`, at `--daa` or the node's present.)
+    let now: Option<u64> = match a.get("now").or_else(|| a.get("daa")) {
+        Some(d) => Some(d.parse().map_err(|_| "--now is the chain's DAA score".to_string())?),
+        None => match crate::cmds::connect(a)? {
+            Some(mut n) => Some(n.check_network()?),
+            None => None,
+        },
+    };
     // (Best first, as the help says: the lowest ask, the highest bid. Review T37-14.)
     let side = |ask: bool| {
         let mut v: Vec<&BookRow> = rows.iter().filter(|r| r.ask == ask).collect();
@@ -149,7 +159,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
                 None => "isolated".into(),
             };
             let second = r.fee.clone().unwrap_or_else(|| "no fee".into());
-            println!("  {:>14} KAS{}  {:>10} unit(s)  {first:<20} {second:<22} {}", fmt_kas(r.unit), over(r.unit), fmt_units(r.units as i128, scale as i128), r.what);
+            println!("  {:>14} KAS{}  {:>10} unit(s)  {first:<20} {second:<22} {}; {}", fmt_kas(r.unit), over(r.unit), fmt_units(r.units as i128, scale as i128), r.what, crate::follow::depth_said(r.landed, now));
         }
     };
     println!("ASKS (to buy: to have a long, or to be out of a short)");
@@ -157,6 +167,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     println!("BIDS (to sell: to have a short, or to be out of a long)");
     side(false);
     println!("each line says its two switches: isolated (no reserve, a bilateral position) or the reserve that backs it; no fee, or the fee its taker pays a day");
+    println!("each line says how deep its object is: settled at {} DAA deep (a reorganization can still undo what is not; the folder that `registry sync` keeps follows it)", crate::follow::SETTLE_DAA);
     println!("ranked by the price a unit alone: the fee a day, an order's tip and the counter margin it asks are beside it and not in the rank; a bilateral order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
     if form != "bilateral" && reserves.is_empty() {
         println!("no --reserve: no reserve-backed offer or bid is listed (--reserve FILE, once a reserve)");

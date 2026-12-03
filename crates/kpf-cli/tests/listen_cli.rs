@@ -7,15 +7,16 @@
 //! it at once.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
+use kaspa_consensus_core::tx::Transaction;
 use kpf_cli::files::ObjFile;
 use kpf_cli::node::{load, load_line, load_reset, set_test_wire, Wire};
-use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
+use kpf_protocol::network::{p2pk_address, p2sh_address, spk_address, Network};
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
@@ -24,7 +25,8 @@ const KAS: u64 = 100_000_000;
 /// table of outputs by address. `touch` notifies a change of an address's outputs once, at a score; `writes` appends a
 /// line to a file once, at a score (the feed writing its log as the chain passes a time). `refuse`: the refusals of the
 /// next submissions, in order; `submits`: the score at each submission. It holds no transaction waiting: asked of one,
-/// it answers "not found".
+/// it answers "not found". `mini`: a node of a chain, which answers the chain, the outputs, the blocks and the
+/// submissions itself; `sent_at`: the score at each request.
 #[derive(Default)]
 struct Shared {
     daa: u64,
@@ -35,7 +37,137 @@ struct Shared {
     writes: Vec<(u64, String, String)>,
     refuse: VecDeque<String>,
     submits: Vec<u64>,
+    mini: Option<Mini>,
+    sent_at: Vec<u64>,
 }
+
+/// A node of a chain (`Shared::mini`): its chain blocks, each with the DAA score it landed at and the transactions it
+/// accepted; the outputs of the test's table before them (`base`), what stands being that less what they spent and
+/// with what they made; a transaction sent is taken in a block at the next score; a reorganization at a score sets the
+/// newest blocks aside and puts one block in their place that accepts again what `again` keeps of theirs (the rest is
+/// dropped: never in a block, never waiting). Answers of the chain are of `cap` blocks at the most.
+struct Mini {
+    chain: Vec<(String, u64, Vec<Transaction>)>,
+    side: Vec<String>,
+    side_base: usize,
+    waiting: Vec<Transaction>,
+    base: BTreeMap<String, Vec<Value>>,
+    reorgs: Vec<(u64, usize, Box<dyn Fn(&Transaction) -> bool>)>,
+    /// Transactions another key sends, taken in a block of their own at a score.
+    sends: Vec<(u64, Transaction)>,
+    cap: usize,
+    made: usize,
+    /// The chain blocks each chain answer added, and the block it was asked from.
+    asked: Vec<(String, usize)>,
+}
+
+impl Mini {
+    fn new(first: &str, daa: u64, base: BTreeMap<String, Vec<Value>>) -> Mini {
+        Mini { chain: vec![(first.to_string(), daa, vec![])], side: vec![], side_base: 0, waiting: vec![], base, reorgs: vec![], sends: vec![], cap: 0, made: 0, asked: vec![] }
+    }
+
+    /// Empty chain blocks after the first: `prefix1`, `prefix2`, ..., at the first's score.
+    fn grow(&mut self, prefix: &str, n: usize) {
+        let d = self.chain[0].1;
+        for k in 1..=n {
+            self.chain.push((format!("{prefix}{k}"), d, vec![]));
+        }
+    }
+
+    /// What stands: the table less what the chain's transactions spent, with what they made.
+    fn outputs(&self) -> BTreeMap<String, Vec<Value>> {
+        let mut set: BTreeMap<(String, u32), (String, Value)> = BTreeMap::new();
+        for (a, es) in &self.base {
+            for e in es {
+                set.insert((e["outpoint"]["transactionId"].as_str().unwrap().to_string(), e["outpoint"]["index"].as_u64().unwrap() as u32), (a.clone(), e.clone()));
+            }
+        }
+        for (_, daa, txs) in &self.chain {
+            for t in txs {
+                for i in &t.inputs {
+                    set.remove(&(i.previous_outpoint.transaction_id.to_string(), i.previous_outpoint.index));
+                }
+                for (k, o) in t.outputs.iter().enumerate() {
+                    let at = spk_address(&o.script_public_key, Network::Testnet10).expect("an address");
+                    let mut u = json!({"amount": o.value, "blockDaaScore": daa});
+                    if let Some(c) = o.covenant {
+                        u["covenantId"] = json!(c.covenant_id.to_string());
+                    }
+                    set.insert((t.id().to_string(), k as u32), (at.clone(), json!({"address": at, "outpoint": {"transactionId": t.id().to_string(), "index": k}, "utxoEntry": u})));
+                }
+            }
+        }
+        let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for (_, (a, e)) in set {
+            out.entry(a).or_default().push(e);
+        }
+        out
+    }
+
+    /// The score moved to `daa`: what waits is taken in a block, a reorganization due is made. The addresses whose
+    /// outputs changed.
+    fn tick(&mut self, daa: u64) -> BTreeSet<String> {
+        let before = self.outputs();
+        if !self.waiting.is_empty() {
+            self.made += 1;
+            let txs = std::mem::take(&mut self.waiting);
+            self.chain.push((format!("k{}", self.made), daa, txs));
+        }
+        let due: Vec<Transaction> = self.sends.iter().filter(|(at, _)| *at == daa).map(|(_, t)| t.clone()).collect();
+        if !due.is_empty() {
+            self.made += 1;
+            self.chain.push((format!("k{}", self.made), daa, due));
+        }
+        while let Some(k) = self.reorgs.iter().position(|(at, _, _)| *at == daa) {
+            let (_, depth, again) = self.reorgs.remove(k);
+            let keep = self.chain.len() - depth;
+            let gone = self.chain.split_off(keep);
+            self.side = gone.iter().map(|(h, _, _)| h.clone()).collect();
+            self.side_base = keep - 1;
+            let back: Vec<Transaction> = gone.into_iter().flat_map(|(_, _, t)| t).filter(|t| again(t)).collect();
+            self.made += 1;
+            self.chain.push((format!("x{}", self.made), daa, back));
+        }
+        let after = self.outputs();
+        before.keys().chain(after.keys()).filter(|a| before.get(*a) != after.get(*a)).cloned().collect()
+    }
+
+    fn answer(&mut self, start: &str) -> Result<Value, String> {
+        let (removed, from): (Vec<String>, usize) = if let Some(i) = self.chain.iter().position(|(h, _, _)| h == start) {
+            (vec![], i)
+        } else if let Some(j) = self.side.iter().position(|h| h == start) {
+            (self.side[..=j].iter().rev().cloned().collect(), self.side_base)
+        } else {
+            return Err(format!("node rejected the request: cannot find header {start}"));
+        };
+        let cap = if self.cap == 0 { usize::MAX } else { self.cap };
+        let added: Vec<&(String, u64, Vec<Transaction>)> = self.chain[from + 1..].iter().take(cap).collect();
+        self.asked.push((start.to_string(), added.len()));
+        Ok(json!({
+            "removedChainBlockHashes": removed,
+            "addedChainBlockHashes": added.iter().map(|(h, _, _)| h.clone()).collect::<Vec<_>>(),
+            "acceptedTransactionIds": added.iter().map(|(h, _, t)| json!({"acceptingBlockHash": h, "acceptedTransactionIds": t.iter().map(|x| x.id().to_string()).collect::<Vec<_>>()})).collect::<Vec<_>>(),
+        }))
+    }
+
+    fn block(&self, h: &str) -> Option<Value> {
+        if let Some(c) = h.strip_prefix("m-") {
+            let (_, _, txs) = self.chain.iter().find(|(x, _, _)| x == c)?;
+            let bodies: Vec<Value> = txs
+                .iter()
+                .map(|t| {
+                    let mut v = kpf_protocol::tx::rpc_json(t);
+                    v["verboseData"] = json!({ "transactionId": t.id().to_string() });
+                    v
+                })
+                .collect();
+            return Some(json!({"block": {"transactions": bodies}}));
+        }
+        let (_, daa, _) = self.chain.iter().find(|(x, _, _)| x == h)?;
+        Some(json!({"block": {"header": {"daaScore": daa, "blueScore": daa}, "verboseData": {"mergeSetBluesHashes": [format!("m-{h}")], "mergeSetRedsHashes": []}}}))
+    }
+}
+
 
 struct FakeNode {
     st: Rc<RefCell<Shared>>,
@@ -47,11 +179,44 @@ impl Wire for FakeNode {
         let v: Value = serde_json::from_str(text).unwrap();
         let mut st = self.st.borrow_mut();
         st.sent.push(v.clone());
+        let d = st.daa;
+        st.sent_at.push(d);
         if v["method"] == "submitTransaction" {
             let d = st.daa;
             st.submits.push(d);
             if let Some(no) = st.refuse.pop_front() {
                 self.incoming.push_back(json!({"id": v["id"], "error": {"message": no}}).to_string());
+                return Ok(());
+            }
+        }
+        if let Some(m) = st.mini.as_mut() {
+            let p = &v["params"];
+            let got: Option<Result<Value, String>> = match v["method"].as_str().unwrap() {
+                "getUtxosByAddresses" => {
+                    let outs = m.outputs();
+                    let entries: Vec<Value> = p["addresses"].as_array().unwrap().iter().flat_map(|a| outs.get(a.as_str().unwrap()).cloned().unwrap_or_default()).collect();
+                    Some(Ok(json!({ "entries": entries })))
+                }
+                "getBlockDagInfo" => Some(Ok(json!({"network": "testnet-10", "virtualDaaScore": d, "sink": m.chain.last().unwrap().0}))),
+                "getSinkBlueScore" => Some(Ok(json!({"blueScore": d}))),
+                "getVirtualChainFromBlock" => Some(m.answer(p["startHash"].as_str().unwrap())),
+                "getBlock" => Some(m.block(p["hash"].as_str().unwrap()).ok_or_else(|| format!("node rejected the request: block {} not found", p["hash"]))),
+                "submitTransaction" => {
+                    let t = kpf_protocol::tx::tx_from_rpc_json(&p["transaction"]).unwrap();
+                    let id = t.id().to_string();
+                    if !m.waiting.iter().any(|w| w.id() == t.id()) && !m.chain.iter().any(|(_, _, b)| b.iter().any(|x| x.id() == t.id())) {
+                        m.waiting.push(t);
+                    }
+                    Some(Ok(json!({"transactionId": id})))
+                }
+                _ => None,
+            };
+            if let Some(r) = got {
+                let f = match r {
+                    Ok(p) => json!({"id": v["id"], "method": v["method"], "params": p}),
+                    Err(x) => json!({"id": v["id"], "error": {"message": x}}),
+                };
+                self.incoming.push_back(f.to_string());
                 return Ok(());
             }
         }
@@ -98,6 +263,11 @@ impl Wire for FakeNode {
         }
         st.daa += 1;
         let d = st.daa;
+        if let Some(m) = st.mini.as_mut() {
+            for a in m.tick(d) {
+                self.incoming.push_back(json!({"method": "utxosChangedNotification", "params": {"UtxosChanged": {"added": [], "removed": [{"address": a, "outpoint": {"transactionId": "00", "index": 0}, "utxoEntry": {"amount": 1}}]}}}).to_string());
+            }
+        }
         while let Some(k) = st.writes.iter().position(|(at, _, _)| *at == d) {
             let (_, f, line) = st.writes.remove(k);
             let text = std::fs::read_to_string(&f).unwrap_or_default();
@@ -121,6 +291,8 @@ struct Made {
     market: String,
     feed: String,
     lib: String,
+    genesis: String,
+    registry: String,
     position: String,
 }
 
@@ -147,7 +319,7 @@ fn made(tag: &str) -> Made {
     std::fs::copy(&pos, &position).unwrap();
     let feed = h.p("feed.log");
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
-    Made { h, w, a, b, c, market, feed, lib: lib.dir, position }
+    Made { h, w, a, b, c, market, feed, lib: lib.dir, genesis: lib.genesis, registry: lib.registry, position }
 }
 
 /// The table of the node: the position's output at its address, and one coin of the funder's.
@@ -201,8 +373,9 @@ fn run_args(args: Vec<String>, st: Rc<RefCell<Shared>>) -> Result<(), String> {
 }
 
 /// An idle hour: 36,000 DAA scores notified and no output changed. The loop asks the node at its first round and at
-/// each slow round, four calls each: the copies' outputs and the chain's newest block (the cursor kept at the present,
-/// review T36-1), the watched outputs, the funder's coins; the present is the score notified. The slow round comes
+/// each slow round, four calls each: the chain from its cursor (one answer, which adds nothing: the cursor kept at the
+/// present, review T36-1; at the first round, the chain's newest block, where the reading begins), the copies'
+/// outputs, the watched outputs, the funder's coins; the present is the score notified. The slow round comes
 /// 200 DAA after the last round that read the chain, a third of the position's dispute period of 600 (review T37-1;
 /// it was every 600 DAA, 60 in the hour): 180 rounds. Between rounds nothing is asked. The loop that polls every two
 /// seconds asked three calls a round, 1,800 rounds an hour.
@@ -217,7 +390,8 @@ fn an_idle_hour_of_the_loop_listening_is_180_slow_rounds() {
     let req = |k: &str| l.requests.get(k).copied().unwrap_or(0);
     assert_eq!(l.connections, 1, "one connection");
     assert_eq!(req("subscribe"), 2, "the DAA score, then the two addresses");
-    assert_eq!(req("getBlockDagInfo"), 1 + 180, "the network checked once, and the chain's newest block each round");
+    assert_eq!(req("getBlockDagInfo"), 1 + 1, "the network checked once, and the chain's newest block where the reading begins");
+    assert_eq!(req("getVirtualChainFromBlock"), 179, "the chain from the cursor each round after the first");
     assert_eq!(req("getUtxosByAddresses"), 3 * 180, "the copies, the watched outputs, the funder's coins, each round");
     assert_eq!(l.requests.values().sum::<u64>(), 723, "{:?}", l.requests);
     assert_eq!(l.notes.get("virtualDaaScoreChanged"), Some(&36_000));
@@ -229,8 +403,9 @@ fn an_idle_hour_of_the_loop_listening_is_180_slow_rounds() {
 }
 
 /// The loop that polls (`--loop 1 --rounds 3`, no `--listen`), on the same node, for the table's "before": five calls a
-/// round (the present, the copies' outputs and the chain's newest block for the cursor, the watched outputs, the
-/// funder's coins), where it asked three before review T36-1 kept the cursor at the present.
+/// round (the present, the chain from the cursor (at the first round the chain's newest block, where the reading
+/// begins), the copies' outputs, the watched outputs, the funder's coins), where it asked three before review T36-1 kept
+/// the cursor at the present.
 #[test]
 fn the_loop_that_polls_asks_five_calls_a_round() {
     let m = made("poll");
@@ -254,9 +429,9 @@ fn a_notified_change_of_the_watched_output_starts_a_round_at_once() {
     let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_300, outputs: table, touch: vec![(31_100, "kaspatest:qnobody".into()), (31_200, at)], sent: vec![], writes: vec![], ..Default::default() }));
     run_on(&m, st.clone(), &[]).unwrap();
     let l = load();
-    // The first round and the one at 31,200: two readings of the chain (two calls of the chain's newest block and
-    // three lists each), and none at 31,100.
-    assert_eq!(l.requests.get("getBlockDagInfo"), Some(&(1 + 2)), "{:?}", l.requests);
+    // The first round and the one at 31,200: two readings of the chain (the chain's newest block where the reading
+    // begins, then one answer from the cursor), and none at 31,100.
+    assert_eq!((l.requests.get("getBlockDagInfo"), l.requests.get("getVirtualChainFromBlock")), (Some(&(1 + 1)), Some(&1)), "{:?}", l.requests);
     let sent = st.borrow().sent.clone();
     let lists = sent.iter().filter(|v| v["method"] == "getUtxosByAddresses").count();
     assert_eq!(lists, 3 + 2, "the first round's three lists, then the copies and the watched outputs (the coins not again)");
@@ -448,6 +623,155 @@ fn a_statement_waits_for_the_feeds_next_reading() {
     drop(m.h);
 }
 
+/// The transaction of a command's dry run in `dir`.
+fn tx_in(dir: &str) -> Transaction {
+    let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("a transaction's file");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+    kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap()
+}
+
+/// B's close of the position at 20 KAS a unit, the grid time 31,000 (the feed reads 10: a lie): its transaction, and the
+/// address its statement stands at.
+fn the_lie(m: &mut Made) -> (Transaction, String) {
+    let state = m.h.obj(&m.lib, "script-KpfBiState", 30_050);
+    let (dd, _) = m.h.build_at(&m.b, 31_000, &["position", "close", "--position", &m.position, "--side", "b", "--t0", "31000", "--price", "20", "--force", "--script", &state]);
+    let o = ObjFile::load(&m.h.obj(&dd, "bilateral-statement", 0)).unwrap();
+    (tx_in(&dd), p2sh_address(&o.redeem, Network::Testnet10))
+}
+
+fn subs_of(st: &Rc<RefCell<Shared>>) -> Vec<(u64, Transaction)> {
+    let s = st.borrow();
+    s.sent.iter().zip(&s.sent_at).filter(|(v, _)| v["method"] == "submitTransaction").map(|(v, d)| (*d, kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap())).collect()
+}
+
+/// docs/LIVE-36.md, "The chain followed as the reference follows it". On a node of a chain: B's lie lands at 31,010 in a
+/// block of its own; the delegate of A reads it from the chain (the position gone, its spender walked) and disputes it,
+/// and the dispute lands at 31,011. At 31,060 the node sets both blocks aside: the lie is accepted again in the block
+/// that takes their place, at 31,060, and the dispute is not (it is dropped). The loop reads the removed blocks first:
+/// the dispute's object goes to `undone/` and the lie's statement comes back from `spent/`, then the lie's own act is
+/// undone and the position comes back; then the lie is read again from the new block, its statement's landing 31,060
+/// (every deadline of the plan counted from it), and disputed again in the same round: on the coin the first dispute
+/// spent, which stands again with the first dispute out of the chain.
+#[test]
+fn a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again() {
+    let mut m = made("reorg");
+    let (lie, lie_at) = the_lie(&mut m);
+    let (table, _) = outputs(&m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.cap = 9;
+    mini.sends.push((31_010, lie.clone()));
+    let id = lie.id();
+    mini.reorgs.push((31_060, 2, Box::new(move |t: &Transaction| t.id() == id)));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_200, mini: Some(mini), ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let subs = subs_of(&st);
+    let stmt_op = |t: &Transaction| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == id);
+    let disputes: Vec<&(u64, Transaction)> = subs.iter().filter(|(_, t)| stmt_op(t)).collect();
+    assert!(disputes.len() >= 2, "disputed, then disputed again after the reorganization: {:?}", disputes.iter().map(|(d, _)| d).collect::<Vec<_>>());
+    let (first, again) = (disputes[0], disputes.iter().find(|(d, _)| *d >= 31_060).expect("a dispute after the reorganization"));
+    assert!(first.0 >= 31_010 && first.0 < 31_060, "the lie disputed when it was read: {}", first.0);
+    let coin = |t: &Transaction| t.inputs.iter().map(|i| i.previous_outpoint).find(|o| o.transaction_id.to_string() == format!("{:064x}", 0x5151u64));
+    assert!(coin(&first.1).is_some() && coin(&again.1) == coin(&first.1), "the first dispute's coin stands again, and the second is on it");
+    // The lie's statement, read again: its landing the new block's.
+    let w = std::path::Path::new(&m.w);
+    let stmt: Vec<PathBuf> = std::fs::read_dir(w).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with("-bilateral-statement.json") && !p.to_string_lossy().contains("-disputed-")).collect();
+    let spent_stmt: Vec<PathBuf> = std::fs::read_dir(w.join("spent")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with("-bilateral-statement.json") && !p.to_string_lossy().contains("-disputed-")).collect();
+    let landed: Vec<u64> = stmt.iter().chain(&spent_stmt).map(|p| ObjFile::load(&p.display().to_string()).unwrap().daa.unwrap()).collect();
+    assert_eq!(landed, vec![31_060], "the statement's file, landed at the new block: {stmt:?} {spent_stmt:?}");
+    let undone: Vec<String> = std::fs::read_dir(w.join("undone")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(undone.iter().any(|n| n.ends_with("-bilateral-statement.json") && !n.contains("-disputed-")) && undone.iter().any(|n| n.ends_with("-disputed-bilateral-statement.json")), "what the removed blocks made, in undone/: {undone:?}");
+    let _ = &lie_at;
+    drop(m.h);
+}
+
+/// As the test before, but the new chain accepts neither the lie nor the dispute (the lie's block set aside and the lie
+/// not accepted again: another spend of the position won, or the liar's own transaction was dropped). The dispute's
+/// input is gone: it cannot land, and the loop sends no other (there is no lie to dispute); its coin stands again at the
+/// funder's. The position stands again (its file back from `spent/`), the lie's statement and the dispute's object are
+/// in `undone/`.
+#[test]
+fn a_reorganization_that_drops_the_lie_leaves_the_position_and_the_disputes_coin_standing() {
+    let mut m = made("reorg-drop");
+    let (lie, _) = the_lie(&mut m);
+    let (table, _) = outputs(&m);
+    let mut mini = Mini::new("c0", 31_000, table);
+    mini.cap = 9;
+    mini.sends.push((31_010, lie.clone()));
+    mini.reorgs.push((31_060, 2, Box::new(|_: &Transaction| false)));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_200, mini: Some(mini), ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let subs = subs_of(&st);
+    let disputes: Vec<u64> = subs.iter().filter(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint.transaction_id == lie.id())).map(|(d, _)| *d).collect();
+    assert!(!disputes.is_empty() && disputes.iter().all(|d| *d < 31_060), "disputed when read, and not after the lie was dropped: {disputes:?}");
+    let w = std::path::Path::new(&m.w);
+    assert!(w.join("position.json").is_file(), "the position stands again: back from spent/");
+    let undone: Vec<String> = std::fs::read_dir(w.join("undone")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(undone.iter().any(|n| n.ends_with("-bilateral-statement.json") && !n.contains("-disputed-")) && undone.iter().any(|n| n.ends_with("-disputed-bilateral-statement.json")), "{undone:?}");
+    let left: Vec<String> = std::fs::read_dir(w).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with("-bilateral-statement.json")).collect();
+    assert!(left.is_empty(), "nothing of the lie or its dispute stands in the folder: {left:?}");
+    let s = st.borrow();
+    let funder = p2pk_address(&kpf_cli::keys::party(&m.c, Network::Testnet10).unwrap(), Network::Testnet10);
+    let coins = s.mini.as_ref().unwrap().outputs().get(&funder).cloned().unwrap_or_default();
+    assert!(coins.iter().any(|e| e["outpoint"]["transactionId"] == format!("{:064x}", 0x5151u64)), "the dispute's coin stands again: {coins:?}");
+    drop(s);
+    drop(m.h);
+}
+
+/// docs/LIVE-36.md, "The chain followed as the reference follows it", the third point. A registry's folder kept on the
+/// loop's connection is 1,800 chain blocks behind (two hundred answers of nine). Each round reads sixteen answers of
+/// it at the most (`follow::ROUND`), after the watched keys' duties, and the next round comes 5 DAA later. B's lie lands
+/// meanwhile: the round its notification wakes disputes it before that round's answers of the registry are asked. The
+/// registry's folder reaches the present after it.
+#[test]
+fn a_registry_far_behind_is_read_a_round_at_a_time_after_the_duties() {
+    let mut m = made("backlog");
+    let (lie, _) = the_lie(&mut m);
+    let (table, _) = outputs(&m);
+    let stood: Vec<Value> = table.values().flatten().map(|e| json!({"txid": e["outpoint"]["transactionId"], "index": e["outpoint"]["index"]})).collect();
+    let mut mini = Mini::new("r0", 31_000, table);
+    mini.grow("r", 1_800);
+    mini.cap = 9;
+    mini.sends.push((31_030, lie.clone()));
+    let d2 = m.h.p("registry");
+    std::fs::create_dir_all(&d2).unwrap();
+    std::fs::write(format!("{d2}/cursor.json"), json!({"format": "kpf-cursor/2", "hash": "r0", "blue": 31_000, "daa": 31_000, "stood": stood}).to_string()).unwrap();
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_200, mini: Some(mini), ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--scripts", &m.lib, "--funder", &m.c, "--out-dir", &m.w, "--submit", "--sync-dir", &d2, "--sync-registry", &m.registry, "--lib", &m.genesis].iter().map(|s| s.to_string()).collect();
+    run_args(args, st.clone()).unwrap();
+    let s = st.borrow();
+    let chain_at: Vec<(usize, u64, String)> = s.sent.iter().zip(&s.sent_at).enumerate().filter(|(_, (v, _))| v["method"] == "getVirtualChainFromBlock").map(|(i, (v, d))| (i, *d, v["params"]["startHash"].as_str().unwrap().to_string())).collect();
+    // (The registry's answers: from the blocks of its backlog. The watch begins at the node's newest block, r1800, and
+    // reads from there.)
+    let registry: Vec<&(usize, u64, String)> = chain_at.iter().filter(|(_, _, h)| h.starts_with('r') && h != "r1800").collect();
+    // (A reading: the registry's answers asked one after another, nothing else between.)
+    let mut runs: Vec<usize> = vec![];
+    let mut last = usize::MAX;
+    for (i, _, _) in &registry {
+        if last != usize::MAX && *i == last + 1 {
+            *runs.last_mut().unwrap() += 1;
+        } else {
+            runs.push(1);
+        }
+        last = *i;
+    }
+    assert!(runs.iter().all(|n| *n <= 16), "sixteen answers a reading at the most: {runs:?}");
+    assert!(runs.len() >= 12, "the backlog read over rounds: {runs:?}");
+    let dispute = s.sent.iter().position(|v| v["method"] == "submitTransaction" && kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap().inputs.iter().any(|i| i.previous_outpoint.transaction_id == lie.id())).expect("the lie disputed");
+    let at = s.sent_at[dispute];
+    assert!(at >= 31_030 && at < 31_040, "disputed in the round its landing woke: {at}");
+    let first_after = registry.iter().find(|(_, d, _)| *d >= 31_030).map(|(i, _, _)| *i).expect("the registry read after");
+    assert!(dispute < first_after, "the dispute before the registry's answers of that round");
+    let cur: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/cursor.json")).unwrap()).unwrap();
+    assert!(cur.get("read").is_none() && cur["hash"].as_str().is_some_and(|h| !h.starts_with('r') || h == "r1800"), "the registry's folder at the present: {}", cur["hash"]);
+    drop(s);
+    drop(m.h);
+}
+
 // ------------------------------------------------------------------------------------------- the harness (copied)
 
 struct H {
@@ -461,6 +785,7 @@ impl Drop for H {
 }
 struct Lib {
     dir: String,
+    genesis: String,
     registry: String,
     anchors: Vec<String>,
 }
@@ -503,7 +828,7 @@ impl H {
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);
-        Lib { dir, registry: txs[1].clone(), anchors: anchors_files }
+        Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }
     }
     fn funding_at(&mut self, kas: u64, daa: u64) -> String {
         self.n += 1;
