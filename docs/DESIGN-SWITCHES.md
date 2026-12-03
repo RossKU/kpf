@@ -467,17 +467,23 @@ a rule). Every rule below is written by the payer's switch and holds for either 
    basis), and says what it signs (item 11).
 
 8. **A net** (`KpfBackedNet`, side A alone, the reserve not shown, so the basis does not move). Fees of one sign, or
-   one of them nothing: one payer. Of two signs: refused, for side B does not sign a net. The merged day is the
-   greatest unit that charges the summed units no more a day than the two (`cs`, the two days), rounded down for both
-   payers. The merged end is the earlier of the fee legs' ends (the fee leg's end where the other has none). Its clock
-   is `K` ticks before that end, `K = floor(1000 x S / cs)`, `S` what the two legs owe at that end by item 3: the
-   merged leg owes there `floor(day x K / 1000)`, at most `S` (as `day x K <= cs x K <= 1000 S`), and from the later
-   of the two clocks to that end no more than the two, within a tick's fee (c: its day is at most `cs`, and its clock
-   is where `cs` a day reaches `S` at the end, which is no later than the later clock). "Before" may be below nothing (224 goes). An end already past ends the other
-   leg's fee: side A signs the net and its tool says so. Where the merged unit is nothing (the summed units charge
-   less than a sompi a day at a unit), the merged leg has no fee and the two's `S` is forgiven, at most 30 sompi a
-   unit. Where side A pays, rounding down costs side B, which does not sign a net, up to a sompi a unit a day to the
-   end, where 15.19 rounded it against side A: the price of one rounding.
+   one of them nothing: one payer. Refused, for side B does not sign a net: fees of two signs (two payers), and two
+   fees of two ends. The reviews' "the earlier end" is not built: netted at the earlier end, a side A that pays ends
+   alone, at that end, the later fee it agreed to pay side B; and a side A that is paid leaves the later leg's bound
+   beyond that end in side B's basis for good, read low and held for nothing (found by the model, step 1: up to a
+   leg's whole bound). Two fees net where their ends are one: the tool lets the two sides agree an end at the entry
+   (`--fee-until`). The merged day is the greatest unit that charges the summed units no more a day than the two
+   (`cs`, the two days), rounded down for both payers. The merged end is the fee legs' end. Its clock is `K` ticks
+   before that end, `K = floor(1000 x S / cs)`, `S` what the two legs owe at that end by item 3, which is their two
+   bounds: the merged leg owes there `floor(day x K / 1000)`, at most `S` (as `day x K <= cs x K <= 1000 S`), and
+   from the later of the two clocks to that end no more than the two, within a tick's fee (c: its day is at most
+   `cs`, and its clock is where `cs` a day reaches `S` at the end, which is no later than the later clock). So what
+   stays in a basis is the rounding alone: a sompi a unit a day and a tick's fee at the most (measured on 8,000 random
+   pairs: 0.14 KAS at the most, on legs of up to 700 units at 50 bps). "Before" may be below nothing (224 goes).
+   Where the merged unit is nothing (the summed units charge less than a sompi a day at a unit), the merged leg has
+   no fee and the two's `S` is forgiven, at most 30 sompi a unit. Where side A pays, rounding down costs side B, which
+   does not sign a net, up to a sompi a unit a day and a tick's fee, where 15.19 rounded it against side A: the price
+   of one rounding.
 
 9. **A bid** (`KpfBidPlace`, the five fills). A bid's most fee `fmax` is what its bidder, who becomes side A, pays a
    unit a day; below zero, the least it is paid. A fill takes a leg whose fee as side A pays it (`fee` of a long,
@@ -520,7 +526,7 @@ side behind the reserve also ends within 30 days, and the two enter again to go 
 | `KpfBackedAnswerRow` | 378-393 | the count of item 3, signed by the payer: `d - F` where side A pays, `d + F` where side B pays; to the earlier of `t0` and the end; rounded down. The mark's row (662) takes the same signed `F` with no change of its own |
 | `KpfResCallClose` | 217-230 | the same count to the earlier of the call's time and the end, signed |
 | `KpfResCallCloseOneLeg` | 220-233 | the same |
-| `KpfBackedNet` | 186-234 | item 8: one payer (two signs refused); the merged day rounded down; the earlier end written at 58..66 (234 wrote nothing); the clock `K` ticks before it; "before" below nothing taken (224 goes) |
+| `KpfBackedNet` | 186-234 | item 8: one payer (two signs refused) and one end (two ends refused); the merged day rounded down; the end written at 58..66 (234 wrote nothing); the clock `K` ticks before it; "before" below nothing taken (224 goes) |
 | `KpfBidPlace` | 118 | `fmax` signed (item 9) |
 | `KpfBidHit`, `KpfBidHitOffered`, `KpfBidHitPart`, `KpfBidMatch`, `KpfBidMatchPart` | `feeOf` (118-133, 104-120, 117-133, 96-112, 99-115); 198, 181, 214, 173, 193 | `feeOf` by item 3 to the earlier of `upto` and the end, signed; the leg's fee as side A pays it at most `fmax` |
 | `KpfResApplyLeft`, `KpfResApplyLeftCalled`, `KpfResApplyLeftMany`, `KpfResApplyLeftManyCalled`, `KpfResApplyLeftManyOption`, `KpfResApplyLeftManyOptionCalled` | 154-160, 175-181, 173-179, 198-204, 221-227, 244-250 | each futures leg that leaves takes its `B` off the basis where side B pays (item 5) |
