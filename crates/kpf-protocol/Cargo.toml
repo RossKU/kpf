@@ -439,3 +439,7 @@ path = "tests/auditT39_either.rs"
 [[test]]
 name = "auditT40_either"
 path = "tests/auditT40_either.rs"
+
+[[test]]
+name = "auditT41_either"
+path = "tests/auditT41_either.rs"
