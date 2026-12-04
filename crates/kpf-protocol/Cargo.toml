@@ -443,3 +443,7 @@ path = "tests/auditT40_either.rs"
 [[test]]
 name = "auditT41_either"
 path = "tests/auditT41_either.rs"
+
+[[test]]
+name = "auditT42_either"
+path = "tests/auditT42_either.rs"

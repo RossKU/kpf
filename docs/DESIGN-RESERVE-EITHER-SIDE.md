@@ -3080,3 +3080,320 @@ bilateral registry (its bytes 84..93, its basis of three uses, its call time) an
 where a node shows whether it relays the transactions measured here (a call close of both sides behind with the other
 reserve shown, 8,079 bytes; a call statement whose script is now 3,254 bytes; a note of six legs applied by the payers
 grown to 4,907 and 6,397 bytes).
+
+## Read at the engine (review T42; 5 December 2026; one reviewer; legs of several markets and the corrections of review T41, at `e9dcf5f`; `auditT42_either.rs` of six tests, `auditT42_cli.rs` of one)
+
+The corrections of review T41 hold: every reader rebuilds a call from the bytes said, and no transaction was found
+that the scripts accept and a reader does not rebuild. With legs in several markets each reserve's rows equal what it
+backs, market by market, over 3,840 random steps. To correct: **a false call that no loop disputes (T42-1,
+critical)**: a call that lists first a market no row of the reserve has is read, and the loop stops judging at that
+entry for want of a feed and disputes nothing; a reserve of 300 KAS was paid out whole. A right call disputed at its
+price lapses unless a person answers within a minute (T42-3, high); a row of units worth nothing can make every call
+on a reserve impossible (T42-2, medium). It is the third reading that finds a way for a call, said by one party with
+prices for a whole reserve, to take or to free a reserve: what follows is a correction of the call's shape, not of its
+cases. No library of this form is made on a node before it.
+
+### Read at the engine (review T42; 5 December 2026; one reviewer; the position with a switch a side at `e9dcf5f`: legs of several markets, the loop's duties on a call, the corrections of review T41, the pages of its scripts; `auditT42_either.rs` of six tests, `auditT42_cli.rs` of one)
+
+Read: docs/PRINCIPLES.md; docs/DESIGN-RESERVE-EITHER-SIDE.md whole (section 9 and every "As built" since, every "Unsafe
+as built", reviews T39 to T41 and their corrections); `git diff 1498dc5 e9dcf5f -- contracts crates` (the eleven
+scripts of several markets, the five of the corrections, `either.rs`, `either_build.rs`, `bwatch_either.rs`,
+`either_cmds.rs` and their tests); the built scripts a call and a payer run through (`KpfResAnswerRow`,
+`KpfBackedDeposit`, `KpfBiNetBehind`, `KpfBiNetHoldingFeeBehind`); the readers (`bwatch_either::candidates`,
+`from_args`, `stated`, `applied`, `share_of`; `bsync.rs` 480-500 and 725-752); `reserve.rs` (`traced`, `Traced::read`,
+`Draw::read`, `trace_wrong_point`, `trace_row_judged`); the twelve pages of `docs/spec/scripts/` and the new section of
+`docs/spec/forms.md`. No node, no network. Nothing changed but two new test files and their `[[test]]` entries.
+Nothing committed.
+
+Words as PRINCIPLES.md asks: a side in the position, a side behind a reserve, side A, side B, the reserve's owner.
+
+#### Summary
+
+The corrections of review T41 hold where they were made: every reader now rebuilds a call from the bytes it said,
+the script holds each byte to one form, the rows of a call are answered and every point lapsed, the earlier of two
+calls closes, the count of what claims owe a reserve may go below nothing, and a claim's key ends its own claim and no
+other. Legs of several markets keep each reserve's rows equal to what it backs, market by market, over 3,840 random
+steps of three markets; the payers' map of rows cannot be forged. To correct: **the loop reads a call it cannot judge,
+and then disputes nothing (T42-1, critical)**: an entry of a market no row has, put first in the list, hides a false
+price of the reserve's own market from every loop, and a healthy reserve of 300 KAS is taken whole as in T41-2. And a
+call that is the rule's cannot stand on a reserve with a dust row in a later market (T42-2, medium) and is lapsed for
+profit by whoever disputes its price (T42-3, high), so an insolvent reserve can escape the call.
+
+| # | Sev. | One line | Shown |
+|---|---|---|---|
+| T42-1 | **critical** | A call whose list carries first an entry of a market no row has (32 bytes of 0xff) is taken by the script and read by the reader, its end and rows the rule's as said; the loop judges prices in list order and returns `Err` at the first entry without a feed log (`bwatch_either.rs` 758-760), so it only alarms and disputes nothing, every round: B calls A's healthy reserve of 300 KAS at ten times the market, it stands, B closes at 100 and is paid all 300.7 KAS | engine and command line |
+| T42-3 | high | A call that is the rule's, disputed at its price, lapses unless someone answers it by hand within 600 DAA with the committee's note and a node: no loop answers a price (`bwatch_either.rs` 876-881). The owner gains half the caller's bond each round (0.6 KAS on a reserve of 12 KAS) and is never called; a creditor whose note stood does the same and is paid first come | engine |
+| T42-2 | medium | A row with units whose gross is worth nothing at the call's price (one sub-unit, a market below 1 KAS a whole unit) must name the first entry by the script (`KpfResStateShortBilateral.sil` 171-177) and its own market's by `KpfResAnswerRow` (241-254): where its market is not first in the list, no call can stand. Anyone makes such a row by matching a resting order of the owner of min fill nothing. By reading, a leg in a market its committee does not price does the same for good | engine |
+| T42-4 | low (listed) | The gate reads one row (SC-2), counted across markets: 100 KAS takes three one-sided legs of 1,150 KAS notional, its upper requirement 297.7 KAS and its lower level 215.6 KAS, a call due at the very entry prices; in random sequences 31 of 1,129 takes left the reserve short | model |
+| T42-5 | low | The model sets off two legs of two markets (`Either::netted`, `netted_fee`: no check of one head) that the scripts refuse (`KpfBiNetBehind` 143, `KpfBiNetHoldingFeeBehind` 162); `leg net` builds such a net and the engine refuses it at the dry run | engine and model |
+| T42-6 | low | The tool's `show` of a called reserve says "a call on such a reserve is not built: it shares nothing" (`either_cmds.rs` 758), false since "A reserve that cannot pay in full" | reading |
+| T42-7 | low | The words: the paper's "a call the script takes is a call every watch reads, judges and disputes at its first wrong point" (Corrections of review T41) is false (T42-1); the page `KpfResStateShortBilateral.md` says the call holds "the list of a price a row" (an entry of no row's market is taken); `forms.md` and that page state the empty-row rule without T42-2; "Unsafe as built, of a call" does not say T42-1 to T42-3 | reading |
+| T42-8 | low | The loop's liquidation over several markets takes another market's price from `lines` (its reading at `t0`, or at `t0` and a grid either side once the log has passed `t0`), states the first at `t0`, and does nothing and says nothing where a market's log is missing (`bwatch_either.rs` 995): the reserve behind waits, the side in the position falls further, and the reserve bears it | reading |
+
+The two things that are not "later":
+
+- **(i) A call that is not the rule's must always be readable and disputable to a WRONG answer.** Readable: held (no
+  form the scripts accept was found that a reader does not rebuild, by reading and by the tests below). Disputable by
+  a loop: broken by T42-1 (a human disputing within 600 DAA, about a minute, after an alarm is the only defence). Every
+  reserve is otherwise spent or written only with its owner's leave or by the rules a call gives everyone alike
+  (checked: the call close writes the other side's reserve again as it is; a claim's key ends its own claim alone).
+- **(ii) A participant who never chose a reserve is no worse off.** Held: every changed script is typed 249 or reads a
+  reserve of a dispute period of nothing; an order of tag 26 never meets this form; the mark is written only where both
+  orders carry it. T42-1 to T42-4 are losses of participants who chose to face a reserve.
+
+---
+
+#### Shown at the engine
+
+##### T42-1 (critical): a call the loop reads but does not judge takes a healthy reserve
+
+**What happens** (`auditT42_either::t42_1_a_first_entry_of_a_market_no_row_has_hides_a_false_price`,
+`auditT42_cli::t42_1_a_call_with_a_first_entry_no_loop_has_a_log_of_is_not_disputed`). A's reserve R holds 300 KAS
+and backs A short 10 at 10 against B long in the position with 20 KAS; the market is at 10. B states a call on R at
+100 KAS a unit whose list is two entries: first, a market no row of R has, its id 32 bytes of 0xff (every one of its
+four numbers the least, so it stands first in the list's order), at 10 KAS; second, R's market at 100. R's row names
+the second entry; the empty rows name the first, as the script asks.
+
+- The script takes it: the list is in its order, no market twice, of no later day; every empty row names the first
+  entry. The reader rebuilds it (`short_read`: the statement is the output written; the call object is rebuilt too):
+  T41-2's correction holds. Its end and its four rows are the rule's at the prices said (`trace_wrong_point` with the
+  prices said finds nothing below point 5). At the market's prices its one wrong point is R's price, point 6.
+- The loop judges the end and the rows exactly, then the prices entry by entry in the list's order, and gives up at
+  the first entry whose market has no feed log: `return Err("the market ffffffffffffffff has no log of its own ...:
+  the call's price is not judged (no blind dispute)")` (`bwatch_either.rs` 758-760). The error is an alarm; nothing is
+  disputed. A's own loop, its feed the log of R's market (the only market R trades), said at DAA 30,460, 30,990 and
+  31,200 (within the period, at its last time to dispute, after it): `ALARM: a call on a reserve you own or face (...):
+  the market ffffffffffffffff has no log of its own ...`, no transaction. The control in the same test: the stock call
+  at 100 with no extra entry is disputed by A's loop at point 5.
+- No log can cover it: the stater picks the market id, and a market nobody trades has no log anywhere. A real market
+  of the committee that the watcher does not follow serves as well (a participant behind a reserve of one market has
+  no reason to keep another's log), first in the order where its id sorts first.
+- Undisputed for its 600 DAA it is applied by anyone (`KpfStmtApply`): R called at 100. B closes its own position at
+  the call's price: its gain of 900 KAS a claim, its 20 KAS back; the claim is paid its share: **30,070,000,000 sompi,
+  all R held**. B's bond came back at the application, with the keeper's fee. At the market B's position was worth
+  nothing.
+- Once applied, the loops of R's owner and creditors (`keep`) close R's positions at the call's price and pay the
+  shares: the loop that would not judge the call acts on it.
+
+Who can do it: anyone who has, or takes, a position against R (a resting order of R's is taken by anyone). Same
+outcome as T41-2, through the judge in place of the reader.
+
+**Where (e9dcf5f).** `crates/kpf-cli/src/bwatch_either.rs` 751-774 (`judged_call`: the first entry without a log
+ends the judgment, before the entries after it are judged); the same shape for a position's legs at 500-504 (`judged`:
+a leg of a market without a log ends the judgment of every leg after it, a position of several markets);
+`contracts/KpfResStateShortBilateral.sil` 156-177 (an entry need not be any row's market); `crates/kpf-protocol/src/
+either.rs` `short_read` (the same).
+
+**Smallest fix.** In `judged_call`, judge every entry whose market is a market of a row of the reserve with units, in
+any order, and dispute the first wrong; skip an entry of a market no such row has (its price reaches no leg of the
+reserve: a call close reads an entry only by a leg's market); return `Err` only where a row's own market has no log or
+no reading and nothing judged is wrong. The same in `judged` (a position's legs). Beside the tool, in the script before
+a library: every entry of the list is named by a trace row that adds (its price place), so that the list is the rows'
+markets and an entry of no row is refused; then a forged entry needs a row naming it, which `KpfResAnswerRow` convicts
+exactly.
+
+##### T42-3 (high): a right call is lapsed by whoever disputes its price
+
+**What happens** (`auditT42_either::t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner`). R (A's, 12 KAS)
+is short 10 at 10 against B in the position; at 13 KAS a call is due. Twice: C states the rule's call at 13 (its trace
+right at every point at the market's price; bond 1.2 KAS); A, the owner, disputes its price (point 5); nobody answers;
+the point lapses: R again, not called; A paid its bond and half of C's, 1.8 KAS (0.6 burned). Over the two rounds A
+gained 1.2 KAS and C lost 2.4 KAS; R stayed short and uncalled, and between rounds its notes are paid first come.
+
+- The answer of a price needs the committee's price note of that market at the call's time with a node's witness
+  (`statement answer --point N --price-note NOTE --node URL`), within 600 DAA (about a minute). No loop sends it: the
+  loop tells the stater and the creditors every round (`bwatch_either.rs` 876-881) and lapses the point when the
+  period is past.
+- Who gains by a lapse, each way. **A right call disputed at its price by the owner**: the owner (+0.6 KAS a round on
+  12 KAS; the bond is the greater of 0.2 KAS and a hundredth of what the reserve holds, and the cap of a hundred keeper
+  fees), and every creditor whose note is applied first after it (first come); the caller pays. **A wrong call
+  disputed at its price by a creditor**: the creditor (+half the caller's bond) and the reserve's owner (not called):
+  the right outcome. **A right call disputed at its price by a creditor whose note stood**: that creditor, twice: half
+  the bond, and first come (R holds 30 KAS owing three creditors 30 each: by the call each is paid 10; a creditor that
+  lapses the call and applies its note first is paid 30, 20 above its share).
+- So a lapse is a way to keep a short reserve uncalled for ever, and not at the price of a bond: the disputer is paid,
+  the callers pay, as long as nobody answers prices by hand within a minute.
+
+**Where (e9dcf5f).** `crates/kpf-cli/src/bwatch_either.rs` 876-881 (a disputed price: an alarm, no answer);
+`crates/kpf-cli/src/either_cmds.rs` 1405-1425 (the answer of a price at the command line, by hand); the paper's
+"Unsafe as built, still, of a call" says the note is the stater's to send, not what a lapse gains.
+
+**Smallest fix.** The loop of the stater and of every creditor answers a disputed price of a call it judges right,
+with the committee's note of that market at the call's time (the loop's `--node` and a price writer: the notes the
+committee publishes for the grid), as it answers a row; and the paper counts the rest ("a disputed price unanswered in
+a minute lapses, to the disputer's gain"). Beside it, a longer dispute period for a call's price points.
+
+##### T42-2 (medium): a dust row in a later market keeps a reserve from any call
+
+**What happens** (`auditT42_either::t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call`). Two markets
+of one committee, X first in a list's order and Y after it. R (A's reserve, 12 KAS) is short 10 at 10 in X against B
+in the position. A's resting order behind R in Y is long 10 at 0.5 KAS, its min fill nothing (the tool's default); C
+matches one sub-unit of it (10^-8 of a unit). R's row of Y: net and gross one sub-unit, worth nothing at the scale of
+10^8 and any price below 1 KAS a whole unit. At 13 KAS in X a call of R is due (`call_due`), and:
+
+- the rule's trace (`short_said`) names Y's own entry for Y's row, and that row adds nothing to the gross worth: the
+  script refuses it (171-177: a row that adds nothing names the first entry) and so does the reader (`short_read`);
+- the only form the script takes, Y's row naming the first entry (X's), is wrong at that row by `KpfResAnswerRow`
+  (241-254: a row with units names an entry of its own market): disputed there by the owner, answered WRONG at the
+  engine, R again, the caller's bond lost.
+
+So no call of R can stand while the dust row stands. Who gains: the owner (its losing legs stay open; nothing shares
+its shortfall) and the first creditor to apply its note (first come). Who makes it: anyone, against a resting order of
+the owner of min fill nothing in a cheap market whose id sorts after one the reserve trades; or the owner itself.
+
+By reading, a second path to the same, for good: a leg in a market its committee does not price (a market id of the
+committee's that no feed serves). Every call names that row's market in its list; its price there has no committee
+note to answer it; the owner disputes it and the call lapses (T42-3), with no answer possible even by hand. The take
+asks no price, so the owner enters such a leg against its own second key.
+
+**Where (e9dcf5f).** `contracts/KpfResStateShortBilateral.sil` 171-177 (the rule by the worth, not by the row);
+`contracts/KpfResAnswerRow.sil` 233-254 (by the row); `crates/kpf-protocol/src/reserve.rs` 2023-2025 (`traced`: a row
+with units names its market's entry); `crates/kpf-protocol/src/either.rs` `short_read` (the script's rule).
+
+**Smallest fix.** Hold the empty rows to one form by what `KpfResAnswerRow` reads, not by the worth: show the
+statement the rows and the ledger (as `KpfResAnswerRow` is shown them, in place of `books`) and ask price place 0 of a
+row of no market or no unit; or drop the rule for rows (the list's order and day rules stay): since T41-2 every reader
+reads the bytes said, and a free place byte of an empty row is a nonce, no lie. For the second path: a take refuses a
+market the committee does not list (the committee's table of markets), or the call skips a row whose market had no
+note at the call's time (counted at its limit, its worst).
+
+##### Checked at the engine, no finding
+
+- **B, the payers' map of rows** (`t42_b_the_payers_row_map_forged`). A's reserve backs A long 5 at 10 in X (row 0) and
+  short 5 at 10 in Y (row 1) against B in the position, merged across markets by nobody's signature; B closes at 10 in
+  both. The note applied with the map swapped (each leg out of the other market's row; the books written as the script
+  would write them, net 10 and gross 0 in X, net -10 and gross 0 in Y, so that only the market's check can refuse it),
+  with both legs in row 0, and with a bit beyond the legs: each refused at the script. The true map taken. A market
+  has one row at the most (the take refuses a second row of a market), so the map is forced.
+
+##### T42-5 (low): the model nets two markets
+
+**What happens** (`t42_b_...`, its first part, and `t42_e_...`). `Either::netted` (and `netted_fee` through
+`netted_by`) sets off two legs of opposite directions of two markets, A's long 5 in X against its short 3 in Y, at
+their entries: the builder `net_behind` builds it and the engine refuses it (`KpfBiNetBehind` 143: the two legs' 84
+bytes of head equal). In the random sequences the model took 143 such nets, none made. The readers are not hurt (they
+rebuild only what a script took), but `leg net --legs I,J` of a position of several markets builds a transaction the
+engine refuses at the dry run, and a model-based sequence counts nets no script takes.
+
+**Where.** `crates/kpf-protocol/src/either.rs` 1699 (`netted_by`: no head check). **Fix**: one line,
+`Bilateral::head_of(&la) != Bilateral::head_of(&lb)` refused.
+
+#### Shown in the model
+
+##### B: rows by market over three markets (no finding)
+
+`t42_e_rows_by_market_over_three_markets_in_the_model`: sixteen sequences of 240 steps over three markets of one
+committee, orders marked nine times in ten, three reserves and two participants in the position: 1,013 entries in
+every cell, 389 merges across markets (only of marked positions) and 92 within one, 27 nets (one market each), 532
+ends at a price a market, notes applied in any order. After every step every coin is accounted for and each reserve's
+row of each market equals what the positions and notes back in that market; no market has two rows; each payer's map
+names each leg's own row; at the end every row is empty.
+
+##### T42-4 (low, listed: the gate reads one row), with numbers
+
+`t42_4_the_gate_reads_one_row_across_markets`: a reserve of 100 KAS takes one-sided legs of 115 units at 10 KAS (a
+notional of 1,150 KAS) in three markets, each passing its row's gate (99.245 KAS of 100). Its upper requirement after
+each: 99.2, 198.5, 297.7 KAS; its lower level about 215.6 KAS; a call is due at the very prices it entered at. Every side
+in the position that entered was told its counter margin was met by the gate. In the random sequences 31 of 1,129 takes
+left the reserve with a call due at the entries' prices. The paper lists it (SC-2); with the mark the three can stand
+in one position against one counterparty. A gate over every row needs a price for each, which the take does not have:
+the paper's "next" is the place for it (a gate at each row's worst, as the withdrawal counts it, or the counterparty
+told the reserve's whole requirement against what it holds, by the tool, before it signs).
+
+---
+
+#### By reading
+
+##### T42-6 (low): the tool says a call is not built
+
+`either_cmds.rs` 758, `show` of a reserve: `CALLED (a call on such a reserve is not built: it shares nothing)`. A call
+is built and shares. Fix: "CALLED at DAA T: its notes are claims, paid one share once no row has a unit".
+
+##### T42-7 (low): the words
+
+- The paper, "Corrections of review T41", the answer in one line: "a call the script takes is a call every watch
+  reads, judges and disputes at its first wrong point" is not so (T42-1).
+- `docs/spec/scripts/KpfResStateShortBilateral.md`: "the call (..., the list of a price a row)": the list is the
+  stater's, up to four entries in order, and an entry of a market no row has is taken (T42-1).
+- `forms.md` ("A call of such a reserve") and that page: "a row that adds nothing to the gross worth names the first
+  entry" is the rule as built; with T42-2 it should say that a row with units whose worth is nothing is caught by it.
+- "Unsafe as built, still, of a call" says the note of a disputed price is the stater's to send; it should count T42-3
+  (who gains by a lapse), T42-2 and T42-1 until corrected.
+- The pages read otherwise true against the scripts (the bytes, the count, the takes' leave, the merges' marks, the
+  payers' rows, the call's close and pay, the withdrawal's rule), and no sentence reads as a party clearing for
+  others: the keeper's fee is said as an Executor's pay for work anyone may do; `python tools/check-words.py`: 0 lines.
+
+##### T42-8 (low): the loop's liquidation over several markets
+
+`liquidate` (`bwatch_either.rs` 978-1003) states at the newest grid time `t0` of the first leg's market, and for each
+other market takes `lines(...).first()`: its reading at `t0`, or, once the log has passed `t0` without one, a reading
+a grid either side, stated as the price at `t0`. Answered by the committee's note of `t0`, a price a grid away can be
+beyond the tolerance (the liquidator's bond). Where a market's log has no reading the loop returns with nothing said:
+the reserve behind waits while the side in the position falls further below its line, and the reserve bears it. Fix:
+state only readings of `t0` itself, and say which market holds the liquidation back.
+
+##### Checked, no finding
+
+- **A, the class of T41-2 over every statement and note.** Each reader binds what its script binds: a position's
+  statement by `blake2b(said)` and the outputs read as bytes (`stated`: `PosWithdraw::read` asks exactly the shape
+  `KpfBiStateBehind` 151-156 asks); a call by `short_read` (the script's form, the list said); a note applied by the
+  reserve's parts and the legs shown (`applied`; the model leaves each leg by its market's row, the one map the script
+  takes, `t42_b_...`); a call's close by the model at the one entry each leg's market has (no market twice since T41-2);
+  the pay and the end of a claim by its arguments (`share_of`: the end read from the signature's last byte, as the
+  script reads it); merges from every pair the folder holds; hand-overs, takings and takes from their arguments; the
+  other reserve at a close written again as it is. No accepted form was found that a reader does not rebuild; the gap
+  is the judgment (T42-1). Pairs of mutations of a call: the list's strict order refuses a market twice and a swap of
+  entries whatever the rows say; an empty row's place byte is read by `KpfResAnswerRow` (place = `at - 1`) and its price
+  byte held to 0; what is left free is a whole entry (T42-1), not a byte. An output the readers cannot rebuild is said
+  every sync and every round of a loop that keeps the folder (`bsync.rs` 497, 733-746, persisted as `unrebuilt`): it
+  does not go quiet, though it does not say what the output is.
+- **T41-1.** The loop answers a disputed row of a call RIGHT or WRONG as built, lapses a point past its period,
+  dismisses a late dispute, voids a late call; the command line has each. What it does not answer is a price (T42-3).
+- **T41-4.** Where both sides are behind, the close shows the other reserve and refuses where it was called earlier;
+  while the other reserve is under a statement it is no output, so no close by the later call can land before the
+  earlier call ends: the earlier's prices hold. Liveness only: a both-behind position waits while the other reserve is
+  under any statement.
+- **T41-5.** The count goes below nothing and the withdrawal refuses only above; the withdrawal counts no gain, so a
+  count below nothing frees no coin of anyone (the legs still counted at their worst).
+- **T41-6.** `KpfResCallPayBilateral.pay` with SIGHASH_ALL checks the signature against the claim's own key (from the
+  claim's hashed state), asks no payee, pays that key at its output, writes off only that claim's rest (`amount - paid -
+  p`). A claim's key cannot end another's claim or take its coins.
+- **B, the mark.** The placement takes 1, 2, 11, 12, 21, 22, 31, 32 (negative numbers fail `% 10`); the match writes
+  the mark only where both carry it (`(ld / 10) % 2 * (sd / 10) % 2`); the take reads the way from the last digit; both
+  merges ask equal marks, so a merge across markets needs every order behind both positions marked (consent by each
+  order's owner, a side behind's being its reserve's owner); a newcomer by a hand-over signs the position it takes.
+  Legs of one committee: each reserve's id holds its committee, and both positions name the same reserves.
+- **C, the loop's call duties.** A watching loop applies a call it judged right or its keys' own once it stood; an
+  owner's loop follows its own reserve's call. `reserve call --force` sends a call the rule does not make due, which the
+  script takes and every loop answers WRONG at point 0 (the forcer's half bond): it is the stock path to what any
+  builder can send. The loop never states a call. It applies a wrong call only where its own key stated it (judged by
+  nobody, `!w.me.contains(&st.stater_key)`), or once someone else applied it (T42-1's last point).
+- **D, sizes.** As the paper's tables (m, this run): `KpfResStateShortBilateral` 3,254 bytes, `KpfResCallCloseBehind`
+  5,808, `KpfResCallPayBilateral` 1,710, `KpfResApplyLeftManyBilateral` 4,907, `KpfResApplyLeftFeeBilateral` 6,397; a
+  call close of one leg one side behind 7,795 bytes (compute mass 10,925, storage 86,080), of two legs 7,888 (11,018;
+  123,356), of both sides behind with the other reserve shown 8,079 (11,219; 103,165); a match of two sides behind
+  13,366 bytes (storage 69,978); an end applied 2,692 (storage 53,743); a note applied 4,768 (compute 7,888). The
+  library of 125 names: 129 outputs, 11,402 bytes, storage mass 426,627 at 12 KAS a copy (429,960 with a fee pool) and
+  465,411 at 11 (469,047), of a block's 500,000. The mempool of the engine's node checks each mass against the block's
+  limits (`check_transaction_limits.rs`), so every transaction an end or a payment needs fits, its copies at 12 KAS
+  being inputs and outputs of the same value; the six-leg fee payer's transaction was not built here (its script 6,397
+  bytes and some 1,700 of arguments: about 9 kB, compute mass near 13,000, e).
+
+#### Tests added
+
+- `crates/kpf-protocol/tests/auditT42_either.rs` (6): `t42_1_a_first_entry_of_a_market_no_row_has_hides_a_false_price`,
+  `t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call`,
+  `t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner` (faults as found, "to turn when corrected"),
+  `t42_b_the_payers_row_map_forged` (with T42-5 as found), `t42_e_rows_by_market_over_three_markets_in_the_model`,
+  `t42_4_the_gate_reads_one_row_across_markets`.
+- `crates/kpf-cli/tests/auditT42_cli.rs` (1): `t42_1_a_call_with_a_first_entry_no_loop_has_a_log_of_is_not_disputed`.
+- Registered in both `Cargo.toml` files. Nothing committed.
+- The whole suite with them (`cargo test --workspace --jobs 2`): **1,385 passed**, 0 failed, 0 ignored (139 suites;
+  1,378 before and these 7).
+
+#### The library
+
+As the code stands: not yet. T42-2 and the script half of T42-1 are bytes of `KpfResStateShortBilateral` (and
+perhaps `KpfResAnswerRow`), so a library made now freezes a call that cannot stand on a reserve with a dust row and a
+list that may carry a market of no row; correct those two scripts first, then make it (T42-1's loop half and T42-3 are
+the tool's and can follow).
